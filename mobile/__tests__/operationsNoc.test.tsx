@@ -260,6 +260,25 @@ describe("operations NOC views", () => {
     expect(screen.getByText(/Last verified recovery point.*SAST/)).toBeTruthy();
   });
 
+  test("the recovery view separates deduplication savings, compressed storage and mirror size", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => path.startsWith("/api/operations/topology") ?
+      { nodes: [{ id: "backups", status: "healthy", source: "Verified", recovery: {
+        action: "Verified restore.", restored: 1796025750, tables: 3, rows: 210, objects: 20, mirrored: 19,
+        enabled: true, served: 1, errors: 0, transfer: { logical_bytes: 8192, new_bytes: 1024,
+          uploaded_bytes: 900, manifest_bytes: 124, db_blocks: 14, reused_blocks: 13, fetched: 0 },
+        efficiency: { points: 4, logical_bytes: 32768, unique_bytes: 8192, physical_bytes: 7168,
+          mirror_bytes: 4096, applied: false, marked_bytes: 0, candidates: 2, at: 1796025850 },
+      } }] } : respond(path));
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-protection"));
+    await waitFor(() => expect(screen.getByTestId("recovery-efficiency")).toBeTruthy());
+    expect(screen.getByText(/32 KB logical · 8 KB unique · 7 KB stored/)).toBeTruthy();
+    expect(screen.getByText(/4[.,]00× deduplication · 75[.,]0% less data/)).toBeTruthy();
+    expect(screen.getByText(/24 KB before compression/)).toBeTruthy();
+    expect(screen.getByText(/13 of 14 database blocks reused · 0 of 20/)).toBeTruthy();
+    expect(screen.getByText(/Preview only · 2 unreferenced/)).toBeTruthy();
+  });
+
   test("runbooks open their steps and lead to the view that shows the problem", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-runbooks"));

@@ -19,11 +19,13 @@ from botocore.config import Config
 
 import archive
 import database
+import incremental
+import maintenance
+import vault
 from core import media_refs, recovery_check
 from database import require
 
 REGION = "af-south-1"
-MIME = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
 STAGE = "configuration"
 
 
@@ -31,42 +33,6 @@ def stage(name):
     global STAGE
     STAGE = name
     print(json.dumps({"stage": name}), flush=True)
-
-
-def inventory(client, bucket):
-    result = {}
-    total = 0
-    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
-        for item in page.get("Contents", []):
-            name = item["Key"]
-            total += item["Size"]
-            require(archive.acceptable("objects/" + name) and name not in result and len(result) < archive.MAX_FILES
-                    and 0 < item["Size"] <= recovery_check.MAX_FILE and total <= archive.LIMIT // 2, "Invalid inventory")
-            result[name] = (item["Size"], item["ETag"])
-    require(result, "Empty inventory")
-    return result
-
-
-def download(client, bucket, folder):
-    initial = inventory(client, bucket)
-
-    def fetch(name):
-        size, etag = initial[name]
-        item = client.get_object(Bucket=bucket, Key=name, IfMatch=etag)
-        with closing(item["Body"]) as body:
-            data = body.read(size + 1)
-        require(len(data) == size and (name.startswith("brand-assets/") or data.startswith(b"fe1:")), "Invalid media")
-        path = folder / "objects" / name
-        path.parent.mkdir(exist_ok=True, parents=True)
-        with path.open("xb") as out:
-            out.write(data)
-        mime = item.get("ContentType")
-        return name, [hashlib.sha256(data).hexdigest(), mime if mime in MIME else "application/octet-stream"]
-
-    with ThreadPoolExecutor(max_workers=4) as workers:
-        data = dict(workers.map(fetch, initial))
-    require(initial == inventory(client, bucket), "R2 changed during transfer")
-    return data
 
 
 def publish(s3, bucket, kind, ok, **fields):
@@ -81,30 +47,29 @@ def counts(manifest, mirrored=0):
             "objects": len(manifest["objects"]), "mirrored": mirrored}
 
 
+def transfer(point, stored):
+    return {**point["transfer"], "logical_bytes": incremental.validate(point), "manifest_bytes": stored}
+
+
 def copy(root, folder, s3, kms, bucket, key, r2, source_bucket, params):
     run = str(int(time.time())) + "-" + uuid.uuid4().hex
     stage("database_snapshot")
     before = database.dump(params, folder)
+    stage("capture_blocks")
+    capture = incremental.Capture(s3, kms, bucket, key, run)
+    files = capture.database_files(folder / "database.dump")
     stage("media_snapshot")
-    files = download(r2, source_bucket, folder)
-    manifest = {"version": 1, "run": run, "database": before, "objects": files,
-                "dump": archive.sha(folder / "database.dump")}
-    (folder / "manifest.json").write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")
-    stage("encryption")
-    encrypted = archive.pack(root, folder, kms, key, bucket, run)
-    stage("upload")
-    checksum = base64.b64encode(bytes.fromhex(archive.sha(encrypted))).decode()
-    with encrypted.open("rb") as stream:
-        result = s3.put_object(Bucket=bucket, Key="archives/" + run, Body=stream, ChecksumSHA256=checksum,
-                               IfNoneMatch="*", ServerSideEncryption="AES256")
-    require(result.get("ChecksumSHA256") == checksum and result.get("VersionId") not in (None, "null"),
-            "No confirmed versioned upload")
-    report = counts(manifest)
+    objects = capture.media(r2, source_bucket)
+    point = {"version": 2, "run": run, "database": before, "objects": objects,
+             "files": files, "transfer": capture.transfer}
+    stage("commit_manifest")
+    stored = incremental.commit(s3, kms, bucket, key, point)
+    report = {**counts(point), "layout": 2, "transfer": transfer(point, stored)}
     publish(s3, bucket, "copy", True, **report)
     return report
 
 
-def mirror(folder, manifest, s3, bucket, keys):
+def legacy_mirror(folder, manifest, s3, bucket, keys):
     def put(name):
         if name.startswith("brand-assets/"):
             return 0
@@ -138,15 +103,28 @@ def restore(root, folder, s3, kms, bucket, key, keys, historical=None):
     archive.context(bucket, run)
     if not historical:
         require(0 <= time.time() - int(run[:10]) < 26 * 3600, "Stale recovery point")
-    response = s3.get_object(Bucket=bucket, Key="archives/" + run, ChecksumMode="ENABLED")
+    v2 = any(i["Key"] == "points/" + run for i in vault.listing(s3, bucket, "points/"))
     stage("authenticate_archive")
-    manifest = archive.unpack(root, folder, kms, key, bucket, run, response)
+    if v2:
+        opener = vault.Opener(kms, key, bucket)
+        manifest, stored = incremental.load(s3, bucket, opener, run)
+        stage("restore_blocks")
+        incremental.reconstruct(folder, manifest, s3, bucket, opener)
+    else:
+        response = s3.get_object(Bucket=bucket, Key="archives/" + run, ChecksumMode="ENABLED")
+        manifest = archive.unpack(root, folder, kms, key, bucket, run, response)
     stage("restore_and_reconcile")
     database.verify(folder, manifest["database"], keys)
     if historical:
         return counts(manifest)  # a manual drill can never replace a live pointer
     stage("mirror")
-    report = counts(manifest, mirror(folder, manifest, s3, bucket, keys))
+    require(run == latest(s3, bucket), "Superseded capture")
+    if v2:
+        mirrored, index = incremental.publish_media(folder, manifest, s3, bucket, keys)
+        report = {**counts(manifest, mirrored), "layout": 2, "mirror_index": index,
+                  "transfer": transfer(manifest, stored)}
+    else:
+        report = counts(manifest, legacy_mirror(folder, manifest, s3, bucket, keys))
     require(report["mirrored"] > 0 and run == latest(s3, bucket), "Superseded copy or missing mirror")
     stage("publish_verified_point")
     publish(s3, bucket, "verified", True, **report)
@@ -154,13 +132,51 @@ def restore(root, folder, s3, kms, bucket, key, keys, historical=None):
     return report
 
 
+def task(args, s3, kms, bucket, key, session, config):
+    mode = args[0]
+    if mode == "collect":
+        stage("inspect_retention")
+        result = maintenance.collect(s3, kms, bucket, key, apply=os.getenv("RECLAIM") == "apply")
+        publish(s3, bucket, "efficiency", True, **result)
+        return result
+    with tempfile.TemporaryDirectory(prefix="recovery-") as temp:
+        root = Path(temp)
+        folder = root / "payload"
+        folder.mkdir()
+        if mode == "copy":
+            endpoint = os.environ["R2_ENDPOINT"].rstrip("/")
+            require(re.fullmatch(r"https://[a-f0-9]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com", endpoint),
+                    "Invalid R2 endpoint")
+            r2 = session.create_client("s3", region_name="auto", endpoint_url=endpoint,
+                                       aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+                                       aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+                                       config=config.merge(Config(signature_version="s3v4",
+                                                                  s3={"addressing_style": "path"})))
+            return copy(root, folder, s3, kms, bucket, key, r2, os.environ["R2_BUCKET"],
+                          database.source(os.environ["BACKUP_DATABASE_URL"]))
+        else:
+            return restore(root, folder, s3, kms, bucket, key, recovery_check._keyring(),
+                             args[1] if mode == "verify" else None)
+
+
+class Stopped(BaseException):
+    """Leave the mutex before reporting cancellation or timeout."""
+
+
+def stop(signum, frame):
+    signal.alarm(0)
+    raise Stopped()
+
+
 def main(args):
     os.umask(0o077)
     logging.disable(logging.CRITICAL)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGALRM, stop)
     signal.alarm(1200)
     mode, s3, bucket = "", None, None
     try:
-        require(args in (["copy"], ["restore"]) or (len(args) == 2 and args[0] == "verify"), "Unknown mode")
+        require(args in (["copy"], ["restore"], ["collect"]) or (len(args) == 2 and args[0] == "verify"), "Unknown mode")
         mode = args[0]
         bucket, key = os.environ["RECOVERY_BUCKET"], os.environ["ARCHIVE_KEY_ARN"]
         require(os.environ["APP_STAGE"] == "development" and os.environ["AWS_REGION"] == REGION and
@@ -170,34 +186,30 @@ def main(args):
                         connect_timeout=5, read_timeout=45)
         s3 = session.create_client("s3", region_name=REGION, config=config)
         kms = session.create_client("kms", region_name=REGION, config=config)
-        with tempfile.TemporaryDirectory(prefix="recovery-") as temp:
-            root = Path(temp)
-            folder = root / "payload"
-            folder.mkdir()
-            if mode == "copy":
-                endpoint = os.environ["R2_ENDPOINT"].rstrip("/")
-                require(re.fullmatch(r"https://[a-f0-9]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com", endpoint),
-                        "Invalid R2 endpoint")
-                r2 = session.create_client("s3", region_name="auto", endpoint_url=endpoint,
-                                           aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
-                                           aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-                                           config=config.merge(Config(signature_version="s3v4",
-                                                                      s3={"addressing_style": "path"})))
-                result = copy(root, folder, s3, kms, bucket, key, r2, os.environ["R2_BUCKET"],
-                              database.source(os.environ["BACKUP_DATABASE_URL"]))
-            else:
-                result = restore(root, folder, s3, kms, bucket, key, recovery_check._keyring(),
-                                 args[1] if mode == "verify" else None)
-        print(json.dumps({"result": "passed", "job": mode, **{k: v for k, v in result.items() if k != "run"}}))
-        return 0
-    except Exception:
-        if s3 is not None and mode in {"copy", "restore"}:
+        stage("exclusive")
+        with vault.exclusive(s3, bucket):
             try:
-                publish(s3, bucket, mode, False, stage=STAGE)
+                stage("configuration")
+                result = task(args, s3, kms, bucket, key, session, config)
             except Exception:
-                print('{"evidence":"unavailable"}')
+                if mode != "verify":
+                    kind = "efficiency" if mode == "collect" else mode
+                    publish(s3, bucket, kind, False, stage=STAGE)
+                raise
+        print(json.dumps({"result": "passed", "job": mode, **{k: v for k, v in result.items()
+                                                              if k not in {"run", "mirror_index"}}}))
+        return 0
+    except Stopped:
+        print(json.dumps({"result": "interrupted", "stage": STAGE}))
+        return 1
+    except vault.Busy:
+        print('{"result":"busy"}')
+        return 75
+    except Exception:
         print(json.dumps({"result": "failed", "stage": STAGE}))
         return 1
+    finally:
+        signal.alarm(0)
 
 
 if __name__ == "__main__":

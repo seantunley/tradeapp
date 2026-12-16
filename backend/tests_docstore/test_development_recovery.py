@@ -56,6 +56,81 @@ def reports(monkeypatch):
     return docs, objects, seen, now
 
 
+def v2_reports(docs, now):
+    run = docs["verified"]["run"]
+    for kind in ("copy", "verified", "restore"):
+        docs[kind].update(layout=2, transfer=dict(logical_bytes=8000, new_bytes=1000, uploaded_bytes=900,
+                                                manifest_bytes=330, db_blocks=15, reused_blocks=13, fetched=1,
+                                                filename="private-sentinel"))
+        if kind != "copy":
+            docs[kind]["mirror_index"] = "c" * 64
+    docs["efficiency"] = dict(kind="efficiency", version=1, run=run, ok=True, at=now, points=2,
+                              logical_bytes=16000, unique_bytes=9000, physical_bytes=6300,
+                              mirror_bytes=400, marked_bytes=0, candidates=3, applied=False, key="private-sentinel")
+
+
+def test_storage_scan_matches_verified_run_and_exposes_only_bounded_numbers(reports):
+    docs, _, _, now = reports
+    v2_reports(docs, now)
+    row = status.report(now)
+    assert row["status"] == "healthy" and row["recovery"]["storage_check"] == "reported"
+    assert row["recovery"]["efficiency"]["unique_bytes"] == 9000
+    assert row["recovery"]["transfer"]["reused_blocks"] == 13
+    assert not any(value in json.dumps(row) for value in ("private-sentinel", docs["copy"]["run"], "c" * 64))
+    docs["efficiency"]["run"] = str(now - 3600) + "-" + "a" * 32
+    row = status.report(now)
+    assert row["recovery"]["storage_check"] == "pending" and "efficiency" not in row["recovery"]
+    assert row["status"] == "healthy" and row["recovery"]["transfer"]["fetched"] == 1
+    assert status.report(now + status.GRACE)["recovery"]["storage_check"] == "unavailable"
+    docs["restore"]["mirror_index"] = "f" * 64
+    assert status.report(now)["status"] != "healthy"
+
+
+@pytest.mark.parametrize("bad", [{"unique_bytes": 0}, {"unique_bytes": 16001}, {"ok": False},
+                                 {"points": True}, {"marked_bytes": 10}, {"physical_bytes": 10**30}])
+def test_unusable_storage_reading_never_claims_savings_or_invalidates_a_restore(reports, bad):
+    docs, _, _, now = reports
+    v2_reports(docs, now)
+    docs["efficiency"].update(bad)
+    row = status.report(now + status.GRACE)
+    assert row["status"] == "healthy" and row["recovery"]["storage_check"] == "unavailable"
+    assert "efficiency" not in row["recovery"]
+
+
+def test_only_verified_members_are_read_from_shared_media(reports, monkeypatch):
+    docs, objects, seen, now = reports
+    photo = b"development jpeg"
+    name = "photos/display/" + hashlib.sha256(photo).hexdigest()[:40]
+    sealed = field_crypto.seal_bytes(photo, name)
+    address = hashlib.sha256(sealed).hexdigest()
+    location = "standby-objects/" + address
+    objects[location] = sealed
+    v2_reports(docs, now)
+    verified = docs["verified"]
+    index = "standby-sets/" + verified["run"]
+    files = {hashlib.sha256(name.encode()).hexdigest(): address}
+    objects[index] = json.dumps(dict(version=2, run=verified["run"], files=files)).encode()
+    verified.update(mirrored=1, mirror_index=hashlib.sha256(objects[index]).hexdigest())
+    assert status.mirror(name, field_crypto.KEYS) == (photo, "image/jpeg")
+    assert seen == ["state/verified.json", index, location]
+    with pytest.raises(RuntimeError):
+        status.mirror("photos/display/" + "a" * 40, field_crypto.KEYS)
+    assert len(seen) == 3
+    objects[location] = sealed[:-1] + bytes([sealed[-1] ^ 1])
+    with pytest.raises(RuntimeError):
+        status.mirror(name, field_crypto.KEYS)
+    objects[location] = sealed
+    monkeypatch.setattr(status, "_pointer", None)
+    objects[index] += b" "
+    with pytest.raises(RuntimeError):
+        status.mirror(name, field_crypto.KEYS)
+    objects[index] = json.dumps(dict(version=2, run="other", files=files)).encode()
+    verified["mirror_index"] = hashlib.sha256(objects[index]).hexdigest()
+    with pytest.raises(RuntimeError):
+        status.mirror(name, field_crypto.KEYS)
+    assert seen.count(location) == 2
+
+
 def test_only_current_cross_checked_evidence_is_green(reports):
     docs, _, _, now = reports
     assert status.report(now)["status"] == "healthy"

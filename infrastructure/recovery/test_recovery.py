@@ -4,42 +4,80 @@ import hashlib
 import io
 import json
 import os
+import signal
 import tempfile
+import time
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from pathlib import Path
 
 import psycopg
+from botocore.exceptions import ClientError
 import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import archive
 import database
+import incremental
+import maintenance
+import vault
 import run
 from core import recovery_check
 
 
 class Store:
+    """One item per page. Simulates hidden versions and conditional operations."""
     def __init__(self):
-        self.items = {}
+        self.items, self.noncurrent, self.touched = {}, {}, {}
+        self.gets, self.puts, self.deletes = [], [], []
+        self.meta = SimpleNamespace(endpoint_url="https://storage.invalid")
+        self.versioning = "Enabled"
+
+    def get_bucket_versioning(self, Bucket):
+        return {"Status": self.versioning}
+
+    def head_object(self, Bucket, Key, ChecksumMode):
+        assert ChecksumMode == "ENABLED"
+        data = self.items[Key]
+        return {"ContentLength": len(data), "ChecksumSHA256": base64.b64encode(hashlib.sha256(data).digest()).decode()}
 
     def get_paginator(self, name):
-        assert name == "list_objects_v2"
-        return self
+        assert name in ("list_objects_v2", "list_object_versions")
+        return SimpleNamespace(paginate=lambda **kw: self.pages(name, **kw))
 
-    def paginate(self, Bucket):
-        for name, data in self.items.items():
-            yield {"Contents": [{"Key": name, "Size": len(data), "ETag": "tag"}]}
+    def pages(self, operation, Bucket, Prefix=""):
+        versions = operation == "list_object_versions"
+        sources = [(self.items, True)] + ([(self.noncurrent, False)] if versions else [])
+        for items, current in sources:
+            for name, data in list(items.items()):
+                if name.startswith(Prefix):
+                    yield {"IsTruncated": True, "Versions" if versions else "Contents": [
+                        {"Key": name, "Size": len(data), "ETag": vault.digest(data),
+                         "LastModified": datetime.fromtimestamp(self.touched.get(name, 1), timezone.utc),
+                         "VersionId": "current" if current else "old", "IsLatest": current}]}
+        yield {"IsTruncated": False}
 
     def get_object(self, Key, **kwargs):
-        data = self.items[Key]
+        self.gets.append(Key)
+        data = (self.noncurrent if kwargs.get("VersionId") == "old" else self.items)[Key]
+        if "IfMatch" in kwargs:
+            assert vault.digest(data) == kwargs["IfMatch"]
         return {"Body": io.BytesIO(data), "ContentLength": len(data), "ContentType": "application/pdf"}
 
     def put_object(self, Key, Body, **kwargs):
         data = Body if isinstance(Body, bytes) else Body.read()
-        if "IfNoneMatch" in kwargs:
-            assert Key not in self.items
+        if "IfNoneMatch" in kwargs and Key in self.items:
+            raise ClientError({"ResponseMetadata": {"HTTPStatusCode": 412}}, "PutObject")
+        self.puts.append(Key)
         self.items[Key] = data
-        return {"VersionId": "fixture", "ChecksumSHA256": base64.b64encode(hashlib.sha256(data).digest()).decode()}
+        return {"VersionId": "fixture", "ETag": vault.digest(data),
+                "ChecksumSHA256": base64.b64encode(hashlib.sha256(data).digest()).decode()}
+
+    def delete_object(self, Bucket, Key, IfMatch):
+        assert vault.digest(self.items[Key]) == IfMatch
+        self.deletes.append(Key)
+        self.noncurrent[Key] = self.items.pop(Key)
 
 
 class KeyService:
@@ -109,13 +147,14 @@ def test_roundtrip_across_disposable_servers(monkeypatch):
     assert result["rows"] == 2
     assert result["objects"] == 2
     assert result["tables"] == len(recovery_check.COLLECTIONS)
-    key = "archives/" + result["run"]
+    key = "points/" + result["run"]
     assert b"private-fixture" not in s3.items[key]
     assert "state/verified.json" not in s3.items
     with tempfile.TemporaryDirectory() as verifier:
         restored = run.restore(*directory(verifier), s3, KeyService(master), "bucket", "key", [field])
-    assert restored == {**result, "mirrored": 1}
-    assert "mirror/" + result["run"] + "/" + name in s3.items
+    assert restored == {**result, "mirrored": 1, "mirror_index": restored["mirror_index"]}
+    assert "standby-sets/" + result["run"] in s3.items
+    assert len(vault.pool(s3, "bucket", "standby-objects/")) == 1
     assert not any("brand-assets" in k for k in s3.items)
     good = s3.items["state/verified.json"]
     with tempfile.TemporaryDirectory() as fresh:
@@ -127,6 +166,212 @@ def test_roundtrip_across_disposable_servers(monkeypatch):
             run.restore(*directory(fresh), s3, KeyService(master), "bucket", "key", [field])
         assert not list((Path(fresh) / "payload").iterdir())
     assert s3.items["state/verified.json"] == good
+
+
+def capture(store, service, r2, params):
+    with tempfile.TemporaryDirectory() as scratch:
+        return run.copy(*directory(scratch), store, service, "bucket", "key", r2, "source", params)
+
+
+def verify(store, service, field, point=None):
+    with tempfile.TemporaryDirectory() as scratch:
+        return run.restore(*directory(scratch), store, service, "bucket", "key", [field], historical=point)
+
+
+def fixture_sources():
+    field, nonce = os.urandom(32), os.urandom(12)
+    content = b"%PDF-unique-test-document"
+    name = "documents/pdf/" + vault.digest(content)
+    r2 = Store()
+    r2.items[name] = (b"fe1:" + vault.digest(field)[:8].encode() + b":" + nonce
+                      + AESGCM(field).encrypt(nonce, content, name.encode()))
+    r2.items["brand-assets/old.jpg"] = os.urandom(196608)
+    return r2, field, content
+
+
+def test_three_independent_postgres_points_and_retention():
+    r2, field, content = fixture_sources()
+    s3, service = Store(), KeyService(os.urandom(32))
+    original = r2.items["brand-assets/old.jpg"]
+    r2.items["brand-assets/same.jpg"] = original
+    with tempfile.TemporaryDirectory() as src, database.local_server(Path(src)) as params:
+        source(params, vault.digest(content), len(content))
+        with psycopg.connect(**params) as conn:
+            conn.execute("CREATE TABLE tradeapp.fixture (id integer primary key, payload text)")
+            conn.execute("INSERT INTO tradeapp.fixture VALUES (1, repeat('a', 2500000))")
+        first = capture(s3, service, r2, params)
+        verify(s3, service, field)
+        assert first["transfer"]["fetched"] == 3
+        assert s3.puts.count("chunks/" + vault.digest(original)) == 1
+        r2.gets.clear()
+        second = capture(s3, service, r2, params)
+        assert second["transfer"]["reused_blocks"] >= 2 and second["transfer"]["fetched"] == 0
+        assert not r2.gets
+        verify(s3, service, field)
+        with psycopg.connect(**params) as conn:
+            conn.execute("UPDATE tradeapp.fixture SET payload = left(payload,2499999) || 'b'")
+        del r2.items["brand-assets/same.jpg"]
+        r2.items["brand-assets/old.jpg"] = os.urandom(len(original))
+        third = capture(s3, service, r2, params)
+        assert third["transfer"]["reused_blocks"] >= 2
+        assert r2.gets == ["brand-assets/old.jpg"]
+        verify(s3, service, field)
+        assert sum(p.startswith("standby-objects/") for p in s3.puts) == 1
+    # Each historical point restores without the source, advisory catalog, or other manifests.
+    r2.items.clear()
+    del s3.items[incremental.CATALOG]
+    proof = s3.items["state/verified.json"]
+    for point in [first, second, third]:
+        other = {p: s3.items.pop(p) for p in list(s3.items) if p.startswith("points/") and p != "points/" + point["run"]}
+        assert verify(s3, service, field, point["run"])["objects"] == point["objects"]
+        s3.items.update(other)
+    assert s3.items["state/verified.json"] == proof
+    stats = maintenance.collect(s3, service, "bucket", "key", apply=True)
+    assert stats["points"] == 3 and stats["logical_bytes"] > stats["unique_bytes"] > stats["physical_bytes"]
+    assert not s3.deletes
+    print("fixture byte counts", stats["logical_bytes"], stats["unique_bytes"], stats["physical_bytes"])
+    old = "chunks/" + vault.digest(original)
+    for point in [first, second]:
+        for prefix in ["points/", "standby-sets/"]:
+            name = prefix + point["run"]
+            s3.noncurrent[name] = s3.items.pop(name)
+    # A hidden, still-restorable S3 version pins all of its chunks.
+    maintenance.collect(s3, service, "bucket", "key", apply=True)
+    assert old in s3.items and not s3.deletes
+    s3.noncurrent.clear()
+    stats = maintenance.collect(s3, service, "bucket", "key")
+    assert stats["candidates"] > 0 and not s3.deletes
+    maintenance.collect(s3, service, "bucket", "key", apply=True)
+    assert old in s3.deletes and all(p.startswith("chunks/") for p in s3.deletes)
+    assert verify(s3, service, field, third["run"])["rows"] == third["rows"]
+    assert not maintenance.collect(s3, service, "bucket", "key", apply=True)["candidates"]
+
+
+def test_reclamation_fails_closed_on_corrupt_or_missing_roots():
+    r2, field, content = fixture_sources()
+    s3, service = Store(), KeyService(os.urandom(32))
+    with tempfile.TemporaryDirectory() as src, database.local_server(Path(src)) as params:
+        source(params, vault.digest(content), len(content))
+        point = capture(s3, service, r2, params)
+    verify(s3, service, field)
+    orphan = "chunks/" + vault.digest(b"uncommitted")
+    s3.items[orphan] = b"aborted transfer"
+    s3.touched[orphan] = time.time()
+    assert maintenance.collect(s3, service, "bucket", "key", apply=True)["candidates"] == 0
+    s3.touched[orphan] = 1
+    s3.versioning = "Suspended"
+    with pytest.raises(ValueError, match="versioning required"):
+        maintenance.collect(s3, service, "bucket", "key", apply=True)
+    s3.versioning = "Enabled"
+    previous = "standby-sets/" + point["run"]
+    s3.noncurrent[previous] = s3.items[previous].replace(b'"files"', b'"other"')
+    with pytest.raises(ValueError, match="Unmatched standby"):
+        maintenance.collect(s3, service, "bucket", "key", apply=True)
+    s3.noncurrent.clear()
+    original_pages = s3.pages
+    s3.pages = lambda *args, **kw: list(original_pages(*args, **kw))[:-1]
+    with pytest.raises(ValueError, match="Incomplete listing"):
+        maintenance.collect(s3, service, "bucket", "key", apply=True)
+    s3.pages = original_pages
+    mirror = next(k for k in s3.items if k.startswith("standby-objects/"))
+    s3.items[mirror] = bytes(len(s3.items[mirror]))
+    with pytest.raises(ValueError, match="Incorrect standby object"):
+        verify(s3, service, field)
+    p = "points/" + point["run"]
+    original = s3.items[p]
+    s3.items[p] = original[:-1] + bytes([original[-1] ^ 1])
+    with pytest.raises(InvalidTag):
+        maintenance.collect(s3, service, "bucket", "key", apply=True)
+    s3.items[p] = original
+    address = "chunks/" + vault.digest(r2.items["brand-assets/old.jpg"])
+    raw = s3.items.pop(address)
+    with pytest.raises(ValueError, match="Incomplete content pool"):
+        maintenance.collect(s3, service, "bucket", "key", apply=True)
+    s3.items[address] = raw[:-1] + bytes([raw[-1] ^ 1])
+    with pytest.raises(InvalidTag):
+        verify(s3, service, field)
+    assert not s3.deletes
+
+
+def test_interrupted_upload_never_commits_and_can_resume_without_rewriting(monkeypatch):
+    r2, _, _ = fixture_sources()
+    s3, service = Store(), KeyService(os.urandom(32))
+    media = "chunks/" + vault.digest(r2.items["brand-assets/old.jpg"])
+    original = s3.put_object
+
+    def interrupt(Key, **kwargs):
+        if Key.startswith("points/"):
+            raise OSError("connection lost")
+        return original(Key=Key, **kwargs)
+
+    def small_dump(params, folder):
+        (folder / "database.dump").mkdir()
+        (folder / "database.dump" / "toc.dat").write_bytes(b"test")
+        return {"tables": {}}
+
+    monkeypatch.setattr(database, "dump", small_dump)
+    monkeypatch.setattr(s3, "put_object", interrupt)
+    with pytest.raises(OSError, match="connection lost"):
+        capture(s3, service, r2, {})
+    assert s3.items and all(k.startswith("chunks/") for k in s3.items)
+    monkeypatch.setattr(s3, "put_object", original)
+    resumed = capture(s3, service, r2, {})
+    assert s3.puts.count(media) == 1 and resumed["transfer"]["new_bytes"] == 0
+    assert resumed["transfer"]["fetched"] == 2  # unverified inventory cannot skip source reads
+    assert "points/" + resumed["run"] in s3.items
+
+
+@pytest.mark.parametrize("interrupt", [signal.SIGALRM, signal.SIGTERM])
+def test_task_interruption_releases_own_lock(interrupt):
+    s3 = Store()
+    previous = signal.signal(interrupt, run.stop)
+    try:
+        with pytest.raises(run.Stopped):
+            with vault.exclusive(s3, "bucket"):
+                signal.raise_signal(interrupt)
+        assert vault.LOCK not in s3.items and s3.deletes == [vault.LOCK]
+    finally:
+        signal.signal(interrupt, previous)
+
+
+def test_recovery_mutex_and_failure_release():
+    s3 = Store()
+    with pytest.raises(ValueError, match="interrupted"):
+        with vault.exclusive(s3, "bucket"):
+            with pytest.raises(vault.Busy):
+                with vault.exclusive(s3, "bucket"):
+                    pytest.fail("Concurrent recovery task ran")
+            raise ValueError("interrupted")
+    with vault.exclusive(s3, "bucket"):
+        assert vault.LOCK in s3.items
+    assert s3.deletes == [vault.LOCK, vault.LOCK]
+
+
+def test_legacy_archive_restores_without_v2_state():
+    r2, field, content = fixture_sources()
+    s3, service = Store(), KeyService(os.urandom(32))
+    run_id = str(int(time.time())) + "-" + os.urandom(16).hex()
+    with tempfile.TemporaryDirectory() as src, database.local_server(Path(src)) as params:
+        source(params, vault.digest(content), len(content))
+        root, payload = directory(src)
+        with psycopg.connect(**params) as conn:
+            fingerprint = database.fingerprint(conn)
+        database.execute(["pg_dump", "--format=custom", "--file=" + str(payload / "database.dump"),
+                          "--schema=tradeapp", "--schema=docstore_internal", "-h", params["host"],
+                          "-p", params["port"], "-U", params["user"], "-d", params["dbname"]],
+                         {"PGPASSWORD": params["password"]})
+        objects = {}
+        for name, data in r2.items.items():
+            path = payload / "objects" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            objects[name] = [vault.digest(data), "application/pdf"]
+        manifest = dict(version=1, run=run_id, database=fingerprint, objects=objects,
+                        dump=archive.sha(payload / "database.dump"))
+        (payload / "manifest.json").write_bytes(vault.encode(manifest))
+        s3.items["archives/" + run_id] = archive.pack(root, payload, service, "key", "bucket", run_id).read_bytes()
+    assert verify(s3, service, field, run_id)["objects"] == 2
+    assert not s3.puts
 
 
 @pytest.mark.parametrize("path", ["../secret", "/root", "objects/photos/../x", "objects/photos//bad",
