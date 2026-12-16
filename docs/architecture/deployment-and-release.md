@@ -476,6 +476,15 @@ Apply the web archive and identity stacks, attach WebReportsPolicy only to the d
 
 Archive failures no longer block CI. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
 
+## Development billing backup rollout (#1227)
+
+1. Release the reviewed backup map before the billing integration. Leave `BACKUP_BILLING_OFFSITE` off for a new installation. The [collector](../../backend/core/backup_billing.py) accepts the switch only when `APP_STAGE=development`. This release needs no database migration.
+2. Provision the [Cape Town archive stack](../../infrastructure/billing-recovery/stack.py) with the verifier schedule disabled. Configure the private Railway billing trial exporter with source references, the public wrapping key and a create-only deposit credential. Keep source credentials and archive access out of the dashboard. Run one export and one isolated verification. Check PostgreSQL and Redis independently before scheduling daily exports at 02:20 SAST and checks at 02:50 SAST.
+3. Allow the development reader to fetch only the two additional status objects, `state/billing-offsite.json` and `state/redis-offsite.json`. Verify the reader still cannot fetch an archive. Set `BACKUP_BILLING_OFFSITE=enabled` on the development API and deploy the reviewed revision. The [configuration register](configuration-register.md) separates the job credentials from this switch.
+4. After the next 15-minute collection cycle, check both routes in the Backup NOC. Match each capture to its own successful restore in Backup Logs. Confirm the point time is unchanged by a repeat test, native inventory is separate and native retry is unavailable. A missing receipt or failed restore needs investigation even if a Railway snapshot exists.
+
+To revert the dashboard, unset the switch and redeploy the development API. Wait for fresh native inventory before assessing the Railway routes. This leaves both scheduled jobs running. Preserve the encrypted objects and their wrapping key. The [billing recovery runbook](../modules/backup-noc.md) covers failed checks, schedule suspension and manual recovery.
+
 ## Development cache release check (#1196)
 
 The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves header rules for the shell, scripts, manifest and versioned media. Remaining rules go to the largest fingerprinted assets first. Inspect the generated rules before publishing. From the public host, check that a conditional navigation can return a bodyless 304 with the original policy, and that a changed release returns fresh HTML. An export only updates the web service. Review the gateway diff and bindings separately before releasing the private photo policy. A browser must still contact the API for each access decision.
