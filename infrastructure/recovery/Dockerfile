@@ -1,8 +1,6 @@
 # Build from repository root and deploy only by reviewed image digest.
-FROM postgres:18-trixie AS application
-RUN apt-get update && apt-get install -y --no-install-recommends python3-venv ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && python3 -m venv /opt/recovery \
+FROM postgres:18-alpine AS application
+RUN apk upgrade --no-cache && apk add --no-cache python3 py3-pip ca-certificates tzdata && python3 -m venv /opt/recovery \
     && /opt/recovery/bin/pip install --no-cache-dir --only-binary=:all: \
        botocore==1.44.20 cryptography==50.0.2 'psycopg[binary]==3.3.10'
 WORKDIR /app
