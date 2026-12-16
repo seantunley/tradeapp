@@ -115,6 +115,11 @@ SELECT has_schema_privilege(current_user,'backup','USAGE'),
 
 ## Failure handling and operations
 
+The [heartbeat](../../backend/routes/backup_noc.py) returns HTTP 200 with `enabled: false` for an administrator
+when collection is off, without opening a database connection. A 404 on that request warrants checking the
+deployed routes and [threat classification](../../backend/core/threat.py) before investigating storage (#1185).
+A 503 with collection on warrants checking the independent database, schema and restricted grants.
+
 The independent API cannot operate if its monitoring store is unavailable. Status isolates this failure from ordinary outage reporting. Acknowledgements do not clear evidence or suppress delivery. Critical conditions feed the existing incident path after distinct observations. Warnings remain visible. Inspect the provider timestamp and source status before using a cached reading. Do not treat deployment availability or a successful capture as restore evidence.
 
 ## Verification and history
@@ -125,6 +130,7 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 | --- | --- |
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
 | 16 December 2026 | #1176 adds frontend report checks, incident timing and isolated drill warnings. |
+| 16 December 2026 | #1185 distinguishes a disabled collector from a routing failure or an unavailable monitoring database. |
 
 ## Review and operation · #1168
 
