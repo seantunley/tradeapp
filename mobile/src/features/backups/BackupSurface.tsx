@@ -5,7 +5,10 @@ import { Asset } from "expo-asset";
 import type { DOMProps } from "expo/dom";
 import { Icon, type Glyph } from "../operations/wall/Icon";
 import { type Summary, type Alert, type Command, type Filters, type Page, when, access } from "./model";
-import { type Nav, Metrics, Coverage, Attention, Chart, Feed, Details, Points, Status, Tag } from "./Panels";
+import { type Nav, Metrics, Attention, Chart, Feed, Details, Points, Status, Tag } from "./Panels";
+import { BackupMap, CoverageMenu, RouteDetails } from "./BackupMap";
+import { backupRoutes, type RouteId } from "./routes";
+import { mapStyles } from "./mapStyles";
 import { Thresholds, Alerts, Confirm, Investigate } from "./Controls";
 import { BackupLogs, type Journal } from "./BackupLogs";
 import { styles } from "./styles";
@@ -16,7 +19,7 @@ const css =
   '@font-face{font-family:BackupSchibsted;src:url("' +
   font +
   '") format("woff2");font-weight:400 900;font-display:swap}' +
-  styles;
+  styles + mapStyles;
 type Props = {
   dom?: DOMProps;
   input: { data: Summary | null; disabled: boolean; failing: boolean; manual: boolean; web: boolean; beat?: number };
@@ -40,17 +43,19 @@ const titles = {
   logs: "Backup logs",
   alerts: "Backup alerts",
 };
-type View = { type: "details" | "verify" | "retry"; id: string } | { type: "limits" } | { type: "alert"; item: Alert };
+type View = { type: "route"; id: RouteId | "database" } | { type: "details" | "verify" | "retry"; id: string } | { type: "limits" } | { type: "alert"; item: Alert };
 function Sheet({
   children,
   close,
   title,
   busy,
+  drawer,
 }: {
   children: React.ReactNode;
   close: () => void;
   title: string;
   busy: boolean;
+  drawer: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -60,7 +65,11 @@ function Sheet({
   }, []);
   return (
     <dialog
+      className={drawer ? "drawer" : undefined}
       ref={ref}
+      onClick={(e) => {
+        if (drawer && e.target === e.currentTarget && e.clientX < e.currentTarget.getBoundingClientRect().left) close();
+      }}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
@@ -90,6 +99,8 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
     [message, tell] = useState(""),
     [error, warn] = useState("");
   const [clock, tick] = useState(Date.now);
+  const [simulate, preview] = useState(false);
+  const [monitoring, expand] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const { data: s, disabled, failing, web, manual, beat } = input;
   useEffect(() => {
@@ -98,7 +109,14 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
   }, []);
   const late = !!s && (!beat || clock / 1000 - beat > 240);
   const blocked = failing || late;
+  const snapshot = s && { ...s, now: Math.max(s.now, beat ?? 0) };
+  const live = snapshot && page === "overview" ? backupRoutes(snapshot, blocked) : [];
+  const canPreview = live.some(r => r.id === "media" && r.tone === "ok");
+  const showingDemo = simulate && canPreview && !wall;
+  const routes = snapshot && showingDemo ? backupRoutes(snapshot, blocked, true) : live;
+  const inspect = (id: RouteId | "database") => open({ type: "route", id });
   function go(p: Page) {
+    preview(false);
     open(null);
     warn("");
     tell("");
@@ -150,7 +168,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
     sheet?.type === "alert" ? s?.alerts.find((a) => a.source === sheet.item.source && a.id === sheet.item.id) : null;
   const alertCount = s?.alerts.length ?? 0;
   return (
-    <div ref={root} className={"backup-noc" + (wall ? " wall" : "")}>
+    <div ref={root} className={"backup-noc" + (wall ? " wall" : "") + (page === "overview" ? " map-open" : "")}>
       <style>{css}</style>
       <header>
         <button className="logo" aria-label="Backup overview" onClick={() => go("overview")}>
@@ -215,9 +233,18 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
             </div>
           </div>
           <div className="row wrap">
+            {s && page === "overview" && !wall && (
+              <button className="bm-switch" aria-pressed={showingDemo} disabled={!canPreview}
+                onClick={() => preview(!showingDemo)}>
+                {showingDemo ? "Simulated R2 delay" : "Simulate stale R2 backup"}
+                <span className="bm-track"/>
+              </button>
+            )}
             <button
               className="btn"
+              aria-label="Refresh"
               onClick={() => {
+                preview(false);
                 onRefresh();
                 reset((n) => n + 1);
               }}
@@ -226,7 +253,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
               Refresh
             </button>
             {s && page !== "points" && (
-              <button className="btn primary" onClick={nav.points}>
+              <button className="btn primary" aria-label="Test restore" onClick={nav.points}>
                 <Icon name="ShieldCheck" />
                 Test restore
               </button>
@@ -267,16 +294,21 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
         ) : (
           <>
             {page === "overview" && (
-              <div className="stack">
-                <Metrics s={s} nav={nav} />
-                <div className="split">
-                  <Coverage s={s} nav={nav} />
-                  <Attention s={s} nav={nav} />
-                </div>
-                <div className="split">
-                  <Chart s={s} nav={nav} />
-                  <Feed s={s} nav={nav} open={(e) => nav.logs(e.run ? { run: e.run } : { source: e.source })} />
-                </div>
+              <div className="stack bm-overview">
+                {showingDemo && <p className="bm-sim" role="status">Simulation · Only the R2 route is simulated. Coverage and alerts still show recorded evidence.</p>}
+                <BackupMap key={String(showingDemo)} routes={routes} inspect={inspect} />
+                <CoverageMenu s={snapshot ?? s} routes={live} nav={nav} />
+                <details className="panel bm-panel" onToggle={e=>expand(e.currentTarget.open)}>
+                  <summary>Monitoring, CloudWatch &amp; recent activity</summary>
+                  {monitoring && <div className="stack">
+                    <Metrics s={s} nav={nav} />
+                    <Attention s={s} nav={nav} />
+                    <div className="split">
+                      <Chart s={s} nav={nav} />
+                      <Feed s={s} nav={nav} open={(e) => nav.logs(e.run ? { run: e.run } : { source: e.source })} />
+                    </div>
+                  </div>}
+                </details>
               </div>
             )}
             {page === "status" && <Status s={s} nav={nav} group={group} />}
@@ -287,6 +319,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
             {page === "alerts" && <Alerts s={s} inspect={nav.alert} limits={() => open({ type: "limits" })} />}
             {sheet && (
               <Sheet
+                drawer={sheet.type === "route"}
                 busy={busy}
                 close={() => {
                   open(null);
@@ -294,6 +327,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                 }}
                 title={
                   {
+                    route: sheet.type === "route" ? routes.find(r => r.id === sheet.id)?.title ?? "TradeApp database" : "",
                     alert: "Investigate finding",
                     retry: "Request backup",
                     verify: "Confirm test",
@@ -302,7 +336,9 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                   }[sheet.type]
                 }
               >
-                {sheet.type === "details" ? (
+                {sheet.type === "route" ? (
+                  <RouteDetails id={sheet.id} s={snapshot ?? s} routes={routes} nav={nav} inspect={inspect} />
+                ) : sheet.type === "details" ? (
                   <Details s={s} id={sheet.id} nav={nav} />
                 ) : blocked ? (
                   <p>Refresh the data before taking action.</p>

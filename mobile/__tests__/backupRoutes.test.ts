@@ -1,0 +1,116 @@
+import { expect, test } from "@jest/globals";
+import { backupRoutes, isCurrent, type RouteId } from "../src/features/backups/routes";
+import { day, type Summary } from "../src/features/backups/model";
+
+const now = 1800000000;
+const reading = { code: "ok", fresh: true, at: now };
+const recovery = { copied: now - 180, point: now - 300, restored: now - 60, objects: 10, mirrored: 7 };
+const web = {
+  latest: now - 360,
+  archive_status: "passed",
+  archive_digest: "digest",
+  archive_commit: "commit",
+  verify_status: "passed",
+  verify_digest: "digest",
+  verify_commit: "commit",
+  verify_at: now - 120,
+};
+const sample: Summary = {
+  now,
+  enabled: true,
+  operator: false,
+  strong: false,
+  actions: { verify: false, retry: false },
+  sources: {
+    db: {
+      ...reading,
+      data: { latest: now - 600, location: "Frankfurt", schedules: 1, history: 21600, retention_days: 7 },
+    },
+    vault: { ...reading, data: { status: "healthy", recovery } },
+    billing: { ...reading, data: { count: 0, schedules: 0, location: "Amsterdam" } },
+    redis: { ...reading, code: "denied", fresh: false, data: { count: 0, location: "Amsterdam" } },
+    web: { ...reading, data: web },
+    kit: { ...reading, data: { latest: now - 30 } },
+  },
+  settings: { revision: 0, limits: { age: [24, 26], railway: [25, 30], restore: [600, 1080], task: [15, 20] } },
+  history: [],
+  history_limited: false,
+  feed: [],
+  alerts: [],
+};
+function route(id: RouteId, s: Summary = sample, simulate = false) {
+  return backupRoutes(s, false, simulate).find((r) => r.id === id)!;
+}
+
+test("native snapshots and the two offsite paths retain distinct evidence", () => {
+  expect(backupRoutes(sample, false).length).toBe(8);
+  expect(route("db").status).toBe("Captured");
+  expect(route("db").destination).toBe("Neon · 7-day retention");
+  expect(route("vault").source).toBe("Neon · PostgreSQL · Frankfurt");
+  expect(route("vault").at).toBe(recovery.copied);
+  expect(route("media").source).toBe("Cloudflare R2");
+  expect(route("media").destination).toBe("AWS S3 · Cape Town");
+  expect(route("media").proof).toBe(recovery.restored);
+  expect(route("media").status).toBe("Verified");
+  expect(route("kit").status).toBe("Checked");
+});
+
+test("zero, inaccessible and absent evidence are different, and refresh failure overrides cached results", () => {
+  expect(route("billing").source).toBe("Railway · PostgreSQL · Amsterdam");
+  expect(route("billing").status).toBe("No backup");
+  expect(route("redis").source).toBe("Railway · Redis");
+  expect(route("redis").status).toBe("Denied");
+  expect(route("ops").status).toBe("Unknown");
+  expect(backupRoutes(sample, true).some(isCurrent)).toBe(false);
+  expect(route("db", { ...sample, sources: { db: { ...reading, fresh: false, data: { latest: now } } } }).status).toBe(
+    "Stale data",
+  );
+});
+
+test("source-specific limits use recovery point age and the Railway policy", () => {
+  const s = {
+    ...sample,
+    settings: { ...sample.settings, limits: { ...sample.settings.limits, age: [2, 3] } },
+    sources: {
+      vault: { ...reading, data: { status: "healthy", recovery: { ...recovery, point: now - 3 * 3600 } } },
+      billing: { ...reading, data: { schedules: 1, latest: now - 25 * 3600 } },
+      redis: { ...reading, data: { schedules: 1, latest: now - 30 * 3600 } },
+    },
+  };
+  expect(route("vault", s).status).toBe("Stale");
+  expect(route("media", s).tone).toBe("bad");
+  expect(route("billing", s).status).toBe("Review");
+  expect(route("redis", s).status).toBe("Stale");
+});
+
+test("a previous restore cannot prove a new capture, nor can a missing mirror verify media", () => {
+  for (const changes of [{ restored: now - 600 }, { mirrored: 0 }]) {
+    const s = {
+      ...sample,
+      sources: { vault: { ...reading, data: { status: "healthy", recovery: { ...recovery, ...changes } } } },
+    };
+    expect(isCurrent(route("media", s))).toBe(false);
+  }
+});
+
+test("only a matching recent verification counts for the frontend", () => {
+  expect(route("web").status).toBe("Tested");
+  const release = (changes: Partial<typeof web>) =>
+    route("web", { ...sample, sources: { web: { ...reading, data: { ...web, ...changes } } } });
+  expect(release({ verify_digest: "different" }).status).toBe("Review");
+  expect(release({ verify_commit: "different" }).status).toBe("Review");
+  expect(release({ verify_at: now - 8 * day - 1 }).status).toBe("Stale");
+});
+
+test("R2 simulation cannot change the shared vault, live counts or alert evidence", () => {
+  expect(route("media", sample, true).status).toBe("Stale");
+  expect(route("vault", sample, true).status).toBe("Verified");
+  expect(route("media").at).toBe(recovery.copied);
+  expect(backupRoutes(sample, false).filter(isCurrent).length).toBe(5);
+  const s = {
+    ...sample,
+    alerts: [{ source: "vault", id: null, severity: "critical", problem: "Restore failed", action: "Check restore" }],
+  };
+  expect(route("media", s, true).status).toBe("Check");
+  expect(route("vault", s).tone).toBe("bad");
+});
