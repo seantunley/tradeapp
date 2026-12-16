@@ -260,6 +260,10 @@ After restoring or switching object stores, start a fresh API process for the re
 
 For the database portion of a rehearsal, verify the restored schema using the same owner prepare and restricted pre-deploy sequence as [container CI](../../.github/workflows/container.yml). The test repairs a deliberately missing index in a disposable database before checking API readiness. A successful container exercise is schema compatibility evidence and does not verify any archived backup.
 
+## API handover during recovery (#1255)
+
+An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore.
+
 ## Containment from the Operations console (#96)
 
 During an incident an operator can contain without a deploy: pull a kill switch (listing reads, threat enforcement), cancel a runaway statement or end its connection, or block an abusive address for up to a day. Each needs a recent strong sign-in and a reason, and is audited. These actions change no data. A restore, failover or code rollback stays with the procedures above and is done on the provider, not from the console.
@@ -272,6 +276,7 @@ The Cloudflare gateway source sends a web request only to the bound static web W
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Clarify API handover evidence and disposable billing estimates. |
 | 2026-12-16 | 3.23.1 | Add the independent development frontend recovery procedure (#1176). |
 | 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |

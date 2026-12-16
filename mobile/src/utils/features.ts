@@ -10,24 +10,28 @@
  * `feedDays` is not a switch: it says the server keeps a car's own days in the live feed (#1063). A failed check says
  * nothing about that, so it keeps the last answer; feedDaysConfirmed asks again before a dealer's number is sent.
  *
+ * `billingOff` is the opposite way round (#924): true only when the server says billing is off. Unknown (an older
+ * server, or a failed check) counts as on, so the billing account is still asked for and an on-hold notice is never
+ * hidden by a failed settings read.
+ *
  * Read with plain fetch, not apiFetch: it needs no session, and tests that queue apiFetch replies never see it.
  */
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { readAppConfig, APP_CONFIG_TIMEOUT_MS } from "./appConfig";
 
-export type Features = { rewards: boolean; tradingDesk: boolean; feedDays: boolean };
+export type Features = { rewards: boolean; tradingDesk: boolean; feedDays: boolean; billingOff: boolean };
 export type FeatureState = Features & { loaded: boolean };
 export const TTL_MS = 5 * 60_000;
 export const TIMEOUT_MS = APP_CONFIG_TIMEOUT_MS;
 
-let state: FeatureState = { rewards: false, tradingDesk: false, feedDays: false, loaded: false };
+let state: FeatureState = { rewards: false, tradingDesk: false, feedDays: false, billingOff: false, loaded: false };
 let answeredAt = 0; // when the server last answered; 0: never, or the last check failed
 let loading: Promise<FeatureState> | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: FeatureState) {
-  if (next.rewards === state.rewards && next.tradingDesk === state.tradingDesk && next.feedDays === state.feedDays
+  if (next.rewards === state.rewards && next.tradingDesk === state.tradingDesk && next.feedDays === state.feedDays && next.billingOff === state.billingOff
     && next.loaded === state.loaded) return;
   state = next; // a new object only on a change, as useSyncExternalStore needs
   listeners.forEach((l) => l());
@@ -41,10 +45,10 @@ export function refreshFeatures(force = false): Promise<FeatureState> {
       const cfg = await readAppConfig();
       answeredAt = Date.now();
       publish({ rewards: cfg?.features?.rewards === true, tradingDesk: cfg?.features?.trading_desk === true,
-        feedDays: cfg?.features?.feed_days === true, loaded: true });
+        feedDays: cfg?.features?.feed_days === true, billingOff: cfg?.features?.billing === false, loaded: true });
     } catch {
       answeredAt = 0;
-      publish({ rewards: false, tradingDesk: false, feedDays: state.feedDays, loaded: true }); // fail closed
+      publish({ rewards: false, tradingDesk: false, feedDays: state.feedDays, billingOff: false, loaded: true }); // fail closed
     } finally {
       loading = null;
     }

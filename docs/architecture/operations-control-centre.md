@@ -502,6 +502,12 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 
 Operations > Database shows the latest recorded preparation, last passing restricted check and any newer recorded refusal. Evidence comes from one bounded lookup on the existing database diagnostics connection. A missing record or failed read has its own display state. The panel cannot see a refusal if the deployment never reached a writable migration record. Use the deployment log for the failed prerequisite, and do not treat the last successful rollout as evidence that a later rollout passed.
 
+## Investigating a slow API minute (#1255)
+
+Open **API p95** for the last complete minute, its request count and slowest route. For fewer than 20 calls, one or two slow calls show in amber and cannot open or clear a latency incident on their own. The original p95 stays visible. Server errors still qualify independently. The wall gives live observations priority over handed-over API evidence. A previous server’s timestamp describes the old observation.
+
+Security operators see five-minute sign-in phase counts and p95 from `backend/routes/auth.py`. Compare verification, password, session and audit timing separately. Samples can belong to different attempts. For a slow Balances read, compare the initial open and a repeat within five minutes, and check whether estimates finished loading. `test_ops_alerts.py` and `operationsNoc.test.tsx` cover the quiet minute and the handover.
+
 ## Fixing from the console (#96)
 
 Operate > Controls gathers the fixes. Each one needs a security operator signed in with a passkey or authenticator code in the last 10 minutes and a reason. [operations_remediation.py](../../backend/routes/operations_remediation.py) re-checks the operator on their locked row inside the action's transaction and writes the audit record in the same transaction.
@@ -522,6 +528,7 @@ The Vercel release list (`core/operations_deployments.py`, `GET /operations/depl
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Add API diagnosis steps, operator timings and handover behaviour. |
 | 2026-12-16 | #1103 | Display the latest migration verification evidence. |
 | Earlier | stages 1–5 | Initial WIP reference retained in Git history |
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |

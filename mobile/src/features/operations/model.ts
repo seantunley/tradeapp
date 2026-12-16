@@ -207,11 +207,14 @@ function jobDetails(i: StoredIncident, data?: Snapshot) {
 }
 
 export function fromStored(i: StoredIncident, data?: Snapshot): Issue {
+  const previous = i.service === "api" && i.handed_over_at && !i.resolved_at;
+  const last = parseTime(i.last_seen);
   return {
     key: i.id,
     service: i.service,
-    title: issueTitle(i.service, i.message),
-    message: i.message,
+    title: previous ? "API · previous server" : issueTitle(i.service, i.message),
+    message: previous ? "Last observed" + (last == null ? "" : " " + formatDateTime(last) + " SAST") +
+      " · " + i.message.replace(/^In the last minute[, ]*/i, "") : i.message,
     severity: i.severity,
     openedAt: parseTime(i.opened_at),
     incidentId: i.id,
@@ -237,6 +240,7 @@ export function currentIssues(data: Snapshot | null): Issue[] {
   const issues: Issue[] = stored.map(i => fromStored(i, data));
   data.incidents.forEach((o, index) => {
     const match = stored.find((i) => !claimed.has(i.id) && i.service === o.service &&
+      !(i.service === "api" && i.handed_over_at) &&
       (o.service.startsWith("job:") ? i.instance === data.instance?.id && !i.handed_over_at : i.message === o.message));
     if (match) {
       claimed.add(match.id);
@@ -261,10 +265,10 @@ export function currentIssues(data: Snapshot | null): Issue[] {
     });
   });
   return issues.sort((a, b) => a.severity.localeCompare(b.severity) ||
-    Number(awaitingJobCheck(a)) - Number(awaitingJobCheck(b)) || (b.openedAt ?? Infinity) - (a.openedAt ?? Infinity));
+    Number(awaitingConfirmation(a)) - Number(awaitingConfirmation(b)) || (b.openedAt ?? Infinity) - (a.openedAt ?? Infinity));
 }
 
-export const awaitingJobCheck = (i: Issue) => i.jobState === "historical" || i.jobState === "pending";
+export const awaitingConfirmation = (i: Issue) => (i.service === "api" && i.handedOver) || i.jobState === "historical" || i.jobState === "pending";
 
 /** Stored totals may be larger than the capped snapshot. Live observations are
  * shown separately when there is no way to match them to a missing row. */
@@ -419,8 +423,8 @@ export function headline(phase: Phase, data: Snapshot | null, issues: Issue[]): 
   if (phase === "stale") return { level: "warn", title: "Current status unknown",
     detail: "Last reading " + formatClock(parseTime(data.observed_at), true) + " SAST · " + count + " problems last seen." };
   if (count) {
-    if (count === issues.length && issues.every(awaitingJobCheck)) return {
-      level: "warn", title: "Waiting for job confirmation", detail: issues[0].title,
+    if (count === issues.length && issues.every(awaitingConfirmation)) return {
+      level: "warn", title: issues.some(i => i.service === "api") ? "Previous server · recovery unconfirmed" : "Waiting for job confirmation", detail: issues[0].title,
     };
     const open = issues.filter((i) => !i.acknowledged).length;
     return {

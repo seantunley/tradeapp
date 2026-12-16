@@ -419,9 +419,22 @@ expo-router's `/_sitemap` page, which listed every route of the app including th
 
 The [development recovery route](../modules/web-recovery.md#independent-development-api-for-the-drill) uses a separate server-to-server origin credential. CloudFront admits approved tester addresses for API application traffic, replaces caller-provided origin proof and forwards the trusted viewer address. User authentication and scope remain in the API. The origin guard requires the validated `APP_STAGE=development`, an enforced primary gate and a distinct strong recovery credential. Hosted development keeps `APP_ENV=production` so production-mode safety checks still apply.
 
+## Sign-in admission and session checks (#1255)
+
+`backend/core/login_guard.py` acquires the key and address transaction locks in order, then checks both limits in a new PostgreSQL statement so it sees prior committed attempts. Pending and failed rows both count. A direct password sign-in releases its own reservation with the completed email and MFA failures after successful issuance. Other pending attempts remain in place. `backend/routes/auth.py` retains eligibility checks before an MFA ticket or session, locked credential checks and the final account check. `test_login_guard.py` exercises cross-process admission and the address limit across accounts.
+
 ## Operator containment controls (#96)
 
 The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
+
+## Checks repeated under the lock, 16 December 2026
+
+- Stock transfer, untransfer, mark-sold and edit check the user's manager right again under the dealership write lock (the user row is locked there), so a right removed while the request waited is seen. Transfer also checks again that the car is valued and that the stock number is free; an edit checks the new stock number again (#1137).
+- Admin permission flags accept only booleans: `"false"` no longer grants (#1089).
+
+## Password sign-in under concurrent account changes (#1255, in review)
+
+The initial password read supplies the sign-out clock and a hint for which dealership to lock. [MFA issuance](../../backend/core/mfa.py) locks the dealership and then the account, checks that the role and home dealership still match, and checks the current password version, session generation, account restrictions and required factors. A changed role or home returns 409. MFA and renewals keep their independent reads. [PostgreSQL tests](../../backend/tests_docstore/test_login_round_trips.py) cover sign-out, password change, suspension and reassignment during issuance.
 
 ## Vercel removed (#1265)
 
@@ -431,6 +444,8 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Explain lock selection and the checks on the new account read. |
+| 2026-12-16 | #1255 | Record admission ordering and the scope of reservation cleanup. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -490,4 +505,5 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 | 2026-12-16 | 3.50 | Operator containment controls (#96). Only this section was checked. |
 | 2026-12-16 | 3.51 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
 | 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |
-| 2026-12-16 | 3.53 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |
+| 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
+| 2026-12-16 | 3.54 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |

@@ -1,6 +1,6 @@
 import {
   currentIssues,
-  awaitingJobCheck,
+  awaitingConfirmation,
   formatClock,
   headline,
   levelOf,
@@ -102,6 +102,7 @@ export function snapshotView(s: Snapshot | null, phase: Phase) {
     },
     workflows: s?.workflows,
     api: s?.api,
+    signInTimings: s?.sign_in_timings,
     limits: s?.limits,
     topology,
   };
@@ -161,7 +162,7 @@ export function buildWall(input: Inputs, now: number) {
   const limit = f.limits?.api_p95_ms ?? th.api_p95_ms.crit;
   const rate = n && e != null ? e / n : null;
   const risk = (key: string, v?: number | null): Tone => tone(levelFor(th, key, v));
-  const latency = rt != null && rt >= limit ? "red" : risk("api_p95_ms", rt);
+  const latency: Tone = f.api?.isolated_slow ? "amber" : rt != null && rt >= limit ? "red" : risk("api_p95_ms", rt);
   const dbTone =
     f.db?.status === "failed"
       ? "red"
@@ -172,7 +173,8 @@ export function buildWall(input: Inputs, now: number) {
           : risk("db_latency_ms", dbMs);
   const sameServer = (i: Issue) => !i.instance || i.instance === f.instance;
   const status = coverage(f, nodes);
-  const main = f.issues.find((i) => i.incidentId && !awaitingJobCheck(i)) ?? f.issues[0];
+  const active = f.issues.filter(i => !awaitingConfirmation(i));
+  const main = active.find(i => i.incidentId) ?? active[0] ?? f.issues[0];
   const serviceProblems = nodes.filter((n) => ["degraded", "failed"].includes(n.status));
   const banner = summary(f, held, stale, manual, main, affected, serviceProblems, status);
   return {
@@ -361,11 +363,11 @@ function summary(
       "help",
     );
   if (!f.at) return say("Checking systems", "Waiting for the first reading", "grey", "help");
-  if (main && main.severity <= "P1") return say(main.severity + " · " + main.title, main.message, "red");
+  if (main && !awaitingConfirmation(main) && main.severity <= "P1") return say(main.severity + " · " + main.title, main.message, "red");
   const danger = flags.find((row) => row.tone === "red");
   if (danger) return say(danger.name + " · " + danger.value, danger.detail, "red", danger.id);
   const first = affected[0];
-  if (first && (!main || (main.service === "api" && (!main.instance || main.instance === f.instance)))) {
+  if (first && (!main || awaitingConfirmation(main) || (main.service === "api" && (!main.instance || main.instance === f.instance)))) {
     const title =
       first.key === "trust_report" && first.server_errors
         ? "Trust Reports are failing"
@@ -391,7 +393,7 @@ function summary(
     return say(
       main.severity + " · " + main.title,
       main.message,
-      main.unconfirmedSince ? "amber" : tone(f.head.level),
+      main.unconfirmedSince || awaitingConfirmation(main) ? "amber" : tone(f.head.level),
     );
   if (f.open) return say(count(f.open) + " open incidents", "Check the shared incident list", "amber");
   const bad = problems.find((n) => n.status === "failed") ?? problems[0];

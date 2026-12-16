@@ -145,10 +145,7 @@ async def _disc_photo(sub_id: str) -> Optional[str]:
     row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "license_disk_photo": 1}) or {}
     if row.get("license_disk_photo"):
         return row["license_disk_photo"]
-    try:
-        from core import photo_store
-    except ImportError:  # ponytail: before the photo store (#552) is in; drop this branch once it is
-        return None
+    from core import photo_store
     return (await photo_store.originals(sub_id, ("license_disk_photo",))).get("license_disk_photo")
 
 

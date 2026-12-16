@@ -1,6 +1,86 @@
-import { expect, test } from "@jest/globals";
+import { expect, jest, test } from "@jest/globals";
+import { Image } from "react-native";
+import { createElement } from "react";
+import { fireEvent, render } from "@testing-library/react-native";
 import { availablePicks, changePick, matchMakes, orderMakes, pickKey, points, preferred, reason, type Picks } from "@/src/redesign/give/picks";
 import { pickLogo } from "@/src/redesign/give/pickLogos";
+import { badgeIndex, warmPickerArt } from "@/src/redesign/give/PickerArt.web";
+import grid from "@/assets/picker/makes.json";
+import { MakePicker, makeGrid, swipePage } from "@/src/redesign/give/MakePicker";
+
+test("the checked-in web sheet matches the source badges and compiled image", () => {
+  const { sheetManifest } = require("../scripts/build-picker-art.cjs");
+  expect(grid).toEqual(sheetManifest());
+});
+
+test("a rejected web sheet preload stops retries without disabling the body photos", async () => {
+  const prefetch = jest.spyOn(Image, "prefetch").mockRejectedValueOnce(new Error("offline")).mockResolvedValue(true);
+  try {
+    warmPickerArt(false);
+    await Promise.resolve();
+    warmPickerArt(false);
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    warmPickerArt(true);
+    expect(prefetch).toHaveBeenCalledTimes(5);
+  } finally {
+    prefetch.mockRestore();
+  }
+});
+
+test("the first page resizes immediately without skipping makes on the next page", async () => {
+  const makes = Array.from({ length: 40 }, (_, i) => "Make " + i);
+  const screen = await render(createElement(MakePicker, { makes, picks: {}, onPick: () => {} }));
+  const resize = (width: number, height: number) =>
+    fireEvent(screen.getByTestId("pick-area"), "layout", { nativeEvent: { layout: { width, height } } });
+  await resize(915, 512);
+  expect(screen.getAllByTestId(/^pick-make /)).toHaveLength(32);
+  await resize(284, 325);
+  expect(screen.getAllByTestId(/^pick-make /)).toHaveLength(12);
+  await fireEvent.press(screen.getByText(/More/));
+  expect(screen.getByText("13–24 of 40").props.accessibilityLiveRegion).toBe("polite");
+  expect(screen.getByTestId("pick-make 12")).toBeTruthy();
+  await resize(354, 415);
+  expect(screen.getByTestId("pick-make 12")).toBeTruthy();
+  expect(screen.getAllByTestId(/^pick-make /)).toHaveLength(20);
+});
+
+test("page sizes fit the measured bubble area and cap animation work", () => {
+  expect(makeGrid(284, 325)).toEqual({ columns: 3, pageSize: 12 });
+  expect(makeGrid(354, 415)).toEqual({ columns: 4, pageSize: 20 });
+  expect(makeGrid(915, 514)).toEqual({ columns: 8, pageSize: 32 });
+  for (const w of [284, 320, 550, 560, 800, 915, 1400]) {
+    for (const h of [325, 400, 500, 720, 1200]) {
+      const { columns, pageSize } = makeGrid(w, h);
+      expect(pageSize).toBeLessThanOrEqual(32);
+      expect(pageSize % columns).toBe(0);
+      expect(Math.min(w / columns, h / (pageSize / columns))).toBeGreaterThanOrEqual(80);
+    }
+  }
+});
+
+test("swiping crosses a single page and ignores short and vertical gestures", () => {
+  expect(swipePage(0, 12, -120, 14)).toBe(1);
+  expect(swipePage(2, 12, 90, -15)).toBe(1);
+  expect(swipePage(2, 12, -22, 0)).toBe(2);
+  expect(swipePage(2, 12, 65, 84)).toBe(2);
+  expect(swipePage(0, 12, 80, 0)).toBe(0);
+  expect(swipePage(12, 12, -80, 0)).toBe(12);
+  expect(swipePage(0, 0, -80, 0)).toBe(0);
+});
+
+test("each web cell maps to a native badge and search keeps the right identity", () => {
+  expect(grid.names.length).toBeLessThanOrEqual(grid.side ** 2);
+  grid.names.forEach((name, i) => {
+    expect(badgeIndex(name)).toBe(i);
+    expect(pickLogo(name)).toBeDefined();
+  });
+  for (const name of ["Birkin", "CAM", "CMC", "Everione", "Jiayuan", "Polarsun", "Soyat", "SRM", "US Truck"]) {
+    expect(badgeIndex(name)).toBeDefined();
+  }
+  expect(badgeIndex("VW")).toBe(badgeIndex("Volkswagen"));
+  expect(badgeIndex("Mercedes Benz")).toBe(badgeIndex("Mercedes-Benz"));
+  expect(badgeIndex("Unknown")).toBeUndefined();
+});
 
 test("every catalogue make remains reachable, including newly added makes without badges", () => {
   const makes = ["Volkswagen", "Mercedes-Benz", "Citroen", "Land Rover", "MG", "Rolls-Royce",

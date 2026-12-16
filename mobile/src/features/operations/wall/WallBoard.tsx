@@ -69,7 +69,8 @@ function Metrics({ w, open }: Props) {
         "API p95",
         rt == null ? "—" : ms(rt).split(" ")[0],
         rt == null ? "" : rt >= 1000 ? "s" : "ms",
-        "Last minute · " + ms(limit) + " limit",
+        f.api?.isolated_slow ? count(f.api.over_limit) + " of " + count(f.api.requests) + " slow · 1 min"
+          : "Last minute · " + ms(limit) + " limit",
         latency === "green" ? "white" : latency,
         <Micro values={series.map((p) => p.p95_ms)} tone={latency === "green" ? "blue" : latency} />,
       )}
@@ -396,7 +397,8 @@ function Incident({ w, open }: Props) {
     off = f.store === "not_configured",
     stored = i?.incidentId;
   const ack = stored && !i.acknowledged && live && f.operator;
-  const problem = i?.unconfirmedSince,
+  const previous = i?.service === "api" && i.handedOver;
+  const problem = i?.unconfirmedSince || previous,
     old = stale || w.held;
   const role = old ? "grey" : problem ? "amber" : "red";
   const name = problem
@@ -433,7 +435,7 @@ function Incident({ w, open }: Props) {
               ? "Last reported resolution at " + formatClock(Date.parse(recent.resolved_at!)) + " SAST."
               : "No open incidents in the shared store.";
   const slow =
-    i?.service === "api" && w.sameServer(i) && i.message.includes("slowest 5%") && w.rt != null && w.rt > w.limit;
+    !previous && i?.service === "api" && w.sameServer(i) && i.message.includes("slowest 5%") && w.rt != null && w.rt > w.limit;
   const age = i?.openedAt && f.at ? formatSpan(i.openedAt, Date.parse(f.at)) : "";
   return (
     <section className="panel inc">
@@ -456,7 +458,7 @@ function Incident({ w, open }: Props) {
                 <span>{age}</span>
               </div>
               <b className="ititle">
-                {i.service === "api" && i.message.includes("slowest 5%")
+                {!previous && i.service === "api" && i.message.includes("slowest 5%")
                   ? "API response time"
                   : i.title === i.message
                     ? i.service.replace(/_/g, " ")
@@ -468,7 +470,7 @@ function Incident({ w, open }: Props) {
               <div className="follow">
                 <Icon name={i.acknowledged ? "ClipboardCheck" : "FileText"} />
                 <span className="clip">
-                  {i.acknowledged
+                  {previous ? "Check the current server before closing" : i.acknowledged
                     ? "Acknowledgement logged"
                     : impact
                       ? names[impact.key] + " · " + impact.server_errors + " failures"

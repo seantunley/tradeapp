@@ -66,7 +66,8 @@ export type Snapshot = {
     tls?: { status: "ok" | "fail" | "not_measured" | "not_required"; detail: string; version?: string; cipher?: string };
   };
   /** The last complete minute; requests null: this server was not running for all of it (unknown). */
-  api: { requests: number | null; errors: number | null; p95_ms: number | null; scope: string; minute?: string;
+  sign_in_timings?: { key: string; requests: number; p95_ms: number | null }[];
+  api: { over_limit?: number; isolated_slow?: boolean; requests: number | null; errors: number | null; p95_ms: number | null; scope: string; minute?: string;
     slowest_route?: { key: string; requests: number; p95_ms: number } | null };
   /** The critical levels the server raised this snapshot's incidents at (the shared thresholds). */
   limits?: { api_p95_ms: number; api_error_rate: number; db_latency_ms: number;

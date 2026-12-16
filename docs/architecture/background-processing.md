@@ -155,6 +155,10 @@ The Operations collector samples the existing job registry. Two distinct failing
 
 [Startup](../../backend/core/startup.py) links each legacy dealer with no dealership through `core/dealerships._ensure_dealership_for_user`, which re-seals the dealer's bound ID numbers in the same write. If one of them fails verification, that dealer is skipped: no dealership is created, the user id (never the value) is logged, and startup carries on with the next dealer. The dealer stays unlinked until staff repair the record; their own request gets a 409 asking them to contact support.
 
+## Background photo uploads after a refusal (#1023)
+
+A background photo upload refused with 429 or 503 and a `Retry-After` (or apiFetch's cooldown from one) stored nothing, so the app sends it again once that time has passed, at most twice, and only for a wait of 60 seconds or less. A session change or a photo the form let go stops the retry. Any other failure, including a lost answer, is never sent again; Submit sends the photo itself as before. No polling and no extra requests while the server is refusing.
+
 ## Vercel removed (#1265)
 
 The running-cost refresh no longer reads Vercel's billing export: one less supplier call per daily refresh. The Operations console no longer polls a release list on the Infrastructure view.
@@ -175,4 +179,5 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 | 2026-12-15 | 3.7 | Described scheduled evidence comparison (#641). Review limited to this change. |
 | 2026-12-16 | 3.8 | Separated job evidence and recovery from other tasks (#1192). |
 | 2026-12-16 | 3.9 | Legacy dealer link at startup skips a dealer whose stored ID number fails verification (#363 review). |
-| 2026-12-16 | 3.10 | Vercel cost and release reads removed (#1265). Only this section was checked. |
+| 2026-12-16 | 3.10 | Background photo uploads retry after a definite refusal (#1023). Only that section was checked. |
+| 2026-12-16 | 3.11 | Vercel cost and release reads removed (#1265). Only this section was checked. |

@@ -51,12 +51,6 @@ NOTIFICATION_PREF_KEYS = {
         "channels": ["push", "email"],
         "linked": True,  # one switch for every channel a saved search alerts by (core/saved_searches.PREF)
     },
-    "vehicle_priced": {
-        "label": "TradeAPP valuation ready",
-        "description": "When valuation checks are complete for a vehicle you sent for cover.",
-        "roles": ["dealer"],
-        "channels": ["push"],
-    },
     "feed_ending": {
         "label": "My car is leaving the live feed",
         "description": "The day before one of your cars leaves the live feed.",

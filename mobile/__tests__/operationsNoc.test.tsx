@@ -343,6 +343,32 @@ describe("operations NOC views", () => {
     expect(onExit).toHaveBeenCalledWith();
   });
 
+  test("a quiet minute keeps the peak visible and a previous server cannot hide a current problem", async () => {
+    const state: any = ops();
+    const message = "In the last minute the slowest 5% of 16 requests took 1500 ms";
+    Object.assign(state.data, {
+      observed_at: new Date().toISOString(), instance: { id: "new" }, limits: { api_p95_ms: 800 },
+      api: { requests: 16, errors: 0, p95_ms: 1500, isolated_slow: true, over_limit: 2,
+        slowest_route: { key: "POST /api/auth/login", requests: 1, p95_ms: 1500 } },
+      sign_in_timings: [{ key: "password_check", requests: 1, p95_ms: 260 }],
+      shared_status: "available", shared: { open_total: 1, instances: [], incidents: [
+        { id: "old", instance: "old", service: "api", severity: "P2", message, last_seen: "2026-12-16T12:00:00Z",
+          handed_over_at: "2026-12-16T12:01:00Z", acknowledged_at: null, resolved_at: null },
+      ] },
+    });
+    await render(<OperationsScreen ops={state} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-wall"));
+    const wall = buildWall(mockWall.input, Date.now());
+    expect(wall.latency).toBe("amber");
+    expect(wall.rt).toBe(1500);
+    expect(apiEvidence(wall.frame)).toContain("2 of 16 exceeded 800 ms");
+    expect(wall.frame.signInTimings).toEqual(state.data.sign_in_timings);
+    expect(wall.main.title).toContain("previous server");
+    expect(wall.main.message).not.toContain("In the last minute");
+    const frame = snapshotView({ ...state.data, incidents: [{ service: "api", severity: "P2", message }] }, "live");
+    expect(buildWall({ ...mockWall.input, frame }, Date.now()).main.instance).toBe("new");
+  });
+
   test("Email shows Postmark sends separately from checks, even when the provider list is busy", async () => {
     const state: any = ops();
     state.data.instance = { id: "one" };
