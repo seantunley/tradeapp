@@ -83,18 +83,6 @@ function Speedometer({ index, vote, colour, still }: { index: number; vote: numb
   </>;
 }
 
-// Each gesture owns one origin. Only the simulation moves balls, independent of React rendering.
-function dragResponder(ball: Ball, still: boolean, dragged: React.RefObject<boolean>) {
-  let x = 0, y = 0;
-  const release = () => { ball.held = false; };
-  return PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_, g) => !still && Math.hypot(g.dx, g.dy) > 9,
-    onPanResponderGrant: () => { x = ball.x; y = ball.y; ball.held = true; dragged.current = true; },
-    onPanResponderMove: (_, g) => { ball.x = x + g.dx; ball.y = y + g.dy; },
-    onPanResponderRelease: release, onPanResponderTerminate: release,
-  });
-}
-
 function Sphere({ a, step, index, vote, still, choose, label }: {
   label: string;
   a: Ball; step: number; index: number; vote: number; still: boolean; choose: (pass: boolean) => void;
@@ -104,7 +92,23 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
   const wordmark = step === 0 && pickKey(label) === "riddara";
   const colour = vote === 2 ? "#ffcf84" : vote === 1 ? "#78efbc" : "#b4c7da";
   const dragged = useRef(false);
-  const pan = useMemo(() => dragResponder(a, still, dragged), [a, still]);
+  const pan = useMemo(() => {
+    // Capture the simulation position when the gesture starts.
+    let x = 0, y = 0;
+    const release = () => { a.held = false; };
+    return PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_, g) => !still && Math.hypot(g.dx, g.dy) > 9,
+      onPanResponderGrant: () => {
+        x = a.x;
+        y = a.y;
+        a.held = true;
+        dragged.current = true;
+      },
+      onPanResponderMove: (_, g) => { a.x = x + g.dx; a.y = y + g.dy; },
+      onPanResponderRelease: release,
+      onPanResponderTerminate: release,
+    });
+  }, [a, still]);
   const mark = vote === 2 ? "★" : vote === 1 ? "♥" : "−";
   const desc = vote === 2 ? "Favourite" : vote === 1 ? "Liked" : vote < 0 ? "Passed" : "No preference";
   const size = a.size;
