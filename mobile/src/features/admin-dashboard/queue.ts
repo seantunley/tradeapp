@@ -5,6 +5,7 @@
  */
 import { carName } from "@/src/utils/carName";
 import { dayMonth } from "@/src/redesign/format";
+import { latestNoPrice } from "@/src/features/vehicle/tuAnswer";
 import type { AttentionReasons, QueueCounts, QueueState, Submission } from "./types";
 
 export const QUEUE_TABS: { value: QueueState; label: string }[] = [
@@ -87,9 +88,18 @@ export function coversCell(s: Submission, money: (n: number) => string): string 
 }
 
 /** The TransUnion trade value that stands now, from the server (#1126 review): a newer answer without a price
- *  supersedes the stored figure. A server from before the field sends only the stored one. */
-export const currentTrade = (s: Submission): number | null =>
-  (s.tu_trade_current !== undefined ? s.tu_trade_current : s.tu_values_trade) ?? null;
+ *  supersedes the stored figure. A server from before the field still sends the latest answer and the valuation's time
+ *  (its state fields), so the app's own rule (tuAnswer.latestNoPrice) is applied to them before the stored figure. */
+export function currentTrade(s: Submission): number | null {
+  if (s.tu_trade_current !== undefined) return s.tu_trade_current ?? null;
+  return latestNoPrice(s) ? null : s.tu_values_trade ?? null;
+}
+
+/** An empty tab or search, said only of the cars the server counted when older ones were left out (#1126 review). */
+export function emptyText(tab: QueueState, search: string, truncated: boolean): string {
+  if (search) return `No submissions match “${search}”` + (truncated ? ` among ${QUEUE_WINDOW}; older cars are not searched.` : ".");
+  return QUEUE_EMPTY[tab] + (truncated ? ` This covers ${QUEUE_WINDOW} only; older cars are not checked here.` : "");
+}
 
 /** The counts cover the newest 4,000 cars; `counts_truncated` says older ones were left out. */
 export const QUEUE_WINDOW = "the newest 4,000 cars";

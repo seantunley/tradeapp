@@ -11,7 +11,7 @@ import { Badge, Button, Card, ICON_STROKE, PageHeader, Table, Tabs, formatRand, 
 import { dayMonth } from "@/src/redesign/format";
 import { endScroll } from "@/src/redesign/ScrollRegion";
 import {
-  QUEUE_EMPTY, QUEUE_TABS, QUEUE_WINDOW, coversCell, currentTrade, feedCell, outcomeBadge, rowCar, rowDealership, rowPerson,
+  QUEUE_TABS, QUEUE_WINDOW, coversCell, currentTrade, emptyText, feedCell, outcomeBadge, rowCar, rowDealership, rowPerson,
 } from "@/src/features/admin-dashboard/queue";
 
 /**
@@ -115,7 +115,7 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
       ) : filtered.length === 0 && !pages.more ? (
         <Card>
           <Text testID="admin-queue-empty" style={{ color: c.textSecondary, fontSize: 14, lineHeight: 20 }}>
-            {search ? "No submissions match “" + search + "”." : QUEUE_EMPTY[queueState]}
+            {emptyText(queueState, search, countsTruncated)}
           </Text>
         </Card>
       ) : (

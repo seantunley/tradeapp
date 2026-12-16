@@ -51,6 +51,11 @@ describe("queue model", () => {
     expect(currentTrade(car({ tu_values_trade: 200000, tu_trade_current: null }))).toBeNull();
     expect(currentTrade(car({ tu_values_trade: 200000, tu_trade_current: 200000 }))).toBe(200000);
     expect(currentTrade(car({ tu_values_trade: 200000 }))).toBe(200000); // a server from before the field
+    // A server from before the field: the app's own rule on the latest answer it still sends (#1126 review).
+    const superseded = { tu_values_trade: 200000, tu_values_fetched_at: "2026-12-10T08:00:00Z",
+      tu_values_attempt: { at: "2026-12-12T08:00:00Z", trade: null, retail: null, list_price: null } } as Partial<Submission>;
+    expect(currentTrade(car(superseded))).toBeNull();
+    expect(currentTrade(car({ ...superseded, tu_values_attempt: { at: "2026-12-08T08:00:00Z", trade: null } } as Partial<Submission>))).toBe(200000);
   });
 
   test("counts read safely and empty attention rows are left out", () => {
@@ -101,6 +106,15 @@ describe("SubmissionsQueue", () => {
     expect(row.getByText("No TransUnion value")).toBeTruthy();
     expect(row.queryByText("R 200 000")).toBeNull();
     expect(screen.getByTestId("admin-queue-showing").props.children).toBe("Showing 1 of 18. Counts cover the newest 4,000 cars only.");
+  });
+
+  test("with older cars left out, an empty tab or search is never an all-clear (#1126 review)", async () => {
+    await render(<SubmissionsQueue screen={vm({ filtered: [], queueState: "attention", countsTruncated: true })} />);
+    expect(screen.getByTestId("admin-queue-empty").props.children)
+      .toBe("Nothing needs attention. This covers the newest 4,000 cars only; older cars are not checked here.");
+    await render(<SubmissionsQueue screen={vm({ filtered: [], search: "SADFA2AN1N1Z12345", countsTruncated: true })} />);
+    expect(screen.getByTestId("admin-queue-empty").props.children)
+      .toBe("No submissions match “SADFA2AN1N1Z12345” among the newest 4,000 cars; older cars are not searched.");
   });
 
   test("an empty tab says so in its own words, and a failed read offers a retry", async () => {
