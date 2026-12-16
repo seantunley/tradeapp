@@ -88,6 +88,12 @@ Treat an unavailable reading as unknown. Check access, refresh once, inspect the
 3. Switch between **Usage** and **PDFs**. Compare captures with pending or rejected counts, then review reconciliation and payment confirmation separately. A sealed timestamp records generation only.
 4. Check the webhook and mail panels. Configuration and worker health alone cannot prove that a specific invoice reached a recipient. Recheck the source records before retrying any external activity.
 
+## Billing sync incidents in Operations (#1192)
+
+The Lago health endpoint shows whether the API responds. The billing job reports whether a sync pass completed. A 404 can describe a missing resource, so compare the recorded error time with the latest successful sync, pending and rejected charges and relevant request logs. Check the response for the operation that failed before resubmitting anything. A lookup followed by a successful create can be normal.
+
+**Previous server** identifies a historical failure awaiting replacement evidence. **Recovery unconfirmed** means the stored incident is still open. Check for a newer successful billing run and two healthy observations. Another job with no reading cannot hold billing open. See [job handover and recovery](../architecture/operations-control-centre.md#background-job-incidents-and-recovery-1192) before retiring a server. Closing an incident never retries a charge or changes an invoice.
+
 ## Deployment and recovery
 
 Deploy the compatible API before the UI. There is no data migration, new service, index or schema version. When rolling back, restore the previous UI first. On recovery compare a known open, part-paid and externally settled invoice with the restored records. Confirm a held group and the age buckets, then refresh the service strip. Reopening the wall cannot send a charge, recreate a receipt or lift a hold.

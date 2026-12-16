@@ -5,7 +5,6 @@ import {
   formatClock,
   formatDateTime,
   formatSpan,
-  issueTitle,
   issueCount,
   fromStored,
   parseTime,
@@ -113,7 +112,7 @@ export function IncidentsView({
                   <Row key={incident.id} first={i === 0}>
                     <StatusMark level="ok" />
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={s.body}>{issueTitle(incident.service, incident.message)}</Text>
+                      <Text style={s.body}>{fromStored(incident).title}</Text>
                       <Text style={s.meta}>
                         {serviceName(incident.service)}, {incident.severity}
                         {opened != null && closed != null ? ", lasted " + formatSpan(opened, closed) : ""}
@@ -158,14 +157,14 @@ function Pages({ state, ops, issues, onOpenView }: { state: "open" | "resolved";
     <Button label="Reload list" onPress={page.reload} />
   </View>;
   return <View style={{ gap: 16 }}>
-    <IncidentRegister issues={(page.data?.incidents ?? []).map(fromStored)} resolved={state === "resolved"} stale={page.failing}/>
+    <IncidentRegister issues={(page.data?.incidents ?? []).map(row => fromStored(row, ops.data ?? undefined))} resolved={state === "resolved"} stale={page.failing}/>
     <Card title={state === "resolved" ? "Resolved incidents" : "Recorded incidents"} hint="Most recent activity first">
     {actions}
     {page.failing && <Text style={[s.hint,{color:c.warning}]}>Could not update this page. Reload to retry.</Text>}
     {!page.data && !page.failing && <Text style={s.meta}>Loading incidents…</Text>}
     {page.data?.incidents.length===0 && <Text style={s.meta}>No {state} incidents on this page.</Text>}
     {page.data?.incidents.map(record=>{
-      const issue = fromStored(record);
+      const issue = fromStored(record, ops.data ?? undefined);
       return state==="open" ? <IssueRow key={record.id} issue={issue} data={ops.data} nowMs={now} busy={ops.busy || page.failing}
         onAction={async (...args)=>{ const result=await ops.act(...args); page.reload(); return result; }} onOpenView={onOpenView}/> :
         <Row key={record.id}><StatusMark level="ok"/><View style={{flex:1}}>

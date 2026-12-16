@@ -814,6 +814,10 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Scheduler incident identifiers (#1192)
+
+In the Operations snapshot, `services` continues to report overall `background_jobs` coverage. A scheduler failure in `incidents` now uses `job:<id>`. Match it to `jobs[].id` on the reporting instance. Use the incident ID for acknowledgement and history. The previous grouped service can still appear in stored records. Per-job confirmation counters stay in the collector. The response includes job health, previous success and next run without another request.
+
 ## Sign-in and cover list reads (#1196)
 
 [issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and leaves pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
@@ -899,7 +903,8 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 | 2026-12-16 | 3.68 | Lookup records' `by` null when unknown; reused older answers leave `mm_used` out; `price_found_by` (#1182). Only these two paragraphs were checked. |
 | 2026-12-16 | 3.69 | Document how the five registered Backup NOC requests reach normal API access checks (#1185). |
 | 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
-| 2026-12-16 | 3.71 | Sign-in and cover list reads (#1196, scoped review). |
+| 2026-12-16 | 3.71 | Documented per-job keys and incident responses (#1192). |
+| 2026-12-16 | 3.72 | Sign-in and cover list reads (#1196, scoped review). |
 
 ## Private cost dashboard · #1169
 
