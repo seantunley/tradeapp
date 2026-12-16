@@ -2,11 +2,41 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createOrigin } from "./origin.mjs";
-import { config, workerModule } from "./publish.mjs";
+import { config, workerModule, previousChunks, startUpload } from "./publish.mjs";
 const video = "/media/tradeapp-intro.12345678.mp4";
 const vercel = JSON.parse(await readFile(new URL("../../../mobile/vercel.json",import.meta.url),"utf8"));
 const {policy,assets} = config(vercel,{[video]:{size:10}});
 const origin = createOrigin(policy);
+test("a new release retains one prior generation of lazy chunks, never the previous shell or private paths", async ()=>{
+  const item = {hash:"a".repeat(32),size:100};
+  const old = "/_expo/static/js/web/Market-" + "1".repeat(32) + ".js";
+  const next = "/_expo/static/js/web/Home-" + "2".repeat(32) + ".js";
+  const source = await workerModule("/* source */",policy,{
+    [old]:item, "/index.html":item, "/api/data":item, "/_expo/static/js/web/app.js":item,
+    [next]:{hash:"bad",size:100}
+  }).text();
+  const prior = previousChunks("--part\r\n"+source+"\r\n--part--");
+  assert.deepEqual({...prior},{[old]:item});
+  const current = {[next]:{...item,hash:"b".repeat(32)}};
+  const session = await startUpload(current,prior,async manifest=>({manifest,buckets:[]}));
+  assert.deepEqual(session.manifest,{...current,[old]:item});
+  assert.deepEqual({...previousChunks(await workerModule("",policy,current).text())},current);
+  assert.deepEqual(previousChunks("no previous index"),{});
+  const changed = {[old]:{...item,hash:"c".repeat(32)}};
+  assert.deepEqual(await startUpload(changed,prior,async manifest=>manifest),changed);
+});
+
+test("evicted prior chunks are removed before upload while retained chunks remain",async ()=>{
+  const a={hash:"a".repeat(32),size:100}, b={hash:"b".repeat(32),size:200};
+  const calls=[];
+  const current={current:{hash:"c".repeat(32),size:300}};
+  const result=await startUpload(current,{old:a,keep:b},async manifest=>{
+    calls.push(Object.keys(manifest));
+    return {buckets:[[current.current.hash,...(manifest.old?[a.hash]:[])]]};
+  });
+  assert.deepEqual(calls,[["old","keep","current"],["keep","current"]]);
+  assert.deepEqual(result.buckets,[[current.current.hash]]);
+});
 const js="/_expo/static/js/web/entry-1234.js";
 const fileTypes = { [js]:"text/javascript", "/manifest.webmanifest":"application/manifest+json",
   "/sw.js":"text/javascript", "/zxing_reader.wasm":"application/wasm" };

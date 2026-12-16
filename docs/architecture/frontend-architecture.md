@@ -623,6 +623,10 @@ flowchart TD
   S -->|No| D[Discard response]
 ```
 
+## Market cards and explicit site links (#1203)
+
+[useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from the two readable sites. Cars.co.za remains a selectable link without a pending count. Opening its popup still asks the server for the search URL. Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -734,3 +738,4 @@ flowchart TD
 | 2026-12-16 | 3.99 | Review of #1195. Corrected the register path, breadcrumb, typography and offer aggregate wording in the cockpit sections. |
 | 2026-12-16 | 3.100 | Web startup through the bound origin (#1196, scoped review). |
 | 2026-12-16 | 3.101 | Bounded desktop badge refresh across navigation (#1199). |
+| 2026-12-16 | 3.102 | Market cards and explicit site links (#1203, scoped review). |
