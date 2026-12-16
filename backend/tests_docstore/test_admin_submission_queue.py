@@ -55,6 +55,8 @@ def test_each_queue_state_has_its_cars_and_its_count(monkeypatch):
     assert ids == {"live": ["live", "live30", "no-tu"], "no_outcome": ["declined", "out"], "done": ["done", "done-no-tu"], "nodeal": ["lost"],
                    "archived": ["old", "old-no-tu"], "attention": ["declined", "no-tu"]}
     assert counts["state_counts"] == {"live": 3, "no_outcome": 2, "done": 2, "nodeal": 1, "archived": 2, "attention": 2}
+    # The Overview's rows: why each car needs attention, never a finished or archived car (#1126).
+    assert counts["attention_reasons"] == page["attention_reasons"] == {"no_value": 1, "check": 1}
     # The old buckets are as they were: the same keys, the same meaning.
     assert set(counts["counts"]) == {"incoming", "priced", "archived", "retracted"}
     assert counts["counts"]["archived"] == 2 and counts["counts"]["retracted"] == 1
