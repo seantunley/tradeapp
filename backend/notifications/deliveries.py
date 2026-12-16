@@ -131,9 +131,12 @@ PURGE_EVERY_S = 86400
 
 
 def start(background: set) -> None:
-    """At start-up: delivery rows past their keeping time are deleted daily (a single indexed range delete)."""
+    """At start-up (core/startup.py): delivery rows past their keeping time are deleted daily (a single indexed range
+    delete), and the layer's own scheduled emails start (feed_ending, hourly, #1130)."""
     import logging
     from core import job_loop
+    from notifications import feed_ending
+    feed_ending.start(background)
     log = logging.getLogger(__name__)
 
     async def once():

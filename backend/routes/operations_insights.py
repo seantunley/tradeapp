@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import importlib.util
 import hmac
+import logging
 import math
 import os
 import re
@@ -21,18 +22,39 @@ from urllib.parse import urlsplit
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from docstore import values
 from core import ops_telemetry, ops_workflows
 from core.ops_inbound import inbound
 from core.auth import require_admin
 from core.db import client
 from core.economy import connection_budget, diagnostic_budget
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/operations", tags=["operations"])
 _cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, seconds it stays fresh)
 
 
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.get("/billing/wall")
+async def billing_wall(response: Response, months_ago: int = Query(0, ge=0, le=11),
+                       details: bool = False, _admin: dict = Depends(require_admin)):
+    """One admin-only snapshot. The off state never opens the ledger or starts a billing job."""
+    from fastapi.responses import JSONResponse
+    from core.billing_wall import snapshot
+    from core.db import db
+
+    _no_store(response)
+    try:
+        async with asyncio.timeout(5.5):
+            return await snapshot(db, months_ago, details)
+    except Exception as exc:
+        # No SQL, customer details, provider error messages or traceback in the warning.
+        logger.warning("Billing wall unavailable (%s)", type(exc).__name__)
+        return JSONResponse({"detail": "Billing readings unavailable or beyond the display limit."},
+                            status_code=503, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/endpoints")
@@ -75,6 +97,7 @@ def traffic(now: float, minutes: int, outbound: list[dict], *, series_minutes: i
     """Use the same clock for every trace. The original flows route keeps its 15-minute chart."""
     return {"scope": "this instance", "accuracy": ops_telemetry.ACCURACY, "outbound_scope": ops_telemetry.OUTBOUND_SCOPE,
             "minutes": minutes, "inbound": ops_telemetry.endpoints.combined(minutes, now),
+            "provider_last_success": ops_telemetry.provider_successes(),
             "series": {"api": ops_telemetry.endpoints.series(now=now, minutes=ops_telemetry.WINDOW if wall else series_minutes),
                        "providers": {
                 r["key"]: ops_telemetry.traffic_series(r["key"], now, series_minutes) for r in outbound}}}
@@ -114,14 +137,26 @@ def topology_reading(snap: dict, th: dict, minutes: int, *, detail: bool, wall: 
         n = row["requests"]
         state = row["status"]
         note = f"{n} API request{'s' if n != 1 else ''} in {minutes} min" if n else f"No traffic in {minutes} min"
+        if row.get("latency_only"):
+            critical = state == "failed"
+            limit = th["api_p95_ms"]["crit" if critical else "warn"]
+            level = "critical" if critical else "warning"
+            metric = "slowest source p95" if "worst_peer_p95_ms" in row else "API p95"
+            latency = row.get("worst_peer_p95_ms", row["p95_ms"])
+            note += f", {metric} {latency:g} ms ({level} limit {limit:g} ms)"
         if not row["complete"]:
             note += " (partial window)"
         probe = statuses.get(name, {})
         if probe.get("source") == "configured HTTPS probe":
             state = max((state, probe["status"]), key=lambda s: _RANK.get(s, 0))
             note += ", health probe " + probe["status"]
+            if probe["status"] in ("failed", "degraded"):
+                row.pop("latency_only", None)
         statuses[name] = {"status": state, "source": note}
     graph = build(statuses)
+    for node in graph["nodes"]:
+        if sources.get(node["id"], {}).get("latency_only"):
+            node["latency_only"] = True
     graph.update(flows=outbound, instance=snap["instance"]["id"], observed_at=snap["observed_at"],
                  database_ms=snap["database"].get("latency_ms"), minutes=minutes)
     if detail:
@@ -172,6 +207,9 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict, *, minutes: int =
         if not names:
             continue
         rows = [r for r in flows if r["key"] in names and r["requests"]]
+        # A token check can expose an outage, but cannot prove email submission works.
+        if service["id"] == "email":
+            rows = [r for r in rows if r["key"] != ops_telemetry.POSTMARK_CHECK or r.get("failures")]
         if not rows:
             measured = {"status": "unknown", "source": f"no calls in the last {minutes} minutes"}
         else:
@@ -249,6 +287,7 @@ async def _database_now() -> dict:
     """Every figure within DB_DEADLINE of wall time, whatever it waits on (the pool, a connection, a lock, a query):
     at the deadline the reading is cut off, its connection released, and what arrived is returned."""
     out: dict = {"connections": None, "running": None, "waiting_locks": None, "cache_hit_ratio": None,
+                 "migration": {"status": "unknown"},
                  "deadlocks": None, "commits": None, "rollbacks": None, "temp_bytes": None, "tables": None,
                  "replication": {"status": "unknown", "replicas": []}, "instance_disk": _disk(),
                  "size": {"bytes": None, **_size_limit()}}
@@ -278,6 +317,17 @@ async def _fill(out: dict) -> None:
                     out[name] = await read()
                 except Exception:  # timed out, not permitted: unknown  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
                     pass
+
+            async def migration():
+                from core.db import db
+                from scripts.database_roles import RECORD, migration_evidence
+                row = await conn.fetchrow(
+                    f"SELECT doc->>'commit' AS commit, doc->>'environment' AS environment, "
+                    f"doc->>'prepared_at' AS prepared_at, doc->>'result' AS result, "
+                    f"doc->>'verified_at' AS verified_at, doc->>'last_failed_check' AS last_failed_check "
+                    f"FROM {db.migrations._tbl} WHERE _id = $1",
+                    values._key(RECORD), timeout=min(0.5, left()))
+                return migration_evidence(dict(row) if row else None)
 
             async def connections():
                 by_state = {r["state"] or "background": r["n"] for r in await fetch(
@@ -328,6 +378,8 @@ async def _fill(out: dict) -> None:
             await field("_stats", stats)
             await field("tables", tables)
             await field("replication", replication)
+            if left() > 0.2:
+                await field("migration", migration)
     except Exception:  # no connection within the deadline: everything stays unknown  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         pass
 

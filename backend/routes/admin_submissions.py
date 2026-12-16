@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import datetime, timezone
 from typing import Literal, Optional
 
 import docstore
@@ -15,10 +16,11 @@ from core.auth import require_admin
 from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
-from core.deals import _enrich_submissions_with_covers, compute_bucket
+from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
 from core.notifications import send_push
 from core.rewards import points_already_spent
-from core.util import now_utc
+from core.util import now_utc, parse_iso
+from core.value_estimate import latest_no_price
 from core.vin import VIN_RE, clean_vin, typed_vin
 
 router = APIRouter()
@@ -186,17 +188,66 @@ async def fetch_bimmer_spec_endpoint(sub_id: str, current: dict = Depends(requir
 ADMIN_QUEUE_CAP = 4000
 
 
+QUEUE_STATES = ("live", "no_outcome", "done", "nodeal", "archived", "attention")
+# What queue_state reads beyond what compute_bucket and the feed rule read (core.car_fields.DEAL).
+_STATE_EXTRA = {"deal.done": 1, "tu_values_trade": 1, "resubmit_in_progress": 1, "tu_values_fetched_at": 1,
+                **dict.fromkeys(("tu_values_attempt.at", "tu_values_attempt.trade", "tu_values_attempt.retail",
+                                 "tu_values_attempt.list_price"), 1)}  # latest_no_price's fields
+
+
+def _with_state(fields: dict) -> dict:
+    """A list projection plus what queue_state reads, for the counts snapshot and every page read alike."""
+    return {**{k: v for k, v in _STATE_EXTRA.items() if k.split(".")[0] not in fields}, **fields}
+
+
+def queue_state(sub: dict, bucket: str) -> tuple[Optional[str], bool]:
+    """The admin queue's state for a car, and whether it needs attention (#1126). One state per car, from the dealer app's
+    model (mobile/src/redesign/carStatus.ts): `archived` (the bucket), `done` / `nodeal` (the recorded outcome), `live`
+    (no outcome and still taking covers: the server's own rule, core.deals.open_for_cover) or `no_outcome`. A car
+    withdrawn for an edit (`retracted`) has none. `attention` overlaps live and no_outcome: a car not archived, with no
+    outcome recorded, that has no current TransUnion trade value or was declined ("Check valuation"). No current value
+    includes a newer answer without a price over an older valuation (core.value_estimate.latest_no_price, the app's
+    rule): the older figure is kept by design but no longer stands. A finished car is past acting on, so it never needs
+    attention."""
+    if bucket == "retracted":
+        return None, False
+    if bucket == "archived":
+        return "archived", False
+    done = (sub.get("deal") or {}).get("done")
+    no_value = sub.get("tu_values_trade") is None or latest_no_price(sub)
+    attention = done is None and (no_value or sub.get("status") == "declined")
+    if done is True:
+        return "done", attention
+    if done is False:
+        return "nodeal", attention
+    return ("live" if open_for_cover(sub) else "no_outcome"), attention
+
+
+def _classify(sub: dict) -> None:
+    sub["bucket"] = compute_bucket(sub)
+    sub["state"], sub["attention"] = queue_state(sub, sub["bucket"])
+
+
+def _in_state(sub: dict, state: Optional[str]) -> bool:
+    return state is None or (sub["attention"] if state == "attention" else sub["state"] == state)
+
+
 async def _admin_bucket_snapshot(fields):
     """Classify the bounded queue in page order. Counts-only callers request just the date fields."""
+    fields = _with_state(fields)
     counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
+    state_counts = dict.fromkeys(QUEUE_STATES, 0)
     rows = await db.submissions.find({}, fields).sort(
         [("created_at", -1), ("id", 1)]).limit(ADMIN_QUEUE_CAP + 1).to_list(ADMIN_QUEUE_CAP + 1)
     truncated = len(rows) > ADMIN_QUEUE_CAP
     rows = rows[:ADMIN_QUEUE_CAP]
     for sub in rows:
-        sub["bucket"] = compute_bucket(sub)
+        _classify(sub)
         counts[sub["bucket"]] += 1
-    return counts, rows, truncated
+        if sub["state"]:
+            state_counts[sub["state"]] += 1
+        state_counts["attention"] += sub["attention"]
+    return counts, rows, truncated, state_counts
 
 
 @router.get("/admin/submissions")
@@ -207,17 +258,21 @@ async def admin_list_submissions(
     offset: int = Query(0, ge=0, le=10000),
     recent: bool = False,
     omit_images: bool = False,
+    state: Optional[Literal["live", "no_outcome", "done", "nodeal", "archived", "attention"]] = None,
 ):
-    """Page through the admin queue. Bucket counts cover the newest 4,000 submissions."""
+    """Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters
+    by the car's real state (queue_state) beside `bucket`, which still works as before; each row carries both."""
     from core.cover_view import without_vendor_report
     from routes.submissions import _BUCKET_FIELDS, _LIST_FIELDS
     page_size = limit if limit is not None else ADMIN_QUEUE_CAP
-    is_filtered = bucket is not None and bucket != "all"
+    is_filtered = (bucket is not None and bucket != "all") or state is not None
     use_full_snapshot = limit is None and (offset == 0 or is_filtered) and not omit_images
-    fields = {k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS
-    counts, rows, counts_truncated = await _admin_bucket_snapshot(_LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
+    fields = _with_state({k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS)
+    counts, rows, counts_truncated, state_counts = await _admin_bucket_snapshot(
+        _LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
     if is_filtered:
-        rows = [row for row in rows if row["bucket"] == bucket and row.get("id")]
+        rows = [row for row in rows if row.get("id") and (bucket in (None, "all") or row["bucket"] == bucket)
+                and _in_state(row, state)]
         if recent and bucket == "incoming":
             # The four rows on cockpit Home use submission time, which may differ from creation time.
             rows.sort(key=lambda row: str(row.get("submitted_at") or row.get("created_at") or ""), reverse=True)
@@ -237,12 +292,18 @@ async def admin_list_submissions(
         subs = subs[:page_size]
     for sub in subs:
         without_vendor_report(sub)
-        sub["bucket"] = compute_bucket(sub)
+        _classify(sub)
         sub["front_photo"] = sub.pop("thumbnail", None)
+        sub["dealership_name"] = sub.get("company_name")
+        sub["submitter_name"] = sub.get("submitted_by_name") or sub.get("dealer_name")
+        deal = sub.get("deal") or {}
+        sub["outcome"] = {"done": deal.get("done"), "buyer_kind": (deal.get("buyer") or {}).get("kind"),
+                          "no_deal_reason": deal.get("no_deal_reason")}
     if bucket and bucket != "all":
         subs = [sub for sub in subs if sub["bucket"] == bucket]
-    await _enrich_submissions_with_covers(subs)
-    return {"submissions": subs, "counts": counts, "counts_truncated": counts_truncated, "archive_after_days": ARCHIVE_AFTER_DAYS,
+    subs = [sub for sub in subs if _in_state(sub, state)]
+    await _enrich_submissions_with_covers(subs)  # one read of every cover on the page: cover_count, top_cover_zar, feed_until...
+    return {"submissions": subs, "counts": counts, "state_counts": state_counts, "counts_truncated": counts_truncated, "archive_after_days": ARCHIVE_AFTER_DAYS,
             "truncated": truncated, "limit": page_size, "offset": offset,
             "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
@@ -251,8 +312,8 @@ async def admin_list_submissions(
 async def admin_submission_counts(current: dict = Depends(require_admin)):
     """Count the admin queue using the same bounded window as the list."""
     from routes.submissions import _BUCKET_FIELDS
-    counts, _, truncated = await _admin_bucket_snapshot(_BUCKET_FIELDS)
-    return {"counts": counts, "counts_truncated": truncated}
+    counts, _, truncated, state_counts = await _admin_bucket_snapshot(_BUCKET_FIELDS)
+    return {"counts": counts, "state_counts": state_counts, "counts_truncated": truncated}
 
 
 # No TradeAPP pricing (#331): a car is valued at its TransUnion trade value when it is submitted
@@ -337,6 +398,24 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 
+async def _highest_covers(matches: list) -> None:
+    """`highest_cover_zar` for the compare card (#1126): the highest standing cover (not declined or cancelled, the
+    lists' rule in core.deals) of each earlier valuation, from one read of two fields trimmed in Postgres (docstore's
+    aggregate would read whole rows). Not the lists' enrichment, which reads seven fields of every cover and looks up
+    the agents' names (#1126 review: bounded for a VIN with many matches; at most 50 cars)."""
+    ids = [m["id"] for m in matches if m.get("id")]
+    if not ids:
+        return
+    high: dict = {}
+    async for c in db.cover_offers.find({"submission_id": {"$in": ids}, "status": {"$nin": ["declined", "cancelled"]}},
+                                        {"_id": 0, "submission_id": 1, "price_zar": 1}):
+        price = c.get("price_zar")
+        if isinstance(price, (int, float)) and price > (high.get(c["submission_id"]) or 0):
+            high[c["submission_id"]] = price
+    for m in matches:
+        m["highest_cover_zar"] = high.get(m.get("id"))
+
+
 @router.get("/admin/submissions/{sub_id}/vin-history")
 async def admin_submission_vin_history(
     sub_id: str,
@@ -389,6 +468,12 @@ async def admin_submission_vin_history(
         "interior_condition": 1,
         "history_condition": 1,
         "unseen": 1,
+        # The car page's compare card (#1126): the overall word, accident damage, TransUnion's trade value.
+        "overall_condition": 1,
+        "accident_damage": 1,
+        "accident_damage_types": 1,
+        "tu_values_trade": 1,
+        "price_source": 1,
         "dealer_id": 1,
         "dealership_id": 1,
         "submitted_by_name": 1,
@@ -405,6 +490,7 @@ async def admin_submission_vin_history(
         projection,
     ).sort("created_at", -1)
     matches = await cursor.to_list(50)
+    await _highest_covers(matches)
 
     # Hoist deal.dealer_offer_zar to top level so the frontend compare
     # card can render "Dealer Offer" without walking the deal object,
@@ -421,3 +507,173 @@ async def admin_submission_vin_history(
             m["dealer_offer_zar"] = deal.get("dealer_offer_zar")
 
     return {"vin": vin, "matches": matches, "match_count": len(matches)}
+
+
+RECORDS_CAP = 100
+
+
+def _text(value) -> Optional[str]:
+    """A stored time as ISO text (most are text already; the TransUnion log keeps a datetime)."""
+    return value.isoformat() if hasattr(value, "isoformat") else (value or None)
+
+
+def _newest(rows: list, key: str) -> list:
+    """Newest first, capped. Times are stored UTC; the screens show SAST."""
+    floor = datetime.min.replace(tzinfo=timezone.utc)
+    return sorted(rows, key=lambda r: parse_iso(r.get(key)) or floor, reverse=True)[:RECORDS_CAP]
+
+
+async def _names(collection: str, ids) -> dict:
+    ids = [i for i in dict.fromkeys(ids) if i]
+    if not ids:
+        return {}
+    rows = await db[collection].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(ids))
+    return {r["id"]: r.get("name") for r in rows}
+
+
+async def _record_documents(sub: dict) -> list:
+    """The latest stored copy of each PDF kind and audience, with how many versions are kept. Metadata only: the
+    `stored` field (the PDF, or its pointer) is never read, a projection trimmed in Postgres."""
+    rows = await db.stored_documents.find(
+        {"submission_id": sub["id"]}, {"_id": 0, "kind": 1, "audience": 1, "version": 1, "created_at": 1, "size_bytes": 1},
+    ).to_list(300)  # at most MAX_PER_CAR (80) are kept per car
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault((r.get("kind"), r.get("audience")), []).append(r)
+    agents = [a[6:] for _, a in groups if isinstance(a, str) and a.startswith("agent:")]
+    user_dealership = {u["id"]: u.get("dealership_id") for u in await db.users.find(
+        {"id": {"$in": agents}}, {"_id": 0, "id": 1, "dealership_id": 1}).to_list(len(agents) or 1)} if agents else {}
+    dealerships = await _names("dealerships", user_dealership.values())
+    out = []
+    for (kind, audience), versions in groups.items():
+        latest = max(versions, key=lambda r: r.get("version") or 0)
+        base, _, edition = (kind or "").partition(":")
+        if audience and audience.startswith("agent:"):
+            for_name = dealerships.get(user_dealership.get(audience[6:]))
+        else:
+            for_name = sub.get("company_name")
+        out.append({"kind": base, "edition": (edition or "standard") if base == "valuation" else (edition or None),
+                    "audience": "agent" if (audience or "").startswith("agent:") else "owner", "for_name": for_name,
+                    "version": latest.get("version"), "versions": len(versions), "created_at": _text(latest.get("created_at")),
+                    "size_bytes": latest.get("size_bytes")})  # no seal state: stored rows don't record it
+    return _newest(out, "created_at")
+
+
+async def _record_charges(sub: dict) -> list:
+    """Billing charges for this car. A charge row names no car, so they are found by their keys: `trust:<car>` and
+    `report:<order>` for the car's report orders and its ownership order (billing/capture.py). A repeat lookup of a
+    supplier history report is keyed `report:<order>:<time>` and is not found. No amounts: prices live in Lago."""
+    from billing import items
+    guid = ((((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ack")) or {}).get("client_guid")
+    orders = await db.report_orders.find({"submission_id": sub["id"]}, {"_id": 0, "id": 1}).to_list(200)
+    keys = [f"trust:{sub['id']}", *([f"report:{guid}"] if guid else []), *(f"report:{o['id']}" for o in orders if o.get("id"))]
+    rows = await db["billing_charges"].find(
+        {"id": {"$in": keys}}, {"_id": 0, "item": 1, "at": 1, "payer": 1}).to_list(len(keys))
+    pay = lambda r: (r.get("payer") or "")  # noqa: E731
+    dealerships = await _names("dealerships", [pay(r)[4:] for r in rows if pay(r).startswith("dlr-")])
+    groups = await _names("dealer_groups", [pay(r)[4:] for r in rows if pay(r).startswith("grp-")])
+    return _newest([{"item": items.ITEMS.get(r.get("item"), r.get("item")), "at": _text(r.get("at")),
+                     "payer_name": (dealerships if pay(r).startswith("dlr-") else groups).get(pay(r)[4:])} for r in rows], "at")
+
+
+async def _record_shares(sub: dict) -> list:
+    """Shared links (#1092) for the car: when made, when they end, and whether they still work. A link's id is its
+    secret's hash: never returned. Expired rows are deleted by the TTL, so older ones are gone; links aren't revoked or
+    counted when opened."""
+    rows = await db.share_links.find({"submission_id": sub["id"]}, {"_id": 0, "created_at": 1, "expires_at": 1}).sort(
+        "created_at", -1).limit(RECORDS_CAP).to_list(RECORDS_CAP)  # the newest, chosen in the query before the cap
+    now = datetime.now(timezone.utc)
+    return _newest([{"created_at": r.get("created_at"), "expires_at": r.get("expires_at"),
+                     "status": "active" if (parse_iso(r.get("expires_at")) or now) > now else "expired"} for r in rows], "created_at")
+
+
+_CONTACT = re.compile(r"@|\+?\d[\d\s()-]{6,}")
+
+
+def _display_name(name) -> Optional[str]:
+    """A person's name for the records, or None. The lookup log falls back to the account's email when the name is blank
+    (routes/market_values.py), and the records carry no contact details: such a name is dropped, old rows included."""
+    name = name.strip() if isinstance(name, str) else ""
+    return name if name and not _CONTACT.search(name) else None
+
+
+def _lookup_result(r: dict) -> str:
+    """found: a trade or retail value. no_match: TransUnion confirmed it found no car (MSG039). no_price: anything else
+    without a value, such as a recognised car (a code, perhaps a list price) with no trade or retail value yet."""
+    if r.get("trade") is not None or r.get("retail") is not None:
+        return "found"
+    return "no_match" if str(r.get("result_code") or "").upper() == "MSG039" else "no_price"
+
+
+def _found_by(known: bool, mm_used) -> Optional[str]:
+    """How a lookup asked TransUnion: by the car's M&M code, by the VIN, or None when the row doesn't say (#1182)."""
+    return ("mm_code" if mm_used else "vin") if known else None
+
+
+async def _record_tu_lookups(sub: dict) -> list:
+    """TransUnion lookups for the car: the logged ones for its VIN and the quote it was valued at (`tu_lookup_log`), the
+    car's own last answer (`tu_values_attempt`, or for a car valued before that was kept, its valuation's lookup time)
+    and its last failure (`tu_values_failure`). Only the last lookup made from the car itself is kept, so earlier ones
+    are not listed. `by` is `mm_code` or `vin` only when the row records the code it was asked by (`mm_used`, from #1122:
+    null means by the VIN); a row from before that, or a failure from before #1182, has `by` null: unknown, never
+    assumed to be the VIN (#1182). The valuation's own row, added when its lookup isn't otherwise listed, takes the way
+    the car records for that valuation (`tu_values_found_by`), when it records one (#1184)."""
+    vin = clean_vin(sub.get("vin"))
+    match = [{"vin": vin}] if vin else []
+    if sub.get("tu_quote_id"):
+        match.append({"id": str(sub["tu_quote_id"])[:64]})
+    logged = await db.tu_lookup_log.find(
+        {"$or": match}, {"_id": 0, "id": 1, "timestamp": 1, "fetched_at": 1, "mm_used": 1, "trade": 1, "retail": 1,
+                         "mm_code": 1, "result_code": 1, "user_name": 1},
+    ).sort("timestamp", -1).limit(RECORDS_CAP).to_list(RECORDS_CAP) if match else []
+    # A logged lookup's two times, as moments: the car copies a quote's `timestamp` to tu_values_fetched_at
+    # (services/tu_valuation.py) a few ms after its `fetched_at`, so both forms identify it.
+    seen = {parse_iso(_text(r.get(k))) for r in logged for k in ("fetched_at", "timestamp")} - {None}
+    attempt = sub.get("tu_values_attempt") or {}
+    rows = [{"at": _text(r.get("timestamp") or r.get("fetched_at")), "known": "mm_used" in r, "mm_used": r.get("mm_used"),
+             "trade": r.get("trade"),
+             "retail": r.get("retail"), "mm_code": r.get("mm_code"), "result_code": r.get("result_code"),
+             "who": _display_name(r.get("user_name"))} for r in logged]
+    quote_listed = bool(sub.get("tu_quote_id")) and str(sub["tu_quote_id"])[:64] in {r.get("id") for r in logged}
+    if attempt.get("at") and parse_iso(attempt["at"]) not in seen:
+        rows.append({"at": attempt["at"], "known": "mm_used" in attempt, "mm_used": attempt.get("mm_used"),
+                     "trade": attempt.get("trade"),
+                     "retail": attempt.get("retail"), "mm_code": attempt.get("mm_code"),
+                     "result_code": attempt.get("result_code"), "who": None})
+    elif (not attempt.get("at") and sub.get("tu_values_fetched_at") and not quote_listed
+          and parse_iso(_text(sub["tu_values_fetched_at"])) not in seen):
+        # A car valued before answers were kept (`tu_values_attempt`, #553), whose lookup isn't in the log, still has
+        # its valuation's lookup on record.
+        way = sub.get("tu_values_found_by")  # how this valuation was found, kept with it from #1122
+        rows.append({"at": _text(sub["tu_values_fetched_at"]), "known": False, "mm_used": None,
+                     "way": way if way in ("mm_code", "vin") else None,
+                     "trade": sub.get("tu_values_trade"),
+                     "retail": sub.get("tu_values_retail"), "mm_code": sub.get("tu_values_mm_code"),
+                     "result_code": None, "who": None})
+    out = [{"at": r["at"], "by": r.get("way") or _found_by(r["known"], r["mm_used"]), "mm_used": r["mm_used"] or None,
+            "result": _lookup_result(r), "mm_code": r["mm_code"], "trade_zar": r["trade"], "retail_zar": r["retail"],
+            "who": r["who"]}
+           for r in rows]
+    failure = sub.get("tu_values_failure") or {}
+    if failure.get("at"):
+        out.append({"at": failure["at"], "by": _found_by("mm_used" in failure, failure.get("mm_used")),
+                    "mm_used": failure.get("mm_used") or None, "result": "error", "mm_code": None, "trade_zar": None,
+                    "retail_zar": None,
+                    "who": None})
+    return _newest(out, "at")
+
+
+@router.get("/admin/submissions/{sub_id}/records")
+async def admin_submission_records(sub_id: str, current: dict = Depends(require_admin)):
+    """What was made and spent for a car, for the admin car page's Documents tab and TransUnion lookups (#1126): the
+    stored Trust Report copies, billing charges, shared links and TransUnion lookups, each newest first, at most 100.
+    Metadata only: never a PDF, a link's secret, an ID number or a contact detail. One small read of the car
+    and one small read of each source; nothing is fetched from a supplier."""
+    sub = await db.submissions.find_one({"id": sub_id}, {
+        "_id": 0, "id": 1, "vin": 1, "company_name": 1, "tu_quote_id": 1, "tu_values_attempt": 1, "tu_values_failure": 1,
+        "tu_values_fetched_at": 1, "tu_values_trade": 1, "tu_values_retail": 1, "tu_values_mm_code": 1,
+        "tu_values_found_by": 1, "reports.kredo_cartrust.ack.client_guid": 1})
+    if not sub:
+        raise HTTPException(404, "Submission not found")
+    return {"documents": await _record_documents(sub), "charges": await _record_charges(sub),
+            "shares": await _record_shares(sub), "tu_lookups": await _record_tu_lookups(sub)}

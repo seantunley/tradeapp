@@ -142,11 +142,20 @@ def recent_strong_auth(token: str) -> bool:
 
 
 # Testing only (core.config.MFA_TEST_OFF). A password-only sign-in it allows is tagged "tst" in the token's amr and
-# counts only while the switch is on, the account is still listed, and the token was issued since the switch was last
-# turned on (`since`, kept in the database by load_mfa_test_since at start-up), so turning it off ends those sessions
-# and turning it on again doesn't revive them. A download grant issued from such a session lives its own 5 minutes.
+# counts only while the switch is on, the account is still listed, and the token was issued since that account was last
+# listed with the switch on (`accounts`, kept in the database by load_mfa_test_since at start-up), so turning it off ends
+# those sessions, and turning it on again or listing an account again doesn't revive them. Each account keeps its own
+# time: adding or removing someone else doesn't end its sessions (#1129). A download grant issued from such a session
+# lives its own 5 minutes.
 TEST_AMR = "tst"
-MFA_TEST = {"since": 0.0}
+MFA_TEST: dict = {"accounts": {}}
+
+
+def _test_account(email: Optional[str]) -> str:
+    """An account's key in the switch's record ("*" locally, where an empty list means every account): a hash, so the
+    record holds no addresses."""
+    import hashlib
+    return hashlib.sha256((email or "").strip().lower().encode()).hexdigest() if MFA_TEST_OFF_EMAILS else "*"
 
 
 def mfa_test_off(email: Optional[str]) -> bool:
@@ -156,34 +165,42 @@ def mfa_test_off(email: Optional[str]) -> bool:
 
 def test_session_ok(claims: dict, email: Optional[str] = None) -> bool:
     """A "tst" (password-only, switch on) session that still counts. `email`: the account as it is now."""
+    email = email if email is not None else claims.get("email")
+    since = MFA_TEST["accounts"].get(_test_account(email))
     return (TEST_AMR in (claims.get("amr") or ()) and "pwd" in (claims.get("amr") or ())
-            and mfa_test_off(email if email is not None else claims.get("email"))
-            and float(claims.get("iat") or 0) >= MFA_TEST["since"])
+            and mfa_test_off(email) and since is not None and float(claims.get("iat") or 0) >= since)
 
 
 async def load_mfa_test_since() -> None:
-    """At start-up: when the switch is turned on, or its list of accounts changes in any way (an account removed and
-    added back included), sessions it allows start counting from now. Read and written under one lock, so two
-    servers starting together agree. Meant for one development server: a replica still running the old settings
-    keeps them until it is replaced."""
+    """At start-up: an account newly listed while the switch is on (the switch turned on, the account added, or removed
+    and added back) has its sessions counted from now; an account that stays listed keeps its time. Read and written
+    under one lock, so two servers starting together agree. Meant for one development server: a replica still running
+    the old settings keeps them until it is replaced."""
     import hashlib
 
     import docstore
     key = {"_id": "mfa_test_off"}
-    listed = hashlib.sha256(",".join(sorted(MFA_TEST_OFF_EMAILS)).encode()).hexdigest() if MFA_TEST_OFF else None
     async with docstore.transaction(db):
         await docstore.lock("mfa-test-off")
         doc = await db.operations_settings.find_one(key) or {}
         if not MFA_TEST_OFF:
             if doc.get("on"):
-                await db.operations_settings.update_one(key, {"$set": {"on": False, "listed": None}})
+                await db.operations_settings.update_one(key, {"$set": {"on": False, "listed": None, "accounts": {}}})
+            MFA_TEST["accounts"] = {}
             return
-        if not doc.get("on") or doc.get("listed") != listed:
-            doc = {"on": True, "listed": listed, "since": datetime.now(timezone.utc).timestamp()}
-            await db.operations_settings.update_one(key, {"$set": doc}, upsert=True)
+        kept = dict(doc.get("accounts") or {}) if doc.get("on") else {}
+        # The record before #1129 held one time for the whole list and a hash of it: the same list keeps that time.
+        if doc.get("on") and "accounts" not in doc and doc.get("listed") == hashlib.sha256(
+                ",".join(sorted(MFA_TEST_OFF_EMAILS)).encode()).hexdigest():
+            kept = {_test_account(e): doc["since"] for e in MFA_TEST_OFF_EMAILS or ("",)}
+        now = datetime.now(timezone.utc).timestamp()
+        accounts = {k: float(kept.get(k, now)) for k in {_test_account(e) for e in MFA_TEST_OFF_EMAILS or ("",)}}
+        if not doc.get("on") or doc.get("accounts") != accounts:
+            await db.operations_settings.update_one(key, {"$set": {"on": True, "listed": None, "since": None,
+                                                                    "accounts": accounts}}, upsert=True)
             logger.warning("MFA_TEST_OFF is on for %d listed account(s): two-factor sign-in is off for them.",
                            len(MFA_TEST_OFF_EMAILS))
-    MFA_TEST["since"] = float(doc["since"])
+    MFA_TEST["accounts"] = accounts
 
 
 def _epoch(user: dict) -> int:

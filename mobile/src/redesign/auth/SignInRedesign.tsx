@@ -10,6 +10,7 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import { signInError } from "@/src/features/auth/signInError";
+import { returningToCover } from "@/src/navigation/returnTo";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
 import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
@@ -139,6 +140,12 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
         <View style={s.notice} testID="login-notice">
           <Info size={21} color={C.amber} />
           <Text role="status" accessibilityLiveRegion="polite" style={s.noticeText}>{x.notice}</Text>
+        </View>
+      ) : null}
+      {returningToCover() ? (
+        <View style={s.notice} testID="login-cover-note">
+          <Info size={21} color={C.amber} />
+          <Text style={s.noticeText}>Sign in to give cover. You&apos;ll go straight to the shared car.</Text>
         </View>
       ) : null}
       <Labelled label="Email" labelStyle={s.label}>

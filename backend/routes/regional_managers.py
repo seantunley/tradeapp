@@ -145,16 +145,17 @@ async def set_regional_scope(user_id: str, payload: RegionalAssignment, request:
 async def dealer_directory(response: Response, q: str = Query("", max_length=120, pattern=r"^[^\x00]*$"),
                            province: str = Query("", max_length=40, pattern=r"^[^\x00]*$"), group_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
                            status: Literal["all", "current", "with_archived_users", "active", "suspended", "archived"] = "all",
+                           dealership_id: str = Query("", max_length=100, pattern=r"^[^\x00]*$"),
                            after: str = Query("", max_length=2048), limit: int = Query(50, ge=1, le=100),
                            current: dict = Depends(require_directory_reader)):
-    """Read a bounded page of dealerships and counts in the caller's scope."""
+    """Read a bounded page of dealerships and counts in the caller's scope, or one of them by `dealership_id`."""
     response.headers["Cache-Control"] = "private, no-store"
     if is_regional(current) and status == "with_archived_users":
         raise HTTPException(403, "Administrator access required")
     boundary = current.get("reporting_group_id") if is_regional(current) else None
     if boundary and group_id and group_id != boundary:
         return {"dealerships": [], "next_after": None}
-    return await directory_page(db, await dealership_scope(current), q, province, group_id, status, after, limit, boundary)
+    return await directory_page(db, await dealership_scope(current), q, province, group_id, status, after, limit, boundary, dealership_id)
 
 
 @router.get("/admin/dealer-directory/hierarchy")
@@ -198,9 +199,12 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
                doc->>'surname' AS surname, doc->>'email' AS email, doc->>'mobile' AS mobile,
                doc->>'province' AS province, doc->>'status' AS status, doc->>'created_at' AS created_at,
                doc->>'role' AS role, doc->>'referral_code' AS referral_code,
+               (doc ? 'onboarding_details_enc') AS full_application,
                coalesce(doc->>'created_at','') COLLATE "C" AS sort_key
         FROM {requests._tbl} r
         WHERE doc->>'status' IN ('new', 'pending', 'under_review')
+          -- past its purge date it can't be decided (onboarding.open_filter), so it isn't listed (#724 review)
+          AND (NOT doc ? 'purge_at' OR (doc->>'purge_at') COLLATE "C" > $6)
           AND ($1::text IS NULL OR (coalesce(doc->>'created_at','') COLLATE "C", (doc->>'id') COLLATE "C") < ($1, $5))
           AND NOT EXISTS (SELECT 1 FROM {db.users._tbl} u WHERE lower(u.doc->>'email') = lower(r.doc->>'email')
                           AND coalesce(u.doc->>'deleted_at','') = '')
@@ -210,7 +214,7 @@ async def dealer_applications(response: Response, q: str = Query("", max_length=
         ORDER BY sort_key DESC, (doc->>'id') COLLATE "C" DESC LIMIT $4
     """
     async with docstore._acquire(await requests._conn_pool()) as conn:
-        rows = await conn.fetch(sql, stamp, province, q.strip(), limit + 1, last)
+        rows = await conn.fetch(sql, stamp, province, q.strip(), limit + 1, last, datetime.now(timezone.utc).isoformat())
     return {"applications": [{k: v for k, v in row.items() if k != "sort_key"} for row in rows[:limit]],
             "next_after": next_cursor(rows, limit)}
 

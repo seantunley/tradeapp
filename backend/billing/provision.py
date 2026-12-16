@@ -84,10 +84,14 @@ async def provision_payer(lago: Lago, rec: dict, payer: dict, cat: dict, since: 
     return digest
 
 
-async def end_payer(lago: Lago, payer_id: str) -> None:
-    """Terminate a payer's subscription: Lago invoices the days used. One it no longer has is already ended."""
+async def end_payer(lago: Lago, payer_id: str) -> str | None:
+    """Terminate a payer's subscription: Lago invoices the days used. Returns Lago's termination time, or None when it
+    had no subscription to end (already ended: its time isn't known here)."""
     try:
-        await lago.ok("DELETE", f"/subscriptions/{sub_id(payer_id)}")
+        sub = (await lago.ok("DELETE", f"/subscriptions/{sub_id(payer_id)}")).get("subscription")
     except LagoRefused as e:
         if str(e) != "HTTP 404":
             raise
+        return None
+    at = sub.get("terminated_at") if isinstance(sub, dict) else None
+    return at if isinstance(at, str) else None

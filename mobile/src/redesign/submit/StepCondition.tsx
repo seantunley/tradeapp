@@ -6,6 +6,7 @@ import { ACCIDENT_DAMAGE_OPTIONS, PAINT_QUALITY_OPTIONS, PHOTO_ORDER } from "@/s
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { body, TYPE } from "../fonts";
+import { move, phoneMotion } from "../phoneMotion";
 import { NavIcon } from "../NavIcon";
 import { C, radius, useDesk } from "../tokens";
 import { Box, Grid, Pill, PillRow, Pills } from "./controls";
@@ -17,6 +18,19 @@ const PHOTO_LABEL: Record<string, string> = {
   front_quarter: "Front quarter", front: "Front", driver_side: "Driver's side", passenger_side: "Passenger side", rear: "Rear", interior: "Interior",
 };
 
+// The existing image loads once. Only a new or replaced shot moves, never
+// the six images restored together when revisiting the step.
+function PhonePhoto({ uri, slot }: { uri?: string | null; slot: string }) {
+  const image = React.useRef<Image>(null);
+  const last = React.useRef(uri);
+  if (!uri) return null;
+  return <Image source={{ uri }} ref={image} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]}
+    resizeMode="cover" testID={`photo-preview-${slot}`} onLoad={() => {
+      if (last.current !== uri) move(image.current, 180, "translateY(-6px) scale(.96)");
+      last.current = uri;
+    }} />;
+}
+
 export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number }) {
   const desk = useDesk();
   const rating: Record<Area, [number | null, (n: number) => void]> = {
@@ -27,6 +41,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
     vm.setOverallCondition(word);
     PRESET[word].forEach((p, i) => rating[AREAS[i][0]][1](PILL_SCORE[p]));
   };
+  const animatePhotos = !desk && phoneMotion();
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
   const touch = isTouchScreen();
   const yesNo = (label: string, v: boolean, set: (b: boolean) => void, id: string) => (
@@ -68,7 +83,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                   style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
                     uri ? { borderStyle: "solid", borderColor: C.white } : { borderColor: hovered ? C.sand : C.fog }]}>
                   {/* A taken photo shows itself under its name and a tick (owner, 5 December 2026); tap to replace it. */}
-                  {uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
+                  {animatePhotos ? <PhonePhoto uri={uri} slot={key} /> : uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
                   <NavIcon name={uri ? "check" : "plus"} size={22} color={uri ? C.white : C.sand} />
                   <Text numberOfLines={1} style={[body(600), { fontSize: 12, lineHeight: 18, color: uri ? C.white : C.sand }]}>{PHOTO_LABEL[key]}</Text>
                 </Pressable>

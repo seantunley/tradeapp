@@ -1,0 +1,103 @@
+import { beforeEach, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { BackHandler, Platform } from "react-native";
+import React from "react";
+import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
+
+// Exercise the real wizard, validation order, draft step and submit boundary. The panel
+// editor has its own tests with real controls and photos in extrasPanels.
+let mockVehicle: any;
+const mockCheck = jest.fn<() => Promise<string | null>>();
+const mockBack = jest.fn();
+jest.mock("expo-router", () => ({ useIsFocused: () => true, useRouter: () => ({ canGoBack: () => true, back: mockBack }) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { role: "dealer" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
+  useActingDealership: () => null,
+  SubmitDealershipPicker: () => null,
+  submitDealershipId: () => null,
+}));
+jest.mock("@/src/features/submit/useSubmitVehicle", () => ({ useSubmitVehicle: () => mockVehicle }));
+jest.mock("@/src/features/submit/useTuQuote", () => ({
+  useTuQuote: () => ({ id: "quote", state: "ok", trade: 215000 }),
+}));
+jest.mock("@/src/redesign/submit/useCatalogue", () => ({ useCatalogue: () => ({ check: mockCheck }) }));
+jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} }));
+jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
+jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
+jest.mock("@/src/redesign/submit/StepCondition", () => ({ StepCondition: () => null }));
+jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
+
+beforeEach(() => {
+  mockCheck.mockReset().mockResolvedValue(null);
+  mockVehicle = {
+    loadedDraftId: null,
+    loadedWizardStep: null,
+    bodyType: "SUV",
+    photos: {},
+    overallCondition: "Good",
+    validateStep: jest.fn(() => null),
+    saveAsDraft: jest.fn(async () => true),
+    setError: jest.fn(),
+    handleSubmit: jest.fn(),
+  };
+});
+const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+
+it.each(["ios", "android", "web"] as (typeof Platform.OS)[])("saves the current step and starts a blank vehicle on %s", async device => {
+  const os = Platform.OS;
+  try {
+    Platform.OS = device;
+    await render(<SubmitRedesign />);
+    await press("continue");
+    await press("continue");
+    expect(screen.getByText("Step 3 of 4")).toBeTruthy();
+    await press("save-draft");
+    expect(mockVehicle.saveAsDraft).toHaveBeenCalledWith(3);
+    expect(screen.getByText("Step 1 of 4")).toBeTruthy();
+    expect(mockVehicle.handleSubmit).not.toHaveBeenCalled();
+  } finally {
+    Platform.OS = os;
+  }
+});
+it("uses Android Back for each previous step before leaving the wizard", async () => {
+  const os = Platform.OS;
+  const listener = jest.spyOn(BackHandler, "addEventListener");
+  try {
+    Platform.OS = "android";
+    mockVehicle.loadedDraftId = "X";
+    mockVehicle.loadedWizardStep = 4;
+    const view = await render(<SubmitRedesign />);
+    const back = () => act(async () => {
+      const handler = listener.mock.calls.at(-1)![1];
+      expect(handler({ type: "hardwareBackPress", timeStamp: Date.now() })).toBe(true);
+    });
+    for (const step of [3, 2, 1]) {
+      await back();
+      expect(screen.getByText(`Step ${step} of 4`)).toBeTruthy();
+    }
+    expect(mockBack).not.toHaveBeenCalled();
+    await back();
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  } finally {
+    listener.mockRestore();
+    Platform.OS = os;
+  }
+});
+it("resumes a desktop review draft at the final phone step and checks prior fields before submission", async () => {
+  mockVehicle.loadedDraftId = "draft";
+  mockVehicle.loadedWizardStep = 5;
+  mockVehicle.overallCondition = null;
+  const view = await render(<SubmitRedesign />);
+  expect(screen.getByText("Step 4 of 4")).toBeTruthy();
+  await press("submit");
+  expect(mockVehicle.setError).toHaveBeenLastCalledWith("Choose the overall condition.");
+  expect(screen.getByText("Step 3 of 4")).toBeTruthy();
+  expect(mockCheck).not.toHaveBeenCalled();
+  mockVehicle.overallCondition = "Good";
+  await view.rerender(<SubmitRedesign />);
+  await press("continue");
+  await press("submit");
+  expect(mockCheck).toHaveBeenCalledTimes(1);
+  expect(mockVehicle.handleSubmit).toHaveBeenCalledWith("quote");
+});

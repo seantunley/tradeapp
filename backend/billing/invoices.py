@@ -260,3 +260,25 @@ def _utc(ts: str, plus_s: int = 0) -> str:
     """Lago's time as the ISO form the charge rows use (UTC, +00:00), so the store compares like with like."""
     t = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(timezone.utc) + timedelta(seconds=plus_s)
     return t.isoformat()
+
+
+# ---------------------------------------------------------------- the period as Lago billed it
+
+def lago_zone(period_to: str) -> timezone:
+    """The zone Lago bills a period in, read off the period itself: a calendar period ends on the last second of a day
+    there. Lago without a licence ignores the customer's SAST zone and bills UTC months (#1206, #1207); a licensed one
+    would bill SAST ones. Reading it off the period keeps the dates Lago's own either way."""
+    nxt = datetime.fromisoformat(_utc(period_to, 1))
+    past = nxt - nxt.replace(hour=0, minute=0, second=0, microsecond=0)  # Lago's midnight, as a time of day in UTC
+    return timezone(-past if past <= timedelta(hours=12) else timedelta(days=1) - past)
+
+
+def dated(inv: dict) -> dict:
+    """The invoice with its period as the dates Lago billed (YYYY-MM-DD), for screens and the tax invoice. A December
+    period that ends at 2026-12-31T23:59:59Z ends on 31 December, not on 1 January as its SAST time would say."""
+    try:
+        zone = lago_zone(inv["period_to"])
+        days = {k: datetime.fromisoformat(_utc(inv[k])).astimezone(zone).date().isoformat() for k in ("period_from", "period_to")}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return inv  # no period (yet): as it is
+    return {**inv, **days}

@@ -7,8 +7,6 @@ import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import CircleX from "lucide-react-native/icons/circle-x";
 import { body } from "../fonts";
-import { Gauge } from "../Gauge";
-import { coverGauge } from "../give/view";
 import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { ScrollRegion } from "../ScrollRegion";
@@ -21,25 +19,21 @@ import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from ".
 import { CoverTradingDesk } from "./CoverTradingDesk";
 import { coverChange, coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { D, ds } from "./desktopStyles";
+import { MileageForAge } from "./MileageForAge";
 import type { VehicleScreen } from "./useVehicleScreen";
 
-/** The percentage takes the colour of the dial's zone the needle is in. */
+/** The percentage is red below trade, green inside the trade band and amber above it. */
 const BAND_COLOR = { below: D.red, inside: D.green, above: D.amber };
 
 function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
   const value = coverPosition(x.covers, x.tu.trade);
   const high = value?.highest ?? x.covers.find(c => isOpen(c) && Number.isFinite(c.price_zar) && c.price_zar > 0)?.price_zar;
-  const scale = coverGauge(value ? x.tu.trade : null, null, high) ?? { min: -10, max: 10, lo: -5, hi: 5 };
   const comparison = !value ? "—" : value.percent === 0 ? "At trade" :
     `${Math.abs(value.percent).toFixed(1)}% ${value.percent > 0 ? "above" : "below"}`;
   const label = x.tu.estimate ? "vs estimated trade" : "vs trade value";
-  return <View style={s.summary} testID="cover-gauge">
-    <View style={s.instrument}>
-      <Gauge width={large ? 236 : 162} {...scale} val={x.tu.trade ?? undefined}
-        amount={high ?? 0} title="Highest cover" caption={comparison}
-        coverComparison={{ estimated: x.tu.estimate, hasAmount: !!value, hasReference: !!value, dialOnly: true }} />
-    </View>
-    <View style={s.metric}>
+  // The trade needle gave way to the mileage chart above (owner, 15 Dec 2026, #1101); the two figures stay.
+  return <View style={s.summary} testID="cover-summary">
+    <View style={[s.metric, s.firstMetric]}>
       <Text style={ds.text}>Highest cover</Text>
       <Text style={[s.figure, large && s.big]} testID="highest-cover">{rand(high)}</Text>
     </View>
@@ -98,7 +92,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
   const [sort, setSort] = useState<TableSort>({ key: "amount", dir: -1 });
   const columns = [
     { key: "dealer", label: "Dealer", style: ds.dealer, value: coverDealerName },
-    { key: "amount", label: "Cover", style: ds.amount, value: (c: Cover) => c.price_zar },
+    { key: "amount", label: "Cover", style: [ds.amount, s.amount], value: (c: Cover) => c.price_zar },
     { key: "change", label: "Change", style: ds.versus, value: (c: Cover) => {
       const change = coverChange(c, now);
       return typeof change === "number" ? change : null;
@@ -118,6 +112,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
         </Pressable>
       </View>
+      <MileageForAge sub={x.sub} now={now} />
       {x.committed ? null : <CoverSummary x={x} large={large} />}
       {truncated ? <Text style={ds.small}>Showing {covers.length} covers, open covers first.</Text> : null}
       <View role="table" accessibilityLabel="Covers on this car">
@@ -139,7 +134,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
                 {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
                 {status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}
               </View>
-              <View role="cell" style={[ds.cell, ds.amount]}><Text style={[cell, body(700)]}>{rand(c.price_zar)}</Text></View>
+              <View role="cell" style={[ds.cell, ds.amount, s.amount]}><Text style={[cell, body(700)]}>{rand(c.price_zar)}</Text></View>
               <View role="cell" style={[ds.cell, ds.versus]}>
                 <Text style={[cell, body(600), { color: change == null || change === "Unchanged" ? D.muted : change === "New" || change < 0 ? D.amber : D.green }]}>
                   {typeof change === "number" ? signed(change) : change ?? "—"}
@@ -185,13 +180,14 @@ const s = StyleSheet.create({
   room: { paddingVertical: 3, marginVertical: -3 }, // for the focus ring
   sort: { paddingVertical: 3, marginVertical: -3, paddingLeft: 6, marginLeft: -6 },
   history: { marginLeft: "auto", flexDirection: "row", gap: 5, alignItems: "center", minHeight: 32 },
-  summary: { flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderColor: D.border, paddingVertical: 4 },
-  instrument: { flex: 1, alignItems: "center", paddingRight: 10 },
+  summary: { flexDirection: "row", alignItems: "stretch", borderBottomWidth: 1, borderColor: D.border, paddingVertical: 10 },
+  firstMetric: { borderLeftWidth: 0, paddingLeft: 0 },
   metric: { flex: 1, minWidth: 0, borderLeftWidth: 1, borderColor: D.border, paddingLeft: "4%", gap: 4 },
   figure: { ...body(700), fontSize: 22, lineHeight: 27, color: D.text },
   big: { fontSize: 29, lineHeight: 35 },
   largeCell: { fontSize: 18, lineHeight: 24 },
   tallRow: { minHeight: 45 },
+  amount: { minWidth: 96 }, // an amount never wraps
   actions: { width: 84, flexDirection: "row", justifyContent: "space-between", paddingVertical: 0 },
   action: { width: 36, height: 38, alignItems: "center", justifyContent: "center" },
   footer: { flexDirection: "row", alignItems: "center", marginTop: "auto", gap: 12, paddingTop: 12 },

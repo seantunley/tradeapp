@@ -43,22 +43,30 @@ def test_startup_is_quiet_when_outvin_is_set_up(monkeypatch, caplog):
     assert "(OutVIN)" not in caplog.text
 
 
+@pytest.fixture(params=[0, 21], ids=["quiet", "recent-sign-ins"])
+def sign_in_traffic(monkeypatch, request):
+    # The cockpit also grades sign-ins. Exercise both paths without inheriting other tests' traffic.
+    from core import ops_telemetry, ops_workflows
+    meter = ops_telemetry.Meter(track_workflows=True)
+    monkeypatch.setattr(ops_telemetry, "endpoints", meter)
+    for _ in range(request.param):
+        meter.add(ops_workflows.SIGN_IN[0], 200, 100)
+
+
 def _statuses():
     from routes.operations_insights import measured_statuses
+    from routes.operations_thresholds import merged
     snap = {"services": [], "api": {"requests": 0}, "database": {"status": "unknown"}}
-    # The api_ pair too: sign-ins other tests made in this process are graded here as well.
-    th = {f"{kind}_{key}": value for kind in ("provider", "api") for key, value in
-          (("error_rate", {"warn": 0.05, "crit": 0.2}), ("p95_ms", {"warn": 2000, "crit": 5000}))}
-    return measured_statuses(snap, [], th)
+    return measured_statuses(snap, [], merged(None))
 
 
-def test_cockpit_card_says_not_configured(no_outvin):
+def test_cockpit_card_says_not_configured(no_outvin, sign_in_traffic):
     card = _statuses()["vehicle_reports"]
     assert card["status"] == "unknown"  # not an error: nothing failed
     assert card["source"].endswith("; not configured on this server: OutVIN")
 
 
-def test_cockpit_card_is_unchanged_when_set_up(monkeypatch):
+def test_cockpit_card_is_unchanged_when_set_up(monkeypatch, sign_in_traffic):
     monkeypatch.setenv("OUTVIN_USERNAME", "u")
     monkeypatch.setenv("OUTVIN_PASSWORD", "p")
     assert "not configured" not in _statuses()["vehicle_reports"]["source"]

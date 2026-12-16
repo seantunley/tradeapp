@@ -106,6 +106,14 @@ The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx)
 
 [The ad route](../../backend/routes/ads.py) already uses stable path grants for signed-in viewers. A conditional GET checks the current session and matching slot before comparing individual validators, including weak validators. A malformed partial match returns the image on an authorized request. An expired slot or a revoked session cannot get a 304. The [edge policy](../../infrastructure/cloudflare/worker.mjs) preserves private revalidation only on the exact 40-character lowercase hex image path and with the matching origin headers. Lists and rejected requests stay uncached.
 
+## Desktop placement management (#1193, in review)
+
+Scoped source review on 16 December 2026 against main `50be7158` and #1193. [AdminAdvertisingScreen](../../mobile/src/components/AdminAdvertisingScreen.tsx) appears in Labs with a Beta label. An admin can still update real placements. The label does not switch on a sandbox or change the server-side authorisation described above.
+
+Opening or refreshing the list requests `GET /api/admin/ads?light=1` and `GET /api/admin/dealerships?brief=true`. Counters and filters use this response locally. Unassigned slots are free, assigned inactive slots have ended, and active assignments split by image presence. An active booking without an image has its own warning. The upload guide reads the returned spec. Text uses the shared admin default, with the duration stepper retaining its numeric font. Filtering, sorting and opening the guide do not fetch image bytes. A failed initial read shows an error rather than an inventory of free slots.
+
+Selecting a slot still fetches its full record by number before editing. On wide desktop screens the image sits beside the dealership and duration. Save placement and Extend placement use the same existing PUT, and clearing a slot uses the existing DELETE. The extension warning and session checks remain in place. No payment or invoice request is sent. A successful mutation reloads the list, so an item can leave the selected filter. Reverting the UI does not undo saved placements. [Desktop examples](../design/admin-1193/README.md) use synthetic advertisers.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -114,3 +122,5 @@ The [advertising screen](../../mobile/src/components/AdminAdvertisingScreen.tsx)
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
 | 2026-12-13 | 1.1 | Added what the admin sees after saving or clearing a slot (#725). Only that sentence was checked. |
 | 2026-12-13 | 1.2 | Documented the brief dealership selector (#745). |
+| 2026-12-16 | 1.3 | Desktop Beta filters, image guide and uncharged placement actions (#1193). |
+| 2026-12-16 | 1.4 | PR #1195 review of placement typography. The booking and upload contracts are unchanged. |

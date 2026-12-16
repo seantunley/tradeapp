@@ -46,6 +46,7 @@ const SERVICE_NAMES: Record<string, string> = {
 };
 
 export function serviceName(id: string): string {
+  if (id.startsWith("job:")) return "Background jobs";
   if (SERVICE_NAMES[id]) return SERVICE_NAMES[id];
   if (id.startsWith("provider:")) return id.slice("provider:".length);  // one outside provider, e.g. Kredo
   const words = id.replace(/_/g, " ").trim();
@@ -111,6 +112,8 @@ export function parseTime(iso: string | null | undefined): number | null {
 // ---------- Problems ----------
 
 export type Issue = {
+  jobId?: string;
+  jobState?: "active" | "pending" | "historical" | "resolved";
   key: string;
   service: string;
   title: string;
@@ -170,7 +173,40 @@ export function issueTitle(service: string, message: string): string {
   return message;
 }
 
-export function fromStored(i: StoredIncident): Issue {
+export function incidentAge(opened: number | null, observed?: string | null): string {
+  const end = parseTime(observed);
+  return opened != null && Number.isFinite(opened) && end != null && end >= opened ? formatSpan(opened, end) : DASH;
+}
+
+function jobDetails(i: StoredIncident, data?: Snapshot) {
+  const legacy = i.service === "background_jobs";
+  const jobId = i.service.startsWith("job:") ? i.service.slice(4)
+    : legacy ? /^Worker failed or last check incomplete: ([\w-]+) \([^()]+\)$/.exec(i.message)?.[1] : undefined;
+  if (!jobId && !legacy) return {};
+  const name = jobId === "billing" ? "Billing sync" : jobId ? serviceName(jobId) : "Background jobs";
+  const local = i.instance === data?.instance?.id;
+  const peer = data?.shared?.instances.find(row => row.id === i.instance && !row.stale);
+  const reading = local ? data?.jobs : peer?.snapshot?.jobs;
+  const job = reading?.find(j => j.id === jobId);
+  const failed = job && (job.health === "failed" || job.status === "failed" || job.last_error);
+  const pending = i.unconfirmed_since || (jobId && reading && !failed);
+  const jobState: Issue["jobState"] = i.resolved_at ? "resolved" : i.handed_over_at ? "historical"
+    : failed ? "active" : pending ? "pending" : "active";
+  const last = parseTime(i.last_seen);
+  const previous = "Last failure" + (last == null ? "" : " " + formatDateTime(last) + " SAST") + " · " + i.message;
+  const titles = {
+    active: name + " failed",
+    pending: name + " · recovery unconfirmed",
+    historical: name + " · previous server",
+    resolved: name + " · resolved",
+  };
+  const message = jobState === "historical" ? "Server stopped. Awaiting replacement checks. " + previous
+    : jobState === "pending" ? (job?.health === "healthy" ? "Healthy reading. Awaiting confirmation. " : "Waiting for a job result. ") + previous
+    : jobState === "resolved" ? previous : job?.health_error || job?.last_error || job?.error || i.message;
+  return { service: "background_jobs", jobId, jobState, title: titles[jobState], message };
+}
+
+export function fromStored(i: StoredIncident, data?: Snapshot): Issue {
   return {
     key: i.id,
     service: i.service,
@@ -186,6 +222,7 @@ export function fromStored(i: StoredIncident): Issue {
     alert: i.alert_failed ? "failed" : i.notified_at ? "sent" : i.last_attempt ? "retrying" : "not sent",
     handedOver: !!i.handed_over_at,
     unconfirmedSince: parseTime(i.unconfirmed_since),
+    ...jobDetails(i, data),
   };
 }
 
@@ -197,9 +234,10 @@ export function currentIssues(data: Snapshot | null): Issue[] {
   if (!data) return [];
   const stored = (data.shared?.incidents ?? []).filter((i) => !i.resolved_at);
   const claimed = new Set<string>();
-  const issues: Issue[] = stored.map(fromStored);
+  const issues: Issue[] = stored.map(i => fromStored(i, data));
   data.incidents.forEach((o, index) => {
-    const match = stored.find((i) => !claimed.has(i.id) && i.service === o.service && i.message === o.message);
+    const match = stored.find((i) => !claimed.has(i.id) && i.service === o.service &&
+      (o.service.startsWith("job:") ? i.instance === data.instance?.id && !i.handed_over_at : i.message === o.message));
     if (match) {
       claimed.add(match.id);
       return;
@@ -219,12 +257,14 @@ export function currentIssues(data: Snapshot | null): Issue[] {
       alert: null,
       handedOver: false,
       unconfirmedSince: null,
+      ...jobDetails({ ...o, id: "", instance: data.instance?.id, acknowledged_at: null, resolved_at: null }, data),
     });
   });
-  return issues.sort(
-    (a, b) => a.severity.localeCompare(b.severity) || (b.openedAt ?? Infinity) - (a.openedAt ?? Infinity),
-  );
+  return issues.sort((a, b) => a.severity.localeCompare(b.severity) ||
+    Number(awaitingJobCheck(a)) - Number(awaitingJobCheck(b)) || (b.openedAt ?? Infinity) - (a.openedAt ?? Infinity));
 }
+
+export const awaitingJobCheck = (i: Issue) => i.jobState === "historical" || i.jobState === "pending";
 
 /** Stored totals may be larger than the capped snapshot. Live observations are
  * shown separately when there is no way to match them to a missing row. */
@@ -379,6 +419,9 @@ export function headline(phase: Phase, data: Snapshot | null, issues: Issue[]): 
   if (phase === "stale") return { level: "warn", title: "Current status unknown",
     detail: "Last reading " + formatClock(parseTime(data.observed_at), true) + " SAST · " + count + " problems last seen." };
   if (count) {
+    if (count === issues.length && issues.every(awaitingJobCheck)) return {
+      level: "warn", title: "Waiting for job confirmation", detail: issues[0].title,
+    };
     const open = issues.filter((i) => !i.acknowledged).length;
     return {
       level: issues.some((i) => i.severity <= "P1") ? "down" : "warn",

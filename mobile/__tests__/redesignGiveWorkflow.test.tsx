@@ -87,6 +87,18 @@ beforeEach(async () => {
   };
 });
 
+it("routes an installed phone through the swipe feed with Skip separate from both directions", async () => {
+  mockWidth = 390;
+  await render(<GiveRedesign />);
+  const pager = within(screen.getByTestId("car-pager"));
+  expect(pager.queryByText("Skip car")).toBeNull();
+  await fireEvent.press(pager.getByTestId("cover-next"));
+  expect(screen.getByTestId("card-b")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("cover-prev"));
+  expect(screen.getByTestId("card-a")).toBeTruthy();
+  expect(posts()).toHaveLength(0);
+});
+
 it("identifies the live feed as the countdown next to a standing cover on the phone", async () => {
   mockWidth = 390;
   mockG.tab = "given";

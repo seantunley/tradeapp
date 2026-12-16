@@ -1,6 +1,7 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React, { useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { formatBytes, parseTime } from "../model";
+import { formatClock, formatBytes, parseTime } from "../model";
 import { fmt, useThresholds } from "../noc/shared";
 import { TimeSeries, type Series } from "../noc/TimeSeries";
 import type { HistoryRange } from "../noc/types";
@@ -43,6 +44,11 @@ export function TrendsView() {
   if (!got.data || got.data.status === "not_configured") return <Card><Empty icon="trending-up-outline"
     title={got.data ? "History is not kept on this server" : got.failing ? "History unavailable. Retrying." : "Loading history"}
     detail="History needs the operations store (OPS_DATABASE_URL)." /></Card>;
+  const totals = got.data.totals.filter(p => (parseTime(p.at) ?? 0) >= start && (parseTime(p.at) ?? 0) <= end)
+    .sort((a,b) => (parseTime(b.at) ?? 0) - (parseTime(a.at) ?? 0));
+  const latest = totals[0];
+  const prior = totals[1];
+  const adjacent = latest && prior && (parseTime(latest.at) ?? 0) - (parseTime(prior.at) ?? 0) === charts.step;
   const partial = got.data.totals.filter((p) => p.coverage < 1 && (parseTime(p.at) ?? 0) >= start).length;
   const gap = Math.max(150000, charts.step * 2.5);
   const chart = (title: string, field: Field, color: string, format: (v: number) => string, limits?: { warn: number; crit: number }) => (
@@ -54,6 +60,19 @@ export function TrendsView() {
 
   return (
     <View style={{ gap: 16 }}>
+      <DesktopRegister title="Recent history" panel="Compare periods" icon="trending-up-outline" stale={got.failing}
+        columns={["Measure","Current","Previous","Change"]}
+        period={latest ? formatClock(parseTime(latest.at)) + " SAST · " + charts.step / 60000 + " min intervals" : "No history"}
+        guide="Compare adjacent intervals of equal length. Changes are hidden across gaps, incomplete coverage and missing readings."
+        link={["performance","Performance"]} rows={latest ? ([
+          ["api_p95_ms","API response",fmt.ms],["database_ms","Database response",fmt.ms],["connections","Connections",fmt.count],
+          ["requests_per_minute","Requests per minute",fmt.count],["errors_per_minute","Failed requests",fmt.count],
+        ] as const).map(([id,label,format]) => {
+          const a = latest[id], b = adjacent ? prior[id] : null;
+          const change = a == null || b == null || latest.coverage !== 1 || prior.coverage !== 1 ? "—" :
+            a === b ? "None" : b === 0 ? "—" : (a > b ? "+" : "") + (100 * (a-b) / b).toFixed(1) + "%";
+          return { id, values:[label,a == null ? "—" : format(a), b == null ? "—" : format(b), change] };
+        }) : []}/>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <Segmented label="Range" value={hours} onChange={setHours}
           options={[{ value: 1, label: "1 hour" }, { value: 6, label: "6 hours" }, { value: 24, label: "24 hours" }, { value: 168, label: "7 days" }]} />

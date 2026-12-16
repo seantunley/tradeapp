@@ -1,9 +1,10 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React, { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import {
+  formatClock,
   formatDateTime,
   formatSpan,
-  issueTitle,
   issueCount,
   fromStored,
   parseTime,
@@ -72,6 +73,8 @@ export function IncidentsView({
         ]}
       />
 
+      {show === "open" && !(storeOn && (data?.shared?.open_total ?? 0) > 100) &&
+        <IncidentRegister issues={issues} stale={ops.phase !== "live"}/>}
       {storeOn && (show === "resolved" || (data?.shared?.open_total ?? 0) > 100) ?
         <Pages key={show} state={show} ops={ops} onOpenView={onOpenView} issues={issues} /> : show === "open" ? (
         <Card style={issues.length ? { borderColor: c.danger } : undefined}>
@@ -109,7 +112,7 @@ export function IncidentsView({
                   <Row key={incident.id} first={i === 0}>
                     <StatusMark level="ok" />
                     <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={s.body}>{issueTitle(incident.service, incident.message)}</Text>
+                      <Text style={s.body}>{fromStored(incident).title}</Text>
                       <Text style={s.meta}>
                         {serviceName(incident.service)}, {incident.severity}
                         {opened != null && closed != null ? ", lasted " + formatSpan(opened, closed) : ""}
@@ -153,13 +156,15 @@ function Pages({ state, ops, issues, onOpenView }: { state: "open" | "resolved";
     <Button label="Next" disabled={!next || page.failing} onPress={()=>next && setStack(a=>[...a,next])}/>
     <Button label="Reload list" onPress={page.reload} />
   </View>;
-  return <Card title={state === "resolved" ? "Resolved incidents" : "Recorded incidents"} hint="Most recent activity first">
+  return <View style={{ gap: 16 }}>
+    <IncidentRegister issues={(page.data?.incidents ?? []).map(row => fromStored(row, ops.data ?? undefined))} resolved={state === "resolved"} stale={page.failing}/>
+    <Card title={state === "resolved" ? "Resolved incidents" : "Recorded incidents"} hint="Most recent activity first">
     {actions}
     {page.failing && <Text style={[s.hint,{color:c.warning}]}>Could not update this page. Reload to retry.</Text>}
     {!page.data && !page.failing && <Text style={s.meta}>Loading incidents…</Text>}
     {page.data?.incidents.length===0 && <Text style={s.meta}>No {state} incidents on this page.</Text>}
     {page.data?.incidents.map(record=>{
-      const issue = fromStored(record);
+      const issue = fromStored(record, ops.data ?? undefined);
       return state==="open" ? <IssueRow key={record.id} issue={issue} data={ops.data} nowMs={now} busy={ops.busy || page.failing}
         onAction={async (...args)=>{ const result=await ops.act(...args); page.reload(); return result; }} onOpenView={onOpenView}/> :
         <Row key={record.id}><StatusMark level="ok"/><View style={{flex:1}}>
@@ -174,7 +179,16 @@ function Pages({ state, ops, issues, onOpenView }: { state: "open" | "resolved";
       <Text style={s.meta}>Live observation · may also appear in recorded incidents</Text>
       <IssueRow issue={i} data={ops.data} nowMs={now} busy={ops.busy} onAction={ops.act} onOpenView={onOpenView}/>
     </View>)}
-  </Card>;
+  </Card></View>;
+}
+
+function IncidentRegister({ issues, stale, resolved }: { issues: Issue[]; stale: boolean; resolved?: boolean }) {
+  return <DesktopRegister title="Incident register" panel="Confirm recovery" icon="pulse-outline" stale={stale}
+    columns={["Incident","Priority","State","Opened"]} period={resolved ? "Resolved" : "Open"}
+    guide="Compare the affected workflow with the minutes before and after the incident. Verify that alert delivery recovered before closing the investigation."
+    link={["runbooks","Runbooks"]} empty={resolved ? "No resolved incidents to display" : "No open incidents to display"}
+    rows={issues.map(i => ({ id:i.key,values:[i.title,i.severity,resolved ? "Resolved" : i.acknowledged ? "Acknowledged" : "Open",formatClock(i.openedAt)],
+      accent:2,level:resolved ? "ok" : i.severity === "P1" ? "down" : "warn",note:i.message }))}/>;
 }
 
 /** Several servers have stopped reporting (a release replaced them, or they crashed): retire them all at once. */

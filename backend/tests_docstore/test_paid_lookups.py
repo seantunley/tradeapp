@@ -435,3 +435,35 @@ def test_the_fetching_poll_reads_only_the_market_values(monkeypatch):
     assert small.status_code == 200 and small.json() == {"market_values": loading}
     assert len(small.content) < 200
     assert other.status_code == 403
+
+
+def test_a_cars_lookup_answers_with_the_estimate_dealers_see_and_fetches_no_guide(monkeypatch):
+    """#1126 review: the admin car page takes the estimate dealers see from the lookup's answer (set, or None when
+    TransUnion's value stands), never from a car read that can start the market guide's own supplier fetch."""
+    from core.value_estimate import guide_inputs
+    from routes import submissions
+    guide_fetches = []
+
+    async def guide_fetch(sub):
+        guide_fetches.append(sub.get("id"))
+
+    monkeypatch.setattr(submissions, "_ensure_market_values", guide_fetch)
+    # These cars have an M&M code, so a VIN that finds no car is asked once more by the code (#1120): "no car" is
+    # both replies.
+    supplier(monkeypatch, [MSG039, MSG039, PRICED, MSG039])
+    details = {"make_name": "VW", "model_name": "Polo", "derivative_name": "1.0 TSI", "year_of_production": 2020,
+               "mileage": 1000, "mm_code": "12345678"}
+    guide = {"status": "ok", "inputs": guide_inputs(details), "mm_code": "12345678", "resolved_year": 2020,
+             "input_mileage": 1000, "trade_price_zar": 195000, "retail_price_zar": 221000, "fetched_at": ago(days=1)}
+
+    async def scenario(api, tokens, db):
+        await car(db, "e1", **details, market_values=guide)                       # no car: the guide's estimate
+        await car(db, "e2", **details, market_values=guide)                       # a price: TransUnion's stands
+        await car(db, "e3", **details, market_values={"status": "error", "fetched_at": ago(seconds=301)})  # retry due
+        return [(await lookup(api, tokens, i)()).json() for i in ("e1", "e2", "e3")]
+
+    no_car, priced, retry_due = run(monkeypatch, scenario)
+    assert no_car["trade"] is None and no_car["value_estimate"]["trade"] == 195000
+    assert priced["trade"] == 250000 and priced["value_estimate"] is None
+    assert "value_estimate" in retry_due and retry_due["value_estimate"] is None
+    assert guide_fetches == []  # the answer carries the estimate: no car read, so no guide fetch

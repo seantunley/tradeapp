@@ -12,7 +12,7 @@ flowchart LR
   D[Branch and PR] --> C[CI and container checks]
   C --> R[Review and merge]
   R --> B[Provider builds]
-  B --> W[Vercel web]
+  B --> W[Cloudflare Workers Static Assets]
   B --> A[Railway API]
   A --> H[Live and readiness]
   W --> T[Smoke checks]
@@ -31,25 +31,25 @@ Release checklist: record reviewed commit and check results; identify migration 
 | API | backend/Dockerfile Python 3.11 slim-bookworm, copies backend and image assets, uvicorn server:app --workers 1 --no-proxy-headers | Railway builder RAILPACK, V3 build environment; Dockerfile path variable present but value redacted |
 | API resources | Admission default 200 and bounded DB pool | Actual sizing and region recorded privately |
 | Health | /api/operations/live and /ready | readiness path, 300 s timeout |
-| Web | mobile/vercel.json yarn build:web, Expo export dist, WASM check | Vercel Node 26.x; framework null; build overrides unavailable |
+| Web | GitHub Actions runs yarn build:web, checks WASM and measures dist | Cloudflare Workers Static Assets behind the development gateway |
 | CI | Python 3.11, Node 22, yarn frozen lockfile | Actual PR checks not run by this docs commit |
 | Release | release-please workflow | Confirm actual release/tag automation and provider Git deployment SHA |
 [hosting snapshot](hosting-configuration-2026-12-09.md) records the public-safe architecture; exact deployment settings are private. Main HEAD differs from latest successful API commit. Do not assume merge means deploy. Backend Dockerfile includes make-logos and light logo; verify watch patterns include all build inputs. CI container validation builds image, verifies non-root Chromium, verified PostgreSQL TLS, boot in dev/prod, vulnerability scan.
 
 ## 3. Environment and release procedure
-Backend variables belong to Railway and secrets are runtime. Frontend EXPO_PUBLIC_* variables belong to Vercel build target and are public in output. Set APP_ENV=production for hosted secure runtime; APP_STAGE identifies commercial vs hosted development. Check MFA_TEST_OFF, economy mode, supplier callbacks, private media and cookie switch pairs. Do not copy development bypasses to commercial release. See [register](configuration-register.md).
+Backend variables belong to Railway and secrets are runtime. Frontend EXPO_PUBLIC_* variables belong to the GitHub Actions build and are public in output. Set APP_ENV=production for hosted secure runtime; APP_STAGE identifies commercial vs hosted development. Check MFA_TEST_OFF, economy mode, supplier callbacks, private media and cookie switch pairs. Do not copy development bypasses to commercial release. See [register](configuration-register.md).
 
 ```mermaid
 sequenceDiagram
  participant G as GitHub
  participant C as CI
  participant R as Railway
- participant V as Vercel
+ participant V as Cloudflare
  participant O as Operator
  G->>C: Reviewed PR
  C-->>G: Tests and container/security gates
  G->>R: Merge and matching watch paths
- G->>V: Merge and frontend build
+ C->>V: Publish validated main export when inputs change
  R-->>O: Deployment ID, readiness
  V-->>O: Deployment ID, assets
  O->>O: Compare actual SHA and smoke checks
@@ -87,7 +87,7 @@ A release does not change a vehicle catalogue that is already loaded: start-up k
 
 [backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
 
-[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. Vercel observed Node26.x vs declared/CI Node22; confirm compatibility with actual build. Expo build config and Vercel deployment environment are distinct from API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
+[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. GitHub builds the public assets separately from the Railway API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
 
 ### Measuring initial web scripts (#989)
 
@@ -132,7 +132,7 @@ flowchart TD
 
 Mobile: Node22, frozen Yarn lock, Expo install --check offline, TypeScript noEmit ratchet against quality-baseline.json, Jest screen smoke, SAST boundary Jest under America/New_York, ESLint error ratchet. Its rules include one that refuses `onPress` on a `<Link asChild>`, which makes a browser reload the page (#949). Baseline thresholds not zero-error guarantee; lower when fixed. Secrets: full checkout, gitleaks PR scan and full history across refs with redaction; prohibit tracked vendor docs/PDFs, credential files, env and private key material. Audit gates use pip-audit/yarn audit with tests for failure semantics, high/critical accepted unexpired exceptions only. No provider secrets in CI fixtures.
 
-Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
+Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) drives the dealer's own vehicle page in a real browser against a local web build (its address is the argument; set `CHROMIUM_PATH` if Playwright has no browser). API replies are intercepted fixtures, so nothing reaches a live server. It covers the photo arrows, saving My offer to customer, contact and cover history, both outcomes, the estimate and empty states, and the layout from 960 to 1536 px wide. Since #1101 it also checks the three columns (photo, open details block, covers, with covers the widest), the service history tile, identifiers and timeline with nothing behind a toggle, the mileage chart, and the Deal log row (managers only). It checks Share before the Trust Report in the header, and the phone page: no Deal log in its header (#1107), Share only while the car is live, and the Share this car sheet at 320 and 360 px wide and with enlarged text, with nothing past its edge (#1106). A cookie-session build needs the fixture token in session-reference form, which the script sets. The Trust Report check in review (#940) opens the options and verifies that the fixture has received no PDF request. It then presses Generate PDF and waits for the preview before checking the request. This checks the desktop interaction only. Use the seal tests to check document contents. Run it when a change alters that page.
 
 [Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation. Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
 
@@ -158,11 +158,19 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
 2. Verify Railway environment/service, region, builder and deployment logs, readiness and live. Check actual number of replicas and database TLS/role through safe ops evidence; readiness only validates minimum writable schema.
-3. Verify Vercel environment and deployed frontend base URL; Cloudflare Worker version and 100% traffic, origin secrets names, rate bindings, routing/cache policy. Do not expose actual values. Test frontend loads, app-config JSON, direct Vercel protection and direct API denial except intended health endpoints.
+3. Verify the development Cloudflare gateway, WEB_DEV binding, static Worker release, rate limits and cache policy. Test login, app configuration and direct API denial except intended health endpoints.
 4. Synthetic test login, scoped read/write, upload/read PDF, callbacks and version compatibility. Never send vendor-billable production request as a probe. Record actual runtime evidence, not just code presence.
 5. Rollback app revision only if migration/data shape remains compatible. Revert Worker version if compatible with active secrets and origin state; never silently disable origin enforcement. Database restore only by explicit incident procedure after evaluating RPO and object consistency; do not run destructive scripts as deployment diagnostics.
 
-[Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+[Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL defaults to the development Cloudflare gateway, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+
+### Backup NOC route check (#1185)
+
+Verify the new API revision before opening the console. With collection off, an administrator should receive
+HTTP 200 with `enabled: false` from the pulse. Check that the session remains usable and no new decoy finding
+appears. A rollback to the affected middleware can reintroduce false alarms even with the collector off.
+Pause console use on that revision and review earlier findings through the normal security process.
+See the [regression tests](../../backend/tests_docstore/test_threat.py).
 
 ## Vehicle condition release (#965, #1012, #1033)
 
@@ -219,14 +227,25 @@ Deploy the [API](../../backend/routes/submissions.py) before enabling newly buil
 
 ## Styles shipped in the page shell (#1003)
 
-`mobile/public/index.html` is copied into the web export as it is, and Vercel serves it for every page address. Its
+`mobile/public/index.html` is copied into the web export as it is, and the static Worker serves it for application navigation. Its
 `web-polish` styles, which include the keyboard focus ring, therefore reach users with the next web deploy and need no
 backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
 bytes. To roll back, redeploy the previous web build.
 
+## Content-hashed public media (#1109)
+
+`mobile/public/media/` holds the shared page's introduction video, captions and poster. Each name ends in the first
+eight hex characters of the file's SHA-256 (for example `tradeapp-intro.4c71da0f.mp4`), and the [Cloudflare publisher](../../infrastructure/cloudflare/web/publish.mjs) sets
+`Cache-Control: public, max-age=31536000, immutable` for `/media/` names of exactly that shape (mp4, vtt, jpg). A browser
+therefore keeps them for a year without revalidating. To replace a file, add it under its new hash name, point
+`IntroVideo.tsx` at it and remove the old one in the same web deploy; `mobile/__tests__/pwa.test.tsx` fails if a name
+does not match its content or the route. The service worker does not intercept `/media/`. No backend release, variable
+or migration is involved. Rolling back the web build restores the previous names and files together; a browser that
+cached a removed name simply never asks for it again.
+
 ## Role and audit rollout
 
-Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). There are no storage settings to install in this release. The storage choice remains open in #641. Rolling back the application must preserve the keys required to verify signed history.
+Keep `DB_SCHEMA_MODE=manage` on an existing deployment until a separate owner job and a verification job using the actual restricted login have both succeeded. Follow the [role cutover procedure](database-architecture.md#separating-schema-ownership-from-runtime-access) before switching the service to `runtime`. Commission signing separately from [independent evidence storage](audit-and-logging.md#signing-an-existing-trail-and-retaining-evidence). For development only, install the five audit settings together after the [R2 commissioning checks](audit-and-logging.md#daily-fingerprints-in-development-641). Confirm publication and independent read-back before recording success. Remove the entire group to disable automatic transfer. Rolling back the application must preserve the keys required to verify signed history.
 
 ## Notification layer release (#866, stage 1)
 
@@ -259,10 +278,247 @@ Deploy the compatible [API read options](api-architecture.md#operations-wall-rea
 
 In an admin session check wide and narrow layouts, open a service and an incident, then exit to Operations. Confirm a hidden or paused wall stops recurring reads. In manual mode check that opening the wall leaves detailed database diagnostics idle until requested. Test unavailable shared history and unconfigured Worker analytics separately. Roll back the console first if necessary. The API continues to serve callers without the new flags. Release verification on real devices and hosted infrastructure is separate from local bundle checks.
 
+## Days in the live feed (#1063)
+
+No setting or migration. On the first start, the existing `list_until` backfill rewrites each car once under rule `r3`. Lists are right before it finishes. Check its log line once.
+
+**Release the server first, on every instance.** Check that `GET /api/app-config` shows `features.feed_days: true` and that no older instance still answers. Then release the app. An app released early is safe: it hides the choice and says 14 days until the server reports the feature, and it asks again before it sends another number. A request that still reaches an older instance while the two swap is saved with 14 days, so let the old one stop first.
+
+**Rolling back the app alone is safe.** An older app sends no number. New cars get 14 days, and cars already loaded keep their own.
+
+**Don't roll the server back past this change while open cars have another number.** An older server would close a 21-day car early and keep a 7-day car open. Count them first, read only, in the `submissions` collection: `feed_days` is set and not 14, `deal.done` is empty and `retracted` is not true.
+
+- None: an older server is safe. Roll the app back with it, or leave it: the choice hides itself.
+- Some: fix forward, or deploy a release that keeps the server part of #1063. If neither works, keep the API stopped until one does.
+
+The number stays on the car while an older server runs, unless the car is edited and re-submitted there: the new version of the car then gets 14. When this release returns, each car follows its own days again at once, including one the older server put back in the feed.
+## Security NOC release (#1053, in review)
+
+Release the administrator API route before the matching web and native clients. Confirm that a signed-out read of both wall modes returns 401. Check application events with an authorised test administrator and confirm that the optional zone feed remains visibly disconnected when the three sample settings are empty. The sample environment file contains names only. Keep all credentials in the API host's secret store.
+
+Follow the [separate activation checks](../modules/security-noc.md) for hostname coverage, permissions, query windows and hosted comparison. An interrupted local or zone read logs a fixed diagnostic without the provider response or query arguments. Roll back clients first if the route must be removed. Disconnecting only the zone connection leaves the Worker performance feed intact.
+
+### Production launch checklist — switch back to zone analytics (#1155)
+
+- [ ] Set the commercial API stage to `production`. Do not copy the development script selection or `TRADEAPP_DEV_SIGNALS` binding. Preserve the separate Operations Worker configuration for the intended environment.
+- [ ] Under #1055, confirm that normal traffic actually reaches the approved production hostname through the intended Cloudflare zone. Obtain separate approval for any routing or DNS change.
+- [ ] Under #1056, configure `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together on the API. Verify read-only permissions and plan coverage.
+- [ ] Under #1057, compare the same hostname and completed minutes with Cloudflare. Check traffic, firewall and crawler panels, then confirm replay and fresh reads. A quiet sample is inconclusive. Confirm that the test Worker cards are absent.
+- [ ] If activation fails, leave the gap visible and investigate the domain configuration. Never change production to development to recover a missing feed.
+
+The development counter rollout is independent of the app PR. See the [Worker release notes](../../infrastructure/cloudflare/README.md) for binding checks and rollback. Release the administrator API before clients. A missing Worker dataset must leave sign-in, local security evidence and the existing zone path intact.
+
+## Vehicle page pill wording (#1097)
+
+The desktop vehicle page's green status pill reads "Open for covers" (it read "Live in feed") while the car can take covers. The rule behind it is unchanged. [check_vehicle_detail_mockup.py](../../scripts/check_vehicle_detail_mockup.py) now looks for the new words when it checks the header layout. Nothing changes in the release steps.
+
+## Shared links release (#1092)
+
+Sharing needs no new setting. Links use the same public address as scan links (`routes/scan_links.base_url`). Its TTL index is registered in the process on first use, with no database work. The `share_links` table is new: a server in `DB_SCHEMA_MODE=manage` creates it at start-up, but a restricted (`runtime`) server cannot, so the owner job must run first (see Schema changes below). Development was missed: its first deploy of #1096 stopped at the pre-deploy check until the owner job ran on 15 December 2026 (#1103).
+
+Release order: the server first, then the web app. An older app shows no Share button, so a server without the web change does nothing new. Rolling back the server ends every link at once: the web page then shows "This link has expired". No data needs moving either way.
+
+Opening the car in the installed app from a link needs the app's associated domains (Apple team ID and the Android signing certificate). That is a later step; until then a link opens the web page on every device.
+
+## Schema changes and the owner job (#1103)
+
+A server running with the restricted login (`DB_SCHEMA_MODE=runtime`, as development does) cannot create tables or indexes. Railway's pre-deploy step, `python -m scripts.database_roles check`, stops a build that needs one, and Railway keeps the previous deployment. Keep that check: it is the last guard. CI cannot see the problem, because its database has full rights.
+
+**The shape.** From `backend`, run `python -m scripts.database_roles shape` to list the business tables and indexes and the independent Operations entry `operations:backup-v<version>:<hash>`. The `shape-hash` command and the top-level `shape` field in each restricted check give the same deployment fingerprint. The business database keeps its own migration record.
+
+Increment `BACKUP_SCHEMA_VERSION` in `scripts/database_roles.py` whenever `backup_schema.sql` changes, even for a comment. A version bump lets the gate recognise a new script without weakening the index rule. Keep the SQL safe to repeat on an existing installation and preserve the journal.
+
+**A changed index gets a new name.** The owner job never drops or rebuilds an index. A rebuild would race other jobs and the app's own index builds, and an older build rolled back to would lose its index, or a uniqueness rule, without warning. So a changed definition is additive: give it a new name, release it, and remove the old index in a later PR once no build in use needs it. The `schema-migration` check fails any PR that changes a definition under the same name, whatever its body says.
+
+**Before merging a PR that adds or changes a table or an index:**
+
+1. The `schema-migration` check runs `shape` on the PR head and on its base and lists the difference. Nothing listed means nothing to do. The check fails closed. If the head can't produce its shape, it fails. If the base has shape support but can't run it, it fails. Only a base from before #1103, with no shape support at all, is skipped as the one-time bootstrap.
+2. Use the PR head in development. Prepare each store listed in the difference. Keep owner credentials out of the API, repository and logs. Use `sslmode=verify-full` on hosted connections.
+   - For business changes, set the owner `DATABASE_URL`, `DB_NAME`, `AUDIT_APP_ROLE`, `DB_SCHEMA_MODE=manage`, `GIT_COMMIT` and `APP_ENV`. From `backend`, run `python -m scripts.database_roles prepare`.
+   - For an Operations backup entry, set `OPS_DATABASE_URL` to the independent Operations owner connection. From `backend`, run `python -m scripts.database_roles prepare --backup`. See the [Backup NOC runbook](../modules/backup-noc.md) for prerequisites and grants.
+3. Switch each affected connection to its restricted login. Run `python -m scripts.database_roles check` with `DB_SCHEMA_MODE=runtime` for business changes and `python -m scripts.database_roles check --backup` with the restricted `OPS_DATABASE_URL` for backup changes. If both stores changed, both checks must pass. Keep each complete JSON line including `shape` for review.
+4. Confirm each reported `shape` matches `python -m scripts.database_roles shape-hash` and CI. Put `Owner job: done in development for shape <fingerprint>` alone in the PR body's "## Database migration" section. Only that exact line passes. Repeat the affected jobs and renew the declaration if the deployment fingerprint changes.
+5. The reviewer confirms the declaration against the `check` output. Merge. The deploy's pre-deploy check passes.
+
+**A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The reviewer reads the restricted output for each affected store before merge. Railway repeats the business check before deployment. The separate Operations check requires the explicit `--backup` step above. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
+
+**Owner job results.**
+- **One at a time.** `prepare` holds a lock on the schema (`owner_job:<schema>`) from its first change to its record. A second job finds the lock taken and stops before changing anything.
+- **Complete means checked.** `prepare` is complete only when every required object is in the catalogue, valid, and built as the code says.
+  - If another build holds the query-index lock, or a build fails, the missing indexes are left out of the record. The record says `incomplete` and lists them, and the job exits with an error naming them, so it is run again.
+  - Query indexes and statistics objects are compared with the code. Postgres builds each expected definition on an empty copy of its table, inside a transaction that is rolled back, then compares the two as it wrote them. One built differently under the same name is treated like a missing one, and left in place for a person to fix.
+  - Unique indexes are compared by key and filter, in both modes. One built differently fails the job, naming it, before anything is recorded.
+- This also holds for the first record, so an old definition already in the database is never recorded as prepared.
+
+**The record.** `prepare` writes to the `migrations` table one current row, `owner_job`: the shape prepared so far, this build's fingerprint, the commit, environment, time, result and any missing items. The shape keeps what earlier jobs prepared, because nothing drops it. It also writes one small history row per run. `check` (restricted login) treats query indexes as required: any missing or invalid one stops the deploy. It then compares the build's shape with the record, and anything missing stops the deploy, naming the items and the last owner job's commit, environment, time and result. Only after all of that passes does `check` add its verification time and commit to the row. Owner preparation and runtime verification are separate fields. The record sits in a table the runtime login can write, so it is operational metadata, not tamper-proof evidence. The catalogue checks are what stop a bad deploy, and values read back from the record are validated before they are printed. A database prepared before #1103 has no record. The catalogue checks still apply, and the next owner job writes one.
+
+**Messages.** The pre-deploy log prints a missing-migration reason in full, because it names only tables, indexes and validated record values. Every other failure still prints only its type, because connection errors can contain credentials.
+
+**Rollback.** Redeploying an older build needs no owner job. Nothing it used has been dropped or redefined, because changed definitions get new names, and the record still lists its items. An old index is removed only by a later PR, after no build in use needs it.
+
+**Cost.** One small row per owner job and an update per deploy check. The definition comparison runs only in the owner job: one statement per table builds its empty copy and expected definitions, all in one rolled-back transaction, and each side is read once. The job's time is set by round trips, because it may run far from the database. Measured on 15 Dec from South Africa to the EU development database (250 to 680 ms a round trip): one definition and its table at a time took 232 seconds; batched like this, 10 seconds. The unique-index step still takes about two minutes from there (a few round trips per index), and well under that when run near the database. At start-up in manage mode (local and CI), each unique index costs one more catalogue read. The CI check installs the backend packages and reads the code: no database, about a minute.
+
+## Dealer application rollout (#968, in review)
+
+Deploy the API supporting draft commands before exposing the new registration link. Confirm the web site key, server secret and accepted hosts match the target environment. In staging, start a draft, resume it, submit with a fresh check and confirm one queue entry. The [module release gates](../modules/dealer-onboarding.md) remain open. If rollback is required, remove the entry point first and preserve the draft and retention handlers while existing drafts expire. A frontend rollback alone leaves direct links reachable.
+
+Supporting documents (#728) need the R2 settings and FIELD_ENCRYPTION_KEY already used for media; without R2 the wizard's step stays informational. The CORS list now allows `X-Draft-Token`. No migration: the file lists are JSON fields on existing rows. Rolling back leaves sealed files in R2 that the older code never reads; the next release's retention job removes unnamed ones.
+
+## Postmark email rollout (#1127, in review)
+
+No migration: the email provider choice and the sealed server token are fields in the existing `notification_settings` row. A row without a stored choice keeps the mail server when one was already installed in the cockpit or set completely in Railway, so an upgrade never moves email to Postmark on its own; otherwise it reads as Postmark. The first settings change records the choice.
+
+Steps: deploy the API, then in Cockpit, Notifications install the Postmark server token with "Check connection and save" (it reads the Postmark server and proves only the token), send a test email through Postmark (the only proof of the sender domain and stream), then switch to Postmark with "Use for email" if the mail server was in use, and switch email on. `NOTIFICATIONS_ENABLED` stays false until producers move over, so only test messages are sent. The `POSTMARK_*` Railway variables in [`.env.example`](../../backend/.env.example) are optional and used only when an admin switches to them.
+
+Scope: only the notification layer (`notify.v1`) uses Postmark. The legacy `send_email` path (outbox email, password resets, support and other producers) still sends through Resend until stage 4 of #866 moves them, so keep the Resend key until then.
+
+Pausing and draining: switching email off holds optional messages only; required ones (today the cockpit test) still go. To stop every send, use "Pause all sending" (`dispatch_paused`). Test messages queued by an older build carry the old pin format (without the provider name) and are skipped as `settings_changed` after the deploy; send a new test.
+
+Rollback: an older build has no Postmark adapter and sends email through the mail server regardless of the stored choice, which cannot connect on Railway below Pro. Pause all sending (or switch email off) before rolling back, and expect Postmark-pinned tests to be skipped.
+
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
+## Secrets register rollout (#1163, in review)
+
+No migration and no new setting: the register's details use the existing `operations_settings` table, so the owner job is not needed and the `schema-migration` check lists nothing for it. No feature switch; the screen is admin only.
+
+After a deploy, open Cockpit, System, Secrets register on that environment. Each setting shows whether that server has a value, which is a quick check of a new environment's variables against the catalogue without printing any of them. Owners and dates start blank until an admin records them. Rolling back the build removes the screen and leaves the stored details in place for the next deploy.
+
+From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
+
+## Cloudflare development web origin (#1174)
+
+Development switched on 16 December 2026 (SAST). [GitHub Actions run 2843](https://github.com/seantunley/tradeapp/actions/runs/49668328073) published 188 assets from `d95678e` to the private web Worker. Gateway v14 sends all development web traffic through WEB_DEV and preserves v13 API routing and decision counts. [Gateway release and fallback](../../infrastructure/cloudflare/README.md#development-web-switch-16-december-2026) records the exact release boundary. The gateway and static origin are separate Workers. Deploying the origin does not switch traffic. The existing development URL stays the authority for sessions, passkeys and the Turnstile widget. No production routing, DNS or database change is part of this release.
+
+```mermaid
+flowchart LR
+  G[GitHub main] --> C[CI mobile export and checks]
+  C --> A[One-day web artifact]
+  A --> D[Protected development publish job]
+  D --> S[tradeapp-web-dev static origin]
+  T[Installed PWA] --> W[tradeapp-test gateway]
+  W -->|API| R[Railway]
+  W -->|WEB_DEV bound| S
+  D -->|Successful publication| B[Independent AWS archive]
+```
+
+The original address rendered sign-in and /why. The API reported alive and ready. A temporary service binding verified 19 asset, header, error and video range checks and was removed. Real-device sign-in, passkeys, scanner, offline updates, rollback rehearsal and regional timings remain open under #1174.
+
+The [owner decision on 16 December 2026](https://github.com/seantunley/tradeapp/pull/1213) retired the development Vercel fallback immediately and superseded the proposed seven-day retention in #1174. Keep WEB_DEV attached. Earlier gateways without this binding can still select the legacy origin. This decision covers development only.
+
+### Build and publish
+
+[CI](../../.github/workflows/ci.yml) uses the web export already produced in the mobile job. It validates the [dist directory](../../infrastructure/cloudflare/web/validate.mjs) and checks the public API address and Turnstile site key in the actual JS before retaining a deployable build. The development URL defaults to `https://tradeapp-test.infrastructure-040.workers.dev`. Only trusted main pushes or manual main runs with `CLOUDFLARE_WEB_DEV_ENABLED=true` upload `tradeapp-web-${{ github.sha }}`. It contains the public contents of `mobile/dist` for **one day**, with no source checkout, server environment or deployment token. Never promote this development bundle to production. PR builds receive no deployment credentials and publish nothing.
+
+The dependent job uses the same run's artifact and the [direct upload client](../../infrastructure/cloudflare/web/publish.mjs) after mobile, backend, secret scan and both audits pass. The [configuration register](configuration-register.md#development-web-deployment-1174) covers the protected environment and required variables. A fingerprint of the mobile tree, web publisher, workflow and public settings avoids a release for unchanged inputs. Manual dispatch on main forces a release. A failed comparison must never authorize a stale release. The publisher checks the current main SHA immediately before attaching a completed asset session. Uploads use SHA-256-derived file IDs and send only the buckets requested by Cloudflare. A failure before the script PUT leaves the current version intact. Check Cloudflare deployment history before retrying an ambiguous PUT timeout.
+
+### Activate and verify
+
+1. Provision the protected environment and variables, merge after independent review and owner clearance, then verify the main export and deployment in GitHub. Test the candidate asset origin separately. Keep its direct public URL disabled and exercise the private service binding. The public API remains on the existing gateway.
+2. Verify the active gateway against the reviewed [gateway change](../../infrastructure/cloudflare/worker.mjs). Preserve telemetry, origin settings, API rate limits, secrets, routes and any intervening deployed changes. **Do not publish a stale gateway snapshot.** Run the [limiter preflight](../../infrastructure/cloudflare/README.md) and record previous gateway and web version IDs.
+3. Add a **service binding** named `WEB_DEV` on the development gateway pointing to `tradeapp-web-dev` with the reviewed gateway code. Check the same hostname, login and passkeys, deep links, scanner WASM, media seeking, offline, updates and rollback on real phones. Compare uncached load and warm navigation from Cape Town and Johannesburg. Confirm API traffic still reaches Railway and the gateway still records signals.
+4. Verify the matching S3 archive by commit and digest. Test the restored export on an isolated origin before any approved switch.
+
+### Binding and header checks before switching testers
+
+The [publisher](../../infrastructure/cloudflare/web/publish.mjs) emits the asset rules and embeds the same policy in the uploaded [Worker module](../../infrastructure/cloudflare/web/origin.mjs). A script response sets CSP, frame, MIME sniffing, referrer, permissions and index controls independently of Cloudflare's static header processing. The existing public-page indexing exceptions apply only to successful responses. Verify both paths, including an installed phone's deep link.
+
+```sh
+base=https://tradeapp-test.infrastructure-040.workers.dev
+curl -fsSI "$base/"
+curl -fsSI "$base/login"
+curl -fsSI "$base/sw.js"
+curl -fsSI "$base/manifest.webmanifest"
+curl -fsSI "$base/zxing_reader.wasm"
+```
+
+Check that both HTML responses include all six controls and revalidate. Fetch the exact hashed entry JS referenced by that release's HTML through WEB_DEV. Verify a 200 and JavaScript MIME with immutable caching, service worker revalidation, manifest MIME and application/wasm for the scanner. Compare body hashes with the exported files. A 200 HTML fallback is a failure. Confirm a missing JS path returns 404. The script can serve files from ASSETS directly when the service binding invokes it first.
+
+The trial introduction MP4 measured 6,337,976 bytes. Check Safari playback and late seeks, 206 and 416 responses, and Workers CPU and memory for concurrent seeks before activation. Range delivery streams chunks and cancels the source at the requested end. Late seeks can still read and discard a prefix. For unchanged inputs confirm the deployed tag in the scripts list and the skip message after a backend-only merge. The account's list response included a tags array on 16 December. The new origin's tag round-trip still needs live verification.
+
+### Rollback and cost
+
+Disable further publication with the repository switch. Use a previous verified Cloudflare static Worker version when available. At v1 there is no previous version. Restore the matching [S3 archive](../modules/web-recovery.md) to an isolated origin, verify the commit and assets, and obtain approval before switching traffic. For a gateway or binding failure use a compatible gateway version with WEB_DEV intact. Verify login, service worker refresh, counters and API health. A broken binding returns 502.
+
+The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
+
+## Development frontend recovery (#1176)
+
+The development publisher sets its output only after Cloudflare accepts a release. On enabled main runs the archive job then downloads that exact candidate and verifies the S3 copy before rotation. The active main run finishes, but a new push may replace a pending run. The archive checks the current main ref before writing to S3. An archive failure posts an Actions warning without blocking the Railway deploy. Retry only the current tip or dispatch CI on main to publish again. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
+
+## Recovery rollout order (#1158, in review)
+
+Publish the recovery image by reviewed digest and keep both schedules disabled. Prove a copy and an independent restore, then verify an older point without moving the pointer. Connect the Operations reader before enabling media fallback. Provision a restricted second service on the approved release and exercise the test Worker without a DNS change. On rollback, disable routing first, then media fallback and schedules. Retain encrypted data and the matching keys for the approved window. None of these steps belongs in the ordinary API pre-deploy command.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Development Backup NOC rollout · #1168
+
+Apply the standalone owner migration to the independent store and verify restricted grants first. Review the recovery worker, scoped log reader, optional account billing and separately scoped rehearsal launcher before activation. The dashboard defaults to off. Revert by disabling BACKUP_NOC and restarting the API. Keep the journal, retained objects and key history intact. The migration is not a business database shape change.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Backup NOC release receipts (#1176)
+
+Apply the web archive and identity stacks, attach WebReportsPolicy only to the dedicated reader and configure `BACKUP_WEB_BUCKET`. Deploy the collector after the Backup NOC dependencies. Verify the matching release and test digest under Frontend recovery. Remove the optional bucket mapping and grant to stop these reads without deleting evidence.
+
+Archive failures no longer block CI. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
+
+## Development billing backup rollout (#1227)
+
+1. Release the reviewed backup map before the billing integration. Leave `BACKUP_BILLING_OFFSITE` off for a new installation. The [collector](../../backend/core/backup_billing.py) accepts the switch only when `APP_STAGE=development`. This release needs no database migration.
+2. Provision the [Cape Town archive stack](../../infrastructure/billing-recovery/stack.py) with the verifier schedule disabled. Supply reviewed `PostgresDigest` and `RedisDigest` values for Linux amd64. Review the embedded wheel hashes. On upgrades, roll out support for unavailable test receipts to the collector first. Update the Railway capture script and verify a fresh UTC export against the new verifier. Configure the private Railway billing trial exporter with source references, the public wrapping key and a create-only deposit credential. Keep source credentials and archive access out of the dashboard. Run one export and one isolated verification. Check PostgreSQL and Redis independently before scheduling daily exports at 02:20 SAST and checks at 02:50 SAST.
+3. Pass the recovery stack bucket and log group to the [identity stack](../../infrastructure/web-recovery/identity.yaml). Confirm `WebReportsPolicy` remains the reader's attached grant and permissions boundary. The two additional readable objects are `state/billing-offsite.json` and `state/redis-offsite.json`. Verify the reader still cannot fetch an archive. Set `BACKUP_BILLING_OFFSITE=enabled` on the development API and deploy the reviewed revision. The [configuration register](configuration-register.md) separates the job credentials from this switch.
+4. After the next 15-minute collection cycle, check both routes in the Backup NOC. Match each capture to its own successful restore in Backup Logs. Confirm the point time is unchanged by a repeat test, native inventory is separate and native retry is unavailable. A missing receipt or failed restore needs investigation even if a Railway snapshot exists.
+
+To revert the dashboard, unset the switch and redeploy the development API. Wait for fresh native inventory before assessing the Railway routes. This leaves both scheduled jobs running. Preserve the encrypted objects and their wrapping key. The [billing recovery runbook](../modules/backup-noc.md) covers failed checks, schedule suspension and manual recovery.
+
+## Development cache release check (#1196)
+
+The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves header rules for the shell, scripts, manifest and versioned media. Remaining rules go to the largest fingerprinted assets first. Inspect the generated rules before publishing. From the public host, check that a conditional navigation can return a bodyless 304 with the original policy, and that a changed release returns fresh HTML. An export only updates the web service. Review the gateway diff and bindings separately before releasing the private photo policy. A browser must still contact the API for each access decision.
+
+## Web chunk continuity (#1201, #1202)
+
+A page may load a second JavaScript file after a web release has replaced the first one. The [publisher](../../infrastructure/cloudflare/web/publish.mjs) includes the previous export's exact hashed JavaScript and CSS paths when the corresponding bytes remain available. It stores only this export's list for next time. A first release seeds the index. Missing old bytes are removed and the upload session is retried once. Unknown file paths still return 404. No active tab is forcibly reloaded.
+
+```mermaid
+flowchart TD
+  W[Last published web module] --> I[Read public chunk index]
+  I --> M[Combine with current manifest]
+  C[Checked current export] --> M
+  M --> U[Request upload session]
+  U -->|Old bytes unavailable| R[Drop missing old files and retry once]
+  U -->|Available| F[Supply new bytes]
+  R --> F
+  F --> P[Publish with current index only]
+```
+
+Verify using two successive builds. Leave a tab on the first build, publish the next and open a previously unused lazy screen without reloading. Confirm that the prior shell and source maps are absent. The archive still contains the current export only.
+
+## Container rehearsal for a restricted login (#1103)
+
+[Container validation](../../.github/workflows/container.yml) initializes an isolated database in production mode, prepares it using the owner login and runs the deployment prerequisite through an actual restricted login. The test removes one required query index from the disposable schema and requires the pre-deploy check to refuse it. After preparation restores the index, it boots the container as that restricted user and waits for readiness. The development owner-job declaration, independent review and Railway pre-deploy check remain required.
+
+## Configuration recovery gate (#1197)
+
+The Python audit job in [CI](../../.github/workflows/ci.yml) runs the development kit tests and renders the verifier template with Node 22. It needs no provider access. A green check permits review of the artefacts. Activation still requires a private conditional-write rehearsal and isolated replay under the [development recovery procedure](../modules/development-recovery.md).
+
+### Web build: no route list, branded not-found page (#415)
+
+From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router `sitemap: false`), and an unknown address renders `mobile/app/+not-found.tsx` ("Page not found", with Go to Home and Help & support). Vercel's catch-all route to `index.html` is unchanged; the app decides what an unknown path shows.
+
+## Independent development recovery gateway rollout (#1176)
+
+After review, deploy the backend support for the separate recovery credential on the hosted development API (`APP_ENV=production`, `APP_STAGE=development`, `TRADEAPP_ORIGIN_MODE=enforce`), then update the isolated CloudFront site stack with the matching Secrets Manager name and permitted tester IPs. The existing [restore workflow](../modules/web-recovery.md#deployment-and-recovery) checks the CloudFront app-config endpoint before staging. The workflow archives retain their original format and select by archive digest. Confirm user authentication, media and the rollback receipt separately.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Add the restricted API boot rehearsal to container CI. |
+| 2026-12-16 | 3.44.1 | Protect the latest release and isolate archive failures from Railway (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
@@ -291,4 +547,39 @@ In an admin session check wide and narrow layouts, open a service and an inciden
 | 2026-12-13 | 3.21 | Regional access and directory reads (#742). |
 | 2026-12-14 | 3.22 | Operations index installation, console rollout and optional analytics rollback (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.23 | NOC wall packaging, staged release and rollback (#1050). Only this change was reviewed. |
-| 2026-12-14 | 3.24 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-14 | 3.24 | Security wall rollout, optional settings and safe failure checks (#1053). Review limited to this change. |
+| 2026-12-14 | 3.25 | One-time backfill, server-first release and safe rollback (#1063). Only this change was reviewed. |
+| 2026-12-15 | 3.26 | Shared links release and rollback (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.27 | Vehicle page pill reads Open for covers; the mockup check follows (#1097). Only this change was reviewed. |
+| 2026-12-15 | 3.28 | Schema changes need the owner job before merge: shape, record, named failures, schema-migration check; share_links note corrected (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.29 | Review round: the check fails closed and needs an exact hashed declaration; the declaration is not evidence; owner job results, rebuilt changed indexes and the validated record (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.30 | Second review round: one owner job at a time, no drops, a changed index gets a new name, definitions compared with the code, the record keeps earlier items for rollback (#1103 review). Only this change was reviewed. |
+| 2026-12-15 | 3.31 | The vehicle page check covers the phone header without Deal log and the Share this car sheet on narrow phones (#1106, #1107). Only this change was reviewed. |
+| 2026-12-15 | 3.32 | Content-hashed public media served with a year-long immutable cache from Vercel (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.33 | Postmark email rollout: no migration, a legacy mail server stays the provider, check and test before switching, scope (notify.v1 only), pause and drain, rollback (#1127, #1128 review). Only this change was reviewed. |
+| 2026-12-15 | 3.34 | Added development storage rollout (#641). Review limited to this change. |
+| 2026-12-15 | 3.35 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.36 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-15 | 3.37 | Owner job definition comparison batched per table; measured cost corrected (#1103). Only this change was reviewed. |
+| 2026-12-15 | 3.38 | Secrets register rollout: no migration, no setting, what to check after a deploy (#1163). Only this change was reviewed. |
+| 2026-12-16 | 3.39 | Vercel builds only `main`, and only when `mobile/` changed (#1171). Only this section was reviewed. |
+| 2026-12-16 | 3.40 | Vercel build rule: web export proved in CI, unknown branch builds, how to force a build (review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 3.41 | Added the development artifact contract, service binding, release costs and version rollback (#1174). Review limited to this section. |
+| 2026-12-16 | 3.42 | Added script response headers, asset routing, streaming seek and deployment tag checks after review (#1174). |
+| 2026-12-16 | 3.43 | Recorded the development web switch, monitoring, fallback and production analytics checklist (#1155, #1174). |
+| 2026-12-15 | 3.44 | Recovery rollout order for development (#1158). |
+| 2026-12-15 | 3.45 | Development Backup NOC rollout (#1168, scoped review). |
+| 2026-12-16 | 3.46 | Document the frontend report reader rollout (#1176). |
+| 2026-12-16 | 3.47 | Add a Backup NOC route check and describe the risk of false alarms after rollback (#1185). |
+| 2026-12-16 | 3.48 | Use System for the Secrets register deployment check after PR #1195. Only the menu path changed. |
+| 2026-12-16 | 3.49 | Development cache release check (#1196, scoped review). |
+| 2026-12-16 | 3.49.1 | Updated web release, monitoring and rollback for Cloudflare and the independent archive (#1174). |
+| 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
+| 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
+| 2026-12-14 | 3.53 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+
+
+## Private cost dashboard · #1169
+
+Deploy with the owner ID unset, then set it consistently across replicas once the operator role and field keys have been confirmed. Test a denied account, a verified settings write and a provider failure in development. Enable AWS separately only after confirming Cost Explorer access and the allocation tag. Unset the owner and restart to disable new collection and access. Preserve the sealed records and keys on rollback. There is no schema migration. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

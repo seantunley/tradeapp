@@ -254,6 +254,60 @@ def test_bad_rows_and_payloads_never_break_the_search(monkeypatch):
     assert "refused our request" in out["message"]                               # a block, told apart from a layout change
 
 
+def test_market_card_preserves_comparison_fields_without_narrowing_cached_popup(monkeypatch):
+    calls = []
+
+    async def provider(*args):
+        calls.append(1)
+        return [row(url=f"https://www.cars.co.za/for-sale/used/2019-toyota-corolla/{i}") for i in range(25)], 25
+
+    monkeypatch.setitem(ll._FETCH, "carscoza", provider)
+
+    async def scenario(api, tokens, db):
+        path = "/api/live-listings"
+        q = {"source": "carscoza", "year": 2019, "make": "Toyota", "model": "Corolla",
+             "derivative": "1.8 Prestige", "submission_id": "sub-b"}
+        assert (await api.get(path, params={**q, "card": 1}, headers=auth(tokens["a"]))).status_code == 403
+        assert not calls
+        card = await api.get(path, params={**q, "card": 1}, headers=auth(tokens["b"]))
+        popup = await api.get(path, params=q, headers=auth(tokens["b"]))
+        assert card.status_code == popup.status_code == 200
+        assert len(calls) == 1 and popup.json()["cached"]
+        fields = ("year", "price", "match", "similar", "unconfirmed")
+        rows = popup.json()["listings"]
+        assert len(rows) == 25 and rows[0]["url"]
+        assert card.json()["listings"] == [{k: item.get(k) for k in fields} for item in rows]
+        assert len(card.content) < len(popup.content) / 2
+
+    run(monkeypatch, scenario)
+
+
+def test_market_search_and_authorised_recheck_save_overlap_and_finish(monkeypatch):
+    from services import market_listings
+    monkeypatch.setenv("MARKET_LISTINGS_STORE", "true")
+
+    async def scenario(api, tokens, db):
+        started, searched, saved = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def save(*args):
+            started.set()
+            await asyncio.wait_for(searched.wait(), 1)
+            saved.set()
+
+        async def provider(*args):
+            await asyncio.wait_for(started.wait(), 1)
+            searched.set()
+            return [], 0
+
+        monkeypatch.setattr(market_listings, "remember_search", save)
+        monkeypatch.setitem(ll._FETCH, "webuycars", provider)
+        response = await api.get("/api/live-listings", headers=auth(tokens["b"]), params={
+            "source": "webuycars", "make": "Toyota", "model": "Corolla", "year": 2019, "submission_id": "sub-b"})
+        assert response.json()["status"] == "ok" and saved.is_set()
+
+    run(monkeypatch, scenario)
+
+
 def test_other_years_are_left_out(monkeypatch):
     async def mixed(make, model, c):
         base = "https://www.cars.co.za/for-sale/used/2019-toyota-corolla/"

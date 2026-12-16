@@ -7,6 +7,12 @@
 
 ## 1. System boundaries and execution model
 
+### Desktop Operations settings contract (#1166)
+
+`GET /api/operations/thresholds?workflows=true` adds ten optional workflow pairs to the admin settings response. Omitting the flag keeps the existing measure list. The desktop also requests `GET /api/operations/snapshot?workflows=true` to display measured p95 and error rates. Each server workflow carries the limits used for that snapshot. A wall request retains its original rules and payload.
+
+`PATCH /api/operations/thresholds` accepts named pairs or null to remove an override, plus a reason and the revision the operator edited. The transaction rechecks the operator and rejects an intervening edit with HTTP 409. Changing a workflow limit affects display grading only. The separate `GET /api/operations/thresholds/history` endpoint requires the security operator grant in addition to admin access. It returns at most ten records in descending time order with actor email, timestamp, reason, revision and changed pairs. The response is private and must not be cached. A history read never grants write permission. See the [Operations contract](operations-control-centre.md) for sample windows, fallback rules and rollback.
+
 TradeAPP is a FastAPI modular monolith: route modules own transport contracts, core modules enforce domain and cross-cutting rules, services encapsulate suppliers, and the Motor-compatible docstore persists to PostgreSQL via asyncpg. Routers are not independently deployable microservices. Railway hosts the API and Vercel the Expo frontend; Cloudflare Worker routes exact /api and /api/ prefixes to Railway, remaining requests to Vercel. One API replica was observed. Optional backend SPA fallback is registered last only if WEB_DIST_DIR/index.html exists; unknown API paths are not served HTML. See [hosting snapshot](hosting-configuration-2026-12-09.md) and [edge source verification](cloudflare-live-configuration-2026-12-09.md).
 
 ```mermaid
@@ -155,7 +161,8 @@ flowchart TD
   C --> S[SessionCookieMiddleware]
   S --> U[GovernanceMiddleware]
   U --> T[ThreatMiddleware]
-  T --> R[FastAPI routing and dependency validation]
+  T -->|Registered console request or other normal traffic| R[FastAPI routing and dependency validation]
+  T -->|Decoy request| D[Record finding and return 404]
   R --> H[Handler and domain services]
 ```
 
@@ -171,7 +178,7 @@ flowchart TD
 | CORSMiddleware | exact origins, allow credentials, GET/POST/PUT/PATCH/DELETE, explicitly allowed Authorization, Content-Type, Idempotency-Key, X-Dealership-Id, X-Session-Transport |
 | SessionCookieMiddleware | Optional host-only cookie to Authorization conversion; cookie-authenticated writes require trusted Origin and transport header |
 | GovernanceMiddleware | Request correlation, actor attribution, audit, logged failures |
-| ThreatMiddleware | Detection inside governance context; not managed Cloudflare WAF |
+| ThreatMiddleware | Detection inside the governance context. [Server setup](../../backend/server.py) passes the exact Backup NOC methods and paths to [the detector](../../backend/core/threat.py) at startup. These requests still pass through the normal identity and access checks (#1185). |
 | FastAPI routes | Path, query, typed body/dependency validation then business logic; explicit error mapping |
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
@@ -257,6 +264,17 @@ an integer `Retry-After` from 1 to 60 seconds. The default observes activity
 without refusing it. `GET /api/operations/security` adds `request_budgets` to
 its admin response with aggregate peaks and limits in account, dealership order.
 The existing `summary` and event pagination contracts stay unchanged.
+
+### Deal log reads (#829, #1101)
+
+[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
+
+### Admin queue states and a car's records (#1126, in review)
+
+Both routes are admin only (`require_admin`) and live in [admin_submissions.py](../../backend/routes/admin_submissions.py). The queue no longer speaks of "waiting for a price" (TradeAPP stopped pricing in #331).
+
+- `GET /api/admin/submissions` takes `state=live|no_outcome|done|nodeal|archived|attention` beside the older `bucket=`, which works as before; both given means both must match. Each row also carries `state`, `attention`, `dealership_name`, `submitter_name` and `outcome` (`done`, `buyer_kind`, `no_deal_reason`), with the cover figures and `feed_until` the list already had. `GET /api/admin/submissions/counts` and the list return `state_counts` beside `counts` (which is unchanged). Both count the newest 4,000 cars, as before; the states are worked out in the application from a small read of each car (the date fields, `deal.done`, `tu_values_trade`, and the last answer's time and prices with the valuation's time), the covers of one page in a single read. `attention` means no outcome and either declined or no current TransUnion value: no trade value, or a newer answer without a price over the older valuation (`core.value_estimate.latest_no_price`, the app's rule). The counts and every page read use the same fields.
+- `GET /api/admin/submissions/{id}/records` answers `documents` (the latest stored Trust Report copy for each kind and audience, with its version, how many are kept and size; a covering dealer's copy is named by that dealer's dealership), `charges` (billing charges found by their keys), `shares` (shared links: made, ends, active or expired; the newest 100, chosen in the query) and `tu_lookups` (the logged and last TransUnion lookups, by VIN or M&M code, with the figures and the code TransUnion matched; a car valued before answers were kept lists its valuation's lookup from `tu_values_fetched_at`, unless its quote is already listed). A lookup's `result` is `found` (a trade or retail value), `no_match` (TransUnion confirmed no car, MSG039), `no_price` (anything else without a value, such as a recognised car with no trade or retail yet) or `error`. `who` is the person's name, or null when the log holds only a contact detail (an email or phone number). A lookup's `by` is `mm_code` or `vin` only when its record says how it asked (`mm_used`, from #1122; a failure from #1182); a lookup from before that has `by` null, never an assumed `vin` (#1182). The row added for the car's valuation, when its lookup isn't otherwise listed, takes `by` from the car's `tu_values_found_by` when that is `mm_code` or `vin`, and stays null otherwise (#1184). Each list is newest first and holds at most 100. It returns metadata only: never a PDF, a seal, a link's secret or personal details, and it calls no supplier. It gives no seal state or amounts: stored copies do not record the seal, and prices live in Lago.
 
 ### Pricing agent cover history
 
@@ -347,7 +365,7 @@ sequenceDiagram
  end
 ```
 
-POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, priced status, unretracted, 14-day window, chained version; do not infer generic idempotency support.
+POST /api/submissions: dealer only; optional Idempotency-Key max length 100; existing dealer_id/key returns {submission,id,duplicate:true}; duplicate key race handled by rereading. No request payload hash comparison shown; same key should never be reused for different intended content. Review tenant scope on duplicate-return path (lookup uses dealer_id not acting dealership). Validates condition ratings 1–10 and service history except unseen; catalogue-backed entry needs verified catalogue; computes recon totals, new reference and quote, 409 if accepted TU quote cannot be used. Prepare media outside guarded transaction, insert submission, store media, named business event, saved-search and reward outbox. Database write guard protects DB state; external object uploads are not part of a PostgreSQL atomic transaction. Orphan cleanup and reconciliation are required. Response returns id and submission without photos. POST resubmit has a distinct flow: original ownership, the deal still open (pending or priced, no outcome, not archived or retracted; #1117 replaced the 14-day window), the acting dealership is the one that loaded the car, chained version; do not infer generic idempotency support. A car with active covers returns 409 `{code: confirm_cover_cancellation, count, token}` until the request repeats with the query parameter `confirm_covers=<token>`; the token binds those exact covers and the car's revision. The confirmed covers are cancelled in the new version's transaction, and the response lists them in `cancelled_covers`.
 
 | Route | Inputs/output and scope |
 | --- | --- |
@@ -438,6 +456,8 @@ Each source still reads the permitted submission fields and checks access. Appro
 On `GET /api/submissions/my` and `GET /api/trading-desk/receiving`, the optional `Accept: application/json; thumbs=v1` value may end in up to 96 dot-prefixed, lowercase, 32-digit hex keys. Unknown or malformed values keep the original inline response. [Image selection](../../backend/core/list_thumbnails.py) processes up to 4 MiB of inline image text per page, at most 256 KiB each. Every eligible row carries `thumbnail_key`, the first 128 bits of SHA-256 over the user ID, vehicle ID and outgoing image separated by zero bytes. A matching request key changes only the image field to null (`front_photo` on My Valuations or `thumbnail` on Receiving). Null without a key means there is no image. All other images travel as before.
 
 The key cannot select a vehicle, redeem a photo or establish list freshness. Session checks, private no-store responses and pagination remain in force. [Route tests](../../backend/tests_docstore/test_trading_desk.py) cover different dealerships and photo removal. [Synthetic measurements](../../backend/tests_docstore/test_list_thumbnails.py) isolate packing, JSON and gzip costs.
+
+Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/cover/mine` for standing covers and `GET /api/cover/declined-submissions` (#1240). [The handlers](../../backend/routes/cover.py) apply it to the final authorised rows after the image checks. A match suppresses only `thumbnail`. Visits, viewed flags, prices and list versions still come from each read. History (`all=1`) remains unchanged.
 
 ### Paged worklists (#586)
 
@@ -576,6 +596,10 @@ Submission, draft and condition writes accept one row per panel. Optional `recon
 
 On submission, draft save and PATCH to `/api/submissions/{id}/condition`, each `marked_panels` ID accepts the conditions listed in `PART_STATES`. The API retains the old glass choices for existing records. A photo-only edit sends the revision, current marks and only the new `panel_photos` slots. A slot is the part ID, the ID with `__2`, or the ID with `__3`. Unknown slots and unmarked parts return 422. A stale revision or occupied slot returns 409. The owner snapshot returns `panel_photo_ids`. GET `/api/submissions/{id}/panel-photos` returns private signed links with optional `panel_captures` metadata.
 
+### The four area ratings (#1037)
+
+`PATCH /api/submissions/{sub_id}/condition` also accepts `mechanical_condition`, `cosmetic_condition`, `interior_condition` and `history_condition`, each a whole number from 1 to 10. A null, a string or a boolean gets 422. A vehicle submitted unseen holds placeholder ratings, so a rating edit on it gets 422. The same revision, cover confirmation and ownership checks apply as for `overall_condition`. GET returns the four ratings and `unseen`. An older app that sends only the overall word leaves the ratings as they are.
+
 ## Regional access and directory reads
 
 [Regional routes](../../backend/routes/regional_managers.py) return private pages of live dealerships and group membership. Only admins may replace assignments. The request carries the current scope_version. A stale edit returns 409 and the client must reload. Session restoration includes a count for regional users.
@@ -588,9 +612,13 @@ Applications omit emails that already have accounts and page newest first. The d
 
 [Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
 
+### One dealership from the directory (#1049)
+
+`GET /api/admin/dealer-directory` accepts an optional `dealership_id` (at most 100 characters). It returns that dealership in the usual shape, or an empty list when it does not exist or is outside the caller's scope. Names repeat, so a search can't be relied on to find a dealership that was just added.
+
 ## Regional invitations and account settings
 
-GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons.
+GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons. PATCH /api/admin/users/{user_id}/permissions accepts is_manager and/or is_cover_agent and changes only those sent; it reads the stored flags locked (FOR UPDATE) in the same transaction as the write and its event, so two overlapping changes to one person both stick (#1085).
 
 The [regional manager API](../../backend/routes/regional_managers.py) accepts a group_id, email and two names. The create response reports invitation delivery and never contains the setup link. The admin preview endpoint counts unique live dealerships. Regional sign-out ends all sessions for the caller.
 
@@ -607,6 +635,22 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 `POST /api/kredo/tu-values` returns `trade` and `retail` from one pair of figures in the reply: the normal prices, or TransUnion's own estimated
 prices when both normal ones are 0. Both are null only when the reply has neither pair. The fields and their types are
 unchanged. See [the lookup route](../../backend/routes/market_values.py).
+
+The car form (`submission_id`) also returns `value_estimate`: the estimate dealers see, worked out from the car as it is
+after this answer, for a fresh or a reused answer, or null when TransUnion's value stands (#1126). It is the same
+`core.value_estimate.estimate` the car read gives, from one small projected read of the car, so a screen needn't read
+the car again (that read can start the market guide's own supplier fetch). The direct form is unchanged.
+
+The direct form also accepts an optional `mm_code`: the car's M&M code, used only when TransUnion finds no car for the VIN
+(#1120, in review). The car form takes the car's own code. The reply's fields are unchanged. The car form replies 409
+("details changed") when the car's code changes while its lookup waits or runs. A reply asked by the code whose
+returned `mm_code` is another code, or none, comes back with no prices, no `mm_code` and `raw` null; a quote from
+it is refused on submission ("TransUnion valued a different vehicle"). Every reply, fresh or reused, carries
+`mm_used`: the code the answer was asked by, or null for the VIN. A reused answer or quote stored before that was
+recorded leaves `mm_used` out, so it reads as unknown (#1182). A car's record keeps `tu_values_found_by`
+(`mm_code` or `vin`) with its last good valuation, set on submission from the accepted quote and on each priced
+lookup; a car valued earlier has no such field. Submission also sets `price_found_by`, how the quote behind the
+car's set valuation (`price`) was found; a later lookup never changes it (#1182).
 
 ## Notification cockpit routes (#866, stage 1)
 
@@ -680,6 +724,148 @@ The admin snapshot exposes `topology.traffic.sources` when the topology is reque
 
 Optional Home samples appear only on eligible security-operator snapshots while client sampling is enabled. Clients tolerate a missing source map during rollout. The API total also includes preflights, unmatched requests and unclassified clients. See [source tests](../../backend/tests_docstore/test_ops_inbound.py).
 
+## Days in the live feed (#1063)
+
+`POST /api/submissions` and `POST /api/submissions/{id}/resubmit` accept an optional `feed_days`, a whole JSON number from 1 to 30. Anything else, such as `true`, `"7"` or `7.0`, returns 422. When it is missing, a new car gets 14 and a re-submitted one keeps the original's. Responses keep `feed_until` as the date to show. On `GET /api/admin/dealer-rating`, cars now fall due when their own time in the feed ends, and `due_by` is the time of the read. `GET /api/app-config` reports `features.feed_days: true`. It is not a switch: it tells the app that this server keeps a car's own days.
+## Security wall and frozen replay (#1053, in review)
+
+An administrator reads `GET /api/operations/security/wall` for the most recent 900 seconds. The optional `replay=true` query returns a fixed 24-hour history without current configuration or actionable finding IDs. Both are private, non-cacheable reads. Per-source status accompanies time-bounded masked records, even if the optional edge connection is missing. The route accepts no caller-supplied zone, hostname, time range or SQL filters. The existing finding acknowledgement remains the only write exposed through the wall.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+## Operations traffic details (#1060)
+
+### Postmark readings (#1141)
+
+Scoped revision 2, 15 December 2026, based on `4490e8f` plus the changes for #1141. The existing admin flows and topology responses use two additional fixed keys, `Postmark` for submission attempts and `Postmark check` for server access checks. Only the send row includes `message_refusals`, a count of HTTP 422 responses with message error codes 300, 402, 403 or 406. These contribute to `requests` and `client_errors` and are excluded from `failures`. Accepted submissions equal `requests - failures - message_refusals`. Account errors and unrecognised replies remain failures. A malformed success reply adds a failure without adding an HTTP server error. Only validated acknowledgements advance `provider_last_success.Postmark`. A successful connection check alone leaves the Email node unknown in the absence of other evidence. The five-minute wall uses the same rows and series. No new endpoint, access scope or recipient fields.
+
+### Route and gateway measurements
+
+Unmatched API requests remain in the overall endpoint meter under `(unmatched)` and are excluded from classified web traffic. The flows response groups outbound requests by product for display. The background collector groups them by host provider for alert evaluation. HTTP 401 responses from Kredo count against Kredo even on product paths.
+
+In the admin snapshot and flows response, `traffic.sources.web.slowest_routes` lists up to five distinct routes ordered by their maximum duration in the requested window. Each entry carries `route` (method and registered template), `peak_ms`, HTTP `status` and UTC `at` for that same request. The [inbound meter](../../backend/core/ops_inbound.py) excludes raw paths, IDs, query strings, headers and bodies. A route peak can be available before there are enough samples for p95.
+
+The [topology builder](../../backend/routes/operations_insights.py) can mark an inbound node and its reading with `latency_only`. The existing `status` value and severity colours stay intact. A grouped reading can include `worst_peer_p95_ms` when the slowest platform or webhook exceeds the combined p95. The separate `traffic.provider_last_success` object maps known provider names to UTC strings on this instance. Clients can omit all these details when the server lacks the fields.
+
+## Billing wall API (#1066)
+
+The admin-only `GET /api/operations/billing/wall` accepts `months_ago` from 0 to 11 and optional `details`. The default returns aggregates including a distinct count of conflicted payers. An explicit detail read adds the register, where affected payers have conflict reasons. Disabled billing returns only the off state and SAST date. The endpoint uses private no-store responses and returns 503 on an incomplete required reading. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## One dealer for the Accounts person page (#1086)
+
+The admin-only `GET /api/admin/dealers/{dealer_id}/summary` in [admin_dealers.py](../../backend/routes/admin_dealers.py) returns one dealer in the shape of a `GET /api/admin/dealers` row: name, email, phone, job title, company details, dealership, created, active, archived, Manager and Give Cover flags, `has_photos` and the lifetime submission count across every dealership. It reads one user row with a projection trimmed in Postgres, one submission count, one dealership row and one photo-manifest row. It carries no photo payload, ID numbers, referrer or reward balance. A missing account or a non-dealer returns 404. Opening it records a `viewed.user_details` entry, at most one per admin and person per repeat window. The [person page](../../mobile/src/features/admin-users/PersonPage.tsx) uses it instead of reading the person's whole dealership roster, which was capped at 2,000 newest accounts. The page offers its actions only while a current read shows the person at the dealership the admin opened; a moved or removed person, or a failed read, disables them. Rollout: only the route's own 404 (`"Dealer not found"`) is shown as a removed person. A server without the route answers the framework's `"Not Found"`, which the page shows as a failed read, so a web build that reaches an older API never claims the person left. Deploy the API first; rolling back, roll back the web build first.
+
+## Title holders in ownership callbacks (#1087)
+
+The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged in shape. A later delivery to an already completed report that carries title holders but lists no owner no longer writes ownership itself: its ownership fields are left out, the report is unstamped, and the background worker derives it with the stored summary in hand, keeping the owners on record and adding the title holders. Ownership responses for dealers carry each timeline row's `role` (`owner` or `title_holder`).
+
+## Shared valuation links (#1092)
+
+[routes/share_links.py](../../backend/routes/share_links.py) adds four endpoints. Only the first needs a session.
+
+| Endpoint | Who | What it does |
+| --- | --- | --- |
+| `POST /api/submissions/{id}/share` | The dealer whose dealership loaded the car | Makes a link while the car is in the live feed. Returns `{url, expires_at}`; the URL is `/share#<token>`. 403 for other roles, 404 for another dealership's car, 409 off the feed, 429 past about 200 live links per dealer (a soft cap). |
+| `GET /api/share?token=` | Anyone holding the link | The car's rendered fields only (`core/cover_view.for_share`), the sharer's name, dealership and phone, and when the link ends. |
+| `GET /api/share/status?token=` | Anyone holding the link | `{expires_at}` only: the small read the open page repeats every minute and when it comes back into view. |
+| `GET /api/share/photos/{digest}?token=` | Anyone holding the link | One of the car's own photo display copies, never the licence disc or another car's photo (404). |
+
+Every read answers 410 for no token, an unknown or expired one, or a link whose car has ended: sold, withdrawn, out of the feed, moved to another dealership, or relisted since (a new stay in the feed). The page tells 410 (ended) apart from any other failure (try again). The access log prints the token redacted, and answers are no-store.
+
+## Dealer onboarding commands (#968, in review)
+
+The [application contract](../modules/dealer-onboarding.md) adds POST `/api/access-requests/draft` with four commands. Start returns a new capability. Read, save and discard carry the capability in the JSON body. Save and discard compare the draft revision under the same lock used for final submission. A stale command returns 409 and requires a fresh read. Expired or discarded capabilities return 404. Final POST `/api/access-requests` accepts the extended application with its draft token and revision while keeping the original short form valid. Repeated promotion returns the original reference.
+
+Supporting documents (#728): POST `/api/access-requests/draft/documents?kind=…` takes one file as the raw body (not base64 in JSON) with the capability in the `X-Draft-Token` header, which CORS now allows; it answers 201 with the file's listing, 413 over 10 MB, 422 for a refused file, 409 at a limit or once the application is sent, and 503 without R2. POST `/api/access-requests/draft/documents/delete` removes one. Admins read files at GET `/api/admin/onboarding/{id}/documents/{document_id}` and, after acceptance, under `/api/admin/dealerships/{id}/verification-documents`; files go out as attachments with `no-store`.
+
+### Accepting and declining applications (#724, in review)
+
+Two admin-only commands decide an application listed in Cockpit > Accounts > Applications. POST `/api/admin/onboarding/{application_id}/accept` takes `manager`, `cover_agent` and an optional `dealership_id`. It creates the dealership from the application (or uses the named live dealership), creates the dealer account with a generated password, and marks the application `accepted`, in one transaction. It returns the dealership, the user, `welcome_email` and `password`. When notification email is ready (#1130), the same transaction queues a welcome email whose single-use link lets the dealer choose a password, `welcome_email` is true and `password` is null. Otherwise the generated password is returned once. Decline returns `applicant_emailed`, true when a short note to the applicant was queued in the same transaction; it never includes the reason. A dealership name already in use returns 409, with `dealership_id` and `dealership_name` when that dealership can take the person. An email that already has an account returns 409. POST `/api/admin/onboarding/{application_id}/decline` takes a one-line `reason` and creates nothing. Both lock the application first, so a second decision answers 404. Responses are no-store.
+
+## Notification preferences per channel (#1130)
+
+GET and PUT `/api/notifications/preferences` gain two keys, `feed_ending` ("My car is leaving the live feed", email) and `cover_outcome` (the covering dealer's accepted, declined or cancelled emails), both on unless switched off. GET also returns `email`: the separate email switch of each item sent by push and email (today `cover_offer_received`), which follows the push switch until the dealer sets it; each catalogue item names its `channels`, `always` and `linked`. PUT takes `email` beside `preferences`; the save rule is unchanged (only the keys sent, unknown keys and keys without their own email switch ignored), and an older app that sends only `preferences` still works. No cover route changes its request or response: the emails are queued beside the existing pushes.
+
+GET and PUT also return `email_follows` (review of PR 1140): for each email switch, whether the dealer has never set it, so it still moves with the push switch. The app mirrors such a switch when push changes and stops following once the dealer sets the email switch (back to following if that first change fails). From a save's reply it reads only what that save decided, never other switches, since a reply may be older than a save that landed after it. `cover_wanted` is one linked switch for every channel a saved search alerts by (push, email or WhatsApp, as each search is set).
+
+## Notification templates (#1130)
+
+Admin only, under `/api/admin/notifications/templates`. GET lists every editable template with its state (revision, draft saved, live version). GET `/{event}/{channel}` returns one template: its variables, the parts an admin may edit and their limits, the fixed footer, the standard wording, the draft, the published wording and the last 10 published versions. POST `/{event}/{channel}/preview` renders the given parts (or the published wording) with sample values and returns `{problems, rendered}`; it changes nothing. The changes need step-up and the template's `revision` (409 when another admin changed it first), and are audited in the same transaction: PUT `/draft` (`{revision, parts}`), DELETE `/draft?revision=`, POST `/publish` (`{revision}`: the saved draft becomes the next version), POST `/restore` (`{revision, version}`, 0 for the standard wording, into the draft) and POST `/test` (`{request_id, parts}`: to the admin's own address, five tests an hour with the provider test, a repeated `request_id` is the same message). Wording that breaks the rules is refused with 422 `{code: "wording", detail, problems}`. An unknown event, or `admin_test`, is 404.
+
+## Admin car page reads (#1126, in review)
+
+The admin car page uses the existing one-car read (`/api/submissions/{id}?light=1&recon_links=1`), the covers read, and `/api/admin/audit?collection=submissions&entity_id={id}&limit=100` for History. Documents, charges, shares and TransUnion lookups come from `/api/admin/submissions/{id}/records`, read only when the Documents tab opens. The [earlier-valuations route](../../backend/routes/admin_submissions.py) (`vin-history`) now also returns overall condition, accident damage, the TransUnion trade value and price source, and each earlier valuation's highest standing cover (`highest_cover_zar`: not declined or cancelled), so the compare card needs no second read. That figure comes from one read of two cover fields trimmed in Postgres, with no agent-name lookup: for 50 matches with 20 covers each the response fell from 29.4 KB to 9.2 KB (review of PR 1136). The covers read (`/api/submissions/{id}/covers`) lists at most 100 covers: the open ones first, then the accepted one, then the rest, each group highest first, so a sold car's buyer is always listed; its `counts` (`open`, `all`) are for the whole book.
+
+## Ownership in the covering dealer's Trust Report (#1124, in review)
+
+`GET /api/cover/submissions/{sub_id}/trust-report.pdf` keeps its contract (PDF, `no-store`, per-agent stored series). Its content now includes the car's ownership history and ownership report pages, printed as in the loading dealer's copy; see [reporting architecture](reporting-architecture.md). `GET /api/cover/submissions/{id}` still returns only the ownership report's status.
+
+## Secrets register (#1163, in review)
+
+[routes/admin_secrets.py](../../backend/routes/admin_secrets.py) serves the cockpit's register of deployment secrets. Every route needs an admin. None returns or accepts a secret value: the request models have no field for one and refuse unknown fields.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/admin/secrets-register` | The catalogue from [core/secrets_register.py](../../backend/core/secrets_register.py) merged with the recorded details. For each setting it says only whether this server has a value; for a cockpit-installed key, when it was installed. `Cache-Control: private, no-store`. |
+| `PUT /api/admin/secrets-register/entries/{entry_id}` | Records the owner, the day the value last changed (`YYYY-MM-DD`, not in the future), where the backup copy is kept and notes. |
+| `POST`, `PUT`, `DELETE /api/admin/secrets-register/custom[/{entry_id}]` | Adds, changes or removes an outside account the code does not know about (at most 100). `POST` and `PUT` carry the account and its details (owner, last changed, where the copy is kept, notes) in one body and write both in one transaction, so a refused detail leaves no account behind and the revision unmoved. A name must differ from every catalogue name and every other added entry, ignoring case and outer spaces, on create and on rename; a rename may keep its own name. |
+
+Each write is one request. It carries the register's `revision` as the client read it and gets 409 when another admin saved first; the client must then read the register again and start a new change from the current entry, never resend the old body with the new revision. Other answers: 404 for an unknown entry and 422 for "nothing to change". Text that looks like a key, a token, a connection string with a password or "password: ..." gets 422 with `{"code": "looks_secret", "field": ...}`. Each write and its audit event (`secrets_register.*`) commit in one transaction under the `secrets.register` lock. The writes ask for no step-up, since nothing stored is a credential. The details live in the existing `operations_settings` table. See the [configuration register](configuration-register.md#secrets-register-1163).
+
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
+## Restricted standby API (#1158, in review)
+
+[ReadGate](../../backend/core/standby.py) limits the development standby to health checks and five authenticated GET paths. Home analytics, the recent submissions ticker, cover counts and both deal outcome views use the ordinary security middleware and routes. Origin authentication runs first. A new ready challenge header returns a host, revision and nonce bound HMAC only after the writer and schema checks pass. The standby rejects business writes and WebSockets before dispatch. The primary API contract is unchanged.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Backup API boundaries · #1168
+
+The five administrator-only routes under `/api/backups` separate the revision check from the overview and cursor-based journal. Filtered CSV export is a recorded POST. Only a freshly authenticated security operator can acknowledge, adjust thresholds or request an external action. An accepted submission returns before the provider completes the task. The existing outage route exposes an aggregate only.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+### Independent billing recovery evidence (#1227)
+
+With `APP_STAGE=development` and `BACKUP_BILLING_OFFSITE=enabled`, the [collector](../../backend/core/backup_monitor.py) checks the PostgreSQL and Redis [receipts](../../backend/core/backup_billing.py) separately every 15 minutes. The administrator's [GET /api/backups/overview](../../backend/routes/backup_noc.py) reads the stored result. Opening the map makes no calls to Railway or AWS.
+
+For `sources.billing` and `sources.redis`, `data.offsite` identifies the archive path. A captured archive has a source time (`point`), a completed upload time (`latest`) and a run identifier. A successful isolated restore adds `restored` and aggregate table and row counts or loaded and expired key counts. The original point determines age even after a retest. Optional `native_count` and `native_schedules` describe separate Railway inventory. They cannot establish that an archive restored successfully.
+
+A failed inventory check records a failed copy. A verifier image pull failure reports `stage=prepare` and `status=unavailable`. The journal preserves the capture and records the unavailable test without a restore timestamp. The warning leaves the Operations incident state unchanged. The point's age can still trigger an overdue incident. A decryption or restore failure leaves the captured copy visible alongside a failed restore in the journal. Stable event keys prevent repeat reads from duplicating these events. Missing or invalid receipts cannot establish health. The dashboard reader has no access to billing archive contents.
+
+In this mode the overview returns `actions.retry=false`. A native retry submitted to `POST /api/backups/controls` with fresh evidence fails the integration check with HTTP 403. If the flag has been turned off while the stored reading still identifies an independent archive, the retry guard returns HTTP 409. Wait for fresh native inventory before retrying. See the [recovery runbook](../modules/backup-noc.md) for the isolated restore procedure.
+
+## Scheduler incident identifiers (#1192)
+
+In the Operations snapshot, `services` continues to report overall `background_jobs` coverage. A scheduler failure in `incidents` now uses `job:<id>`. Match it to `jobs[].id` on the reporting instance. Use the incident ID for acknowledgement and history. The previous grouped service can still appear in stored records. Per-job confirmation counters stay in the collector. The response includes job health, previous success and next run without another request.
+
+## Sign-in and cover list reads (#1196)
+
+[issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and leaves pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
+
+## Desktop finding count (#1199)
+
+GET /api/admin/findings/summary?badge=1 uses the same administrator dependency as the full [summary handler](../../backend/routes/governance.py). PostgreSQL counts the open findings and the response contains only the integer open. Omitting badge or passing false retains the detailed breakdown, scan state and coverage. This permits either release order because the previous handler also returned open. Test anonymous, dealer and administrator access with [the badge contract](../../backend/tests_docstore/test_findings_badge.py).
+
+## Market card response (#1203)
+
+The authenticated [listings route](../../backend/routes/live_listings.py) accepts card=1. It applies the same name, year and submission access checks as the full read. On success the response includes comparison metadata and rows containing year, price, match, similar and unconfirmed. Omitting the flag preserves the entire popup response. Disabled, failed and link-only results retain their status.
+
+## Staged security wall reads (#1204)
+
+The admin-only [security wall](../../backend/routes/security_ops.py) accepts part=local for masked events, current control readings and a loading status, or part=analytics for provider aggregates only. Each response remains private and no-store. The default full read keeps the existing contract. Combining replay=true with either partial mode returns 422. The live API never accepts a caller-selected timestamp for provider queries.
+
+## Admin database status (#1103)
+
+The admin-only `GET /api/operations/database` details include the migration preparation timestamp, commit, last verification and any recorded refusal. The field is optional during a mixed-version rollout. Its state distinguishes a missing record, unknown reading, prepared, verified, incomplete and blocked. The summary form does not include migration metadata.
+
+### Report PDFs carry no price (#848, in part)
+
+`GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -723,5 +909,55 @@ Optional Home samples appear only on eligible security-operator snapshots while 
 | 2026-12-14 | 3.30 | Compact wall snapshot, time windows and database projection (#1050). Only this change was reviewed. |
 | 2026-12-14 | 3.31 | Inbound traffic contract (#1050). Review limited to this change. |
 | 2026-12-14 | 3.32 | Webhook health denominator and diagnostic rejection count (#1050). |
-| 2026-12-14 | 3.33 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |
-| 2026-12-16 | 3.34 | Regional car list uses the report's cohort rules; covers keep their recorded dealership (#1054 review). Only this section was checked. |
+| 2026-12-14 | 3.33 | Security wall and frozen replay (#1053). Review limited to this change. |
+| 2026-12-14 | 3.34 | Optional route peaks, latency flags and last provider successes (#1060). Review limited to this change. |
+| 2026-12-14 | 3.35 | Area ratings on the condition edit (#1037). Only this section was checked. |
+| 2026-12-14 | 3.36 | Optional feed_days on submit and re-submit, and features.feed_days in app-config (#1063). Only this change was reviewed. |
+| 2026-12-14 | 3.37 | Billing wall API (#1066). Review limited to this change. |
+| 2026-12-15 | 3.38 | Admin permission changes for one person merge under a row lock (#1085). Only this sentence was checked. |
+| 2026-12-15 | 3.39 | One-dealer read for the Accounts person page (#1086). Only this section was checked. |
+| 2026-12-15 | 3.40 | Title holders in ownership callbacks and responses (#1087). Only this change was reviewed. |
+| 2026-12-15 | 3.41 | Shared valuation links (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.42 | Shared link status read, 410 rules and the rendered-field allowlist (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.43 | Deal log entry point: computer only (#1107). Only this sentence was checked. |
+| 2026-12-15 | 3.44 | Re-submit edits any open car and confirms its covers first (`confirm_covers`, #1117). Only this change was reviewed. |
+| 2026-12-15 | 3.45 | Accept and decline: welcome_email, nullable password, applicant_emailed (#1130). Only that paragraph was checked. |
+| 2026-12-15 | 3.46 | Notification preferences gain feed_ending; cover emails beside the push (#1130). Only this section was checked. |
+| 2026-12-15 | 3.47 | Notification template routes (#1130). Only this section was checked. |
+| 2026-12-15 | 3.48 | Notification preferences per channel (#1130). Only this section was checked. |
+| 2026-12-15 | 3.49 | `email_follows` and the linked saved-search switch (review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.50 | How the app reads preference replies (re-review of PR 1140). Only this paragraph was checked. |
+| 2026-12-15 | 3.51 | Defined the Postmark message refusal count in the existing admin readings (#1141). |
+| 2026-12-15 | 3.52 | Admin queue states and a car's records (#1126, in review). Only this section was checked. |
+| 2026-12-15 | 3.53 | Admin car page reads and the fuller earlier-valuations response (#1126). Only this change was reviewed. |
+| 2026-12-15 | 3.54 | Earlier valuations' highest cover from a two-field read; the covers read lists the accepted cover (review of PR 1136). Only the car page reads section was reviewed. |
+| 2026-12-15 | 3.55 | Records: a car valued before answers were kept lists its valuation's lookup (#1126). Only the records paragraph was checked. |
+| 2026-12-15 | 3.56 | Queue attention on no current value; records: shares order, quote once, `who` without contacts, `no_price` (review of PR 1135). Only these two paragraphs were checked. |
+| 2026-12-15 | 3.57 | The TransUnion lookup's car form returns `value_estimate` (review of PR 1136). Only this paragraph was checked. |
+| 2026-12-15 | 3.58 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
+| 2026-12-15 | 3.59 | Secrets register routes (#1163). Only this section was checked. |
+| 2026-12-15 | 3.60 | Secrets register: an added account and its details save in one request; names unique on rename; what a client does after 409 (review of PR 1165). Only this section was checked. |
+| 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
+| 2026-12-15 | 3.62 | Restricted standby API for development (#1158). |
+| 2026-12-15 | 3.63 | Backup API boundaries (#1168, scoped review). |
+| 2026-12-15 | 3.64 | Optional `mm_code` on the TransUnion lookup (#1120). Only this paragraph was checked. |
+| 2026-12-15 | 3.65 | The car form's 409 when the code changes during a lookup (review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.66 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.67 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.68 | Lookup records' `by` null when unknown; reused older answers leave `mm_used` out; `price_found_by` (#1182). Only these two paragraphs were checked. |
+| 2026-12-16 | 3.69 | Document how the five registered Backup NOC requests reach normal API access checks (#1185). |
+| 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
+| 2026-12-16 | 3.71 | Documented per-job keys and incident responses (#1192). |
+| 2026-12-16 | 3.72 | Sign-in and cover list reads (#1196, scoped review). |
+| 2026-12-16 | 3.73 | Administrator count-only query and compatibility (#1199). |
+| 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
+| 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
+| 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
+| 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
+| 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
+| 2026-12-14 | 3.79 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.80 | Regional car list uses the report's cohort rules; covers keep their recorded dealership (#1054 review). Only this section was checked. |
+
+## Private cost dashboard · #1169
+
+[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

@@ -90,18 +90,21 @@ export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboard
   const [mtdRefreshing, setMtdLoading] = useState(false);
   const mtdRequest = useCallback(
     async () => (view === "home" ? ((await apiFetch("/api/admin/stats/home-mtd")) as MtdStats) : undefined), [view]);
-  const applyMtd = useCallback((d: MtdStats | undefined) => { if (d) setMtd(d); }, []);
-  const mtdOpening = useLoadOnOpen(mtdRequest, { apply: applyMtd, fail: (e) => console.log(e) });
+  const [mtdError, setMtdError] = useState(false);
+  const applyMtd = useCallback((d: MtdStats | undefined) => {
+    if (d) { setMtd(d); setMtdError(false); }
+  }, []);
+  const mtdOpening = useLoadOnOpen(mtdRequest, { apply: applyMtd, fail: () => setMtdError(true) });
   const loadMtd = useCallback(async () => {
     setMtdLoading(true);
     try {
-      setMtd((await apiFetch("/api/admin/stats/home-mtd")) as MtdStats);
-    } catch (e) {
-      console.log(e);
+      applyMtd((await apiFetch("/api/admin/stats/home-mtd")) as MtdStats);
+    } catch {
+      setMtdError(true);
     } finally {
       setMtdLoading(false);
     }
-  }, []);
+  }, [applyMtd]);
   const mtdLoading = mtdRefreshing || (mtdOpening && view === "home");
   // Deal Outcomes state: everything from `dealerOutcomes` down to the
   // `useEffect` auto-loader stays in-file so a view can mount this
@@ -187,6 +190,7 @@ export function useAdminDashboardStats(prev: ReturnType<typeof useAdminDashboard
 
   return {
     mtd,
+    mtdError,
     setMtd,
     mtdLoading,
     setMtdLoading,

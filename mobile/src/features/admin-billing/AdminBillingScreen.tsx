@@ -1,5 +1,5 @@
 /**
- * Cockpit > Billing (#886): prices, clients and who pays, invoices with their payments, overdue invoices and holds,
+ * Cockpit > Billing (#886): prices, clients and who pays, balances (#1188), invoices with their payments, overdue invoices and holds,
  * and the Lago sync's state. Built on the billing admin API (#862, #872), which exists only while billing is on.
  *
  * Speed and cost: only the open tab is mounted, so only its data is read. The sync state is read when the screen
@@ -19,11 +19,12 @@ import { PricesTab } from "./PricesTab";
 import { ClientsTab } from "./ClientsTab";
 import { InvoicesTab } from "./InvoicesTab";
 import { OverdueTab } from "./OverdueTab";
+import { BalancesTab } from "./BalancesTab";
 
 export const POLL_MS = 3000;
 export const POLL_TRIES = 10;
 
-type Tab = "prices" | "clients" | "invoices" | "overdue";
+type Tab = "prices" | "clients" | "balances" | "invoices" | "overdue";
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   const { c, s } = useAdminUi();
@@ -74,7 +75,7 @@ export default function AdminBillingScreen() {
 
   // Payer names for the invoice lists: read once, when a tab that needs them first opens.
   const [askedClients, setAskedClients] = useState(false);
-  const openTab = (to: Tab) => { setTab(to); if (to !== "prices") setAskedClients(true); };
+  const openTab = (to: Tab) => { setTab(to); if (to !== "prices" && to !== "balances") setAskedClients(true); };
   const clients = useBillingRead<{ clients: Client[] }>(askedClients ? "/clients" : null);
   const names = useMemo(() => {
     const m: Record<string, string> = {};
@@ -136,13 +137,14 @@ export default function AdminBillingScreen() {
   return (
     <AdminPage scroll testID="admin-billing">
       <PageHeader title="Billing"
-        description="The monthly subscription and item prices, who pays, invoices and payments, and accounts on hold. Billed through Lago."
+        description="The monthly subscription and item prices, who pays, what each client owes, invoices and payments, and accounts on hold. Billed through Lago."
         actions={<Button testID="billing-sync-now" icon={RefreshCw} label="Sync now" loading={syncing} onPress={syncNow} />} />
       {st ? <SyncCard status={st} /> : <Card><EmptyState icon={Receipt} title="Loading billing…" /></Card>}
       <View style={{ height: 20 }} />
       <Tabs label="Billing" value={tab} onChange={openTab} options={[
         { value: "prices", label: "Prices", testID: "billing-tab-prices" },
         { value: "clients", label: "Clients and payers", testID: "billing-tab-clients" },
+        { value: "balances", label: "Balances", testID: "billing-tab-balances" },
         { value: "invoices", label: "Invoices", testID: "billing-tab-invoices" },
         { value: "overdue", label: "Overdue and holds", testID: "billing-tab-overdue" },
       ]} />
@@ -150,6 +152,7 @@ export default function AdminBillingScreen() {
       {tab === "clients" ? (
         <ClientsTab clients={clients} onInvoices={(payer) => { setInvoicePayer(payer); openTab("invoices"); }} />
       ) : null}
+      {tab === "balances" ? <BalancesTab /> : null}
       {tab === "invoices" ? <InvoicesTab names={names} payer={invoicePayer} onPayer={setInvoicePayer} /> : null}
       {tab === "overdue" ? <OverdueTab names={names} /> : null}
     </AdminPage>

@@ -31,13 +31,20 @@ jest.mock("@/src/redesign/TrustReportSheet", () => {
     React.createElement(View, null, controls, builderActions, path ? React.createElement(Text, { testID: "report-path", accessibilityLabel: ownerCopy }, path) : null) };
 });
 jest.mock("@/src/components/feedback/dialog", () => ({ dialog: { confirm: jest.fn(async () => true) } }));
-jest.mock("@/src/components/vehicle/VinLinkedReportsCard", () => ({ availableReportTypes: () => [] }));
-jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+jest.mock("@/src/components/vehicle/VinLinkedReportsCard", () => ({
+  availableReportTypes: (sub: any) => sub.reportTypes ?? [],
+}));
+const mockMarket = jest.fn((_car: unknown, _enabled: boolean) => []);
+jest.mock("@/src/redesign/vehicle/useMarket", () => ({
+  useMarket: (car: unknown, enabled: boolean) => mockMarket(car, enabled),
+}));
 jest.mock("@/src/redesign/useChangeWatch", () => ({
   useChangeWatch: (onChange: () => void, enabled: boolean) => { mockChanges = enabled ? onChange : undefined; },
 }));
 jest.mock("@/src/redesign/vehicle/Overlays", () => ({ Overlays: () => null }));
-jest.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
+jest.mock("expo-linear-gradient", () => ({
+  LinearGradient: jest.requireActual<typeof import("react-native")>("react-native").View,
+}));
 jest.mock("react-native-safe-area-context", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
@@ -69,7 +76,97 @@ function view(over: { deal?: object; dealer_offer_zar?: number; feed_until?: str
 }
 const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 
-beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; });
+beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; mockMarket.mockClear(); });
+
+describe("Covers received on phones", () => {
+  beforeEach(() => { mockDesk = false; });
+
+  it("keeps two full figures, counts canonical photo slots and reuses the car's listing search", async () => {
+    const v = view({ covers: [] });
+    Object.assign(v.sub, {
+      mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good", license_number: "CA 123 456", reference: "TA-000014", fuel_type: "Diesel", transmission: "Automatic",
+      reconditioning_items: [{ amount_zar: 599.5 }, { amount_zar: 0.5 }],
+      photos: { front: "front.jpg", side_left: "old.jpg", passenger_side: "new.jpg", side_right: "right.jpg" },
+    });
+    const rendered = await render(<VehicleRedesign view={v} />);
+    const prices = within(screen.getByTestId("covers-reference-figures"));
+    for (const label of ["TransUnion trade", "R 74 700", "TransUnion retail", "R 104 400"]) {
+      expect(prices.getByText(label)).toBeTruthy();
+    }
+    expect(prices.getAllByTestId("figure-tu-mark")).toHaveLength(2);  // TransUnion figures carry its round mark (owner, 16 Dec 2026)
+    // Condition, Mileage, Fuel and Transmission under the title, in place of the plate (owner, 16 Dec 2026)
+    expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
+    expect(screen.queryByText("CA 123 456")).toBeNull();
+    expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
+    expect(screen.queryByText(/128 400 km ·/)).toBeNull(); // mileage and condition only in the facts, not the line above (#1242)
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
+    expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);
+    expect(screen.getByTestId("vehicle-identity")).toHaveTextContent(/128 400 km$/);
+    expect(mockMarket).toHaveBeenLastCalledWith(v.sub, false);
+    await fireEvent.press(screen.getByTestId("tab-market"));
+    expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
+    await fireEvent.press(screen.getByTestId("tab-market"));
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    await fireEvent.press(screen.getByLabelText("Photo: Driver's Side"));
+    expect(v.setCarouselIdx).toHaveBeenCalled();
+    expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
+    const next = { ...v, sub: { ...v.sub, id: "s2" } };
+    await rendered.rerender(<VehicleRedesign view={next} />);
+    expect(mockMarket).toHaveBeenLastCalledWith(next.sub, false);
+    expect(screen.queryByLabelText("Photo: Driver's Side")).toBeNull();
+    mockDesk = true;
+    await rendered.rerender(<VehicleRedesign view={next} />);
+    expect(mockMarket).toHaveBeenLastCalledWith(next.sub, true);
+    expect(screen.queryByTestId("tab-market")).toBeNull();
+  });
+
+  it("labels estimates, keeps older prices separate and handles unavailable values", async () => {
+    const v = view();
+    v.sub.tu_values_attempt = { at: "2026-12-15T06:00:00Z", result_code: "MSG039" };
+    const rendered = await render(<VehicleRedesign view={v} />);
+    expect(screen.getByText("Reference figures unavailable")).toBeTruthy();
+    expect(screen.getByTestId("covers-tu-latest")).toHaveTextContent(/couldn't match/);
+    expect(screen.getByText(/Previous details: R 300 000 trade/)).toBeTruthy();
+    const sub = { ...v.sub, value_estimate: { trade: 289000 } };
+    await rendered.rerender(<VehicleRedesign view={{ ...v, sub }} />);
+    const prices = within(screen.getByTestId("covers-reference-figures"));
+    expect(prices.getByText("Estimated trade")).toBeTruthy();
+    expect(prices.getByText("R 289 000")).toBeTruthy();
+    expect(prices.getByText("Estimated retail")).toBeTruthy();
+    expect(prices.getByText("—")).toBeTruthy();
+    expect(prices.queryByText("TransUnion trade")).toBeNull();
+    expect(prices.queryByTestId("figure-tu-mark")).toBeNull();  // an estimate is not TransUnion's
+  });
+
+  it("counts delivered VIN reports only and preserves confirmation, role guards and pending orders", async () => {
+    const v = view();
+    const report = { type: "outvin_spec", status: "delivered" };
+    const model = {
+      ...v, sub: { ...v.sub, reportTypes: ["outvin_spec", "kredo_vin_history"], report_orders: [report] },
+      outvinReportLabel: "BMW Factory Options (OEM Datacard)", canOrderReports: false,
+      REPORT_CATALOG: { kredo_vin_history: { name: "Accident / Claim History" } },
+      setViewingReport: jest.fn(), setConfirmReport: jest.fn(), showNoManagerAlert: jest.fn(),
+    };
+    const rendered = await render(<VehicleRedesign view={model} />);
+    expect(screen.getByTestId("tab-reports")).toHaveTextContent(/1 of 2 ready$/);
+    await fireEvent.press(screen.getByTestId("tab-reports"));
+    expect(screen.getByText("OEM Datacard")).toBeTruthy();
+    expect(screen.queryByTestId("report-pdf")).toBeNull();
+    expect(screen.getByTestId("download-pdf")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("View: BMW Factory Options (OEM Datacard)"));
+    expect(model.setViewingReport).toHaveBeenCalledWith(report);
+    await fireEvent.press(screen.getByTestId("report-kredo_vin_history"));
+    expect(model.showNoManagerAlert).toHaveBeenCalledTimes(1);
+    expect(model.setConfirmReport).not.toHaveBeenCalled();
+    await rendered.rerender(<VehicleRedesign view={{ ...model, canOrderReports: true }} />);
+    await fireEvent.press(screen.getByTestId("report-kredo_vin_history"));
+    expect(model.setConfirmReport).toHaveBeenCalledWith({ type: "kredo_vin_history", name: "Accident / Claim History" });
+    await rendered.rerender(<VehicleRedesign view={{ ...model, orderedReportTypes: new Set(["kredo_vin_history"]) }} />);
+    expect(screen.getByTestId("report-kredo_vin_history")).toBeDisabled();
+    expect(screen.getByTestId("tab-reports")).toHaveTextContent(/1 of 2 ready$/);
+  });
+});
 
 it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("opens only the ownership history from the $layout report list", async ({ desk }) => {
   mockDesk = desk;
@@ -183,6 +280,7 @@ it("keeps the customer offer separate from the highest open cover and displays r
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 265 000");
   expect(screen.getByTestId("cover-percent")).toHaveTextContent("6.8% below");
   expect(screen.getByText("vs estimated trade")).toBeTruthy();
+  expect(within(screen.getByTestId("valuation-source-logo")).queryByLabelText("TransUnion")).toBeNull(); // an estimate is not TransUnion's
   expect(screen.getByText("Back to My Valuations")).toBeTruthy();
   expect(screen.getByText("+R 5 000")).toBeTruthy();
   expect(screen.getByText("−R 2 000")).toBeTruthy();
@@ -205,10 +303,28 @@ it("does not position a cover against a missing reference or a closed deal", asy
   await result.rerender(<VehicleRedesign view={view({ covers: [] })} />);
   expect(screen.getByTestId("highest-cover")).toHaveTextContent("—");
   await result.rerender(<VehicleRedesign view={view({ deal: { done: false } })} />);
-  expect(screen.queryByTestId("cover-gauge")).toBeNull();
+  expect(screen.queryByTestId("cover-summary")).toBeNull();
   expect(screen.queryByTestId("record-sale")).toBeNull();
   expect(screen.queryByTestId("no-deal")).toBeNull();
   expect(screen.getByTestId("change-outcome")).toBeEnabled();
+});
+
+it("shows service history, identifiers and the timeline open, and mileage for its age in place of the trade dial (#1101)", async () => {
+  const v = view();
+  Object.assign(v.sub, { year_registered: 2017, mileage: 184213, vin: "AFAPXXMJ2PHC12345", service_history: "Partial Service History",
+    dealership_province: "Gauteng" });
+  await render(<VehicleRedesign view={v} />);
+  expect(screen.getByTestId("service-history")).toHaveTextContent("Service historyPartial");
+  const ids = within(screen.getByTestId("vehicle-additional-details"));
+  expect(ids.getByText("AFAPXXMJ2PHC12345")).toBeTruthy();
+  expect(ids.getByText("Gauteng")).toBeTruthy();
+  expect(within(screen.getByTestId("vehicle-details-block")).getByTestId("submission-timeline")).toBeTruthy();
+  expect(screen.queryByTestId("show-identifiers")).toBeNull();
+  expect(screen.getByTestId("cover-mileage-value")).toHaveTextContent("184 213");
+  expect(screen.getByTestId("cover-mileage-band")).toBeTruthy();
+  expect(within(screen.getByTestId("vehicle-header")).queryByTestId("deal-log-open")).toBeNull();
+  expect(within(screen.getByTestId("valuation-source-logo")).getByLabelText("TransUnion")).toBeTruthy();
+  expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
 });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
@@ -272,6 +388,14 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     expect(screen.getByTestId("save-outcome")).toBeDisabled();
     await fireEvent.press(screen.getByTestId("buyer-b"));
     expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
+  });
+
+  if (!desk) it("opens the saved customer offer on the installed app without opening an outcome", async () => {
+    await render(<VehicleRedesign view={view({ dealer_offer_zar: 215000 })} />);
+    await fireEvent.press(screen.getByText("My offer to customer"));
+    expect(screen.getByTestId("my-offer").props.value).toBe("215 000");
+    expect(screen.queryByTestId("sale-sheet")).toBeNull();
+    expect(patches()).toHaveLength(0);
   });
 
   it("a done deal shows only My Offer, and no cover can be sold to or declined", async () => {

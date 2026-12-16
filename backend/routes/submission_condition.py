@@ -1,6 +1,7 @@
 """Edits to captured inspection details and reconditioning estimates."""
 from datetime import datetime, timezone
 from decimal import Decimal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -13,15 +14,18 @@ from core.deals import feed_until, open_until
 from core.cover_view import RECON_CATEGORIES
 from core.db import db
 from core.tenancy import owns, write_guard
-from models.submission import OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos, clean_panels, duplicate_valet, panel_recon_lines
+from models.submission import (AREA_WEIGHTS, OverallCondition, ServiceHistory, clean_extras, clean_extras_other, clean_panel_photos,
+                               clean_panels, condition_score, duplicate_valet, panel_recon_lines)
 
 router = APIRouter()
 RECON = photo_store.RECON
-FIELDS = ("overall_condition", "service_history", "extras_fitted", "extras_other", "marked_panels")
+AREAS = tuple(AREA_WEIGHTS)  # the four ratings behind the overall word (#1037)
+FIELDS = ("overall_condition", *AREAS, "service_history", "extras_fitted", "extras_other", "marked_panels")
+Rating = Annotated[int, Field(strict=True, ge=1, le=10)]
 RECON_FIELDS = ("body_panel", "category", "label", "area", "description", "amount_zar")
 RECON_EDIT_FIELDS = ("category", "area", "amount_zar")
 PROJECTION = car_fields(*FIELDS, RECON, "reconditioning_total_zar", "reference", "condition_revision",
-                        "condition_edited_at", "body_panels_edited_at", "panel_photo_ids", "retracted", "deleted_at")
+                        "condition_edited_at", "body_panels_edited_at", "panel_photo_ids", "retracted", "deleted_at", "unseen")
 
 
 class ReconLine(BaseModel):
@@ -57,6 +61,10 @@ class ConditionEdit(BaseModel):
     revision: int = Field(ge=0)
     confirm_covers: str | None = Field(default=None, min_length=64, max_length=64)
     overall_condition: OverallCondition | None = None
+    mechanical_condition: Rating | None = None
+    cosmetic_condition: Rating | None = None
+    interior_condition: Rating | None = None
+    history_condition: Rating | None = None
     service_history: ServiceHistory | None = None
     extras_fitted: list[str] = Field(default_factory=list)
     extras_other: str | None = None
@@ -68,6 +76,8 @@ class ConditionEdit(BaseModel):
     def validate_attachments(self):
         # Adding evidence uses the complete current selection, even on a photo-only save.
         clean_panel_photos(self.panel_photos, self.marked_panels, allow_upload=True)
+        if any(getattr(self, key) is None for key in self.model_fields_set.intersection(AREAS)):
+            raise ValueError("Rate each area Poor, Fair or Good")
         return self
 
     _extras = field_validator("extras_fitted", mode="before")(clean_extras)
@@ -93,6 +103,7 @@ def snapshot(sub):
         "panel_photo_ids": sub.get("panel_photo_ids") or [],
         "revision": sub.get("condition_revision") or 0,
         **{key: sub.get(key) for key in FIELDS},
+        "unseen": bool(sub.get("unseen")),
         RECON: [line_details(row) for row in sub.get(RECON) or []],
         "condition_edited_at": sub.get("condition_edited_at"),
         "body_panels_edited_at": sub.get("body_panels_edited_at"),
@@ -183,10 +194,10 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         except photo_store.UploadRefused as exc:
             raise HTTPException(400, str(exc)) from None
     from routes.submission_edits import cover_state_lock
-    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL])
+    await docstore.prepare(db, [docstore.AUDIT_COLLECTION, photo_store.MEDIA, "cover_offers", notify_outbox.COLL, "notification_deliveries"])
     async with write_guard(car.get("dealership_id") or current.get("dealership_id"), current):
         await docstore.lock(cover_state_lock(sub_id))
-        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at")}
+        fields = {**PROJECTION, **car_fields(*TITLE, "year_registered", "created_at", "submitted_at", "feed_days")}
         sub = next(iter(await db.submissions.find_locked({"id": sub_id}, fields)), None)
         await editable(current, sub)
         old = snapshot(sub)
@@ -195,6 +206,12 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
         update = {key: value for key, value in payload.model_dump(include=set(FIELDS), exclude_unset=True).items()
                   if value != sub.get(key)}
         before, after = {key: sub.get(key) for key in update}, dict(update)
+        if update.keys() & AREA_WEIGHTS.keys():
+            if sub.get("unseen"):
+                raise HTTPException(422, "This vehicle was submitted unseen, so its condition areas can't be rated.")
+            ratings = {key: update.get(key, sub.get(key)) for key in AREAS}
+            if None not in ratings.values():
+                update["condition"] = condition_score(ratings)
         sources = list(range(len(old[RECON])))
         moved_lines = {}
         # Notes are audited, but do not rebuild recon or invalidate a dealer's price.
@@ -254,6 +271,6 @@ async def edit_submission_condition(sub_id: str, payload: ConditionEdit, current
                     before=before, after=after, **({"recon_sources": moved_lines} if moved_lines else {}),
                 )
         return {**snapshot({**sub, **update}), "recon_sources": sources,
-                **({"cancelled_covers": [c["id"] for c in covers], "feed_until": feed_until(update),
+                **({"cancelled_covers": [c["id"] for c in covers], "feed_until": feed_until({**sub, **update}),
                     "valuation_valid_until": open_until({**sub, **update}), "open_cover_count": 0,
                     "highest_cover_zar": None, "top_cover_zar": None, "top_cover_id": None} if covers else {})}

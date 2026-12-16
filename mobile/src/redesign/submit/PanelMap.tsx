@@ -8,9 +8,11 @@ import { Detailing } from "./Detailing";
 import { ConditionParts } from "./ConditionParts";
 import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, TREAD_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { phoneMotion, liftPanel } from "../phoneMotion";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { C } from "../tokens";
 import { useReduceMotion } from "../useReduceMotion";
 import { Btn, Field } from "../ui";
@@ -145,7 +147,9 @@ export function PanelDiagram({ marks, valet, selected = null, hovered = null, fo
               return <G key={id}>
                 <Path d={d} testID={"panel-art-" + id} fill={color} fillOpacity={selected === id ? 0.04 : index >= 0 ? 0.28 : hovered === id ? 0.17 : 0}
                   stroke={color} strokeOpacity={index >= 0 || hovered === id ? 1 : 0} strokeWidth={3} />
-                {selected === id ? <SelectionGlow d={d} color={C.green} /> : null}
+                {selected === id ? (phoneMotion()
+                  ? <path ref={liftPanel} d={d} fill={C.green} fillOpacity={0.09} stroke={C.green} strokeWidth={5} strokeLinejoin="round" />
+                  : <SelectionGlow d={d} color={C.green} />) : null}
                 {focused === id ? <Path d={d} testID="panel-focus-outline" stroke={C.white} fill="none"
                   strokeWidth={4} strokeDasharray="4 3" /> : null}
                 {index >= 0 ? <>
@@ -255,15 +259,22 @@ export function PartPhotos({ panel, name, photos, saved = [], existing, pick, re
           <Text style={s.hint}>Remove photo</Text>
         </Pressable>
       </View>)}
+      {/* One tile: the camera on a phone, the file picker on a computer. A phone also gets the photo library as a
+          round button in the tile's corner, as on the Photos step (#1076, owner 15 Dec 2026). It is a sibling of the
+          tile, never inside it, so one tap never fires both. */}
       {free ? <View style={s.tile}>
         <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add,
           (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
+          accessibilityLabel={touch ? "Take a photo of " + name : "Add a photo of " + name}
           testID="add-panel-photo" onPress={() => pick(free)}>
           <NavIcon name="camera" size={24} color={C.paper} />
           <Text style={s.hint}>{busy ? "Opening…" : "Add photo"}</Text>
         </Pressable>
-        {touch ? <Btn small kind="link" label="Gallery" accessibilityLabel="Choose from gallery"
-          disabled={busy} onPress={() => pick(free, "gallery")} /> : null}
+        {touch ? <Pressable disabled={busy} accessibilityRole="button" hitSlop={8} style={s.gallery}
+          accessibilityLabel={"Choose a photo of " + name + " from your photos"}
+          testID="choose-panel-photo" onPress={() => pick(free, "gallery")}>
+          <NavIcon name="gallery" size={14} color={C.white} />
+        </Pressable> : null}
       </View> : null}
     </View>
   </View>;
@@ -365,6 +376,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const { view, sel, select, change, collapsed, setCollapsed, listing, setListing } = navigation;
   const [width, setWidth] = useState<number>();
   const stacked = !desk || (width != null && width < 620);
+  const partsTotal = desk ? 0 : panelCostTotal(marks);
   const choices = statesFor(sel);
   const options = [NONE, ...choices.filter(item => item !== CLEAR)];
   const idx = PANELS.findIndex(([id]) => id === sel);
@@ -413,6 +425,9 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
     {!inSheet ? <View style={[s.section, { flexWrap: "wrap" }]}>
       <Text style={s.title} accessibilityRole="header">Vehicle condition</Text>
       <Text style={s.hint}>{marks.length + (valet == null ? 0 : 1)} marked</Text>
+      {partsTotal > 0 ? (
+        <Text style={[s.label, { color: C.green }]} testID="panel-map-total">Parts {rand(partsTotal)}</Text>
+      ) : null}
     </View> : null}
     {!inSheet || !desk ? <ViewSwitcher marks={marks} view={view} change={change} valet={valet} /> : null}
     {view === "detailing" ? <Detailing marks={marks} setMarks={setMarks} valet={valet} attachment={attachment} photoPanels={photoPanels} /> :
@@ -420,7 +435,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>
         {listing ? <View style={s.parts}>{PANELS.filter(([key]) => viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard"))
           .map(([key, label]) => <Pressable key={key} accessibilityRole="button" testID={"choose-" + key}
-            onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, (hovered || focused) && { borderColor: C.green }]}>
+            onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, !desk && s.touch, (hovered || focused) && { borderColor: C.green }]}>
             <Badge marks={marks} panel={key} />
             <Text style={s.panelName}>{label}</Text>
           </Pressable>)}</View> :
@@ -438,16 +453,16 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           {sel === "right_front_seat" ? <Text style={s.hint}>Driver</Text> : null}
           {([-1, 1] as const).map(delta => <Pressable key={delta} accessibilityRole="button"
             accessibilityLabel={delta < 0 ? "Previous panel" : "Next panel"} onPress={() => step(delta)}
-            style={({ pressed, hovered }: any) => [s.arrow, (pressed || hovered) && { backgroundColor: C.mist }]}>
+            style={({ pressed, hovered }: any) => [s.arrow, !desk && s.touch, (pressed || hovered) && { backgroundColor: C.mist }]}>
             <NavIcon name={delta < 0 ? "back" : "chevron"} color={C.paper} size={19} />
           </Pressable>)}
           {stacked && sel ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: !collapsed }}
             accessibilityLabel={collapsed ? "Expand panel controls" : "Collapse panel controls"}
-            onPress={() => setCollapsed(!collapsed)} style={s.arrow}>
+            onPress={() => setCollapsed(!collapsed)} style={[s.arrow, !desk && s.touch]}>
             <NavIcon name={collapsed ? "down" : "chevUp"} size={17} color={C.white} />
           </Pressable> : null}
         </View>
-        {!sel ? <Text style={s.hint}>{prompt}</Text> : !stacked || !collapsed ? <>
+        {!sel ? <Text style={s.hint}>{prompt}</Text> : <Reveal open={!stacked || !collapsed} style={{ gap: 8 }}>
           <View style={s.section}>
             <Text style={s.label}>{conditionLabel}</Text>
             <Text style={s.hint}>Select all that apply</Text>
@@ -490,7 +505,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           </View>
           {name && (cur || photoPanels?.includes(sel)) ? attachment?.(sel, name) : attachment ?
             <Text style={s.hint}>Mark damage or enter a recon cost to add photos.</Text> : null}
-        </> : null}
+        </Reveal>}
         {position ? <View style={[s.section, { justifyContent: "space-between", flexWrap: "wrap" }]}>
           <Text style={s.hint}>Tyre {rand(amount("tyre"))}</Text>
           <Text style={s.hint}>Rim {rand(amount("rim"))}</Text>
@@ -545,6 +560,7 @@ const s = StyleSheet.create({
   title: { ...heading(700), fontSize: 21, lineHeight: 27, color: C.white },
   label: { ...body(700), fontSize: 15, lineHeight: 21, color: C.white },
   hint: { ...body(400), color: "#BEC1C6", fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  touch: { minWidth: 44, minHeight: 44 },
   arrow: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 8,
     borderWidth: 1, borderColor: C.fog, backgroundColor: C.slate },
   pair: { flexDirection: "row", gap: 8 },
@@ -570,6 +586,8 @@ const s = StyleSheet.create({
   photoLabel: { ...body(700), fontSize: 14, color: C.white },
   optional: { ...body(400), color: C.sand },
   tile: { width: "31%", minWidth: 78 },
+  gallery: { position: "absolute", top: 5, right: 5, width: 26, height: 26, borderRadius: 999, borderWidth: 1, borderColor: C.mist,
+    backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
   stagedPhoto: { width: "100%", aspectRatio: 1.45, borderRadius: 8, backgroundColor: C.void },
   remove: { minHeight: 36, alignItems: "center", justifyContent: "center" },
   add: { aspectRatio: 1.7, minHeight: 66, borderWidth: 1, borderRadius: 8, borderStyle: "dashed",

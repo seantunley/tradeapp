@@ -1,167 +1,400 @@
-/**
- * Give cover, phone (Car Feed #478, app.js vGive, styles.css `.feed` `.card` `.rail`): a full-screen feed, one car per
- * screen, with the title, count and Waiting · Given · Declined in the header over the photo, and the glyph rail: Place
- * cover (or Give another price), Details and Skip. Given and Declined are lists. Place cover opens the cover sheet.
- */
-import React, { useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+/** Dealer phone feed shared by browser tabs, the installed PWA and native apps. */
+import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useIsFocused } from "expo-router";
+import { FlatList, Image, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-import { carValues, valueLabel, valueSource } from "@/src/features/vehicle/tuAnswer";
-import { km, rand } from "../format";
-import { body, heading, TYPE } from "../fonts";
+import { ToastHost } from "@/src/components/feedback/ToastHost";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { km } from "../format";
 import { Hatch } from "../Hatch";
-import { NavIcon, type IconName } from "../NavIcon";
-import { C, LAYOUT } from "../tokens";
-import { Btn, Chip, Chips, Empty, Tag } from "../ui";
-import { CoverDeadline, VehicleListCard, coverList } from "../CoverList";
+import { NavIcon } from "../NavIcon";
+import { phone as p, PhoneRow } from "../Phone";
+import { Sheet } from "../Sheet";
+import { C, HOME } from "../tokens";
+import { Btn, Empty } from "../ui";
 import { useNow } from "../useNow";
-import { giveVehicleIdentity, REPORT_FILTERS, timeLeft, type GiveCar } from "./filters";
-import { TrustReportBadge } from "./TrustReportBadge";
+import { useScopeKey } from "../useScopeKey";
+import { CoverDeadline } from "../CoverList";
+import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
+import { AppFilters, AppliedFilters } from "./AppFilters";
+import { CoverCar } from "./CoverCar";
+import { NO_FILTERS, timeLeft, type GiveCar } from "./filters";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
+import { SaveSearch } from "./SavedSearches";
 import { TABS, type GiveScreenProps } from "./shared";
-import { feedCount, rowTag, takesCovers } from "./view";
+import type { Give } from "./useGiveCover";
+import { rowTag, takesCovers } from "./view";
 
-function Glyph({ icon, label, onPress, primary, testID }: { icon: IconName; label: string; onPress: () => void; primary?: boolean; testID?: string }) {
-  const size = primary ? 64 : 52;
-  return (
-    <View style={s.cell}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID}
-        style={({ pressed }) => [s.glyph, { width: size, height: size }, primary ? { backgroundColor: C.white, borderColor: C.white } : null, pressed && { transform: [{ scale: 0.96 }] }]}>
-        <NavIcon name={icon} size={primary ? 26 : 22} color={primary ? C.void : C.white} />
-      </Pressable>
-      <Text style={s.lb}>{label}</Text>
-    </View>
-  );
+type Target = "details" | "price" | "reports";
+type OpenCar = (c: GiveCar, target: Target) => void;
+
+// Let browsers keep vertical scrolling and pinch zoom while the card handles sideways movement.
+const swipeSurface = { gap: 9, ...Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never } }) };
+
+// The card claims only deliberate, single-finger sideways drags. Pills, vertical
+// scrolling, modal controls and photo browsing in the detail have their own space.
+export function swipeDirection(dx: number, dy: number, touches: number, threshold = 48) {
+  if (touches > 1 || Math.abs(dx) < threshold || Math.abs(dx) < 1.6 * Math.abs(dy)) return 0;
+  return dx < 0 ? 1 : -1;
 }
 
-function List({ g, open }: { g: GiveScreenProps["g"]; open: GiveScreenProps["open"] }) {
+// Only reuse the feed's inline display copy. Never request an external photo or a grant in advance.
+function inlineThumbnail(car: GiveCar) {
+  const uri = car.thumbnail;
+  return typeof uri === "string" && uri.length <= 512 * 1024 && /^data:image\/(jpeg|webp|png);base64,/.test(uri)
+    ? uri : undefined;
+}
+
+function nextPreview(car: GiveCar): GiveCar {
+  const { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
+    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
+    mechanical_condition, cosmetic_condition, interior_condition, history_condition } = car;
+  return { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
+    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
+    mechanical_condition, cosmetic_condition, interior_condition, history_condition, thumbnail: inlineThumbnail(car) };
+}
+
+function Waiting({
+  car,
+  ahead,
+  g,
+  index,
+  go,
+  open,
+}: {
+  car: GiveCar;
+  ahead?: GiveCar;
+  g: Give;
+  index: number;
+  go: (i: number) => void;
+  open: OpenCar;
+}) {
   const now = useNow();
-  if (!g.res.length && !g.loading) {
-    return <Empty text={g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
-      : "No declined cars. Cars you decline leave Waiting and show here."} />;
-  }
+  const last = g.res.length - 1;
+  const swipe = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (_, s) => !!swipeDirection(s.dx, s.dy, s.numberActiveTouches, 14),
+        onPanResponderRelease: (_, s) => {
+          const delta = swipeDirection(s.dx, s.dy, s.numberActiveTouches);
+          if (delta) go(index + delta);
+        },
+      }),
+    [index, go],
+  );
+  const tag = rowTag(car, g.tab);
+  const left = timeLeft(car, now);
+  const again = car.my_cover?.status === "declined" || car.my_cover?.status === "cancelled";
+  const nextPhoto = ahead && inlineThumbnail(ahead);
   return (
-    <View style={coverList.cards}>
-      {g.res.map(c => {
-        const tag = rowTag(c, g.tab);
-        const values = carValues(c);
-        const trade = values.trade != null ? `Trade ${rand(values.trade)} · ${valueSource(values)}` : null;
-        return (
-          <VehicleListCard key={c.id} target="cover_queue" car={{ ...giveVehicleIdentity(c), reference: c.reference, mileage: c.mileage }}
-            photo={c.thumbnail} status={tag ?? { label: "Declined by you", tone: "dim" }} footer={[trade, c.dealership_province].filter(Boolean).join(" · ")}
-            feed={<CoverDeadline showFeedLabel until={c.open_until} now={now} ended={!takesCovers(c)} />}
-            onPress={() => open(c)} testID={`car-${c.id}`}>
-            {c.has_trust_report === true ? <TrustReportBadge /> : null}
-          </VehicleListCard>
-        );
-      })}
+    <View testID="give-feed">
+      <Pager index={index} total={g.res.length} go={go} />
+      <View testID={`card-${car.id}`} style={swipeSurface} {...swipe.panHandlers}>
+        <View style={s.hero}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityRole="button"
+            accessibilityLabel={"View " + carTitle(car)}
+            onPress={() => open(car, "details")}
+          >
+            {!car.thumbnail ? <Hatch /> : null}
+            {car.thumbnail ? <Image key={car.id} source={{ uri: car.thumbnail }} fadeDuration={0}
+              style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : null}
+            {ahead && nextPhoto ? <Image key={ahead.id} source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
+              style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover" testID="next-feed-photo" /> : null}
+          </Pressable>
+          <View pointerEvents="none" style={[p.row, s.deadline]}>
+            <NavIcon name="clock" size={15} color={C.white} />
+            <Text style={[p.small, { color: C.white }]}>
+              {left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}
+            </Text>
+          </View>
+          <Bookmark key={car.id} id={car.id} saved={g.savedCars} />
+        </View>
+        <View key={"report-" + car.id} style={[p.row, { justifyContent: "space-between", marginBottom: -6 }]}>
+          <Text style={[p.meta, p.grow]}>{car.reference}</Text>
+          {car.has_trust_report === true ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => open(car, "reports")}
+              style={[p.row, { minHeight: 44 }]}
+              testID="feed-report"
+            >
+              <NavIcon name="vinReports" size={16} color={C.reportGold} />
+              <Text style={[p.small, { color: C.reportGold }]}>Trust Report</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        <IdentityHeading
+          car={car}
+          actions={
+            last > 0 ? (
+              <VehicleActions key={car.id} title={carTitle(car)} skip={() => go(index === last ? 0 : index + 1)} />
+            ) : undefined
+          }
+        />
+        {tag ? <Text style={p.small}>{tag.label}</Text> : null}
+        <TradeFigures car={car} count />
+        <View key={"buttons-" + car.id} style={p.row}>
+          <Btn
+            kind="graphite"
+            small
+            icon="info"
+            label="Details"
+            onPress={() => open(car, "details")}
+            style={[p.btn, p.grow]}
+            testID={`details-${car.id}`}
+          />
+          {takesCovers(car) ? (
+            <Btn
+              kind="primary"
+              small
+              icon="giveCover"
+              label={again ? "Give another price" : "Place cover"}
+              style={[p.btn, p.primary, { flex: 1.35 }]}
+              textStyle={{ flexShrink: 1 }}
+              onPress={() => open(car, "price")}
+              testID={`place-${car.id}`}
+            />
+          ) : null}
+        </View>
+      </View>
     </View>
   );
 }
 
-export function GiveMobile({ g, open, onPlace }: GiveScreenProps & { onPlace?: (c: GiveCar) => void }) {
-  const [h, setH] = useState(0);
-  const [cur, setCur] = useState(0);
-  const feed = useRef<ScrollView>(null);
-  const cars = g.res;
-  const go = (i: number) => feed.current?.scrollTo({ y: Math.max(0, Math.min(cars.length - 1, i)) * h, animated: true });
-  const waiting = g.tab === "waiting";
-  const head = (
-    <View style={s.head} pointerEvents="box-none">
-      <View style={s.headRow}>
-        <Text accessibilityRole="header" style={[TYPE.displaySm, { color: C.white }]}>Give cover</Text>
-        <Text style={[TYPE.textMd, { color: C.sand }]}>{waiting ? feedCount(cur, cars.length) : ""}</Text>
-      </View>
-      <View role="tablist" aria-label="Give cover lists">
-        <Chips>
-          {TABS.map(([k, l]) => <Chip key={k} label={`${l} · ${g.counts[k]}`} on={g.tab === k} onPress={() => { setCur(0); g.setTab(k); }} testID={`give-tab-${k}`} />)}
-          <Chip label={`Saved · ${g.savedN}`} on={g.savedOnly} onPress={() => { setCur(0); g.setSavedOnly(!g.savedOnly); }} testID="give-saved" />
-        </Chips>
-      </View>
-      <View role="group" accessibilityLabel="Trust Report filter">
-        <Chips>
-          {[{ value: null, label: "All reports" }, ...REPORT_FILTERS].map(({ value, label }) => (
-            <Chip key={label} label={label} on={g.f.reports === value} onPress={() => {
-              setCur(0);
-              feed.current?.scrollTo({ y: 0, animated: false });
-              g.set({ reports: value });
-            }} testID={`give-reports-${value ?? "all"}`} />
-          ))}
-        </Chips>
-      </View>
-    </View>
-  );
-  if (!waiting || !cars.length) {
-    return (
-      <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: C.void }}>
-        {head}
-        <ScrollView contentContainerStyle={{ paddingHorizontal: LAYOUT.gutter, paddingBottom: 24, gap: 12 }}>
-          <ListStatus g={g} />
-          {waiting ? (
-            g.loading ? null : (
-              <Empty text={g.counts.waiting ? "No cars match." : "You're through the queue. New cars appear here as dealers submit them."}>
-                {g.counts.waiting ? <Btn small label="Clear filters" onPress={g.clear} /> : <Btn label="See covers you've given" onPress={() => g.setTab("given")} />}
-              </Empty>
-            )
-          ) : <List g={g} open={open} />}
-        </ScrollView>
-      </SafeAreaView>
-    );
+// A web Modal traps focus above the price confirmation and report portals. Keep
+// the detail and those dialogs on the same focus stack in the browser.
+function DetailLayer({ close, children }: { close: () => void; children: React.ReactNode }) {
+  if (Platform.OS === "web") {
+    return <Sheet open fullScreen title="Give cover" onClose={close} testID="feed-detail">{children}</Sheet>;
   }
   return (
-    <View style={{ flex: 1, backgroundColor: C.void }} onLayout={(e) => setH(e.nativeEvent.layout.height)}>
-      <ScrollView ref={feed} pagingEnabled showsVerticalScrollIndicator={false} scrollEventThrottle={64} testID="give-feed"
-        accessibilityLabel="Car feed" onScroll={(e) => h && setCur(Math.round(e.nativeEvent.contentOffset.y / h))}>
-        {h ? cars.map((c, i) => {
-          const tag = rowTag(c, g.tab);
-          const again = c.my_cover?.status === "declined";
-          const deadline = timeLeft(c);
-          return (
-            <View key={c.id} style={{ height: h }} accessibilityLabel={carTitle(c)} testID={`card-${c.id}`}>
-              {c.thumbnail ? <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
-              <LinearGradient colors={["rgba(10,10,10,0.7)", "rgba(10,10,10,0)"]} style={[s.scrim, { top: 0, height: 180 }]} />
-              <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.92)"]} style={[s.scrim, { bottom: 0, height: "60%" }]} />
-              <View style={s.info}>
-                {tag ? <Tag label={tag.label} tone={tag.tone} /> : null}
-                {c.has_trust_report === true ? <TrustReportBadge /> : null}
-                <Text style={[TYPE.displayMd, { color: C.white }]}>{carTitle(c)}</Text>
-                <Text style={[TYPE.textMd, { color: C.sand }]}>{[c.body_type, km(c.mileage), c.dealership_province].filter(Boolean).join(" · ")}</Text>
-                <View style={s.figs}>
-                  {((v) => [[valueLabel("trade", v.estimate), rand(v.trade)], [valueLabel("retail", v.estimate), rand(v.retail)],
-                    ["Covers", String(c.open_cover_count ?? "—")]])(carValues(c)).map(([k, v]) => (
-                    <View key={k}><Text style={[TYPE.textSm, { color: C.sand }]}>{k}</Text><Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{v}</Text></View>
-                  ))}
-                </View>
-                <Text style={[body(600), { fontSize: 14, lineHeight: 21, color: /^\d+(h|m) left$/.test(deadline) ? C.amber : C.sand }]}>{deadline}</Text>
-                {c.my_cover && !again ? <Text style={[TYPE.textSm, { color: C.green }]}>{`Your cover ${rand(c.my_cover.price_zar)}`}</Text> : null}
-              </View>
-              <View style={s.rail}>
-                {takesCovers(c) && onPlace ? <Glyph primary icon="plus" label={again ? "Give another price" : "Place cover"} onPress={() => onPlace(c)} testID={`place-${c.id}`} /> : null}
-                <Glyph icon="bookmark" label={g.savedCars.has(c.id) ? "Saved" : "Save"} onPress={() => void g.savedCars.toggle(c.id)} testID={`save-${c.id}`} />
-                <Glyph icon="info" label="Details" onPress={() => open(c)} testID={`details-${c.id}`} />
-                <Glyph icon="downArrow" label="Skip" onPress={() => go(i + 1)} testID={`skip-${c.id}`} />
-              </View>
-            </View>
-          );
-        }) : null}
-      </ScrollView>
-      <SafeAreaView edges={["top"]} style={s.over} pointerEvents="box-none">{head}</SafeAreaView>
-    </View>
+    <Modal visible animationType="slide" onRequestClose={close}>
+      {children}
+      <ToastHost />
+    </Modal>
   );
+}
+
+function Browse({ g, scope }: { g: Give; scope: string }) {
+  const [filters, setFilters] = useState(false);
+  const focused = useIsFocused();
+  const [selected, pick] = useState<{ id: string; index: number } | null>(null);
+  const [detail, setDetail] = useState<{ id: string; target: Target; queue: string[]; step: number; ready?: boolean } | null>(null);
+  const ready = useCallback((id: string) => {
+    setDetail(prev => prev?.id === id && !prev.ready ? { ...prev, ready: true } : prev);
+  }, []);
+  // Discard open overlays on blur without resetting the dealer's place in Waiting.
+  if (!focused && detail) setDetail(null);
+  if (!focused && filters) setFilters(false);
+  const scroll = useRef<ScrollView>(null);
+  const pending = useRef<(() => boolean) | null>(null);
+  const now = useNow();
+  const waiting = !g.savedOnly && g.tab === "waiting";
+  const ids = useMemo(() => g.res.map((c) => c.id), [g.res]);
+  const found = selected ? ids.indexOf(selected.id) : -1;
+  // Follow a moved listing by ID. If it leaves Waiting, keep its position or the new last card.
+  const index = found >= 0 ? found : Math.max(0, Math.min(selected?.index ?? 0, ids.length - 1));
+  const current = g.res[index];
+  // A refresh can insert a new first car while a dealer is still reading this one.
+  if (waiting && current && (current.id !== selected?.id || index !== selected?.index)) pick({ id: current.id, index });
+  const go = useCallback(
+    (i: number) => {
+      if (!ids[i]) return;
+      pick({ id: ids[i], index: i });
+      scroll.current?.scrollTo({ y: 0, animated: false });
+    },
+    [ids],
+  );
+  const open: OpenCar = (c, target) => {
+    pick({ id: c.id, index: ids.indexOf(c.id) });
+    // Freeze only the pager order. Cover eligibility still comes from the live feed.
+    setDetail({ id: c.id, target, queue: ids, step: 0 });
+  };
+  const close = () => setDetail(null);
+  const listed = detail ? g.listedCar(detail.id) : undefined;
+  const at = detail?.queue.indexOf(detail.id) ?? -1;
+  const nextId = detail && at >= 0 ? detail.queue[at + 1] : undefined;
+  const next = detail?.ready && nextId && listed && !g.error ? g.listedCar(nextId) : undefined;
+  const tabs = [...TABS, ["saved", "Saved"] as const];
+  const notice = <ListStatus g={g} />;
+  const apply = (next: Give["f"]) => {
+    g.setAll(next);
+    pick(null);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  };
+  const empty =
+    g.loading || (!g.hasData && g.error) ? null : (
+      <Empty
+        text={
+          g.on
+            ? "No cars match."
+            : g.savedOnly
+              ? "Save a car to find it here."
+              : waiting
+                ? "You’re through the queue."
+                : g.tab === "given"
+                  ? "No covers standing."
+                  : "No declined cars."
+        }
+      >
+        {g.on ? (
+          <Btn small label="Clear filters" onPress={() => apply(NO_FILTERS)} />
+        ) : waiting ? (
+          <Btn label="See covers you’ve given" onPress={() => g.setTab("given")} />
+        ) : null}
+      </Empty>
+    );
+  return (
+    <SafeAreaView edges={["top"]} style={[p.frame, { paddingHorizontal: 16 }]}>
+      <View style={[p.row, { paddingTop: 6, paddingBottom: 4 }]}>
+        <Text accessibilityRole="header" style={[p.title, p.grow]}>
+          Give cover
+        </Text>
+        <Btn
+          kind="graphite"
+          small
+          icon="filter"
+          label={g.on ? `Filters · ${g.on}` : "Filters"}
+          onPress={() => setFilters(true)}
+          style={[p.btn, { minHeight: 44, paddingHorizontal: 14 }]}
+          testID="open-filters"
+        />
+      </View>
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="Give cover lists"
+        style={[p.row, p.edge, { gap: 3, justifyContent: "space-between" }]}
+      >
+        {tabs.map(([key, label]) => {
+          const saved = key === "saved";
+          const active = saved ? g.savedOnly : !g.savedOnly && g.tab === key;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              testID={saved ? "give-saved" : `give-tab-${key}`}
+              onPress={() => {
+                if (!saved) g.setTab(key);
+                g.setSavedOnly(saved);
+                pick(null);
+              }}
+              style={[s.tab, { borderBottomColor: active ? C.sky : "transparent" }]}
+            >
+              <Text style={[p.meta, active && { color: C.white }]}>
+                {label}{" "}
+                <Text style={{ color: active ? C.sky : HOME.hint }}>
+                  {saved ? (g.hasData ? g.savedN : "–") : g.counts[key]}
+                </Text>
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <AppliedFilters g={g} apply={apply} />
+      {g.flashText ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={g.unflash}>
+          <Text style={p.small}>{g.flashText}</Text>
+        </Pressable>
+      ) : null}
+      {waiting ? (
+        <ScrollView
+          ref={scroll}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 22 }}
+        >
+          {notice}
+          {current ? <Waiting car={current} g={g} index={index} go={go} open={open}
+            ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
+          {g.on || g.saved.rows.length ? (
+            <View style={{ marginTop: 12, gap: 10 }}>
+              <SaveSearch g={g} showChips={false} />
+            </View>
+          ) : null}
+        </ScrollView>
+      ) : (
+        <FlatList
+          key={g.savedOnly ? "saved" : g.tab}
+          data={g.res}
+          keyExtractor={(c) => c.id}
+          ListHeaderComponent={notice}
+          ListEmptyComponent={empty}
+          renderItem={({ item: c }) => (
+            <PhoneRow
+              title={carTitle(c)}
+              testID={`car-${c.id}`}
+              photo={c.thumbnail}
+              meta={[km(c.mileage), c.dealership_province, c.reference].filter(Boolean).join(" · ")}
+              onPress={() => open(c, "details")}
+            >
+              <Text style={p.link}>
+                {rowTag(c, c.declined_at ? "declined" : g.savedOnly ? "waiting" : g.tab)?.label ?? "Saved"}
+              </Text>
+              <CoverDeadline showFeedLabel until={c.open_until} now={now} ended={!takesCovers(c)} />
+              {c.has_trust_report ? <Text style={[p.meta, { color: C.reportGold }]}>Trust Report</Text> : null}
+            </PhoneRow>
+          )}
+        />
+      )}
+      {focused && filters ? <AppFilters g={g} apply={apply} close={() => setFilters(false)} /> : null}
+      {focused && detail ? (
+        <DetailLayer close={() => { if (!pending.current?.()) close(); }}>
+          <CoverCar
+            key={`${detail.step}:${detail.id}`}
+            opening={scope + "|" + detail.id}
+            id={detail.id}
+            queue={detail.queue}
+            openReportsOnLoad={detail.target === "reports"}
+            feed={{
+              pending,
+              ready,
+              listing: listed,
+              back: close,
+              declined: !!listed?.declined_at || (!g.savedOnly && g.tab === "declined"),
+              price: detail.target === "price",
+              saved: g.savedCars,
+              reload: g.reload,
+              go: (id) => {
+                const position = ids.indexOf(id);
+                if (position >= 0) pick({ id, index: position });
+                setDetail({ id, target: "details", queue: detail.queue, step: detail.step + 1 });
+              },
+              takes: !!listed && takesCovers(listed),
+            }}
+          />
+          {/* Promote this very opening on Next. A return to a previous car always gets a new opening. */}
+          {next && next.id !== detail.id ? (
+            <CoverCar key={`${detail.step + 1}:${next.id}`} id={next.id} opening={scope + "|" + next.id}
+              queue={detail.queue} prepare={nextPreview(next)} />
+          ) : null}
+        </DetailLayer>
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+export function GiveMobile({ g }: GiveScreenProps) {
+  const scope = useScopeKey();
+  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
+  return <Browse key={generation + "|" + scope} g={g} scope={scope} />;
 }
 
 const s = StyleSheet.create({
-  head: { paddingHorizontal: LAYOUT.gutter, paddingTop: 12, paddingBottom: 8, gap: 10 },
-  headRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
-  over: { position: "absolute", top: 0, left: 0, right: 0 },
-  scrim: { position: "absolute", left: 0, right: 0 },
-  info: { position: "absolute", left: LAYOUT.gutter, right: 96, bottom: 24, gap: 8 },
-  figs: { flexDirection: "row", flexWrap: "wrap", gap: 18 },
-  rail: { position: "absolute", right: 12, bottom: 24, alignItems: "center", gap: 14 },
-  cell: { alignItems: "center", gap: 6, width: 84 },
-  glyph: { borderRadius: 999, borderWidth: 1.5, borderColor: C.white, backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
-  lb: { ...TYPE.textXs, color: C.white, textAlign: "center" },
+  tab: { flexShrink: 1, justifyContent: "center", minHeight: 46, borderBottomWidth: 3 },
+  hero: {
+    width: "100%",
+    aspectRatio: 1.33,
+    maxHeight: 365,
+    borderRadius: 19,
+    overflow: "hidden",
+    backgroundColor: HOME.panel,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    padding: 12,
+  },
+  deadline: { backgroundColor: C.veil, borderRadius: 18, paddingVertical: 7, paddingHorizontal: 10, gap: 6 },
 });

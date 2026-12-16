@@ -21,6 +21,12 @@ def _coloured(text, colour, bold: bool = True) -> Paragraph:
                                                fontName="Helvetica-Bold" if bold else "Helvetica"))
 
 
+def recon_total(sub: dict) -> float:
+    """The car's reconditioning total, as the Reconditioning section and the condition block (#1037) both print it."""
+    items = sub.get("reconditioning_items") or []
+    return (sub.get("reconditioning_total_zar") or sum((r.get("amount_zar") or 0) for r in items)) if items else 0
+
+
 async def add_service_and_reconditioning(ctx: PdfContext) -> None:
     sub, story = ctx.sub, ctx.story
     # An "unseen" vehicle had no physical inspection: service and reconditioning content would be undefined or
@@ -80,7 +86,7 @@ async def add_service_and_reconditioning(ctx: PdfContext) -> None:
     if not recon_items:
         return
     story.append(section("RECONDITIONING"))
-    total = sub.get("reconditioning_total_zar") or sum((r.get("amount_zar") or 0) for r in recon_items)
+    total = recon_total(sub)
     head_style = ParagraphStyle("reconHead", parent=body, fontName="Helvetica-Bold", fontSize=9.5, leading=12,
                                 textColor=INK)
     amount_w = 44.0

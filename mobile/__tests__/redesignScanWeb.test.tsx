@@ -9,15 +9,17 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globa
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { requestDiscPhoto } from "@/src/redesign/scan/galleryRequest";
 
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: any) => mockFetch(path, init) }));
 let mockUser = { id: "u1", role: "dealer" };
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 let mockFocused = true;
+let mockParams: { gallery?: string } = {};
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams,
   useIsFocused: () => mockFocused,
 }));
 let mockPermission: any = null;
@@ -85,6 +87,7 @@ beforeEach(() => {
   (ImagePicker.launchCameraAsync as any).mockClear();
   (ImagePicker.launchImageLibraryAsync as any).mockClear();
   mockFocused = true;
+  mockParams = {};
   mockUser = { id: "u1", role: "dealer" };
   mockCamera = null;
   mockPermission = { granted: true, canAskAgain: true, status: "granted" };
@@ -112,7 +115,7 @@ describe("scan screen on the web", () => {
     expect(mockCamera).toBeNull();
     expect(mockRequest).not.toHaveBeenCalled();
     expect(mockReader).not.toHaveBeenCalled(); // nothing to read with: the reader isn't loaded
-    expect(screen.getByTestId("scan-note")).toBeTruthy();
+    expect(screen.getByTestId("scan-note").props.children).toBe("Your camera isn't available here. Capture takes a photo of the disc instead."); // #417
   });
 
   test("the camera mounts only once the barcode reader is ready; until then Capture takes a photo", async () => {
@@ -146,7 +149,7 @@ describe("scan screen on the web", () => {
     await view.rerender(<ScanRedesign />);
     expect(mockRequest).toHaveBeenCalledTimes(1);
     expect(mockCamera).toBeNull();
-    expect(screen.getByTestId("scan-note")).toBeTruthy();
+    expect(screen.getByTestId("scan-note").props.children).toMatch(/^Camera access is off for this site/); // the real reason, not https (#417)
   });
 
   test("Capture always takes a real photo with the phone's camera, never a frame of the live video", async () => {
@@ -294,6 +297,27 @@ describe("scan screen on the web", () => {
 describe("Upload photo on the web", () => {
   const press = () => act(async () => { void fireEvent.press(screen.getByTestId("scan-upload")); }); // the picker may stay open
   const pickWith = (base64: string) => ({ canceled: false, assets: [{ base64 }] });
+
+  test("Get cover hands off a single selected image without prompting for camera access or picking twice", async () => {
+    mockPermission = { granted: false, canAskAgain: true, status: "undetermined" };
+    mockParams = { gallery: requestDiscPhoto({
+      canceled: false, assets: [{ uri: "data:image/jpeg;base64,UEhPVE8=", width: 1, height: 1, base64: "UEhPVE8=" }],
+    }) };
+    mockFetch.mockResolvedValue(GOOD);
+    const view = await render(<ScanRedesign />);
+    expect(await screen.findByTestId("disc-sheet")).toBeTruthy();
+    expect(mockRequest).not.toHaveBeenCalled();
+    expect(mockCamera).toBeNull();
+    expect(mockFetch).toHaveBeenCalledWith(DECODE, expect.objectContaining({
+      body: JSON.stringify({ image_base64: "data:image/jpeg;base64,UEhPVE8=" }),
+    }));
+    await view.unmount();
+    await render(<ScanRedesign />);
+    await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(ImagePicker.launchImageLibraryAsync).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("disc-sheet")).toBeNull();
+  });
 
   test("the file picker opens (the live camera let go meanwhile), no permission asked, and the photo is read", async () => {
     const picked = deferred();
