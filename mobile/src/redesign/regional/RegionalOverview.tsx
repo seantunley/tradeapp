@@ -2,10 +2,11 @@
  * Regional reporting on one page, in the look of Home (#972): the totals, every dealership with its own results, the
  * chosen dealership's results and team, and who needs attention. Read-only. Two people see it: a dealer who was given
  * regional reporting (/regional, beside the dealer menu) and a regional manager with a sign-in of their own
- * (RegionalWorkspace). The server decides which dealerships, and sends live ones from one dealer group.
+ * (RegionalWorkspace), who can also open a dealership's cars (RegionalCars, #1054). The server decides which
+ * dealerships, and sends live ones from one dealer group.
  */
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import BadgeDollarSign from "lucide-react-native/icons/badge-dollar-sign";
 import CircleCheck from "lucide-react-native/icons/circle-check";
@@ -16,18 +17,18 @@ import Percent from "lucide-react-native/icons/percent";
 
 import { PROVINCES } from "@/src/features/dealers/addressLines";
 import type { Metrics } from "@/src/features/dealers/useRegionalPerformance";
-import { body } from "../fonts";
 import { SelectBox } from "../give/SelectBox";
 import { DealRing } from "../home/DashboardArt";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { NavIcon } from "../NavIcon";
 import { ScrollRegion } from "../ScrollRegion";
-import { Page, PageHead } from "../Page";
+import { PageHead } from "../Page";
 import { Sheet } from "../Sheet";
 import { type Col, DTable } from "../Table";
 import { C, HOME, useDesk } from "../tokens";
-import { Logo } from "../TopBar";
 import { Btn, Chip, Chips, Empty, FOCUS_ROOM, Tag } from "../ui";
+import { count, Panel, RegionalPage, s } from "./parts";
+import { RegionalCars } from "./RegionalCars";
 import { type Days, type Member, type Site, useNetwork, useTeam } from "./useRegional";
 
 const TILES: { key: keyof Metrics; label: string; Icon: typeof Layers; color?: string }[] = [
@@ -40,36 +41,10 @@ const TILES: { key: keyof Metrics; label: string; Icon: typeof Layers; color?: s
 ];
 const OUTCOMES = TILES.slice(2, 5) as { key: "deals_done" | "no_deal" | "unanswered"; label: string; color: string }[];
 
-const count = (n: number, one: string, many = one + "s") => `${n.toLocaleString("en-ZA")} ${n === 1 ? one : many}`;
 const percent = (n: number | null | undefined) => (n == null ? "–" : `${Math.round(n)}%`);
 const value = (m: Metrics, key: keyof Metrics) => (key === "conversion_pct" ? percent(m[key]) : (m[key] ?? 0).toLocaleString("en-ZA"));
 const decided = (m: Metrics) => m.deals_done + m.no_deal;
 const nameOf = (m: Member) => [m.dealer_info?.first_name, m.dealer_info?.last_name].filter(Boolean).join(" ") || "Dealer user";
-
-/** The phone page: a dealer keeps the dealer header; a regional manager has the logo only (no dealer pages to open). */
-export function RegionalPage({ dealer, children, testID }: { dealer?: boolean; children: React.ReactNode; testID: string }) {
-  const desk = useDesk();
-  return (
-    <Page head={!!dealer} testID={testID} style={[s.page, desk ? s.pageDesk : s.pagePhone]}>
-      {desk || dealer ? null : <Logo height={22} />}
-      {children}
-    </Page>
-  );
-}
-
-/** A panel of Home: gunmetal, lit from the top edge. */
-function Panel({ title, sub, children, style }: { title: string; sub?: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return (
-    <View style={[s.panel, style]}>
-      <LinearGradient pointerEvents="none" colors={HOME.surfaces.normal} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 0.55, y: 1 }} />
-      <View style={s.head}>
-        <Text accessibilityRole="header" style={s.title}>{title}</Text>
-        {sub ? <Text style={s.note}>{sub}</Text> : null}
-      </View>
-      {children}
-    </View>
-  );
-}
 
 function Tiles({ now, before, days }: { now?: Metrics; before?: Metrics; days: Days }) {
   const desk = useDesk();
@@ -91,7 +66,7 @@ function Bar({ share, color = C.green }: { share: number; color?: string }) {
 }
 
 /** One dealership: its outcomes as a ring, two figures, and its people. Beside the list, or in a dialog on the phone. */
-function Dealership({ site, ready }: { site: Site; ready: boolean }) {
+function Dealership({ site, ready, onCars }: { site: Site; ready: boolean; onCars?: () => void }) {
   const team = useTeam(site.id);
   const groups = OUTCOMES.map(({ key, color }) => ({ key, color, rows: { length: site[key] } }));
   return (
@@ -117,6 +92,7 @@ function Dealership({ site, ready }: { site: Site; ready: boolean }) {
         {([["With a value", ready ? `${site.priced} of ${site.submissions}` : "…"], ["Conversion", ready ? percent(site.conversion_pct) : "…"]] as const).map(([label, text]) => (
           <View key={label} style={s.fill}><Text style={s.note}>{label}</Text><Text style={s.number}>{text}</Text></View>))}
       </View>
+      {onCars && ready && site.submissions ? <Btn small label="View the cars" onPress={onCars} style={{ alignSelf: "flex-start" }} testID="regional-view-cars" /> : null}
       <View style={[s.rule, { paddingTop: 10 }]}>
         <View style={[s.row, { justifyContent: "space-between", paddingBottom: 4 }]}>
           <Text accessibilityRole="header" style={s.strong}>Team</Text>
@@ -187,11 +163,13 @@ export function RegionalOverview({ dealer }: { dealer?: boolean }) {
   const [term, setTerm] = useState("");
   const [province, setProvince] = useState<string | null>(null);
   const [picked, pick] = useState<string | null>(null);
+  const [carsOf, openCars] = useState<string | null>(null);
   const { sites, report, loaded, error, group, reload } = useNetwork(days);
 
   const word = term.trim().toLowerCase();
   const shown = sites.filter((d) => (!province || d.province === province) && d.name.toLowerCase().includes(word));
   const chosen = sites.find((d) => d.id === picked) ?? (desk ? shown[0] ?? sites[0] : undefined);
+  const cars = sites.find((d) => d.id === carsOf);
   const ready = !!report;
   const top = Math.max(1, ...sites.map((d) => d.submissions));
   const places = PROVINCES.filter((p) => sites.some((d) => d.province === p));
@@ -211,7 +189,7 @@ export function RegionalOverview({ dealer }: { dealer?: boolean }) {
   if (error) return (
     <RegionalPage dealer={dealer} testID="regional-overview">{head}<Empty text={error}><Btn small label="Retry" onPress={reload} testID="regional-retry" /></Empty></RegionalPage>
   );
-  return (
+  const page = (
     <RegionalPage dealer={dealer} testID="regional-overview">
       {desk ? <View style={[s.row, { justifyContent: "space-between", alignItems: "flex-end" }]}>{head}{periods}</View> : <>{head}{periods}</>}
       <Tiles now={report?.current} before={report?.previous} days={days} />
@@ -224,7 +202,7 @@ export function RegionalOverview({ dealer }: { dealer?: boolean }) {
           </Panel>
           {chosen ? (
             <Panel title={chosen.name} sub={chosen.province || undefined} style={{ width: Math.max(300, Math.min(420, width * 0.27)) }}>
-              <ScrollRegion key={chosen.id} style={s.fill}><Dealership site={chosen} ready={ready} /></ScrollRegion>
+              <ScrollRegion key={chosen.id} style={s.fill}><Dealership site={chosen} ready={ready} onCars={dealer ? undefined : () => openCars(chosen.id)} /></ScrollRegion>
             </Panel>
           ) : null}
         </View>
@@ -246,36 +224,12 @@ export function RegionalOverview({ dealer }: { dealer?: boolean }) {
       )}
       {ready && sites.length ? <Attention sites={sites} onSite={pick} /> : null}
       {note}
-      {!desk && chosen ? <Sheet open title={chosen.name} titleDetail={chosen.province || undefined} onClose={() => pick(null)} testID="regional-sheet"><Dealership site={chosen} ready={ready} /></Sheet> : null}
+      {!desk && chosen ? <Sheet open title={chosen.name} titleDetail={chosen.province || undefined} onClose={() => pick(null)} testID="regional-sheet"><Dealership site={chosen} ready={ready} onCars={dealer ? undefined : () => { pick(null); openCars(chosen.id); }} /></Sheet> : null}
     </RegionalPage>
   );
+  // The Overview stays mounted behind a dealership's cars, so its order, search and place are kept.
+  return <>
+    <View style={cars ? { display: "none" } : s.fill}>{page}</View>
+    {cars ? <RegionalCars key={cars.id} site={cars} days={days} onBack={() => openCars(null)} /> : null}
+  </>;
 }
-
-const s = StyleSheet.create({
-  page: { backgroundColor: HOME.canvas },
-  pageDesk: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 20, gap: 10 },
-  pagePhone: { paddingHorizontal: 12, gap: 12 },
-  fill: { flex: 1, minWidth: 0 },
-  fillGap: { gap: 12, paddingTop: 12, paddingBottom: 6 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  columns: { flexDirection: "row", gap: 10 },
-  stack: { flexDirection: "column" },
-  column: { flex: 1 },
-  centre: { alignItems: "center", justifyContent: "center" },
-  panel: { minWidth: 0, backgroundColor: HOME.panel, borderColor: HOME.edge, borderWidth: 1, borderTopColor: HOME.light, borderBottomColor: HOME.base,
-    paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, borderRadius: 13, overflow: "hidden", boxShadow: HOME.panelShadow },
-  head: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 10, rowGap: 2, paddingBottom: 9, borderBottomWidth: 1, borderColor: HOME.divider },
-  tile: { flexGrow: 1, gap: 3, paddingHorizontal: 12, paddingTop: 11, paddingBottom: 9 },
-  title: { ...body(700), fontSize: 17, lineHeight: 23, color: C.white, letterSpacing: -0.5, flexShrink: 1 },
-  strong: { ...body(700), fontSize: 15, lineHeight: 21, color: C.white, letterSpacing: -0.3 },
-  label: { ...body(500), fontSize: 14, lineHeight: 20, color: C.paper, letterSpacing: -0.2 },
-  note: { ...body(400), fontSize: 12.5, lineHeight: 18, color: HOME.muted },
-  figure: { ...body(700), fontSize: 28, lineHeight: 34, color: C.white, letterSpacing: -0.8, fontVariant: ["tabular-nums"] },
-  number: { ...body(700), fontSize: 16, lineHeight: 22, color: C.white, letterSpacing: -0.4, fontVariant: ["tabular-nums"] },
-  line: { flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 7 },
-  rule: { borderTopWidth: 1, borderColor: HOME.divider },
-  swatch: { width: 10, height: 10, borderRadius: 3 },
-  track: { flex: 1, height: 6, borderRadius: 3, backgroundColor: HOME.track, overflow: "hidden" },
-  bar: { height: 6, borderRadius: 3 },
-});

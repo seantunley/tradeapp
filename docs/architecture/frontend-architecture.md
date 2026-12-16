@@ -525,6 +525,13 @@ Anyone else who opens `/regional` is sent to Home. The period, search, province,
 
 The dealer app has one dark look today, so these screens are dark only. Day colours come with the dealer app's own light theme.
 
+## A dealership's cars for a regional manager (#1054)
+
+[RegionalCars](../../mobile/src/redesign/regional/RegionalCars.tsx) opens from **View the cars** in the chosen dealership on the regional Overview. It lists the cars loaded in the Overview's period, newest first, with a choice of outcome. On a computer the chosen car stands beside the list; on the phone it opens in a dialog. The car shows its photos, trade and retail value, outcome, covers, vehicle details, condition and reconditioning. Nothing on the page changes a car.
+
+The Overview stays mounted but hidden behind the cars, so its search, order and period are kept when the manager goes back. A dealer with regional reporting has no button and the server refuses the reads. `useCars` in [useRegional](../../mobile/src/redesign/regional/useRegional.ts) reads 50 cars at a time and asks for the next page at the end of the list; a car that moves between pages while more are loaded is shown once. `useCar` reads one car when it is chosen.
+
+The page, panel and text styles that both regional screens use are in [parts](../../mobile/src/redesign/regional/parts.tsx). The condition rows come from the same function as the Give cover page ([`conditionRows`](../../mobile/src/redesign/give/DetailSections.tsx)).
 ## Incoming traffic on the service map (#1050)
 
 [WallBoard](../../mobile/src/features/operations/wall/WallBoard.tsx) uses the attached five-minute reading for incoming line style and count. Only a positive request count produces a solid connection. Paused, stale and manual views suppress moving dots. The inspector shows [source details](../../mobile/src/features/operations/wall/InboundDetails.tsx) without a fetch. [FlowBoard](../../mobile/src/features/operations/views/FlowBoard.tsx) keeps each source selectable on narrow screens. [Native API calls](../../mobile/src/api.ts) label iOS and Android when preparing a first-party dispatch. This label has no effect on session generation or dealership scope. [NocWall](../../mobile/src/features/operations/NocWall.tsx) reuses its display input across parent renders until a reading or control changes. The display still checks freshness on its own clock. The webhook inspector includes rejected traffic in volume and excludes unverified refusals from the health calculation.
@@ -714,6 +721,10 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 
 Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 
+## VIN match warning (#1044)
+
+[vinCheck.ts](../../mobile/src/redesign/submit/vinCheck.ts) asks the server at two points in Submit: at Continue on the first step and at Submit. If there is a difference it opens the dialog "The VIN doesn't match this car" with "Go back" and "Continue anyway". Both checks send the dealership the car is for (an edited car's own, else the scan link's or the one picked, as the TransUnion lookup and the submit name it) and the last one also the accepted TransUnion quote. That dealership is worked out once on the Submit screen and also names the TransUnion lookup, so a quote paid for is for the dealership the submit sends the car to (for an edited car, the one that loaded it, not the one picked for new cars). A make or year difference is asked about once for the same car and dealership; a model difference is asked about once for the same car, dealership and quote; a new one is asked about again. With no full VIN nothing is asked, and a check that fails or takes over 4 seconds is left out, so it never stops a dealer. A check that couldn't answer is not taken as "nothing to warn about": it returns `unchecked`, or `unchecked-skipped` when the dealer had already carried on past a warning about the very same evidence (the VIN, the dealership, the make and year picked, and for a model warning the model picked and the accepted quote). A warning accepted for other picks, another dealership or another quote is not carried over. The submit sends `vin_warning_skipped` and `vin_check_unavailable` from that result (`useSubmitAction`). The result is kept through the confirmation of cancelled covers when a car with covers is edited.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -837,4 +848,9 @@ Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 | 2026-12-16 | 3.111 | Reveal turns back smoothly when reversed (#1214); a partial disc scan never pairs two cars in the TransUnion value lookup (#1231). Only those two paragraphs were checked. |
 | 2026-12-14 | 3.112 | Adding a dealership from the directory (#1049). Only this section was checked. |
 | 2026-12-14 | 3.113 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
-| 2026-12-16 | 3.114 | Admin Submissions queue and Overview by the car's state; old cockpit styles removed (#1126). Contact support from the cover-agent note on Home (#408). Only those sections were checked. |
+| 2026-12-16 | 3.114 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.115 | VIN check sends the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.116 | One dealership for the lookup, the VIN check and the submit; only a model warning is per quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.117 | A VIN check that couldn't answer is told apart from one that found nothing; an accepted warning carries over only for the same evidence (#1044 review). Only this section was checked. |
+| 2026-12-14 | 3.118 | Added “A dealership's cars for a regional manager (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.119 | Admin Submissions queue and Overview by the car's state; old cockpit styles removed (#1126). Contact support from the cover-agent note on Home (#408). Only those sections were checked. |

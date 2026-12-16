@@ -570,6 +570,28 @@ The phone uses the refreshed list to prepare the following car when idle. Prepar
 
 `POST /api/admin/vehicle-specs/upload-flatfile` says what failed in its own words and never appends an exception's text: an unreadable file ("Could not read the file. Is it the monthly flat-file (.csv or .xlsx)?"), a bad CSV row, missing columns (named from `MissingColumns.columns` in `scripts/import_kredo_flatfile.py`), or any other conversion failure ("The flat-file couldn't be converted. Nothing was changed."). The detail is logged. Nothing is staged or changed on any of them. Tests: `test_error_text_hidden.py`, `test_catalogue_checksum.py`.
 
+## VIN match warning (#1044)
+
+A dealer is warned when the car picked doesn't match its VIN. The warning can always be skipped, and a car is never refused because of it.
+
+| Checked | From | Warns when | Says nothing when |
+| --- | --- | --- | --- |
+| Make | The VIN's maker code | The code belongs to another make | The code is unknown, or more than one badge uses it |
+| Year | The VIN's year letter: 10th character, 11th for Ford | It is two or more years from the year picked | The maker is not known to write one, such as BMW, Mercedes-Benz, Toyota, Suzuki and Renault |
+| Model | The vehicle code in the dealer's own fresh TransUnion lookup of that VIN, for the dealership the car is for (the accepted quote itself, when there is one) | It names another model | No such lookup, a newer lookup found no car, the lookup was asked by a vehicle code (#1120), its origin is not recorded, or it named no known car. A typed model needs one word in common |
+
+Make and year are compared when the dealer leaves the first step, before the TransUnion lookup is made with a wrong year. The model is compared at Submit, after the lookup. Every mismatch saved is logged, with whether the warning was skipped or never shown (an older app). When the app's last check couldn't answer, the log says so instead: it isn't known whether a warning would have been shown, and the log notes when the dealer had already skipped one for the same car. The check is a diagnostic: a lookup log or catalogue read that fails or takes over 3 seconds gives no model verdict, is logged without the VIN, and the car is saved. A recorded finding is written in the same transaction as the car.
+
+Two years was the owner's choice on 14 December 2026: a car is often built in one year and sold as the next year's model. On the development server's 20 cars, 13 gave a year: 11 were the year picked and 2 were one year off. None would have been warned about.
+
+## Ownership report without its ownership section (#1114)
+
+A car's ownership report whose delivered document has no ownership section at all (`not_included`) is held 15 minutes from its delivery (owner, 15 Dec 2026), never past 90 minutes from the original order (#838). Its hold is written with the delivery. When the hold is due and the owners are still missing, the system re-orders the report once (`routes/cartrust_reorder.py`), as the dealer who ordered it and free to them, after checking again that the dealer, the car and the VIN are still allowed. The first report stays in place, now waiting on the re-order, and is held for 15 more minutes inside the same ceiling. The report stays held without a gap through the check and the call. Parts of either order update it like any later delivery. If the owners are still missing, the hold closes and TradeAPP staff get one admin finding and one support email with the car, the VIN and both orders' times and client GUIDs. The same alert follows a re-order that could not be placed, one whose outcome is unknown (never sent again until staff reconcile it with the supplier), and a report that reached the 90-minute limit before its re-order. A check that finds the evidence changed to unreadable or "no record" drops the hold and leaves the report to the 90-minute rule. This is the only time the system orders a report. It starts only from the check job (one pass reads every due open hold, so none is dropped), never from a page, poll or retry. The paid send is one fenced step: the claim, the pinned first order, VIN and dealership, the report still `not_included` with its hold open, the car not retracted, the dealer's authorization read on that locked data, and the hour's quota slot are all checked or taken in one transaction before the supplier is called. Every write that closes or alerts a hold names the exact state, attempt, GUID, phase and due time it read, so a stale reader changes nothing; a soft-deleted car or a draft is never ordered. An acceptance that arrives after recovery has called the outcome unknown is stored on the record with a finding and an email, and never sent again. It happens at most once per report and at most `KREDO_AUTO_REORDER_PER_HOUR` paid sends in a rolling hour across the platform, counted durably when a send is dispatched; when that limit is reached, staff get one alert an hour. A standalone VIN order is not re-ordered and keeps its 90-minute wait. One rule, `history_arriving`, reads the hold for the status poll, the dealer views, the PDFs and the cover pages.
+
+## Regional managers open cars, view only (#1054)
+
+Regional managers can look at a dealership's valuations; the workflow itself does not change. They cannot submit, give or accept a cover, record an outcome or order a report. [submissions.py](../../backend/routes/submissions.py) changed in one place: when a regional manager opens a photo link, the photo is chosen as for a covering agent from another dealership, so the licence disc and the inspection photos stay with the dealership that loaded the car. The same route refuses the link once the car is a draft, a replaced version or deleted. The outcome shown to them is counted as in the regional report: a car closed automatically counts as no outcome yet.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -624,4 +646,9 @@ The phone uses the refreshed list to prepare the following car when idle. Prepar
 | 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |
 | 2026-12-16 | 3.42 | Give Cover refresh, preview and selection (#1237, #1240). |
 | 2026-12-16 | 3.43 | Flat-file upload errors in plain words, exception text logged only (#369). Only this paragraph was checked. |
-| 2026-12-16 | 3.44 | Admin queue: attention reasons and counts-only reads outside the queue (#1126). Only these paragraphs were checked. |
+| 2026-12-16 | 3.44 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.45 | A mismatch logged after a check that couldn't answer says so (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.46 | An ownership report without an ownership section: a durable hold from delivery, one automatic re-order with a reconciled outcome, a durable staff alert, a durable hourly limit (#1114, review). Only this change was reviewed. |
+| 2026-12-14 | 3.47 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.48 | A regional photo link ends with its car (#1054 review). Only this section was checked. |
+| 2026-12-16 | 3.49 | Admin queue: attention reasons and counts-only reads outside the queue (#1126). Only these paragraphs were checked. |
