@@ -888,10 +888,12 @@ async def seal(db, now: Optional[datetime] = None, batch: int = BATCH, *, reconc
             # only once this transaction has committed: a rolled-back pass must leave no memory of seals that never were
             docstore.after_commit(lambda n=head_n, c=chain: _remember(db, n, c))
             sealed = len(docs)
-        # entries too new to seal yet: the job must come back for them even if nothing else is written (economy mode)
+        # entries too new to seal yet: the job must come back for them even if nothing else is written (economy mode).
+        # Counted only above the same floor as the scan (#926): the quick pass can't seal anything below it, so a count
+        # there would only read the whole table each minute. The hourly reconciliation (floor 0) still covers it all.
         STATE["waiting_to_age"] = await conn.fetchval(
-            f"SELECT count(*) FROM {audit._tbl} a WHERE a.doc->>'at' >= $1 AND NOT EXISTS "
-            f"(SELECT 1 FROM {seals._tbl} s WHERE s._id = $2 || (a.doc->>'id'))", horizon, _KEY_PREFIX)
+            f"SELECT count(*) FROM {audit._tbl} a WHERE a.seq > $3 AND a.doc->>'at' >= $1 AND NOT EXISTS "
+            f"(SELECT 1 FROM {seals._tbl} s WHERE s._id = $2 || (a.doc->>'id'))", horizon, _KEY_PREFIX, floor)
     STATE.update(last_seal_at=now.isoformat(), sealed_last_pass=sealed, sealing="running")
     if reconcile:
         STATE["last_reconcile_at"] = now.isoformat()
