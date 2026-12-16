@@ -182,6 +182,10 @@ One healthy replica cannot clear a peer’s failure while the peer is still repo
 
 A failed migration prerequisite is reported in deploy logs. When the database and owner record are writable, the restricted pre-deploy check records the refusal for Operations > Database to display through the still-serving instance. Read the timestamp alongside the most recent passing deployment. A recorded success belongs to the shape and check that produced it.
 
+## Interpreting latency at low volume (#1255)
+
+For fewer than 20 calls the nearest-rank p95 is the maximum. `backend/routes/operations.py` counts samples over the configured critical latency using the same approximate buckets. One or two such requests in that minute stay visible in amber. With at least five requests and three slow calls, normal incident confirmation applies. From 20 requests the p95 rule applies as before. The independent server error rule remains active. Use the slowest route and workflow views to investigate a repeatedly slow low-volume endpoint even if the API as a whole has no incident.
+
 ## Operator fixes and single-process state (#96)
 
 Kill switches and manual address blocks take effect in the process that receives the action. A switch is also stored and read at start-up, so a restarted or replacement process keeps it. A second replica would not see a switch change or an address block until its next start. This is another reason to keep one API replica (see the per-process counters in bot protection). Restarts and rollbacks are done on Railway; the console only links there.
@@ -190,6 +194,7 @@ Kill switches and manual address blocks take effect in the process that receives
 
 | Date | Change |
 | --- | --- |
+| 2026-12-16 | Document low-volume latency interpretation and error coverage. (#1255) |
 | 2026-12-16 | Separated frontend uptime, recovery evidence and storage telemetry (#1174). |
 | 2026-12-15 | Continuity measurement for development (#1158). |
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |

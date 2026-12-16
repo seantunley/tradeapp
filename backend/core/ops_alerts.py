@@ -33,7 +33,7 @@ def api_problems(api: dict, crit: dict) -> list[str]:
     parts = []
     if (n >= MIN_CALLS or errors >= MIN_FAILURES) and n and errors / n > crit["api_error_rate"]:
         parts.append(f"{errors} of {n} requests failed (critical {crit['api_error_rate']:.0%})")
-    if n >= MIN_FOR_LATENCY and p95 is not None and p95 > crit["api_p95_ms"]:
+    if n >= MIN_FOR_LATENCY and p95 is not None and p95 > crit["api_p95_ms"] and not api.get("isolated_slow"):
         route = api.get('slowest_route')
         context = (f"; highest route p95: {route['key']} ({route['p95_ms']:g} ms, {route['requests']} requests)" if route else '')
         parts.append(f"the slowest 5% of {n} requests took {p95:g} ms (critical {crit['api_p95_ms']:g} ms){context}")

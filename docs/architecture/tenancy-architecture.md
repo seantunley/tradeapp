@@ -243,10 +243,20 @@ A regional manager may open the cars of the dealerships assigned to them, view o
 
 A photo link is the only download link a regional manager can use. It is tied to that one address and to the session, and the photo route checks the dealership again on every view, so the link stops working as soon as the assignment is removed. It also checks that the car is still one the regional report counts (`counted` in [regional.py](../../backend/core/regional.py)), so a link handed out earlier answers 404 once the car is replaced by a new version, deleted or back to a draft. A cover's dealership is the one recorded with the offer, not where its agent is now. Opening a car writes `regional_manager.car_viewed` to the audit trail. On a computer the first car of a list opens by itself and is recorded too, because its details are shown.
 
+## Dealer eligibility on sign-in (#1255)
+
+`backend/routes/auth.py` checks a dealer before returning an MFA ticket. A password-only sign-in proceeds directly to the session path, which checks eligibility before issuance and again against the re-read account before returning a profile. The final dealership read supplies the startup view. A new grouped dealer session still begins at the home dealership. The performance change introduces no shared dealer or permission cache.
+
+## Dealership changes during password verification (#1255, in review)
+
+The initial home dealership determines lock order only. The locked user row must still name that dealership and role or issuance fails with 409. A suspension committed before the dealership lock is visible to the eligibility check. The final profile continues to use the checked dealership projection. This path adds no shared account or dealership cache.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Record the outcome of dealership changes during sign-in. |
+| 2026-12-16 | #1255 | Clarify dealer checks and initial dealership scope. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |

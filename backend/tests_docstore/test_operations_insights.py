@@ -83,7 +83,7 @@ def test_one_slow_minute_is_a_note_two_in_a_row_are_degraded_on_every_view(monke
         out = {}
         for name, previous in (("alone", fast), ("repeated", slow)):
             # the minute being reported is slow; the one before it is `previous`
-            monkeypatch.setattr(operations, "request_metrics", lambda now=None, p=previous: p if now else slow)
+            monkeypatch.setattr(operations, "request_metrics", lambda now=None, p=previous, **kw: p if now else slow)
             snap = (await api.get("/api/operations/snapshot", headers=adm)).json()
             topo = (await api.get("/api/operations/topology", headers=adm)).json()
             card = next(n for n in topo["nodes"] if n["id"] == "api")
@@ -224,7 +224,7 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
         # The collector raises incidents at the levels in force, and says where they came from.
         operations_thresholds._effective = None
         th, source = await operations_thresholds.effective()
-        monkeypatch.setattr(operations, "request_metrics", lambda now=None: {"requests": 10, "errors": 0, "p95_ms": 750})
+        monkeypatch.setattr(operations, "request_metrics", lambda now=None, **kw: {"requests": 10, "errors": 0, "p95_ms": 750})
         monkeypatch.setattr(operations, "database_probe", lambda: _healthy())
         snap = await operations.collect()
         out["alert"] = [i["service"] for i in snap["incidents"]]

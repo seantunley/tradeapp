@@ -375,6 +375,19 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                        summary=f"Collection {collection} dropped ({count} documents)")]
     if collection in NOT_AUDITED:
         return []
+    if collection == "billing_state":
+        # Only the short-lived estimate payload is housekeeping (#1255). Keep
+        # schedules, counters, leases and any other fields on the same row.
+        def without_estimates(doc):
+            if doc and doc.get("id") == "balance-estimates-v1":
+                return {k: v for k, v in doc.items() if k != "entries"}
+            return doc
+
+        pairs = [(without_estimates(b), without_estimates(a)) for b, a in pairs
+                 if not (op == "insert" and a and a.get("id") == "balance-estimates-v1"
+                         and "entries" in a and a.keys() <= {"_id", "id", "entries"})]
+        if not pairs:
+            return []
     omit = AUDIT_OMIT_FIELDS.get(collection)
     if omit:
         pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]

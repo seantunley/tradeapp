@@ -54,11 +54,13 @@ def new_id() -> str:
 async def begin(fid: str, user_id: str, sid: str, ttl: int, amr, auth_time: float) -> None:
     """Inside the sign-in's transaction: the family, with its first token and how it was signed in."""
     now = _now()
-    await db.session_families.delete_many({"user_id": user_id, "deadline": {"$lt": now - KEEP_S}})  # this person's old ones
+    # Both writes and their audit entries roll back with issue_token on any error.
+    await db.session_families.delete_many({"user_id": user_id, "deadline": {"$lt": now - KEEP_S}},
+                                         join_transaction=True)
     await db.session_families.insert_one({"id": fid, "user_id": user_id, "created_at": now, "last_renewed_at": 0,
                                           "deadline": now + ttl, "current_sid": sid, "prev_sid": None, "rotated_at": None,
                                           "amr": sorted(set(amr)), "auth_time": auth_time,
-                                          "revoked_at": None, "revoked_reason": None})
+                                          "revoked_at": None, "revoked_reason": None}, join_transaction=True)
 
 
 async def check_live(fid: str, user_id: str, refused: str, *, fresh: bool = False) -> None:

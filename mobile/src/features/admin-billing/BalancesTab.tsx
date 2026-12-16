@@ -3,7 +3,7 @@
  *  VAT). A month that couldn't be read is never shown as a zero: its total shows as unknown and the totals say how many
  *  clients they leave out. Picking a row shows the month's lines. Lago's figures are kept a few minutes on the server;
  *  "Read Lago again" asks for fresh ones. */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import Wallet from "lucide-react-native/icons/wallet";
@@ -12,11 +12,13 @@ import { useBillingRead, type Balance, type Balances } from "./api";
 import { day, formatCents, when } from "./money";
 
 const MONTH_LABEL: Record<string, string> = {
+  loading: "Reading Lago…",
   unavailable: "Lago didn't answer",
   not_in_lago: "Not set up in Lago yet",
   final_invoice_due: "Final invoice on its way",
 };
 const MONTH_DETAIL: Record<string, string> = {
+  loading: "The monthly estimate is pending. Unpaid and overdue invoices are available now.",
   unavailable: "Lago didn't answer for this client, or sent something unreadable. Try Read Lago again shortly.",
   not_in_lago: "TradeAPP bills this client, but Lago isn't running its subscription yet: the sync hasn't set it up, or charges were recorded that Lago hasn't received.",
   final_invoice_due: "This subscription has ended (billing stopped, or who pays changed). The final invoice for the days used hasn't arrived from Lago yet.",
@@ -111,7 +113,14 @@ function BalancePanel({ r }: { r: Balance }) {
 export function BalancesTab() {
   const { c, s } = useAdminUi();
   const [fresh, setFresh] = useState(false);
-  const { data, error, loading, reload } = useBillingRead<Balances>(fresh ? "/balances?fresh=true" : "/balances");
+  const [attempt, setAttempt] = useState(0);
+  const { data, error, loading, reload } = useBillingRead<Balances>(fresh ? "/balances?fresh=true" : "/balances?defer=true", attempt);
+  const pending = data?.refreshing;
+  useEffect(() => {
+    if (!pending || loading || error || fresh || attempt >= 4) return;
+    const timer = setTimeout(() => setAttempt(n => n + 1), 1500 * (attempt + 1));
+    return () => clearTimeout(timer);
+  }, [pending, loading, error, fresh, attempt]);
   const [sort, setSort] = useState<Sort | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const rows = data?.payers ?? [];
@@ -150,7 +159,13 @@ export function BalancesTab() {
             onPress={() => (fresh ? reload() : setFresh(true))} />
         </View>
         <View style={{ gap: 4, marginTop: 10 }}>
-          {sum.months_unknown ? (
+          {pending ? (
+            <Text style={{ color: c.warn, fontSize: 13 }}>
+              {error || (attempt >= 4 && !loading)
+                ? "Estimates are still incomplete. Use Read Lago again to check for updates."
+                : "Reading monthly estimates from Lago. Unpaid and overdue invoices are ready. Totals are incomplete."}
+            </Text>
+          ) : sum.months_unknown ? (
             <Text testID="billing-balances-incomplete" style={{ color: c.danger, fontSize: 13 }}>
               {`${sum.months_unknown} client${sum.months_unknown === 1 ? "'s month" : "s' months"} couldn't be read, so these totals are incomplete.`}
             </Text>
