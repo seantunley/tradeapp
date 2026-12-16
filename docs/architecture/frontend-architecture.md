@@ -573,6 +573,18 @@ The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and cur
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Desktop administration (#1193, in review)
+
+Scope checked against main `50be7158` and the #1193 changes on 16 December 2026. This section covers source and synthetic desktop renders. It makes no claim about the deployed version.
+
+[AdminShell](../../mobile/src/features/admin-shell/AdminShell.tsx) owns routing, the remembered rail and the existing open-findings refresh. [Navigation](../../mobile/src/features/admin-shell/nav.ts) groups the cockpit into Workspace, Configuration, System and Labs. Labs marks Dealer rating and Advertising as Beta in both the expanded menu and the collapsed accessible label. These labels confer no access. Rewards still follows the feature response. The separate Operations and Backup routes retain their own chrome. The bundled typeface is scoped to the mounted admin subtree and removed on exit.
+
+[Overview](../../mobile/src/features/admin-overview/Overview.tsx) shows the incoming count and up to four recent cars. Opening a car clears prior search and restores the incoming bucket. A failed list read has a retry, a successful empty read describes the pricing queue alone, and voucher status is separate when Rewards is enabled. Refresh repeats the list and month reads and the enabled voucher read. There is no extra polling or billing query. The local clock updates waiting times without fetching submissions.
+
+[Activity](../../mobile/src/features/admin-overview/Activity.tsx) uses the SAST start instant from [home-mtd](../../backend/routes/stats.py). The count and value aggregate cover offers, so multiple offers on one vehicle contribute independently. The report chart uses the first three report types in server order and groups the remainder by count. Missing or failed month responses show unavailable figures. The CSV action still exports submissions through the existing handler.
+
+[Dealer rating](../../mobile/src/features/admin-rating/AdminRatingScreen.tsx) reads the existing admin-only rating endpoint. Tier filters and sorting use the returned rows locally. Coverage dates and the partial-result warning stay beside the table even with the formula collapsed. No scores are written or exposed to dealerships. See the [desktop gallery](../design/admin-1193/README.md) and [placement workflow](advertising-architecture.md).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -680,3 +692,4 @@ The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and cur
 | 2026-12-16 | 3.95 | “TransUnion lookups by M&M code”: the admin card is #1126's `tuCard`; the old right rail is gone (second review of PR 1122). Only that paragraph was checked. |
 | 2026-12-16 | 3.96 | “TransUnion lookups by M&M code”: “Found by” from `tu_values_found_by`, unknown for older cars; codes are 6 to 8 digits in the app (third review of PR 1122). Only that paragraph was checked. |
 | 2026-12-16 | 3.97 | “TransUnion lookups by M&M code”: the Valuation card and the lookups list never assume the VIN (#1182). Only that paragraph was checked. |
+| 2026-12-16 | 3.98 | Desktop admin navigation, queue, month data and read-only rating filters (#1193). |

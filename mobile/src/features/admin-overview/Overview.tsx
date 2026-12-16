@@ -1,6 +1,6 @@
 import { carName } from "@/src/utils/carName";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, Text, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import Car from "lucide-react-native/icons/car";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import Download from "lucide-react-native/icons/download";
@@ -13,272 +13,171 @@ import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebA
 import {
   Badge,
   Button,
-  Card,
-  EmptyState,
   ICON_STROKE,
   PageHeader,
   useAdminUi,
   useNow,
 } from "@/src/features/admin-shell/ui";
-import { buildTasks, waited, type TaskKind } from "./tasks";
-import { sastLocaleDateString } from "@/src/utils/sast";
-
-const TASK_ICON: Record<TaskKind, typeof Inbox> = {
-  price: Inbox,
-  vouchers: Gift,
-};
+import { buildTasks, waited } from "./tasks";
+import { Blueprint } from "./Blueprint";
+import { Activity } from "./Activity";
 
 /** Pending voucher requests: the part of the to-do list the dashboard doesn't load. */
 function useAttentionData() {
   const [vouchers, setVouchers] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
   const { rewards } = useFeatures(); // no voucher requests while the rewards module is off (#440)
   useEffect(() => {
     if (!rewards) return;
     let live = true;
     void apiFetch("/api/admin/reward-redemptions?status=pending").then(
-      (v) => { if (live) setVouchers(Number(v?.pending_count ?? v?.redemptions?.length ?? 0)); },
-      () => {},
+      (v) => { if (live) { setFailed(false); setVouchers(Number(v?.pending_count ?? v?.redemptions?.length ?? 0)); } },
+      () => { if (live) setFailed(true); },
     );
     return () => {
       live = false;
     };
   }, [version, rewards]);
-  const reload = useCallback(() => setVersion((n) => n + 1), []);
-  return { vouchers: rewards ? vouchers : 0, reload };
+  const reload = useCallback(() => { setFailed(false); setVouchers(null); setVersion((n) => n + 1); }, []);
+  return { vouchers: rewards ? vouchers : 0, failed: rewards && failed, reload };
 }
 
-function today(): string {
-  try {
-    return sastLocaleDateString(new Date(), "en-ZA", { weekday: "long", day: "numeric", month: "long" });
-  } catch {
-    return "";
-  }
-}
-
-/** The admin's start page: what needs doing first, then this month's figures, then the queue itself. */
 export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
-  const { setView, setSelectedId, incomingTotal, homeIncomingRows, mtd, mtdLoading, loadMtd, exportCsv, loading } =
-    screen;
-  const { vouchers, reload } = useAttentionData();
+  const { setView, setBucket, setSearch, setSelectedId, incomingTotal, homeIncomingRows, mtdLoading,
+    loadMtd, exportCsv, loading, loadList, listError } = screen;
+  const { vouchers, failed, reload } = useAttentionData();
   const nowMs = useNow();
-  const oldest = useMemo(() => {
-    const times = homeIncomingRows.map((r) => r.submitted_at || r.created_at).filter(Boolean) as string[];
-    return times.sort()[0] ?? null;
-  }, [homeIncomingRows]);
-  const tasks = buildTasks({
-    incoming: incomingTotal,
-    oldestIncomingAt: oldest,
-    pendingVouchers: vouchers,
-    nowMs,
-  });
-
-  const figures = [
-    { label: "Cars priced", value: String(mtd?.evaluations?.priced_count ?? 0) },
-    { label: "VIN reports", value: String(mtd?.reports?.count ?? 0) },
-    { label: "Cars covered", value: String(mtd?.covers?.count ?? 0) },
-  ];
+  const compact = useWindowDimensions().height < 800;
+  const openQueue = (id: string | null = null) => {
+    setBucket("incoming");
+    setSearch("");
+    setSelectedId(id);
+    setView("submissions");
+  };
+  // Only the four newest cars are loaded. Never infer the oldest wait from that preview.
+  const count = Math.max(incomingTotal, homeIncomingRows.length);
+  const tasks = buildTasks({ incoming: count, pendingVouchers: vouchers, nowMs });
+  const pricing = tasks.find(t => t.kind === "price");
+  const voucher = tasks.find(t => t.kind === "vouchers");
+  const busy = loading || mtdLoading;
+  const ready = !loading && !listError;
+  const tone = !ready ? (loading ? c.textSecondary : c.danger) : pricing ? c.warn : c.ok;
+  const Icon = ready && !pricing ? CircleCheck : Inbox;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 32, paddingBottom: 56 }}>
-      <View style={{ width: "100%", gap: 20 }}>
-        <PageHeader
-          title="Overview"
-          description={today()}
-          actions={
-            <>
-              <Button
-                icon={RefreshCw}
-                accessibilityLabel="Refresh"
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ paddingHorizontal: 32, paddingTop: compact ? 20 : 32, paddingBottom: 32 }}>
+      <PageHeader title="Overview" actions={
+        <>
+          <Button icon={RefreshCw} label="Refresh" disabled={busy} onPress={() => { loadList(); loadMtd(); reload(); }} />
+          <Button testID="admin-export-csv" variant="primary" icon={Download} label="Export CSV" onPress={exportCsv} />
+        </>
+      } />
+      <View style={{ gap: compact ? 16 : 24 }}>
+        <View testID="overview-attention" style={[s.card, { overflow: "hidden" }]}>
+          <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: ready && !pricing ? c.okBg : c.card }}>
+            <View testID="overview-task-price" style={{ padding: compact ? 18 : 24, gap: 9, flex: 1 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Icon color={tone} size={17} />
+                <Text style={{ fontSize: 11, fontWeight: "700", color: tone, letterSpacing: 1.5 }}>PRICING QUEUE</Text>
+              </View>
+              <Text style={{ color: c.text, fontSize: 25, fontWeight: "700", letterSpacing: -0.7 }}>
+                {loading ? "Checking submissions…" : listError ? "Couldn’t load the queue" : pricing?.title ?? "No submissions waiting for a price"}
+              </Text>
+              {ready && !pricing ? (
+                <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
+                  <Button label="View submissions"
+                    onPress={() => openQueue()} testID="cockpit-home-view-all-subs" />
+                </View>
+              ) : listError && !loading ? (
+                <View style={{ alignSelf: "flex-start" }}><Button label="Retry queue" onPress={loadList} /></View>
+              ) : null}
+            </View>
+            {ready && !pricing ? (
+              <View style={{ width: "46%", height: compact ? 142 : 164, marginRight: 18 }} pointerEvents="none">
+                <Blueprint ink={c.ok} />
+              </View>
+            ) : ready && pricing ? (
+              <View style={{ padding: 24 }}>
+                <Button testID="cockpit-home-view-all-subs" label={`View all ${count}`} variant="primary" onPress={() => openQueue()} />
+              </View>
+            ) : null}
+          </View>
+          {ready && pricing ? homeIncomingRows.map((r) => {
+            const wait = waited(r.submitted_at || r.created_at, nowMs);
+            const car = carName(r.year, r.make_name, r.model_name) || r.reference || "Vehicle";
+            const sub = [
+              r.derivative_name,
+              typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : "",
+            ]
+              .filter(Boolean)
+              .join(", ");
+            return (
+              <Pressable
+                key={r.id}
+                testID={`cockpit-home-recent-row-${r.id}`}
+                accessibilityRole="button"
                 onPress={() => {
-                  reload();
-                  loadMtd();
+                  openQueue(r.id);
                 }}
-              />
-              <Button testID="admin-export-csv" icon={Download} label="Export CSV" onPress={exportCsv} />
-            </>
-          }
-        />
-
-        <Card title="Needs your attention" flush testID="overview-attention">
-          {tasks.length ? (
-            tasks.map((t, i) => {
-              const Icon = TASK_ICON[t.kind];
-              return (
-                <View
-                  key={t.kind}
-                  testID={`overview-task-${t.kind}`}
-                  style={{
+                style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
+                  {
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 14,
                     paddingHorizontal: 18,
-                    paddingVertical: 14,
-                    borderTopWidth: i ? 1 : 0,
+                    paddingVertical: 12,
+                    borderTopWidth: 1,
                     borderTopColor: c.border,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 9,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: t.urgent ? c.dangerBg : c.cardElev,
-                    }}
-                  >
-                    <Icon size={18} strokeWidth={ICON_STROKE} color={t.urgent ? c.danger : c.text} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={{ color: c.text, fontSize: 15, fontWeight: "600" }}>{t.title}</Text>
-                    <Text style={{ color: c.textSecondary, fontSize: 13 }}>{t.detail}</Text>
-                  </View>
-                  <Button
-                    label={t.action}
-                    variant={t.urgent ? "primary" : "secondary"}
-                    onPress={() => setView(t.to)}
-                    testID={`overview-task-${t.kind}-go`}
-                  />
-                </View>
-              );
-            })
-          ) : (
-            <EmptyState
-              icon={CircleCheck}
-              title="Nothing needs you right now"
-              detail="No cars to price, no voucher requests, and every dealer is paid up."
-            />
-          )}
-        </Card>
-
-        <Card
-          title="This month"
-          description={
-            mtd?.period?.month
-              ? "Since 1 " + sastLocaleDateString(mtd.period.start, "en-ZA", { month: "long" })
-              : undefined
-          }
-          flush
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              borderTopWidth: 1,
-              borderTopColor: c.border,
-              opacity: mtdLoading ? 0.6 : 1,
-            }}
-          >
-            {figures.map((f, i) => (
-              <View
-                key={f.label}
-                style={{
-                  flexGrow: 1,
-                  flexBasis: 180,
-                  paddingHorizontal: 18,
-                  paddingVertical: 16,
-                  borderLeftWidth: i ? 1 : 0,
-                  borderLeftColor: c.border,
-                  gap: 4,
-                }}
+                  },
+                  hovered && { backgroundColor: c.cardElev },
+                ]}
               >
-                <Text style={s.label}>{f.label}</Text>
-                <Text style={{ color: c.text, fontSize: 24, fontWeight: "700", fontVariant: ["tabular-nums"] }}>
-                  {f.value}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </Card>
-
-        <Card
-          title="Waiting for a price"
-          description={incomingTotal ? "Newest first. Select one to open it." : undefined}
-          actions={
-            incomingTotal ? (
-              <Button
-                label={"View all " + incomingTotal}
-                size="small"
-                onPress={() => setView("submissions")}
-                testID="cockpit-home-view-all-subs"
-              />
-            ) : undefined
-          }
-          flush
-        >
-          {loading && !homeIncomingRows.length ? (
-            <Text style={{ color: c.textSecondary, padding: 18 }}>Loading…</Text>
-          ) : homeIncomingRows.length ? (
-            homeIncomingRows.map((r) => {
-              const wait = waited(r.submitted_at || r.created_at, nowMs);
-              const car = carName(r.year, r.make_name, r.model_name) || r.reference || "Vehicle";
-              const sub = [
-                r.derivative_name,
-                typeof r.mileage === "number" ? r.mileage.toLocaleString("en-ZA") + " km" : "",
-              ]
-                .filter(Boolean)
-                .join(", ");
-              return (
-                <Pressable
-                  key={r.id}
-                  testID={`cockpit-home-recent-row-${r.id}`}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setView("submissions");
-                    setSelectedId(r.id);
+                <View
+                  style={{
+                    width: 56,
+                    height: 40,
+                    borderRadius: 6,
+                    overflow: "hidden",
+                    backgroundColor: c.cardElev,
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
-                  style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
-                    {
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 14,
-                      paddingHorizontal: 18,
-                      paddingVertical: 12,
-                      borderTopWidth: 1,
-                      borderTopColor: c.border,
-                    },
-                    hovered && { backgroundColor: c.cardElev },
-                  ]}
                 >
-                  <View
-                    style={{
-                      width: 56,
-                      height: 40,
-                      borderRadius: 6,
-                      overflow: "hidden",
-                      backgroundColor: c.cardElev,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    {r.front_photo ? (
-                      <Image source={{ uri: r.front_photo }} style={{ width: 56, height: 40 }} resizeMode="cover" />
-                    ) : (
-                      <Car size={18} strokeWidth={ICON_STROKE} color={c.textDisabled} />
-                    )}
-                  </View>
-                  <View style={{ flex: 2, minWidth: 0 }}>
-                    <Text numberOfLines={1} style={{ color: c.text, fontSize: 14, fontWeight: "600" }}>
-                      {car}
-                    </Text>
-                    <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 13 }}>
-                      {r.reference}
-                      {sub ? ", " + sub : ""}
-                    </Text>
-                  </View>
-                  <Text numberOfLines={1} style={{ flex: 1, color: c.textSecondary, fontSize: 13 }}>
-                    {r.company_name || r.dealer_name || r.submitted_by_name || "Dealer not recorded"}
+                  {r.front_photo ? (
+                    <Image source={{ uri: r.front_photo }} style={{ width: 56, height: 40 }} resizeMode="cover" />
+                  ) : (
+                    <Car size={18} strokeWidth={ICON_STROKE} color={c.textDisabled} />
+                  )}
+                </View>
+                <View style={{ flex: 2, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={{ color: c.text, fontSize: 14, fontWeight: "600" }}>
+                    {car}
                   </Text>
-                  {wait ? <Badge label={"Waiting " + wait} tone="warn" /> : null}
-                </Pressable>
-              );
-            })
-          ) : (
-            <EmptyState icon={CircleCheck} title="Every submission has a price" />
-          )}
-        </Card>
+                  <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 13 }}>
+                    {r.reference}
+                    {sub ? ", " + sub : ""}
+                  </Text>
+                </View>
+                <Text numberOfLines={1} style={{ flex: 1, color: c.textSecondary, fontSize: 13 }}>
+                  {r.company_name || r.dealer_name || r.submitted_by_name || "Dealer not recorded"}
+                </Text>
+                {wait ? <Badge label={"Waiting " + wait} tone="warn" /> : null}
+              </Pressable>
+            );
+          }) : null}
+          {voucher || failed ? (
+            <View testID="overview-task-vouchers" style={{ flexDirection: "row", gap: 12, alignItems: "center",
+              padding: 18, borderTopWidth: 1, borderColor: c.border }}>
+              <Gift color={c.info} size={18} />
+              <Text style={{ flex: 1, color: c.text }}>{voucher?.title ?? "Voucher requests unavailable"}</Text>
+              <Button testID="overview-task-vouchers-go" label={voucher?.action ?? "Retry vouchers"}
+                onPress={voucher ? () => setView(voucher.to) : reload} />
+            </View>
+          ) : null}
+        </View>
+        <Activity screen={screen} />
       </View>
     </ScrollView>
   );

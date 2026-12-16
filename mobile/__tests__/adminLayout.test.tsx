@@ -20,6 +20,10 @@ jest.mock("expo-router", () => {
     Tabs: Object.assign(() => null, { Screen: () => null }),
   };
 });
+jest.mock("@/src/api", () => ({
+  ...jest.requireActual<typeof import("@/src/api")>("@/src/api"),
+  apiFetch: async () => ({ open: 0 }),
+}));
 jest.mock("@/src/context/AuthContext", () => ({
   useAuth: () => ({ user: { id: "adm", role: "admin" }, logout: jest.fn() }),
 }));
@@ -103,16 +107,24 @@ describe("wide web admin layout", () => {
     await fireEvent.press(screen.getByTestId("admin-sidebar-toggle"));
     expect(screen.queryByText("Rewards")).toBeNull();
     expect(screen.getByLabelText("Rewards")).toBeTruthy();
+    expect(screen.getByLabelText("Dealer rating · Beta")).toBeTruthy();
+    expect(screen.getByLabelText("Advertising · Beta")).toBeTruthy();
+    expect(screen.getByTestId("admin-theme-toggle")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Expand menu"));
   });
 
-  test("with the rewards module off, the sidebar has no Rewards and names its group Advertising (#440)", async () => {
+  test("Labs keeps both Beta sections when Rewards is off (#440, #1193)", async () => {
     mockPath = "/";
     mockFeatures = { rewards: false, loaded: true };
     try {
       const Layout = require("@/app/(app)/_layout").default;
       await render(<Layout />);
       expect(screen.queryByTestId("cockpit-view-rewards")).toBeNull();
-      expect(screen.queryByText("Rewards and ads")).toBeNull();
+      expect(screen.getByText("Labs")).toBeTruthy();
+      expect(screen.getAllByText("Beta")).toHaveLength(2);
+      expect(screen.getByText("Dealer rating")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("cockpit-view-rating"));
+      expect(mockRouter.push).toHaveBeenCalledWith({ pathname: "/(app)", params: { view: "rating" } });
       expect(screen.getByTestId("cockpit-view-ads")).toBeTruthy();
     } finally {
       mockFeatures = { rewards: true, loaded: true };
@@ -125,7 +137,7 @@ describe("wide web admin layout", () => {
     const Layout = require("@/app/(app)/_layout").default;
     const { unmount } = await render(<Layout />);
     expect(screen.getByTestId("cockpit-view-rewards").props.accessibilityState).toMatchObject({ selected: true });
-    unmount();
+    await unmount();
     mockParams = { view: "../../etc" };
     await render(<Layout />);
     expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: true });

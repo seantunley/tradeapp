@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AdminBar } from "./AdminBar";
 import { View } from "react-native";
 import { Slot, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import WebAdminDashboard from "@/src/features/admin-shell/DashboardPanel";
@@ -118,7 +119,7 @@ export function AdminShell() {
   }, [logout, router]);
 
   return (
-    <View style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg }}>
+    <View nativeID="trade-admin" style={{ flex: 1, flexDirection: "row", backgroundColor: c.bg }}>
       <AdminSidebar
         active={onGovernance ? "governance" : view}
         onNavigate={navigate}
@@ -130,6 +131,7 @@ export function AdminShell() {
         onLogout={onLogout}
       />
       <View style={{ flex: 1, minWidth: 0 }}>
+        <AdminBar active={onGovernance ? "governance" : view} />
         {onGovernance ? <Slot /> : <WebAdminDashboard nav={{ view, setView }} onIncomingCount={setIncoming} />}
       </View>
     </View>
