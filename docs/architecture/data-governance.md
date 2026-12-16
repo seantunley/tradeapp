@@ -160,9 +160,9 @@ Audit copies redact sealed envelopes and encrypted fields, including queued cred
 | R2 | EU bucket corroborated | Lifecycle, lock, public access and independent backup unverified |
 | Vendor copies / exports | Contract/operator policy | Inventory and actual deletion evidence required |
 
-### Proposed retention by category (target, awaiting the owner's decision, #364)
+### Proposed retention by category (target, not adopted, #364)
 
-**Today:** nothing below is built. Live records stay until someone deletes them, the trash keeps them indefinitely (owner, 11 December 2026) and only the periods in the register above run. The table is the proposal put to the owner on 16 December 2026; each row becomes a rule only once the owner approves it, and the scheduled deletions are built after that. The legal periods are a starting point for a privacy adviser to confirm: five years for tax records (Tax Administration Act, SARS) and seven for company accounting records (Companies Act).
+**Today:** nothing below is built. Live records stay until someone deletes them, the trash keeps them indefinitely (owner, 11 December 2026) and only the periods in the register above run. The owner reviewed this proposal on 16 December 2026 and chose to keep everything for now: nothing is deleted on a schedule, and the table stays a proposal to revisit before production. A row becomes a rule only once the owner approves it. The legal periods are a starting point for a privacy adviser to confirm: five years for tax records (Tax Administration Act, SARS) and seven for company accounting records (Companies Act).
 
 | Category | Proposed period | Then |
 | --- | --- | --- |
@@ -266,4 +266,4 @@ The admin sidebar needs only the number of open findings. Its [summary request](
 | 2026-12-16 | 3.17 | The minute's refusal count is said at the minute's end and at shutdown, naming the minute, repeats apart from overflow (#311 review). Only this section was checked. |
 | 2026-12-16 | 3.18 | The limit counts address, method and status combinations, not addresses; one row can stand for several paths, and the security wall sees only the first (#311 review note). Only this section was checked. |
 | 2026-12-16 | 3.19 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
-| 2026-12-16 | 3.20 | Proposed retention by category, marked as a target awaiting the owner (#364). Only that section was checked. |
+| 2026-12-16 | 3.20 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
