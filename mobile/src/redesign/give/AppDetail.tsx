@@ -8,13 +8,14 @@ import { Btn } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
-import { timeLeft } from "./filters";
+import { timeLeft, type GiveCar } from "./filters";
 import { Gallery } from "./OpenCar";
 import type { CarDetail } from "./useCarDetail";
 import type { Give } from "./useGiveCover";
 import { reconTotal } from "./view";
 
 export type FeedOpening = {
+  listing?: GiveCar;
   back: () => void;
   go: (id: string) => void;
   price: boolean;
@@ -100,6 +101,8 @@ export function AppDetail({
         <Gallery
           sub={sub}
           title={title}
+          thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
+          warmNext
           height={190}
           thumbs={false}
           flat

@@ -6,7 +6,7 @@
 import { carName } from "@/src/utils/carName";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import Fuel from "lucide-react-native/icons/fuel";
 import Settings2 from "lucide-react-native/icons/settings-2";
@@ -45,22 +45,30 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
     return uri ? [{ uri, label: p.label }] : [];
   });
 
+function canWarmPhoto() {
+  if (Platform.OS !== "web" || typeof navigator === "undefined") return false;
+  const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !net?.saveData && net?.effectiveType !== "slow-2g" && net?.effectiveType !== "2g";
+}
+
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
-export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview }: {
+export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
+  thumbnail?: string | null; warmNext?: boolean;
   sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; fill?: boolean; thumbs?: boolean; flat?: boolean;
   preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
 }) {
   const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }];
   const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
-  const [ahead, setAhead] = useState(0); // the arrow last pointed at or pressed
+  const [ahead, setAhead] = useState(0);
+  const [firstLoaded, setFirstLoaded] = useState(false);
   // The photo and the enlarged window each load their own copy, so each says what it has on show (#943).
   const [hero, setHero] = useState<StageState>("ready");
   const [large, setLarge] = useState<StageState>("ready");
   const [frameRatio, setFrameRatio] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
   // The thumbnails load the same photos, so a photo's shape is known before it is chosen and it doesn't jump (#877).
-  // getSize reads the loaded copy: in a browser the load event has already lost its image when it arrives here.
+  // Fallback for thumbnails and renderers that omit dimensions from their load event.
   const learn = (uri: string) => {
     if (preview?.arrowsOnPhoto && !ratios[uri]) Image.getSize(uri, (width, height) => setRatios(known => ({ ...known, [uri]: width / height })), () => {});
   };
@@ -68,6 +76,14 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
+  const loaded = (uri: string, ratio?: number) => {
+    if (warmNext && ratio) setRatios(known => ({ ...known, [uri]: ratio }));
+    else learn(uri);
+    if (at !== 0 || uri !== cur.uri || firstLoaded) return;
+    if (thumbnail) setFirstLoaded(true);
+    // Touch has no hover. Start only after the visible photo and never override an arrow choice.
+    if (warmNext && list.length > 1 && canWarmPhoto()) setAhead(direction => direction || 1);
+  };
   // Keep the vehicle in frame on tall phone shots and narrower laptops.
   const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
   const nav = (d: number) => { setAhead(d); setI((at + d + list.length) % list.length); };
@@ -98,7 +114,10 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       <View style={box} onLayout={preview?.arrowsOnPhoto ? ({ nativeEvent: { layout } }) => {
         if (layout.height) setFrameRatio(layout.width / layout.height);
       } : undefined}>
-        <PhotoStage {...stage} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={learn} onState={setHero} />
+        {thumbnail && at === 0 && !firstLoaded && hero !== "failed" ? (
+          <Image source={{ uri: thumbnail }} resizeMode="contain" fadeDuration={0} aria-hidden style={StyleSheet.absoluteFill} />
+        ) : null}
+        <PhotoStage {...stage} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={loaded} onState={setHero} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
