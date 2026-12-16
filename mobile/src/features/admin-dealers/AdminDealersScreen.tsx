@@ -12,10 +12,6 @@ import { InviteUserModal } from "@/src/features/dealers/sections/InviteUserModal
 import { AdminPage, Badge, Button, Tabs, PageHeader, useAdminUi } from "@/src/features/admin-shell/ui";
 import { useFocusEffect } from "expo-router";
 
-import { useThemeColors } from "@/src/theme/ThemeContext";
-import SecuritySection from "@/src/features/profile/SecuritySection";
-import { PasswordChange } from "@/src/redesign/profile/PasswordChange";
-import { RegionalTeam } from "./RegionalTeam";
 import { RegionalAnalytics } from "./RegionalAnalytics";
 import { emptyDealershipForm } from "@/src/features/dealers/hooks/useDealersData";
 
@@ -48,12 +44,10 @@ export function LegacyManagement({ startInvite, dealershipId, name, archived, cl
 
 /** Page-level directory reads are bounded; legacy write modals only mount for administrators. */
 export default function AdminDealersScreen({ onExit }: { onExit?: () => void } = {}) {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { c } = useAdminUi();
   const wide = useWindowDimensions().width >= 960;
   const admin = user?.role === "admin";
-  const dedicated = user?.role === "regional_manager";
-  const regional = dedicated;
   const [tab, setTab] = useState<Tab>("active");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
@@ -67,10 +61,6 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [analytics, setAnalytics] = useState(false);
-  const [team, setTeam] = useState<Dealership | null>(null);
-  const colors = useThemeColors();
-  const [security, setSecurity] = useState(false);
-  const [password, setPassword] = useState(false);
   const [manage, setManage] = useState<{ id?: string; name?: string; archived: boolean } | null>(null);
   const [reload, setReload] = useState(0);
   const request = useRef(0);
@@ -100,7 +90,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
   };
   useEffect(() => { const timer = setTimeout(() => setSearch(query.trim()), 300); return () => clearTimeout(timer); }, [query]);
   const load = useCallback(async () => {
-    if (!admin && !regional) return;
+    if (!admin) return;
     const generation = ++request.current;
     pending.current?.abort();
     const controller = new AbortController();
@@ -130,29 +120,16 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
       setNext(res.next_after ?? res.next_offset ?? null);
     } catch (e: any) { if (generation === request.current) setError(e?.message || "Could not load dealer directory"); }
     finally { if (generation === request.current) { setLoading(false); } }
-  }, [admin, regional, tab, search, province, group, status, only, cursor, filterKey]);
+  }, [admin, tab, search, province, group, status, only, cursor, filterKey]);
   useFocusEffect(useCallback(() => {
-    if (manage || team || security || analytics || adding) return;
+    if (manage || analytics || adding) return;
     void load();
     return () => { request.current++; pending.current?.abort(); };
-  }, [load, reload, manage, team, security, analytics, adding, firstUserFor, user?.id]));
+  }, [load, reload, manage, analytics, adding, firstUserFor, user?.id]));
   const closeManagement = () => { setManage(null); setReload(n => n + 1); };
-  if (!admin && !regional) return <AdminPage><PageHeader title="Dealer management" description="Access restricted." /></AdminPage>;
-  if (analytics && (admin || regional)) return <RegionalAnalytics onClose={() => setAnalytics(false)} />;
-  if (regional && security) return <AdminPage>
-    <PageHeader title="Account security" actions={<Button label="Back to directory" onPress={() => setSecurity(false)} />} />
-    <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 32 }}>
-      <Button label="Change password" onPress={() => setPassword(true)} />
-      <SecuritySection colors={colors} />
-      <Button label="Sign out of all sessions" variant="danger" onPress={async () => {
-        try { await apiFetch("/api/auth/regional-sign-out", { method: "POST" }); await logout(); }
-        catch { setError("Could not end all sessions. Please try again."); setSecurity(false); }
-      }} />
-    </ScrollView>
-    <PasswordChange visible={password} onClose={() => setPassword(false)} />
-  </AdminPage>;
-  if (regional && team) return <RegionalTeam dealership={team} onClose={() => setTeam(null)} />;
-  if (admin && manage) return <LegacyManagement key={manage.id || "all"} name={manage.name} dealershipId={manage.id} archived={manage.archived} close={closeManagement} />;
+  if (!admin) return <AdminPage><PageHeader title="Dealer management" description="Access restricted." /></AdminPage>;
+  if (analytics) return <RegionalAnalytics onClose={() => setAnalytics(false)} />;
+  if (manage) return <LegacyManagement key={manage.id || "all"} name={manage.name} dealershipId={manage.id} archived={manage.archived} close={closeManagement} />;
   const chips = (items: { id: string; name: string }[], value: string, change: (v: string) => void) =>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}><Tabs label={items[0]?.name || "Filter"} value={value} onChange={change} options={items.map(item => ({ value: item.id, label: item.name }))} /></ScrollView>;
   const row = ({ item }: { item: Row }) => <View style={{ borderBottomWidth: 1, borderColor: c.border, paddingVertical: 14, gap: 8, alignItems: "flex-start" }}>
@@ -164,7 +141,7 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
       <Badge label={item.status === "new" ? "New application" : item.status} tone="warn" />
     </> : "dealership_ids" in item ? <>
       <Text style={{ fontWeight: "600", color: c.text, fontSize: 16 }}>{item.name}</Text>
-      <Text style={{ color: c.textSecondary }}>{item.dealership_ids.length} dealerships {regional ? "in your area" : ""}</Text>
+      <Text style={{ color: c.textSecondary }}>{item.dealership_ids.length} dealerships</Text>
       <Button size="small" label="View dealerships" onPress={() => { setRows([]); setGroupName(item.name); setGroup(item.id); setQuery(""); setSearch(""); setTab("active"); }} />
     </> : <View style={{ width: "100%", flexDirection: wide ? "row" : "column", alignItems: wide ? "center" : "flex-start", gap: 12 }}>
       <View style={{ flex: wide ? 2 : undefined, gap: 5 }}>
@@ -179,20 +156,17 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
         <Text style={{ color: c.textSecondary }}>{item.users} registered · {item.archived_users} archived</Text>
       </View>
       <View style={{ width: 110 }}><Badge label={item.archived_at ? "Archived" : item.active === false ? "Suspended" : "Active"} tone={item.archived_at ? "neutral" : item.active === false ? "warn" : "ok"} /></View>
-      {admin ? <Button label="Manage dealership" size="small" onPress={() => setManage({ id: item.id, name: item.name, archived: tab === "archived" || tab === "archivedUsers" })} /> : <Button label="View team" size="small" onPress={() => setTeam(item)} />}
+      <Button label="Manage dealership" size="small" onPress={() => setManage({ id: item.id, name: item.name, archived: tab === "archived" || tab === "archivedUsers" })} />
     </View>}
   </View>;
-  const visibleTabs: Tab[] = admin ? ["active", "applications", "archivedUsers", "hierarchy", "archived"] : ["active", "hierarchy"];
-  return <AdminPage testID="admin-dealers"><PageHeader title={regional ? "My dealerships" : "Dealer management"} description={regional ? "View teams and performance across your assigned dealerships." : "Manage dealerships and applications. For people and access, open Users & permissions."} actions={<>
+  const visibleTabs: Tab[] = ["active", "applications", "archivedUsers", "hierarchy", "archived"];
+  return <AdminPage testID="admin-dealers"><PageHeader title="Dealer management" description="Manage dealerships and applications. For people and access, open Users & permissions." actions={<>
     {onExit && <Button label="Back" onPress={onExit} />}
     <Button label="Performance" onPress={() => setAnalytics(true)} />
-    {dedicated && <Button label="Security" onPress={() => setSecurity(true)} />}
-    {dedicated && <Button label="Sign out" onPress={() => { void logout(); }} />}
-    {admin && <Button label="Management tools" onPress={() => setManage({ archived: tab === "archived" || tab === "archivedUsers" })} />}
-    {admin && <Button label="New dealer" testID="dealers-new-dealership-btn" icon={Plus} variant="primary" onPress={addDealer} />}
+    <Button label="Management tools" onPress={() => setManage({ archived: tab === "archived" || tab === "archivedUsers" })} />
+    <Button label="New dealer" testID="dealers-new-dealership-btn" icon={Plus} variant="primary" onPress={addDealer} />
   </>} />
-    {admin && <><CreateDealershipModal view={{ ...dealer, submitCreateDealership: createDealership }} /><InviteUserModal view={dealer} /></>}
-    {regional && <Badge label="Regional reporting · Read-only" tone="info" />}
+    <CreateDealershipModal view={{ ...dealer, submitCreateDealership: createDealership }} /><InviteUserModal view={dealer} />
     <View style={{ marginBottom: 12 }}>{chips(visibleTabs.map(t => ({ id: t, name: labels[t] })), tab, v => { if (v !== tab) openTab(v as Tab); })}</View>
     {only ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 12 }}>
       <Text style={{ color: c.textSecondary }}>Showing the dealership you just added.</Text>
@@ -202,13 +176,13 @@ export default function AdminDealersScreen({ onExit }: { onExit?: () => void } =
         value={query} onChangeText={setQuery} maxLength={120} style={{ borderWidth: 1, borderColor: c.border, color: c.text, padding: 12, borderRadius: 8 }} />
       {tab !== "hierarchy" && chips([{ id: "", name: "All regions" }, ...PROVINCES.map(p => ({ id: p, name: p }))], province, setProvince)}
       {group && <Button label={"Clear group · " + groupName} size="small" onPress={() => setGroup("")} />}
-      {tab === "active" && admin && chips([{ id: "all", name: "All current" }, { id: "active", name: "Active" }, { id: "suspended", name: "Suspended" }], status, v => setStatus(v as typeof status))}
+      {tab === "active" && chips([{ id: "all", name: "All current" }, { id: "active", name: "Active" }, { id: "suspended", name: "Suspended" }], status, v => setStatus(v as typeof status))}
     </View>}
     {tab === "applications" && <Text style={{ color: c.textSecondary, marginBottom: 8 }}>Pending applications only. Verification and activation remain separate from this directory.</Text>}
     {error ? <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text><Button label="Retry" onPress={() => { void load(); }} /></View> : null}
     {wide && tab !== "applications" && tab !== "hierarchy" && <View style={{ flexDirection: "row", backgroundColor: c.surface, paddingVertical: 12, gap: 12 }}>
       {["Dealership", "Dealer group", "Team", "Status", ""].map((label, i) =>
-        <Text key={label} style={{ color: c.textSecondary, fontWeight: "600", flex: [2, 1.5, 1.3][i], width: i === 3 ? 110 : i === 4 ? (admin ? 140 : 86) : undefined }}>{label}</Text>)}
+        <Text key={label} style={{ color: c.textSecondary, fontWeight: "600", flex: [2, 1.5, 1.3][i], width: i === 3 ? 110 : i === 4 ? 140 : undefined }}>{label}</Text>)}
     </View>}
     <FlatList data={rows} keyExtractor={r => r.id} renderItem={row} refreshing={loading && rows.length > 0} onRefresh={() => { void load(); }}
       ListEmptyComponent={loading ? <ActivityIndicator color={c.primary} /> : <Text style={{ color: c.textSecondary, padding: 20 }}>{error ? "Directory unavailable" : "No matching records"}</Text>}

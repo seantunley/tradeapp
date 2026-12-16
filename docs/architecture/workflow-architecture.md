@@ -568,6 +568,20 @@ The phone uses the refreshed list to prepare the following car when idle. Prepar
 
 `POST /api/admin/vehicle-specs/upload-flatfile` says what failed in its own words and never appends an exception's text: an unreadable file ("Could not read the file. Is it the monthly flat-file (.csv or .xlsx)?"), a bad CSV row, missing columns (named from `MissingColumns.columns` in `scripts/import_kredo_flatfile.py`), or any other conversion failure ("The flat-file couldn't be converted. Nothing was changed."). The detail is logged. Nothing is staged or changed on any of them. Tests: `test_error_text_hidden.py`, `test_catalogue_checksum.py`.
 
+## VIN match warning (#1044)
+
+A dealer is warned when the car picked doesn't match its VIN. The warning can always be skipped, and a car is never refused because of it.
+
+| Checked | From | Warns when | Says nothing when |
+| --- | --- | --- | --- |
+| Make | The VIN's maker code | The code belongs to another make | The code is unknown, or more than one badge uses it |
+| Year | The VIN's year letter: 10th character, 11th for Ford | It is two or more years from the year picked | The maker is not known to write one, such as BMW, Mercedes-Benz, Toyota, Suzuki and Renault |
+| Model | The vehicle code in the dealer's own fresh TransUnion lookup of that VIN, for the dealership the car is for (the accepted quote itself, when there is one) | It names another model | No such lookup, a newer lookup found no car, the lookup was asked by a vehicle code (#1120), its origin is not recorded, or it named no known car. A typed model needs one word in common |
+
+Make and year are compared when the dealer leaves the first step, before the TransUnion lookup is made with a wrong year. The model is compared at Submit, after the lookup. Every mismatch saved is logged, with whether the warning was skipped or never shown (an older app). When the app's last check couldn't answer, the log says so instead: it isn't known whether a warning would have been shown, and the log notes when the dealer had already skipped one for the same car. The check is a diagnostic: a lookup log or catalogue read that fails or takes over 3 seconds gives no model verdict, is logged without the VIN, and the car is saved. A recorded finding is written in the same transaction as the car.
+
+Two years was the owner's choice on 14 December 2026: a car is often built in one year and sold as the next year's model. On the development server's 20 cars, 13 gave a year: 11 were the year picked and 2 were one year off. None would have been warned about.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -622,4 +636,6 @@ The phone uses the refreshed list to prepare the following car when idle. Prepar
 | 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |
 | 2026-12-16 | 3.42 | Give Cover refresh, preview and selection (#1237, #1240). |
 | 2026-12-16 | 3.43 | Flat-file upload errors in plain words, exception text logged only (#369). Only this paragraph was checked. |
-| 2026-12-16 | 3.44 | The deal response and the car carry no profit block; the profit figures were removed (#833). Only this section was checked. |
+| 2026-12-16 | 3.44 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.45 | A mismatch logged after a check that couldn't answer says so (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.46 | The deal response and the car carry no profit block; the profit figures were removed (#833). Only this section was checked. |

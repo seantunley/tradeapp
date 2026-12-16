@@ -461,13 +461,15 @@ The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDeal
 
 ## Regional invitations and account settings
 
-[Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081) opens a dealer network with group offices, branch users and external reporting readers, grouped by dealership; each dealer opens one [person page](../../mobile/src/features/admin-users/PersonPage.tsx) with every action on them. Admins and platform users have their own tab, with the signed-in admin's own password and sign-in factors. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+[Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081) opens a dealer network with group offices, branch users and external reporting readers, grouped by dealership; each dealer opens one [person page](../../mobile/src/features/admin-users/PersonPage.tsx) with every action on them. Admins and platform users have their own tab, with the signed-in admin's own password and sign-in factors. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [reporting overview](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile (`/regional`), with dealer navigation; its dealerships, team and results are on that one page (#972). The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
-The regional layout mounts the [directory](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
+[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [regional page](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile, beside the dealer menu. Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+
+A regional manager's sign-in mounts [its own workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
 
 ## Regional network performance
 
-The [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
+The administrator's [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
 
 ## Recon photos in vehicle details (#609, in review)
 
@@ -515,6 +517,21 @@ The header reflects the highest severity across affected dealer workflows. A det
 The Operations console is keyed to the user. Leaving the route releases the polling hooks and local diagnostics. Backgrounded apps and hidden browser tabs defer recurring reads. The data hook requests only the active snapshot extension and supplementary history for the visible panel. Failed refreshes preserve the last known reading with a stale warning.
 
 Overview selects a workflow. Its investigation links carry the original measurement and server into endpoint, topology, deployment and runbook views. On narrow displays, selecting a row reveals the inspector below the list. Topology offers Map, Traffic and a searchable service catalogue. Its optional Cloudflare read begins only when the Worker panel is opened. This admin route uses the existing deferred web entry point and leaves dealer navigation unchanged.
+
+## Regional reporting in the dealer design (#972)
+
+[RegionalOverview](../../mobile/src/redesign/regional/RegionalOverview.tsx) is one read-only page in the look of Home. From the top: six totals with the figure for the period before, every dealership with its own results, the chosen dealership's outcomes and team, and three short lists (no valuations, outcomes missing, best conversion). On a computer the busiest dealership is chosen first and its details stand beside the table; on the phone a dealership opens in a dialog over the list. Two people see the page:
+
+| Person | Frame | Address |
+| --- | --- | --- |
+| A dealer with regional reporting | The dealer menu stays beside it (under More on the phone) | `/regional`, opened from Profile |
+| A regional manager | [RegionalWorkspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx), a menu with Overview, Security and Sign out | Any app address |
+
+Anyone else who opens `/regional` is sent to Home. The period, search, province, order and chosen dealership live in the page, which stays mounted behind a dealership and behind Security, so they are kept.
+
+[useRegional](../../mobile/src/redesign/regional/useRegional.ts) makes three kinds of read: the dealership directory (100 at a time until it ends; a dealer group holds at most 200), one performance report for the period, and the team of the dealership on show. Search, province and every column heading therefore work on the complete list, without another request. Reads run again when the page is shown, a newer one cancels the older one, what is on screen stays until the answer arrives, and a failed read clears it in case access was taken away.
+
+The dealer app has one dark look today, so these screens are dark only. Day colours come with the dealer app's own light theme.
 
 ## Incoming traffic on the service map (#1050)
 
@@ -703,6 +720,10 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 
 Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 
+## VIN match warning (#1044)
+
+[vinCheck.ts](../../mobile/src/redesign/submit/vinCheck.ts) asks the server at two points in Submit: at Continue on the first step and at Submit. If there is a difference it opens the dialog "The VIN doesn't match this car" with "Go back" and "Continue anyway". Both checks send the dealership the car is for (an edited car's own, else the scan link's or the one picked, as the TransUnion lookup and the submit name it) and the last one also the accepted TransUnion quote. That dealership is worked out once on the Submit screen and also names the TransUnion lookup, so a quote paid for is for the dealership the submit sends the car to (for an edited car, the one that loaded it, not the one picked for new cars). A make or year difference is asked about once for the same car and dealership; a model difference is asked about once for the same car, dealership and quote; a new one is asked about again. With no full VIN nothing is asked, and a check that fails or takes over 4 seconds is left out, so it never stops a dealer. A check that couldn't answer is not taken as "nothing to warn about": it returns `unchecked`, or `unchecked-skipped` when the dealer had already carried on past a warning about the very same evidence (the VIN, the dealership, the make and year picked, and for a model warning the model picked and the accepted quote). A warning accepted for other picks, another dealership or another quote is not carried over. The submit sends `vin_warning_skipped` and `vin_check_unavailable` from that result (`useSubmitAction`). The result is kept through the confirmation of cancelled covers when a car with covers is edited.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -825,6 +846,11 @@ Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 | 2026-12-16 | 3.110 | Home worklist error in plain words (#407), not-found page (#415), Scan camera wording (#417). Only that section was checked. |
 | 2026-12-16 | 3.111 | Reveal turns back smoothly when reversed (#1214); a partial disc scan never pairs two cars in the TransUnion value lookup (#1231). Only those two paragraphs were checked. |
 | 2026-12-14 | 3.112 | Adding a dealership from the directory (#1049). Only this section was checked. |
-| 2026-12-16 | 3.113 | Key-term tooltips on Trade value, Retail value, Valuation, Match, Covers and Leaves feed in (#726). Only this section was checked. |
-| 2026-12-16 | 3.114 | Dealer deal outcomes and vehicle screens no longer show or use a buy-in or profit; the Deal outcomes report shows the recorded value (#833). Only this change was checked. |
-| 2026-12-16 | 3.115 | Key-term tooltips after the on-screen check: heading tips open over the rows, a phone tap keeps an ⓘ open, no ⓘ on the phone feed card's three figures (#726). Only that section was checked. |
+| 2026-12-14 | 3.113 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
+| 2026-12-16 | 3.114 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.115 | VIN check sends the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.116 | One dealership for the lookup, the VIN check and the submit; only a model warning is per quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.117 | A VIN check that couldn't answer is told apart from one that found nothing; an accepted warning carries over only for the same evidence (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.118 | Key-term tooltips on Trade value, Retail value, Valuation, Match, Covers and Leaves feed in (#726). Only this section was checked. |
+| 2026-12-16 | 3.119 | Dealer deal outcomes and vehicle screens no longer show or use a buy-in or profit; the Deal outcomes report shows the recorded value (#833). Only this change was checked. |
+| 2026-12-16 | 3.120 | Key-term tooltips after the on-screen check: heading tips open over the rows, a phone tap keeps an ⓘ open, no ⓘ on the phone feed card's three figures (#726). Only that section was checked. |

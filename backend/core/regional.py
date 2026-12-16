@@ -190,7 +190,7 @@ def _metrics(row):
 
 
 async def performance_report(db, user, previous, start, now):
-    """One snapshot. Only metadata, two totals and at most twenty group summaries leave PostgreSQL."""
+    """One snapshot. Only metadata, two totals and a bounded list of dealership summaries leave PostgreSQL."""
     await docstore.prepare(db, ("dealerships", "dealer_groups", "users", "submissions"))
     network, args = _network_query(db, user)
     # JSONB filters can make the planner estimate one visible dealership. Use
@@ -198,6 +198,9 @@ async def performance_report(db, user, previous, start, now):
     # ones, so a large network never repeats a full scan per dealership. The
     # one-time count conditions let PostgreSQL skip the unused UNION branch.
     lookup_limit = 128
+    # Regional reporting lists every dealership of its group (200 at most, routes/dealer_groups); the admin report
+    # covers the whole network and shows the busiest twenty.
+    shown = 20 if user.get("role") == "admin" else 200
     # Matches the range and dealership-range indexes in query_indexes.
     date_key = """(coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C")"""
     # The extra day on both sides accommodates stored UTC offsets. Check instants exactly afterwards.
@@ -246,7 +249,7 @@ async def performance_report(db, user, previous, start, now):
                count(*) FILTER (WHERE done = 'false'::jsonb AND NOT expired) AS no_deal
         FROM cohorts GROUP BY GROUPING SETS ((recent), (recent, id))
     ), top AS (
-        SELECT * FROM totals WHERE recent AND id IS NOT NULL ORDER BY submissions DESC, id LIMIT 20
+        SELECT * FROM totals WHERE recent AND id IS NOT NULL ORDER BY submissions DESC, id LIMIT $13
     ), output AS (
         SELECT * FROM totals WHERE id IS NULL UNION ALL SELECT * FROM top
     )
@@ -258,7 +261,7 @@ async def performance_report(db, user, previous, start, now):
     lower = (previous - timedelta(days=1)).isoformat()
     upper = (now + timedelta(days=1)).isoformat()
     async with docstore._acquire(await db.submissions._conn_pool()) as conn:
-        rows = await conn.fetch(sql, *args, lower, upper, previous, start, now, REGIONAL_SCOPE_LIMIT, lookup_limit)
+        rows = await conn.fetch(sql, *args, lower, upper, previous, start, now, REGIONAL_SCOPE_LIMIT, lookup_limit, shown)
     info = rows[0]
     if info["live_count"] > REGIONAL_SCOPE_LIMIT:
         raise HTTPException(503, "Analytics scope exceeds the current service limit")

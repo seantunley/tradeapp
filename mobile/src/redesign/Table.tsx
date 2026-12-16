@@ -81,6 +81,8 @@ type Props<T> = {
   onSort?: (key: string) => void;
   defaultSort?: TableSort;
   initialFocusId?: string;
+  /** The row whose details stand beside the table. Without it, the row last focused is marked. */
+  selected?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -129,7 +131,7 @@ export function TableHeading({ label, tip, align, style, textStyle, dir, onSort,
   );
 }
 
-export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, label, empty, expand, flat, spacious, vehicleRows, sort, onSort, defaultSort, initialFocusId, style, testID }: Props<T>) {
+export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, label, empty, expand, flat, spacious, vehicleRows, sort, onSort, defaultSort, initialFocusId, selected, style, testID }: Props<T>) {
   const [localSort, setLocalSort] = useState(defaultSort);
   const activeSort = onSort ? sort : localSort;
   const rows = onSort ? incomingRows : sortTableRows(incomingRows, columns.find(c => c.key === activeSort?.key)?.sortValue, activeSort?.dir);
@@ -142,7 +144,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, 
     const frame = requestAnimationFrame(() => (els.current.get(initialFocusId) as { focus?: () => void } | undefined)?.focus?.());
     return () => cancelAnimationFrame(frame);
   }, [initialFocusId]);
-  const tabStop = sel ?? keys[0];
+  const tabStop = sel ?? (selected && keys.includes(selected) ? selected : keys[0]);
 
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; preventDefault: () => void }) => {
     let from: string | null = null;
@@ -203,7 +205,7 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, 
       <ScrollRegion onEnd={onEnd} style={s.body} role="rowgroup" testID={testID ? `${testID}-scroll` : undefined}>
         {rows.length ? rows.map((r, i) => {
           const k = keys[i];
-          const on = k === sel;
+          const on = k === (selected ?? sel);
           const open = expand?.(r) ?? null;
           const last = i === rows.length - 1;
           return (
