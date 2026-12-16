@@ -400,6 +400,18 @@ Set `BACKUP_WEB_BUCKET` to the separate Cape Town web archive name on the develo
 
 The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a non-secret companion identifier. Rotating its credentials does not require changing the bucket name.
 
+## Private development configuration kit (#1197)
+
+Only the separate, scheduled Railway writer holds KIT_ACCESS_ID and KIT_ACCESS_SECRET.
+The Railway filter includes the private writer and billing job. Neither job's credentials are checked against the API environment.
+They permit conditional creation of sealed kit objects. The job also takes KIT_BUCKET and the
+base64 public wrapping key KIT_PUBLIC_DER. No signing material belongs in this register.
+The [allowlist](../../infrastructure/recovery/kit/capture.mjs) references application settings.
+The independent Lambda reads its own KIT_KEY identifier, KIT_BUCKET and RECOVERY_BUCKET.
+The private key remains with KMS. Rotate the writer key on the isolated service, confirm a new
+sealed point and a successful restore, then retire its predecessor. See the
+[recovery procedure](../modules/development-recovery.md) for verifier key changes.
+
 ## Development web release inputs (#1201, #1202)
 
 The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existing development Worker token for a read of the last published module before requesting the next asset session. It records a bounded list of public script and stylesheet fingerprints in a source comment. It adds no new secret or runtime binding. A missing or unreadable index produces a warning and a current-only release.
@@ -452,6 +464,7 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 | 2026-12-16 | 2.33 | Development web release inputs (#1201, #1202, scoped review). |
 | 2026-12-16 | 2.33.1 | Removed the old hosting requirement from backup collection and the web build (#1174). |
 | 2026-12-16 | 2.34 | Market read switches (#1203, scoped review). |
+| 2026-12-16 | 2.35 | Registered the configuration kit writer and isolated verifier (#1197). |
 
 
 ## Private cost dashboard · #1169

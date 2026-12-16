@@ -43,6 +43,8 @@ flowchart TD
 
 ## Data model
 
+The [independent configuration verifier](../../infrastructure/recovery/kit/verify.cjs) writes the sealed-copy receipt after it decrypts and checks the package in memory. The timestamp records capture time. Replaying an older package cannot refresh the current receipt.
+
 [Owner SQL](../../backend/backup_schema.sql) installs a **separate** schema in the independent operations database. No startup DDL. [Store](../../backend/core/backup_store.py) materialises one current reading per source in `backup.state`, including the timestamp of the last successful query. Failed readings retain earlier evidence with an explicit non-current status. No payload contains provider errors, deployment URLs, secret values, database rows, object paths or resource names. The application keeps bounded counts, task identifiers, deployment revisions, safe stages and event times.
 
 `backup.journal` is dedicated to backups. A stable event key suppresses redelivery, while distinct attempts retain separate entries. Cursor order is descending provider time and sequence. Chain order is append sequence. The writer acquires a transaction lock before allocating sequence numbers. The trigger computes a SHA-256 link. Hourly validation covers up to 501 recent records. This detects recent inconsistencies, with no guarantee against a privileged owner rewriting the chain. Export digests independently before trusting it for adversarial audit. The journal has no automatic deletion. The owner must decide retention and archival before a production rollout. The CloudWatch group has its own 14-day lifecycle. Logs may miss events after a longer outage.
@@ -137,6 +139,7 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
 | 16 December 2026 | #1176 adds frontend report checks, incident timing and isolated drill warnings. |
 | 16 December 2026 | #1185 distinguishes a disabled collector from a routing failure or an unavailable monitoring database. |
+| 16 December 2026 | #1197 documents the sealed configuration receipt and its limits. |
 | 16 December 2026 | #1190 separates Neon snapshots and offsite recovery in the coverage table, progress ring and provider filters. |
 
 ## Review and operation · #1168

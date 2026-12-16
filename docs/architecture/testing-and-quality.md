@@ -427,6 +427,10 @@ Run [gateway tests](../../infrastructure/cloudflare/worker.test.mjs) with [origi
 
 The [container smoke test](../../.github/workflows/container.yml) covers a missing required query index, owner preparation, restricted pre-deploy verification and an HTTP readiness response under the restricted login. The role and data exist only in the job's disposable database. The [database role tests](../../backend/tests_docstore/test_database_roles.py) also check that a failed prerequisite leaves the last passing timestamp intact and appears as a recorded refusal.
 
+### Development configuration kit (#1197)
+
+CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposable keys and renders the CloudFormation template. Checks cover tampering, non-development capture, empty key-ring parts, invalid encodings, conditional upload signing, rejected writes, missing checksums and private failure logging. They exercise no cloud credentials. Verify real IAM conditions separately at activation.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -451,3 +455,4 @@ The [container smoke test](../../.github/workflows/container.yml) covers a missi
 | 2026-12-16 | 3.13 | Cache and read regression checks (#1196, scoped review). |
 | 2026-12-16 | 3.13.1 | Documented Cloudflare export checks (#1174). |
 | 2026-12-16 | 3.14 | Development web cache checks (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.15 | Added offline kit and template checks (#1197). |

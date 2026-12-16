@@ -87,6 +87,9 @@ describe("the register's model", () => {
     expect(needsDetails(entry({ owner: "Sean", installed_at: "2026-12-15T07:00:00Z" }))).toBe(false);
   });
   test("filters and search", () => {
+    const writer = entry({ lives: ["kit_job", "account"], settings: [], purpose: "Uses KIT_ACCESS_ID" });
+    expect(matches(writer, "railway", "kit_access_id")).toBe(true);
+    expect(matches(writer, "cockpit", "")).toBe(false);
     const e = entry({ name: "Postmark server token", lives: ["cockpit", "railway"], settings: ["POSTMARK_SERVER_TOKEN"], confirmed: false });
     expect(matches(e, "cockpit", "")).toBe(true);
     expect(matches(e, "account", "")).toBe(false);
