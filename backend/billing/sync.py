@@ -111,11 +111,13 @@ async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> l
     """End the subscriptions of payers no longer wanted (the client stopped, or who pays changed), each only once all its
     usage has reached Lago. Returns the payers still waiting for that; they stay known, so their charges keep being sent.
 
-    Before each ending, the client keeps when it was asked for (#1188): one time per subscription lifecycle, appended to
-    `ended.<payer>`. A lifecycle starts when the payer is set up again (`started.<payer>`, _provision), so a retried
-    DELETE adds nothing and a stop after a restart adds a second time. Each is written before Lago is asked, so it is no
-    later than Lago's termination time, which ends the period of that lifecycle's final invoice; the Balances tab waits
-    for one such invoice per time."""
+    Each ending is kept on the client for the Balances tab (#1188), one per subscription lifecycle, in `ended.<payer>`:
+    `{"asked": when, "at": Lago's termination time}`. It is written before Lago is asked, with `at` None, so an ending
+    whose DELETE fails is never lost; `at` is filled from Lago's answer once it succeeds. A lifecycle starts when the
+    payer is set up again (`started.<payer>`, _provision), so a retried DELETE adds nothing and a stop after a restart
+    adds a second ending. The final invoice's period ends at Lago's termination time, which can be days after the first
+    attempt (a DELETE failing over a month end), so only `at` is matched; an ending Lago never confirmed (it answered
+    that it had no such subscription) stays unconfirmed, and the tab keeps waiting for it."""
     waiting = []
     ended, started = rec.get("ended") or {}, rec.get("started") or {}
     for pid in synced:
@@ -125,10 +127,14 @@ async def _retire(lago: Lago, rec: dict, synced: list[str], keep: set[str]) -> l
             waiting.append(pid)
             continue
         await _hold()
-        times = ended.get(pid) or []
-        if not times or (started.get(pid) and times[-1] < started[pid]):  # none yet for this lifecycle
-            await db[clients.COLL].update_one({"id": rec["id"]}, {"$push": {f"ended.{pid}": now_utc()}})
-        await provision.end_payer(lago, pid)
+        entries = list(ended.get(pid) or [])
+        if not entries or (started.get(pid) and entries[-1]["asked"] < started[pid]):  # none yet for this lifecycle
+            entries.append({"asked": now_utc(), "at": None})
+            await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {f"ended.{pid}": entries}})
+        at = await provision.end_payer(lago, pid)
+        if at and not entries[-1]["at"]:
+            entries[-1] = {**entries[-1], "at": at}
+            await db[clients.COLL].update_one({"id": rec["id"]}, {"$set": {f"ended.{pid}": entries}})
     return waiting
 
 

@@ -67,6 +67,7 @@ class FakeLago:
     def __init__(self):
         self.calls, self.down, self.fail_prefix, self.reject, self.refuse_plans = [], False, None, set(), set()
         self.taxes, self.metrics, self.plans, self.customers, self.subs, self.events = {}, {}, {}, {}, {}, {}
+        self.clock = lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # Lago's terminated_at
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -129,7 +130,10 @@ class FakeLago:
             sub = self.subs.get(sid)
             return httpx.Response(200, json={"subscription": sub}) if sub else httpx.Response(404, json={})
         if m == "DELETE":
-            return httpx.Response(200, json={"subscription": self.subs.pop(sid)}) if sid in self.subs else httpx.Response(404, json={})
+            if sid not in self.subs:
+                return httpx.Response(404, json={})
+            return httpx.Response(200, json={"subscription": {**self.subs.pop(sid), "status": "terminated",
+                                                              "terminated_at": self.clock()}})
         s = body["subscription"]
         if m == "POST":
             plan = self.plans[s["plan_code"]]
@@ -803,10 +807,11 @@ def test_stopping_a_client_sends_its_usage_then_ends_its_subscription(monkeypatc
     assert "sub-dlr-DA" not in fake.subs and rec["synced"] == [] and rec["sync_pending"] is False
 
 
-def test_an_ending_is_recorded_before_lago_is_asked_and_never_moved(monkeypatch):
-    """The Balances tab (#1188) waits for the final invoice of every ended subscription: the client keeps when the ending
-    was asked for, written before Lago's DELETE (so it is never after Lago's termination time) and kept as it was when
-    that DELETE fails and is tried again."""
+def test_an_ending_is_recorded_before_lago_is_asked_and_confirmed_with_lagos_own_time(monkeypatch):
+    """The Balances tab (#1188) waits for the final invoice of every ended subscription. The client keeps one ending per
+    subscription lifecycle: written before Lago's DELETE (so a failed DELETE never loses it), kept as it was when that
+    DELETE is tried again, and confirmed with Lago's own termination time once it works. A DELETE that fails on the 31st
+    and works on the 2nd is confirmed at the 2nd, which the final invoice's period ends at, not at the first attempt."""
     _on(monkeypatch)
     fake = FakeLago()
 
@@ -816,13 +821,14 @@ def test_an_ending_is_recorded_before_lago_is_asked_and_never_moved(monkeypatch)
         await _pass(fake)
         await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": False, "sync_pending": True}})
         clients.forget()
-        fake.fail_prefix = "/subscriptions"                 # Lago can't end it this time
+        fake.fail_prefix = "/subscriptions"                 # Lago can't end it this time (the 31st)
         await _pass(fake)
         first = await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "synced": 1})
-        fake.fail_prefix = None
+        fake.fail_prefix, fake.clock = None, lambda: "2027-01-02T08:00:00Z"  # it works on the 2nd
         await _pass(fake)
         after = await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "synced": 1})
         # Restarted, then stopped again with the DELETE failing once: a second lifecycle, so a second ending, once.
+        fake.clock = lambda: "2027-01-20T09:00:00Z"
         for active, fail in ((True, None), (False, "/subscriptions"), (False, None)):
             await db.billing_clients.update_one({"id": "dlr-DA"}, {"$set": {"active": active, "sync_pending": True}})
             clients.forget()
@@ -831,10 +837,13 @@ def test_an_ending_is_recorded_before_lago_is_asked_and_never_moved(monkeypatch)
         return first, after, await db.billing_clients.find_one({"id": "dlr-DA"}, {"_id": 0, "ended": 1, "started": 1})
 
     first, after, again = run(monkeypatch, scenario)
-    assert first["synced"] == ["dlr-DA"] and len(first["ended"]["dlr-DA"]) == 1  # written before the DELETE that failed
-    assert after["ended"] == first["ended"] and after["synced"] == [] and "sub-dlr-DA" not in fake.subs
+    [asked] = first["ended"]["dlr-DA"]
+    assert first["synced"] == ["dlr-DA"] and asked["asked"] and asked["at"] is None  # written before the DELETE that failed
+    assert after["ended"]["dlr-DA"] == [{"asked": asked["asked"], "at": "2027-01-02T08:00:00Z"}]  # Lago's time, not ours
+    assert after["synced"] == [] and "sub-dlr-DA" not in fake.subs
     one, two = again["ended"]["dlr-DA"]
-    assert one == first["ended"]["dlr-DA"][0] and one < again["started"]["dlr-DA"] < two and "sub-dlr-DA" not in fake.subs
+    assert one == after["ended"]["dlr-DA"][0] and one["asked"] < again["started"]["dlr-DA"] < two["asked"]
+    assert two["at"] == "2027-01-20T09:00:00Z" and "sub-dlr-DA" not in fake.subs
 
 
 def test_a_pass_records_when_it_finished_so_sync_now_can_wait_for_it(monkeypatch):

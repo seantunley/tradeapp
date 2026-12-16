@@ -108,6 +108,7 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
         fake.plans[f"tradeapp_monthly__{p}"] = {"code": f"tradeapp_monthly__{p}", "amount_cents": 31000, "charges": []}
     now = datetime.now(timezone.utc)
     ago = lambda days: (now - timedelta(days=days)).isoformat()  # noqa: E731
+    ends = lambda *days: [{"asked": ago(d), "at": ago(d)} for d in days]  # noqa: E731  confirmed by Lago at once
 
     async def scenario(api, tokens, db):
         a = auth(tokens["admin"])
@@ -115,22 +116,29 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
                                             {"id": "G2", "name": "Second Group", "dealership_ids": ["DQ"]}])
         await db.dealerships.insert_many([{"id": d, "name": f"{d[1:]} Motors"}
                                           for d in ("DC", "DX", "DY", "DM", "DL", "DP", "DS", "DN", "DT", "DW", "DA2", "DQ", "DR",
-                                                    "DK", "DJ")])
+                                                    "DK", "DJ", "DF", "DH")])
         await db.billing_settings.update_one({"id": "plan"}, {"$set": {"subscription_cents": 49900}}, upsert=True)
         # The admin changed the group's price to R400, which hasn't reached Lago yet: Lago's plan still has R310.
         await bill(db, "grp-G1", mode="group", overrides={"subscription": 40000}, synced_at="s1")
         for cid in ("dlr-DB", "dlr-DY", "dlr-DM", "dlr-DL", "dlr-DP", "dlr-DA2"):
             await bill(db, cid)
         # Stopped, restarted 2 days ago and running: the first lifecycle's final invoice never came.
-        await bill(db, "dlr-DJ", ended={"dlr-DJ": [ago(4)]}, started={"dlr-DJ": ago(2)})
+        await bill(db, "dlr-DJ", ended={"dlr-DJ": ends(4)}, started={"dlr-DJ": ago(2)})
         await db.billing_clients.insert_many([
-            {"id": "dlr-DS", "active": False, "stopped_at": ago(3), "synced": [], "ended": {"dlr-DS": [ago(3)]}},  # no final invoice
-            {"id": "dlr-DR", "active": False, "stopped_at": ago(100), "synced": [], "ended": {"dlr-DR": [ago(100)]}},  # none, 100 days on
+            {"id": "dlr-DS", "active": False, "stopped_at": ago(3), "synced": [], "ended": {"dlr-DS": ends(3)}},  # no final invoice
+            {"id": "dlr-DR", "active": False, "stopped_at": ago(100), "synced": [], "ended": {"dlr-DR": ends(100)}},  # none, 100 days on
             # Stopped, restarted, stopped again: the first final invoice is in, the second isn't.
-            {"id": "dlr-DK", "active": False, "stopped_at": ago(5), "synced": [], "ended": {"dlr-DK": [ago(40), ago(5)]}},
+            {"id": "dlr-DK", "active": False, "stopped_at": ago(5), "synced": [], "ended": {"dlr-DK": ends(40, 5)}},
             # Who pays changed twice: group -> dealerships -> group -> dealerships. The first ending's invoice is in.
             {"id": "grp-G2", "active": True, "payer_mode": "dealership", "synced": ["dlr-DQ"],
-             "ended": {"grp-G2": [ago(30), ago(1)], "dlr-DQ": [ago(20)]}},
+             "ended": {"grp-G2": ends(30, 1), "dlr-DQ": ends(20)}},
+            # The DELETE failed over a month end: asked 10 days ago, Lago ended it 8 days ago. The ordinary month's
+            # invoice runs over the first attempt but not the termination, so it isn't the final one.
+            {"id": "dlr-DF", "active": False, "stopped_at": ago(10), "synced": [],
+             "ended": {"dlr-DF": [{"asked": ago(10), "at": ago(8)}]}},
+            # Asked, but Lago never confirmed it (it had no such subscription by the retry): no invoice can answer it.
+            {"id": "dlr-DH", "active": False, "stopped_at": ago(6), "synced": [],
+             "ended": {"dlr-DH": [{"asked": ago(6), "at": None}]}},
             {"id": "dlr-DT", "active": False, "stopped_at": ago(3), "synced": ["dlr-DT"]},  # ended; its final invoice is in
             {"id": "dlr-DX", "active": False, "stopped_at": ago(100), "synced": ["dlr-DX"]},  # ended long ago
             {"id": "dlr-DN", "active": True, "sync_pending": True, "synced": []}])
@@ -167,12 +175,20 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
             {"id": "i14", "payer": "grp-G2", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
              "period_from": ago(31), "period_to": ago(29)},
             {"id": "i15", "payer": "dlr-DQ", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
-             "period_from": ago(21), "period_to": ago(19)}])
+             "period_from": ago(21), "period_to": ago(19)},
+            # dlr-DF's ordinary month, over its first attempt only; dlr-DH's period runs over its request, unconfirmed.
+            {"id": "i16", "payer": "dlr-DF", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
+             "period_from": ago(40), "period_to": ago(9)},
+            {"id": "i17", "payer": "dlr-DH", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
+             "period_from": ago(10), "period_to": ago(2)}])
         get = lambda q="": api.get(f"/api/admin/billing/balances{q}", headers=a)  # noqa: E731
         out = {"dealer": (await api.get("/api/admin/billing/balances", headers=auth(tokens["a"]))).status_code}
         first = await get()
         out["first"], out["no-store"], out["reads"] = first.json(), first.headers.get("cache-control"), [fake.reads()]
         fake.usage["dlr-DM"] = current                                      # Lago's answer is fine again: read, not cached
+        await db.billing_invoices.insert_one(                                # dlr-DF's real final invoice, late
+            {"id": "i18", "payer": "dlr-DF", "type": "subscription", "state": "paid", "total_cents": 100, "paid_cents": 100,
+             "period_from": ago(9), "period_to": ago(8)})
         out["second"] = (await get()).json()
         out["reads"].append(fake.reads())
         await get("?fresh=true")                                             # too soon after the last read: cached
@@ -194,7 +210,8 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
     assert out["dealer"] == 403 and out["no-store"] == "no-store"
     rows = {r["payer"]: r for r in out["first"]["payers"]}
     assert sorted(rows) == sorted(["grp-G1", "dlr-DA2", "dlr-DB", "dlr-DC", "dlr-DL", "dlr-DM", "dlr-DN", "dlr-DP", "dlr-DS",
-                                   "dlr-DT", "dlr-DW", "dlr-DX", "dlr-DY", "grp-G2", "dlr-DQ", "dlr-DR", "dlr-DK", "dlr-DJ"])
+                                   "dlr-DT", "dlr-DW", "dlr-DX", "dlr-DY", "grp-G2", "dlr-DQ", "dlr-DR", "dlr-DK", "dlr-DJ",
+                                   "dlr-DF", "dlr-DH"])
     state = {p: r["month"]["state"] for p, r in rows.items()}
     assert state == {"grp-G1": "ok", "dlr-DB": "unavailable", "dlr-DY": "unavailable", "dlr-DM": "unavailable",
                      "dlr-DL": "unavailable", "dlr-DP": "unavailable",           # failed, another 405, malformed, last month's
@@ -202,9 +219,10 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
                      "dlr-DS": "final_invoice_due", "dlr-DR": "final_invoice_due",  # no matching final invoice, however long
                      "grp-G2": "final_invoice_due", "dlr-DQ": "ok",                # the old payer waits; the new one runs
                      "dlr-DK": "final_invoice_due", "dlr-DJ": "ok",                # second ending open; restarted and running
+                     "dlr-DF": "final_invoice_due", "dlr-DH": "final_invoice_due",  # ordinary invoice only; unconfirmed
                      "dlr-DT": "none", "dlr-DX": "none", "dlr-DC": "none"}       # final invoice in, ended long ago, just owing
     finals = {p: r["final_invoices_due"] for p, r in rows.items() if r["final_invoices_due"]}
-    assert finals == {"dlr-DS": 1, "dlr-DR": 1, "dlr-DK": 1, "grp-G2": 1, "dlr-DJ": 1}
+    assert finals == {"dlr-DS": 1, "dlr-DR": 1, "dlr-DK": 1, "grp-G2": 1, "dlr-DJ": 1, "dlr-DF": 1, "dlr-DH": 1}
     # A restart doesn't hide the earlier lifecycle's missing final invoice: the month reads, the total stays unknown.
     assert rows["dlr-DJ"]["month_known"] is True and rows["dlr-DJ"]["total_cents"] is None and rows["dlr-DJ"]["complete"] is False
     assert rows["dlr-DQ"]["complete"] is True                               # its earlier ending's invoice is in
@@ -224,10 +242,12 @@ def test_balances_never_turn_an_unknown_into_zero_and_list_every_payer(monkeypat
     assert rows["dlr-DC"]["total_cents"] == 4000 and rows["dlr-DX"]["total_cents"] == 0
 
     s = out["first"]["summary"]
-    assert s["complete"] is False and s["months_unknown"] == 12 and s["incomplete_payers"] == 14 and s["charges_waiting"] == 3
-    assert s["final_invoices_due"] == 5
+    assert s["complete"] is False and s["months_unknown"] == 14 and s["incomplete_payers"] == 16 and s["charges_waiting"] == 3
+    assert s["final_invoices_due"] == 7
     assert s["unpaid_cents"] == 40000 + 4000 + 7000 + 35650 + 2000 and s["known_cents"] == sum(r["known_cents"] for r in rows.values())
     assert {r["payer"]: r["month"]["state"] for r in out["second"]["payers"]}["dlr-DM"] == "ok"  # recovered on the next look
+    # dlr-DF's real final invoice arrived late: settled, so it leaves the list (nothing owed, nothing running).
+    assert "dlr-DF" not in {r["payer"] for r in out["second"]["payers"]} and out["second"]["summary"]["final_invoices_due"] == 6
     # Reads of current usage. First: G1, DB (503, tried 3 times), DY, DM, DL, DP, DX, DT, DA2, DQ, DJ = 13. Again: only
     # those not kept (DB 3, DY, DM, DL, DP) = 7; DM is now fine and kept. Fresh too soon: DB 3, DY, DL, DP = 6. Fresh: all
     # 13. A new day: all 13. Then, with the cooldown on, a look straight after reads none of the failed ones again, and

@@ -23,11 +23,12 @@ incomplete. The states:
   subscription yet;
 - "final_invoice_due": a subscription of the payer has ended (the client stopped, or who pays changed) and its final
   invoice hasn't arrived, and Lago runs no subscription for it now. The sync records one ending per subscription
-  lifecycle on the client before it asks Lago for it (`ended.<payer>`, a list kept for good), and each ending waits
-  for its own non-void subscription invoice whose period runs over that time, however long that takes; one invoice
-  answers one ending. An issue date, a void invoice or another kind of invoice is no evidence. A payer billed again
-  (a restart) still counts its earlier missing final invoices: the row's `final_invoices_due` keeps it incomplete,
-  whatever its month's state.
+  lifecycle on the client before it asks Lago for it (`ended.<payer>`, a list kept for good), then Lago's own
+  termination time once Lago confirms it. Each ending waits for its own non-void subscription invoice whose period runs
+  over that confirmed time, however long that takes; one invoice answers one ending, and an ending Lago hasn't
+  confirmed is never answered. An issue date, a void invoice or another kind of invoice is no evidence. A payer billed
+  again (a restart) still counts its earlier missing final invoices: the row's `final_invoices_due` keeps it
+  incomplete, whatever its month's state.
 Charges recorded but not yet in Lago (pending or refused) are counted per payer; a row with any is incomplete too (the
 estimate covers what Lago has received), and every payer with such charges is listed.
 
@@ -83,6 +84,15 @@ def _vat(cents: int) -> int:
 def _when(stamp: str) -> datetime:
     t = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _confirmed(entry) -> datetime | None:
+    """An ending's confirmed termination time, to the second (as Lago's API gives an invoice's period), or None when Lago
+    hasn't confirmed it, or it can't be read: then no invoice can answer it."""
+    try:
+        return _when(entry["at"]).replace(microsecond=0) if isinstance(entry, dict) and entry.get("at") else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _sast_date(stamp: str) -> date:
@@ -224,8 +234,8 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
                 billed |= {p["id"] for p in await clients.describe(r)}
             else:
                 billed |= set(r.get("synced") or [])
-        for p, times in (r.get("ended") or {}).items():  # written by the sync before each ending, kept for good
-            ended.setdefault(p, []).extend(_when(t) for t in times)
+        for p, entries in (r.get("ended") or {}).items():  # one per lifecycle, written by the sync, kept for good
+            ended.setdefault(p, []).extend(_confirmed(e) for e in entries)
     waiting: dict = {}  # charges not yet in Lago, of any age
     for ch in await db[capture.CHARGES].find({"status": {"$in": ["pending", "rejected"]}}, {"_id": 0, "payer": 1}).to_list(None):
         waiting[ch["payer"]] = waiting.get(ch["payer"], 0) + 1
@@ -244,11 +254,13 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
     for p, u in usage.items():
         rec = in_lago[p]
         if u == "none" and not rec.get("active") and p not in ended:
-            ended[p] = [_when(rec["stopped_at"]) if rec.get("stopped_at") else None]
-    # Each ending needs its own final invoice: a subscription invoice, not void, whose period runs over that ending (Lago
-    # ends the period of a terminated subscription at its termination time, never before the recorded ending), each invoice
-    # used once. An issue date, a void invoice or another kind of invoice is no evidence. This holds whether or not the
-    # payer is billed again now (a restart): an earlier lifecycle's missing final invoice still counts.
+            ended[p] = [_confirmed({"at": rec.get("stopped_at")})]
+    # Each ending needs its own final invoice: a subscription invoice, not void, whose period runs over Lago's confirmed
+    # termination time (Lago ends the period of a terminated subscription there), each invoice used once. The time of the
+    # first attempt is never matched: a DELETE that failed on the 31st and worked on the 2nd would be "covered" by the
+    # ordinary month's invoice while the real final one is missing. An issue date, a void invoice or another kind of
+    # invoice is no evidence. This holds whether or not the payer is billed again now (a restart): an earlier
+    # lifecycle's missing final invoice still counts.
     # ponytail: every ended payer's subscription invoices are read on each look; mark matches on the client if that grows.
     periods: dict = {}
     if ended:
@@ -261,7 +273,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
     finals_due: dict = {}
     for p, times in ended.items():
         free = sorted(periods.get(p, []))
-        missing = sum(t is None for t in times)  # an ending of unknown time can't be matched
+        missing = sum(t is None for t in times)  # an ending Lago hasn't confirmed can't be matched
         for t in sorted(t for t in times if t):
             match = next((iv for iv in free if iv[0] <= t <= iv[1]), None)
             if match:
