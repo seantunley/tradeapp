@@ -564,6 +564,10 @@ When a refresh is needed, [Give Cover](../../mobile/src/redesign/give/useGiveCov
 
 The phone uses the refreshed list to prepare the following car when idle. Preparing the preview records no view. Tapping Next opens the selected car immediately from available list data and requests its current detail. A refusal removes the preview. Only the fresh detail can enable cover actions.
 
+## Ownership report without its ownership section (#1114)
+
+A car's ownership report whose delivered document has no ownership section at all (`not_included`) is held 15 minutes from its delivery (owner, 15 Dec 2026), never past 90 minutes from the original order (#838). Its hold is written with the delivery. When the hold is due and the owners are still missing, the system re-orders the report once (`routes/cartrust_reorder.py`), as the dealer who ordered it and free to them, after checking again that the dealer, the car and the VIN are still allowed. The first report stays in place, now waiting on the re-order, and is held for 15 more minutes inside the same ceiling. The report stays held without a gap through the check and the call. Parts of either order update it like any later delivery. If the owners are still missing, the hold closes and TradeAPP staff get one admin finding and one support email with the car, the VIN and both orders' times and client GUIDs. The same alert follows a re-order that could not be placed, one whose outcome is unknown (never sent again until staff reconcile it with the supplier), and a report that reached the 90-minute limit before its re-order. A check that finds the evidence changed to unreadable or "no record" drops the hold and leaves the report to the 90-minute rule. This is the only time the system orders a report. It starts only from a delivery's timer or the start-up sweep of every open hold, never from a page, poll or retry. It happens at most once per report and at most `KREDO_AUTO_REORDER_PER_HOUR` times in a rolling hour across the platform, counted durably; when that limit is reached, staff get one alert an hour. A standalone VIN order is not re-ordered and keeps its 90-minute wait. One rule, `history_arriving`, reads the hold for the status poll, the dealer views, the PDFs and the cover pages.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -617,3 +621,4 @@ The phone uses the refreshed list to prepare the following car when idle. Prepar
 | 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
 | 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |
 | 2026-12-16 | 3.42 | Give Cover refresh, preview and selection (#1237, #1240). |
+| 2026-12-16 | 3.43 | An ownership report without an ownership section: a durable hold from delivery, one automatic re-order with a reconciled outcome, a durable staff alert, a durable hourly limit (#1114, review). Only this change was reviewed. |

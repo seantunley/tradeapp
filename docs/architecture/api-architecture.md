@@ -850,6 +850,10 @@ The admin-only [security wall](../../backend/routes/security_ops.py) accepts par
 
 The admin-only `GET /api/operations/database` details include the migration preparation timestamp, commit, last verification and any recorded refusal. The field is optional during a mixed-version rollout. Its state distinguishes a missing record, unknown reading, prepared, verified, incomplete and blocked. The summary form does not include migration metadata.
 
+## Automatic ownership re-order (#1114)
+
+`routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a timer that the CarTrust callback starts and a start-up sweep of every open hold. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. A standalone VIN order is not part of this: it keeps its 90-minute hold. The status, cover and PDF reads pass the report's `hold` to `history_arriving`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -937,6 +941,7 @@ The admin-only `GET /api/operations/database` details include the migration prep
 | 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
 | 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
+| 2026-12-16 | 3.77 | Automatic ownership re-order: no new endpoint; the callback matches both orders of a car, each with its own signing order (#1114, review). Only this change was reviewed. |
 
 ## Private cost dashboard · #1169
 

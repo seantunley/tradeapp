@@ -217,6 +217,10 @@ See [development recovery](../modules/development-recovery.md) for configuration
 
 The [display copy reader](../../backend/core/photo_store.py) coalesces concurrent display_bytes calls only. Building a report still resolves its own input manifest and content fingerprint. The original file reads, stored report audience checks and the cover report allowlist remain independent. For verification, warm the display URL, replace a photo and check that the next report uses the changed input fingerprint even when the earlier display bytes remain in memory.
 
+## Ownership report without its ownership section (#1114)
+
+A car's ownership report delivered with no ownership section is held 15 minutes from its delivery, re-ordered once by the system (free to the dealer), and held 15 more minutes, never past 90 minutes from the original order. The hold is a record on the report, open until the check closes it, so the report is pending for the dealer, the cover page and the PDFs throughout and never opens and then turns pending again. If the owners are still missing at the end, the hold closes, the report opens with what arrived, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The reports' start-up worker (`start_ownership_rederive`) also starts, once per server, the sweep that gives every open hold its check back after a restart (`routes/cartrust_reorder.start_resume`). A standalone VIN order keeps its 90-minute hold. While a report is held, its PDFs are refused as before (`history_arriving`, which now reads the report's `hold`).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -242,3 +246,4 @@ The [display copy reader](../../backend/core/photo_store.py) coalesces concurren
 | 2026-12-15 | 3.14 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
 | 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
 | 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |
+| 2026-12-16 | 3.17 | Ownership report without an ownership section: a durable hold from delivery, one automatic re-order, the start-up sweep of every open hold (#1114, review). Only this change was reviewed. |

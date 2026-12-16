@@ -201,24 +201,31 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
 
 # Owner, 11 Dec 2026 (#838): wait up to 90 minutes after ordering for the owner details; until then no report opens.
 HISTORY_WAIT = timedelta(minutes=90)
-# Owner, 15 Dec 2026 (#1114): a delivered report whose document has no ownership section at all waits 15 minutes.
+# Owner, 15 Dec 2026 (#1114): a delivered car report whose document has no ownership section at all is held 15 minutes
+# from its delivery, then once more from the system's re-order (routes/cartrust_reorder). Never past HISTORY_WAIT.
 NOT_INCLUDED_WAIT = timedelta(minutes=15)
 HISTORY_IN_PROGRESS = ("This report is in progress: the vehicle history is still arriving. It is usually ready within "
                        "90 minutes of ordering.")
 
 
-def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None) -> bool:
+def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None,
+                     hold: Any = None) -> bool:
     """The ownership report is still arriving (#838): ordered, or delivered without owner details, less than
-    HISTORY_WAIT ago (NOT_INCLUDED_WAIT when the delivered document has no ownership section, #1114). The report
-    arrives in parts, the owners often last. A failed report, one with owners and one ordered longer ago are final:
-    the reports open with what has arrived."""
+    HISTORY_WAIT ago. The report arrives in parts, the owners often last. A failed report, one with owners and one
+    ordered longer ago are final: the reports open with what has arrived.
+
+    `hold` (#1114, the report's `hold` record, only a car's report delivered without an ownership section has one):
+    the report stays held while the hold is open, through the 15-minute wait, the re-order and its wait, until the
+    check (routes/cartrust_reorder) closes it, so it never opens and then turns pending again. The original order time
+    stays the 90-minute ceiling either way."""
     if status not in ("ordering", "pending", "completed") or (status == "completed" and ownership_status == "populated"):
         return False
     at = ordered_at if isinstance(ordered_at, datetime) else parse_iso(ordered_at if isinstance(ordered_at, str) else None)
     if at is not None and at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
-    wait = NOT_INCLUDED_WAIT if status == "completed" and ownership_status == "not_included" else HISTORY_WAIT
-    return at is not None and (now or datetime.now(timezone.utc)) - at < wait
+    if at is None or (now or datetime.now(timezone.utc)) - at >= HISTORY_WAIT:
+        return False
+    return bool(hold.get("open")) if status == "completed" and isinstance(hold, dict) else True
 
 
 def needs_ownership(report: dict) -> bool:

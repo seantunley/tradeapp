@@ -816,7 +816,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     sub_projection = {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # fences
                       "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,  # who is charged, who ordered
                       "reports.kredo_cartrust.ordered_by_role": 1,
-                      "reports.kredo_cartrust.ordered_at": 1}  # when its 15-minute check is due (#1114)
+                      "reports.kredo_cartrust.ordered_at": 1,  # the 90-minute ceiling of its hold (#1114)
+                      "reports.kredo_cartrust.auto_reorder.first_client_guid": 1}  # which attempt a callback is for
     if client_guid:
         sub = await db.submissions.find_one({guid_field: client_guid}, sub_projection)
         if not sub:
@@ -856,12 +857,19 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     )
     # Every write re-checks, as it commits, that the order is still the one this callback is for (a re-order gives
     # the submission a new client_guid) and that no callback signed later has been applied to it.
-    sub_match = {"id": sub_id, guid_field: client_guid,
-                 **_newest_so_far("reports.kredo_cartrust.callback_signed_at", signed_at)}
+    # A car's report can wait on two orders: the dealer's and the system's one re-order (#1114). A callback of either
+    # fills the report (owners in either are kept), and each order keeps its own signing order, so one signed later in
+    # the other order never blocks it. Both fences hold at commit, whichever order replaced `ack` in the meantime.
+    first_guid = (((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("auto_reorder") or {}).get("first_client_guid")
+    stamp_field = ("reports.kredo_cartrust.auto_reorder.callback_signed_at" if first_guid and client_guid != first_guid
+                   else "reports.kredo_cartrust.callback_signed_at")
+    attempt = {"$or": [{"reports.kredo_cartrust.ack.client_guid": client_guid},
+                       {"reports.kredo_cartrust.auto_reorder.first_client_guid": client_guid}]}
+    sub_match = {"id": sub_id, "$and": [attempt], **_newest_so_far(stamp_field, signed_at)}
     order_match = {"id": vin_order_id, "kredo_client_guid": client_guid, **_newest_so_far("callback_signed_at", signed_at)}
     sub_open = {**sub_match, "reports.kredo_cartrust.status": {"$ne": "completed"}}
     order_open = {**order_match, "status": {"$ne": "completed"}}
-    sub_stamp = {} if signed_at is None else {"reports.kredo_cartrust.callback_signed_at": signed_at}
+    sub_stamp = {} if signed_at is None else {stamp_field: signed_at}
     order_stamp = {} if signed_at is None else {"callback_signed_at": signed_at}
 
     if kredo_status in ("failed", "error", "rejected"):
@@ -970,6 +978,16 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
+    # A car's report delivered without its ownership section is held from its delivery: written with the completion, so
+    # its check is never lost with a timer (#1114). Not past 90 minutes from the original order (open_hold).
+    hold: Optional[dict] = None
+    if sub_id and fetched and ownership_status == "not_included":
+        from routes import cartrust_reorder
+        hold = cartrust_reorder.open_hold(
+            ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_at"), datetime.now(timezone.utc))
+        if hold:
+            first_completion["reports.kredo_cartrust.hold"] = hold
+
     applied = 0
     delivered = False  # a car's report delivered for the first time by this callback
     files: dict = {}  # sealed files the records written here name, stored after the row writes (#588)
@@ -992,7 +1010,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 applied += first.matched_count
             if first.matched_count:
                 files |= sub_files
-                if fetched:  # the car's tyre estimate and recall check for the report: a job kept with it (#633)
+                if fetched and guid_field.endswith("ack.client_guid"):
+                    # the car's tyre estimate and recall check for the report: a job kept with it (#633); not for a
+                    # part of the first order that arrives after the re-order replaced it (its job would be refused)
                     await report_ai.enqueue(sub_id, client_guid)
 
         if vin_order_id:
@@ -1031,9 +1051,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
     if applied:
         await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
-    if delivered:  # its 15-minute check: re-ordered once if the ownership section is missing (#1114)
+    if delivered and hold:  # its check when the hold is due: re-ordered once if the ownership section is missing (#1114)
         from routes import cartrust_reorder
-        cartrust_reorder.schedule(sub_id, ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_at"))
+        cartrust_reorder.schedule(sub_id, hold["due_at"])
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:
@@ -1096,7 +1116,9 @@ def _certificate_fence(target: dict, missing: bool = False) -> tuple[dict, str]:
     completed, the same VIN; with `missing`, still without a certificate."""
     if target.get("coll") == "submissions":
         p = "reports.kredo_cartrust."
-        fence = {"id": target.get("id"), p + "ack.client_guid": target.get("guid"), p + "status": "completed"}
+        # either of the car's orders: the dealer's, or the system's one re-order (#1114)
+        fence = {"id": target.get("id"), p + "status": "completed", "$and": [{"$or": [
+            {p + "ack.client_guid": target.get("guid")}, {p + "auto_reorder.first_client_guid": target.get("guid")}]}]}
         if target.get("vin"):
             fence[p + "vin"] = target["vin"]
     else:
