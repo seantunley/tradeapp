@@ -846,7 +846,7 @@ In the Operations snapshot, `services` continues to report overall `background_j
 
 ## Sign-in and cover list reads (#1196)
 
-[issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and leaves pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
+[issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and the caller’s own reservation, leaving other pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
 
 ## Desktop finding count (#1199)
 
@@ -888,10 +888,15 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
 
+## Sign-in response and phase timings (#1255, in review)
+
+The direct password path in [routes/auth.py](../../backend/routes/auth.py) times the combined reservation and failure cleanup under `release_attempt`. The `audit` phase still records the sign-in before returning. The response keeps the existing field allowlist. When pictures are requested, only the two picture fields from the locked account go to the existing photo resolver. Session restore still reads pictures separately. The startup view for dealers continues to omit both.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Document the sign-in timing boundary and picture lookup. |
 | 2026-12-16 | #1255 | Describe aggregate sign-in phases and quiet-minute samples. |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
