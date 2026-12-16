@@ -393,6 +393,10 @@ The [login guard](../../backend/core/login_guard.py) removes completed password 
 
 [Gateway policy](../../infrastructure/cloudflare/worker.mjs) permits Origin and Accept-Encoding in Vary on the narrowly matched private image path. It preserves the header, requires the exact content hash validator, blocks shared storage and sends the conditional request through access checks. Responses varying by cookie, wildcard or any other header stay no-store. A denied request cannot become a cached success. The [API test](../../backend/tests_docstore/test_recon_photos.py) checks the same contract and revocation.
 
+## Security wall timing and permissions (#1204)
+
+Both phases of [the wall](../../backend/core/security_wall.py) require the administrator dependency. Only the local read can carry internal finding handles, and the display projection still masks them. The second result supplies only edge and Worker readings. It cannot update a finding, replace a record, extend the acknowledgement window or affect frozen replay. The client remounts the reader on session generation changes. The tests exercise unauthorised, dealer and administrator requests for each phase.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -447,3 +451,4 @@ The [login guard](../../backend/core/login_guard.py) removes completed password 
 | 2026-12-16 | 3.41 | Distinguish registered Backup NOC requests from decoy traffic and record the enforcement tests (#1185). |
 | 2026-12-16 | 3.42 | Session and cache boundaries (#1196, scoped review). |
 | 2026-12-16 | 3.43 | Private image variance (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |

@@ -493,6 +493,10 @@ The endpoint table and route chart share the selected key. If a filter, refresh 
 
 Threshold selection previews the draft pair and its direction alongside the inputs. The save path still requires operator access, validation, a reason and a matching revision. Database and certificate diagnostics and revision history remain on demand. See the [desktop comparisons](../design/operations-1180/README.md) for the reference, rendered screens and limits of the checks.
 
+## Progressive security readings (#1204)
+
+[useInsight](../../mobile/src/features/operations/noc/useInsight.ts) publishes local evidence and then makes one metered follow-up read on supported servers. Both requests share cancellation and one polling cycle. Each gets its own timeout (8 seconds normally, 45 seconds in manual mode). The follow-up preserves the local receipt time. During refresh, the previous Cloudflare sample stays visible with its original timestamps. A provider failure replaces that sample with unavailable coverage and leaves local incidents visible. All views using this hook clear their reading on 401, 403 or a session conflict (409). A pause, unmount or replay change prevents an old result from overwriting the next screen.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -530,6 +534,7 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 | 2026-12-16 | 3.28 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
 | 2026-12-16 | 3.29 | Separated job failures and confirmed scheduler recovery after a host replacement (#1192). |
 | 2026-12-16 | 3.30 | Kept acknowledgement visible during recovery and dated failures from their sample (#1192). |
+| 2026-12-16 | 3.31 | Progressive security readings (#1204, scoped review). |
 
 
 ## Private cost dashboard · #1169
