@@ -10,6 +10,8 @@ export type Threshold = {
   range?: [number, number];
   /** The server raises an incident at its critical level; otherwise it colours the console only. */
   alerts?: boolean;
+  inherits?: string;
+  overridden?: boolean;
 };
 export type Thresholds = Record<string, Threshold>;
 
