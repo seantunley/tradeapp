@@ -1,6 +1,5 @@
 import type { ImageSourcePropType } from "react-native";
 import { makeKey } from "./picks";
-import grid from "@/assets/picker/makes.json";
 
 // Metro requires static paths. Catalogue membership and selection keys are independent of artwork.
 const logos = new Map<string, ImageSourcePropType>([
@@ -120,10 +119,6 @@ const logos = new Map<string, ImageSourcePropType>([
 ]);
 
 export const pickLogo = (name: string) => logos.get(makeKey(name));
-// Look up by the sheet's own keys. Adding a native badge can never shift another make's artwork.
-const positions = new Map(grid.names.map((key, i) => [key, i]));
-export const gridSide = grid.side;
-export const badgeIndex = (name: string) => positions.get(makeKey(name));
 export const darkBadge = (name: string) => ["backdraft", "bajaj", "lepas", "icaur", "jiayuan", "us truck"].includes(makeKey(name));
 
 // Original path from the manufacturer wordmark (172 × 16). See assets/pick-logos/SOURCE.md.

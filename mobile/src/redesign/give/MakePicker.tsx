@@ -44,6 +44,7 @@ export function MakePicker({ makes, picks, onPick }: {
   const [anchor, setAnchor] = useState(0);
   const [{ columns, pageSize }, setGrid] = useState(() => makeGrid(320, 325));
   const results = useMemo(() => matchMakes(makes, query), [makes, query]);
+  const touch = Platform.OS !== "web" || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
   const page = Math.floor(anchor / pageSize);
   const start = page * pageSize;
   const names = useMemo(() => results.slice(start, start + pageSize), [results, start, pageSize]);
@@ -65,9 +66,10 @@ export function MakePicker({ makes, picks, onPick }: {
         <Pressable accessibilityRole="button" disabled={!page} onPress={() => setAnchor(start - pageSize)} style={s.action}>
           <Text style={[s.link, !page && s.dim]}>‹ Prev</Text>
         </Pressable>
-        <Text accessibilityLiveRegion="polite" style={[s.text, { textAlign: "center", flexShrink: 1 }]}>
-          {last ? "Swipe · " : ""}{start + 1}–{start + names.length} of {results.length}
-        </Text>
+        <View style={s.range}>
+          {last > 0 && touch ? <Text aria-hidden style={s.text}>Swipe · </Text> : null}
+          <Text accessibilityLiveRegion="polite" style={s.text}>{start + 1}–{start + names.length} of {results.length}</Text>
+        </View>
         <Pressable accessibilityRole="button" disabled={page === last} onPress={() => setAnchor(start + pageSize)} style={s.action}>
           <Text style={[s.link, page === last && s.dim]}>More ›</Text>
         </Pressable>
@@ -82,6 +84,7 @@ const s = StyleSheet.create({
   link: { ...body(700), color: "#79ecbc", fontSize: 15 },
   pages: { flex: 1, minHeight: 369, ...(Platform.OS === "web" && { touchAction: "pan-y" as const }) },
   pager: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  range: { flexDirection: "row", flexShrink: 1, flexWrap: "wrap", justifyContent: "center" },
   action: { minHeight: 44, minWidth: 56, justifyContent: "center", alignItems: "center" },
   dim: { opacity: .4 },
 });

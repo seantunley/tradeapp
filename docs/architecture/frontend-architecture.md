@@ -741,7 +741,7 @@ The shared Expo screen opens when the first focused Give cover load returns null
 
 The make picker measures the bubble area and limits each page to 32 animated makes. On rotation the new page contains the previous starting make. A horizontal swipe across the bubbles or pager advances one page or goes back. Vertical and diagonal movement still drags a bubble. The search box and paging buttons remain available. In local Chromium tests with motion enabled, all 20 bubbles at 390 px and all 32 at 1440 px moved over a 1.8 second sample.
 
-[PickerArt](../../mobile/src/redesign/give/PickerArt.tsx) loads a single local sheet for web when setup opens. Each bubble clips the cell for its exact key in the generated grid. Native clients use the bundled individual images. Web also uses those images if the sheet fails. The four small body photos warm during make selection. See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, measurements and rollback.
+[Web artwork](../../mobile/src/redesign/give/PickerArt.web.tsx) loads a single local sheet when setup opens. Each bubble clips the cell for its exact key in the generated grid. The first load error switches all current and future pages to individual badges until the browser reloads. The separate [native entry](../../mobile/src/redesign/give/PickerArt.tsx) uses [bundled images](../../mobile/src/redesign/give/PickerImages.tsx) without importing the sheet or web markup. The four small body photos warm during make selection on web. The swipe hint is visual on touch devices and only the page range is announced. See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, measurements and rollback.
 
 ## Revision history
 

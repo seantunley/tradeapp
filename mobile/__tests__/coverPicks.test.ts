@@ -1,10 +1,31 @@
-import { expect, test } from "@jest/globals";
+import { expect, jest, test } from "@jest/globals";
+import { Image } from "react-native";
 import { createElement } from "react";
 import { fireEvent, render } from "@testing-library/react-native";
 import { availablePicks, changePick, matchMakes, orderMakes, pickKey, points, preferred, reason, type Picks } from "@/src/redesign/give/picks";
-import { badgeIndex, pickLogo } from "@/src/redesign/give/pickLogos";
+import { pickLogo } from "@/src/redesign/give/pickLogos";
+import { badgeIndex, warmPickerArt } from "@/src/redesign/give/PickerArt.web";
 import grid from "@/assets/picker/makes.json";
 import { MakePicker, makeGrid, swipePage } from "@/src/redesign/give/MakePicker";
+
+test("the checked-in web sheet matches the source badges and compiled image", () => {
+  const { sheetManifest } = require("../scripts/build-picker-art.cjs");
+  expect(grid).toEqual(sheetManifest());
+});
+
+test("a rejected web sheet preload stops retries without disabling the body photos", async () => {
+  const prefetch = jest.spyOn(Image, "prefetch").mockRejectedValueOnce(new Error("offline")).mockResolvedValue(true);
+  try {
+    warmPickerArt(false);
+    await Promise.resolve();
+    warmPickerArt(false);
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    warmPickerArt(true);
+    expect(prefetch).toHaveBeenCalledTimes(5);
+  } finally {
+    prefetch.mockRestore();
+  }
+});
 
 test("the first page resizes immediately without skipping makes on the next page", async () => {
   const makes = Array.from({ length: 40 }, (_, i) => "Make " + i);
@@ -16,6 +37,7 @@ test("the first page resizes immediately without skipping makes on the next page
   await resize(284, 325);
   expect(screen.getAllByTestId(/^pick-make /)).toHaveLength(12);
   await fireEvent.press(screen.getByText(/More/));
+  expect(screen.getByText("13–24 of 40").props.accessibilityLiveRegion).toBe("polite");
   expect(screen.getByTestId("pick-make 12")).toBeTruthy();
   await resize(354, 415);
   expect(screen.getByTestId("pick-make 12")).toBeTruthy();

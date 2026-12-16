@@ -8,9 +8,11 @@ The SEAT, LDV and Maybach PNGs are downscaled to a maximum edge of 256 pixels fo
 
 The [offline builder](../../scripts/build-picker-art.cjs) reads the static mapping, the four stock photos and the header mark. With sharp 0.34.5 available to Node, run `node scripts/build-picker-art.cjs` from `mobile` after changing the badges. Commit the resulting `assets/picker` files together. The sheet uses the same light and dark backgrounds as the individual bubbles. The grid records the exact badge order. Store only confirmed artwork. The remaining names in the checked catalogue are AIM, Asia Wing, Brandt BRV, Dmc, Dtv, Haise, Hajadu, Meiya and Nanfeng.
 
+The grid expands to the smallest square that fits all badges. [The picker tests](../../__tests__/coverPicks.test.ts) verify SHA-256 fingerprints for the source artwork, mapping and background choices, and for the encoded sheet. Run the builder again after replacing an image even when its filename stays the same.
+
 | Badge | Source artwork and identification |
 | --- | --- |
-| birkin.png | [Birkin badge](https://logos-world.net/wp-content/uploads/2022/02/Birkin-Logo.png) from [African car brands](https://logos-world.net/african-car-brands/) |
+| birkin.png | Upper wordmark from the [Birkin Direct USA header](https://birkindirect-usa.com/wp-content/uploads/2014/03/Best-BIRKIN-Logo.png) on the [distributor website](https://birkindirect-usa.com/), cropped above the distributor name. |
 | cam.jpg | [CAM](https://mpdm.co.za/wp-content/uploads/2023/04/cam.jpg) for the [Inyathi, Rhino and Leo](https://mpdm.co.za/cam/) |
 | cmc.jpg | [CMC](https://mpdm.co.za/wp-content/uploads/2023/04/cmc.jpg) for the [Amandla, Cyrus and Plutus](https://mpdm.co.za/cmc/) |
 | everione.png | [EVerione artwork](https://static.wixstatic.com/media/59a660_13a5ea76f0694999a04d7a256237588b~mv2.png) from [EV1 Happy](https://www.everione.africa/ev1happy) |
