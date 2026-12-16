@@ -34,16 +34,17 @@ export function placeTip(at: { x: number; y: number; w: number; h: number }, win
 
 type Spot = { width: number; left: number; below: boolean };
 
-export function InfoTip({ label, text, testID }: { label: string; text: string; testID?: string }) {
+/** `below`: always opens under the ⓘ, for one at the top edge of a clipped block such as a table heading (#726). */
+export function InfoTip({ label, text, testID, below = false }: { label: string; text: string; testID?: string; below?: boolean }) {
   const [open, setOpen] = useState(false);
   const win = useWindowDimensions();
   const ref = useRef<View>(null);
-  const [spot, setSpot] = useState<Spot>(() => ({ width: Math.min(TIP_W, win.width - 2 * MARGIN), left: -10, below: false }));
+  const [spot, setSpot] = useState<Spot>(() => ({ width: Math.min(TIP_W, win.width - 2 * MARGIN), left: -10, below }));
   const show = () => {
     setOpen(true);
     // measured on opening; where it can't be measured (a test, a view not on screen) the safe default stays
     ref.current?.measureInWindow?.((x, y, w, h) => {
-      if ([x, y, w, h].every((n) => Number.isFinite(n))) setSpot(placeTip({ x, y, w, h }, win));
+      if ([x, y, w, h].every((n) => Number.isFinite(n))) setSpot({ ...placeTip({ x, y, w, h }, win), ...(below && { below }) });
     });
   };
   return (

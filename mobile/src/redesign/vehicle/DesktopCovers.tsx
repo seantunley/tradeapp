@@ -7,6 +7,8 @@ import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import CircleX from "lucide-react-native/icons/circle-x";
 import { body } from "../fonts";
+import { InfoTip } from "../InfoTip";
+import { COVERS_TIP } from "../keyTerms";
 import { Sheet } from "../Sheet";
 import { C, radius } from "../tokens";
 import { ScrollRegion } from "../ScrollRegion";
@@ -108,6 +110,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
       <View style={s.title}>
         <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
         <Text style={s.count}>{x.v.totalCoverOffers ?? covers.length}</Text>
+        <InfoTip {...COVERS_TIP} />
         <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" {...FOCUS_ROOM} onPress={() => setHistory({})}>
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
         </Pressable>

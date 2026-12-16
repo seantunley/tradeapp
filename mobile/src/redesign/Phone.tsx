@@ -5,6 +5,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { body, heading, TYPE } from "./fonts";
 import { C, HOME } from "./tokens";
 import { NavIcon } from "./NavIcon";
+import { InfoTip } from "./InfoTip";
+import type { TermTip } from "./keyTerms";
 import { Reveal } from "./Reveal";
 import { TransUnionMark } from "./TransUnionLogo";
 
@@ -141,7 +143,8 @@ export function Disclosure({
   );
 }
 
-export function Figures({ items }: { items: [string, string, string?][] }) {
+/** `tips`: an ⓘ beside the label of the figure with that label (#726). */
+export function Figures({ items, tips }: { items: [string, string, string?][]; tips?: Record<string, TermTip> }) {
   const { width, fontScale } = useWindowDimensions();
   // Keep the entire rand amount visible, even with larger system text and seven-digit prices.
   const tight = items.length === 3 && width < 375;
@@ -168,6 +171,12 @@ export function Figures({ items }: { items: [string, string, string?][] }) {
               <View style={[phone.row, { gap: 5 }]} testID="figure-tu-mark">
                 <TransUnionMark size={13} color={HOME.hint} />
                 <Text style={[phone.meta, phone.grow]}>{label}</Text>
+                {tips?.[label] ? <InfoTip {...tips[label]} /> : null}
+              </View>
+            ) : tips?.[label] ? (
+              <View style={[phone.row, { gap: 0 }]}>
+                <Text style={[phone.meta, phone.grow]}>{label}</Text>
+                <InfoTip {...tips[label]} />
               </View>
             ) : <Text style={phone.meta}>{label}</Text>}
             <Text

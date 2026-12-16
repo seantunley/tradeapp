@@ -533,6 +533,7 @@
         "mobile/src/redesign/dealerDialogContext.ts",
         "mobile/src/redesign/fonts.ts",
         "mobile/src/redesign/format.ts",
+        "mobile/src/redesign/keyTerms.ts",
         "mobile/src/redesign/getcover/**",
         "mobile/src/redesign/give/**",
         "mobile/src/redesign/share/**",

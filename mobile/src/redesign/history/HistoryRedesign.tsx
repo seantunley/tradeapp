@@ -16,6 +16,7 @@ import { Page, PageControls, PageHead } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { ListSearch, ListToolbar } from "../ListToolbar";
+import { VALUATION_TIP } from "../keyTerms";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
@@ -162,7 +163,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
       </CoverVehicle>
     ) },
     { key: "submitted", label: "Submitted", minWidth: 94, sortValue: ({ raw }) => sortDate(raw.created_at), render: ({ raw }) => submittedTime(raw.created_at) },
-    { key: "val", label: "Recorded value", minWidth: 114, align: "right", sortValue: valuation, render: r => <Text style={row.amount}>{rand(valuation(r))}</Text> },
+    { key: "val", label: "Recorded value", tip: VALUATION_TIP, minWidth: 114, align: "right", sortValue: valuation, render: r => <Text style={row.amount}>{rand(valuation(r))}</Text> },
     { key: "top", label: "Top cover", minWidth: 96, align: "right", sortValue: ({ raw }) => raw.highest_cover_zar, render: ({ raw }) => <Text style={row.amount}>{rand(raw.highest_cover_zar || null)}</Text> },
     { key: "status", label: "Status", minWidth: 104, align: "center", sortValue: ({ status }) => status, render: ({ status }) => <CoverStatus label={status} tone={TONE[status]} /> },
     { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
