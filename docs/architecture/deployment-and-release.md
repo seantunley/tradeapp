@@ -511,6 +511,10 @@ From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router
 
 After review, deploy the backend support for the separate recovery credential on the hosted development API (`APP_ENV=production`, `APP_STAGE=development`, `TRADEAPP_ORIGIN_MODE=enforce`), then update the isolated CloudFront site stack with the matching Secrets Manager name and permitted tester IPs. The existing [restore workflow](../modules/web-recovery.md#deployment-and-recovery) checks the CloudFront app-config endpoint before staging. The workflow archives retain their original format and select by archive digest. Confirm user authentication, media and the rollback receipt separately.
 
+## Restart, rollback and kill switches from the console (#96)
+
+The Operations console's Controls view links to this service's deployments and settings on Railway, built from Railway's own `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`. Restarts, rollbacks and scaling still happen on Railway; the API holds no token that could redeploy it. The rollback rules above apply unchanged. Kill switches pulled on the console are read from the database at start-up, so a restart or rollback keeps them. A rollback to a build from before #96 ignores them: release any pulled switch first, or set the matching Railway variable.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -576,6 +580,7 @@ After review, deploy the backend support for the separate recovery credential on
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 | 2026-12-16 | 3.53 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
+| 2026-12-16 | 3.54 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

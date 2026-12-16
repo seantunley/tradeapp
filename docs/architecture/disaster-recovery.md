@@ -260,6 +260,10 @@ After restoring or switching object stores, start a fresh API process for the re
 
 For the database portion of a rehearsal, verify the restored schema using the same owner prepare and restricted pre-deploy sequence as [container CI](../../.github/workflows/container.yml). The test repairs a deliberately missing index in a disposable database before checking API readiness. A successful container exercise is schema compatibility evidence and does not verify any archived backup.
 
+## Containment from the Operations console (#96)
+
+During an incident an operator can contain without a deploy: pull a kill switch (listing reads, threat enforcement), cancel a runaway statement or end its connection, or block an abusive address for up to a day. Each needs a recent strong sign-in and a reason, and is audited. These actions change no data. A restore, failover or code rollback stays with the procedures above and is done on the provider, not from the console.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -301,6 +305,7 @@ For the database portion of a rehearsal, verify the restored schema using the sa
 | 2026-12-16 | 3.27 | Recovery with cold display caches (#1196, scoped review). |
 | 2026-12-16 | 3.28 | Aligned development recovery with the active frontend (#1174). |
 | 2026-12-16 | 3.29 | Interrupted media writes: photo files are stored outside the sweep lock behind a hold row that sweeps and recovery checks respect (#923). Only this section was checked. |
+| 2026-12-16 | 3.30 | Containment from the Operations console (#96). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

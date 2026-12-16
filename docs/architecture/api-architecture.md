@@ -860,6 +860,10 @@ The admin-only `GET /api/operations/database` details include the migration prep
 
 `GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
 
+## Operations console fixes (#96)
+
+Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -950,6 +954,7 @@ The admin-only `GET /api/operations/database` details include the migration prep
 | 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
 | 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
 | 2026-12-16 | 3.79 | First dealership for a legacy dealer re-seals bound ID numbers (#363). Only that paragraph was checked. |
+| 2026-12-16 | 3.80 | Operations console fix routes (#96). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

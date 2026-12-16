@@ -1,5 +1,5 @@
 import { DesktopRegister } from "./DesktopRegister";
-import React from "react";
+import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { fonts } from "@/src/theme";
 import { formatBytes } from "../model";
@@ -8,7 +8,8 @@ import { levelFor } from "../noc/thresholds";
 import { Gauge, Grid, StatTile } from "../noc/Tiles";
 import type { Database } from "../noc/types";
 import { useInsight } from "../noc/useInsight";
-import { Card, Empty, StatusMark, useLayout, useOpsStyles } from "../ui";
+import { Button, Card, Empty, StatusMark, useLayout, useOpsStyles } from "../ui";
+import { FixForm, remediate, useRemediation } from "../remediation";
 
 const pct = (a?: number | null, b?: number | null) => (a != null && b ? (a / b) * 100 : null);
 const UNKNOWN = "unknown";
@@ -42,6 +43,8 @@ export function DatabaseView() {
   const { wide } = useLayout();
   const { th } = useThresholds();
   const got = useInsight<Database>("/api/operations/database", 10000);
+  const fixes = useRemediation();
+  const [stopping, setStopping] = useState<number | null>(null);
   const d = got.data;
   if (!d) return <Card><Empty icon="server-outline" title={got.failing ? "Database details unavailable. Retrying." : "Loading database details"} /></Card>;
   const conn = pct(d.connections?.total, d.connections?.max);
@@ -106,7 +109,24 @@ export function DatabaseView() {
                 <StatusMark level={levelFor(th, "query_seconds", q.seconds)} size={8} />
                 <Text style={[s.meta, s.number]}>{`pid ${q.pid} · ${q.state}${q.wait_event_type ? ` · waiting on ${q.wait_event_type}${q.wait_event ? ` (${q.wait_event})` : ""}` : ""} · ${fmt.ms((q.seconds ?? 0) * 1000)}`}</Text>
               </View>
-              <Text style={[s.meta, { fontFamily: fonts.mono }]} numberOfLines={1}>{q.query ? q.query.operation + " · statement " + q.query.id : "(no statement)"}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={[s.meta, { fontFamily: fonts.mono, flex: 1 }]} numberOfLines={1}>{q.query ? q.query.operation + " · statement " + q.query.id : "(no statement)"}</Text>
+                {q.query && fixes.data?.can_act && stopping !== q.pid ? (
+                  <Button testID={"db-stop-" + q.pid} label="Stop" onPress={() => setStopping(q.pid)} />
+                ) : null}
+              </View>
+              {stopping === q.pid && q.query ? (
+                <FixForm testID={"db-stop-" + q.pid}
+                  intro="Cancel stops this statement and rolls back its transaction; the connection stays. End connection also closes the connection, for a session stuck in a transaction or one that ignores a cancel. Only this exact statement is stopped: if it has finished or changed, nothing is."
+                  placeholder="For example: a report query holding locks for 10 minutes"
+                  actions={[
+                    { label: "Cancel statement", primary: true, run: (reason) => remediate(`/api/operations/queries/${q.pid}/stop`,
+                      { mode: "cancel", statement_id: q.query!.id, reason }) },
+                    { label: "End connection", run: (reason) => remediate(`/api/operations/queries/${q.pid}/stop`,
+                      { mode: "terminate", statement_id: q.query!.id, reason }) },
+                  ]}
+                  onDone={() => { setStopping(null); got.reload(); }} onCancel={() => setStopping(null)} />
+              ) : null}
             </View>
           )) : <Empty icon="checkmark-circle-outline" title="Nothing running apart from this check" />}
         </Card>

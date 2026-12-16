@@ -177,6 +177,10 @@ All below under /api/operations. Admin reads require current app session, except
 | POST /incidents/retire-stopped | Recent strong operator, reason and deduplicated instance list; all still stopped or refuse |
 | POST /alerts/replay-failed | Recent strong operator, bounded replay with reason/action ID |
 | GET /operator-actions/{action_id} | Admin reconciliation of known result |
+| GET /remediation | Admin. Kill switches with who pulled them and why, operators an incident can go to, Railway links, and whether this session may act (#96) |
+| POST /switches/{name} | Recent strong operator and reason. Pull or release `live_listings` or `threat_enforce`; 409 when already in that state (#96) |
+| POST /queries/{pid}/stop | Recent strong operator and reason. `cancel` or `terminate`, only while that pid still runs the statement id the console showed; 409 otherwise or when the database refuses (#96) |
+| POST /incidents/assign | Recent strong operator and note. Assignee must be a usable operator; recorded as an `assign` action on the incident (#96) |
 | GET /deployments | Legacy Operations inventory only. Independent of Backup NOC |
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
@@ -191,7 +195,7 @@ A security operator can add `?market_timings=1` to GET /api/operations/endpoints
 
 ## 6. UI and operational workflow
 
-OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
+OperationsScreen orchestrates admin web cockpit; NocWall, OverviewView, DatabaseView, EndpointsView, PerformanceView, IncidentsView, TopologyView, TrendsView, SystemView, ProtectionView, SecurityView, ScanView, ThresholdsView, ControlsView, RunbooksView and ConfirmAction. [useOperationsData.ts](../../mobile/src/features/operations/useOperationsData.ts) snapshot poll5s after request; history/deployment60s; normal request timeout8s (economy adjusted); hidden snapshot tab checks2s until visible; cancellation on cleanup; failure preserves last data marked stale, not healthy; manualMonitoring stops repeat in economy. useSecurityData and noc/useInsight handle separate data channels. UI action IDs and refresh/reconcile known outcomes; backend remains authority. Runbooks are guidance, not automatically executed. Database/insight responses distinguish unknown/failure and measurements. No shared ops store -> controls read-only. Source UI inventory not screenshot verification.
 
 ### Operations module delivery (#989)
 
@@ -501,6 +505,18 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 
 Operations > Database shows the latest recorded preparation, last passing restricted check and any newer recorded refusal. Evidence comes from one bounded lookup on the existing database diagnostics connection. A missing record or failed read has its own display state. The panel cannot see a refusal if the deployment never reached a writable migration record. Use the deployment log for the failed prerequisite, and do not treat the last successful rollout as evidence that a later rollout passed.
 
+## Fixing from the console (#96)
+
+Operate > Controls gathers the fixes. Each one needs a security operator signed in with a passkey or authenticator code in the last 10 minutes and a reason. [operations_remediation.py](../../backend/routes/operations_remediation.py) re-checks the operator on their locked row inside the action's transaction and writes the audit record in the same transaction.
+
+- **Kill switches** ([kill_switches.py](../../backend/core/kill_switches.py)). A switch only moves a feature towards safe. `live_listings` stops reading the listing sites whatever `LIVE_LISTINGS_ENABLED` says. `threat_enforce` makes threat detection record only whatever `THREAT_DETECTION_MODE` says; restrictions already in force stay until they lapse or are released. Releasing a switch hands control back to the setting. The state is one `operations_settings` row ("kill-switches"), read at start-up and applied to this process on change. Like address blocks it is per process: one worker, one replica.
+- **Stop a long query** (Database, Running now). Cancel stops the statement and rolls back its transaction; End connection closes the connection. The request names the statement id the console showed, so a pid reused by other work is refused. The database refuses to signal another login's sessions (for example the owner job), and the console reports that.
+- **Block an address** (Security, Blocked addresses). Refuses signed-out requests from one public address for 1, 4 or 24 hours. Private, loopback and reserved addresses are refused, because a misconfigured proxy makes every visitor arrive from one of them, and so is the operator's own address. Signed-in people are never refused by address.
+- **Assign an incident** (Incidents, Assign). Hands an open incident to an operator who can act now. It is an `assign` row in the incident's history (`ops.actions`, no schema change), naming who it went to and why, and an `operations.incident_assigned` audit record. It doesn't acknowledge or close the incident, and nobody is notified yet.
+- **Restart, roll back or scale.** Done on Railway. Controls links to the service, its deployments and its settings from `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`, which Railway sets. The API holds no Railway token that could redeploy it (owner's choice, 16 December 2026).
+
+Speed and cost: the remediation read is one small query when Controls, Database or an Assign form opens, never polled. Kill-switch checks are in-memory. No paid call, no new table or index.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -541,6 +557,7 @@ Operations > Database shows the latest recorded preparation, last passing restri
 | 2026-12-16 | 3.30 | Kept acknowledgement visible during recovery and dated failures from their sample (#1192). |
 | 2026-12-16 | 3.31 | Progressive security readings (#1204, scoped review). |
 | 2026-12-16 | 3.32 | Removed the retired inventory from Backup NOC incident timing. Frontend archive signals retain a 30-minute freshness window (#1174). |
+| 2026-12-16 | 3.33 | Fixing from the console: kill switches, stopping a query, blocking an address, assigning an incident and Railway links (#96). Scoped to this change. |
 
 
 ## Private cost dashboard · #1169

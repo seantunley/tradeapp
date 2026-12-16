@@ -304,6 +304,8 @@ from routes.operations_insights import router as operations_insights_router  # n
 api_router.include_router(operations_insights_router)
 from routes.operations_thresholds import router as operations_thresholds_router  # noqa: E402
 api_router.include_router(operations_thresholds_router)
+from routes.operations_remediation import router as operations_remediation_router  # noqa: E402
+api_router.include_router(operations_remediation_router)
 from routes.operations_status import router as operations_status_router  # noqa: E402
 api_router.include_router(operations_status_router)
 from core import backup_monitor  # noqa: E402
@@ -522,6 +524,8 @@ async def seed_data():
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
+    from core import kill_switches
+    await kill_switches.load(db)  # an operator's kill switches before any traffic (#96)
     if READ_STANDBY:
         # Keep authentication, access logging and the audit writer. Never take ownership
         # of primary migrations, scheduled jobs, sweeps, deliveries or the collector.

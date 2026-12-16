@@ -407,6 +407,10 @@ expo-router's `/_sitemap` page, which listed every route of the app including th
 
 The [development recovery route](../modules/web-recovery.md#independent-development-api-for-the-drill) uses a separate server-to-server origin credential. CloudFront admits approved tester addresses for API application traffic, replaces caller-provided origin proof and forwards the trusted viewer address. User authentication and scope remain in the API. The origin guard requires the validated `APP_STAGE=development`, an enforced primary gate and a distinct strong recovery credential. Hosted development keeps `APP_ENV=production` so production-mode safety checks still apply.
 
+## Operator containment controls (#96)
+
+The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. Stopping a database statement checks the statement id the operator saw, so a reused pid is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -465,3 +469,4 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 | 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
 | 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |
 | 2026-12-16 | 3.47 | Record-bound ID numbers are re-sealed when a legacy dealer gets a dealership (#363). Only that paragraph was checked. |
+| 2026-12-16 | 3.48 | Operator containment controls (#96). Only this section was checked. |

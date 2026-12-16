@@ -1,12 +1,13 @@
 import { DesktopRegister } from "./DesktopRegister";
 import React, { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { useAuth } from "@/src/context/AuthContext";
 import { fonts } from "@/src/theme";
 import { formatClock, formatDateTime, parseTime, type Level } from "../model";
 import { Button, Card, DesktopConsole, Empty, Row, Segmented, StatusLabel, useLayout, useOpsStyles } from "../ui";
 import { useSecurityData, type SecurityEvent, type Target, type UserAction } from "../useSecurityData";
 import { ConfirmAction, MFA_UNAVAILABLE } from "./ConfirmAction";
+import { FixForm, remediate } from "../remediation";
 
 const SIGNAL: Record<SecurityEvent["signal"], { title: string; detail: string }> = {
   honeypot: { title: "Tripwire hit", detail: "Opened a path no screen ever uses. Only something exploring the system finds it." },
@@ -197,8 +198,37 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
           ) : (
             <Empty icon="globe-outline" title="No addresses blocked" />
           )}
+          <BlockAddress disabled={off} onDone={sec.refresh} />
         </Card>
       </View>
+    </View>
+  );
+}
+
+/** Block an address by hand (#96): signed-out requests from it are refused for 1, 4 or 24 hours. */
+function BlockAddress({ disabled, onDone }: { disabled: boolean; onDone: () => void }) {
+  const { s, c } = useOpsStyles();
+  const [open, setOpen] = useState(false);
+  const [ip, setIp] = useState("");
+  const [hours, setHours] = useState<1 | 4 | 24>(1);
+  if (!open) return <View style={{ alignItems: "flex-start", marginTop: 10 }}>
+    <Button testID="sec-block-open" label="Block an address" disabled={disabled} onPress={() => setOpen(true)} />
+  </View>;
+  return (
+    <View style={{ gap: 8, marginTop: 10 }}>
+      <TextInput testID="sec-block-ip" accessibilityLabel="Address to block" value={ip} onChangeText={setIp} maxLength={45}
+        autoCapitalize="none" placeholder="For example 41.0.0.7" placeholderTextColor={c.textDisabled}
+        style={[s.body, { fontFamily: fonts.mono, minHeight: 40, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1,
+          borderColor: c.borderLight, backgroundColor: c.inputBg }]} />
+      <Segmented label="How long" value={hours} onChange={setHours}
+        options={[{ value: 1, label: "1 hour" }, { value: 4, label: "4 hours" }, { value: 24, label: "1 day" }]} />
+      <FixForm testID="sec-block"
+        intro="Signed-out requests from this address are refused until then. Signed-in people are never refused by address: lock the account instead. Private addresses and your own can't be blocked."
+        placeholder="For example: tripwire hits from this address every few minutes"
+        actions={[{ label: "Block address", primary: true, run: (reason) => ip.trim()
+          ? remediate(`/api/operations/security/addresses/${encodeURIComponent(ip.trim())}/block`, { reason, hours })
+          : Promise.resolve("Enter the address first.") }]}
+        onDone={() => { setOpen(false); setIp(""); onDone(); }} onCancel={() => setOpen(false)} />
     </View>
   );
 }

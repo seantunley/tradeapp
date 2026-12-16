@@ -251,6 +251,10 @@ flowchart TD
 
 The link-only source stays out of automatic requests. An explicit click uses its existing link endpoint. A failed eligibility check never starts a search on a forbidden car.
 
+## Live listings kill switch (#96)
+
+A security operator can stop listing-site reads from the Operations console (Controls, Live listing searches), for example when a site starts refusing reads. `services/live_listings.enabled()` then answers off whatever `LIVE_LISTINGS_ENABLED` says, and dealers get the existing link to open the search on the site. Releasing it hands control back to the setting. The switch never turns reading on where the setting leaves it off.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -277,6 +281,7 @@ The link-only source stays out of automatic requests. An explicit click uses its
 | 2026-12-16 | 3.15 | “TransUnion by M&M code”: how the car was found is kept with its value (third review of PR 1122). Only that section was checked. |
 | 2026-12-16 | 3.16 | “TransUnion by M&M code”: unknown is never the VIN; a failure records how it asked (#1182). Only that section was checked. |
 | 2026-12-16 | 3.17 | Provider reads for vehicle cards (#1203, scoped review). |
+| 2026-12-16 | 3.18 | Live listings kill switch (#96). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

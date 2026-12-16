@@ -428,6 +428,10 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 
 `TRADEAPP_RECOVERY_ORIGIN_SECRET` is optional and requires `APP_STAGE=development` and `TRADEAPP_ORIGIN_MODE=enforce`. Hosted development keeps `APP_ENV=production` for its safety checks. Configure a separate value in Railway and in the AWS Secrets Manager entry selected by the isolated site stack's `RecoveryApiSecretName` parameter. `RecoveryTesterIps` names permitted tester egress addresses. None of these settings are shipped in a browser bundle. The [recovery runbook](../modules/web-recovery.md#independent-development-api-for-the-drill) describes prerequisites and rotation.
 
+## Kill switches and Railway ids (#96)
+
+An operator's kill switch on the Operations console overrides two settings towards safe, until released: `LIVE_LISTINGS_ENABLED` (listing reads stop) and `THREAT_DETECTION_MODE` (findings are recorded only). The switch state is one `operations_settings` row, not a setting, and releasing it hands control back to the setting. `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID` are set by Railway. They are ids, not credentials. The console uses them only to link to the service on Railway for restarts, rollbacks and scaling. Leave them unset elsewhere.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -474,6 +478,7 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 | 2026-12-16 | 2.34 | Market read switches (#1203, scoped review). |
 | 2026-12-16 | 2.35 | Registered the configuration kit writer and isolated verifier (#1197). |
 | 2026-12-16 | 2.36 | expo-router sitemap switched off in app.json (#415). Only this paragraph was checked. |
+| 2026-12-16 | 2.37 | Kill switches over two settings and the Railway ids (#96). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

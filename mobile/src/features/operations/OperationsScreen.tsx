@@ -18,6 +18,7 @@ import { OverviewView } from "./views/OverviewView";
 import { PerformanceView } from "./views/PerformanceView";
 import { ProtectionView } from "./views/ProtectionView";
 import { RunbooksView } from "./views/RunbooksView";
+import { ControlsView } from "./views/ControlsView";
 import { ScanView } from "./views/ScanView";
 import { SecurityView } from "./views/SecurityView";
 import { SecurityHost } from "./securityWall/SecurityHost";
@@ -30,7 +31,7 @@ const CostsHost = React.lazy(() => import("./costs/CostsHost"));
 const BillingHost = React.lazy(() => import("./billingWall/BillingHost"));
 
 type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | "performance" | "trends" | "infrastructure"
-  | "scans" | "security" | "protection" | "runbooks" | "thresholds";
+  | "scans" | "security" | "protection" | "controls" | "runbooks" | "thresholds";
 
 type Wall = "wall" | "securityWall" | "billing" | "costs";
 const WALLS: { id: Wall; label: string; icon: IconName; testID: string }[] = [
@@ -47,7 +48,7 @@ const NAV: { group: string; items: [View_, string, IconName][] }[] = [
     ["trends", "Trends", "trending-up-outline"], ["infrastructure", "Infrastructure", "cube-outline"],
     ["scans", "Disc scans", "scan-outline"]] },
   { group: "Protect", items: [["security", "Security", "shield-outline"], ["protection", "Encryption & backups", "lock-closed-outline"]] },
-  { group: "Operate", items: [["runbooks", "Runbooks", "book-outline"], ["thresholds", "Thresholds", "options-outline"]] },
+  { group: "Operate", items: [["controls", "Controls", "construct-outline"], ["runbooks", "Runbooks", "book-outline"], ["thresholds", "Thresholds", "options-outline"]] },
 ];
 
 /** "Live, updated 3 s ago". Ticks on its own timer so the rest of the screen does not re-render every second. */
@@ -232,6 +233,7 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
       {view === "scans" ? <ScanView /> : null}
       {view === "security" ? <SecurityView /> : null}
       {view === "protection" ? <ProtectionView /> : null}
+      {view === "controls" ? <ControlsView openView={open} /> : null}
       {view === "runbooks" ? <RunbooksView openView={open} focus={evidence?.runbook} /> : null}
       {view === "thresholds" ? <ThresholdsView data={ops.phase === "live" ? ops.data : null} /> : null}
     </View></RevealDetails.Provider>
