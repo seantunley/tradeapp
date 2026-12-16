@@ -51,6 +51,7 @@ describe("desktop admin workspace", () => {
     const vm = dashboard({ incomingTotal: 8, homeIncomingRows: [{ id: "one", reference: "Test vehicle" }],
       mtd: { reports: { count: 8, by_type: [{ type: "vin", name: "VIN test", count: 8 }] } } });
     await render(<Overview screen={vm} />);
+    expect(screen.getByText("Value of cover offers")).toBeTruthy();
     expect(screen.getByText("100%")).toBeTruthy();
     expect(screen.getByText("View all 8")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("cockpit-home-recent-row-one"));

@@ -1,6 +1,7 @@
 import { carName } from "@/src/utils/carName";
 import React, { useCallback, useEffect, useState } from "react";
-import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import Car from "lucide-react-native/icons/car";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import Download from "lucide-react-native/icons/download";

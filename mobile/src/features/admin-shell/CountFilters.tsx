@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { toneColors, useAdminUi, type Tone } from "./ui";
 
 type Filter<K extends string> = { key: K; label: string; tone: Tone; count: number };

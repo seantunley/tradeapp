@@ -7,7 +7,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   Image,
@@ -15,6 +14,7 @@ import {
   Pressable,
   useWindowDimensions,
 } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";

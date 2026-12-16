@@ -3,7 +3,7 @@
  * trash) included. At this width every admin route used to render the dashboard, so governance was unreachable.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 
 let mockPath = "/";
 let mockParams: { view?: string } = {};
@@ -71,6 +71,7 @@ describe("wide web admin layout", () => {
     const Layout = require("@/app/(app)/_layout").default;
     await render(<Layout />);
     expect(screen.getByText("governance screen")).toBeTruthy();
+    expect(screen.getByTestId("admin-current-page").props.children).toBe("Audit and logs");
     expect(screen.queryByText("admin dashboard")).toBeNull();
     expect(screen.getByTestId("web-admin-governance-link").props.accessibilityState).toMatchObject({ selected: true });
     await fireEvent.press(screen.getByTestId("cockpit-view-dealers"));
@@ -92,7 +93,7 @@ describe("wide web admin layout", () => {
       "Audit and logs",
       "Sign out",
     ]) {
-      expect(screen.getByText(label)).toBeTruthy();
+      expect(within(screen.getByTestId("admin-sidebar")).getByText(label)).toBeTruthy();
     }
     expect(screen.getByTestId("cockpit-view-home").props.accessibilityState).toMatchObject({ selected: true });
     await fireEvent.press(screen.getByTestId("cockpit-view-rewards"));
@@ -116,9 +117,11 @@ describe("wide web admin layout", () => {
   test("Labs keeps both Beta sections when Rewards is off (#440, #1193)", async () => {
     mockPath = "/";
     mockFeatures = { rewards: false, loaded: true };
+    mockParams = { view: "rewards" };
     try {
       const Layout = require("@/app/(app)/_layout").default;
       await render(<Layout />);
+      expect(screen.getByTestId("admin-current-page").props.children).toBe("Overview");
       expect(screen.queryByTestId("cockpit-view-rewards")).toBeNull();
       expect(screen.getByText("Labs")).toBeTruthy();
       expect(screen.getAllByText("Beta")).toHaveLength(2);

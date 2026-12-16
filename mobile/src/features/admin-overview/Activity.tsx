@@ -1,5 +1,6 @@
 import React from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import Svg, { Circle } from "react-native-svg";
 import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
 import Banknote from "lucide-react-native/icons/banknote";
@@ -71,7 +72,7 @@ export function Activity({ screen }: { screen: WebAdminDashboardVM }) {
     { label: "Cars priced", value: data?.evaluations?.priced_count, icon: Tags, tone: c.ok, fill: c.okBg },
     { label: "VIN reports", value: data?.reports?.count, icon: FileSearch, tone: c.info, fill: c.infoBg },
     { label: "Cover offers", value: data?.covers?.count, icon: Handshake, tone: c.warn, fill: c.warnBg },
-    { label: "Total cover value", value: formatRand(data?.covers?.total_zar), icon: Banknote, tone: c.ok, fill: c.okBg },
+    { label: "Value of cover offers", value: formatRand(data?.covers?.total_zar), icon: Banknote, tone: c.ok, fill: c.okBg },
   ];
   return (
     <View style={{ gap: 16 }}>
@@ -88,7 +89,7 @@ export function Activity({ screen }: { screen: WebAdminDashboardVM }) {
               <View style={{ padding: 7, borderRadius: 9, backgroundColor: fill }}>
                 <Icon size={18} color={tone} strokeWidth={1.8} />
               </View>
-              <Text style={{ color: c.textSecondary, fontSize: 14, fontWeight: "500" }}>{label}</Text>
+              <Text style={{ flexShrink: 1, color: c.textSecondary, fontSize: 14, fontWeight: "500" }}>{label}</Text>
             </View>
             <Text style={{ color: c.text, fontSize: String(value).length > 10 ? 22 : 30, letterSpacing: -0.8,
               fontWeight: "700", fontVariant: ["tabular-nums"] }}>{value ?? "—"}</Text>

@@ -8,6 +8,7 @@ import { manualMonitoring } from "@/src/features/operations/economy";
 import { useAuth } from "@/src/context/AuthContext";
 import type { CockpitView } from "@/src/features/admin-dashboard/types";
 import { useCockpitColors } from "@/src/theme/cockpit";
+import { useFeatures } from "@/src/utils/features";
 import { storage } from "@/src/utils/storage";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { startVisibleRefresh } from "./visibleRefresh";
@@ -45,11 +46,13 @@ export function AdminShell() {
   const { user, logout } = useAuth();
   const onGovernance = pathname.startsWith("/governance");
   const params = useLocalSearchParams<{ view?: string }>();
-  const view = useMemo<CockpitView>(
+  const { rewards } = useFeatures();
+  const requested = useMemo<CockpitView>(
     // ?view=users was Users & permissions, now part of Accounts (#1081): old links still land there.
     () => (params.view === "users" ? "dealers" : params.view && VIEWS.has(params.view) ? (params.view as CockpitView) : "home"),
     [params.view],
   );
+  const view = requested === "rewards" && !rewards ? "home" : requested;
   const setView = useCallback(
     (to: CockpitView) => router.push({ pathname: "/(app)", params: to === "home" ? {} : { view: to } }),
     [router],

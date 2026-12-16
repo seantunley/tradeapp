@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useMemo, useRef, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import LogOut from "lucide-react-native/icons/log-out";
 import PanelLeftClose from "lucide-react-native/icons/panel-left-close";
 import PanelLeftOpen from "lucide-react-native/icons/panel-left-open";

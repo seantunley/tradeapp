@@ -317,7 +317,7 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 ## Secrets register (#1163)
 
 Today, on this branch: a catalogue of every secret, credential and outside account the deployment depends on lives in
-[core/secrets_register.py](../../backend/core/secrets_register.py), and the admin cockpit shows it under Set-up,
+[core/secrets_register.py](../../backend/core/secrets_register.py), and the admin cockpit shows it under System,
 Secrets register ([admin-secrets](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx)). It records what
 each one is for, where its value lives (a Railway variable, a key installed in the cockpit, a Cloudflare Worker
 secret, a GitHub Actions secret, or the provider's own account) and how to change it. It never holds a value. The
@@ -453,6 +453,7 @@ The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a
 | 2026-12-15 | 2.29 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |
 | 2026-12-16 | 2.30 | Register the web archive bucket as a non-secret reader setting (#1176). |
 | 2026-12-16 | 2.31 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
+| 2026-12-16 | 2.32 | Updated the Secrets register path to System against the desktop navigation in PR #1195. Only that path was checked. |
 
 
 ## Private cost dashboard · #1169

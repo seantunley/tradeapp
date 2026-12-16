@@ -4,7 +4,8 @@
  * Backed by GET /api/admin/dealer-rating.
  */
 import React, { useCallback, useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { CountFilters } from "@/src/features/admin-shell/CountFilters";
 import BookOpen from "lucide-react-native/icons/book-open";
 import Gauge from "lucide-react-native/icons/gauge";
