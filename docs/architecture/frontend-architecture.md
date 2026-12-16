@@ -593,6 +593,10 @@ flowchart TD
   S -->|No| D[Discard response]
 ```
 
+## Market cards and explicit site links (#1203)
+
+[useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from the two readable sites. Cars.co.za remains a selectable link without a pending count. Opening its popup still asks the server for the search URL. Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -702,3 +706,4 @@ flowchart TD
 | 2026-12-16 | 3.97 | “TransUnion lookups by M&M code”: the Valuation card and the lookups list never assume the VIN (#1182). Only that paragraph was checked. |
 | 2026-12-16 | 3.98 | Web startup through the bound origin (#1196, scoped review). |
 | 2026-12-16 | 3.99 | Bounded desktop badge refresh across navigation (#1199). |
+| 2026-12-16 | 3.100 | Market cards and explicit site links (#1203, scoped review). |
