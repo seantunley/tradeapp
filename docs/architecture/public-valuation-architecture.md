@@ -118,8 +118,13 @@ Delivery generates signed URL, replaces {{pdf_url}} in text. WhatsApp merely rec
 
 Validate public-origin and CORS, Turnstile real allowed host/action in approved test, forged challenge, missing consent, photos and size, normalized phone/quota concurrency, duplicate submit, admin authorization, reprice token expiry, expired/deleted PDF access, partial email failure, manual WhatsApp semantics, delivery/soft-delete race, retention/erase and database restore. Use synthetic contact data; no real supplier charges or messages. Recovery must preserve consent record, original photos, price timestamp and key generations; revoke compromised URL keys, reconcile manual/email side effects and respect deletion after backup restore. Consider explicit idempotency, atomic quota reservations, durable delivery and stricter photo validation as proposals only. See [governance](data-governance.md), [reports](reporting-architecture.md), [security](security-architecture.md), [API](api-architecture.md) and [scan reference](licence-disc-scanning-architecture.md). No live endpoint or provider action performed.
 
+## Error text (#369)
+
+`POST /api/public/license-disk/decode` refuses a payload the decoder model can't accept with a plain 400, "The scan couldn't be read. Try again." It no longer appends the validator's text, which echoed what was sent. The exception type goes to the `public_valuation` log. Test: `tests_docstore/test_error_text_hidden.py`.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+| 2026-12-16 | 1.1 | Public disc decode refuses a bad payload without echoing it (#369). Only this section was checked. |

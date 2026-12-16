@@ -229,6 +229,12 @@ ENTRIES: tuple = (
            "TRADEAPP_ORIGIN_MODE enforces it. Steps: docs/cloudflare-origin-rollout.md.",
            variables=("TRADEAPP_ORIGIN_SECRET",), also=("TRADEAPP_ORIGIN_MODE",), worker=("TRADEAPP_ORIGIN_SECRET",),
            provider="Cloudflare"),
+    _entry("recovery-origin", "edge", "Development recovery gateway credential",
+           "Authenticates the isolated, source-IP restricted CloudFront recovery API route to the development API.",
+           ("railway", "account"),
+           "Use a separate generated value in AWS Secrets Manager and Railway development. Refresh the CloudFront "
+           "origin configuration after rotation, and verify both gateways before restoring a release.",
+           variables=("TRADEAPP_RECOVERY_ORIGIN_SECRET",), provider="AWS"),
     _entry("vercel-bypass", "edge", "Vercel protection bypass",
            "Lets the Cloudflare Worker reach the protected web app on Vercel.",
            ("cloudflare", "account"),
@@ -429,7 +435,7 @@ ENTRIES: tuple = (
     # ---- Account sign-ins: the services themselves. No setting in the code carries these. --------------------------
     _account("acct-railway", "Railway", "Hosts the API and holds every Railway variable in this list."),
     _account("acct-neon", "Neon", "Hosts the Postgres database, its roles and its backups."),
-    _account("acct-vercel", "Vercel", "Hosts the web app and its build variables."),
+    _account("acct-vercel", "Vercel", "Legacy deployment inventory and cost reporting. GitHub Actions holds the development web build settings."),
     _account("acct-cloudflare", "Cloudflare",
              "The Worker in front of the API, private R2 storage, the Turnstile bot check and the zone."),
     _account("acct-github", "GitHub", "The code, CI, the main branch protection and Actions secrets."),

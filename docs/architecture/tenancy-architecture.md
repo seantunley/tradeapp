@@ -185,6 +185,8 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.
 
+**New dealer** on the directory (#1049) appears for administrators only. [The route](../../backend/routes/admin_dealers.py) behind it, `POST /api/admin/dealerships`, and the one that adds the first user both depend on `require_admin`, so a regional manager or dealer who calls them directly is refused. The new dealership starts with no group and no users. The directory then reads it with `dealership_id`. That filter only narrows the caller's scope: it is applied together with the live network check, so an ID outside a regional reader's network returns nothing.
+
 ## Regional invitations and account settings
 
 The user directory is restricted to administrators. A regional account remains distinct from dealer and admin accounts. Group, province and direct grants combine by union. Membership changes affect the next read. The admin preview identifies every source of access without granting additional authority.
@@ -208,6 +210,14 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 ## Sharing bytes across requests (#1196)
 
 The [display reader](../../backend/core/photo_store.py) can share identical immutable content after the requesting viewer passes the route's own dealership, grant and current-photo checks. A shared task cannot stand in for a scope check. [Cover list enrichment](../../backend/routes/cover.py) receives only cars already selected by the list's ownership and visibility rules. PostgreSQL returns standing counts by ID. The client receives no other agent's price or identity from this calculation.
+
+### Passkey registration errors (#369)
+
+When the browser's passkey response can't be verified, `core/passkeys.register` answers 400 "The passkey couldn't be verified. Try again." The WebAuthn library's own text stays in the `passkeys` log (type only), never in the response. Test: `tests_docstore/test_error_text_hidden.py`.
+
+## Regional reporting in the dealer design (#972)
+
+The regional page moved to the dealer design with no change to who may read what. Its [report](../../backend/core/regional.py) now lists every dealership with activity in the person's scope (200 at most) instead of the busiest 20; administrators still get 20. A dealer needs the `dealer_directory_read` capability to see it, and the app sends anyone else to Home; the [directory](../../backend/routes/regional_managers.py) checks every read itself. A regional manager never mounts a dealer or administrator page, whatever address is opened. [AdminDealersScreen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) is now for administrators only.
 
 ## Revision history
 
@@ -234,3 +244,6 @@ The [display reader](../../backend/core/photo_store.py) can share identical immu
 | 2026-12-15 | 3.15 | Accepting an application emails the new dealer; declining emails the applicant by application reference (#1130). Only the pre-membership paragraph was checked. |
 | 2026-12-15 | 3.16 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
 | 2026-12-16 | 3.17 | Sharing bytes across requests (#1196, scoped review). |
+| 2026-12-16 | 3.18 | Passkey registration failure no longer returns the library's text (#369). Only this paragraph was checked. |
+| 2026-12-14 | 3.19 | Who may add a dealership from the directory (#1049). Only this paragraph was checked. |
+| 2026-12-14 | 3.20 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |

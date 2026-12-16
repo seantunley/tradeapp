@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-344 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+345 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -64,7 +64,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope. |
+| GET | `/api/admin/dealer-directory` | admin or regional manager (scoped) | Read a bounded page of dealerships and counts in the caller's scope, or one of them by `dealership_id`. |
 | GET | `/api/admin/dealer-directory/analytics` | admin or regional manager (scoped) | Compare two bounded submission cohorts using read-only scoped aggregates. |
 | GET | `/api/admin/dealer-directory/applications` | admin | Read pending dealer applications, excluding drafts and internal data. |
 | GET | `/api/admin/dealer-directory/hierarchy` | admin or regional manager (scoped) | Read a bounded page of groups, with only in-scope dealership identifiers. |
@@ -680,6 +680,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | POST | `/api/vehicles/license-disk/decode` | signed in | The scanner's decode. A photo's decode is also measured (#261): a scan_events row with origin "server", the outcome, the barcode pass that read it, the time to  |
 | GET | `/api/vehicles/options` | session optional | Progressive filter over the seeded Disk Drive-shaped vehicle spec DB. |
+| POST | `/api/vehicles/vin-check` | signed in | What the VIN says differently from the car picked (#1044, core/vin_match): empty when it fits or can't tell. Reads the catalogue and the caller's own TransUnion |
 
 ## vin-reports
 

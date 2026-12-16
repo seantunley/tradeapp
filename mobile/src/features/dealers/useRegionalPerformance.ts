@@ -2,9 +2,9 @@ import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
 
-type Metrics = { submissions: number; priced: number; deals_done: number; no_deal: number; unanswered: number;
+export type Metrics = { submissions: number; priced: number; deals_done: number; no_deal: number; unanswered: number;
   conversion_pct: number | null };
-type Analytics = { days: number; as_of: string; active_dealerships: number; active_users: number; inactive_dealerships: number;
+export type Analytics = { days: number; as_of: string; active_dealerships: number; active_users: number; inactive_dealerships: number;
   current: Metrics; previous: Metrics; dealerships_with_activity: number; dealerships: (Metrics & { id: string; name: string })[] };
 export const metrics: { key: keyof Metrics; label: string; suffix?: string }[] = [
   { key: "submissions", label: "Valuations" }, { key: "priced", label: "With a trade value" },

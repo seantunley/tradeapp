@@ -10,7 +10,7 @@
 ```mermaid
 flowchart TD
   U[Untrusted client] -->|HTTPS| E[Cloudflare edge]
-  E --> W[Vercel web shell]
+  E --> W[Cloudflare static origin]
   E -->|API| Q[Coarse address limits except health reads]
   Q --> G[Railway origin guard]
   G --> A[Authentication]
@@ -234,7 +234,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | APP_ENV / APP_STAGE | Railway | production default; hosted development distinct |
 | MFA_TEST_OFF / MFA_TEST_OFF_EMAILS | Railway | off default; hosted development requires explicit list; commercial hosted bypass refused; each listed account keeps its own start time, so adding or removing another account ends no one else's test sessions, while turning the switch on or listing an account again starts from that restart (#1129) |
 | WEBAUTHN_RP_ID / WEBAUTHN_ORIGINS | Railway | required production; HTTPS allowed origins |
-| WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / Vercel | off default; enable together, same site |
+| WEB_SESSION_COOKIE / EXPO_PUBLIC_WEB_SESSION_COOKIE | Railway / GitHub web build | off default; enable together, same site |
 | APP_BASE_URL / PUBLIC_BASE_URL | Railway | canonical public links |
 | CORS_ALLOWED_ORIGINS | Railway | browser allowlist, not auth |
 | TRADEAPP_ORIGIN_MODE | Railway | staged origin gate; verify value and Worker routing |
@@ -245,7 +245,7 @@ The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key ov
 | MAX_REQUEST_BYTES | Railway | 48 MiB |
 | TURNSTILE_HOSTNAMES / TURNSTILE_TEST_BYPASS_TOKEN | Railway | production no test bypass |
 
-Vercel source CSP: default-src self, restricted script/connect/frame sources, object-src none, frame-ancestors none, upgrade-insecure-requests; headers deny framing and nosniff. Camera permitted for self; microphone and geolocation disallowed. Inspect actual response headers and Worker overrides. Railway names for field/JWT/MFA/R2/PDF/origin secrets were present, values unavailable; WEB_SESSION_COOKIE and AUDIT_SEAL_KEY not verified. Do not infer effective settings or key strength. See [configuration register](configuration-register.md).
+The [web policy](../../infrastructure/cloudflare/web/policy.json) restricts script, frame and connection sources, uses frame-ancestors 'self' and object-src 'none', upgrades insecure requests and sets X-Frame-Options DENY and nosniff. Camera permitted for self; microphone and geolocation disallowed. Inspect actual response headers and Worker overrides. Railway names for field/JWT/MFA/R2/PDF/origin secrets were present, values unavailable; WEB_SESSION_COOKIE and AUDIT_SEAL_KEY not verified. Do not infer effective settings or key strength. See [configuration register](configuration-register.md).
 
 ## 8. Assurance matrix and incident runbook
 Test sources under backend/tests_docstore: test_origin_guard, test_origin_visitor_ip, test_sec03_field_encryption, test_sec05_sessions, test_sec11_cookie_session, test_passkeys_mfa, test_mfa_races, test_session_binding, test_sensitive_reads, test_trust_report_privacy, test_api_no_store, test_audit_integrity, test_log_leaks. Presence verified, not executed.
@@ -369,7 +369,7 @@ On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign 
 
 ## Development frontend boundary (#1174)
 
-The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps request inspection and the existing API route ahead of static routing. The WEB_DEV service binding was enabled on development gateway v14 on 16 December 2026. A passed screening decision counts once even if the web service subsequently fails. The asset Worker records no second screening decision. It receives a fresh request without query parameters, credentials or client identity. A service failure returns 502. Removing the binding restores the Vercel path. Do not broaden passkey, Turnstile or CORS origins to make an asset smoke test look like an authenticated test.
+The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps request inspection and the existing API route ahead of static routing. The WEB_DEV service binding was enabled on development gateway v14 on 16 December 2026. A passed screening decision counts once even if the web service subsequently fails. The asset Worker records no second screening decision. It receives a fresh request without query parameters, credentials or client identity. A service failure returns 502. Keep the binding in place to avoid the legacy external route. Do not broaden passkey, Turnstile or CORS origins to make an asset smoke test look like an authenticated test.
 
 Only the main deployment job may receive the scoped publishing token. Use the main-only GitHub environment and the [configuration register](configuration-register.md#development-web-deployment-1174). The web origin receives only the ASSETS binding and public build output. Never upload source maps, server configuration, credentials or customer media.
 
@@ -396,6 +396,14 @@ The [login guard](../../backend/core/login_guard.py) removes completed password 
 ## Security wall timing and permissions (#1204)
 
 Both phases of [the wall](../../backend/core/security_wall.py) require the administrator dependency. Only the local read can carry internal finding handles, and the display projection still masks them. The second result supplies only edge and Worker readings. It cannot update a finding, replace a record, extend the acknowledgement window or affect frozen replay. The client remounts the reader on session generation changes. The tests exercise unauthorised, dealer and administrator requests for each phase.
+
+### No public route list (#415)
+
+expo-router's `/_sitemap` page, which listed every route of the app including the admin pages, is switched off (`mobile/app.json`, expo-router `sitemap: false`). Unknown addresses render `mobile/app/+not-found.tsx`, which is public in `mobile/app/_layout.tsx` (`PUBLIC_ROUTES`); it shows no data and offers only Home and Help & support. Access to every real page is unchanged: the server still checks each request.
+
+## Isolated development recovery access (#1176)
+
+The [development recovery route](../modules/web-recovery.md#independent-development-api-for-the-drill) uses a separate server-to-server origin credential. CloudFront admits approved tester addresses for API application traffic, replaces caller-provided origin proof and forwards the trusted viewer address. User authentication and scope remain in the API. The origin guard requires the validated `APP_STAGE=development`, an enforced primary gate and a distinct strong recovery credential. Hosted development keeps `APP_ENV=production` so production-mode safety checks still apply.
 
 ## Revision history
 
@@ -452,3 +460,5 @@ Both phases of [the wall](../../backend/core/security_wall.py) require the admin
 | 2026-12-16 | 3.42 | Session and cache boundaries (#1196, scoped review). |
 | 2026-12-16 | 3.43 | Private image variance (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |
+| 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
+| 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |

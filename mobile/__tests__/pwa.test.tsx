@@ -1,7 +1,7 @@
 /**
  * The web app as a PWA: the service worker never touches the API, another origin or a non-GET (nothing personal is
  * cached); the manifest is installable (icons exist at the sizes it names, maskable included, start_url in scope);
- * the page links the manifest; Vercel serves sw.js uncached and the manifest with its type; the CSP allows the worker.
+ * the page links the manifest; The web policy serves sw.js uncached and the manifest with its type; the CSP allows the worker.
  */
 import { describe, expect, test } from "@jest/globals";
 import fs from "fs";
@@ -11,7 +11,7 @@ import vm from "vm";
 const pub = (f: string) => path.join(__dirname, "..", "public", f);
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { strategyFor, storable, pushNotice } = require("../public/sw.js");
-const ORIGIN = "https://tradeapp-dev.vercel.app";
+const ORIGIN = "https://tradeapp-test.infrastructure-040.workers.dev";
 const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
 
 describe("service worker routing", () => {
@@ -191,8 +191,8 @@ describe("installable", () => {
     expect(fs.existsSync(path.join(__dirname, "..", "app", "+html.tsx"))).toBe(false);
   });
 
-  test("Vercel serves sw.js uncached, the manifest with its type, and the CSP allows the worker", () => {
-    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+  test("The web policy serves sw.js uncached, the manifest with its type, and the CSP allows the worker", () => {
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "infrastructure", "cloudflare", "web", "policy.json"), "utf8")).routes;
     const headers = (src: string) => routes.find((r: { src?: string }) => r.src === src)?.headers ?? {};
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
@@ -206,7 +206,7 @@ describe("installable", () => {
   test("public media is cached for a year only under a name that carries its own content hash (#1109)", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const crypto = require("crypto");
-    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "infrastructure", "cloudflare", "web", "policy.json"), "utf8")).routes;
     const media = routes.find((r: { src?: string }) => r.src?.startsWith("/media/"));
     expect(media.headers["Cache-Control"]).toBe("public, max-age=31536000, immutable");
     const re = new RegExp(`^${media.src}$`);
@@ -223,7 +223,7 @@ describe("installable", () => {
   });
 
   test("crawlers (#436): every page but the public three says noindex, and robots.txt refuses AI crawlers", () => {
-    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "infrastructure", "cloudflare", "web", "policy.json"), "utf8")).routes;
     const noindex = routes.find((r: { headers?: Record<string, string> }) => r.headers?.["X-Robots-Tag"]);
     expect(noindex.headers["X-Robots-Tag"]).toMatch(/noindex/);
     const re = new RegExp(`^${noindex.src}$`);

@@ -149,7 +149,8 @@ function RootNavigation() {
 
   useEffect(() => {
     if (loading) return;
-    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why"]);
+    // "+not-found": an address the app doesn't have shows its own page, never a silent jump to Home or sign-in (#415).
+    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why", "+not-found"]);
     if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
       wasSignedIn.current = true;
       router.replace("/(app)" as never);

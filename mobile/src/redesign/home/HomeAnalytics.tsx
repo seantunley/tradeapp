@@ -6,6 +6,7 @@ import { sastLocaleDateString, sastMonthStart } from "@/src/utils/sast";
 import { body } from "../fonts";
 import { rand } from "../format";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { C, HOME } from "../tokens";
 import { FOCUS_ROOM } from "../ui";
 import { age, followUps, type Summary } from "./dashboardAnalytics";
@@ -96,14 +97,14 @@ export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapsho
       <Text style={s.note}>{expanded ? "Collapse" : "Show"} analytics</Text>
       <NavIcon name={expanded ? "chevUp" : "down"} size={17} color={HOME.muted} />
     </Pressable>
-    {expanded && <>
+    <Reveal open={!!expanded} style={wide ? undefined : { gap: 10 }}>
       {!!error && <Pressable accessibilityRole="button" onPress={reload} style={{ paddingVertical: 8 }}>
         <Text style={[s.note, { color: C.amber }]}>{snapshot ? "Showing earlier analytics." : "Couldn’t load analytics."} Tap to retry.</Text>
       </Pressable>}
       <View style={wide ? [s.columns, { paddingVertical: gap }] : { gap }}>
         {follow}{wide && <View style={s.divider} />}{performance}{wide && <View style={s.divider} />}{makes}
       </View>
-    </>}
+    </Reveal>
     {kind && (kind === "revisions" ? !!full : ready) &&
       <FollowUpSheet key={kind} kind={kind} rows={rows[kind]} partial={partial(kind)} total={total} close={() => show(null)} />}
   </View>;

@@ -11,6 +11,7 @@ import { EstimateTag } from "../InfoTip";
 import { dayMonth, km, rand, randK } from "../format";
 import { body, heading, mono, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { TransUnionLogo } from "../TransUnionLogo";
 import { C, useTokens } from "../tokens";
 import { Label, Panel, Row, Rows, Tag } from "../ui";
@@ -46,10 +47,10 @@ export function Section({ title, right, children, compact, testID, defaultOpen }
         <Text style={[body(600), { fontSize: 16, color: C.white, flex: 1 }]}>{title}</Text>
         <NavIcon name={open ? "chevUp" : "down"} color={C.sand} size={18} />
       </Pressable>
-      {open ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
+      <Reveal open={open} style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
         {right ? <View style={{ alignSelf: "flex-start" }}>{right}</View> : null}
         {children}
-      </View> : null}
+      </Reveal>
     </View>
   );
   if (compact) {

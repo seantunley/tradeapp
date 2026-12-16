@@ -20,7 +20,7 @@ import { Overlays } from "./Overlays";
 import { OutcomeSheets } from "./parts";
 import { ReceivedApp } from "./ReceivedApp";
 import { liveInFeed, ShareButton } from "./ShareCar";
-import { HistoryTab, PhotosTab, reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
+import { PhotosTab, reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 
 export { CoverItem } from "./ReceivedApp";
@@ -89,7 +89,6 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
   const photos = x.sub?.photos;
   const photoCount = PHOTO_ORDER.filter(({ key, fallback }) => resolvePhoto(photos, key, fallback)).length;
   const items = x.sub?.reconditioning_items;
-  const history = x.sub?.price_history ?? [];
   return (
     <View style={p.page}>
       <ReferenceFigures tu={x.tu} />
@@ -106,10 +105,7 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
           <PhotosTab photos={photos} onOpen={x.openPhoto} />
         </Disclosure>
         <VinReports rows={x.reportRows} />
-        <Disclosure title="Offer history" testID="tab-history"
-          summary={history.length ? `${history.length} ${history.length === 1 ? "entry" : "entries"}` : "No offers"}>
-          <HistoryTab history={history} />
-        </Disclosure>
+        {/* No Offer history on the phone (owner, 16 Dec 2026, #1216). */}
         <Disclosure title="Identity & mileage" summary={km(x.sub?.mileage)} testID="vehicle-identity">
           <Panel>
             <KV items={[
@@ -131,7 +127,8 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
   return (
     <SafeAreaView edges={["top", "bottom"]} style={p.frame}>
       {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
-      <PhoneHeader title="Covers received" back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
+      {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
+      <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
       <ScrollView
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"

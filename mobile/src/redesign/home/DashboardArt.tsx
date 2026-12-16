@@ -1,7 +1,6 @@
 import React, { useId } from "react";
 import Svg, { Circle, Defs, G, LinearGradient, Path, Stop } from "react-native-svg";
 import { HOME } from "../tokens";
-import type { dealBreakdown } from "./dashboardModel";
 
 const car = "M13 57V46Q13 41 19 37L26 20Q28 14 35 14H69Q76 14 78 20L85 37Q91 41 91 46V57Q91 62 87 62V68Q87 71 84 71H78Q75 71 75 68V62H29V68Q29 71 26 71H20Q17 71 17 68V62Q13 62 13 57ZM19 37H85M19 37L12 32M85 37L92 32M24 48L33 50M71 50L80 48M45 53H59";
 
@@ -32,7 +31,10 @@ export function ActionArt({ name, size }: { name: keyof typeof HOME.actions; siz
 
 const circumference = Math.PI * 160;
 
-export function DealRing({ groups, deals, size }: ReturnType<typeof dealBreakdown> & { size: number }) {
+type Counted = { length: number };
+
+/** Only the counts are drawn, so rows or bare totals will do. */
+export function DealRing({ groups, deals, size }: { groups: { key: string; color: string; rows: Counted }[]; deals: Counted; size: number }) {
   const id = "dial" + useId().replace(/[^a-z0-9]/gi, "");
   const sections = groups.filter(g => g.rows.length);
   return <Svg aria-hidden viewBox="0 0 200 200" width={size} height={size}>

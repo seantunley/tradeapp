@@ -2,10 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createOrigin } from "./origin.mjs";
-import { config, workerModule, previousChunks, startUpload } from "./publish.mjs";
+import { config, workerModule, previousChunks, startUpload, releaseTag } from "./publish.mjs";
+
+test("the release tag changes with the web sign-in setting alone and repeats for the same inputs (#71)", () => {
+  const trees = "a\nb\nc\n";
+  const base = { PUBLIC_KEY: "k", PUBLIC_API: "https://api.example", ECONOMY: "" };
+  const bearer = releaseTag(trees, { ...base, SESSION_COOKIE: "" });
+  const cookie = releaseTag(trees, { ...base, SESSION_COOKIE: "true" });
+  assert.notEqual(cookie, bearer); // toggling it with identical source trees publishes
+  assert.equal(releaseTag(trees, { ...base, SESSION_COOKIE: "true" }), cookie); // the same setting again skips
+  assert.equal(releaseTag(trees, { ...base }), bearer); // unset is the bearer build, as the app reads it
+  assert.match(cookie, /^web-[a-f0-9]{32}$/);
+});
 const video = "/media/tradeapp-intro.12345678.mp4";
-const vercel = JSON.parse(await readFile(new URL("../../../mobile/vercel.json",import.meta.url),"utf8"));
-const {policy,assets} = config(vercel,{[video]:{size:10}});
+const contract = JSON.parse(await readFile(new URL("./policy.json",import.meta.url),"utf8"));
+const {policy,assets} = config(contract,{[video]:{size:10}});
 const origin = createOrigin(policy);
 test("a new release retains one prior generation of lazy chunks, never the previous shell or private paths", async ()=>{
   const item = {hash:"a".repeat(32),size:100};
@@ -103,14 +114,13 @@ test("Safari can seek in the versioned intro video", async ()=>{
   assert.equal((await run(video,{method:"HEAD"})).headers.get("Accept-Ranges"),"bytes");
 });
 test("asset delivery preserves the web header contract", async ()=>{
-  const v = JSON.parse(await readFile(new URL("../../../mobile/vercel.json",import.meta.url),"utf8"));
   const rules = assets;
-  for (const [key,value] of Object.entries(v.routes[0].headers)) {
+  for (const [key,value] of Object.entries(contract.routes[0].headers)) {
     if (key === "Content-Security-Policy") {
       assert.ok(rules._headers.replace(" https://tradeapp-test.infrastructure-040.workers.dev","").includes(value));
     } else assert.ok(rules._headers.includes(key+": "+value));
   }
-  for (const route of v.routes.slice(1,6)) {
+  for (const route of contract.routes.slice(1,6)) {
     for (const [key,value] of Object.entries(route.headers)) {
       if (key !== "Content-Type") assert.ok(rules._headers.includes(key+": "+value));
     }
@@ -122,7 +132,7 @@ test("asset delivery preserves the web header contract", async ()=>{
 test("only exact fingerprinted asset paths get long-lived caching, within the rule budget", async ()=>{
   const fonts = Object.fromEntries(Array.from({length:110}, (_,i) =>
     ["/assets/Font." + i.toString(16).padStart(32,"0") + ".ttf", {size:i+1}]));
-  const {policy:built,assets:rules} = config(vercel, {
+  const {policy:built,assets:rules} = config(contract, {
     ...fonts, [video]:{size:10}, "/assets/logo.png":{size:1000}, "/assets/logo.deadbeef.png":{size:1000}
   });
   assert.equal(rules._headers.split("\n\n").length,100);

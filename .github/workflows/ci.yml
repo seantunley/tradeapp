@@ -229,20 +229,18 @@ jobs:
             | "\($f | ltrimstr($root)):\(.line) \(.ruleId // "-") \(.message)"' "$RUNNER_TEMP/eslint.json"
           echo "ESLint errors: $n (allowed: $max)"
           test "$n" -le "$max"
-      # Vercel builds no branch previews (#1171), so a pull request that changes anything under mobile/ proves the
-      # web export here, with Vercel's own build command read from vercel.json. Backend-only and documentation-only
-      # pull requests skip it and spend no build minutes.
-      - name: Web export (Vercel's build command)
+      # Verify the same export used for Cloudflare publication and the independent archive.
+      - name: Web export and Cloudflare validation
         if: ${{ needs.changes.outputs.web != 'false' }}
         env:
           EXPO_PUBLIC_BACKEND_URL: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
           EXPO_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
           EXPO_PUBLIC_APP_ECONOMY_MODE: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
-        # Read first, on its own line, so a missing or blank command or unreadable JSON fails the step here
-        # instead of running an empty command that passes.
+          # HttpOnly cookie sign-in on the web (#71): "true" only once the API has WEB_SESSION_COOKIE on.
+          EXPO_PUBLIC_WEB_SESSION_COOKIE: ${{ vars.EXPO_PUBLIC_WEB_SESSION_COOKIE }}
         run: |
-          command=$(jq -er '.buildCommand | select(type == "string" and test("\\S"))' vercel.json)
-          sh -ec "$command"
+          yarn build:web
+          node scripts/measure-web-build.mjs dist --summary
           node ../infrastructure/cloudflare/web/validate.mjs
 
       # Public Expo assets only. A PR never receives a deployment credential or uploads a release.
@@ -295,6 +293,7 @@ jobs:
           PUBLIC_KEY: ${{ vars.EXPO_PUBLIC_TURNSTILE_SITE_KEY }}
           PUBLIC_API: ${{ vars.EXPO_PUBLIC_BACKEND_URL || 'https://tradeapp-test.infrastructure-040.workers.dev' }}
           ECONOMY: ${{ vars.EXPO_PUBLIC_APP_ECONOMY_MODE }}
+          SESSION_COOKIE: ${{ vars.EXPO_PUBLIC_WEB_SESSION_COOKIE }}  # part of the release tag, as the export bakes it
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_WEB_DEV_TOKEN: ${{ secrets.CLOUDFLARE_WEB_DEV_TOKEN }}
         run: node infrastructure/cloudflare/web/publish.mjs
