@@ -94,6 +94,19 @@ def reveal_record(sealed: str, collection: str, doc: dict, field: str) -> str:
     return _open(sealed, context, RECORD_PREFIX)
 
 
+def rebind(collection: str, doc: dict, moved: dict) -> dict:
+    """A legitimate move (#363): the `$set` that re-seals each record-bound value of `doc` under the record's new
+    identity or dealership in `moved`. A version one value is bound only to its field and stays as it is. Raises
+    Unreadable when a value fails verification under its current context; nothing is re-sealed then."""
+    updates = {}
+    for owner, field, _ in FIELDS:
+        sealed = get(doc, field + "_enc") if owner == collection else None
+        if isinstance(sealed, str) and sealed.startswith(RECORD_PREFIX + ":"):
+            text = reveal_record(sealed, collection, doc, field)
+            updates[field + "_enc"] = _seal(text, _context(collection, moved, field), RECORD_PREFIX)
+    return updates
+
+
 def reveal(sealed: Optional[str], field: str) -> Optional[str]:
     """The plain value, or None (nothing stored, or it can't be opened: logged, never raised)."""
     if not sealed:

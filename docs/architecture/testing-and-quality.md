@@ -370,6 +370,10 @@ See exact shard, serial exclusion, mobile ratchet and container contracts in [de
 
 Report pass/fail/skipped and environment separately; do not count a documentation link check as runtime test. Proposed quality gates for this documentation library: validate local links/anchors, Mermaid syntax/render, generated API reference, source references, provider date/unknowns and PR-specific updates. Existing PR checklist is not automated CI enforcement. Release acceptance needs code/CI results plus deployed smoke evidence; no new test runs performed for documentation changes.
 
+## Server dependency updates (#977, #1256)
+
+Dependabot's server group from 14 December 2026 updates 19 packages, among them Playwright 1.66, FastAPI 0.167, httpx 0.29 and Pydantic 2.14. The full backend suite and the container build check them. One package is held back: with `zxing-cpp` 3.2.2, [test_licence_disc.py](../../backend/tests_docstore/test_licence_disc.py) `test_a_wrong_guess_does_not_starve_the_older_rescues` fails. One rescue decode throws "Codeword length exceeds field maximum", so that licence-disc photo is no longer read from its barcode. `zxing-cpp` stays at 3.1.0 in `requirements.in`, `requirements.txt` and `requirements-dev.txt` until that test passes with 3.2.x.
+
 ## Vehicle condition checks (#965, #1012, #1033)
 
 Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
@@ -467,3 +471,4 @@ The CI web export (the build that is published to the Cloudflare development web
 | 2026-12-16 | 3.15 | Added offline kit and template checks (#1197). |
 | 2026-12-16 | 3.16 | Web export receives EXPO_PUBLIC_WEB_SESSION_COOKIE (#71). Only this paragraph was checked. |
 | 2026-12-16 | 3.17 | test_no_profit added to the inventory (#833). Only this change was checked. |
+| 2026-12-16 | 3.18 | Server dependency updates (#977): `zxing-cpp` held at 3.1.0 because 3.2.2 fails a licence-disc rescue test (#1256). Only the new section was checked. |

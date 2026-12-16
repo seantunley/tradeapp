@@ -337,7 +337,7 @@ async def snapshot(db, replay: bool, operator: bool, *, local_only: bool = False
         status = verified.get("status") or ("ok" if verified.get("ok") else "unknown")
         data["current"] = {
             "read_mode": read_budget.MODE,
-            "mode": "enforce" if threat.MODE == "enforce" else "observe",
+            "mode": "enforce" if threat.mode() == "enforce" else "observe",
             "mfa_exception": config.MFA_TEST_OFF,
             "mfa_scope": len(config.MFA_TEST_OFF_EMAILS) if config.MFA_TEST_OFF else None,
             "scan": _scan_reading(),

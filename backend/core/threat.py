@@ -45,12 +45,12 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
 import docstore
-from core import jwt_keys, read_budget
+from core import jwt_keys, kill_switches, read_budget
 from core.config import APP_ENV, THREAT_DETECTION_MODE, logger
 
 EVENTS = "security_events"
 ENABLED = APP_ENV != "test"  # the test client is a script by definition; tests/test_threat.py switches it on
-MODE = THREAT_DETECTION_MODE  # "observe" (record only) or "enforce"
+MODE = THREAT_DETECTION_MODE  # "observe" (record only) or "enforce"; mode() says which is in force
 WINDOW_S = 300
 LIMITS = {"probing": 20, "breadth": 150, "rate": 600}  # within WINDOW_S
 THROTTLE_S = 300  # probing, breadth or rate: the key is refused for this long
@@ -81,6 +81,11 @@ _seen: dict[str, dict] = {}  # key -> window; least recently used first
 _blocked: dict[str, float] = {}  # key ("ip:<address>" or a user id) -> refused until (epoch seconds)
 _state = {"swept": 0.0, "minute": 0, "written": 0, "urgent": 0, "dropped": {}}  # dropped: signal -> count
 _indexed_for = None
+
+
+def mode() -> str:
+    """The mode in force: the setting, unless an operator pulled the enforcement kill switch (core/kill_switches)."""
+    return "observe" if kill_switches.engaged("threat_enforce") else MODE
 
 
 def _window(key: str) -> dict:
@@ -197,7 +202,7 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False, 
         if corroborated and uid and signal in ("probing", "breadth"):
             restrict = {"$set": {"security_hold_until": (at + HOLD).isoformat()}}
             sev, action = "high", f"{action}; account held 15 minutes (script or AI agent)"
-    if MODE != "enforce" and (restrict or block_s):
+    if mode() != "enforce" and (restrict or block_s):
         restrict, block_s, action = None, 0, f"observed only (enforce mode would have: {action})"
     event = {"id": uuid.uuid4().hex, "at": at, "signal": signal, "severity": sev, "action": action,
              "path": ctx["path"][:300], "method": ctx.get("method"), "ip": ctx["ip"],

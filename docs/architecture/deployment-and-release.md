@@ -85,7 +85,7 @@ The page for live and ready checks is insufficient evidence of a working limiter
 
 A release does not change a vehicle catalogue that is already loaded: start-up keeps the one its marker trusts. A new bundled file (such as the 20-year list, #1019) reaches an existing database only when an admin uploads the price file in the cockpit or calls `POST /api/admin/vehicle-specs/reseed`. An empty database loads the bundled file at first start.
 
-[backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
+[backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs `libatomic1` first (Playwright 1.66's own driver needs it before it can install anything, #1256), installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
 
 [mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. GitHub builds the public assets separately from the Railway API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
 
@@ -305,6 +305,7 @@ Follow the [separate activation checks](../modules/security-noc.md) for hostname
 - [ ] Under #1056, configure `OPS_CF_ZONE_ID`, `OPS_CF_SECURITY_HOST` and `OPS_CF_SECURITY_TOKEN` together on the API. Verify read-only permissions and plan coverage.
 - [ ] Under #1057, compare the same hostname and completed minutes with Cloudflare. Check traffic, firewall and crawler panels, then confirm replay and fresh reads. A quiet sample is inconclusive. Confirm that the test Worker cards are absent.
 - [ ] If activation fails, leave the gap visible and investigate the domain configuration. Never change production to development to recover a missing feed.
+- [ ] Apply the #360 cache policy to the production gateway from #611. Release the reviewed [gateway source](../../infrastructure/cloudflare/worker.mjs) rather than a copy, since it already holds the policy. Hashed `/_expo/static/*` files keep the origin's `public, max-age=31536000, immutable` header and get an edge copy. HTML and `sw.js` get `no-cache`, and everything else, including all of `/api/*`, gets `no-store`. On the production host, check that a second request for a hashed file is an edge `HIT`, that a new release reaches a returning browser at once, and that no response with Set-Cookie, an error or a redirect is cached. If production serves from a custom domain, a zone Cache Rule may replace the Worker's own Cache API copy. Decide that at launch, and keep the same three-way policy whichever is chosen.
 
 The development counter rollout is independent of the app PR. See the [Worker release notes](../../infrastructure/cloudflare/README.md) for binding checks and rollback. Release the administrator API before clients. A missing Worker dataset must leave sign-in, local security evidence and the existing zone path intact.
 
@@ -517,6 +518,10 @@ From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router
 
 After review, deploy the backend support for the separate recovery credential on the hosted development API (`APP_ENV=production`, `APP_STAGE=development`, `TRADEAPP_ORIGIN_MODE=enforce`), then update the isolated CloudFront site stack with the matching Secrets Manager name and permitted tester IPs. The existing [restore workflow](../modules/web-recovery.md#deployment-and-recovery) checks the CloudFront app-config endpoint before staging. The workflow archives retain their original format and select by archive digest. Confirm user authentication, media and the rollback receipt separately.
 
+## Restart, rollback and kill switches from the console (#96)
+
+The Operations console's Controls view links to this service's deployments and settings on Railway, built from Railway's own `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`. Restarts, rollbacks and scaling still happen on Railway; the API holds no token that could redeploy it. The rollback rules above apply unchanged. Kill switches pulled on the console are read from the database at start-up, so a restart or rollback keeps them. A rollback to a build from before #96 ignores them: release any pulled switch first, or set the matching Railway variable.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -584,6 +589,9 @@ After review, deploy the backend support for the separate recovery credential on
 | 2026-12-16 | 3.53 | The ownership re-order check job starts with the server (#1114, review). Only this change was reviewed. |
 | 2026-12-14 | 3.54 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
 | 2026-12-16 | 3.55 | The container PDF check no longer builds the profit analysis PDF (#833). Only this sentence was checked. |
+| 2026-12-16 | 3.56 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
+| 2026-12-16 | 3.57 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
+| 2026-12-16 | 3.58 | Server dependency updates (#977): the image installs `libatomic1` before Playwright 1.66 installs Chromium; `zxing-cpp` stays at 3.1.0 (#1256). Only the Dockerfile paragraph was checked. |
 
 
 ## Private cost dashboard · #1169

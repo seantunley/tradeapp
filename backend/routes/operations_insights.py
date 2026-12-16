@@ -283,6 +283,16 @@ def fingerprint(sql: str | None) -> dict | None:
             "id": hmac.new(_ID_KEY, shape.encode(), hashlib.sha256).hexdigest()[:12]}
 
 
+def execution_id(pid: int, backend_start, query_start, statement: dict | None) -> str | None:
+    """One run of one statement on one connection (#96 review): the same statement run again on the same pooled
+    connection gets a new id, so a stop aimed at what the operator saw can't reach a later request. Keyed like the
+    statement id, so it can't be guessed or read back."""
+    if not statement or backend_start is None or query_start is None:
+        return None
+    run = f"{pid}|{backend_start.isoformat()}|{query_start.isoformat()}|{statement['id']}"
+    return hmac.new(_ID_KEY, run.encode(), hashlib.sha256).hexdigest()[:16]
+
+
 async def _database_now() -> dict:
     """Every figure within DB_DEADLINE of wall time, whatever it waits on (the pool, a connection, a lock, a query):
     at the deadline the reading is cut off, its connection released, and what arrived is returned."""
@@ -338,11 +348,16 @@ async def _fill(out: dict) -> None:
             async def running():
                 rows = await fetch("""
                     SELECT pid, state, wait_event_type, wait_event, extract(epoch FROM now() - query_start)::float AS seconds,
-                           query
+                           query, backend_start, query_start
                     FROM pg_stat_activity WHERE datname = current_database() AND state <> 'idle' AND pid <> pg_backend_pid()
                     ORDER BY query_start LIMIT 10""")
-                return [{**{k: r[k] for k in ("pid", "state", "wait_event_type", "wait_event", "seconds")},
-                         "query": fingerprint(r["query"])} for r in rows]
+                listed = []
+                for r in rows:
+                    statement = fingerprint(r["query"])
+                    listed.append({**{k: r[k] for k in ("pid", "state", "wait_event_type", "wait_event", "seconds")},
+                                "query": statement,
+                                "execution": execution_id(r["pid"], r["backend_start"], r["query_start"], statement)})
+                return listed
 
             async def stats():
                 row = await fetch("""SELECT blks_hit, blks_read, deadlocks, xact_commit, xact_rollback, temp_bytes,

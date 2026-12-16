@@ -554,6 +554,10 @@ The [owner job](../../backend/scripts/database_roles.py) records a verified time
 
 A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven small fields, for the user, dealership and VIN), or the one accepted quote by its ID, and, when one names a vehicle code, one or two `vehicle_specs` rows (four columns). Only a fresh row with `mm_used` recorded as null counts; a row without `mm_used` is of unknown origin and is not used.
 
+## A legacy dealer's first dealership (#363)
+
+The link is one conditional `users` update: it matches the user with no dealership and each sealed identity field (`sa_id_number_enc`, `dealer_info.id_number_enc`) exactly as read, absent included, and sets `dealership_id` with the re-sealed values. A concurrent write to any of them makes it match nothing; the new `dealerships` row is then deleted. A value that fails verification stops the link before the row is inserted. No new table or index.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -594,3 +598,4 @@ A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven smal
 | 2026-12-15 | 2.31 | Independent backup monitoring store (#1168, scoped review). |
 | 2026-12-16 | 2.32 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 2.33 | `check_unavailable` on `vin_mismatch` (#1044 review). Only this section was checked. |
+| 2026-12-16 | 2.34 | A legacy dealer's first dealership: one conditional update matching every identity field (#363 review). Only this section was checked. |

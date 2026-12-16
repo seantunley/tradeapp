@@ -6,8 +6,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 const mockApi = jest.fn<any>();
 jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a) }));
 
-import { DocumentsStep } from "@/src/redesign/onboarding/DocumentsStep";
-import { documentSummary, type UploadedDocument } from "@/src/redesign/onboarding/draft";
+import { DocumentsStep, droppedFile, uploadLabel } from "@/src/redesign/onboarding/DocumentsStep";
+import { documentSummary, uploadDocument, type UploadedDocument } from "@/src/redesign/onboarding/draft";
 
 const doc: UploadedDocument = { id: "a".repeat(32), kind: "address", label: "Proof of trading address", type: "application/pdf",
   size: 2048, uploaded_at: "2026-12-15T18:00:00+00:00" };
@@ -66,5 +66,69 @@ describe("DocumentsStep when uploads are off on the server", () => {
     expect(documentSummary([doc, { ...doc, id: "b".repeat(32) }], true)).toBe("2 files uploaded");
     expect(documentSummary([], true)).toBe("None uploaded (optional)");
     expect(documentSummary([], false)).toBeNull();
+  });
+});
+
+describe("upload progress and dropped files (#1151)", () => {
+  class FakeXhr {
+    static last: FakeXhr;
+    upload: { onprogress?: (e: any) => void } = {};
+    headers: Record<string, string> = {};
+    status = 0; responseText = ""; timeout = 0; url = ""; body: unknown;
+    onload?: () => void; onerror?: () => void; ontimeout?: () => void;
+    constructor() { FakeXhr.last = this; }
+    open(_m: string, url: string) { this.url = url; }
+    setRequestHeader(k: string, v: string) { this.headers[k] = v; }
+    send(body: unknown) { this.body = body; }
+  }
+
+  it("reports the share sent and returns the server list", async () => {
+    const real = (global as any).XMLHttpRequest;
+    (global as any).XMLHttpRequest = FakeXhr;
+    try {
+      const seen: number[] = [];
+      const blob = new Blob(["%PDF-1.4"], { type: "application/pdf" });
+      const done = uploadDocument("t".repeat(64), "address", blob, (s) => seen.push(s));
+      const xhr = FakeXhr.last;
+      expect(xhr.url).toMatch(/\/api\/access-requests\/draft\/documents\?kind=address$/);
+      expect(xhr.headers["X-Draft-Token"]).toBe("t".repeat(64));
+      expect(xhr.headers["Content-Type"]).toBe("application/pdf");
+      expect(xhr.body).toBe(blob);
+      xhr.upload.onprogress!({ lengthComputable: true, loaded: 25, total: 100 });
+      xhr.upload.onprogress!({ lengthComputable: false, loaded: 50, total: 0 });
+      xhr.status = 201; xhr.responseText = JSON.stringify({ document: doc, documents: [doc] });
+      xhr.onload!();
+      expect(await done).toEqual([doc]);
+      expect(seen).toEqual([0.25, 1]);
+    } finally { (global as any).XMLHttpRequest = real; }
+  });
+
+  it("shows the server reason when an upload is refused, and a plain message when the connection drops", async () => {
+    const real = (global as any).XMLHttpRequest;
+    (global as any).XMLHttpRequest = FakeXhr;
+    try {
+      const refused = uploadDocument("t".repeat(64), "other", new Blob(["x"]), () => undefined);
+      FakeXhr.last.status = 422; FakeXhr.last.responseText = JSON.stringify({ detail: "Upload a PDF, JPEG or PNG file." });
+      FakeXhr.last.onload!();
+      await expect(refused).rejects.toThrow("Upload a PDF, JPEG or PNG file.");
+      const lost = uploadDocument("t".repeat(64), "other", new Blob(["x"]), () => undefined);
+      FakeXhr.last.onerror!();
+      await expect(lost).rejects.toThrow(/didn.t finish/);
+    } finally { (global as any).XMLHttpRequest = real; }
+  });
+
+  it("refuses a dropped file of another type before any upload", async () => {
+    const file = Object.assign(new Blob(["hello"], { type: "text/plain" }), { name: "notes.txt" }) as File;
+    await expect(droppedFile(file)).rejects.toThrow("Upload a PDF, JPEG or PNG file.");
+    const pdf = Object.assign(new Blob(["%PDF-1.4"], { type: "" }), { name: "Registration.PDF" }) as File;
+    await expect(droppedFile(pdf)).resolves.toBe(pdf);
+  });
+
+  it("labels the upload button by its stage", () => {
+    expect(uploadLabel(null, false)).toBe("Upload file");
+    expect(uploadLabel(null, true)).toBe("Add another file");
+    expect(uploadLabel("preparing", false)).toBe("Preparing…");
+    expect(uploadLabel(0.456, false)).toBe("Uploading 46%");
+    expect(uploadLabel(1, false)).toBe("Checking…");
   });
 });
