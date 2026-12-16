@@ -9,17 +9,27 @@ import { Badge, photos } from "./PickerArt";
 
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(x, high));
 
-function arrange(w: number, h: number, step: number, count: number, columns: number) {
+// Fractions of the shorter cell dimension. Even a page of favourites needs space to move.
+const makeDiameter = .82;
+const denseDiameter = .90;
+
+function arrange(w: number, h: number, step: number, count: number) {
   const wide = w > 1.42 * h;
+  // Reflow the same twelve makes on rotation. Leave space between the centres for drift.
+  const columns = w >= 2 * h ? 6 : w >= h ? 4 : 3;
   const n = Math.ceil(count / columns);
   const rows = step === 0 ? Array.from({ length: n }, (_, i) => Math.ceil((i + 1) * count / n) - Math.ceil(i * count / n))
     : step === 1 ? (wide ? [4] : [2, 2]) : (wide ? [3, 2] : [2, 1, 2]);
-  const size = Math.min(w / (Math.max(...rows) + (step === 2 ? .58 : .32)), h / (rows.length + .15), step ? 220 : 157);
-  const width = Math.min(w, size * (Math.max(...rows) + .7)), height = Math.min(h, (rows.length + .55) * size);
+  const across = Math.max(...rows);
+  const size = step === 0
+    ? Math.min(157, makeDiameter * Math.min(w / across, h / rows.length))
+    : Math.min(220, w / (across + (step === 2 ? .58 : .32)), h / (rows.length + .15));
+  const width = Math.min(w, size * (step === 0 ? across * 1.65 : across + .7));
+  const height = Math.min(h, size * (step === 0 ? rows.length * 1.65 : rows.length + .55));
   return rows.flatMap((count, r) => Array.from({ length: count }, (_, j) => {
     const x = w / 2 + ((j + .5) / count - .5) * width;
     const y = h / 2 + ((r + .5) / rows.length - .5) * height;
-    return { ax: x, ay: y, x, y, size, d: size, dx: new Animated.Value(x), dy: new Animated.Value(y),
+    return { ax: x, ay: y, x, y, size, d: size, dx: new Animated.Value(x - size / 2), dy: new Animated.Value(y - size / 2),
       tilt: new Animated.Value(0), scale: new Animated.Value(1), held: false };
   }));
 }
@@ -27,13 +37,16 @@ function arrange(w: number, h: number, step: number, count: number, columns: num
 type Ball = ReturnType<typeof arrange>[number];
 
 // Keep animation out of React state. A dragged sphere displaces its neighbours, then eases back.
-function move(balls: Ball[], w: number, h: number, targets: number[], t: number, still: boolean) {
+function move(balls: Ball[], w: number, h: number, targets: number[], t: number, still: boolean, makes: boolean) {
   balls.forEach((a, i) => {
     a.d += (targets[i] * a.size - a.d) * (still ? 1 : .24);
     if (a.held) return;
-    const drift = still ? 0 : a.size * .17;
-    a.x += (a.ax + Math.sin(t / 576 + i * 2.4) * drift - a.x) * .12;
-    a.y += (a.ay + Math.cos(t / 673 + i * 2.4) * drift - a.y) * .12;
+    if (still) { a.x = a.ax; a.y = a.ay; return; }
+    // Stagger the rise and sway so adjacent makes don't float in lockstep.
+    const sway = makes ? .27 * Math.sin(t / (800 + i % 4 * 91) + i * 2.4) : .17 * Math.sin(t / 576 + i * 2.4);
+    const bob = makes ? .33 * Math.cos(t / (630 + i % 5 * 48) + i * 1.62) : .17 * Math.cos(t / 673 + i * 2.4);
+    a.x += (a.ax + sway * a.size - a.x) * .12;
+    a.y += (a.ay + bob * a.size - a.y) * .12;
   });
   for (let pass = 0; pass < 6; pass++) {
     balls.forEach((a, i) => {
@@ -152,9 +165,8 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
   </Animated.View>;
 }
 
-export function PickBubbles({ names, step, columns = 3, picks, onPick, onArea }: {
-  names: string[]; step: number; columns?: number; picks: Picks; onPick: (key: string, pass: boolean) => void;
-  onArea?: (width: number, height: number) => void;
+export function PickBubbles({ names, step, picks, onPick }: {
+  names: string[]; step: number; picks: Picks; onPick: (key: string, pass: boolean) => void;
 }) {
   const [{ width, height }, measure] = useState({ width: 0, height: 0 });
   const [still, reduce] = useState(false);
@@ -163,29 +175,32 @@ export function PickBubbles({ names, step, columns = 3, picks, onPick, onArea }:
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", reduce);
     return () => sub.remove();
   }, []);
-  const balls = useMemo(() => width && height && names.length ? arrange(width, height, step, names.length, columns) : [],
-    [width, height, step, names.length, columns]);
+  const balls = useMemo(() => width && height && names.length ? arrange(width, height, step, names.length) : [],
+    [width, height, step, names.length]);
   useEffect(() => {
     if (!balls.length) return;
     const targets = names.map(name => {
       const v = picks[pickKey(name)];
       return v === 2 ? (step ? 1.2 : 1.32) : v === 1 ? 1.13 : v === -1 ? .78 : 1;
     });
-    // Fit dense selections even when every bubble is a favourite.
-    const demand = targets.reduce((sum, n) => sum + n * n, 0) * balls[0].size ** 2;
-    const fit = Math.min(1, Math.sqrt(width * height * .84 / demand));
+    // Scale the page together so favourites stay larger than likes.
+    const demand = targets.reduce((sum, n) => sum + n * n, 0);
+    const budget = step === 0 && balls.length > 1
+      ? balls.length * (denseDiameter / makeDiameter) ** 2
+      : width * height * .84 / balls[0].size ** 2;
+    const fit = Math.min(1, Math.sqrt(budget / demand));
     const sizes = targets.map(v => v * fit);
     let frame = 0, last = -100;
     const tick = (t: number) => {
-      if (t - last >= 30) { move(balls, width, height, sizes, t, still); last = t; }
+      if (t - last >= 30) { move(balls, width, height, sizes, t, still, step === 0); last = t; }
       if (!still) frame = requestAnimationFrame(tick);
     };
-    tick(0);
+    if (still) tick(0);
+    else frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [balls, names, picks, step, width, height, still]);
   return <View testID="pick-area" style={{ flex: 1, minHeight: step ? 245 : 325 }} onLayout={({ nativeEvent: { layout } }) => {
     measure(layout);
-    onArea?.(layout.width, layout.height);
   }}>
     {balls.map((a, index) => {
       const key = pickKey(names[index]);
