@@ -15,6 +15,8 @@ import { authGeneration } from "@/src/context/authGeneration";
 
 const AT_ONCE = 3;
 const KEEP = 10; // photos remembered that no open form holds (removed, replaced, an earlier form's): the oldest go first
+const RETRIES = 2; // sends again after a definite refusal (#1023)
+const MAX_WAIT_MS = 60_000; // a longer Retry-After: leave it to Submit's fallback instead of holding the photo
 
 type State = { generation: number; status: "waiting" | "uploading" | "done" | "failed"; ref?: string; done: Promise<void> };
 const photos = new Map<string, State>(); // by data URL: the form's own string, so nothing is copied
@@ -68,22 +70,37 @@ export function uploadInBackground(dataUrl: string): void {
   const state: State = { generation, status: "waiting", done: new Promise((r) => (settle = r)) };
   photos.delete(dataUrl); // an earlier session's: this one is the newest again
   photos.set(dataUrl, state);
-  queue.push(async () => {
+  let tries = 0;
+  const attempt = async () => {
     state.status = "uploading";
+    let again = 0;
     if (authGeneration() === generation) {
       try {
         state.ref = await send(dataUrl, generation);
         state.status = "done";
-      } catch {
-        // A lost answer can already have created an upload reference. Keep the original
-        // for Submit's existing fallback without automatically repeating this POST.
-        state.status = "failed";
+      } catch (e: any) {
+        // A definite refusal (429 or 503 with Retry-After, or apiFetch's cooldown from one) stored nothing, so it is
+        // sent again once that time has passed, a bounded number of times (#1023). Anything else (a lost answer can
+        // already have created an upload reference) keeps the original for Submit's fallback, never sent again here.
+        const wait = Number(e?.retryAfterMs) || 0;
+        if (wait > 0 && wait <= MAX_WAIT_MS && tries < RETRIES) {
+          tries += 1;
+          again = wait;
+          state.status = "waiting";
+        } else state.status = "failed";
       }
     } else state.status = "failed";
     running -= 1;
-    settle();
+    if (again) {
+      setTimeout(() => {
+        if (authGeneration() === generation && photos.get(dataUrl) === state) queue.push(attempt);
+        else { state.status = "failed"; settle(); }  // the session ended, or the photo was let go: no more tries
+        next();
+      }, again);
+    } else settle();
     next();
-  });
+  };
+  queue.push(attempt);
   next();
 }
 

@@ -72,15 +72,48 @@ describe("background photo uploads", () => {
     expect(mockCalls[3].generation).toBe(authGeneration());
   });
 
-  it.each([429, 503, 0])("never repeats a refused or uncertain POST (status %s)", async status => {
+  it.each([0, 500])("never repeats an uncertain POST (status %s, no Retry-After)", async status => {
     jest.useFakeTimers();
     up.uploadInBackground(photo(8));
     await jest.advanceTimersByTimeAsync(0);
-    mockCalls[0].reject(Object.assign(new Error("busy"), { status, retryAfterMs: 60_000 }));
+    mockCalls[0].reject(Object.assign(new Error("lost"), { status }));
     await jest.advanceTimersByTimeAsync(90_000);
     expect(mockCalls).toHaveLength(1);
     expect(up.uploadStatus(photo(8))).toBe("failed");
     expect(await up.withUploadRefs({ front: photo(8) }, 0)).toEqual({ front: photo(8) });
+  });
+
+  it.each([429, 503])("after a definite refusal (status %s) sends again once Retry-After has passed, at most twice (#1023)", async status => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(9));
+    await jest.advanceTimersByTimeAsync(0);
+    const busy = () => Object.assign(new Error("busy"), { status, retryAfterMs: 5_000 });
+    mockCalls[0].reject(busy());
+    await jest.advanceTimersByTimeAsync(4_000);
+    expect(mockCalls).toHaveLength(1);                 // not before the server's time
+    expect(up.uploadStatus(photo(9))).toBe("waiting");
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(mockCalls).toHaveLength(2);
+    mockCalls[1].reject(busy());
+    await jest.advanceTimersByTimeAsync(5_000);
+    mockCalls[2].reject(busy());
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(mockCalls).toHaveLength(3);                 // bounded: Submit's fallback sends the photo itself
+    expect(up.uploadStatus(photo(9))).toBe("failed");
+  });
+
+  it("a retry waiting for its time is dropped when the session changes, and a long Retry-After isn't waited for", async () => {
+    jest.useFakeTimers();
+    up.uploadInBackground(photo(10));
+    up.uploadInBackground(photo(11));
+    await jest.advanceTimersByTimeAsync(0);
+    mockCalls[0].reject(Object.assign(new Error("busy"), { status: 429, retryAfterMs: 5_000 }));
+    mockCalls[1].reject(Object.assign(new Error("busy"), { status: 429, retryAfterMs: 120_000 }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(up.uploadStatus(photo(11))).toBe("failed");
+    bumpAuthGeneration();
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(mockCalls).toHaveLength(2);
   });
 
   it("a refused upload belongs only to the session that sent it", async () => {

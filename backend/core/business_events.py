@@ -109,6 +109,15 @@ VIEW_FILTERS = {"entity_id": _ID, "actor_id": _ID, "dealership_id": _ID, "reques
                 "since": _WHEN, "until": _WHEN, "errors_only": _FLAG}
 
 
+# Events nothing emits any more, kept so older entries can still be found by action (#638, owner 8 Dec 2026). The
+# filter lists them after the live events in their group, marked "retired". Never emitted: a test checks.
+RETIRED: dict[str, tuple[str, str]] = {
+    "submission.priced": ("Submissions", "TradeAPP priced a car (retired: TradeAPP no longer prices cars, #331)"),
+    "submission.repriced": ("Submissions", "TradeAPP changed a car's price (retired, #331)"),
+    "cover.expired": ("Covers", "A cover closed after 14 days (retired: covers no longer expire, #454)"),
+}
+
+
 # Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
 SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",

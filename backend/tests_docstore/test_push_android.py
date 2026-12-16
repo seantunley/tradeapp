@@ -39,11 +39,11 @@ def _send(monkeypatch, image):
 def test_android_push_has_the_accent_and_the_logo_image_when_configured(monkeypatch):
     logo = "https://tradeapp.example/icons/icon-192.png"
     android = _send(monkeypatch, logo)
-    assert android == {"priority": "high", "notification": {"color": "#B0F800", "image": logo}}
+    assert android == {"priority": "high", "notification": {"color": "#22C78A", "image": logo}}
 
 
 def test_no_image_without_a_valid_https_url(monkeypatch):
     for value in (None, "", "http://tradeapp.example/icons/icon-192.png", "javascript:alert(1)", "https://" + "x" * 600):
         android = _send(monkeypatch, value)
-        assert android["notification"] == {"color": "#B0F800"}, value
+        assert android["notification"] == {"color": "#22C78A"}, value
         assert android["priority"] == "high"

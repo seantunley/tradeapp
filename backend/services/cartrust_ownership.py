@@ -173,7 +173,8 @@ def _keep_known_owners(status: str, summary: Optional[dict], existing_status: An
     old = [r for r in existing.get("timeline") or [] if isinstance(r, dict)]
     seen = {_row_key(r) for r in old}
     new = [r for r in summary.get("timeline") or [] if isinstance(r, dict) and _row_key(r) not in seen]
-    return {**existing, "timeline": sorted(old + new, key=lambda r: r.get("date_iso") or "", reverse=True)}
+    merged = sorted(old + new, key=lambda r: r.get("date_iso") or "", reverse=True)
+    return {**existing, "timeline": merged[:MAX_OWNERS]}  # newest kept: repeated deliveries can't grow it (#1094)
 
 
 def ownership_fields(status: str, summary: Optional[dict], existing_status: Any, source: str,

@@ -28,7 +28,9 @@ def test_the_days_are_chosen_on_loading_and_kept_or_changed_on_a_resubmit(monkey
         assert (await stored((await load()).json()["id"]))["feed_days"] == 14
         assert [(await load(feed_days=n)).status_code for n in (0, 31, -7, 7.5, 7.0, "7", "soon", True, [7])] == [422] * 9
         assert [(await stored((await load(feed_days=n)).json()["id"]))["feed_days"] for n in (1, 30)] == [1, 30]
-        assert (await api.get("/api/app-config")).json()["features"]["feed_days"] is True  # the app offers the choice on this
+        features = (await api.get("/api/app-config")).json()["features"]
+        assert features["feed_days"] is True  # the app offers the choice on this
+        assert features["billing"] is False  # billing off in tests: managers' apps skip the account read (#924)
         sid = (await load(feed_days=21)).json()["id"]
         mine = next(s for s in (await api.get("/api/submissions/my", headers=a)).json()["submissions"] if s["id"] == sid)
         assert datetime.fromisoformat(mine["feed_until"]) - datetime.fromisoformat(mine["created_at"]) == timedelta(days=21)

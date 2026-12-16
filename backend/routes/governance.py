@@ -238,10 +238,12 @@ async def admin_scan_now(current: dict = Depends(require_admin)):
 @router.get("/admin/audit/events")
 async def admin_audit_events(current: dict = Depends(require_admin)):
     """The named business events (#282), grouped, for the audit screen's filter."""
-    from core.business_events import EVENTS
+    from core.business_events import EVENTS, RETIRED
     groups: dict[str, list] = {}
     for name, (group, meaning) in EVENTS.items():
         groups.setdefault(group, []).append({"event": name, "meaning": meaning})
+    for name, (group, meaning) in RETIRED.items():  # after the live ones in each group (#638)
+        groups.setdefault(group, []).append({"event": name, "meaning": meaning, "retired": True})
     return {"groups": [{"group": g, "events": items} for g, items in groups.items()]}
 
 

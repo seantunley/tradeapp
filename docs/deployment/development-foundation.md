@@ -4,7 +4,7 @@ Scope: one shared development instance, synthetic data only, no HA claim. Do not
 
 - Neon: PostgreSQL 18, Frankfurt, `tradeapp-dev`, default branch `development`, direct (not pooler) connection, 0.25–2 CU, suspend after five minutes.
 - Railway: Amsterdam, `tradeapp-api`, 1 replica / 2 vCPU / 4 GB limits, serverless off; project environment development.
-- Vercel: root `mobile`, Other preset, Node 22, build `yarn build:web` (set by `mobile/vercel.json`: `expo export --platform web --output-dir dist --clear`, then a check that fails the build unless `dist/zxing_reader.wasm`, the web barcode reader's WebAssembly that the install copies into `public/`, is real WebAssembly), output `dist`, install from yarn lock. The browser API URL is `https://tradeapp-api-development.up.railway.app` (no slash).
+- Vercel: root `mobile`, Other preset, Node 22, build `yarn build:web` (set by `mobile/vercel.json`: `expo export --platform web --output-dir dist --clear`, then a check that fails the build unless `dist/zxing_reader.wasm`, the web barcode reader's WebAssembly that the install copies into `public/`, is real WebAssembly), output `dist`, install from yarn lock. The browser's API address is the Cloudflare Worker, `https://tradeapp-test.infrastructure-040.workers.dev` (no slash; CI's `EXPO_PUBLIC_BACKEND_URL`), which forwards to Railway (#1074).
 - GitHub: main is the reviewed development deployment source. Preview builds must not use the shared API for destructive or billing tests.
 
 ## Railway setup
@@ -42,6 +42,10 @@ Under Build > Watch Paths, enter these repository-root-relative patterns, one pe
 /backend/**
 /mobile/assets/images/logo-tradeapp.png
 /mobile/assets/make-icons/**
+/mobile/assets/images/logo-tradeapp-on-light.png
+/mobile/assets/images/condition-*.webp
+/mobile/assets/images/body-panels.*
+/mobile/assets/make-logos/**
 /.dockerignore
 ```
 
@@ -80,7 +84,6 @@ After both the Operations audit fixes and economy mode are merged and CI is gree
 - Background jobs let the database sleep in economy mode (`core/economy.interval`):
   - **Routine jobs** share one wake-up every six hours, at 00:00, 06:00, 12:00 and 18:00 UTC: the scan-link and scan-event purges, the weekly-summary check, and the trash, access-request and system-log retention sweeps. Each still runs once at start-up.
   - **The notice queue** no longer sweeps every 15 seconds. It wakes when a notice is committed (`docstore.after_commit`) or when a retry falls due.
-  - **The cover expiry sweep** wakes a second after the next active cover falls due. Reopening a deal outcome, which can make an older cover active again, wakes it too. A cover that failed to close is retried every 10 minutes.
   - **Turning it off:** `APP_ECONOMY_MODE=false` (the production default) restores the normal intervals on the next restart; nothing else changes.
 - Economy mode permits up to 10 seconds for connection acquisition, 15 seconds for readiness/snapshot/TLS diagnostics and 20 seconds for detailed database diagnostics; the Operations client permits 45 seconds. These are bounded cold-start allowances, not a guarantee of successful wake-up. A genuine timeout still fails readiness. Connection establishment and cold starts can increase observed latency even when the database is healthy. The startup log and the submissions/cover screens warn that economy mode is active; their manual refresh actions remain available. The ticker labels its data as a snapshot.
 - External development uptime probes should use /api/operations/live, which checks process reachability without checking the database. /api/operations/ready still checks the database and is required as Railway's deployment gate. Liveness alone is not end-to-end availability.
@@ -88,7 +91,7 @@ After both the Operations audit fixes and economy mode are merged and CI is gree
 
 ### Commercial production launch — mandatory reversal checklist
 
-- [ ] Railway production: set APP_ECONOMY_MODE=false (or remove it). Redeploy, confirm normal pool settings, standard readiness and diagnostic timeouts, the background jobs back on their normal intervals (notice queue 15 s, cover expiry 10 min), active primary database/TLS/pool and configured HTTPS probes and live threshold refresh in the background collector.
+- [ ] Railway production: set APP_ECONOMY_MODE=false (or remove it). Redeploy, confirm normal pool settings, standard readiness and diagnostic timeouts, the background jobs back on their normal intervals (notice queue 15 s; covers no longer expire, #455), active primary database/TLS/pool and configured HTTPS probes and live threshold refresh in the background collector.
 - [ ] Railway production: remove APP_STAGE (or set it to production); confirm the AI cockpit shows the ChatGPT subscription as switched off and every request uses the OpenAI API key.
 - [ ] Vercel production: remove EXPO_PUBLIC_APP_ECONOMY_MODE or set it to false; rebuild/redeploy, confirm normal Operations, security and list polling.
 - [ ] Neon production: separate database project/credentials; choose capacity and suspension policy based on load tests and availability targets. Do not carry development Free-tier limits or scale-to-zero assumptions into production.

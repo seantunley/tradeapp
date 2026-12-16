@@ -317,3 +317,62 @@ def test_a_failure_after_the_stock_row_is_trashed_keeps_the_row_and_the_link(mon
         assert await db[trash.TRASH].count_documents({"entity_id": stock_id}) == 1
 
     run(monkeypatch, scenario)
+
+
+def test_stock_checks_run_again_under_the_lock(monkeypatch):
+    """#1137: what a transfer or edit checked before the lock is checked again under it, so a change committed while
+    the request waited (rights removed, offer cleared, stock number taken) is seen. A null link counts as none."""
+    import contextlib
+    from routes import stock
+
+    real_guard = stock.write_guard
+    meanwhile = {"do": None}
+
+    @contextlib.asynccontextmanager
+    async def guard_after_change(dealership_id, current):
+        if meanwhile["do"]:
+            await meanwhile["do"]()  # committed while this request waited for the lock
+        async with real_guard(dealership_id, current):
+            yield
+
+    monkeypatch.setattr(stock, "write_guard", guard_after_change)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        _, kept = await _stocked_car(api, db, a, "K1")
+
+        async def fresh_car():
+            sid = (await api.post("/api/submissions", headers=a, json=CAR)).json()["id"]
+            offer = await api.patch(f"/api/submissions/{sid}/deal", headers=a, json={"dealer_offer_zar": 90000})
+            assert offer.status_code == 200, offer.text
+            return sid
+
+        async def move(sid, number):
+            moved = await api.post(f"/api/submissions/{sid}/transfer-to-stock", headers=a,
+                                   json={"stock_number": number, "target_sell_price_zar": 1})
+            meanwhile["do"] = None
+            return moved.status_code
+
+        out = {}
+        sid = await fresh_car()
+        meanwhile["do"] = lambda: db.users.update_one({"id": "ua"}, {"$set": {"is_manager": False, "is_pricing_agent": False}})
+        out["rights removed"] = await move(sid, "N1")
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_manager": True}})
+        meanwhile["do"] = lambda: db.submissions.update_one({"id": sid}, {"$set": {"deal.dealer_offer_zar": None, "priced_at": None,
+                                                                                   "dealer_offer_zar": None}})
+        out["offer cleared"] = await move(sid, "N2")
+        sid2 = await fresh_car()
+        meanwhile["do"] = lambda: db.stock_items.insert_one({"id": "other", "dealership_id": "DA", "stock_number": "N3",
+                                                             "sold": False, "submission_id": "elsewhere"})
+        out["number taken"] = await move(sid2, "N3")
+        await db.submissions.update_one({"id": sid2}, {"$set": {"stock_item_id": None}})
+        out["null link"] = await move(sid2, "N4")
+        meanwhile["do"] = lambda: db.stock_items.update_one({"id": "other"}, {"$set": {"stock_number": "N5"}})
+        out["edit to a taken number"] = (await api.patch(f"/api/stock/{kept}", headers=a, json={"stock_number": "N5"})).status_code
+        meanwhile["do"] = None
+        out["rows"] = await db.stock_items.count_documents({"dealership_id": "DA"})
+        return out
+
+    out = run(monkeypatch, scenario)
+    assert out == {"rights removed": 403, "offer cleared": 400, "number taken": 409, "null link": 200,
+                   "edit to a taken number": 409, "rows": 3}, out

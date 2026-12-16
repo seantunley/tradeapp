@@ -71,6 +71,18 @@ def test_permission_toggles_take_effect_immediately(monkeypatch):
     assert out["before"] == (403, 403) and out["granted"] == (200, 200) and out["removed"] == (403, 403)
 
 
+def test_a_permission_that_is_not_true_or_false_is_refused(monkeypatch):
+    """#1089: "false", 0 and null were read as bool(...), so "false" granted the permission."""
+    async def scenario(api, tokens, db):
+        adm, url = auth(tokens["admin"]), "/api/admin/users/ua/permissions"
+        codes = [(await api.patch(url, json={"is_manager": bad}, headers=adm)).status_code for bad in ("false", 0, None)]
+        stored = await db.users.find_one({"id": "ua"}, {"_id": 0, "is_manager": 1})
+        return codes, stored
+
+    codes, stored = run(monkeypatch, scenario)
+    assert codes == [400, 400, 400] and not stored.get("is_manager")
+
+
 def test_overlapping_permission_changes_both_stick(monkeypatch):
     """#1085: two admins (or two tabs) change different flags on the same person at the same moment. Each request
     holds its transaction open a moment after writing, so the other one's read lands inside it: without the locked

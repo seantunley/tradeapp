@@ -222,6 +222,13 @@ async def _car_stock_lock(sub_id: Optional[str], dealership_id: Optional[str], c
     from routes.submission_edits import cover_state_lock
     await docstore.prepare(db, ["submissions", "stock_items", trash.TRASH])  # before the transaction takes its connection
     async with write_guard(dealership_id, current):
+        # Every caller needs a manager. The session's flag was read when the request started; write_guard has just
+        # locked the user row, so an admin removing the right meanwhile has committed or waits (#1137).
+        if current.get("role") != "admin":
+            me = await db.users.find_one({"id": current.get("id")}, {"_id": 0, "role": 1, "is_manager": 1,
+                                                                    "is_pricing_agent": 1})
+            if not me or not is_manager(me):
+                raise HTTPException(403, "Only managers can change stock.")
         if sub_id:
             await docstore.lock(cover_state_lock(sub_id))
         yield
@@ -234,6 +241,18 @@ def _being_replaced(sub: dict) -> Optional[str]:
     if sub.get("retracted") is True:
         return "This vehicle has been replaced by a new version."
     return None
+
+
+def _require_fully_valued(sub: dict) -> None:
+    """A car moves into stock only once it has a price: TradeAPP's (``priced_at``) or the dealer's own offer."""
+    offer = (sub.get("deal") or {}).get("dealer_offer_zar") or sub.get("dealer_offer_zar") or 0
+    try:
+        offer = int(offer or 0)
+    except Exception:  # silent-ok: a value that won't read counts as no offer
+        offer = 0
+    if not sub.get("priced_at") and offer <= 0:
+        raise HTTPException(400, "This valuation has not been fully valued yet — enter your own dealer offer or wait "
+                                 "for TradeAPP to price the vehicle before transferring to stock.")
 
 
 def _norm_stock_number(raw: str) -> str:
@@ -350,19 +369,7 @@ async def transfer_to_stock(
     # Aug 2026 update: either TradeAPP's price OR a dealer-committed
     # offer is enough. Some dealerships close deals off their own
     # valuation without waiting for TradeAPP to price the file.
-    _deal = sub.get("deal") or {}
-    _dealer_offer = _deal.get("dealer_offer_zar") or sub.get("dealer_offer_zar") or 0
-    try:
-        _dealer_offer_int = int(_dealer_offer or 0)
-    except Exception:  # silent-ok: display fallback for a value that won't format
-        _dealer_offer_int = 0
-    if not sub.get("priced_at") and _dealer_offer_int <= 0:
-        raise HTTPException(
-            400,
-            "This valuation has not been fully valued yet — enter your "
-            "own dealer offer or wait for TradeAPP to price the vehicle "
-            "before transferring to stock.",
-        )
+    _require_fully_valued(sub)
 
     # Rule 3 — already transferred?
     if sub.get("stock_item_id"):
@@ -418,13 +425,17 @@ async def transfer_to_stock(
     async with _car_stock_lock(sid, dealership_id, current):
         # Checked again under the car's lock (#1117 review): not being saved as a new version, not replaced, not
         # already in stock. An edit of the car takes the same lock, so it can't trash or replace it meanwhile.
-        held = await db.submissions.find_one({"id": sid}, car_fields("stock_item_id", "retracted", "resubmit_in_progress"))
+        held = await db.submissions.find_one({"id": sid}, car_fields(
+            "stock_item_id", "retracted", "resubmit_in_progress", "deal", "dealer_offer_zar", "priced_at"))
         if not held:
             raise HTTPException(404, "Valuation not found")
         if _being_replaced(held):
             raise HTTPException(409, _being_replaced(held))
         if held.get("stock_item_id"):
             raise HTTPException(400, "This valuation is already in the stock list.")
+        _require_fully_valued(held)  # an offer cleared meanwhile (#1137)
+        if await _stock_number_taken(dealership_id, stock_number):  # the dealership's write lock is held (#1137)
+            raise HTTPException(409, f"Stock number '{stock_number}' is already in use at this dealership.")
         try:
             await db.stock_items.insert_one(doc)
         except Exception as e:  # unique (submission_id): a double click lost the race (RTE-14)
@@ -434,8 +445,8 @@ async def transfer_to_stock(
 
         # Flag the submission so the vehicle-detail screen shows the badge
         # and locks the My Offer price.
-        linked = await db.submissions.update_one(
-            {"id": sid, "stock_item_id": {"$exists": False}},
+        linked = await db.submissions.update_one(  # an explicit null counts as not linked, as above (#1137)
+            {"id": sid, "$or": [{"stock_item_id": {"$exists": False}}, {"stock_item_id": None}]},
             {
                 "$set": {
                     "stock_item_id": new_id,
@@ -648,6 +659,9 @@ async def patch_stock(
             raise HTTPException(404, "Stock item not found")
         if rows[0].get("sold") is True:
             raise HTTPException(400, "Sold vehicles cannot be edited from the stock list.")
+        sn = payload.get("stock_number")
+        if sn and sn != rows[0].get("stock_number") and await _stock_number_taken(item.get("dealership_id"), sn, exclude_id=sid):
+            raise HTTPException(409, f"Stock number '{sn}' is already in use.")  # again, under the write lock (#1137)
         await db.stock_items.update_one({"id": sid}, {"$set": payload})
         # Denormalised stock_number on the submission for the badge, only while it still links this row.
         if "stock_number" in payload and item.get("submission_id"):

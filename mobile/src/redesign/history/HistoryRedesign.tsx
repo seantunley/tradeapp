@@ -323,7 +323,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   return (
     <Page onEnd={h.tab === "mine" ? h.onEnd : undefined} testID="history-page">
       <PageHead title="History" sub={<DealOutcomesLink />} right={
-        h.tab === "mine" ? <Btn small icon="download" label={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
+        h.tab === "mine" ? <Btn small icon="download" label={`Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
       } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
       <Top h={h} g={g} />
       {h.tab === "mine" ? (
