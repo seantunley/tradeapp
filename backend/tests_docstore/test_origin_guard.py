@@ -10,6 +10,7 @@ from core.origin_guard import (HEADER, CLIENT_IP_HEADER, CLIENT_IP_SCOPE_KEY,
 
 
 SECRET = b"unit-test-only-" + b"x" * 50
+RECOVERY_SECRET = b"unit-test-recovery-" + b"y" * 50
 
 
 class OriginGuardTests(unittest.TestCase):
@@ -25,7 +26,7 @@ class OriginGuardTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def run_request(self, *, mode="enforce", path="/api/auth/login", method="POST",
-                    headers=(), kind="http", downstream_status=200, secret=SECRET):
+                    headers=(), kind="http", downstream_status=200, secret=SECRET, recovery_secret=b""):
         sent, seen, reads = [], [], []
 
         async def receive():
@@ -43,7 +44,7 @@ class OriginGuardTests(unittest.TestCase):
                             "headers": []})
                 await send({"type": "http.response.body", "body": message["body"]})
 
-        middleware = OriginGuardMiddleware(app, OriginGuardSettings(mode, secret))
+        middleware = OriginGuardMiddleware(app, OriginGuardSettings(mode, secret, recovery_secret))
         scope = {"type": kind, "path": path, "method": method, "headers": list(headers)}
         asyncio.run(middleware(scope, receive, send))
         return sent, seen, reads
@@ -76,6 +77,28 @@ class OriginGuardTests(unittest.TestCase):
             settings = OriginGuardSettings.from_env()
         self.assertEqual(settings.secret, SECRET)
         self.assertNotIn(SECRET.decode(), repr(settings))
+
+    def test_recovery_uses_a_separate_development_only_credential(self):
+        env = {"APP_ENV": "development", "TRADEAPP_ORIGIN_MODE": "enforce",
+               "TRADEAPP_ORIGIN_SECRET": SECRET.decode(),
+               "TRADEAPP_RECOVERY_ORIGIN_SECRET": RECOVERY_SECRET.decode()}
+        with patch.dict(os.environ, env, clear=True):
+            settings = OriginGuardSettings.from_env()
+        self.assertNotIn(RECOVERY_SECRET.decode(), repr(settings))
+        for overrides in ({"APP_ENV": "production"}, {"TRADEAPP_ORIGIN_MODE": "off"},
+                          {"TRADEAPP_RECOVERY_ORIGIN_SECRET": SECRET.decode()}):
+            with patch.dict(os.environ, {**env, **overrides}, clear=True), self.assertRaises(RuntimeError):
+                OriginGuardSettings.from_env()
+        for key in (SECRET, RECOVERY_SECRET):
+            sent, seen, _ = self.run_request(recovery_secret=settings.recovery_secret,
+                                             headers=((HEADER, key), (CLIENT_IP_HEADER, b"8.8.8.8")))
+            self.assertEqual(sent[0]["status"], 200)
+            self.assertEqual(seen[0]["headers"], [])
+        for recovery, headers in ((b"", ((HEADER, RECOVERY_SECRET),)),
+                                  (settings.recovery_secret, ((HEADER, SECRET), (HEADER, RECOVERY_SECRET)))):
+            sent, _, reads = self.run_request(recovery_secret=recovery, headers=headers)
+            self.assertEqual(sent[0]["status"], 403)
+            self.assertEqual(reads, [])
 
     def test_rejects_missing_wrong_duplicate_and_combined_headers_before_read(self):
         for headers in ((), ((HEADER, b"wrong"),), ((HEADER, SECRET), (HEADER, SECRET)),

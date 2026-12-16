@@ -421,6 +421,10 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existi
 
 The card projection requires no new setting. LIVE_LISTINGS_ENABLED still controls external searches. MARKET_LISTINGS_STORE only permits remembering a search when the existing eligibility and ownership checks also succeed. A card can overlap this write with its read. The route waits for both before returning. Turning storage off removes that branch entirely.
 
+## Development recovery gateway settings (#1176)
+
+`TRADEAPP_RECOVERY_ORIGIN_SECRET` is an optional development API secret. Configure a separate value in Railway and in the AWS Secrets Manager entry selected by the isolated site stack's `RecoveryApiSecretName` parameter. `RecoveryTesterIps` names permitted tester egress addresses. None of these settings are shipped in a browser bundle. The [recovery runbook](../modules/web-recovery.md#independent-development-api-for-the-drill) describes prerequisites and rotation.
+
 ## Revision history
 
 | Date | Version | Change |

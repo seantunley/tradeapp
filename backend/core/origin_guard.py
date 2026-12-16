@@ -120,6 +120,7 @@ def visitor_ip(raw: bytes):
 class OriginGuardSettings:
     mode: str
     secret: bytes = field(repr=False)
+    recovery_secret: bytes = field(default=b"", repr=False)
 
     @classmethod
     def from_env(cls):
@@ -134,7 +135,13 @@ class OriginGuardSettings:
             )
         # Off mode tolerates an unconfigured secret; a strong configured secret
         # can still authenticate Worker-provided visitor IPs during migration.
-        return cls(mode, value.encode("utf-8"))
+        recovery = os.environ.get("TRADEAPP_RECOVERY_ORIGIN_SECRET", "")
+        if recovery:
+            if os.environ.get("APP_ENV", "production").strip().lower() != "development":
+                raise RuntimeError("The recovery credential is restricted to the development API.")
+            if mode != "enforce" or not recovery.isascii() or not strong_secret(recovery.encode("ascii")) or recovery == value:
+                raise RuntimeError("Configure a separate strong recovery origin credential.")
+        return cls(mode, value.encode("utf-8"), recovery.encode("utf-8"))
 
 
 class OriginGuardMiddleware:
@@ -158,9 +165,11 @@ class OriginGuardMiddleware:
         health = (scope["type"] == "http"
                   and scope.get("method") in ("GET", "HEAD")
                   and scope.get("path") in HEALTH_PATHS)
-        valid = (strong_secret(self.settings.secret)
-                 and len(values) == 1
-                 and hmac.compare_digest(values[0], self.settings.secret))
+        valid = len(values) == 1 and (
+            (strong_secret(self.settings.secret) and hmac.compare_digest(values[0], self.settings.secret))
+            or (strong_secret(self.settings.recovery_secret)
+                and hmac.compare_digest(values[0], self.settings.recovery_secret))
+        )
         # Trust a single literal IP only when the server-to-server credential
         # verifies, including in off mode. Never infer this from CF-* or XFF.
         client_ips = [v for k, v in headers if k.lower() == CLIENT_IP_HEADER]

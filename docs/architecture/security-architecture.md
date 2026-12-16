@@ -397,6 +397,10 @@ The [login guard](../../backend/core/login_guard.py) removes completed password 
 
 Both phases of [the wall](../../backend/core/security_wall.py) require the administrator dependency. Only the local read can carry internal finding handles, and the display projection still masks them. The second result supplies only edge and Worker readings. It cannot update a finding, replace a record, extend the acknowledgement window or affect frozen replay. The client remounts the reader on session generation changes. The tests exercise unauthorised, dealer and administrator requests for each phase.
 
+## Isolated development recovery access (#1176)
+
+The [development recovery route](../modules/web-recovery.md#independent-development-api-for-the-drill) uses a separate server-to-server origin credential in development. CloudFront admits approved tester addresses for API application traffic, replaces caller-provided origin proof and forwards the trusted viewer address. User authentication and scope remain in the API. Backend configuration rejects the alternate credential outside development, with the primary gate off, or when the two values are the same.
+
 ## Revision history
 
 | Date | Version | Change |

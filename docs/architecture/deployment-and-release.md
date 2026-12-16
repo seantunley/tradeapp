@@ -498,6 +498,10 @@ flowchart TD
 
 Verify using two successive builds. Leave a tab on the first build, publish the next and open a previously unused lazy screen without reloading. Confirm that the prior shell and source maps are absent. The archive still contains the current export only.
 
+## Independent development recovery gateway rollout (#1176)
+
+After review, deploy the backend support for the separate development recovery credential, then update the isolated CloudFront site stack with the matching Secrets Manager name and permitted tester IPs. The existing [restore workflow](../modules/web-recovery.md#deployment-and-recovery) checks the CloudFront app-config endpoint before staging. The workflow archives retain their original format and select by archive digest. Confirm user authentication, media and the rollback receipt separately.
+
 ## Revision history
 
 | Date | Version | Change |
