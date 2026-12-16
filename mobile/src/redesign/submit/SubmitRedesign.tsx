@@ -75,9 +75,13 @@ export function SubmitRedesign() {
     if (vm.loadedDraftId) setStep(draftStep(vm.loadedWizardStep));
   }
   const [forId, setForId] = useState(submitDealershipId);
+  // The one dealership this car is for, named the way the submit names it (useSubmitAction): an edited car's own (#1117),
+  // else the scan link's, else the one picked. The TransUnion lookup, the VIN check and the submit all use it, so a
+  // quote paid for is a quote the submit can accept.
+  const dealership = (vm.resubmitFromId && vm.resubmitDealershipId) || linked || forId || null;
   const quote = useTuQuote({ vin: vm.vin, plate: vm.manualLicenseNumber || vm.licenseDiskInfo?.licenseNumber,
     mileage: vm.mileage, year: vm.yearOfProduction, mm: vm.manualEntry ? null : cat.mmCode },
-    step === last, linked ?? forId ?? null); // a quote is per dealership
+    step === last, dealership); // a quote is per dealership
 
   const { setError } = vm;
   const go = React.useCallback((n: Step) => { setError(null); setStep(n); }, [setError]);
@@ -94,7 +98,7 @@ export function SubmitRedesign() {
   // the server records.
   const vinCheck = (quoteId: string | null = null) => checkVin({
     vin: vm.vin, make: vm.make, model: vm.model, year: vm.yearOfProduction, manual: vm.manualEntry,
-    dealership: (vm.resubmitFromId && vm.resubmitDealershipId) || linked || forId || null, quoteId }, vinSeen.current, pageDialog);
+    dealership, quoteId }, vinSeen.current, pageDialog);
   const next = async () => {
     if (checking) return;
     const e = stepError(step);

@@ -49,10 +49,19 @@ describe("checkVin", () => {
     expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ tu_quote_id: "q1" });
     await check({ dealership: "D1", quoteId: "q1" }, seen);
     expect(confirm).toHaveBeenCalledTimes(1);                          // the same branch and quote: asked once
-    await check({ dealership: "D2", quoteId: "q1" }, seen);
     await check({ dealership: "D1", quoteId: "q2" }, seen);
     await check({ dealership: "D1" }, seen);
-    expect(confirm).toHaveBeenCalledTimes(4);                          // another branch, quote or none: a new warning
+    expect(confirm).toHaveBeenCalledTimes(1);                          // a year says the same whatever the quote: not asked again at Submit
+    await check({ dealership: "D2", quoteId: "q1" }, seen);
+    expect(confirm).toHaveBeenCalledTimes(2);                          // another branch: a new warning
+    const model = { field: "model", text: "TransUnion says this is a POLO. You picked Golf." };
+    mockFetch.mockResolvedValue({ problems: [model] });
+    await check({ dealership: "D1", quoteId: "q1" }, seen);
+    await check({ dealership: "D1", quoteId: "q1" }, seen);
+    expect(confirm).toHaveBeenCalledTimes(3);                          // a model warning: once for its quote
+    await check({ dealership: "D1", quoteId: "q2" }, seen);
+    await check({ dealership: "D1" }, seen);
+    expect(confirm).toHaveBeenCalledTimes(5);                          // another quote, or none: a new one
     await check({}, new Set());
     expect(mockFetch.mock.calls.at(-1)![1].headers).toBeUndefined();
     expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body)).not.toHaveProperty("tu_quote_id");

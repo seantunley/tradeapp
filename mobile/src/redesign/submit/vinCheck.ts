@@ -15,7 +15,7 @@ const WAIT_MS = 4000; // a check that takes longer is left out: it never holds t
 export type PickedCar = { vin: string | null; make: string | null; model: string | null; year: number | null; manual: boolean;
   dealership?: string | null; quoteId?: string | null };
 
-async function ask(car: PickedCar): Promise<string[]> {
+async function ask(car: PickedCar): Promise<{ field: string; text: string }[]> {
   if (!isVin(car.vin) || !car.make || !car.model || !car.year) return [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -25,7 +25,9 @@ async function ask(car: PickedCar): Promise<string[]> {
           manual_entry: car.manual, ...(car.quoteId ? { tu_quote_id: car.quoteId } : {}) }) }),
       new Promise((resolve) => { timer = setTimeout(() => resolve(null), WAIT_MS); }),
     ]);
-    return Array.isArray(r?.problems) ? r.problems.map((p: any) => p?.text).filter((t: unknown): t is string => typeof t === "string" && !!t) : [];
+    return Array.isArray(r?.problems)
+      ? r.problems.filter((p: any) => typeof p?.text === "string" && !!p.text).map((p: any) => ({ field: String(p.field ?? ""), text: p.text as string }))
+      : [];
   } catch {
     return []; // the check is a help, never a gate
   } finally {
@@ -36,11 +38,12 @@ async function ask(car: PickedCar): Promise<string[]> {
 /** "ok": nothing to warn about. "skipped": the dealer saw the warning and carried on, now or earlier for the very same
  *  difference (`seen` remembers those). "back": the dealer wants to fix it. */
 export async function checkVin(car: PickedCar, seen: Set<string>, dialog: Pick<Dialog, "confirm">): Promise<"ok" | "skipped" | "back"> {
-  const texts = await ask(car);
-  if (!texts.length) return "ok";
-  // What was seen is for this car, this dealership and this evidence (the accepted quote): the same words for another
-  // branch or another quote are a new warning.
-  const keys = texts.map((t) => `${typedVin(car.vin)}|${car.dealership ?? ""}|${car.quoteId ?? ""}|${t}`);
+  const found = await ask(car);
+  if (!found.length) return "ok";
+  const texts = found.map((p) => p.text);
+  // What was seen is for this car and this dealership; a model warning is also for its evidence, the accepted quote.
+  // Make and year come from the VIN and the picks alone, so they are not asked again at Submit after the first step.
+  const keys = found.map((p) => `${typedVin(car.vin)}|${car.dealership ?? ""}|${p.field === "model" ? car.quoteId ?? "" : ""}|${p.field}|${p.text}`);
   if (keys.some((k) => !seen.has(k))) {
     const on = await dialog.confirm({
       title: "The VIN doesn’t match this car",

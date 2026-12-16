@@ -672,7 +672,7 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 
 ## VIN match warning (#1044)
 
-[vinCheck.ts](../../mobile/src/redesign/submit/vinCheck.ts) asks the server at two points in Submit: at Continue on the first step and at Submit. If there is a difference it opens the dialog "The VIN doesn't match this car" with "Go back" and "Continue anyway". Both checks send the dealership the car is for (an edited car's own, else the scan link's or the one picked, as the TransUnion lookup and the submit name it) and the last one also the accepted TransUnion quote. The same difference for the same car, dealership and quote is asked about once; a new one is asked about again. With no full VIN nothing is asked, and a check that fails or takes over 4 seconds is left out, so it never stops a dealer. The choice to carry on is kept through the confirmation of cancelled covers when a car with covers is edited.
+[vinCheck.ts](../../mobile/src/redesign/submit/vinCheck.ts) asks the server at two points in Submit: at Continue on the first step and at Submit. If there is a difference it opens the dialog "The VIN doesn't match this car" with "Go back" and "Continue anyway". Both checks send the dealership the car is for (an edited car's own, else the scan link's or the one picked, as the TransUnion lookup and the submit name it) and the last one also the accepted TransUnion quote. That dealership is worked out once on the Submit screen and also names the TransUnion lookup, so a quote paid for is for the dealership the submit sends the car to (for an edited car, the one that loaded it, not the one picked for new cars). A make or year difference is asked about once for the same car and dealership; a model difference is asked about once for the same car, dealership and quote; a new one is asked about again. With no full VIN nothing is asked, and a check that fails or takes over 4 seconds is left out, so it never stops a dealer. The choice to carry on is kept through the confirmation of cancelled covers when a car with covers is edited.
 
 ## Revision history
 
@@ -793,3 +793,4 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 | 2026-12-16 | 3.107 | Backup overview layout (#1243) and phone navigation and direct entry to monitoring consoles (#1244). |
 | 2026-12-16 | 3.108 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 3.109 | VIN check sends the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.110 | One dealership for the lookup, the VIN check and the submit; only a model warning is per quote (#1044 review). Only this section was checked. |
