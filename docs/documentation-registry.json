@@ -26,6 +26,7 @@
       "id": "development-recovery",
       "doc": "docs/modules/development-recovery.md",
       "globs": [
+        ".github/workflows/recovery-image.yml",
         "backend/core/recovery_status.py",
         "backend/core/standby.py",
         "infrastructure/recovery/access.sql",
