@@ -73,3 +73,23 @@ describe("Privacy policy", () => {
     for (const s of SECTIONS) expect(s.title).not.toMatch(/^\d/);
   });
 });
+
+describe("An address the app doesn't have (#415)", () => {
+  it("is a branded page with the way back, and no list of the app's pages", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const NotFound = require("../app/+not-found").default;
+    await render(<NotFound />);
+    expect(screen.getByText("Page not found")).toBeTruthy();
+    expect(screen.queryByText(/Sitemap/)).toBeNull();
+    await fireEvent.press(screen.getByTestId("not-found-home"));
+    expect(mockRouter.replace).toHaveBeenCalledWith("/");
+    await fireEvent.press(screen.getByTestId("not-found-help"));
+    expect(mockRouter.push).toHaveBeenCalledWith("/support");
+  });
+
+  it("the route list (expo-router's sitemap) is switched off in the app's settings", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const plugins: unknown[] = require("../app.json").expo.plugins;
+    expect(plugins).toContainEqual(["expo-router", { sitemap: false }]);
+  });
+});

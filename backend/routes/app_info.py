@@ -24,6 +24,7 @@ async def app_config():
     breaking API change. The web app always loads the latest build, so it never needs this.
     """
     from app_version import APP_VERSION
+    from billing import config as billing_config
     from core.config import rewards_enabled, trading_desk_enabled
     return {
         "latest_version": APP_VERSION,
@@ -31,5 +32,7 @@ async def app_config():
         "ios_store_url": os.environ.get("IOS_STORE_URL", "https://apps.apple.com/app/id6826128497"),
         "android_store_url": os.environ.get("ANDROID_STORE_URL", ""),
         # Modules switched on for this server: the app shows them only when true (src/utils/features.ts).
-        "features": {"rewards": rewards_enabled(), "trading_desk": trading_desk_enabled()},
+        "features": {"rewards": rewards_enabled(), "trading_desk": trading_desk_enabled(),
+                     "billing": billing_config.enabled(),  # off: managers' apps skip the account read (#924)
+                     "feed_days": True},  # not a switch: this release keeps a car's own days in the live feed (#1063)
     }

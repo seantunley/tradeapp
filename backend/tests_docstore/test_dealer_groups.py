@@ -184,11 +184,11 @@ def test_exports_and_downloads_follow_the_group(monkeypatch):
                                           {"id": "st-c", "dealership_id": "DC", "make_name": "Opel", "sold": False}])
         csv_all = (await api.get("/api/stock/export.csv", headers=acting(tokens["a"], "all"))).text
         csv_b = (await api.get("/api/stock/export.csv", headers=acting(tokens["a"], "DB"))).text
-        grant = (await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-b/profit-analysis.pdf"},
+        grant = (await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-b/reconditioning.pdf"},
                                 headers=auth(tokens["a"]))).json()
-        grant_c = await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-c/profit-analysis.pdf"},
+        grant_c = await api.post("/api/auth/download-grant", json={"path": "/api/submissions/sub-c/reconditioning.pdf"},
                                  headers=auth(tokens["a"]))
-        url = grant.get("url") or f"/api/submissions/sub-b/profit-analysis.pdf?access_token={grant.get('token')}"
+        url = grant.get("url") or f"/api/submissions/sub-b/reconditioning.pdf?access_token={grant.get('token')}"
         return csv_all, csv_b, (await api.get(url)).status_code, grant_c
 
     csv_all, csv_b, download, grant_c = with_group(monkeypatch, scenario)

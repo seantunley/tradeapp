@@ -16,13 +16,14 @@ import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { COVERS_TIP, FEED_TIP } from "../keyTerms";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
-import { CoverDeadline, CoverStatus, CoverVehicle, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
-import { counts, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
+import { CoverDeadline, CoverStatus, CoverVehicle, EditAction, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
+import { counts, DEFAULT_FILTER, editable, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
 import { useBoard, type Board } from "./useBoard";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
@@ -40,7 +41,7 @@ function LoadError({ board }: { board: Board }) {
 function SubmissionsEmpty({ board, clear }: { board: Board; clear: () => void }) {
   if (board.loading) return <Empty text="Loading your valuations…" />;
   if (!board.hasData) return null;
-  if (!board.cards.length) return <Empty text="No valuations yet." />;
+  if (!(board.facets?.all ?? board.cards.length)) return <Empty text="No valuations yet." />;
   return <Empty text="No valuations match this view.">
     <Btn small kind="graphite" label="Clear filters" onPress={clear} testID="subs-clear" />
   </Empty>;
@@ -57,15 +58,15 @@ function FeedStatus({ car, now, showFeedLabel }: { car: Card; now: number; showF
   );
 }
 
-function Desktop({ board, f, setF }: BoardView) {
+function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSort; setSort: React.Dispatch<React.SetStateAction<TableSort>> }) {
   const { cards, q, setQ } = board;
   const router = useRouter();
   const now = useNow();
   const { width } = useWindowDimensions();
   const compact = width < 1400;
-  const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
   const vehicleLayout = useVehicleLayout("submissions");
   const open = (c: Card) => router.push(`/vehicle/${c.id}` as never);
+  const edit = (c: Card) => router.push(`/submit?resubmit_from=${encodeURIComponent(c.id)}` as never);
   // Bound the vehicle preview and share spare width across the six data columns.
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", width: compact ? 276 : 360, sortValue: c => c.title, render: c => (
@@ -77,12 +78,18 @@ function Desktop({ board, f, setF }: BoardView) {
       render: c => submittedTime(c.raw.created_at ?? c.raw.submitted_at) },
     { key: "source", label: "Source", minWidth: 76, align: "center", sortValue: c => c.source,
       render: c => c.source ? <ValueSourceBadge plain values={c.values} testID="subs-source" /> : "—" },
-    { key: "covers", label: "Covers", minWidth: 54, flex: 0.7, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
+    { key: "covers", label: "Covers", tip: COVERS_TIP, minWidth: 76, flex: 0.85, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
     { key: "top", label: "Highest cover", minWidth: 98, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
-    { key: "feed", label: "Live feed", minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
+    { key: "feed", label: "Live feed", tip: FEED_TIP, minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
     { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
       render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
-    { key: "open", label: "", width: 82, render: c => <OpenLabel testID={`subs-open-${c.id}`} /> },
+    // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
+    { key: "open", label: "", width: 168, render: c => (
+      <View style={s.actions}>
+        {editable(c) ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
+        <View style={s.action}><OpenLabel testID={`subs-open-${c.id}`} /></View>
+      </View>
+    ) },
   ];
   const identifiers = vehicleIdentityColumns<Card>(c => c.raw);
   const sortColumns = [...columns, ...identifiers];
@@ -114,7 +121,7 @@ function Desktop({ board, f, setF }: BoardView) {
         {board.error ? <LoadError board={board} /> : null}
       </PageControls>
       {grid ? (
-        <VehicleBlocks label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
+        <VehicleBlocks onEnd={board.onEnd} label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
           const feed = feedStatus(c, now);
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
@@ -132,16 +139,18 @@ function Desktop({ board, f, setF }: BoardView) {
           );
         }} />
       ) : (
-        <DTable vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
+        <DTable onEnd={board.onEnd} vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
           sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
       )}
+      {board.more ? <Btn small label={board.moreLabel} onPress={board.more} testID="subs-more" /> : null}
     </Page>
   );
 }
 
 function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
   const { cards, cut, hasData } = board;
-  const n = useMemo(() => counts(cards), [cards]);
+  const desk = useDesk();
+  const n = useMemo(() => board.facets ?? counts(cards), [board.facets, cards]);
   const more = cut ? "+" : "";
   return (
     <View style={s.filters}>
@@ -154,9 +163,9 @@ function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
           </Chips>
         </View>
         {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
-          label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? "all" : "check")} testID="subs-f-check" /> : null}
+          label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? DEFAULT_FILTER : "check")} testID="subs-f-check" /> : null}
       </View>
-      {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in History.</Text> : null}
+      {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in {desk ? "Valuation History" : "History"}.</Text> : null}
     </View>
   );
 }
@@ -168,7 +177,7 @@ function Phone({ board, f, setF }: BoardView) {
   const [searchOpen, setSearchOpen] = useState(!!q);
   const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   return (
-    <Page testID="subs-page">
+    <Page onEnd={board.onEnd} testID="subs-page">
       <PageHead title="My Valuations" style={s.phoneHead} right={<Btn small kind="graphite" icon={searchOpen ? "x" : "search"}
         label={searchOpen ? "Close search" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search valuations"}
         expanded={searchOpen} testID="subs-toggle-search"
@@ -186,18 +195,20 @@ function Phone({ board, f, setF }: BoardView) {
           </VehicleListCard>
         ))}
         {!shown.length ? <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} /> : null}
+        {board.more ? <Btn small label={board.moreLabel} onPress={board.more} testID="subs-more" /> : null}
       </View>
     </Page>
   );
 }
 
 export function SubmissionsRedesign() {
-  const b = useBoard();
-  useScreenPerformance("submissions", b.hasData, !!b.error);
   const desk = useDesk();
-  const [f, setF] = useState<Filter>("all");
+  const [f, setF] = useState<Filter>(DEFAULT_FILTER);
+  const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
+  const b = useBoard(f, desk && (sort.key !== "submitted" || sort.dir !== -1));
+  useScreenPerformance("submissions", b.hasData, !!b.error);
   return desk
-    ? <Desktop board={b} f={f} setF={setF} />
+    ? <Desktop board={b} f={f} setF={setF} sort={sort} setSort={setSort} />
     : <Phone board={b} f={f} setF={setF} />;
 }
 
@@ -211,4 +222,6 @@ const s = StyleSheet.create({
   loadError: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8,
     padding: 10, borderWidth: 1, borderColor: C.mist, borderRadius: radius.nav, backgroundColor: C.head },
   errorText: { ...TYPE.textMd, color: C.amber, flex: 1, minWidth: 0 },
+  actions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8, alignSelf: "stretch" },
+  action: { width: 76 },
 });

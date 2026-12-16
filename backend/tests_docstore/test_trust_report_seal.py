@@ -396,21 +396,43 @@ def test_report_panel_numbers_follow_layout_even_when_seat_marked_first(no_certi
     assert badges == [1, 1, 2, 2]  # diagram and legend for each part
 
 
+def test_panel_other_redacts_contacts_before_wrapping_and_reuses_layout(no_certificate):
+    from pdf_valuation.panels import _layout
+
+    marks = [
+        {"panel": "bonnet", "state": "Other", "other": "Loose latch test@example.com"},
+        {"panel": "left_front_rim", "state": "Other", "other": "Missing cap 082 123 4567"},
+        {"panel": "engine", "state": "Misfire", "additional_states": ["Other"], "other": "Check loom 0012345678901"},
+    ]
+    _layout.cache_clear()
+    text = _text(asyncio.run(_build({**SUB, "unseen": False, "marked_panels": marks})))
+    assert _layout.cache_info().misses == 1
+    for description in ("Loose latch", "Missing cap", "Check loom"):
+        assert description + " [hidden]" in text
+    assert "test@example.com" not in text and "082 123 4567" not in text and "0012345678901" not in text
+    assert marks[0]["other"] == "Loose latch test@example.com"
+
+
 def test_report_maps_inspected_panels_without_any_photo_links(no_certificate):
     sub = {**SUB, "unseen": False, "panel_photos": {"bonnet": "private-capture"},
            "marked_panels": [{"panel": "bonnet", "state": "Dents", "additional_states": ["Scratches"], "recon_zar": 2350, "microns": 180}]}
     text = _text(asyncio.run(_build(sub)))
     assert "BODY PANELS" in text and "Bonnet" in text and "Scratches, Dents · 180 µm" in text
     assert "R 2 350" in text and "private-capture" not in text
-    from models.submission import PANEL_STATES, PANELS, PART_STATES
+    from models.submission import MAP_PARTS, PANELS, PART_STATES
     from pdf_valuation.panels import _layout
     layout = _layout()
-    assert [part for view in ("panels", "interior", "dashboard") for part in layout[view]] == list(PANELS)
-    assert set(PANEL_STATES) <= set(layout["colors"])
+    assert [part for view in ("panels", "interior", "dashboard") for part in layout[view]] == list(MAP_PARTS)
+    assert {state for key in MAP_PARTS for state in PART_STATES[key]} <= set(layout["colors"])
     full = _text(asyncio.run(_build({**sub, "marked_panels": [
-        {"panel": key, "state": PART_STATES[key][0], "additional_states": list(PART_STATES[key][1:])}
+        {"panel": key, "state": PART_STATES[key][0], "additional_states": [s for s in PART_STATES[key][1:] if s != "No issues found"],
+         "other": ("Loose mount" if key == "suspension" else "W" * 120) if "Other" in PART_STATES[key] else None,
+         **({"tread_mm": 2.5} if key == "left_front_tyre" else {})}
         for key in PANELS]})))
     assert "Right taillight" in full and "Right front seat" in full and "Steering wheel" in full
+    assert "Left front tyre" in full and "Spare rim" in full and "Tread 2.5 mm" in full
+    assert "DETAILING" in full and "Underbody wash" in full and "Headlight polish" in full
+    assert "Suspension" in full and "Loose mount" in full and "Brakes" in full
     assert "private-capture" not in full
     broken = {**sub, "marked_panels": [{"panel": "bonnet", "state": "UNKNOWN"}]}
     assert "BODY PANELS" not in _text(asyncio.run(_build(broken)))

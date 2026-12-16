@@ -135,12 +135,6 @@ def _seconds(name: str, raw: str, default: int, low: int = 120) -> int:
     return n
 
 
-# Browser cookie sessions are NOT renewed yet (POST /auth/renew refuses them: a late Set-Cookie could put an older session back, and
-# the app's session keeper does not run there). With sessions now lasting only the idle window, switching them on would sign
-# everyone out an hour after sign-in however busy they were, so the server refuses to start with it on until that is built.
-if os.environ.get("WEB_SESSION_COOKIE", "").strip().lower() in ("1", "true", "yes", "on"):
-    raise RuntimeError("WEB_SESSION_COOKIE is on, but cookie sessions cannot be renewed yet (sessions last the idle window). "
-                       "Unset it: the web app uses a bearer token, as the phone apps do.")
 SESSION_IDLE_SECONDS = min(_seconds("SESSION_IDLE_SECONDS", os.environ.get("SESSION_IDLE_SECONDS", ""), 3600), JWT_EXPIRES_IN)
 ADMIN_SESSION_SECONDS = min(_seconds("ADMIN_SESSION_SECONDS", os.environ.get("ADMIN_SESSION_SECONDS", ""), 1800), JWT_EXPIRES_IN)
 # The "stay signed in?" warning comes this long before the end, never more than half the shortest window.
@@ -198,9 +192,11 @@ logger = logging.getLogger("server")  # the name every log line has always carri
 # so a dealer always has the same predictable window to record an
 # outcome regardless of how quickly TradeAPP priced the car.
 ARCHIVE_AFTER_DAYS = 30
-# A loaded car is in the live feed (Give cover) for this many days from submission; a re-submitted car is a new
+# A loaded car is in the live feed (Give cover) for this many days from submission, unless its dealer chose another
+# number, 1 to MAX_FEED_DAYS, when loading it (`feed_days` on the car, owner, #1063). A re-submitted car is a new
 # submission, so it starts again. Covers given in that time stay valid after it, until the outcome (owner, #454).
 COVER_FEED_DAYS = 14
+MAX_FEED_DAYS = ARCHIVE_AFTER_DAYS  # a car that has archived takes no covers
 
 
 # ============ TradeAPP Rewards ============

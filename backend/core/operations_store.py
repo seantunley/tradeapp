@@ -13,6 +13,7 @@ import asyncpg
 import httpx
 
 from core import economy, ops_lifecycle as lifecycle, ops_outbox
+from core.ops_jobs import JOB_PREFIX
 from core.ops_telemetry import bucket_ms
 from docstore import _tls_options
 
@@ -219,6 +220,12 @@ class OperationsStore:
         async with self.pool.acquire(timeout=2) as conn:
             async with conn.transaction():
                 await conn.execute("SELECT pg_advisory_xact_lock(hashtext('ops.lifecycle'))")
+                # Keep the per-job confirmation list off the stored snapshot and
+                # process all successful jobs together, even on large installs.
+                confirmations = snapshot.get("cleared", [])
+                recovered = {k[len(JOB_PREFIX):] for k in confirmations if k.startswith(JOB_PREFIX)}
+                if recovered:
+                    snapshot = {**snapshot, "cleared": [k for k in confirmations if not k.startswith(JOB_PREFIX)]}
                 await conn.execute(
                     """INSERT INTO ops.snapshots(instance, observed_at, payload)
                     VALUES($1,now(),$2::jsonb) ON CONFLICT(instance) DO UPDATE
@@ -229,7 +236,15 @@ class OperationsStore:
                 active = {item["service"]: item for item in snapshot["incidents"]}
                 cleared = [s for s in snapshot.get("cleared", []) if s not in active]
                 for item in active.values():
-                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], self.started())
+                    # A job can finish while this snapshot waits for the lifecycle lock.
+                    # Compare its success with the sample, in the database clock.
+                    sampled = None
+                    if item["service"].startswith(JOB_PREFIX) and snapshot.get("observed_at"):
+                        sampled = datetime.fromisoformat(snapshot["observed_at"]) + self.clock_offset
+                    await lifecycle.raise_(conn, INSTANCE, item, IDENTITY["host"], self.started(), sampled)
+                if recovered:
+                    await lifecycle.clear_jobs(conn, INSTANCE, IDENTITY["host"], self.started(),
+                                               recovered, snapshot["jobs"], self.clock_offset)
                 for service in cleared:
                     await lifecycle.clear(conn, INSTANCE, service, IDENTITY["host"], self.started())
                 await lifecycle.unconfirmed(conn, INSTANCE, list(active) + cleared)
@@ -340,6 +355,21 @@ class OperationsStore:
                 if row:
                     await conn.execute("""INSERT INTO ops.actions(incident_id,actor_id,actor_email,action,reason)
                         VALUES($1,$2,$3,'acknowledge',$4)""", incident_id, actor_id, actor_email, note)
+                return row is not None
+
+    async def assign(self, incident_id, actor_id, actor_email, text):
+        """An operator hands an open incident to someone (routes/operations_remediation). Kept as an 'assign' row in
+        the incident's history, `text` naming who it went to and why; the latest one is the current owner. It never
+        acknowledges, closes or silences the incident."""
+        if not await self.connect():
+            return False
+        async with self.pool.acquire(timeout=2) as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow("SELECT id FROM ops.incidents WHERE id=$1 AND resolved_at IS NULL FOR UPDATE",
+                                          incident_id)
+                if row:
+                    await conn.execute("""INSERT INTO ops.actions(incident_id,actor_id,actor_email,action,reason)
+                        VALUES($1,$2,$3,'assign',$4)""", incident_id, actor_id, actor_email, text)
                 return row is not None
 
     @staticmethod

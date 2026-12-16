@@ -9,6 +9,11 @@ os.environ.setdefault("APP_ENV", "test")  # tests are not production (see core.c
 for _key, _value in (("DB_NAME", "unused"), ("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only")):
     os.environ.setdefault(_key, _value)
 
+# Most tests write straight to a test database without the server's audit hook. The data layer refuses that unless
+# the process says so by name (#324); test_unaudited_writes.py takes this away to prove the refusal.
+import docstore  # noqa: E402
+docstore.allow_unaudited("test suite: writes to an isolated test database")
+
 
 @pytest.fixture(autouse=True)
 def no_listing_site_is_ever_read(monkeypatch):
@@ -22,6 +27,17 @@ def no_listing_site_is_ever_read(monkeypatch):
         raise httpx.ConnectError("tests never reach a real site", request=request)
     monkeypatch.setattr(net, "_http", None)  # restored after the test
     net.client()._transport = httpx.MockTransport(refuse)
+
+
+@pytest.fixture(autouse=True)
+def fresh_anonymous_refusal_minute():
+    """Each test starts a fresh minute of anonymous refusals (#311): one test's refused request must not stop the
+    next test's identical one from being recorded."""
+    governance = sys.modules.get("governance")
+    if governance is not None:
+        if governance._anon.get("timer") is not None:
+            governance._anon["timer"].cancel()
+        governance._anon.update(minute=-1, seen=set(), repeats=0, overflow=0, timer=None)
 
 
 def use_test_db(monkeypatch, db):

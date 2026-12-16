@@ -47,7 +47,7 @@ export type Submission = {
   unseen?: boolean;
   // Three-offer summary — enriched by the backend so the list UI can
   // show all pricing signals at a glance without a per-row query.
-  dealer_offer_zar?: number | null;   // dealer's own recorded buy-in
+  dealer_offer_zar?: number | null;   // dealer's own recorded My Offer
   highest_cover_zar?: number | null;  // max pricing-agent cover on this sub
   cover_count?: number;
   // Deal-tracking outcome — set by the dealer AFTER pricing lands:

@@ -20,6 +20,14 @@ flowchart TD
   P[Web push] --> S
 ```
 
+### Dealer layout on phones (#1070)
+
+The same web build serves an installed PWA and a browser tab. [The dealer shell](../../mobile/app/(app)/_layout.tsx) and [dealer screens](frontend-architecture.md) use the existing 960 CSS pixel breakpoint. Below it, Home, Get cover, Give cover, Valuations and More share the phone navigation. History is under More. Scan, Submit and full vehicle details have their own back controls. At 960 and above, the desktop sidebar, tables and five-step capture stay in place. Admin routing is separate.
+
+Get cover loads drafts and in-progress valuations on demand. The [disc photo chooser](licence-disc-scanning-architecture.md) starts on the tap. The one-use image stays in memory. Capture keeps photos before body panels and shows a running parts total. Give cover uses the loaded queues for filters and Saved, with Skip car inside Vehicle actions. The browser retains its PDF preview and download path. This layout change adds no offline writes, service worker caching rules or manifest changes.
+
+### Installation
+
 The manifest uses standalone display, root scope and home-screen shortcuts for submit, scan and history. Production web registers /sw.js on HTTPS (localhost exception); dev unregisters workers; native builds do not use this browser service worker. iOS installation uses browser-specific guidance rather than assuming an install event.
 
 ## 2. Cache and offline contract
@@ -37,9 +45,18 @@ flowchart TD
   Y -->|Other| N
 ```
 
-Service worker v2 has separate shell and static caches. Static immutable cache is trimmed toward 150 entries. Only successful basic same-origin cacheable responses are storable; no-store excludes storage. /api/ paths and cross-origin requests bypass worker caching; verify exact API root and asset route behavior when routing changes. On activation old TradeAPP caches are deleted and clients claimed. Change VERSION when worker behavior changes.
+The v3 service worker keeps the generic HTML shell separate from up to 150 static entries. It bypasses the API root and descendants, cross-origin requests, non-GET methods and requests with Authorization or Range. Activation deletes older TradeAPP caches and claims clients. The first online navigation after an upgrade repopulates the shell. Until then the precached offline page is the fallback.
 
 Offline shell availability is not offline trading. Server-backed drafts, submissions, valuations, offers and sessions need network access; no verified durable offline transaction queue or conflict-resolution protocol is established by this worker. Online status is browser connectivity, not proof API readiness. Preserve user feedback and prevent duplicate actions when connectivity returns.
+
+### API refusal and revalidation (14 December 2026, #361)
+
+The Worker checks limiter configuration before an API origin fetch. A denial
+or service failure returns a direct uncached 429 or 503 with `Retry-After`.
+Neither path consults the asset cache or the offline page. The JSON client
+retains only bounded in-memory wait deadlines for repeated business operations.
+The service worker caches no refusal or deferred write, and the client sends
+no automatic request when a deadline expires.
 
 ## 3. Sessions, updates and notifications
 
@@ -52,11 +69,23 @@ sequenceDiagram
   S->>B: Generic push and event ID
   B->>S: Notification tap
   S->>A: Focus or open app with event ID
-  A->>API: Fetch permitted details for current user
+  A->>API: Fetch permitted details with the selected session
   API-->>A: Authorized result
 ```
 
 AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
+
+Dealer application documents (#728) and the admin's copies of them are fetched with the sign-in and opened from memory (`openAuthedPdf` now takes the file's MIME type); neither the upload nor the download is cached by the worker, and the draft capability is sent only as a request header.
+
+Cookie builds share a non-authorizing selector between tabs. SessionKeeper runs across reloads while a selected cookie
+and the server family remain valid. The browser can apply an out-of-order response, but the app commits its selector
+only against the original generation and selection. With no selector the app skips the startup profile request and a
+signed-out read cannot raise an expiry notice. A failed sign-out retains the old selector for revocation retry while
+its cookie exists. Test paired flags, offline logout and account changes using the [browser checklist](../deployment/web-session-cookie.md).
+On a shared host the browser can send the API cookie even for a static asset. The
+[edge proxy](../../infrastructure/cloudflare/worker.mjs) checks cache eligibility on the original request, then removes
+the TradeAPP session cookies and identity headers from the copy forwarded to the static origin. The API receives
+the selected cookie and custom headers. Test this split with the [mocked proxy tests](../../infrastructure/cloudflare/worker.test.mjs).
 
 A session ends one idle window after the person's last work, whether the device is online or not (#714). All open tabs of the
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
@@ -69,17 +98,20 @@ Sources: [worker](../../mobile/public/sw.js), [manifest](../../mobile/public/man
 
 
 ## 4. Build, manifest and edge delivery
-Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3. mobile/app.json declares version 1.0.7, Expo Router, Metro web bundler and single output. Native identifiers za.co.tradeapp.app, Expo Updates with fingerprint runtime policy; not proof of store release. Build: yarn build:web invokes expo export --platform web --output-dir dist --clear and checks zxing_reader.wasm. Vercel config sets this command; provider build overrides not verified.
+Repository mobile/package.json: Expo ~57.0.34, React 19.2.3, React Native 0.86.3. mobile/app.json declares version 1.0.7, Expo Router, Metro web bundler and single output. Native identifiers za.co.tradeapp.app, Expo Updates with fingerprint runtime policy; not proof of store release. Build: yarn build:web invokes expo export --platform web --output-dir dist --clear and checks zxing_reader.wasm. GitHub Actions runs the export before publishing to Cloudflare.
 
-| URL | Repository Vercel header / behavior |
+| URL | Development web header / behavior |
 | --- | --- |
 | /sw.js | no-cache, max-age=0, must-revalidate; text/javascript |
 | /manifest.webmanifest | application/manifest+json; public max-age=3600 |
 | /_expo/static/* | public max-age=31536000 immutable |
+| /media/<name>.<8 hex SHA-256>.(mp4\|vtt\|jpg) | public max-age=31536000 immutable; not intercepted by the service worker (#1109) |
 | filesystem | serve real file |
 | eligible navigation without extension | rewrite to /index.html, excludes _expo, assets and api |
 | API | not part of SPA fallback; Cloudflare forwarding needs verification |
-The CSP and permissions headers are in mobile/vercel.json. Runtime Worker policy at Cloudflare not verified; do not assume it respects origin no-store until checked.
+The CSP and permissions headers are in [the web policy](../../infrastructure/cloudflare/web/policy.json). Runtime Worker policy at Cloudflare not verified; do not assume it respects origin no-store until checked.
+
+For the development proxy, #1155 adds an optional fixed-category screening counter before forwarding or returning a Worker refusal. No page, service worker or browser makes a telemetry request to record it. The [Worker](../../infrastructure/cloudflare/worker.mjs) sends no request data to the counter and a failed write leaves caching, forwarding and the original response unchanged. The Security wall consumes the result through its existing administrator read.
 
 ## 5. Auth, startup and UI data loading
 ```mermaid
@@ -100,15 +132,20 @@ sequenceDiagram
 ```
 api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view an explicitly chosen record dealership can be sent for a write. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
 
+Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
+
 live_changes.py watches submissions, cover_offers, cover_declines; process-local scoped counter digest, epoch, profile TTL 15 min and max 5000. Authenticated requests populate scope; membership/account/dealer writes invalidate profile; stale reads fenced. /api/changes returns null if unknown, client reloads authorized list. Multi-replica limitation explicit; do not horizontally scale without shared invalidation design.
+
+### First sign-in and later launches (#962)
+
+A new web session requests the same compact dealer view as a restored session. The app adds the startup query at dispatch, so credential ordering, challenge handling and error reporting continue to use the original paths. The service worker still excludes the API. Test both a clean sign-in and a reload, including the group switcher and the province on a new submission.
 
 ## 6. Configuration and native/web separation
 | Variable | Location | Meaning |
 | --- | --- | --- |
-| EXPO_PUBLIC_BACKEND_URL | Vercel build | API base URL, public |
-| EXPO_PUBLIC_APP_ECONOMY_MODE | Vercel build | Development manual monitoring behavior |
-| EXPO_PUBLIC_DEALER_REDESIGN | Vercel build | UI rollout; visible preview and production names |
-| EXPO_PUBLIC_WEB_SESSION_COOKIE | Vercel build | exact true; paired with backend WEB_SESSION_COOKIE |
+| EXPO_PUBLIC_BACKEND_URL | Web build | API base URL, public |
+| EXPO_PUBLIC_APP_ECONOMY_MODE | Web build | Development manual monitoring behavior |
+| EXPO_PUBLIC_WEB_SESSION_COOKIE | Web build | exact true; paired with backend WEB_SESSION_COOKIE |
 | WEB_PUSH_VAPID_PRIVATE_KEY / WEB_PUSH_CONTACT | Railway | both required to enable Web Push; private key never frontend |
 | PUSH_IMAGE_URL | Railway | optional public notification logo |
 | MIN_APP_VERSION / IOS_STORE_URL / ANDROID_STORE_URL | Railway | update gate and store targets |
@@ -121,30 +158,30 @@ Test first launch, warm reopen, deep link on installed PWA, Android/iOS install 
 
 ## 4. Exact service worker execution and privacy limits
 
-[public/sw.js](../../mobile/public/sw.js) VERSION=v2, caches tradeapp-shell-v2 / tradeapp-static-v2. Install precaches /offline.html and /icons/icon-192.png, skipWaiting; activation deletes other tradeapp-* caches and clients.claim. Does not clear unrelated browser caches. Same-origin GET only, API pathname starts /api/ excluded before navigate; non-GET/cross-origin network. Exact /api without slash is not matched by current worker exclusion, and storable() only checks ok/basic/no-store, not private/Authorization/Cookie/MIME: privacy depends on correct shell/static response and edge policy; document as boundary and add tests before claiming no possible private cache.
+[public/sw.js](../../mobile/public/sw.js) uses tradeapp-shell-v3 and tradeapp-static-v3. Installation precaches /offline.html and /icons/icon-192.png. A fetch starts the navigation request immediately. Cache reads may fail without disabling online use. The browser can consume the response while waitUntil keeps the copy and eviction work alive.
 
-| Request | strategyFor | Behaviour |
+| Request | Strategy | Behaviour |
 | --- | --- | --- |
-| GET navigation same-origin non-API | page | Network first, race4s, successful storable response stored as / |
-| GET /_expo/static/* | immutable | Cache first, fetch miss, cache eligible, trim static limit150 |
-| GET /assets/*, /icons/*, favicon, manifest | refresh | Cached hit immediately, refresh via waitUntil; miss network |
-| Other or non-GET / cross-origin /api/* | network | Not intercepted |
-| Fetch response | storable | res.ok, type basic, no no-store directive |
+| Same-origin navigation outside the API | page | Network first, four-second race, store only eligible HTML at / |
+| Fingerprinted Expo scripts, styles, fonts and images | immutable | Return hits without a network refresh |
+| Other eligible assets, icons, favicon and manifest | refresh | Return the hit and refresh it in the background |
+| Static URLs with a query, MP4 files and request exclusions above | network | Browser handles these directly |
 
-Page timeout returns cached shell if exists, otherwise awaits original network; if network rejects falls back offline.html or Response.error. 4s not hard network timeout and request not aborted. Network response may still cache late; navigation successful non-HTML not explicitly filtered by storable. Static trim applies to immutable branch and is best-effort asynchronous, not byte cap/global guarantee. Refresh path cache write not awaited separately in callback. No background sync mutation queue or offline authenticated database, no automatic offline submit guarantee. Installed PWA opens shell offline; new data and actions need network/auth. Cloudflare edge stricter static JS/CSS eligibility and API no-store; browser SW different policy; see [edge](cloudflare-live-configuration-2026-12-09.md).
+Storage requires an unredirected basic 200 without private or no-store. Static writes reject HTML. If a navigation stalls, try the shell, otherwise keep waiting for the original request. On failure, fall back to the offline page. The timeout does not abort a late download. Trimming follows static writes and is an entry limit, not a byte guarantee.
 
 ```mermaid
 flowchart TD
- A[Fetch event] --> B{Same-origin GET and not /api/}
+ A[Fetch event] --> B{Eligible public GET outside the API}
  B -->|No| N[Network untouched]
  B -->|Yes| C{Navigation}
  C -->|Yes| D[Race network and 4s]
- D -->|Network response| R[Return and store eligible shell]
+ D -->|Network response| R[Return immediately]
+ R --> J[Save eligible HTML in background]
  D -->|Timeout or failure| H{Cached shell}
  H -->|Yes| S[Return shell]
  H -->|No| F[Await network or offline page]
  C -->|No| I{Static or assets}
- I -->|Hashed prefix| K[Cache first and trim]
+ I -->|Hashed filename| K[Cache first and trim after write]
  I -->|Icons assets manifest| W[Stale while refresh]
  I -->|Other| N
 ```
@@ -155,6 +192,60 @@ Push handler accepts generic title≤80/body≤200, event_id regex word/hyphen1�
 
 Test fresh install, warm shell, slow response with/without cache, expired session, same-origin /api and /api/ paths, non-HTML navigation, private/no-store/cookie response, immutable cache count, update v2->next and rollback, hidden tab, offline logout, push wrong session, permission denied, iOS/Android browser install and native update gate. Source tests indexed in [testing](testing-and-quality.md), no browser/device run performed.
 
+## Regional invitations and account settings
+
+[Session bootstrap](../../mobile/src/context/AuthContext.tsx) keeps the reduced startup response, clears the acting dealer for regional users and skips push registration. Regional sessions ignore notification-driven vehicle navigation. Confirm both refresh and sign-out in a browser before rollout.
+
+## Private image revalidation (#609, in review)
+
+The [Worker](../../infrastructure/cloudflare/worker.mjs) accepts the existing private browser policy on an exact ad image path with matching ETag. The same policy covers eligible vehicle photo links, including recon images. Each GET still reaches the API for authorization. CDN storage remains disabled and the service worker continues to exclude API responses. A response containing a cookie, unexpected variance or a mismatched validator falls back to no-store.
+
+## Web traffic attribution (#1050)
+
+A phone running the installed PWA appears under Web app. The [API meter](../../backend/core/ops_inbound.py) recognises cookie transport, allowed origins and same-origin browser fetch metadata. The [shared client](../../mobile/src/api.ts) adds a platform header only on native dispatches. Existing web builds can therefore contribute on the first qualifying request after the API rolls out. A cache hit or offline navigation generates no server request. Page-load timing still depends on separately enabled client sampling.
+
+## Shared valuation page on the web (#1092)
+
+The shared page works in any browser with no sign-in, at `/share#<token>`: the token stays in the address fragment, so the web host, CDN and any analytics see only `/share`. On the web the page discourages saving it: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works, and a copy already made cannot be revoked. The guards switch off while another page (sign-in) is on top.
+
+## Focus ring on framed fields (#1132, in review)
+
+The keyboard focus ring (a white ring with a black edge) is set once for every screen in `mobile/public/index.html`. A text input that draws its own border carries the ring itself. Many fields are a bordered frame with a bare input inside, plus an icon, an eye button or an "R". For those, a focus listener installed once from the root layout (`src/utils/focusFrame.ts`) tags the frame `data-input-frame`: the input's direct parent, when the input has no border, the parent has one, and the parent is about the input's height. The same module adds a small style tag (`FRAME_CSS`, as `redesign/fonts.ts` adds its page styles; the policy allows inline styles) that rings the frame and not the input, so no second box shows inside it. The rule is not in index.html, whose loading page is kept under 10 KB (`pwa.test.tsx`), and no field can take focus before the app has loaded. This replaces the price-field-only rule from #940 (`data-money-field`). The page's security policy allows no inline script, so the listener lives in the app bundle. Speed and cost: one listener and a style read on each focus; no network.
+
+## Development web origin (#1174)
+
+On 16 December 2026 the WEB_DEV binding went live. The binding on the [existing gateway](../../infrastructure/cloudflare/worker.mjs) changes the source of public files without changing the installed PWA origin. This preserves service worker scope and existing browser storage. A parallel origin URL has isolated storage and cannot prove that an installed app updates. Requests under /api stay on the API path. On the web origin a missing script or API route must return 404, never the app shell.
+
+The [static origin](../../infrastructure/cloudflare/web/origin.mjs) serves the shell for extensionless navigation. Revalidate HTML and sw.js, keep hashed Expo assets immutable, and verify the versioned introduction MP4 supports byte ranges in Safari. On the existing URL verify an old installation updates, opens offline and still runs the scanner after reconnecting. [Rollback](deployment-and-release.md#cloudflare-development-web-origin-1174) keeps the public URL stable.
+
+## Worker read continuity (#1158, in review)
+
+For five dealer GETs the opt-in Worker path retries once after transport failure or a 502, 503 or 504 response without session cookies. A clean standby challenge carries no visitor credentials. Only a valid proof permits forwarding the original session through the existing origin gate. The Worker keeps the response private and tries the primary first again on the next request. Login, uploads, form actions, live listings and WebSocket handshakes keep the single-origin path.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Private Backup NOC refresh and offline behaviour · #1168
+
+The focused administrator route loads the Backup NOC separately from dealer traffic. Provider credentials remain on the server. Responses are private and no-store. The console pauses hidden polling and respects manual refresh in economy mode. Missing connectivity marks previous readings stale and blocks operator controls. Snapshot and recovery commands have no offline replay queue.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Open tabs during a web switch (#1201, #1202)
+
+Previously opened tabs can still request a lazy script from the prior indexed release, even on a cold service-worker cache. The server keeps only available hashed script and stylesheet references across that switch. The PWA still rejects missing responses. A signed image can revalidate at the browser HTTP layer only. The API stays outside Cache Storage, including during offline use.
+
+### Unknown addresses (#415)
+
+An address the app doesn't have renders `mobile/app/+not-found.tsx` ("Page not found", Go to Home, Help & support). `+not-found` is in the root layout's public routes (`mobile/app/_layout.tsx`), so the installed app and the browser show it signed in or out instead of jumping to Home or sign-in. The expo-router sitemap route is off (`app.json`), so `/_sitemap` shows the same page.
+
+## Service worker and web push failures are reported (#323)
+
+A service worker that fails to register, and web push that fails to register again at sign-in, are reported to the System log (`reportCaught`) instead of being dropped. The app still runs without them, as before. Install and push banner dismissals in private mode stay silent, with the reason in the code.
+
+## Vercel removed (#1265)
+
+The web app is served only by the static web Worker behind the gateway; `mobile/vercel.json` and the Vercel ignored-build script are removed. Its cache headers come from the web publisher, not the gateway.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -163,3 +254,26 @@ Test fresh install, warm shell, slow response with/without cache, expired sessio
 | 2026-12-09 | 2.0 | Expanded implementation contracts, configuration and verification |
 | 2026-12-09 | 3.0 | Source-depth implementation, configuration, sequence/state and failure contracts |
 | 2026-12-13 | 3.1 | Added how a session ends across tabs and offline (#714). Only that paragraph was checked. |
+| 2026-12-14 | 3.1.1 | Covered selected cookies, activity renewal and offline logout (#71, #320). Source review limited to session handling. |
+| 2026-12-14 | 3.2 | Added what the address keeps when the app opens or refreshes at Home (#978). Only that paragraph was checked. |
+| 2026-12-14 | 3.3 | First sign-in and later launches (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.4 | Private image revalidation in review for #609. Scope limited to this change. |
+| 2026-12-14 | 3.5 | Explained why rate limit responses never enter the offline cache (#361). Review limited to this section. |
+| 2026-12-13 | 3.6 | Regional invitations and account settings (#748). |
+| 2026-12-14 | 3.7 | Web traffic attribution (#1050). Review limited to this change. |
+| 2026-12-14 | 3.8 | Added the shared phone web layout, upload entry and desktop boundary (#1070). |
+| 2026-12-15 | 3.9 | Shared valuation page guard on the web (#1092). Only this change was reviewed. |
+| 2026-12-15 | 3.10 | Shared page address fragment and deterrent wording (#1092 review). Only this change was reviewed. |
+| 2026-12-15 | 3.11 | Year-long immutable cache for content-hashed public media (#1109). Only this change was reviewed. |
+| 2026-12-15 | 3.12 | Focus ring on framed fields (#1132). Only this section was reviewed. |
+| 2026-12-15 | 3.13 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
+| 2026-12-16 | 3.14 | Covered development origin changes and installed app checks (#1174). Review limited to this section. |
+| 2026-12-16 | 3.15 | Verified the existing PWA origin after the development switch and documented gateway screening counts (#1155, #1174). |
+| 2026-12-15 | 3.16 | Worker read continuity for development (#1158). |
+| 2026-12-15 | 3.17 | Private backup evidence (#1168, scoped review). |
+| 2026-12-16 | 3.18 | Background writes, fingerprinted assets and v3 cache eligibility (#1196). |
+| 2026-12-16 | 3.19 | Open tabs during a web switch (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.20 | Pointed the PWA contract at the Cloudflare policy (#1174). |
+| 2026-12-16 | 3.21 | Unknown addresses show the branded not-found page (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.22 | Service worker and web push registration failures are reported (#323). Only this section was checked. |
+| 2026-12-16 | 3.23 | Web hosting without Vercel (#1265). Only this section was checked. |

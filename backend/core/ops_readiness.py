@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+from core import ops_telemetry
 from core.db import client, db
 from core.economy import connection_budget, diagnostic_budget
 
@@ -37,7 +38,7 @@ REQUIRED = ("users", "dealerships", "submissions")  # without these the app can'
 async def _database_state() -> tuple[str, str]:
     tables = [db[name]._tbl for name in REQUIRED]  # the docstore's table for each collection
     pool = await client._pool.get()
-    async with pool.acquire(timeout=connection_budget(1)) as conn:
+    async with ops_telemetry.probe_connection(pool, timeout=connection_budget(1)) as conn:
         row = await conn.fetchrow("""SELECT pg_is_in_recovery() AS replica,
             current_setting('transaction_read_only') = 'on' AS read_only,
             bool_and(to_regclass(t) IS NOT NULL) AS schema FROM unnest($1::text[]) t""", tables)

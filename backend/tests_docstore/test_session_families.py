@@ -174,10 +174,11 @@ def test_a_screen_of_another_sign_in_is_refused_with_409_on_a_change(monkeypatch
     assert run(monkeypatch, scenario) == (200, 409, 200)
 
 
-def test_a_renewal_is_refused_for_the_cookie_transport(monkeypatch):
+def test_a_renewal_cannot_mix_bearer_and_cookie_transports(monkeypatch):
     async def scenario(api, tokens, db):
         Clock(monkeypatch)
         token = await sign_in(api, db)
+        monkeypatch.setenv("WEB_SESSION_COOKIE", "on")
         r = await api.post("/api/auth/renew", headers={**auth(token), "X-Session-Transport": "cookie"})
         return r.status_code
 

@@ -24,7 +24,8 @@ import { WebTooltips } from "@/src/components/feedback/WebTooltips";
 import { DialogHost } from "@/src/components/feedback/DialogHost";
 import { webAlert } from "@/src/components/feedback/dialog";
 import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
-import { installGlobalErrorReports, setReportContext } from "@/src/utils/reportError";
+import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src/utils/reportError";
+import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
 
 /** Restart the app's JavaScript after a crash that "Try again" did not clear (ErrorBoundary). On a phone this is the
@@ -36,6 +37,7 @@ async function restartApp() {
 
 LogBox.ignoreAllLogs(true);
 registerServiceWorker();  // web, production, HTTPS only: installable and fast to reopen (public/sw.js)
+if (Platform.OS === "web") installFocusFrames();  // framed fields carry the focus ring, not the input inside (#1132)
 
 SplashScreen.preventAutoHideAsync();
 
@@ -147,15 +149,22 @@ function RootNavigation() {
 
   useEffect(() => {
     if (loading) return;
+    // "+not-found": an address the app doesn't have shows its own page, never a silent jump to Home or sign-in (#415).
+    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why", "+not-found"]);
+    if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
+      wasSignedIn.current = true;
+      router.replace("/(app)" as never);
+      return;
+    }
     // Public, unauthenticated routes that are always accessible: never bounce a public visitor.
-    const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "support", "why"]);
     // The one navigation owner around signing in (#337, navigation/returnTo): to log in, then back to a texted scan
     // link opened while signed out (cold or warm), or home; the sign-in screens don't navigate themselves.
     const to = rootRedirect({
       signedIn: !!user, wasSignedIn: wasSignedIn.current,
       inAuth: segments[0] === "(auth)",
-      inApp: segments[0] === "(app)" || (segments[0] === "operations" && user?.role === "admin"),
+      inApp: segments[0] === "(app)" || (["operations", "backups"].includes(segments[0] ?? "") && user?.role === "admin"),
       inPublic: PUBLIC_ROUTES.has(segments[0] || ""),
+      canCover: !!(user?.is_cover_agent ?? user?.is_pricing_agent),
       pathname, params: params as Record<string, string>,
     });
     wasSignedIn.current = !!user;
@@ -164,7 +173,7 @@ function RootNavigation() {
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
-  usePushOpen(!loading && !!user && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
+  usePushOpen(!loading && !!user && user.role !== "regional_manager" && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }
@@ -189,7 +198,7 @@ export default function RootLayout() {
   // app immediately; icons will fade in when the fonts finish loading.
   useEffect(() => {
     const t = setTimeout(() => {
-      SplashScreen.hideAsync().catch(() => {});
+      SplashScreen.hideAsync().catch(() => {});  // silent-ok: the splash screen was already hidden or never shown
     }, 2500);
     return () => clearTimeout(t);
   }, []);
@@ -244,21 +253,19 @@ export default function RootLayout() {
               text: "Later",
               style: "cancel",
               onPress: () => {
-                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});
+                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});  // silent-ok: the weekly nudge may come back sooner; nothing else depends on it
               },
             },
             {
               text: "Open Settings",
               onPress: () => {
-                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});
-                Linking.openSettings().catch(() => {});
+                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});  // silent-ok: the weekly nudge may come back sooner; nothing else depends on it
+                Linking.openSettings().catch(reportCaught("open the phone's settings"));
               },
             },
           ],
         );
-      } catch {
-        /* non-fatal */
-      }
+      } catch (caught) { reportCaught("show the push settings nudge")(caught); }
     })();
 
     return () => {

@@ -17,8 +17,9 @@ export function useOutcomeSheet(o: Outcome) {
     close: () => setWhich(null),
     /** Deal done: the dialog opens with nobody chosen; the owner picks who covered it (owner, 9 Dec 2026). */
     record: () => { o.setDraft({ outcome: "done", buyer: null, final: null, reason: null }); setWhich("sale"); },
-    reviewBuyer: (amount: number) => {
+    reviewBuyer: (amount: number, revision?: string, reason?: string) => {
       o.setDraft({ outcome: "done", buyer: "outside", final: amount, reason: null });
+      o.reviewEvidence(revision, reason);
       setWhich("sale");
     },
     recordCover: (cover: Cover) => {

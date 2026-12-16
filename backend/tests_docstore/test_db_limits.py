@@ -17,12 +17,17 @@ def test_start_up_creates_every_table_a_transaction_writes():
 
 def test_statement_lock_and_pool_waits_are_bounded(monkeypatch):
     import docstore
+    from core import ops_telemetry
+    meter = ops_telemetry.DatabaseMeter()
+    monkeypatch.setattr(ops_telemetry, "database", meter)
+    monkeypatch.setenv("DB_POOL_SIZE", "2")
     monkeypatch.setenv("DB_STATEMENT_TIMEOUT_MS", "300")
     monkeypatch.setenv("DB_LOCK_TIMEOUT_MS", "100")  # under the statement limit, so the lock limit is what fires
     monkeypatch.setattr(docstore, "ACQUIRE_TIMEOUT", 0.2)
 
     async def scenario():
-        pool = await asyncpg.create_pool(URL, min_size=1, max_size=2, **docstore._limits())
+        client = docstore.AsyncIOMotorClient(URL)
+        pool = await client._pool.get()
         out = {}
         try:
             async with docstore._pooled(pool) as a, docstore._pooled(pool) as b:
@@ -40,6 +45,8 @@ def test_statement_lock_and_pool_waits_are_bounded(monkeypatch):
                         pass
                 except docstore.PoolTimeout:
                     out["pool"] = "busy"
+                with pytest.raises(docstore.PoolTimeout):
+                    await docstore._checkout(pool, table=True)
                 async with a.transaction():  # DDL lifts the limits for itself
                     await a.execute(docstore.UNBOUNDED)
                     await a.execute("SELECT pg_sleep(0.4)")
@@ -49,6 +56,12 @@ def test_statement_lock_and_pool_waits_are_bounded(monkeypatch):
         return out
 
     assert asyncio.run(scenario()) == {"statement": "cancelled", "lock": "refused", "pool": "busy", "unbounded": "ran"}
+    rows = {r["call"]: r for r in meter.summary()["rows"]}
+    assert rows["connect"]["attempts"] == 2
+    assert rows["acquire"]["attempts"] == 3 and rows["acquire"]["timeouts"] == 1
+    assert rows["table_acquire"]["timeouts"] == 1
+    assert rows["query"]["query_cancelled"] == rows["query"]["lock_unavailable"] == 1
+    assert rows["query"]["max_ms"] >= 300
 
 
 def test_busy_database_and_request_bursts_get_a_503(monkeypatch):
@@ -72,10 +85,14 @@ def test_busy_database_and_request_bursts_get_a_503(monkeypatch):
         db_busy = await api.get("/api/test-only/busy-105")
         burst = await asyncio.gather(*(api.get("/api/test-only/slow-105") for _ in range(3)))
         ready = await api.get("/api/operations/live")
-        return db_busy, sorted(r.status_code for r in burst), ready.status_code
+        refused = [r.json().get("code") for r in burst if r.status_code == 503]
+        return db_busy, sorted(r.status_code for r in burst), ready.status_code, refused
 
-    db_busy, burst, live = run(monkeypatch, scenario)
+    db_busy, burst, live, refused = run(monkeypatch, scenario)
     assert db_busy.status_code == 503 and db_busy.headers["retry-after"] == "5"
+    # #1023 review: only a request turned away before any handler ran says so; a timeout mid-request may have stored
+    # something, so the app never sends that again on its own.
+    assert "code" not in db_busy.json() and refused == ["NOT_ADMITTED", "NOT_ADMITTED"]
     assert burst == [200, 503, 503]  # one at a time; the others told to retry
     assert live == 200  # liveness is never held back
 

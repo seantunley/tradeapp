@@ -137,8 +137,11 @@ export function VinLinkedReportsCard({
   const [ownerTimelineOpen, setOwnerTimelineOpen] = useState(false);
   const ownershipSummary =
     (cartrust as any)?.ownership_summary || {};
-  const ownershipTimeline: { name?: string; kind?: string; date_iso?: string | null }[] =
-    Array.isArray(ownershipSummary.timeline) ? ownershipSummary.timeline : [];
+  // A record without owners shows only its title holders, as the Car Feed VIN view does (#1094).
+  const populated = cartrust?.ownership_status === "populated";
+  const ownershipTimeline: { name?: string; kind?: string; role?: string; date_iso?: string | null }[] =
+    (Array.isArray(ownershipSummary.timeline) ? ownershipSummary.timeline : [])
+      .filter((r: any) => populated || r?.role === "title_holder");
   const hasTimeline = ownershipTimeline.length > 0;
 
   return (
@@ -311,6 +314,21 @@ export function VinLinkedReportsCard({
                         {String(cartrust.status).toUpperCase()}
                       </Text>
                     </View>
+                    {/* No owners listed but title holders are (#1087): they open in the timeline. */}
+                    {cartrust.status === "completed" &&
+                    cartrust.ownership_status !== "populated" &&
+                    ownershipTimeline.some((r: any) => r?.role === "title_holder") ? (
+                      <TouchableOpacity
+                        style={styles.cartrustOwnershipChip}
+                        testID="cartrust-title-holders"
+                        onPress={() => setOwnerTimelineOpen(true)}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.cartrustOwnershipChipText} numberOfLines={1}>
+                          View title holders
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                     {/* Inline "Natis Owners Query Pending" pill — surfaced when
                         Kredo's ownership feed hasn't backfilled yet. Kept as a
                         single compact chip so it slots next to the status pill
@@ -386,9 +404,7 @@ export function VinLinkedReportsCard({
                                 year: "numeric",
                               });
                             }
-                          } catch {
-                            /* leave lastChangeLabel null */
-                          }
+                          } catch { /* silent-ok: a date that won't format leaves its label out */ }
                         }
                         let label: string;
                         if (count !== null && lastChangeLabel) {

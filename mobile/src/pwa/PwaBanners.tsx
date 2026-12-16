@@ -8,12 +8,19 @@ import { Image, Platform, Text, View, useWindowDimensions } from "react-native";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth } from "@/src/context/AuthContext";
+import { LAYOUT } from "@/src/redesign/tokens";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { promptInstall, useInstallState, useOnline } from "./pwa";
 import { enableWebPush, webPushState, type WebPushState } from "./webPush";
 
 const DISMISS_KEY = "tradeapp.install.dismissedUntil";
 const DISMISS_DAYS = 30;
+
+/** Phones: along the top. Up to the desktop layout the bottom tab bar is showing, so sit above it (#1075). */
+export function bannerPlace(width: number) {
+  if (width < 640) return { top: 12, left: 12, right: 12 };
+  return { bottom: 24 + (width < LAYOUT.deskFrom ? LAYOUT.tab : 0), left: 24, width: 360 };
+}
 
 function dismissedNow(key = DISMISS_KEY): boolean {
   try { return Number(window.localStorage.getItem(key) || 0) > Date.now(); } catch { return false; }
@@ -43,18 +50,17 @@ function InstallBanner() {
   if (!user || hidden || (state !== "prompt" && state !== "ios" && state !== "android-chrome")) return null;
 
   const dismiss = () => {
-    try { window.localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* private mode */ }
+    try { window.localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
     setHidden(true);
   };
   const install = async () => { if (await promptInstall()) setHidden(true); };
-  const narrow = width < 640;
   const btn = { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8 } as const;
 
   return (
     <View testID="pwa-install" accessibilityRole="none"
       style={[{ position: "absolute", zIndex: 999, padding: 14, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: c.border,
         backgroundColor: c.cardElev ?? c.card, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
-        narrow ? { top: 12, left: 12, right: 12 } : { bottom: 24, left: 24, width: 360 }]}>
+        bannerPlace(width)]}>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
         <Image source={{ uri: "/icons/icon-192.png" }} style={{ width: 44, height: 44, borderRadius: 10 }} accessibilityIgnoresInvertColors />
         <View style={{ flex: 1 }}>
@@ -102,7 +108,7 @@ function PushBanner() {
   if (!user || hidden || state !== "default" || installShowing) return null;
 
   const dismiss = () => {
-    try { window.localStorage.setItem(PUSH_DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* private mode */ }
+    try { window.localStorage.setItem(PUSH_DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
     setHidden(true);
   };
   const turnOn = async () => {
@@ -111,18 +117,17 @@ function PushBanner() {
     if (next === "on") toast.success("Notifications are on for this device");
     else if (next === "denied") toast.info("Notifications are blocked", "Allow them in this browser's site settings.");
   };
-  const narrow = width < 640;
   const btn = { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 8 } as const;
 
   return (
     <View testID="pwa-push" accessibilityRole="none"
       style={[{ position: "absolute", zIndex: 999, padding: 14, gap: 10, borderRadius: 14, borderWidth: 1, borderColor: c.border,
         backgroundColor: c.cardElev ?? c.card, shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
-        narrow ? { top: 12, left: 12, right: 12 } : { bottom: 24, left: 24, width: 360 }]}>
+        bannerPlace(width)]}>
       <View style={{ gap: 2 }}>
         <Text style={{ color: c.text, fontSize: 15, fontWeight: "700" }}>Get notified on this device</Text>
         <Text style={{ color: c.textSecondary, fontSize: 13 }}>
-          {"When a vehicle is priced or a cover offer arrives. Only for you, while you're signed in here."}
+          {"When a cover arrives on your car, a cover you gave is accepted or declined, or a car is waiting for your cover. Only for you, while you're signed in here."}
         </Text>
       </View>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>

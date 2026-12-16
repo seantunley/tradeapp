@@ -36,6 +36,13 @@ def test_metrics_and_snapshot():
                 assert "no-store" in response.headers["cache-control"]
                 assert response.json()["controls"]["mode"] == "read_only"
                 assert response.json()["incidents"][0]["service"] == "database"
+                timings = "/operations/snapshot?database_timings=true"
+                assert "database_timings" not in client.get(timings).json()
+                app.dependency_overrides[require_admin] = lambda: {"role": "admin", "security_operator": True}
+                assert "database_timings" not in client.get("/operations/snapshot").json()
+                measured = client.get(timings)
+                assert "no-store" in measured.headers["cache-control"]
+                assert "recent_acquire_failures" in measured.json()["database_timings"]
     finally:
         ops_telemetry.endpoints = saved
 
@@ -50,7 +57,7 @@ def test_store_failure_and_authorization(monkeypatch):
             raise HTTPException(403)
         app.dependency_overrides[require_admin] = dealer
         assert client.get("/operations/history").status_code == 403
-        assert client.get("/operations/deployments").status_code == 403
+        assert client.get("/operations/deployments").status_code == 404  # the Vercel inventory is gone (#1265)
         assert client.post("/operations/incidents/close-retired",json={"incident_id":"a","reason":"confirmed retired"}).status_code == 403
         app.dependency_overrides[require_admin] = lambda: {"id":"admin","role":"admin"}
         with patch.object(operations, "database_probe", AsyncMock(return_value={"status":"failed"})), patch.object(operations.store,"read",AsyncMock(side_effect=RuntimeError("private"))):

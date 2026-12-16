@@ -93,7 +93,7 @@ export function ResetPasswordForm({ dealer, actorId, onBusy, close, hold }: Prop
 
   const copyIt = async () => {
     if (!generated) return;
-    const ok = await Clipboard.setStringAsync(generated).catch(() => false);
+    const ok = await Clipboard.setStringAsync(generated).catch(() => false);  // silent-ok: shown: the button says the copy failed
     setCopy(ok ? "copied" : "failed");
   };
 

@@ -80,39 +80,92 @@ async def save_contact(body: Contact, contact_id: str, current: dict = Depends(g
         await db.outside_contacts.update_one({"_id": contact_id}, {"$set": row}, upsert=True)
         # Never silently retarget a link, including on restore from archive.
         await db.outside_sales.update_many({"tenant": owner, "contact_id": contact_id, "state": "pending"},
-            {"$set": {"state": "withdrawn", "access": {}, "delivery": "stopped"}})
+            {"$set": {"state": "withdrawn", "access": {}, "delivery": "stopped", "revision": secrets.token_hex(16)}})
     return contact_view(row)
 
 
+async def failed_jobs(rows):
+    ids = ["outside:" + r["request_id"] for r in rows if r.get("request_id")
+           and r.get("delivery") in ("queued", "retrying") and sales.state(r) == "pending"]
+    if not ids:
+        return set()
+    jobs = await db.notify_outbox.find({"id": {"$in": ids}, "status": {"$in": ["failed", "dead"]}},
+                                       {"id": 1}).to_list(None)
+    return {job["id"].removeprefix("outside:") for job in jobs}
+
+
+def progress(row, failed):
+    if sales.state(row) != "pending":
+        return sales.state(row)
+    if row.get("verified_at"):
+        return "verified"
+    if row.get("opened_at"):
+        return "opened"
+    if row.get("request_id") in failed:
+        return "failed"
+    return "sent" if row.get("delivery") == "accepted" else row.get("delivery") or "queued"
+
+
+REPORT_FIELDS = dict.fromkeys(("id", "state", "expires", "buyer_enc", "best", "binding", "contact_id", "sale_reason",
+                               "opened_at", "verified_at", "delivery", "request_id", "converted_at", "reason"), 1)
+
+
 @router.get("/outside-sales")
-async def report(month: str = Query("", max_length=7), current: dict = Depends(get_current_user)):
+async def report(month: str = Query("", max_length=7), contact_id: str = Query("", max_length=32),
+                 current: dict = Depends(get_current_user)):
+    """Outside transactions by sale month, or one buyer's lifetime history in this dealership."""
     owner = sales.tenant(current)
+    if contact_id:
+        if not await db.outside_contacts.find_one({"tenant": owner, "id": contact_id}, {"id": 1}):
+            raise HTTPException(404, "Buyer unavailable.")
+        records = await db.outside_sales.find({"tenant": owner, "contact_id": contact_id, "active": True},
+                                               REPORT_FIELDS).to_list(None)
+        cars = await db.submissions.find({"dealership_id": owner, "id": {"$in": [r["id"] for r in records]},
+                                           "deal.done": True, "deal.sold": True, "deal.buyer.kind": "outside"},
+                                          sales.FIELDS).to_list(None) if records else []
+        return await summary(cars, records, "", profile=True)
     try:
         start = datetime.strptime(month, "%Y-%m").replace(tzinfo=SAST) if month else \
             sales.now().astimezone(SAST).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         end = (start + timedelta(days=32)).replace(day=1)
+        start.astimezone(timezone.utc)
     except (ValueError, OverflowError):
         raise HTTPException(400, "Choose a valid month.") from None
     # Include legacy sales without a directory entry. Never add an invitation as another sale.
     window = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lt": end.astimezone(timezone.utc).isoformat()}
-    query = {"dealership_id": owner, "deal.done": True, "deal.sold": True, "deal.buyer.kind": "outside",
+    query = {"dealership_id": owner, "deal.done": True, "deal.sold": True, "deal.buyer.kind": {"$in": ["outside", "cover"]},
              "$or": [{"deal.sold_at": window}, {"deal.sold_at": None, "deal.purchased_at": window},
                      {"deal.sold_at": None, "deal.purchased_at": None, "deal.updated_at": window}]}
-    cars = await db.submissions.find(query, sales.FIELDS).sort("deal.sold_at", -1).to_list(None)
-    records = await db.outside_sales.find({"tenant": owner, "id": {"$in": [s["id"] for s in cars]}, "active": True},
-        {"id": 1, "state": 1, "expires": 1, "buyer_enc": 1, "best": 1, "binding": 1}).to_list(None) if cars else []
+    cars = await db.submissions.find(query, sales.FIELDS).to_list(None)
+    ids = [s["id"] for s in cars if sales.active(s["deal"])]
+    records = await db.outside_sales.find({"tenant": owner, "id": {"$in": ids}, "active": True},
+                                          REPORT_FIELDS).to_list(None) if ids else []
+    return await summary(cars, records, start.strftime("%Y-%m"))
+
+
+async def summary(cars, records, month, profile=False):
+    failed = await failed_jobs(records)
     by_id = {r["id"]: r for r in records}
     items = []
     for car in cars:
         deal = car["deal"]
+        if not sales.active(deal):
+            continue
         row = by_id.get(car["id"])
         if row and row["binding"] != sales.binding(car, deal):
             row = None
+        if profile and not row:
+            continue
         items.append({"id": car["id"], "vehicle": sales.vehicle(car), "date": deal.get("sold_at") or
                       deal.get("purchased_at") or deal.get("updated_at"),
-                      "buyer": sales.read(row, "buyer_enc")["name"] if row else None,
-                      "amount": deal.get("sale_price_zar"), "best": row and row.get("best"), "state": sales.state(row)})
-    return {"month": start.strftime("%Y-%m"), "items": items}
+                      "buyer": sales.read(row, "buyer_enc")["name"] if row and row.get("buyer_enc") else None,
+                      "contact_id": row and row.get("contact_id"), "sale_reason": row and row.get("sale_reason"),
+                      "amount": deal.get("sale_price_zar"), "best": row and row.get("best"),
+                      "state": sales.state(row), "phase": progress(row, failed)})
+    items.sort(key=lambda r: r["date"] or "", reverse=True)
+    conversions = {r["contact_id"] for r in items if by_id.get(r["id"], {}).get("converted_at") and r["contact_id"]}
+    return {"month": month, "current_month": sales.now().astimezone(SAST).strftime("%Y-%m"), "items": items,
+            "dealer_sales": len(items) if profile else len(cars), "conversions": len(conversions)}
 
 
 @router.get("/submissions/{sub_id}/outside-confirmation")
@@ -123,14 +176,12 @@ async def status(sub_id: str, current: dict = Depends(get_current_user)):
         raise HTTPException(404, "Outside sale unavailable.")
     row = await db.outside_sales.find_one({"_id": sub_id, "tenant": owner, "active": True})
     if not row or row["binding"] != sales.binding(sub, sub["deal"]):
-        return {"state": "unrequested", "enabled": sales.enabled()}
-    delivery = row["delivery"]
-    if delivery == "retrying":
-        job = await db.notify_outbox.find_one({"id": "outside:" + row["request_id"]}, {"status": 1})
-        if job and job.get("status") in ("failed", "dead"):
-            delivery = "failed"
-    return {"state": sales.state(row), "enabled": sales.enabled(), "delivery": delivery,
-            "buyer": sales.read(row, "buyer_enc"), "revision": row["revision"], "request_id": row["request_id"],
+        return {"state": "unrequested", "enabled": sales.enabled(), "revision": row and row["revision"]}
+    failed = await failed_jobs([row])
+    return {"state": sales.state(row), "phase": progress(row, failed), "enabled": sales.enabled(),
+            "delivery": "failed" if failed else row["delivery"], "sale_reason": row.get("sale_reason"),
+            "buyer": sales.read(row, "buyer_enc") if row.get("buyer_enc") else None,
+            "revision": row["revision"], "request_id": row["request_id"],
             "expires": row["expires"], "answered": row["answered"], "reason": row["reason"]}
 
 
@@ -149,7 +200,7 @@ async def manage(sub_id: str, body: Action, current: dict = Depends(get_current_
         await docstore.lock("cover-state:" + sub_id)
         row = await db.outside_sales.find_one({"_id": sub_id, "tenant": owner, "active": True,
                                              "revision": body.revision, "request_id": body.request_id})
-        if not row or sales.state(row) in ("matched", "review"):
+        if not row or not row.get("contact_id") or sales.state(row) in ("matched", "review"):
             raise HTTPException(409, "The request changed. Refresh the sale.")
         if body.action == "withdraw":
             row.update(state="withdrawn", access={}, delivery="stopped")

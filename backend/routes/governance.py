@@ -200,9 +200,11 @@ async def admin_findings(status: Optional[str] = "open", severity: Optional[str]
 
 
 @router.get("/admin/findings/summary")
-async def admin_findings_summary(current: dict = Depends(require_admin)):
+async def admin_findings_summary(current: dict = Depends(require_admin), badge: bool = False):
     """Open findings counted by severity and by kind, and when the scan last ran: the cockpit's badge."""
     from core import log_scans
+    if badge:
+        return {"open": await db[log_scans.FINDINGS].count_documents({"status": "open"})}
     by_severity, by_category = {s: 0 for s in log_scans.SEVERITIES}, {c: 0 for c in log_scans.CATEGORIES}
     async for f in db[log_scans.FINDINGS].find({"status": "open"}, {"_id": 0, "severity": 1, "category": 1}):
         by_severity[f.get("severity")] = by_severity.get(f.get("severity"), 0) + 1
@@ -236,10 +238,12 @@ async def admin_scan_now(current: dict = Depends(require_admin)):
 @router.get("/admin/audit/events")
 async def admin_audit_events(current: dict = Depends(require_admin)):
     """The named business events (#282), grouped, for the audit screen's filter."""
-    from core.business_events import EVENTS
+    from core.business_events import EVENTS, RETIRED
     groups: dict[str, list] = {}
     for name, (group, meaning) in EVENTS.items():
         groups.setdefault(group, []).append({"event": name, "meaning": meaning})
+    for name, (group, meaning) in RETIRED.items():  # after the live ones in each group (#638)
+        groups.setdefault(group, []).append({"event": name, "meaning": meaning, "retired": True})
     return {"groups": [{"group": g, "events": items} for g, items in groups.items()]}
 
 

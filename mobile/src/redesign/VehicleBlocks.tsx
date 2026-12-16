@@ -27,14 +27,14 @@ export function useVehicleLayout(screen: "give" | "submissions" | "home" | "get-
     let live = true;
     void AsyncStorage.getItem(key).then(saved => {
       if (live && !changed.current && (saved === "grid" || saved === "list")) setLayout(saved);
-    }).catch(() => {});
+    }).catch(() => {});  // silent-ok: a display preference: the default layout is kept
     return () => { live = false; };
   }, [key]);
 
   function change(next: Layout) {
     changed.current = true;
     setLayout(next);
-    void AsyncStorage.setItem(key, next).catch(() => {});
+    void AsyncStorage.setItem(key, next).catch(() => {});  // silent-ok: a display preference: the screen already shows the choice, only the next start forgets it
   }
 
   return { layout, change };
@@ -84,7 +84,8 @@ const GAP = 14;
 const MIN_WIDTH = 300;
 
 /** Keep the cover form full width below the row of blocks that contains the open vehicle. */
-export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, openId, renderOpen, testID }: {
+export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, openId, renderOpen, testID, onEnd }: {
+  onEnd?: () => void;
   rows: T[]; rowKey: (row: T) => string; label: string; empty?: React.ReactNode;
   renderBlock: (row: T) => React.ReactNode;
   openId?: string | null; renderOpen?: (row: T) => React.ReactNode; testID: string;
@@ -98,7 +99,7 @@ export function VehicleBlocks<T>({ rows, rowKey, label, empty, renderBlock, open
   const panelAfter = openedAt < 0 ? -1 : Math.min(rows.length, (Math.floor(openedAt / columns) + 1) * columns) - 1;
 
   return (
-    <ScrollRegion style={s.scroll} contentContainerStyle={s.scrollContent} testID={testID} accessibilityLabel={label}>
+    <ScrollRegion onEnd={onEnd} style={s.scroll} contentContainerStyle={s.scrollContent} testID={testID} accessibilityLabel={label}>
       {rows.length ? (
         <View style={s.grid} onLayout={e => setMeasured(Math.floor(e.nativeEvent.layout.width))}>
           {rows.flatMap((row, i) => {

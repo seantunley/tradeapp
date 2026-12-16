@@ -23,7 +23,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   const key = id ? `${session}#${id}` : null;
   const focused = useIsFocused();
   const acting = useActingDealership();
-  const [data, setData] = useState<{ key: string; generation: number; sub: any; reports: any[]; hasTrustReport: boolean; historyArriving: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const [data, setData] = useState<{ key: string; generation: number; coverRevision?: number; sub: any; reports: any[]; hasTrustReport: boolean; historyArriving: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
   const val = draft?.amount === undefined ? loadedAmount : draft.amount;
   const setVal = (amount: number | null) => draft ? draft.edit(() => amount) : setLoadedAmount(amount);
@@ -44,9 +44,9 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     apiFetch(`/api/cover/submissions/${id}`)
       .then((r: any) => {
         if (!live || generation !== authGeneration()) return;
-        setData({ key, generation, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
+        setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
-        setLoadedAmount(r?.my_cover?.price_zar ?? null);
+        setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
       })
       .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
     return () => { live = false; };
@@ -90,7 +90,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     // Only opened detail screens opt in. Placing a cover, a prefetch or a late result from a switched account
     // must never be registered as a view. A failed view request doesn't block opening the car.
     void apiFetch(`/api/cover/views/${encodeURIComponent(id)}`, { method: "PUT", generation: current.generation })
-      .catch(() => {});
+      .catch(() => {});  // silent-ok: apiFetch reports a failed request; a missed view never blocks opening the car
   }, [acting, current, focused, id, recordView]);
   const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
 
@@ -126,7 +126,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     /** A write is in flight (read synchronously, before `busy` has rendered). */
     pending: () => inflight.current,
     hint: coverHint(val, values.trade, values.retail, values.estimate),
-    give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val) }, "Couldn't give the cover") : Promise.resolve(false)),
+    give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val), cover_revision: current?.coverRevision }, "Couldn't give the cover") : Promise.resolve(false)),
     decline: () => write(`/api/cover/submissions/${id}/decline`, undefined, "Couldn't decline"),
   };
 }

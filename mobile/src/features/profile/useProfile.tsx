@@ -89,9 +89,7 @@ export function useProfile({ details = true }: { details?: boolean } = {}) {
             invoice_notes: d.invoice_notes ?? "",
           });
         }
-      } catch {
-        /* non-fatal — keep the section usable */
-      } finally {
+      } catch { /* silent-ok: apiFetch reports a failed request; the form opens empty and the download shows any refusal */ } finally {
         setInvoiceLoading(false);
       }
     })();
@@ -221,9 +219,7 @@ export function useProfile({ details = true }: { details?: boolean } = {}) {
             await nav.clipboard.writeText(message);
             toast.success("Copied", "Referral message copied to the clipboard.");
           }
-        } catch {
-          /* user cancelled — no-op */
-        }
+        } catch { /* silent-ok: the person closed the share sheet */ }
       } else {
         await Share.share({ message, url, title: "TradeAPP" });
       }

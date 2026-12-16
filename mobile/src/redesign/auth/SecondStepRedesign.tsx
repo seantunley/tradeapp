@@ -3,19 +3,20 @@
  * useSecondStep does the work), drawn with the sign-in form's fields, buttons and links. The code field's visible
  * label and its accessible name are both "Authenticator or recovery code".
  */
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Linking, Platform, Text, View } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import * as Clipboard from "expo-clipboard";
-import { SvgXml } from "react-native-svg";
 
 import type { SecondStep } from "@/src/context/AuthContext";
 import { useSecondStep } from "@/src/features/auth/SecondStepForm";
-import type { TotpSetup } from "@/src/features/auth/mfaUi";
+import { SetupQr, type TotpSetup } from "@/src/features/auth/mfaUi";
+import { qrGeometry } from "@/src/features/auth/qrGeometry";
 import { heading, TYPE } from "../fonts";
 import { C, radius } from "../tokens";
 import { Btn, Field } from "../ui";
 import { Labelled, TextLink } from "./parts";
+import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 const text = [TYPE.textMd, { color: C.white }];
 const sub = [TYPE.textSm, { color: C.sand }];
@@ -23,26 +24,27 @@ const code = [heading(600), { fontSize: 18, lineHeight: 24, letterSpacing: 1.5, 
 const box = { borderWidth: 1.5, borderColor: C.mist, backgroundColor: C.ink, borderRadius: radius.field, padding: 14, gap: 8 } as const;
 
 function SetupBlock({ setup }: { setup: TotpSetup }) {
+  const qr = useMemo(() => qrGeometry(setup.qr_svg), [setup.qr_svg]);
   const grouped = setup.secret.match(/.{1,4}/g)?.join(" ") ?? setup.secret;
   return (
     <View style={box}>
-      {setup.qr_svg ? (
+      {qr ? (
         <View style={{ alignItems: "flex-start", gap: 6 }}>
           <Text style={sub}>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…):</Text>
           <View testID="totp-qr" accessibilityLabel="QR code for your authenticator app"
             style={{ backgroundColor: C.white, padding: 8, borderRadius: 8 }}>
-            <SvgXml xml={setup.qr_svg.replace(/ class="[^"]*"/g, "")} width={180} height={180} />
+            <SetupQr geometry={qr} />
           </View>
         </View>
       ) : null}
       <Text style={sub}>
-        {setup.qr_svg ? "Or add an account with this key:" : "In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) add an account with this key:"}
+        {qr ? "Or add an account with this key:" : "In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) add an account with this key:"}
       </Text>
       <Text style={code} selectable testID="totp-secret">{grouped}</Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
         <TextLink size={14} label="Copy key" onPress={() => Clipboard.setStringAsync(setup.secret)} />
         {Platform.OS !== "web" ? (
-          <TextLink size={14} label="Open in authenticator app" onPress={() => Linking.openURL(setup.otpauth_uri).catch(() => undefined)} />
+          <TextLink size={14} label="Open in authenticator app" onPress={() => Linking.openURL(setup.otpauth_uri).catch(reportCaughtWithoutDetail("open the authenticator app"))} />
         ) : (
           <TextLink size={14} label="Copy set-up link" onPress={() => Clipboard.setStringAsync(setup.otpauth_uri)} />
         )}

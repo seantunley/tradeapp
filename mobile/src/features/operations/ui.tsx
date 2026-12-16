@@ -7,22 +7,38 @@ import type { Level } from "./model";
 
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
+export const RevealDetails = React.createContext<(target: View) => void>(() => {});
+
+/** When a panel stacks below a long list, bring it into view after a selection. */
+export function useDetailsTarget() {
+  const target = React.useRef<View>(null);
+  const reveal = React.useContext(RevealDetails);
+  const { width } = useWindowDimensions();
+  const show = () => {
+    if (width < 1200) requestAnimationFrame(() => {
+      if (target.current) reveal(target.current);
+    });
+  };
+  return [target, show] as const;
+}
+
 export function useLayout() {
   const { width } = useWindowDimensions();
   return { width, wide: width >= 1000, compact: width < 600 };
 }
 
-function makeStyles(c: Palette) {
+function makeStyles(c: Palette, desktop: boolean) {
+  const face = desktop ? { fontFamily: 'OperationsSans' } : {};
   return StyleSheet.create({
-    card: { backgroundColor: c.card, borderWidth: 1, borderColor: c.border, borderRadius: radius.md },
-    cardHead: { paddingHorizontal: spacing.md, paddingTop: 14, paddingBottom: 10, gap: 2 },
-    cardBody: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
-    title: { ...typeScale.h3, color: c.text },
-    hint: { ...typeScale.small, color: c.textSecondary, lineHeight: 18 },
-    body: { ...typeScale.body, fontSize: 14, color: c.text },
-    bodyStrong: { ...typeScale.bodyStrong, fontSize: 14, color: c.text },
-    meta: { ...typeScale.small, fontSize: 12, color: c.textSecondary, lineHeight: 17 },
-    number: { color: c.text, fontVariant: ["tabular-nums"] },
+    card: { backgroundColor: c.card, borderWidth: 1, borderColor: c.border, borderRadius: desktop ? 14 : radius.md },
+    cardHead: { paddingHorizontal: desktop ? 21 : spacing.md, paddingTop: desktop ? 18 : 14, paddingBottom: desktop ? 15 : 10, gap: 2 },
+    cardBody: { paddingHorizontal: desktop ? 21 : spacing.md, paddingBottom: desktop ? 20 : spacing.md },
+    title: { ...typeScale.h3, ...face, ...(desktop && { fontSize: 16, lineHeight: 21, fontWeight: "700" as const, letterSpacing: -.35 }), color: c.text },
+    hint: { ...typeScale.small, ...face, color: c.textSecondary, lineHeight: desktop ? 20 : 18 },
+    body: { ...typeScale.body, ...face, fontSize: desktop ? 13 : 14, color: c.text },
+    bodyStrong: { ...typeScale.bodyStrong, ...face, fontSize: desktop ? 13 : 14, color: c.text },
+    meta: { ...typeScale.small, ...face, fontSize: 12, color: c.textSecondary, lineHeight: 17 },
+    number: { ...face, color: c.text, fontVariant: ["tabular-nums"] },
     row: {
       flexDirection: "row",
       alignItems: "center",
@@ -50,9 +66,9 @@ function makeStyles(c: Palette) {
       paddingHorizontal: 12,
       borderRadius: radius.sm + 1,
     },
-    segmentActive: { backgroundColor: c.primary },
-    segmentText: { ...typeScale.smallStrong, color: c.textSecondary },
-    segmentTextActive: { color: c.onPrimary },
+    segmentActive: { backgroundColor: desktop ? c.cardElev : c.primary },
+    segmentText: { ...typeScale.smallStrong, ...face, color: c.textSecondary },
+    segmentTextActive: { color: desktop ? c.text : c.onPrimary },
     badge: {
       minWidth: 18,
       height: 18,
@@ -75,7 +91,7 @@ function makeStyles(c: Palette) {
       borderColor: c.borderLight,
     },
     buttonPrimary: { backgroundColor: c.primary, borderColor: c.primary },
-    buttonText: { ...typeScale.smallStrong, color: c.text },
+    buttonText: { ...typeScale.smallStrong, ...face, ...(desktop && { flexShrink: 1 }), color: c.text },
     buttonTextPrimary: { color: c.onPrimary },
     pressed: { opacity: 0.7 },
     disabled: { opacity: 0.4 },
@@ -87,6 +103,8 @@ export type Styles = ReturnType<typeof makeStyles>;
 
 /** A palette forced on part of the console (the NOC wall is always dark), whatever the app's theme. */
 export const PaletteOverride = React.createContext<Palette | null>(null);
+// The three full-screen walls are outside this provider.
+export const DesktopConsole = React.createContext(false);
 
 /**
  * The app is monochrome by design (success is white, warning grey), which makes a console unreadable at a glance.
@@ -94,7 +112,9 @@ export const PaletteOverride = React.createContext<Palette | null>(null);
  * informational; darker shades on a light background so they keep their contrast.
  */
 const STATUS = {
-  dark: { success: "#22C55E", warning: "#F59E0B", danger: "#F43F5E", info: "#38BDF8" },
+  dark: { success: "#22C55E", warning: "#F59E0B", danger: "#F43F5E", info: "#38BDF8",
+    bg: "#101113", card: "#191b1e", cardElev: "#22252a", paper: "#111315", border: "#33373e",
+    borderLight: "#414751", textSecondary: "#b1b8c1", textDisabled: "#9098a3", inputBg: "#141619" },
   light: { success: "#15803D", warning: "#B45309", danger: "#C62828", info: "#0369A1" },
 };
 export type OpsPalette = Palette & { info: string };
@@ -108,7 +128,16 @@ function isDark(p: Palette): boolean {
 export function useOpsColors(): OpsPalette {
   const themed = useThemeColors();
   const base = React.useContext(PaletteOverride) ?? themed;
-  return useMemo(() => ({ ...base, ...(isDark(base) ? STATUS.dark : STATUS.light) }), [base]);
+  const desktop = React.useContext(DesktopConsole);
+  return useMemo(() => {
+    const dark = isDark(base);
+    const palette = { ...base, ...(dark ? STATUS.dark : STATUS.light) };
+    if (!desktop) return palette;
+    return dark ? { ...palette, bg: "#0D1013", paper: "#12161A", card: "#171B20", cardElev: "#20262D",
+      border: "#2B3037", borderLight: "#323A43", primary: "#88E9B0", onPrimary: "#09251A",
+      text: "#F4F6F8", textSecondary: "#A9B4C0", success: "#88E9B0", warning: "#FFBF68",
+      danger: "#FF838A", info: "#89BAFF" } : { ...palette, primary: "#126644", onPrimary: "#FFFFFF" };
+  }, [base, desktop]);
 }
 
 /** `hex` (#RRGGBB) at `alpha` opacity: a status colour as a tint behind a card or pill. */
@@ -129,7 +158,8 @@ export function useTone() {
 
 export function useOpsStyles(): { s: Styles; c: OpsPalette } {
   const c = useOpsColors();
-  const s = useMemo(() => makeStyles(c), [c]);
+  const desktop = React.useContext(DesktopConsole);
+  const s = useMemo(() => makeStyles(c, desktop), [c, desktop]);
   return { s, c };
 }
 
@@ -149,6 +179,7 @@ export function StatusMark({ level, size = 10 }: { level: Level; size?: number }
 export function StatusLabel({ level, label }: { level: Level; label: string }) {
   const { s, c } = useOpsStyles();
   const { color, bg } = useTone()(level);
+  if (React.useContext(DesktopConsole)) return <DesktopBadge label={label} color={color}/>;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 7, alignSelf: "flex-start", backgroundColor: bg,
       paddingHorizontal: level === "none" ? 0 : 8, paddingVertical: 2, borderRadius: radius.pill }}>
@@ -156,6 +187,15 @@ export function StatusLabel({ level, label }: { level: Level; label: string }) {
       <Text style={[s.meta, { color, fontWeight: "700" }]}>{label}</Text>
     </View>
   );
+}
+
+export function DesktopBadge({ label, color }: { label: string; color: string }) {
+  const { s } = useOpsStyles();
+  return <View style={{ flexDirection: "row", alignSelf: "flex-start", alignItems: "center", gap: 6,
+    backgroundColor: tint(color, .11), borderRadius: 6, maxWidth: "100%", paddingHorizontal: 8, paddingVertical: 4 }}>
+    <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }}/>
+    <Text style={[s.meta, { flexShrink: 1, fontSize: 11.5, lineHeight: 16, fontWeight: "600", color }]}>{label}</Text>
+  </View>;
 }
 
 export function Card({

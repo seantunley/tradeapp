@@ -1,7 +1,6 @@
 /**
  * Support: the help centre (HelpCentre, #823) in the Help dialog and at /support. Its Contact support page holds
- * Talk to us (WhatsApp, call, email) and Send feedback (signed-in dealers, emailed to support), then Privacy policy and
- * Why TradeAPP. Public: App Store reviewers open it signed out.
+ * Talk to us (WhatsApp, call, email) and Send feedback (signed-in dealers, emailed to support). Signed-out visitors can also open Why TradeAPP. Public: App Store reviewers open it signed out.
  */
 import React, { useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -129,11 +128,10 @@ function Feedback({ vehicle }: { vehicle?: VehicleSupport }) {
   );
 }
 
-export function SupportContent({ embedded = false, onNavigate, vehicle }: { embedded?: boolean; onNavigate?: () => void; vehicle?: VehicleSupport } = {}) {
+export function SupportContent({ embedded = false, vehicle }: { embedded?: boolean; vehicle?: VehicleSupport } = {}) {
   const router = useRouter();
   const wide = useWide() || embedded;
   const { user } = useAuth();
-  const navigate = (path: "/privacy" | "/why") => { onNavigate?.(); router.push(path); };
   const scroll = useRef<ScrollView>(null);
   const contact = (
     <View style={s.contactPage}>
@@ -141,10 +139,9 @@ export function SupportContent({ embedded = false, onNavigate, vehicle }: { embe
         <View style={wide && s.half}><ContactSupport /></View>
         {user?.role === "dealer" ? <View style={wide && s.half}><Feedback key={vehicle?.reference ?? "support"} vehicle={vehicle} /></View> : null}
       </View>
-      <View style={s.links}>
-        <TextLink label="Privacy policy" onPress={() => navigate("/privacy")} />
-        <TextLink label="Why TradeAPP" onPress={() => navigate("/why")} />
-      </View>
+      {!user ? <View style={s.links}>
+        <TextLink label="Why TradeAPP" onPress={() => router.push("/why")} />
+      </View> : null}
     </View>
   );
   const body = <HelpCentre wide={wide} contact={contact} hours={CONTACT.hours} about={vehicle?.reference}

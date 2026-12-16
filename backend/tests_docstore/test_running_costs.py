@@ -1,0 +1,231 @@
+"""Private cost dashboard. Only synthetic prices and mocked supplier responses."""
+import asyncio
+import json
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, Mock
+
+import httpx
+import pytest
+
+from core.running_costs import sources, tokens
+from core.running_costs.model import Preferences, effective, snapshot
+from test_api_core import auth, pytestmark as database
+from test_threat import with_governance
+
+NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
+PATH = "/api/operations/running-costs"
+
+
+def test_trial_floor_and_stale_readings():
+    # A reading saved before Vercel was retired (#1265) is ignored: it has no row any more.
+    readings = {"vercel": {"state": "ok", "at": NOW.isoformat(), "data": {"plan": "Pro", "days": [{"project": 2, "team": 4}]}},
+                "railway": {"state": "ok", "at": NOW.isoformat(), "data": {"plan": "Hobby", "app": .5, "trial": 1}}}
+    b = snapshot(readings, Preferences(), NOW)
+    assert [r["key"] for r in b["rows"]] == ["neon", "railway", "cloudflare", "aws", "postmark"]
+    assert b["total"] == 5
+    assert b["trial"] == pytest.approx(1.5 * 31 / 7 - 5)
+    assert b["missing"] == 4
+    old = snapshot(readings, Preferences(overrides={"aws": 0, "neon": 7}), NOW + timedelta(days=2))
+    assert next(r for r in old["rows"] if r["key"] == "railway")["state"] == "stale"
+    assert old["total"] == 7 and old["trial"] is None and old["missing"] == 3
+
+
+def test_settings_saved_with_the_retired_vercel_row_still_load():
+    """#1265: settings stored while Vercel had a row keep loading; only its fields and override are dropped."""
+    prefs = effective({"pro_fee": 20, "pro_credit": 20, "overrides": {"vercel": 3, "neon": 7}, "fx": 18})
+    assert prefs.overrides == {"neon": 7} and prefs.fx == 18
+    with pytest.raises(ValueError):  # a new save may not name it
+        Preferences.model_validate({"overrides": {"vercel": 3}})
+
+
+def test_api_models_and_cache_units():
+    a = tokens.usage("openai_api", {"prompt_tokens": 100, "prompt_tokens_details": {"cached_tokens": 40},
+                                    "completion_tokens": 10, "completion_tokens_details": {"reasoning_tokens": 6}})
+    assert a["input"] == 60 and a["output"] == 10 and a["cached"] == 40
+    assert tokens.price(a, tokens.TEXT["gpt-5.2"]) == pytest.approx((60*1.75+40*.175+10*14)/1e6)
+    c = tokens.usage("anthropic_api", {"input_tokens": 100, "output_tokens": 8, "cache_read_input_tokens": 50,
+                                       "cache_creation_input_tokens": 30, "cache_creation": {"ephemeral_1h_input_tokens": 3}})
+    assert c == {"input": 100, "output": 8, "cached": 50, "write5": 27, "write60": 3}
+    assert tokens.prices("claude-haiku-5-5", "2026-12", True)[0] == .5
+    g = tokens.usage("gemini", {"prompt_token_count": 80, "candidates_token_count": 4, "thoughts_token_count": 8})
+    assert g["output"] == 12
+    assert tokens.prices("gemini-3.8-flash", "2027-01")[0] == 2*tokens.prices("gemini-3.8-flash", "2026-12")[0]
+    assert tokens.prices("unknown", "2026-12") is None
+    with pytest.raises(ValueError):
+        tokens.usage("chatgpt", {"input_tokens": -1, "output_tokens": 2})
+
+
+def test_subscription_forecast_and_unknown_tokens(monkeypatch):
+    from services.chatgpt_protocol import StreamReader
+    monkeypatch.setenv("COST_OWNER_USER_ID", "test")
+    meter = Mock()
+    monkeypatch.setattr(tokens, "enqueue", meter)
+
+    async def call():
+        async with tokens.capture("chatgpt", "gpt-6-sol", "market_analysis"):
+            event = {"type": "response.completed", "response": {"model": "gpt-6-sol",
+                     "usage": {"input_tokens": 300, "input_tokens_details": {"cached_tokens": 100},
+                               "output_tokens": 20}, "private": "never-record"}}
+            StreamReader(1000).feed("data: " + json.dumps(event))
+        async with tokens.capture("chatgpt", "gpt-6-sol", "vehicle_insights"):
+            tokens.observe(None, "never-record")
+    asyncio.run(call())
+    first, second = [x.args[0] for x in meter.call_args_list]
+    assert "never-record" not in str(first) + str(second)
+    assert first["counts"]["cached"] == 100 and second["counts"] is None
+    group = {**first, **first["counts"], "calls": 2, "missing": 1, "long": False}
+    data = {"month": "2026-12", "start": "2026-12-01", "last": NOW.isoformat(), "groups": {"a": group}}
+    ai = tokens.summary(data, NOW, Preferences(volume=2), 31)
+    assert ai["monthly"] == 0 and ai["missing"] == 1
+    assert ai["production"] == pytest.approx((300*1.75+20*14)/1e6*31/10*2)
+    assert tokens.summary({}, NOW, Preferences(), 31)["production"] is None
+
+
+def test_isolated_provider_failures_and_daily_records(monkeypatch):
+    assert "vercel" not in sources.SOURCES  # retired (#1265)
+    async def run():
+        monkeypatch.setattr(sources, "SOURCES", {"bad": AsyncMock(side_effect=ValueError("never-store")),
+                                               "ok": AsyncMock(return_value={"n": 1})})
+        result = await sources.collect(NOW.date())
+        assert result == {"bad": {"state": "failed"}, "ok": {"state": "ok", "data": {"n": 1}}}
+    asyncio.run(run())
+
+
+@database
+def test_owner_only_revision_replay_and_encrypted_storage(monkeypatch):
+    from core.running_costs import store
+    monkeypatch.setenv("COST_OWNER_USER_ID", "other")
+    mock = AsyncMock(return_value={"aws": {"state": "missing"}})
+    monkeypatch.setattr(sources, "collect", mock)
+    async def scenario(api, sessions, db):
+        from core.ops_operator import password_version
+        from test_threat import strong
+        actor = await db.users.find_one({"id": "adm"})
+        user = strong(pwv=password_version(actor["password_hash"]))
+        assert (await api.get(PATH, headers=user)).status_code == 403
+        monkeypatch.setenv("COST_OWNER_USER_ID", "adm")
+        assert (await api.get(PATH, headers=auth(sessions["a"]))).status_code == 403
+        result = await api.get(PATH, headers=user)
+        assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
+        assert result.json()["ai"]["monthly"] is None
+        mock.assert_not_awaited()
+        await asyncio.gather(store.refresh(), store.refresh())
+        mock.assert_awaited_once()
+        payload = {"revision": 0, "preferences": {"extras": [{"name": "private-service", "usd": 3.20}]}}
+        result = await api.put(PATH, headers=user, json=payload)
+        assert result.status_code == 200, result.text
+        assert result.json()["total"] == 3.2
+        assert (await api.put(PATH, headers=user, json=payload)).status_code == 409
+        assert (await api.put(PATH, headers=user, json={"revision": 1, "preferences": {"fx": -10}})).status_code == 422
+        row = await db.operations_settings.find_one({"id": store.identity()})
+        assert "private-service" not in str(row)
+        async def record():
+            async with tokens.capture("openai_api", "gpt-5.2", "ad_blurb"):
+                tokens.observe({"prompt_tokens": 100, "completion_tokens": 40}, "gpt-5.2-2025-12-11")
+        await asyncio.gather(record(), record())
+        await tokens.flush()
+        response = (await api.get(PATH, headers=user)).json()
+        assert response["ai"]["groups"][0]["calls"] == 2
+        assert response["ai"]["groups"][0]["output"] == 80
+        assert response["revision"] == 1
+        # First month starts at activation. The following one includes its quiet days.
+        row = {"model": "gpt-5.2", "provider": "openai_api", "purpose": "ad_blurb",
+               "counts": dict(input=1000000, output=0, cached=0, write5=0, write60=0)}
+        await store.write({}, "-tokens")
+        late = NOW.replace(day=31, hour=23)
+        january = NOW.replace(year=2027, month=1, day=4)
+        await tokens.persist([(row, NOW.replace(day=1)), (row, late), (row, january)])
+        await tokens.persist([(row, late)])
+        closed = (await store.read())["history"]["2026-12"]
+        assert closed["ai"] == 3 * 1.75 and closed["production"] == closed["ai"]
+        assert (await store.read("-tokens"))["start"] == "2027-01-01"
+        await db.users.update_one({"id":"adm"},{"$set":{"security_operator":False}})
+        assert (await api.get(PATH, headers=user)).status_code == 403
+        assert (await api.put(PATH, headers=user, json=payload)).status_code == 403
+    with_governance(monkeypatch, scenario)
+
+
+def test_production_removes_subscription_and_prices_long_prompts(monkeypatch):
+    from core import config
+    from core.running_costs.model import effective
+    monkeypatch.setattr(config, "IS_PRODUCTION", True)
+    monkeypatch.setattr(config, "APP_STAGE", "production")
+    prefs = effective({"subscription": 40, "production_model": "claude-haiku-5-5"})
+    assert prefs.subscription is None
+    text = {"provider": "openai_api", "model": "gpt-5.2", "purpose": "market_analysis",
+            "input": 90000, "cached": 11000, "output": 25, "write5": 0, "write60": 0,
+            "calls": 1, "missing": 0, "long": True}
+    image = {**text, "provider": "gemini", "model": "gemini-3.8-flash", "purpose": "licence_disc",
+             "input": 500, "cached": 0, "long": False}
+    meter = {"month": "2026-12", "start": "2026-12-01", "last": NOW.isoformat(),
+             "groups": {"a": text, "b": image}}
+    ai = tokens.summary(meter, NOW, prefs, 31)
+    vision = (500*.75 + 25*3.75)/1e6
+    assert ai["monthly"] == pytest.approx(((90000*1.75 + 11000*.175 + 25*14)/1e6 + vision)*31/10)
+    assert ai["production"] == pytest.approx(((101000*.50 + 25*2.50)/1e6 + vision)*31/10)
+    assert tokens.summary(meter, NOW.replace(year=2027, month=1), prefs, 31)["monthly"] is None
+
+
+def test_project_scoping_and_disabled_paid_requests(monkeypatch):
+    for name in ("NEON_PROJECT_IDS", "NEON_ORG_ID", "NEON_API_KEY", "RAILWAY_PROJECT_ID",
+                 "RAILWAY_WORKSPACE_ID", "RAILWAY_TOKEN"):
+        monkeypatch.setenv("COST_" + name, "core")
+    monkeypatch.setenv("COST_RAILWAY_TRIAL_ID", "trial")
+    monkeypatch.setenv("COST_AWS_ENABLED", "0")
+
+    def handle(req):
+        if req.url.host == "backboard.railway.com":
+            assert json.loads(req.content)["variables"]["workspace"] == "core"
+            return httpx.Response(200, json={"data": {"workspace": {"plan": "HOBBY"},
+                "usage": [{"measurement": "NETWORK_TX_GB", "value": value, "tags": {"projectId": key}}
+                          for key, value in (("core", 20), ("trial", 60), ("unrelated", 200))]}})
+        assert req.url.host == "console.neon.tech" and req.url.params["project_ids"] in {"core", "core,missing"}
+        measurements = [{"timeframe_start": f"2026-12-{day:02}T00:00:00Z",
+                         "metrics": [{"metric_name": "compute_unit_seconds", "value": 3600},
+                                     {"metric_name": "root_branch_bytes_month", "value": 0}]} for day in range(3, 10)]
+        return httpx.Response(200, json={"data": [{"project_id": "unrelated"},
+            {"project_id": "core", "periods": [{"period_plan": "launch", "consumption": measurements}]}]})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            with pytest.raises(sources.Missing):
+                await sources.aws(http, NOW.date())
+            rail = await sources.railway(http, NOW.date())
+            neon = await sources.neon(http, NOW.date())
+            assert rail["app"] == 1 and rail["trial"] == 3
+            snap = snapshot({"neon": {"state": "ok", "at": NOW.isoformat(), "data": neon}}, Preferences(), NOW)
+            assert snap["total"] == pytest.approx(.106*31)
+            monkeypatch.setenv("COST_NEON_PROJECT_IDS", "core,missing")
+            with pytest.raises(ValueError):
+                await sources.neon(http, NOW.date())
+    asyncio.run(run())
+
+
+def test_one_transfer_allowance_per_account():
+    projects = [{"compute_unit_seconds": 0, "root_branch_bytes_month": 0,
+                 "public_network_transfer_bytes": 70_000_000_000} for _ in range(2)]
+    reading = {"state": "ok", "at": NOW.isoformat(), "data": {"projects": projects, "plan": "Launch"}}
+    assert snapshot({"neon": reading}, Preferences(), NOW)["total"] == pytest.approx(120*.09)
+
+
+def test_ai_replies_release_before_meter_io_and_flush_in_one_batch(monkeypatch):
+    monkeypatch.setenv("COST_OWNER_USER_ID", "test")
+    calls = []
+
+    async def run():
+        release = asyncio.Event()
+
+        async def blocked(batch):
+            calls.append(batch)
+            await release.wait()
+
+        monkeypatch.setattr(tokens, "persist", blocked)
+        for _ in range(50):
+            async with tokens.capture("openai_api", "gpt-5.2", "market_analysis"):
+                tokens.observe({"prompt_tokens": 10, "completion_tokens": 2}, "gpt-5.2")
+        assert not calls
+        release.set()
+        await tokens.flush()
+        assert len(calls) == 1 and len(calls[0]) == 50
+
+    asyncio.run(asyncio.wait_for(run(), 3))

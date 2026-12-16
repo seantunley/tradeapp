@@ -12,6 +12,7 @@
 import { Platform } from "react-native";
 import { apiFetch } from "@/src/api";
 import { storage } from "@/src/utils/storage";
+import { reportCaught } from "@/src/utils/reportError";
 
 // Shared with AuthContext, which releases the device at sign-out (phones and browsers alike).
 export const PUSH_DEVICE_KEY = "app.push.device_token";
@@ -78,11 +79,11 @@ export async function enableWebPush(): Promise<WebPushState> {
 /** At sign-in or start-up: re-register silently if this browser already allowed notifications. Never prompts. */
 export async function syncWebPush(): Promise<void> {
   if (!webPushSupported() || Notification.permission !== "granted") return;
-  try { await subscribeAndRegister(); } catch { /* not this time; the next sign-in tries again */ }
+  try { await subscribeAndRegister(); } catch (caught) { reportCaught("register web push again")(caught); }
 }
 
 /** At sign-out, after the server release: drop the browser's subscription so nothing more arrives here. */
 export async function unsubscribeWebPush(): Promise<void> {
   if (!webPushSupported()) return;
-  try { await (await (await registration())?.pushManager.getSubscription())?.unsubscribe(); } catch { /* best effort */ }
+  try { await (await (await registration())?.pushManager.getSubscription())?.unsubscribe(); } catch { /* silent-ok: best effort: the server has already released this browser */ }
 }

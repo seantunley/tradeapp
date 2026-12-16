@@ -9,6 +9,8 @@ import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { toast } from "@/src/components/feedback/toast";
 import { dayMonthTime } from "./format";
 import { TYPE } from "./fonts";
+import { PhoneMark } from "./PhoneMark";
+import { phoneMotion } from "./phoneMotion";
 import { reportDraft } from "./reportDraft";
 import { Sheet } from "./Sheet";
 import { C, useDesk } from "./tokens";
@@ -103,6 +105,11 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
 
   const shown = report?.request === request ? report : null;
   const url = shown && "url" in shown ? shown.url : null;
+  const ready = ownerCopy && shown && "url" in shown ? (
+    <Text style={[TYPE.textXs, { color: C.sand, marginBottom: 8 }]}>
+      PDF ready · {dayMonthTime(shown.openedAt)} SAST{ownerCopy === "customer" ? (phoneWeb ? "  ·  Email lets you choose your mail app." : "  ·  Email downloads an Outlook draft with this PDF attached.") : "  ·  Customer email disabled."}
+    </Text>
+  ) : null;
   const externalViewer = web && typeof navigator !== "undefined" && navigator.pdfViewerEnabled === false;
   const email = () => {
     if (ownerCopy !== "customer") return;
@@ -144,9 +151,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
     try {
       const viewer = frame.current?.contentWindow;
       if (viewer) { viewer.print(); return; }
-    } catch {
-      // Some browsers isolate their PDF viewer. Open the same file with its print toolbar.
-    }
+    } catch { /* silent-ok: some browsers isolate their PDF viewer; the file opens with its print toolbar below */ }
     window.open(url, "_blank", "noopener,noreferrer");
   };
   return (
@@ -160,9 +165,12 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
           onPress={() => { if (web && url) saveAs(url, filename); else void openNative("download"); }} />
       </View> : undefined)}>
       {controls}
-      {ownerCopy && shown && "url" in shown ? <Text style={[TYPE.textXs, { color: C.sand, marginBottom: 8 }]}>
-        PDF ready · {dayMonthTime(shown.openedAt)} SAST{ownerCopy === "customer" ? (phoneWeb ? "  ·  Email lets you choose your mail app." : "  ·  Email downloads an Outlook draft with this PDF attached.") : "  ·  Customer email disabled."}
-      </Text> : null}
+      {url && phoneMotion() ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7, marginBottom: 6 }}>
+          <PhoneMark key={url} kind="report" size={23} />
+          <View style={{ flex: 1 }}>{ready ?? <Text style={[TYPE.textXs, { color: C.sand }]}>PDF ready</Text>}</View>
+        </View>
+      ) : ready}
       {url && externalViewer ? (
         <View style={{ gap: 10, marginVertical: 16, alignItems: "center" }} testID="trust-report-preview">
           <Text style={[TYPE.textSm, { color: C.sand }]}>This browser needs a separate PDF viewer.</Text>

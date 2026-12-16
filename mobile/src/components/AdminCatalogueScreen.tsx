@@ -21,7 +21,6 @@ import Eye from "lucide-react-native/icons/eye";
 import EyeOff from "lucide-react-native/icons/eye-off";
 import Search from "lucide-react-native/icons/search";
 import FlatfileUploader from "@/src/components/admin/FlatfileUploader";
-import { makeStyles as makeDashboardStyles } from "@/src/features/admin-dashboard/styles";
 import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, Tabs } from "@/src/features/admin-shell/ui";
 
 type CatalogueModel = {
@@ -187,7 +186,6 @@ export default function AdminCatalogueScreen() {
       return mk.models.some((md) => md.name.toLowerCase().includes(q));
     });
   }, [data, search, show]);
-  const dashStyles = useMemo(() => makeDashboardStyles(colors), [colors]);
 
   const setAllInFilter = (enabled: boolean) => {
     if (!data) return;
@@ -397,7 +395,7 @@ export default function AdminCatalogueScreen() {
 
         <View style={{ height: spacing.xl }} />
         <Card style={{ marginTop: 24 }} title="Vehicle reference data" description="Upload the latest Kredo flat file to refresh makes, models and M&M codes.">
-          <FlatfileUploader onDone={load} colors={colors} styles={dashStyles} />
+          <FlatfileUploader onDone={load} colors={colors} />
         </Card>
       </ScrollView>
     </AdminPage>

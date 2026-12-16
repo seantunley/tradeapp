@@ -50,7 +50,7 @@ async def setup(api, tokens, db, monkeypatch):
     assert PERSON["email"] not in str(doc)
     body = {"buyer": {"kind": "outside"}, "done": True, "sold": True, "sale_price_zar": 485000,
             "outside": {"contact_id": person["id"], "contact_version": person["version"],
-                        "expected_version": None, "send": True}}
+                        "expected_version": None, "reason": "Better price", "send": True}}
     await db.cover_offers.insert_one({"submission_id": "sub-b", "id": "offer", "status": "active", "price_zar": 480000})
     r = await api.patch(SALE, headers=h, json=body)
     assert r.status_code == 200, r.text
@@ -109,7 +109,7 @@ def test_independent_price_and_single_use(monkeypatch, match):
         assert "477723" not in str(row)
         stats = (await api.get("/api/outside-sales", headers=seller)).json()["items"]
         assert len(stats) == 1 and stats[0]["amount"] == 485000 and stats[0]["best"] == 480000
-        assert (await api.patch(SALE, headers=seller, json={"sale_price_zar": 475000})).status_code == 200
+        assert (await api.patch(SALE, headers=seller, json={"sale_price_zar": 475000, "expected_outside_revision": row["revision"]})).status_code == 200
         assert (await api.get(STATUS, headers=seller)).json()["state"] == "unrequested"
     run(monkeypatch, scenario)
 
@@ -153,7 +153,7 @@ def test_guest_stale_links(monkeypatch, case):
         elif case == "disabled":
             monkeypatch.delenv("OUTSIDE_CONFIRMATION_ENABLED")
         elif case == "price_change":
-            assert (await api.patch(SALE, headers=seller, json={"sale_price_zar": 450000})).status_code == 200
+            assert (await api.patch(SALE, headers=seller, json={"sale_price_zar": 450000, "expected_outside_revision": (await api.get(STATUS, headers=seller)).json()["revision"]})).status_code == 200
         assert (await api.post(GUEST + "exchange", headers=h, json={"token": token})).status_code in (403, 410)
         assert (await api.post(GUEST + "sms", headers=h, json={})).status_code in (403, 410)
         assert (await db.submissions.find_one({"id": "sub-b"}))["deal"]["done"] is True
@@ -168,7 +168,7 @@ def test_directory_without_messaging_and_stale_buyer(monkeypatch):
         person = (await api.post(BASE, headers=h, json=PERSON)).json()
         body = {"buyer": {"kind": "outside"}, "done": True, "sold": True, "sale_price_zar": 485000,
                 "outside": {"contact_id": person["id"], "contact_version": person["version"],
-                            "expected_version": None, "send": True}}
+                            "expected_version": None, "reason": "Better price", "send": True}}
         assert (await api.patch(SALE, headers=h, json=body)).status_code == 503
         assert not (await db.submissions.find_one({"id": "sub-b"})).get("deal")
         body["outside"]["send"] = False
@@ -209,7 +209,125 @@ def test_manual_withdraw_reopen_and_private_font(monkeypatch):
         assert (await api.post(STATUS, headers=auth(tokens["a"]), json=change)).status_code == 409
         assert (await api.post(STATUS, headers=seller, json=change)).status_code == 200
         assert (await api.post(GUEST + "sms", headers=h, json={})).status_code == 410
-        assert (await api.patch(SALE, headers=seller, json={"done": None})).status_code == 200
+        assert (await api.patch(SALE, headers=seller, json={"done": None, "expected_outside_revision": (await api.get(STATUS, headers=seller)).json()["revision"]})).status_code == 200
         assert (await api.get("/api/outside-sales", headers=seller)).json()["items"] == []
         assert (await db.cover_offers.find_one({"id": "offer"}))["status"] == "active"
+    run(monkeypatch, scenario)
+
+
+async def verify(api, h, messages):
+    assert (await api.post(GUEST + "sms", headers=h, json={})).status_code == 200
+    verified = await api.post(GUEST + "verify", headers=h, json={"code": messages[-1]})
+    assert verified.status_code == 200
+    h["x-outside-flow"] = verified.json()["flow"]
+
+
+def test_expired_session_rechecks_mobile_and_stale_seller_cannot_replace_reply(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import outside_sales as sales
+        from datetime import timedelta
+        seller, buyer, messages = await setup(api, tokens, db, monkeypatch)
+        h, token = await invite(api, db, monkeypatch)
+        before = (await api.get(STATUS, headers=seller)).json()
+        assert before["phase"] == "opened"
+        await verify(api, h, messages)
+        assert (await api.get(STATUS, headers=seller)).json()["phase"] == "verified"
+        later = sales.now() + timedelta(minutes=11)
+        monkeypatch.setattr(sales, "now", lambda: later)
+        answer = {"price": 485000, "authorised": True}
+        assert (await api.post(GUEST + "answer", headers=h, json=answer)).status_code == 410
+        again = await api.post(GUEST + "exchange", headers=h, json={"token": token})
+        assert again.status_code == 200
+        h["x-outside-flow"] = again.json()["flow"]
+        await verify(api, h, messages)
+        assert (await db.outside_sales.find_one({}))["access"]["count"] == 2
+        assert (await api.post(GUEST + "answer", headers=h, json=answer)).status_code == 200
+        deal = (await db.submissions.find_one({"id": "sub-b"}))["deal"]
+        details = {"contact_id": buyer["id"], "contact_version": buyer["version"], "send": False,
+                   "reason": "Existing relationship", "expected_version": deal["updated_at"],
+                   "expected_revision": before["revision"]}
+        correction = {"outside": details, "sale_price_zar": 490000}
+        assert (await api.patch(SALE, headers=seller, json=correction)).status_code == 409
+        assert (await api.patch(SALE, headers=seller, json={"done": None})).status_code == 409
+        after = (await api.get(STATUS, headers=seller)).json()
+        assert after["state"] == "matched" and after["revision"] != before["revision"]
+        details["expected_revision"] = after["revision"]
+        assert (await api.patch(SALE, headers=seller, json=correction)).status_code == 200
+        row = await db.outside_sales.find_one({})
+        assert row["amount"] == 490000 and row["best"] == 480000
+        previous, = row["history"]
+        assert previous["state"] == "matched" and previous["amount"] == 485000 and previous["answered"]
+        assert PERSON["email"] not in str(previous) and "access" not in previous
+    run(monkeypatch, scenario)
+
+
+def test_failed_job_and_private_buyer_history(monkeypatch):
+    async def scenario(api, tokens, db):
+        seller, buyer, _ = await setup(api, tokens, db, monkeypatch)
+        await db.notify_outbox.update_one({"channel": "outside_purchase"}, {"$set": {"status": "dead"}})
+        assert (await api.get(STATUS, headers=seller)).json()["delivery"] == "failed"
+        path = "/api/outside-sales?contact_id=" + buyer["id"]
+        assert (await api.get(path, headers=auth(tokens["a"]))).status_code == 404
+        profile = (await api.get(path, headers=seller)).json()
+        assert profile["items"][0]["phase"] == "failed" and PERSON["email"] not in str(profile)
+        assert profile["items"][0]["sale_reason"] == "Better price"
+        stamp = profile["items"][0]["date"]
+        for kind in ("cover", "stock"):
+            await db.submissions.insert_one({"id": kind, "dealership_id": "DB", "deal": {"done": True,
+                "sold": True, "sold_at": stamp, "buyer": {"kind": kind}}})
+        stats = (await api.get("/api/outside-sales", headers=seller)).json()
+        assert stats["dealer_sales"] == 2 and len(stats["items"]) == 1
+        assert stats["items"][0]["phase"] == "failed"
+    run(monkeypatch, scenario)
+
+
+def test_single_use_consent_handoff_counts_only_accepted_applications(monkeypatch):
+    async def scenario(api, tokens, db):
+        from test_onboarding_decisions import _prepare
+        await _prepare(monkeypatch, db)
+        seller, buyer, messages = await setup(api, tokens, db, monkeypatch)
+        monkeypatch.setenv("APP_BASE_URL", "https://app.example.org")
+        monkeypatch.setenv("OUTSIDE_REGISTRATION_ENABLED", "true")
+        h, token = await invite(api, db, monkeypatch)
+        await verify(api, h, messages)
+        result = await api.post(GUEST + "answer", headers=h, json={"price": 485000, "authorised": True})
+        url = result.json()["register"]
+        assert url.startswith("https://app.example.org/onboarding#purchase=") and PERSON["email"] not in url
+        grant = url.split("=")[1]
+        assert grant not in str(await db.outside_sales.find_one({}))
+        path = "/api/access-requests/draft"
+        command = {"action": "start", "grant": grant}
+        draft = await api.post(path, json=command)
+        assert draft.status_code == 200, draft.text
+        assert draft.json()["data"]["email"] == PERSON["email"] and not draft.json()["verified_email"]
+        assert (await api.post(path, json=command)).status_code == 410
+        payload = {"first_name": "Test", "surname": "Buyer", "dealership": buyer["name"], "email": buyer["email"],
+                   "mobile": buyer["mobile"], "province": "Western Cape", "role": "Dealer principal",
+                   "draft_token": draft.json()["token"], "draft_revision": 0,
+                   "onboarding": {"registered_name": "Bayview Auto Pty Ltd", "entity_type": "company",
+                                  "company_reg_no": "2020/123456/07", "vat_registered": "no", "tax_no": "1234567890",
+                                  "address": "1 Test Road", "regions": ["Western Cape"], "notifications": "email",
+                                  "privacy_acknowledged": True, "application_declaration": True}}
+        assert (await api.post("/api/access-requests", json=payload)).status_code == 201
+        assert (await api.get("/api/outside-sales", headers=seller)).json()["conversions"] == 0
+        ref = (await db.outside_sales.find_one({}))["application_id"]
+        accepted = await api.post(f"/api/admin/onboarding/{ref}/accept", headers=auth(tokens["admin"]), json={})
+        assert accepted.status_code == 200, accepted.status_code
+        assert (await api.get("/api/outside-sales", headers=seller)).json()["conversions"] == 1
+    run(monkeypatch, scenario)
+
+
+def test_no_contact_keeps_the_reason_and_never_sends(monkeypatch):
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        h = auth(tokens["b"])
+        body = {"buyer": {"kind": "outside"}, "done": True, "sold": True, "sale_price_zar": 390000,
+                "outside": {"expected_version": None, "send": False}}
+        assert (await api.patch(SALE, headers=h, json=body)).status_code == 400
+        body["outside"]["reason"] = "No suitable cover"
+        assert (await api.patch(SALE, headers=h, json=body)).status_code == 200
+        status = (await api.get(STATUS, headers=h)).json()
+        assert not status["buyer"] and status["sale_reason"] == "No suitable cover"
+        assert not await db.notify_outbox.find_one({"channel": "outside_purchase"})
+        assert (await api.patch(SALE, headers=h, json={"done": None, "expected_outside_revision": status["revision"]})).status_code == 200
     run(monkeypatch, scenario)

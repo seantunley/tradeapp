@@ -1,7 +1,7 @@
 """Sign-in limits (SEC-01). Every attempt is a row in `login_failures` (key, address, time, state), held in the
 database so every server sees the same counts. An attempt is admitted *before* the password is checked: inside one
-transaction, holding a lock on its key and on its address, it is inserted and counted, and withdrawn (rolled back) if
-over the limit, so simultaneous attempts on any server queue behind each other and can't slip under it. The row is
+transaction, holding a lock on its key and on its address, both caps are checked before inserting the reservation.
+Simultaneous attempts on any server queue behind each other and can't slip under the limit. The row is
 "pending" while its password is checked and "failed" once it is wrong; both count. A correct password removes the
 key's failures and its own pending row only, never another attempt still in flight. A key (an e-mail address, or
 "reset:<address>" for password resets) is locked for a while after repeated failures whether or not it has an
@@ -105,12 +105,24 @@ async def reserve(key: str, ip: str) -> str:
     await _ready()
     attempt = uuid.uuid4().hex
     async with docstore.transaction(db):
-        await docstore.lock("login:" + key)
-        await docstore.lock("login-ip:" + ip)
-        await db.login_failures.insert_one({"id": attempt, "email": key, "ip": ip, "state": "pending",
-                                            "at": datetime.now(timezone.utc)})
-        if await _count(email=key) > MAX_PER_EMAIL or await _count(ip=ip) > MAX_PER_IP:
-            raise HTTPException(429, LOCKED)  # rolls the insert back
+        conn = docstore._TX_CONN.get()
+        # Acquire in the same order as before, in one trip. The next statement MUST
+        # get a fresh READ COMMITTED snapshot after both locks have been granted.
+        await conn.execute("""WITH first_lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtext($1)))
+            SELECT pg_advisory_xact_lock(hashtext($2)) FROM first_lock""", "login:" + key, "login-ip:" + ip)
+        now = datetime.now(timezone.utc)
+        # One snapshot for both caps, including other pending attempts. Test before
+        # inserting our row so a refusal needs no write. Dates are BSON $date strings.
+        by_key, by_ip = await conn.fetchrow(f"""
+            SELECT count(*) FILTER (WHERE doc->>'email' = $1),
+                   count(*) FILTER (WHERE doc->>'ip' = $2)
+            FROM {db.login_failures._tbl}
+            WHERE (doc @> jsonb_build_object('email', $1::text) OR doc @> jsonb_build_object('ip', $2::text))
+              AND (doc #>> '{{at,$date}}')::timestamptz >= $3""", key, ip, now - WINDOW)
+        if by_key >= MAX_PER_EMAIL or by_ip >= MAX_PER_IP:
+            raise HTTPException(429, LOCKED)
+        await db.login_failures.insert_one({"id": attempt, "email": key, "ip": ip, "state": "pending", "at": now},
+                                           join_transaction=True)
     return attempt
 
 
@@ -145,7 +157,21 @@ async def failed(key: str, ip: str, user: dict | None, attempt: str | None = Non
 
 async def done(attempt: str) -> None:
     """Withdraw one reserved attempt (it succeeded, or never got to check a password)."""
-    await db.login_failures.delete_one({"id": attempt})
+    # The random reservation id identifies one unaudited, temporary row.
+    async with docstore._acquire(await db.login_failures._conn_pool()) as conn:
+        await conn.execute(f"""DELETE FROM {db.login_failures._tbl}
+            WHERE doc @> jsonb_build_object('id', $1::text)""", attempt)
+
+
+async def clear_sign_in(email: str, user_id: str, attempt: str | None = None) -> None:
+    """After successful issuance clear both failure buckets in one write, preserving concurrent attempts."""
+    async with docstore._acquire(await db.login_failures._conn_pool()) as conn:
+        await conn.execute(
+            f"""DELETE FROM {db.login_failures._tbl}
+            WHERE ((doc @> jsonb_build_object('email', $1::text) OR doc @> jsonb_build_object('email', $2::text))
+                   AND doc->>'state' IS DISTINCT FROM 'pending')
+               OR ($3::text IS NOT NULL AND doc @> jsonb_build_object('id', $3::text))""",
+            email, f"mfa:{user_id}", attempt)
 
 
 async def clear(key: str, attempt: str | None = None) -> None:

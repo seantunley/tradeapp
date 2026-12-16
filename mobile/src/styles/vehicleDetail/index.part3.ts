@@ -3,40 +3,8 @@ import { spacing, radius, fonts } from "@/src/theme";
 import { type Palette } from "@/src/theme/ThemeContext";
 
 export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
-  dealPnlProfitVal: {
-    color: "#1F7A3A",
-    fontSize: 22,
-    fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-    letterSpacing: -0.4,
-  },
-  dealPnlProfitValLoss: {
-    color: "#B3261E",
-  },
-  dealPnlMargin: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    marginTop: 2,
-    fontWeight: "600",
-  },
-  dealPdfBtn: {
-    marginTop: spacing.sm,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: radius.sm,
-    backgroundColor: colors.text,
-  },
-  dealPdfBtnText: {
-    color: colors.onPrimary,
-    fontSize: 13,
-    fontWeight: "800",
-    letterSpacing: 0.4,
-  },
   // Secondary (outlined) style for the Reconditioning Sheet button —
-  // sits directly below the primary Profit Analysis PDF button so both
+  // sits directly below the primary PDF button so both
   // downloads share the same footprint without competing for the eye.
   dealReconBtn: {
     backgroundColor: colors.card,
@@ -66,18 +34,6 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
     fontSize: 12,
     fontWeight: "800" as const,
     letterSpacing: 0.3,
-  },
-  // "Update Profit Analysis" save button — replaces the on-blur autosave
-  // so the dealer explicitly commits their edits.
-  dealSaveBtn: {
-    marginTop: spacing.sm,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 13,
-    borderRadius: radius.sm,
-    borderWidth: 1,
   },
   // ---- Standalone Dealer Offer card ----
   // Sits above the Deal Tracking section. Visible to every user on
@@ -220,20 +176,6 @@ export const makeStylesPart3 = (colors: Palette) => StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
     marginTop: 2,
-  },
-  dealSaveBtnPrimary: {
-    backgroundColor: "#1F7A3A",
-    borderColor: "#1F7A3A",
-  },
-  dealSaveBtnSaved: {
-    backgroundColor: colors.paper,
-    borderColor: colors.border,
-  },
-  dealSaveBtnText: {
-    color: "#fff",
-    fontSize: 13,
-    fontWeight: "800",
-    letterSpacing: 0.4,
   },
   // Cover-placement bottom bar (pricing-agent mode)
   coverPlaceBar: {

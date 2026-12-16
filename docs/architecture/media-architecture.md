@@ -20,6 +20,10 @@ flowchart TD
   B -->|DB mode| DB[(PostgreSQL)]
   P --> A[Permission-checked read]
   A --> B
+  A --> L[Opted-in owner recon link]
+  L --> T{Current owner and bound line}
+  T -->|Yes| V[Conditional GET or display bytes]
+  T -->|No| X[Refuse]
 ```
 
 Submission media separates photo bytes from records. Original bytes preserve report/scan evidence; display WebP re-encoding removes image metadata. Manifest retains slots and legacy representations. R2 uses content-addressed names without personal data, SigV4 transport and object-name-bound AES-256-GCM; no public links in adapter design. Generated PDFs use a pointer or DB base64. Reads must enforce permission before media delivery and revalidation.
@@ -40,13 +44,70 @@ sequenceDiagram
  participant D as Docstore
  C->>A: Upload bytes
  A->>A: Bound and validate image
- A->>M: Prepare original and display
- A->>D: Store scoped upload claim
+ A->>M: Prepare original, display and thumbnail
+ A->>D: Record a hold on the keys under sweep lock
+ A->>M: Write all variants, no lock held
+ A->>D: Swap the hold for the scoped upload claim under sweep lock
  C->>A: Submit with references
- A->>D: Validate claim and current scope
- A->>M: Store blobs under sweep protocol
+ A->>D: Record a hold on new inline keys under sweep lock
+ A->>M: Store new inline objects, no lock held
+ A->>D: Recheck scope and claim, drop the hold, under sweep lock
  A->>D: Persist manifest and submission
 ```
+
+### Upload backoff (14 December 2026, #361)
+
+[The background uploader](../../mobile/src/utils/photoUploads.ts) dispatches a
+photo POST once. A lost answer may already have created a reference, so the
+queue releases the slot and marks that attempt failed. The existing submission
+fallback can still include the original photo. This can enlarge the eventual
+submission when service is intermittent. A completed reference remains usable
+only by the session that requested it. The three concurrent upload slots and
+the server's ownership and size checks are unchanged.
+
+### Reconditioning photos sent by upload (#1029)
+
+Photos on a reconditioning line upload in the background when the dealer adds
+them, or when a draft or a re-submission opens. The
+[submit action](../../mobile/src/features/submit/hooks/useSubmitAction.tsx)
+then sends their references on the lines, beside the car's own photos. The
+[submission route](../../backend/routes/submissions.py) checks every reference
+together. Each must belong to the user and dealership, be unexpired and be
+unused. All are claimed once inside the write. The manifest takes the copies
+made when the photo arrived, so submitting does no image work again. When the
+lines keep their photos (the storage stages before the cutover), the record gets
+the uploaded photo itself, never a reference.
+
+On a line, the app writes the reference as `upload://<id>`. The
+[form validation](../../backend/models/submission.py) turns it into the usual
+`upload:<id>`. A server that predates this would drop a plain reference without a
+word. It refuses the `upload://` form with a 422 before saving anything. The app
+then sends the photos themselves, once, with the same idempotency key. This
+protects a submission that reaches an older server during a deploy or a rollback,
+whichever server took the upload. A failure that may have saved the car is never
+repeated.
+
+Submit waits for unfinished uploads while one arrives at least every 15 seconds.
+A failed upload doesn't lengthen the wait. After 15 seconds without an arrival,
+Submit sends the remaining photos themselves. The app remembers every upload an
+open form holds, however many there are, and the ten newest others.
+
+On the local preview with six car photos and ten recon photos, the wait after the tap
+fell from 11.5 to 0.2 seconds at 2 Mbps with uploads finished. The request fell
+from 2.69 MB to under 0.01 MB. At 0.5 Mbps with uploads still running, the wait
+fell from 81 to 45 seconds.
+
+### Local restoration checks (#277, 14 December 2026)
+
+The live sweep and the [offline checker](disaster-recovery.md) share manifest discovery and content addressing in `core/media_refs.py`. Originals, display copies and pending thumbnails use their existing kind and the first 40 hexadecimal characters of SHA-256. The offline path also validates the expected folder for each entry. It follows the server-owned media fields in drafts and adverts and the records inside trash bundles. Choosing encrypted object verification prevents an intact database copy from masking a missing object.
+
+### Upload and submission writes (#923)
+
+Today (16 December 2026, in review): photo uploads and new submissions and re-submissions store their files **before** taking the sweep lock. A short transaction first takes the lock and inserts a hold row in `photo_uploads` (id `hold-…`) naming the keys in manifest form. A sweep that was running has then finished, and any later sweep keeps the keys, including bytes that already sat unnamed in the store. The files are written with no lock or transaction held. Under the lock, an upload swaps the hold for its upload row. A submission claims its uploads, deletes the hold and writes the manifest in one transaction. If the hold has gone (expired after `PHOTO_UPLOAD_HOURS`), `put` stores the files again under the lock. A failed or refused write releases its hold, and the sweep removes the unused files. A hold left by a crash expires with the uploads. Sweeps from older builds read holds as ordinary references. Recovery checks and the R2 certification snapshot skip holds because their files may not be stored yet. Request and object counts stay the same. Each write adds one small row insert and delete and a second short lock. Successful submissions also log `stage_hold_ms` and `stage_store_ms`. Draft, advert, profile and licence-disc writes still store under the lock.
+
+Earlier (#923 part 1, PR 987): [Photo storage](../../backend/core/photo_store.py) sends a batch to the chosen write store. [PostgreSQL](../../backend/core/storage.py) looks up existing keys in one narrow query and writes missing rows serially on its transaction connection. [R2](../../backend/core/r2.py) uses three workers under the existing eight-thread store limit. Each object still receives its own seal and PUT. This trades some simultaneous CPU and memory for a shorter lock hold without adding requests.
+
+Failures and cancellation drain started calls before releasing the sweep lock. A failed claim or write rolls back database changes. External objects without references remain eligible for the normal sweep. [Batch tests](../../backend/tests_docstore/test_r2_storage.py) check concurrency and draining. [Upload tests](../../backend/tests_docstore/test_photo_uploads.py) exercise claim rollback and retry.
 
 ## 3. Configuration and limits
 | Variable / constant | Default or requirement |
@@ -66,7 +127,7 @@ sequenceDiagram
 | Thumbnail | 480 px |
 | Upload wait/queue | 10 s / 16 |
 | R2 concurrency | 8 per store, 5 s connect, 30 s read, 3 attempts |
-| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference |
+| STORED_DOCUMENTS_ENABLED / limits | versioned PDFs; see reporting reference. The kind `profit` is retired (#833): its stored rows are kept, and no code builds or serves one |
 
 R2 object names contain namespace/kind/content hash, not customer names. AES-256-GCM associated data binds object name; access through API not public R2. Photo response private,no-cache and ETag/304 after permission revalidation. Railway names for R2 pair, endpoint, bucket, media mode and off-record flag returned; actual Railway values and Cloudflare bucket settings unknown. Historical migration evidence corroborated EU storage; details private. This is historical copy evidence, not a live object inventory. See detailed Cloudflare reference for endpoint, checks and recovery.
 
@@ -78,14 +139,48 @@ Before switching storage copy existing blobs/PDFs via r2_copy.py, compare refere
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
-## Vehicle condition photos (#965)
+## Vehicle condition photos (#965, #1012, #1033)
+
+Each selected detailing service can use up to three existing panel photo slots keyed by its service ID. The viewer requests saved evidence on demand. Removing a selection leaves previously captured evidence available under previous photos.
+
+Each tyre, rim and mechanical system has its own three slots. For example `left_front_rim__2` stays with the rim even if the tyre price changes. The eight bundled `inspection-*.webp` illustrations are shared across vehicles. They never enter the private photo manifest.
 
 The first slot retains the part ID. Two optional slots append `__2` and `__3`. Before submission the dealer can replace or remove a staged image. After submission, the owner can fill empty slots and inspect the originals. The API verifies uploaded references against the user and dealership, checks that display images decoded, and merges the private entries under the submission lock. Each new entry records the actor, UTC time and take-on flag. On resubmission, the server retains the previous capture details only when the same slot has the same original content key. New or replaced photos receive fresh details. Viewing an older image without metadata treats it as a take-on photo.
+
+## Reconditioning display images (#609, in review)
+
+[The photo store](../../backend/core/photo_store.py) signs a link only for a decoded WebP bound to the matching line and index. Identical entries within a record reuse a grant. Existing inline values win and other legacy entries retain display fallback. No new objects or manifest fields are written. Six generated photos across two lines took 2,467,149 bytes as inline JSON and 4,253 bytes with signed paths in a local example. Viewing each distinct image still requires a separate authorized request.
+
+## Storage diagnostics (#1043)
+
+`backend/core/r2.py` measures each logical `R2Blobs._run` call around the existing bounded dispatch. Timing includes thread queueing, SDK retries and body consumption inside the operation. A successful return is counted once, an exception once, and a cancelled wait has no inferred provider result. The instrumentation does not open another connection, retry a write or change the caller's result if the meter fails.
+
+The fixed `File storage SDK` label appears in Operations alongside any separately metered HTTP storage traffic. These are local call counts, not storage invoices or a bucket audit. No key, object path, content, signature, namespace or dealership is included. The separate storage meter never feeds the provider paging policy.
+
+## Media read fallback (#1158, in review)
+
+Within an API GET, eligible content-addressed R2 reads can try the verified Cape Town mirror after a transport failure or recognised transient service error. A missing key, denied request or invalid ciphertext never authorises a retry there. The reader authenticates the original object name and verifies its content digest again. Keep writes, migration certification, sweep operations and rollback checks on R2. New media remains exposed to an outage until its first successful verification.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
+## Simultaneous display downloads (#1196)
+
+After individual access checks, [photo_store](../../backend/core/photo_store.py) joins reads for the same immutable display key within one event loop. At most 128 different in-flight reads are tracked. Additional distinct misses take the ordinary storage path. One cancelled viewer cannot cancel another's download. Failures leave the registry on completion so a retry can read again. Only successful bytes enter the existing memory budget. The registry contains no grants or access decisions.
+
+## Cloudinary removed (#148, in review)
+
+The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
+
+## Photo upload retry (#1023)
+
+`mobile/src/utils/photoUploads.ts` sends a photo again after a definite 429 or 503 refusal once `Retry-After` has passed (at most twice, waits up to 60 seconds). Uncertain failures are never repeated. Fewer photos fall back to being sent whole at Submit on a busy server.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 3.11 | Media read fallback for development (#1158). |
+| 2026-12-14 | 3.5 | Reconditioning display images in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -94,3 +189,15 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
 | 2026-12-12 | 3.2 | Added “Panel photos” (#948). Only this section was checked. |
 | 2026-12-13 | 3.3 | Updated vehicle condition photos for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Documented bounded batch writes and failure handling in review for #923. |
+| 2026-12-14 | 3.5 | Documented local manifest, content and encrypted object verification (#277). Only this section was checked. |
+| 2026-12-14 | 3.6 | Documented upload fallback after a lost response (#361). Review limited to this section. |
+| 2026-12-14 | 3.7 | Updated vehicle condition photos for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.8 | Added “Reconditioning photos sent by upload” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |
+| 2026-12-16 | 3.11 | Simultaneous display downloads (#1196, scoped review). |
+| 2026-12-16 | 3.12 | The stored kind profit is retired (#833). Only this row was checked. |
+| 2026-12-16 | 3.13 | Uploads and submissions store files before the sweep lock, behind a hold (#923). Only that section was checked. |
+| 2026-12-16 | 3.14 | Cloudinary removed (#148, in review). Only that section was checked. |
+| 2026-12-16 | 3.15 | Photo uploads retry after a definite refusal (#1023). Only that section was checked. |

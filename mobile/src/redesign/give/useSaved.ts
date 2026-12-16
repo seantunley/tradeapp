@@ -21,7 +21,7 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
   const [rows, setRows] = useState<Saved[]>([]);
   useEffect(() => {
     let live = true;
-    apiFetch("/api/cover/saved-searches").then((r: any) => live && setRows(r?.saved_searches ?? [])).catch(() => {});
+    apiFetch("/api/cover/saved-searches").then((r: any) => live && setRows(r?.saved_searches ?? [])).catch(() => {});  // silent-ok: apiFetch reports a failed request; the list stays empty
     return () => { live = false; };
   }, []);
   const cur = key(current);

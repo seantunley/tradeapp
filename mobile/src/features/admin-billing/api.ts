@@ -35,6 +35,27 @@ export type SyncStatus = {
   last_reconciled_at?: string | null;
 };
 
+export type BalanceLine = { name: string; units: number; amount_cents: number; vat_cents: number | null };
+export type BalanceMonth =
+  | { state: "ok"; from: string; to: string; lines: BalanceLine[]; subtotal_cents: number; vat_cents: number; total_cents: number }
+  | { state: "none" | "unavailable" | "not_in_lago" | "final_invoice_due" | "loading" };
+/** `total_cents` is null when the month couldn't be read, or a final invoice of an ended subscription hasn't arrived
+ *  (`complete` false): never shown as a zero. */
+export type Balance = {
+  payer: string; name: string; open_invoices: number; unpaid_cents: number; overdue_cents: number; month: BalanceMonth;
+  month_known: boolean; complete: boolean; total_cents: number | null; known_cents: number; charges_waiting: number;
+  final_invoices_due: number; price_change_pending: boolean;
+};
+export type BalancesSummary = {
+  unpaid_cents: number; overdue_cents: number; month_known_cents: number; known_cents: number; complete: boolean;
+  incomplete_payers: number; months_unknown: number; charges_waiting: number; final_invoices_due: number;
+  last_sync_done_at?: string | null;
+  last_sync_ok?: boolean | null;
+};
+export type Balances = {
+  as_of: string; currency: string; vat_percent: string; cache_seconds: number; refreshing?: boolean; payers: Balance[]; summary: BalancesSummary;
+};
+
 export const BASE = "/api/admin/billing";
 
 export const dueOf = (inv: Pick<Invoice, "total_cents" | "paid_cents">) => inv.total_cents - (inv.paid_cents || 0);
@@ -51,12 +72,15 @@ export type BillingRead<T> = {
 };
 
 /** One GET, made when the tab opens and again when `path` changes; `reload` reads it again. */
-export function useBillingRead<T>(path: string | null): BillingRead<T> {
+export function useBillingRead<T>(path: string | null, revision = 0): BillingRead<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<{ message: string; off: boolean } | null>(null);
   const request = useCallback(
-    () => (path ? (apiFetch(`${BASE}${path}`) as Promise<T>) : Promise.resolve(null as T)),
-    [path],
+    () => {
+      void revision; // A new revision cancels the previous read via useLoadOnOpen.
+      return path ? (apiFetch(`${BASE}${path}`) as Promise<T>) : Promise.resolve(null as T);
+    },
+    [path, revision],
   );
   const apply = useCallback((d: T) => { setData(d); setError(null); }, []);
   const fail = useCallback((e: any) => setError({ message: e?.message || "Couldn't load billing.", off: billingOff(e) }), []);

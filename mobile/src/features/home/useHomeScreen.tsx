@@ -22,7 +22,6 @@ export type DealOutcomes = {
     no_deal: number;
     sold: number;
     total: number;
-    gross_profit_zar: number;
   };
 
 export type ActiveAd = { slot_number: number; image_url?: string | null; image_base64?: string | null; dealership_name?: string | null };
@@ -182,7 +181,7 @@ export function useHomeScreen() {
       heroPaused.current = true;
       try {
         heroPlayer.pause();
-      } catch { /* no-op */ }
+      } catch { /* silent-ok: the hero video may already be released; there is nothing to pause */ }
       // Small delay so the fade feels natural (video fades → static logo appears).
       setTimeout(() => setHeroEnded(true), 100);
     }
@@ -197,9 +196,7 @@ export function useHomeScreen() {
       // null until enough cars are in the total to keep individual dealers' prices private.
       const t = (r as any)?.total_zar;
       setCoversTotal30d(typeof t === "number" && Number.isFinite(t) ? t : null);
-    } catch {
-      // Non-fatal — the tile will simply hide the stat row on failure.
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; the tile hides the stat row */ }
   }, []);
   useFocusEffect(useCallback(() => { loadCoversTotal(); }, [loadCoversTotal]));
   const [dealOutcomes, setDealOutcomes] = useState<DealOutcomes | null>(null);
@@ -207,9 +204,7 @@ export function useHomeScreen() {
     try {
       const r = await apiFetch("/api/stats/deal-outcomes");
       if (r && typeof r === "object") setDealOutcomes(r as DealOutcomes);
-    } catch {
-      // Non-fatal — the tile stays hidden if the endpoint fails.
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; the tile stays hidden */ }
   }, []);
   useFocusEffect(useCallback(() => { loadDealOutcomes(); }, [loadDealOutcomes]));
   const [rewards, setRewards] = useState<RewardsSummary | null>(null);
@@ -231,9 +226,7 @@ export function useHomeScreen() {
           can_redeem: !!(r as any).can_redeem,
         });
       }
-    } catch {
-      // Non-fatal — the tile falls back to its base copy without stats.
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; the tile falls back to its base copy */ }
   }, [user?.role, rewardsOn]);
   useFocusEffect(useCallback(() => { loadRewards(); }, [loadRewards]));
   // How many submissions are currently AVAILABLE for the caller to
@@ -258,9 +251,7 @@ export function useHomeScreen() {
         const n = arr.filter((s: any) => !s.my_cover).length;
         setCoversAvailable(n);
       }
-    } catch {
-      // Non-fatal — the tile just shows the base hint if the fetch fails.
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; the tile shows its base hint */ }
   }, [user?.is_cover_agent, user?.is_pricing_agent]);
   useFocusEffect(useCallback(() => { loadCoversAvailable(); }, [loadCoversAvailable]));
   // Admin-only — count of incoming (still-to-be-priced) submissions.
@@ -278,9 +269,7 @@ export function useHomeScreen() {
       const r = await apiFetch("/api/admin/submissions/counts");
       const n = (r as any)?.counts?.incoming;
       if (typeof n === "number") setIncomingCount(n);
-    } catch {
-      // Non-fatal — the tile falls back to the base hint.
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; the tile falls back to its base hint */ }
   }, [user?.role]);
   useFocusEffect(useCallback(() => { loadIncomingCount(); }, [loadIncomingCount]));
   const [activeAds, setActiveAds] = useState<ActiveAd[]>([]);
@@ -290,7 +279,7 @@ export function useHomeScreen() {
       try {
         const r = await apiFetch("/api/ads/active?light=1"); // images by link, not in the list (#592)
         if (!cancelled && Array.isArray(r?.ads)) setActiveAds(r.ads);
-      } catch { /* ignore — falls back to bundled sample ads */ }
+      } catch { /* silent-ok: apiFetch reports a failed request; the bundled sample ads show */ }
     })();
     return () => { cancelled = true; };
   }, []);
@@ -338,7 +327,7 @@ export function useHomeScreen() {
  // Give Cover permission
   const quickActions: QuickAction[] = ((isAdmin
     ? [
-        { key: "dealers", label: "Dealers", hint: "Approve, edit & manage accounts", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
+        { key: "dealers", label: "Accounts", hint: "Dealerships, people and admins", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
         { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
         // Submissions tile — replaces the old "History" tile on the
         // admin cockpit (History is already reachable from the bottom

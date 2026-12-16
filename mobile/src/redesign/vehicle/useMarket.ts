@@ -67,9 +67,11 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
       if (!signal.aborted) put(site, { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null });
     };
     for (const { site } of SITES) {
+      // Cars.co.za is link-only. Its full popup still requests the server-built link when tapped.
+      if (site === "carscoza") continue;
       const qs = query(sub, site);
       if (!qs) { unavailable(site); continue; }
-      apiFetch(`/api/live-listings?${qs}`, { signal })
+      apiFetch(`/api/live-listings?${qs}&card=1`, { signal })
         .then((r: any) => {
           if (signal.aborted) return;
           // The listings pop-up's default view: the confirmed exact adverts of this car's year only (#377). Without
@@ -93,9 +95,9 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
     }
     return () => controller.abort();
     // The key covers all query inputs, and mm_code, which the server reads the drive from.
-    // A new object with the same fields must not restart three searches.
+    // A new object with the same fields must not restart the searches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, key]);
   const mine = found.key === key ? found.sites : {};
-  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }), loading: !(site in mine) }));
+  return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }), loading: site !== "carscoza" && !(site in mine) }));
 }

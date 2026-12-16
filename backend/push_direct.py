@@ -94,9 +94,9 @@ def _apns_jwt() -> str | None:
 
 # Android paints the status-bar icon as a white silhouette (the app's notification-icon.png, app.json); the colour
 # goes on the accent and, for the full-colour logo, the notification's image: shown as a thumbnail beside the text,
-# larger when expanded. FCM has no large-icon field. The image must be a public https URL (the Vercel address sits
-# behind its sign-in, so it is a setting of its own); unset, notifications carry no image.
-ANDROID_ACCENT = "#B0F800"
+# larger when expanded. FCM has no large-icon field. The image must be a public https URL, so it is a setting of
+# its own; unset, notifications carry no image.
+ANDROID_ACCENT = "#22C78A"  # the brand green, as mobile/app.json (#1075)
 
 
 def _push_image_url() -> str | None:

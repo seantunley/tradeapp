@@ -7,15 +7,15 @@ what happened in one plain line, with the record, the dealership and the few val
 `emit` writes the event with governance.record: inside a docstore.transaction() it commits with the change or
 not at all; outside one it never raises (a failed write is kept in memory and written again, #286).
 
-That second kind is best effort: the change itself is always on the trail (its own entry is written in the same
-transaction as the change, by the data layer), but its named line could be lost if the server stopped before the
-retry. Those events are NOT guaranteed (#326).
+That second kind is best effort: a named line could be lost if the server stopped before the retry. Since #326 only
+events that name no change are written that way (NO_CHANGE_TO_COMMIT_WITH: sign-outs, reports, exports, views).
 
-For changes to who can do what, that is not good enough. The events in SAME_TRANSACTION are guaranteed: each is
-emitted inside `async with business_events.change():`, which opens the audit table and then the transaction, so the
-event is written on the change's own connection and both commit or neither does. This is enforced when the code
-runs, not only by reading it: `emit` raises for one of these events outside a transaction, or where the event could
-only be written after the commit, and that rolls the change back. A test also reads every call site.
+Every event that names a change is in SAME_TRANSACTION and is guaranteed: it is emitted inside the transaction that
+makes the change (`async with business_events.change():`, or a block that opens one, such as tenancy.write_guard),
+with the audit table opened first, so the event is written on the change's own connection and both commit or neither
+does. This is enforced when the code runs, not only by reading it: `emit` raises for one of these events outside a
+transaction, or where the event could only be written after the commit, and that rolls the change back. A test also
+reads every call site.
 
 EVENTS is the whole list: the admin screen's filter is built from it (GET /api/admin/audit/events), and a test
 fails if code emits a name that isn't here."""
@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 # name -> (group, what it means). Groups order the admin filter.
 EVENTS: dict[str, tuple[str, str]] = {
+    "cover.cancelled": ("Covers", "A vehicle condition change cancelled a standing cover"),
     "cover.placed": ("Covers", "An agent placed a cover on a car"),
     "cover.raised": ("Covers", "An agent raised their cover"),
     "cover.reduced": ("Covers", "An agent reduced their cover"),
@@ -47,6 +48,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "cover.declined": ("Covers", "An agent declined to cover a car"),
     "submission.created": ("Submissions", "A dealer submitted a car"),
     "submission.resubmitted": ("Submissions", "A dealer withdrew a car, edited it and submitted it again"),
+    "submission.vin_mismatch": ("Submissions", "A car was submitted although its VIN points to another make, model or year"),
     "submission.declined": ("Submissions", "TradeAPP declined to price a car"),
     "submission.deleted": ("Submissions", "An admin moved a submission to the trash"),
     "submission.deal_recorded": ("Submissions", "The owner recorded the car's outcome"),
@@ -66,7 +68,12 @@ EVENTS: dict[str, tuple[str, str]] = {
     "user.permissions_changed": ("Users and dealers", "A user's permissions or pricing-agent status changed"),
     "dealership.created": ("Users and dealers", "A dealership was created"),
     "dealership.changed": ("Users and dealers", "A dealership's details changed"),
+    "dealership.document_removed": ("Users and dealers", "An admin removed a verification document from a dealership"),
     "account.deleted": ("Users and dealers", "A user deleted their own account"),
+    "application.accepted": ("Users and dealers", "An admin accepted a dealer application and created its accounts"),
+    "application.declined": ("Users and dealers", "An admin declined a dealer application"),
+    "application.info_requested": ("Users and dealers", "An admin asked a dealer applicant for more information"),
+    "application.info_received": ("Users and dealers", "A dealer applicant replied with the information asked for"),
     "partner.client_created": ("Partner API", "A partner API client was created"),
     "partner.key_rotated": ("Partner API", "A partner API key was replaced"),
     "partner.client_revoked": ("Partner API", "A partner API client was switched off"),
@@ -77,6 +84,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "rewards.rejected": ("Rewards", "An admin rejected a redemption"),
     "auth.password_reset_requested": ("Sign-in", "A password reset was requested"),
     "auth.password_reset": ("Sign-in", "A password was reset with an e-mailed link"),
+    "auth.password_setup": ("Sign-in", "A new dealer set their first password with the welcome email's link"),
     "auth.logout": ("Sign-in", "A user signed out"),
     "audit.report_run": ("Audit and logs", "An admin ran an audit or log report"),
     "audit.exported": ("Audit and logs", "An admin exported audit entries or log lines"),
@@ -103,23 +111,63 @@ VIEW_FILTERS = {"entity_id": _ID, "actor_id": _ID, "dealership_id": _ID, "reques
                 "since": _WHEN, "until": _WHEN, "errors_only": _FLAG}
 
 
-# Changes to access, credentials, accounts and money-like balances: the named event commits with the change.
+# Events nothing emits any more, kept so older entries can still be found by action (#638, owner 8 Dec 2026). The
+# filter lists them after the live events in their group, marked "retired". Never emitted: a test checks.
+RETIRED: dict[str, tuple[str, str]] = {
+    "submission.priced": ("Submissions", "TradeAPP priced a car (retired: TradeAPP no longer prices cars, #331)"),
+    "submission.repriced": ("Submissions", "TradeAPP changed a car's price (retired, #331)"),
+    "cover.expired": ("Covers", "A cover closed after 14 days (retired: covers no longer expire, #454)"),
+}
+
+
+# Every event that names a change: the named event commits with the change, or neither does. First for access,
+# credentials, accounts and balances (#306); then stock, covers, submissions, outcomes and report orders (#326).
 SAME_TRANSACTION = frozenset({
     "partner.client_created", "partner.key_rotated", "partner.client_revoked", "partner.client_changed",
     "user.created", "user.changed", "admin.dealer_password_reset", "user.activated", "user.deactivated", "user.archived",
     "user.restored", "user.deleted", "user.permissions_changed", "dealership.created", "dealership.changed",
-    "account.deleted", "auth.password_reset", "submission.condition_updated",
+    "account.deleted", "auth.password_reset", "auth.password_setup", "submission.condition_updated", "cover.cancelled",
     "rewards.granted", "rewards.redeemed", "rewards.fulfilled", "rewards.rejected",
+    "application.accepted", "application.declined", "application.info_requested", "application.info_received",
+    "dealership.document_removed",
+    # #326
+    "cover.placed", "cover.raised", "cover.reduced", "cover.renewed", "cover.accepted", "cover.declined",
+    "submission.created", "submission.resubmitted", "submission.vin_mismatch", "submission.declined",
+    "submission.deleted", "submission.deal_recorded", "stock.transferred", "stock.returned", "stock.sold",
+    "report.ordered", "auth.password_reset_requested",
 })
+
+# The events that are not written with a change, and why (#326). They stay best effort: a failed write is kept in
+# memory and retried (governance.record), and a test checks that SAME_TRANSACTION and this list cover EVENTS.
+NO_CHANGE_TO_COMMIT_WITH = {
+    "auth.logout": "Named for every sign-out, also when there is nothing to change (no token, or an expired one). "
+                   "The sign-in family's revocation is written on its own, strictly: a failure there is a 500.",
+    "audit.report_run": "Running a report reads; it changes nothing.",
+    "audit.exported": "An export reads; it changes nothing.",
+    "viewed.user_details": "A view reads; it changes nothing.",
+    "viewed.audit_trail": "A view reads; it changes nothing.",
+    "viewed.system_log": "A view reads; it changes nothing.",
+    "viewed.paid_report": "A view reads; it changes nothing.",
+}
+
+
+async def prepare(*collections: str) -> None:
+    """Open, before any transaction, every table a change() block may touch: the audit table, the outbox an owed paid
+    event goes to (emit_paid), and the caller's own (its records, `billing_capture.tables()`). A table a process has
+    not used yet needs a connection of its own to open, which a transaction already holding one could wait on
+    forever. A paid route calls this before it calls the supplier too (#326 review 3), so nothing after a paid answer
+    has to open a table."""
+    import governance
+    await docstore.prepare(db, [governance.AUDIT_COLLECTION, "notify_outbox", *collections])
 
 
 @contextlib.asynccontextmanager
-async def change():
+async def change(*collections: str):
     """A change that must be recorded with its named event: `async with business_events.change(): <write>; emit(...)`.
-    The audit table is opened first (in a process that has not used it yet that needs a connection of its own, which
-    a transaction already holding one could wait on forever), then one transaction holds the write and the event."""
-    import governance
-    await docstore.prepare(db, [governance.AUDIT_COLLECTION])
+    Name the tables the block writes besides the audit table and the outbox (a billing capture's included:
+    `change("report_orders", *billing_capture.tables())`): they are opened first (prepare), then one transaction holds
+    the write and the event."""
+    await prepare(*collections)
     async with docstore.transaction(db):
         yield
 
@@ -136,6 +184,55 @@ async def emit(event: str, summary: str, collection: str, entity_id: Optional[st
     await governance.record(event, summary[:300], entity_type=collection, entity_id=entity_id,
                             dealership_id=dealership_id, details=details, db=db,
                             must_commit_with_change=event in SAME_TRANSACTION)
+
+
+async def emit_paid(event: str, summary: str, collection: str, entity_id: Optional[str], *,
+                    dealership_id: Optional[str] = None, **details) -> None:
+    """`emit` for a change that stores a paid supplier's answer, inside `change()` (#326 review). The event commits
+    with the change when it can. If its own write fails, the paid answer is kept anyway: rolling it back would lose
+    what the supplier was paid for, and a retry would pay again. The event is then owed, durably (#326 review 2): its
+    entry, with its unique id, goes into the outbox (core.notify_outbox) in the same transaction as the answer, and
+    the outbox worker writes it to the trail after the commit, also after a restart. A repeat finds the id already on
+    the trail and is a no-op, so an owed event is written once."""
+    import governance
+    try:
+        async with docstore.transaction(db):  # a savepoint: a failed insert rolls back only itself
+            await emit(event, summary, collection, entity_id, dealership_id=dealership_id, **details)
+        return
+    except Exception as exc:  # noqa: BLE001  the paid answer must stay; the event is owed, never dropped
+        logger.error("Audit event %s could not be written with its paid change (%s); owed through the outbox",
+                     event, type(exc).__name__)
+    entry = governance.event_entry(event, summary[:300], entity_type=collection, entity_id=entity_id,
+                                   dealership_id=dealership_id, details={**details, "written_after_commit": True})
+    from core import notify_outbox
+    try:
+        await notify_outbox.enqueue(f"audit-event:{entry['id']}", OWED_CHANNEL, None, {"entry": entry})
+    except Exception as exc:  # noqa: BLE001  the outbox can't take it either: never at the cost of the paid answer
+        logger.error("Owed audit event %s could not be queued in the outbox (%s); kept in memory instead",
+                     event, type(exc).__name__)
+        docstore.after_commit(lambda: governance.write_entry(entry, event))
+
+
+OWED_CHANNEL = "audit_event"
+
+
+async def _write_owed(_to, payload: dict) -> bool:
+    """The outbox's sender for an owed event: write its entry to the trail. Already there (its unique id) is done."""
+    from pymongo.errors import DuplicateKeyError
+    import governance
+    try:
+        await db[governance.AUDIT_COLLECTION].insert_one(dict(payload["entry"]))
+    except DuplicateKeyError:
+        pass  # written before; only the outbox's own "sent" mark was lost
+    return True
+
+
+def _register_owed_sender() -> None:
+    from core import notify_outbox
+    notify_outbox.SENDERS[OWED_CHANNEL] = _write_owed
+
+
+_register_owed_sender()  # on import, on every worker, as the other outbox channels are
 
 
 def view_key(actor_id: Optional[str], event: str, collection: str, entity_id: Optional[str], view: Optional[dict],

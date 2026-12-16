@@ -29,9 +29,7 @@ from typing import Optional
 
 import docstore
 import governance
-from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
@@ -40,6 +38,7 @@ from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
 from core import jwt_keys, session_family
+from core.keyrings import FactorKeys, Unreadable, write_v2
 from core.db import db
 
 ISSUER = "TradeAPP"
@@ -144,12 +143,14 @@ def _still(user: Optional[dict], dealership: Optional[dict], claims: dict, refus
     return user
 
 
-async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT) -> dict:
+async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT, *, seen: Optional[dict] = None) -> dict:
     """Inside a transaction: the user's row and their home dealership's, locked (SELECT ... FOR UPDATE) until it
     commits, and checked (_still). A sign-out, reset, suspension (of the account or the dealership), security lock
     or promotion writes one of those rows, so it either committed before and is seen here, or waits until this
     change has committed. The dealership is locked first, the order a dealership suspension takes them in."""
-    seen = await db.users.find_one({"id": user_id}, {"_id": 0, "role": 1, "dealership_id": 1}) or {}
+    # A previous read only chooses which dealership to lock. Never trust it for authorisation.
+    if seen is None:
+        seen = await db.users.find_one({"id": user_id}, {"_id": 0, "role": 1, "dealership_id": 1}) or {}
     dealership = await home_dealership(seen, locked=True)
     user = (await db.users.find_locked({"id": user_id}) or [None])[0]
     if user and (user.get("role"), user.get("dealership_id")) != (seen.get("role"), seen.get("dealership_id")):
@@ -184,7 +185,7 @@ async def after(mark: float) -> None:
 async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, auth_time: Optional[float] = None,
                       totp: bool = False, passkey_id: Optional[str] = None,
                       refused: str = EXPIRED, fid: Optional[str] = None, from_sid: Optional[str] = None,
-                      renewal: bool = False) -> tuple[str, dict]:
+                      renewal: bool = False, password_read: Optional[dict] = None) -> tuple[str, dict]:
     """The last step of every sign-in and renewal: (token, the user re-read). Under the user's row lock (hold), the
     account must still have the session generation the sign-in was checked under (`epoch_was`), the password that
     was verified (`pwv`; None only for an older session that carried none: then the current one), a second factor
@@ -196,11 +197,15 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
     `renewal` (the quiet renewal, not a step-up): a family rotates only so often, and the predecessor within the grace is
     answered with the current token again (a step-up needs the current one)."""
     # Past the last sign-out's tick first (its time cut-off); that time only moves with the generation checked below.
-    await after((await db.users.find_one({"id": user_id}, {"_id": 0, "sessions_valid_from": 1}) or {})
-                .get("sessions_valid_from") or 0)
+    # Password login already read these fields. A concurrent sign-out increments the
+    # epoch and hold() rejects it under lock. Other flows still read the cut-off here.
+    clock = password_read
+    if clock is None:
+        clock = await db.users.find_one({"id": user_id}, {"_id": 0, "sessions_valid_from": 1}) or {}
+    await after(clock.get("sessions_valid_from") or 0)
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        user = await hold(user_id, {"sv": epoch_was, "pwv": pwv, "amr": amr}, refused)
+        user = await hold(user_id, {"sv": epoch_was, "pwv": pwv, "amr": amr}, refused, seen=password_read)
         if totp and not (await get(user_id)).get("totp_secret"):
             raise HTTPException(401, refused)
         if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):
@@ -237,31 +242,19 @@ def session_seconds(user: dict) -> int:
 
 # ----------------------------------------------------------------------------- TOTP secrets at rest
 
-KEY_VERSION = 1  # stored with each secret ("1:<token>"), so the key can be rotated later
-
-
-def _key() -> Fernet:
-    if MFA_ENCRYPTION_KEY:  # a Fernet key; standard base64 (+ and /) is accepted too
-        return Fernet(MFA_ENCRYPTION_KEY.replace("+", "-").replace("/", "_"))
-    # Local runs only (production refuses to start without MFA_ENCRYPTION_KEY).
-    return Fernet(base64.urlsafe_b64encode(
-        HKDF(hashes.SHA256(), 32, salt=None, info=b"tradeapp totp secret v1").derive(JWT_SECRET.encode())))
-
-
-_KEYS = {KEY_VERSION: _key()}
+_KEYS = FactorKeys(MFA_ENCRYPTION_KEY, JWT_SECRET)
 
 
 def _seal(raw: bytes) -> str:
-    return f"{KEY_VERSION}:{_KEYS[KEY_VERSION].encrypt(raw).decode()}"
+    return _KEYS.seal(raw)
 
 
-def _open(sealed: str) -> Optional[bytes]:
-    version, _, token = (sealed or "").partition(":")
+def _open(sealed: str) -> bytes:
     try:
-        return _KEYS[int(version)].decrypt(token.encode())
-    except (KeyError, ValueError, InvalidToken):
-        logger.error("mfa: an authenticator secret can't be decrypted (was MFA_ENCRYPTION_KEY changed?)")
-        return None
+        return _KEYS.read(sealed)[0]
+    except Unreadable:
+        logger.error("mfa: stored authenticator secret failed verification")
+        raise HTTPException(503, "Authenticator verification is temporarily unavailable.") from None
 
 
 def _totp(key: bytes) -> TOTP:
@@ -297,9 +290,18 @@ async def start_totp(user: dict, owner: str) -> dict:
     Only `owner` (the session or sign-in ticket that started it) can confirm it, within SETUP_TTL, and only while
     the user's session generation is unchanged."""
     raw = secrets.token_bytes(20)
-    await db.user_mfa.update_one({"user_id": user["id"]}, {"$set": {
-        "user_id": user["id"], "pending_totp_secret": _seal(raw),
-        "pending_totp": {"owner": owner, "at": _now().timestamp(), "epoch": epoch(user)}}}, upsert=True)
+    query = {"user_id": user["id"]}
+    # Order even two first-time setups before a row exists. A compatibility writer preserves a previous v2
+    # enrolment or pending setup. Holding the row also orders this choice with a maintenance rewrap.
+    await docstore.prepare(db, ("user_mfa", "audit_events"))
+    async with docstore.transaction(db, lock="totp-setup:" + user["id"]):
+        existing = [] if write_v2() else await db.user_mfa.find_locked(
+            query, {"_id": 0, "totp_secret": 1, "pending_totp_secret": 1})
+        prior = existing[0] if existing else {}
+        await db.user_mfa.update_one(query, {"$set": {
+            "user_id": user["id"],
+            "pending_totp_secret": _KEYS.seal(raw, prior.get("totp_secret"), prior.get("pending_totp_secret")),
+            "pending_totp": {"owner": owner, "at": _now().timestamp(), "epoch": epoch(user)}}}, upsert=True)
     uri = _totp(raw).get_provisioning_uri(user["email"], ISSUER)
     return {"secret": base64.b32encode(raw).decode().rstrip("="), "otpauth_uri": uri, "qr_svg": _qr_svg(uri)}
 
@@ -331,7 +333,8 @@ async def confirm_totp(user: dict, code: str, owner: str, claims: dict) -> tuple
     up). The set-up must be `owner`'s (_own_setup) and the session or ticket (`claims`) still the one checked, both
     again under the user's row lock. Returns new recovery codes (shown once) and the new session generation."""
     sealed = _own_setup(await get(user["id"]), owner, epoch(user))
-    step = _matching_step(_open(sealed), _clean(code))
+    raw = _open(sealed)
+    step = _matching_step(raw, _clean(code))
     if step is None:
         await governance.record("auth.mfa_code_failed", "Wrong code while setting up an authenticator app",
                                 entity_type="users", entity_id=user["id"])
@@ -340,10 +343,12 @@ async def confirm_totp(user: dict, code: str, owner: str, claims: dict) -> tuple
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
         fresh = await hold(user["id"], claims)
-        if _own_setup(await get(user["id"]), owner, epoch(fresh)) != sealed:
+        current = await get(user["id"])
+        if _own_setup(current, owner, epoch(fresh)) != sealed:
             raise HTTPException(409, STALE_SETUP)
-        done = await db.user_mfa.update_one({"user_id": user["id"], "pending_totp_secret": sealed}, {
-            "$set": {"totp_secret": sealed, "totp_last_step": step, "totp_enrolled_at": _now().isoformat(),
+        prior = current.get("totp_secret")
+        done = await db.user_mfa.update_one({"user_id": user["id"], "pending_totp_secret": sealed, "totp_secret": prior}, {
+            "$set": {"totp_secret": _KEYS.seal(raw, prior, sealed), "totp_last_step": step, "totp_enrolled_at": _now().isoformat(),
                      "recovery_code_hashes": [_hash(c) for c in codes]},
             "$unset": {"pending_totp_secret": "", "pending_totp": ""}})
         if done.modified_count != 1:

@@ -3,7 +3,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
-import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, TOKEN_KEY } from "@/src/api";
+import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, storedToken, TOKEN_KEY, setActingDealership } from "@/src/api";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
@@ -14,7 +14,8 @@ export type User = {
   id: string;
   email: string;
   name?: string | null;
-  role: "dealer" | "admin";
+  role: "dealer" | "admin" | "regional_manager";
+  capabilities?: { dealer_directory_read: boolean; dealer_directory_write: boolean; hierarchy_manage: boolean; read_only: boolean };
   active?: boolean;
   is_pricing_agent?: boolean; // legacy: manager or cover agent
   is_manager?: boolean;
@@ -124,19 +125,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // timeout or server restart is retried, and the saved session is kept so the next launch can try again.
   const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
     await releasePendingPush();
-    const token = await storage.secureGet<string>(TOKEN_KEY, "");
-    if (!token && !COOKIE_SESSION) return {};  // cookie mode: the page can't see the cookie, so ask the server
+    const token = COOKIE_SESSION ? await storedToken() : await storage.secureGet<string>(TOKEN_KEY, "");
+    if (!token) return {};  // The browser stores only the selected cookie's reference.
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
         const data = await apiFetch("/api/auth/me?startup=1");
-        registerForPush();
+        if (data.user?.role === "regional_manager") setActingDealership(null);
+        else registerForPush();
         return { user: data.user };
       } catch (e: any) {
+        if (e?.cancelled) return {};
         if (e?.status === 401) {
           try { await endSession(); } catch (e: any) { return { notice: e?.message || "Could not clear your sign-in." }; }
-          // Cookie mode: a first visit has no session either, so that is not news to report.
-          return { notice: token ? e?.message || null : null };
+          return { notice: e?.message || null };
         }
       }
     }
@@ -163,8 +165,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await keepSession(data.token);
     dropUnfinished(data.user.id);
     setNotice(null);
+    if (data.user?.role === "regional_manager") setActingDealership(null);
     setUser(data.user);
-    registerForPush();
+    if (data.user?.role !== "regional_manager") registerForPush();
   }, [registerForPush]);
 
   const login = useCallback(async (email: string, password: string, headers?: Record<string, string>): Promise<SecondStep | null> => {
@@ -210,7 +213,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } else if (deviceToken && !deviceSecret) {
       // Registered by an older app version (no secret yet): release with the session while it is still valid.
       await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
-        .catch(() => undefined);
+        .catch(() => undefined);  // silent-ok: apiFetch reports a failed request; the server releases the old device with the session
     }
     await storage.secureRemove(PUSH_DEVICE_KEY);
     await storage.secureRemove(PUSH_SECRET_KEY);
@@ -230,9 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await apiFetch("/api/auth/me");
       setUser(data.user);
-    } catch {
-      /* silent — the caller can decide how to handle */
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; a 401 signs out there; the caller keeps the user it has */ }
   }, []);
 
   // One stable object, so screens that read the session re-render only when it changes, not every time this

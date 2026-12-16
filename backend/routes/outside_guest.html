@@ -24,9 +24,18 @@ input{font-size:22px;font-weight:700}input[type=checkbox]{width:20px;min-height:
 .link{background:none;border:none;color:#93ecd0;font-size:15px}.mint{color:#89efc9}button:disabled{opacity:.58;cursor:wait}
 #feedback{color:#ffca88;font-size:15px}.icon{background:#16342d;border:1px solid #36735f;padding:9px;border-radius:13px;width:52px;height:52px;color:#7fefc6}#feedback:empty{display:none}
 @media(min-width:760px){main{display:grid;grid-template-columns:1.35fr 1fr;gap:0 34px}header{grid-column:1/-1}aside{border-top:1px solid #3b4245}}
+h1:focus{outline:none}article{align-self:start}main{overflow-wrap:anywhere}
+.steps[hidden]{display:none}.steps{display:flex;gap:5px;margin:0 0 18px;padding:0;list-style:none}
+.steps li{flex:1;padding:7px 0;border-top:3px solid #3d454a;color:#b7c1c6;font-size:13px}
+.steps .done,.steps [aria-current]{color:#93ecd0;border-color:#66e3b2}
+.steps [aria-current]{font-weight:700}
+article .icon{height:39px;width:39px;padding:6px;border-radius:10px}
+input[autocomplete=one-time-code]{letter-spacing:4px;font-variant-numeric:tabular-nums}
+input::placeholder{letter-spacing:normal;font-weight:400;font-size:17px}
+@media(max-width:480px){header{padding-bottom:14px}article{padding:16px}h1{font-size:25px}section{margin:12px 0}p{margin:9px 0}.steps{margin-bottom:12px}}
 </style></head>
 <body><main><header><strong><mark></mark>TradeApp</strong>Guest access</header>
-<article><svg class="icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 2 4 7v9c0 8 12 14 12 14s12-6 12-14V7Z"/><path d="m10 15 4 4 8-8"/></svg>
+<article><ol aria-label="Purchase confirmation" class="steps" hidden><li>1 Mobile</li><li>2 Purchase</li><li>3 Result</li></ol><svg class="icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 2 4 7v9c0 8 12 14 12 14s12-6 12-14V7Z"/><path d="m10 15 4 4 8-8"/></svg>
 <div id="page"></div><p role="alert" id="feedback"></p></article>
 <aside><footer>Private to this sale · No payment or account required</footer>
 <details><summary>How we use your details</summary><p>The selling dealership supplied your contact details for this purchase. TradeApp uses your response to record the sale and for aggregate reporting. We only tell the seller whether the price matches.</p><p>If you received this by mistake, stop the request below. Contact the selling dealership to correct your details. Never share your code.</p></details></aside>
@@ -40,7 +49,13 @@ let flow="",busy=false,car=null;
 function el(tag,text,cls=""){
  const node=document.createElement(tag);node.textContent=text;node.className=cls;return node;
 }
-function screen(title,copy){
+function screen(title,copy,step=0){
+ const steps=document.querySelector(".steps");
+ steps.hidden=!step;
+ [...steps.children].forEach((node,i)=>{
+   node.classList.toggle("done",i+1<step);
+   if(i+1===step)node.setAttribute("aria-current","step");else node.removeAttribute("aria-current");
+ });
  const h=el("h1",title);h.tabIndex=-1;page.replaceChildren(h,el("p",copy));feedback.textContent="";h.focus();
 }
 function action(text,fn,cls="primary"){
@@ -59,7 +74,9 @@ async function post(step,data={}){
  try{r=await fetch("/api/outside-guest/"+step,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json","X-Outside-Flow":flow},body:JSON.stringify(data)})}
  catch{throw Error("Check your connection and try again.")}
  if([410,403].includes(r.status)){
-   screen("Link unavailable","This request has ended or is unavailable. Contact the selling dealership if you need a new link.");throw Error("This page can be closed.");
+   if(step!=="exchange"&&r.status===410)screen("Session ended","Reopen the original email and verify your mobile again. If the link has expired, contact the seller.");
+   else screen("Link unavailable","This request may have been answered, replaced or expired. If you just verified your mobile, finish in that tab or try again in ten minutes.");
+   throw Error("This page can be closed.");
  }
  const value=await r.json();
  if(!r.ok)throw Error(typeof value.detail==="string"?value.detail:"Check the details and try again.");
@@ -81,12 +98,12 @@ function numberField(label,otp){
 }
 let contact;
 function start(){
- screen("Verify your mobile","Before showing any sale details, we’ll send a six-digit code to the mobile number provided by "+contact.seller+".");
+ screen("Verify your mobile",contact.seller+" asked you to confirm a vehicle purchase. Verify your number to see the details.",1);
  page.append(el("section","+27 •• ••• "+contact.ending));action("Send SMS code",sendCode);
  page.append(el("small","The code expires in five minutes. Never share it with anyone."));problem();
 }
 async function sendCode(){
- await post("sms");screen("Enter the code","We sent a code to the number ending in "+contact.ending+".");
+ await post("sms");screen("Enter the code","We sent a code to the number ending in "+contact.ending+".",1);
  const code=numberField("SMS code",true);
  action("Verify code",async()=>{
    if(!/^\d{6}$/.test(code.value))throw Error("Enter all six digits.");
@@ -95,7 +112,7 @@ async function sendCode(){
  action("Send another code",sendCode,"link");problem();code.focus();
 }
 function purchase(){
- screen("Confirm purchase","Did "+car.buyer+" buy this vehicle from "+car.seller+"?");
+ screen("Confirm purchase","Did "+car.buyer+" buy this vehicle from "+car.seller+"?",2);
  const panel=el("section","");panel.append(el("b",car.vehicle));
  const date=new Date(car.date).toLocaleDateString("en-ZA",{timeZone:"Africa/Johannesburg",day:"numeric",month:"short",year:"numeric"});
  for(const [k,v] of [["VIN ending",car.vin?"•••• "+car.vin:null],["Sale date",date]]){
@@ -104,26 +121,26 @@ function purchase(){
  page.append(panel);
  const price=numberField("What price did you agree?",false);
  price.oninput=()=>{const n=price.value.replace(/\s/g,"");if(/^\d+$/.test(n))price.value=n.replace(/\B(?=(\d{3})+(?!\d))/g," ")};
- page.append(el("small","Enter whole rand including VAT where applicable. Exclude separate fees."));
+ page.append(el("small","Whole rand including VAT where applicable. Exclude separate fees. You have 10 minutes to reply."));
  const check=el("input","");check.type="checkbox";
  const label=el("label","I’m authorised to confirm this purchase and price for "+car.buyer+".","check");label.prepend(check);page.append(label);
  action("Confirm purchase & price",async()=>{
    const n=price.value.replace(/\s/g,"");
    if(!/^\d+$/.test(n)||Number(n)<1||Number(n)>1e12||!check.checked)throw Error("Enter a valid price and confirm your authority.");
    const r=await post("answer",{price:Number(n),authorised:true});
-   if(!r.matched){screen("Price needs review","The amounts differ. Your figure hasn’t been shared. Check the paperwork with the seller.");return}
-   screen("Purchase confirmed","Your price matches the seller’s record. No account has been created.");
+   if(!r.matched){screen("Price needs review","The amounts differ. Your figure hasn’t been shared. Check the paperwork with the seller.",3);return}
+   screen("Purchase confirmed","Your price matches the seller’s record. No account has been created.",3);
    page.append(el("section",car.vehicle+" · R "+price.value,"mint"));
    if(r.register){
-     page.append(el("h2","Want cover on your next vehicle?"),el("p","Request dealer access to get and give cover with other dealers."));
-     const link=el("a","Request dealer access ↗","primary");link.href=r.register;link.rel="noreferrer";page.append(link);
+     page.append(el("h2","Want cover on your next vehicle?"),el("p","Apply in the next 10 minutes to reuse your dealership, email and mobile. You choose what to submit. The application is reviewed separately."));
+     const link=el("a","Review application options ↗","primary");link.href=r.register;link.rel="noreferrer";page.append(link);
    }
    action("Finish",()=>screen("All done","You can close this page."),"link");
  });
  action("Something is wrong",()=>{
    screen("Report a problem","Choose the reason. No sale or price will be confirmed.");
    for(const [reason,title] of [["denied","We didn’t buy this vehicle"],["wrong_vehicle","The vehicle is incorrect"],["incorrect_details","The details are incorrect"],["unauthorised","I’m not authorised to confirm"]]){
-     action(title,async()=>{await post("answer",{reason});screen("Sent for review","The seller can now check their records.")},"");
+     action(title,async()=>{await post("answer",{reason});screen("Sent for review","The seller can now check their records.",3)},"");
    }
    action("Back to purchase",purchase,"link");
  },"link");

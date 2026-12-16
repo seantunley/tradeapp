@@ -18,13 +18,21 @@ let pending: { path: string; at: number } | null = null;
 
 type Params = Record<string, string | string[] | undefined>;
 
-/** Remember a scan link opened while signed out. False (and nothing kept) for anything else. */
+/** A car's Give cover page, by its id (a UUID): where Give cover on a shared car's page leads (#1092). */
+const COVER_PAGE = /^\/cover\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Remember a scan link, or a car's Give cover page, opened while signed out. False (and nothing kept) for anything
+ *  else. The cover page checks again who may see the car. */
 export function rememberReturn(pathname: string, params: Params = {}, now = Date.now()): boolean {
   const link = typeof params.link === "string" ? params.link : "";
-  if (pathname !== "/scan" || !LINK_ID.test(link)) return false;
-  pending = { path: `/scan?link=${link}`, at: now };
+  if (pathname === "/scan" && LINK_ID.test(link)) pending = { path: `/scan?link=${link}`, at: now };
+  else if (COVER_PAGE.test(pathname)) pending = { path: pathname, at: now };
+  else return false;
   return true;
 }
+
+/** Signing in now goes on to a car's Give cover page (the sign-in screen says so, #1092). */
+export const returningToCover = (now = Date.now()): boolean => afterLogin(now).startsWith("/cover/");
 
 /** Where signing in lands: the remembered scan link while it is fresh, else home. */
 export function afterLogin(now = Date.now()): string {
@@ -42,6 +50,8 @@ export type RootState = {
   inAuth: boolean;
   inApp: boolean;
   inPublic: boolean;
+  /** The signed-in dealer gives covers: only then does My Covers exist for them. */
+  canCover: boolean;
   pathname: string;
   params: Params;
 };
@@ -55,7 +65,13 @@ export function rootRedirect(s: RootState, now = Date.now()): string | null {
     if (!s.wasSignedIn) rememberReturn(s.pathname, s.params, now);
     return LOGIN;
   }
-  if (!s.inApp) return afterLogin(now); // just signed in (or the bare "/" splash)
+  if (!s.inApp) { // just signed in, or the bare "/" splash
+    const to = afterLogin(now);
+    // Home's own views survive the splash: a refresh, or My Covers chosen outside the app's tabs (#978).
+    const { view } = s.params;
+    const keep = s.pathname === "/" && (view === "worklist" || (view === "covers" && s.canCover));
+    return to === HOME && keep ? `${HOME}?view=${view}` : to;
+  }
   clearReturn(); // the signed-in app is showing
   return null;
 }

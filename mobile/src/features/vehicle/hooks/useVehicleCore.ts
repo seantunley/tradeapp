@@ -168,9 +168,7 @@ export function useVehicleCore() {
             setSub((prev) => (prev ? { ...prev, market_values: mv } : prev));
             return;
           }
-        } catch {
-          // ignore — try again next tick
-        }
+        } catch { /* silent-ok: apiFetch reports a failed request; polled again on the next tick */ }
       }
     };
     poll();

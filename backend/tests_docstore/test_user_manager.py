@@ -1,5 +1,7 @@
 """User Manager: every button the admin screen offers (mobile/src/features/dealers) does what it says, and every
 security control takes effect at once, including on sessions that are already signed in."""
+import asyncio
+
 from test_api_core import URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 GOOD = "Correct-Horse-1"
@@ -67,6 +69,49 @@ def test_permission_toggles_take_effect_immediately(monkeypatch):
 
     out = run(monkeypatch, scenario)
     assert out["before"] == (403, 403) and out["granted"] == (200, 200) and out["removed"] == (403, 403)
+
+
+def test_a_permission_that_is_not_true_or_false_is_refused(monkeypatch):
+    """#1089: "false", 0 and null were read as bool(...), so "false" granted the permission."""
+    async def scenario(api, tokens, db):
+        adm, url = auth(tokens["admin"]), "/api/admin/users/ua/permissions"
+        codes = [(await api.patch(url, json={"is_manager": bad}, headers=adm)).status_code for bad in ("false", 0, None)]
+        stored = await db.users.find_one({"id": "ua"}, {"_id": 0, "is_manager": 1})
+        return codes, stored
+
+    codes, stored = run(monkeypatch, scenario)
+    assert codes == [400, 400, 400] and not stored.get("is_manager")
+
+
+def test_overlapping_permission_changes_both_stick(monkeypatch):
+    """#1085: two admins (or two tabs) change different flags on the same person at the same moment. Each request
+    holds its transaction open a moment after writing, so the other one's read lands inside it: without the locked
+    read both merged onto the same old pair and the later write undid the earlier one."""
+    from core import business_events
+    real_emit = business_events.emit
+
+    async def slow_emit(*args, **kwargs):
+        await real_emit(*args, **kwargs)
+        await asyncio.sleep(0.3)  # still inside the change's transaction
+
+    monkeypatch.setattr(business_events, "emit", slow_emit)
+
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        url = "/api/admin/users/ua/permissions"
+        first, second = await asyncio.gather(api.patch(url, json={"is_manager": True}, headers=adm),
+                                             api.patch(url, json={"is_cover_agent": True}, headers=adm))
+        stored = await db.users.find_one({"id": "ua"}, {"_id": 0, "is_manager": 1, "is_cover_agent": 1,
+                                                        "is_pricing_agent": 1})
+        return {"codes": (first.status_code, second.status_code), "stored": stored,
+                "later": (first.json(), second.json())}
+
+    out = run(monkeypatch, scenario)
+    assert out["codes"] == (200, 200)
+    assert out["stored"] == {"is_manager": True, "is_cover_agent": True, "is_pricing_agent": True}
+    # whichever ran second reports the combined result it wrote
+    assert {"is_manager": True, "is_cover_agent": True} in [{k: r[k] for k in ("is_manager", "is_cover_agent")}
+                                                            for r in out["later"]]
 
 
 def test_create_dealership_invite_and_edit_user(monkeypatch):

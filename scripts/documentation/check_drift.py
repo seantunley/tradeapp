@@ -11,7 +11,6 @@ FIELDS = {
     "cloudflare": {"source_fingerprint": "sha", "compatibility_date": "date", "observability": "bool", "traffic_percent": "percent"},
     "r2": {"jurisdiction": {"eu", "default", "fedramp"}, "public_access": "bool", "lifecycle_enabled": "bool", "lock_enabled": "bool"},
     "railway": {"revision": "sha", "replicas": "count", "health_timeout_seconds": "count", "cpu_limit": "count", "memory_mb": "count"},
-    "vercel": {"revision": "sha", "deployment_protection": "bool", "node_major": "count"},
     "neon": {"postgres_major": "count", "min_cu": "count", "max_cu": "count", "suspend_seconds": "count", "recovery_seconds": "count"},
     "github": {"required_check": "bool", "codeowner_review": "bool", "dismiss_stale": "bool", "last_push_approval": "bool", "bypass_actors": "count"},
 }

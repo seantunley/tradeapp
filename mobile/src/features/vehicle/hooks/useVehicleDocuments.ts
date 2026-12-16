@@ -58,7 +58,7 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
         try {
           const fresh = await apiFetch(`/api/submissions/${id}`);
           setSub(fresh.submission ?? fresh);
-        } catch { /* non-fatal */ }
+        } catch { /* silent-ok: apiFetch reports a failed request; pull to refresh loads it again */ }
       } finally {
         setOrderingReportType(null);
       }
@@ -249,11 +249,9 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     if (!id) return;
     try {
       const fresh = await apiFetch(`/api/submissions/${id}`);
-      // The submissions endpoint returns { submission: {...}, deal_profit, … }
+      // The submissions endpoint returns { submission: {...}, … }
       setSub((fresh as any)?.submission ?? (fresh as any));
-    } catch {
-      /* non-fatal — a manual pull-to-refresh will catch it */
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; pull to refresh loads it again */ }
   }, [id]);
   // Edit & Re-submit — retracts the priced valuation and opens the
   // Submit form pre-populated with the current data. Extra state-aware

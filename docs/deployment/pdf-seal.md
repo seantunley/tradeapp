@@ -98,5 +98,5 @@ number wait, and the rest are answered 503.
 ## Limits
 
 - No trusted time-stamp: the signing time is the server's clock.
-- Only the Trust Report is sealed. The reconditioning sheet, the profit analysis and single report PDFs are not.
+- Only the Trust Report is sealed. The reconditioning sheet and single report PDFs are not.
 - Reports downloaded before the seal was switched on stay unsealed wherever they were saved.

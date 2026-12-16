@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
+import { reportCaught } from "@/src/utils/reportError";
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 
@@ -22,11 +23,11 @@ export function registerServiceWorker() {
   if (!isWeb || !("serviceWorker" in navigator)) return;
   const sw = navigator.serviceWorker;
   if (__DEV__) {
-    sw.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => undefined);
+    sw.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => undefined);  // silent-ok: development only: an old worker left behind is harmless
     return;
   }
   if (location.protocol !== "https:" && location.hostname !== "localhost") return;
-  const go = () => sw.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => undefined);
+  const go = () => sw.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(reportCaught("register the service worker"));
   if (document.readyState === "complete") go();
   else window.addEventListener("load", go, { once: true });
 }

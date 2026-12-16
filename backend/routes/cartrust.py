@@ -20,7 +20,7 @@ import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
-from services.cartrust_ownership import derive_bounded, ownership_fields
+from services.cartrust_ownership import derive_bounded, lists_owners, ownership_fields
 from services.kredo_client import get_kredo_client, KredoAPIError
 from services.kredo_support import _condition_label_from_score, _extract_plate_from_license_disk, _kredo_502, _ocr_plate_from_disk_photo
 
@@ -85,10 +85,7 @@ async def kredo_cartrust_order(
         )
     # What the order sends and checks (#555), not the photos or the other reports. The disc photo is read only when the
     # plate must be recovered from it (_disc_photo).
-    sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(
-        "vin", "reports.kredo_cartrust", "license_number", "license_plate", "licence_no", "plate", "license_disk_data",
-        "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
-        "model_name", "derivative_name", "engine_number", "colour", "year"))
+    sub = await db.submissions.find_one({"id": payload.submission_id}, car_fields(*ORDER_FIELDS))
     if not sub:
         raise HTTPException(404, "Valuation not found")
     # Access control — dealers only their own dealership.
@@ -104,19 +101,23 @@ async def kredo_cartrust_order(
 
     # Claim the order before calling Kredo (RTE-11): only one request can flip the report to "ordering", so a
     # double tap can't pay Kredo twice. A report still "pending" after 24 h (Kredo never called back) can be
-    # ordered again, and an "ordering" claim older than 5 minutes (a crash mid-order) is released.
+    # ordered again, and an "ordering" claim older than 5 minutes is released only if it provably never reached the
+    # supplier: no `dispatched_at` (#326 review 2). A claim that was sent is never released on its own.
     existing = ((sub.get("reports") or {}).get("kredo_cartrust") or None)
     now_dt = datetime.now(timezone.utc)
+    claimed_at = now_utc()
     claim = await db.submissions.update_one(
         {"id": payload.submission_id, "$or": [
             {"reports.kredo_cartrust": {"$exists": False}},
             {"reports.kredo_cartrust.status": {"$nin": ["pending", "completed", "ordering"]}},
-            {"reports.kredo_cartrust.status": "pending",
+            # Not one the supplier accepted but that was stored only after a failure (`reconcile`, #326 review): staff
+            # check it with the supplier first, so it is never sent again on its own.
+            {"reports.kredo_cartrust.status": "pending", "reports.kredo_cartrust.reconcile": {"$exists": False},
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(hours=24)).isoformat()}},
-            {"reports.kredo_cartrust.status": "ordering",
+            {"reports.kredo_cartrust.status": "ordering", "reports.kredo_cartrust.dispatched_at": {"$exists": False},
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
         ]},
-        {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": now_utc(), "ordered_by_id": current["id"],
+        {"$set": {"reports.kredo_cartrust": {"status": "ordering", "ordered_at": claimed_at, "ordered_by_id": current["id"],
                                                   "ordered_by_role": current.get("role")}}},
     )
     if claim.matched_count == 0:
@@ -124,21 +125,58 @@ async def kredo_cartrust_order(
         now_sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0, "reports.kredo_cartrust": 1})
         report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
         return {"status": (report or {}).get("status"), "report": ownership_report_view(report)}
+    # This claim, and nothing that replaced it: every later write is fenced on it.
+    fence = {"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering",
+             "reports.kredo_cartrust.ordered_at": claimed_at}
+    sent: list = []
+
+    async def mark_sent() -> None:
+        """Recorded before the supplier is called (#326 review 2). If this write fails, nothing was sent."""
+        done = await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust.dispatched_at": now_utc()}})
+        if not done.matched_count:
+            raise HTTPException(409, "This report order changed meanwhile. Please open the car again.")
+        sent.append(True)
+
     try:
-        placed = await _place_cartrust_order(payload, current, sub, vin)
-        await business_events.emit("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
-                                   "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
-                                   kind="kredo_cartrust", status=(placed or {}).get("status"))
-        return placed
-    except BaseException:
-        # The order wasn't placed: put the previous report state back so it can be retried.
+        # Every table storing the order and its event touches, opened before the supplier is paid (#326 review 3).
+        await business_events.prepare("submissions")
+        return await _place_cartrust_order(payload, current, sub, vin, mark_sent)
+    except _AcceptedNotStored as kept:
+        # The supplier accepted the order (and will bill it), but storing it failed. Never put the previous state
+        # back: that would let it be paid for again. Kept as pending, marked for staff to reconcile (#326 review).
+        return await _keep_for_reconciliation(payload.submission_id, sub, kept, fence)
+    except BaseException as exc:
+        if sent and not _refused_by_supplier(exc):
+            # It reached the supplier and we don't know the outcome (a timeout, a dropped connection, a server error
+            # on their side): it may have been accepted, so it is never released or sent again on its own.
+            await _keep_unknown(payload.submission_id, fence, exc)
+            raise
+        # The order wasn't placed (refused before sending, or refused by the supplier): put the previous report state
+        # back so it can be retried.
         if existing:
-            await db.submissions.update_one({"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering"},
-                                            {"$set": {"reports.kredo_cartrust": existing}})
+            await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust": existing}})
         else:
-            await db.submissions.update_one({"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering"},
-                                            {"$unset": {"reports.kredo_cartrust": ""}})
+            await db.submissions.update_one(fence, {"$unset": {"reports.kredo_cartrust": ""}})
         raise
+
+
+def _refused_by_supplier(exc: BaseException) -> bool:
+    """The supplier answered and refused (a 4xx): the order provably wasn't accepted, so it may be placed again."""
+    cause = exc.__cause__
+    status = getattr(cause, "upstream_status", 0) if isinstance(cause, KredoAPIError) else 0
+    return 400 <= int(status or 0) < 500
+
+
+async def _keep_unknown(sub_id: str, fence: dict, exc: BaseException) -> None:
+    """A sent order whose outcome is unknown: kept as "ordering" with its `dispatched_at` (never released) and a
+    `reconcile` mark for staff, who check with the supplier before anything is ordered again."""
+    logger.error("cartrust_order: the order for %s was sent but its outcome is unknown (%s); kept for staff to "
+                 "reconcile, never ordered again on its own", sub_id, type(exc).__name__)
+    try:
+        await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust.reconcile": {
+            "reason": "sent, outcome unknown", "at": now_utc(), "error": type(exc).__name__}}})
+    except Exception:  # noqa: BLE001  dispatched_at already keeps it from being released; logged for staff
+        logger.exception("cartrust_order: could not mark the sent order for %s to reconcile", sub_id)
 
 
 async def _disc_photo(sub_id: str) -> Optional[str]:
@@ -148,15 +186,107 @@ async def _disc_photo(sub_id: str) -> Optional[str]:
     row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "license_disk_photo": 1}) or {}
     if row.get("license_disk_photo"):
         return row["license_disk_photo"]
-    try:
-        from core import photo_store
-    except ImportError:  # ponytail: before the photo store (#552) is in; drop this branch once it is
-        return None
+    from core import photo_store
     return (await photo_store.originals(sub_id, ("license_disk_photo",))).get("license_disk_photo")
 
 
-async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> dict:
+async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, before_send=None) -> dict:
+    raw = await _kredo_order(current, sub, vin, before_send)
+    now = now_utc()
+    record = {
+        "status": "pending",
+        "ordered_at": now,
+        "ordered_by_id": current["id"],
+        "ordered_by_role": current.get("role"),
+        "ordered_by_email": current.get("email"),
+        "ack": trimmed_ack(raw),  # Kredo's acknowledgement: only the client_guid the callback is matched by (#472)
+        "vin": vin,
+        "cost_zar": CARTRUST_COST_ZAR,
+    }
+    # From here the supplier has accepted the order: a failure no longer means "not placed" (#326 review). The event
+    # can't undo the order (emit_paid keeps the order and writes the event after the commit), and a failed write of
+    # the order itself is raised as _AcceptedNotStored, which the caller keeps for staff instead of releasing.
+    try:
+        async with business_events.change("submissions"):  # the placed order and its named event commit together (#326)
+            await db.submissions.update_one(
+                {"id": payload.submission_id},
+                {"$set": {"reports.kredo_cartrust": record}},
+            )
+            await business_events.emit_paid("report.ordered", f"Ownership report ordered on {sub.get('reference') or payload.submission_id}",
+                                            "submissions", payload.submission_id, dealership_id=sub.get("dealership_id"),
+                                            kind="kredo_cartrust", status="pending")
+    except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001  any failure after the supplier accepted, a dropped request too
+        raise _AcceptedNotStored(record) from exc
+    return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
 
+
+class _AcceptedNotStored(Exception):
+    """The supplier accepted an order, but storing it failed. Carries the order as it should have been stored."""
+
+    def __init__(self, record: dict):
+        super().__init__("The supplier accepted the order but it could not be stored")
+        self.record = record
+
+
+RECONCILE_ATTEMPTS = 3
+
+
+async def _keep_for_reconciliation(sub_id: str, sub: dict, kept: _AcceptedNotStored, fence: dict) -> dict:
+    """Store an accepted order whose first write failed, as pending with a `reconcile` mark (#326 review). The mark
+    keeps it from being ordered again after 24 hours: staff check with the supplier first. Its callback still matches
+    by the acknowledgement. Fenced on this order's own claim, and idempotent (#326 review 2): if the first write did
+    commit and only its answer was lost, the claim no longer matches, the stored order carries this order's
+    acknowledgement, and nothing more is written, so its one named event stays the only one. A database that can't
+    take even this write leaves the claim "ordering" with its `dispatched_at`, which is never released on its own,
+    and the error is logged for staff. The dealer is told the order is pending either way, because it is."""
+    cause = kept.__cause__
+    guid = (kept.record.get("ack") or {}).get("client_guid")
+    record = {**kept.record, "reconcile": {"reason": "stored after a failed write", "at": now_utc(),
+                                           "error": type(cause).__name__ if cause else None}}
+    for attempt in range(RECONCILE_ATTEMPTS):
+        try:
+            async with business_events.change("submissions"):
+                done = await db.submissions.update_one(fence, {"$set": {"reports.kredo_cartrust": record}})
+                if done.matched_count:
+                    await business_events.emit_paid("report.ordered", f"Ownership report ordered on {sub.get('reference') or sub_id} "
+                                                    "(stored after a failure; to reconcile)", "submissions", sub_id,
+                                                    dealership_id=sub.get("dealership_id"), kind="kredo_cartrust",
+                                                    status="pending", reconcile=True)
+            if done.matched_count:
+                logger.error("cartrust_order: the supplier accepted the order for %s but storing it failed (%s); kept "
+                             "for staff to reconcile, never ordered again on its own", sub_id,
+                             type(cause).__name__ if cause else "unknown")
+                return {"status": "pending", "report": ownership_report_view(record)}
+            row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust": 1}) or {}
+            stored = (row.get("reports") or {}).get("kredo_cartrust") or {}
+            if guid and (stored.get("ack") or {}).get("client_guid") == guid:
+                # The first write committed; only its answer was lost. Already stored, with its one event.
+                return {"status": stored.get("status"), "report": ownership_report_view(stored)}
+            logger.error("cartrust_order: the accepted order for %s (client GUID %s) could not be kept because its "
+                         "claim was replaced meanwhile; reconcile it with the supplier", sub_id, guid)
+            return {"status": stored.get("status"), "report": ownership_report_view(stored)}
+        except Exception:  # noqa: BLE001  tried again; the last failure is logged below
+            if attempt + 1 == RECONCILE_ATTEMPTS:
+                logger.exception("cartrust_order: could not keep the accepted order for %s; it stays sent and is never "
+                                 "released on its own; reconcile it with the supplier", sub_id)
+            else:
+                logger.warning("cartrust_order: keeping the accepted order for %s failed (attempt %d); trying again",
+                               sub_id, attempt + 1, exc_info=True)
+                await asyncio.sleep(0.2 * (attempt + 1))
+    return {"status": "pending", "report": ownership_report_view(record)}
+
+
+# The car's fields an order sends and checks (#555), not the photos or the other reports.
+ORDER_FIELDS = ("vin", "reports.kredo_cartrust", "license_number", "license_plate", "licence_no", "plate",
+                "license_disk_data", "cosmetic_condition", "condition", "mileage", "service_history", "make_name",
+                "model_name", "derivative_name", "engine_number", "colour", "year")
+
+
+async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None) -> dict:
+    """The supplier call itself, as `current` (the dealer who orders): the plate, recovered from the disc photo when
+    needed, and the order. Kredo's raw acknowledgement. Reached from the dealer's order route and from the one
+    automatic re-order (routes/cartrust_reorder, #1114), nothing else. `before_send` runs just before the supplier is
+    called, after every check that can refuse the order here (#326 review 2): what it records means "sent"."""
     dealer_info = current.get("dealer_info") or {}
     licence_no = _extract_plate_from_license_disk(sub)
 
@@ -177,19 +307,19 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         except Exception:
             logger.exception(
                 "cartrust_order: license-disk photo re-OCR threw for %s",
-                payload.submission_id,
+                sub["id"],
             )
             recovered = None
         if recovered:
             licence_no = recovered
             # Backfill so we don't OCR again next time.
             await db.submissions.update_one(
-                {"id": payload.submission_id},
+                {"id": sub["id"]},
                 {"$set": {"license_plate": recovered}},
             )
             logger.info(
                 "cartrust_order: recovered plate %r for %s via photo re-OCR",
-                recovered, payload.submission_id,
+                recovered, sub["id"],
             )
 
     if not licence_no:
@@ -205,8 +335,11 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
         sub.get("cosmetic_condition") or sub.get("condition")
     )
 
+    client = get_kredo_client()  # a client that can't be built fails here, before anything is sent
+    if before_send is not None:
+        await before_send()
     try:
-        raw = await get_kredo_client().order_cartrust_pdf(
+        raw = await client.order_cartrust_pdf(
             requester_name=(dealer_info.get("first_name") or current.get("email") or "Dealer"),
             requester_surname=(dealer_info.get("last_name") or "User"),
             requester_email=current.get("email") or "noreply@tradeapp.co.za",
@@ -231,24 +364,8 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str) -> 
             year_of_registration=str(sub.get("year") or ""),
         )
     except KredoAPIError as e:
-        raise _kredo_502(e, "ownership_order", payload.submission_id) from e
-
-    now = now_utc()
-    record = {
-        "status": "pending",
-        "ordered_at": now,
-        "ordered_by_id": current["id"],
-        "ordered_by_role": current.get("role"),
-        "ordered_by_email": current.get("email"),
-        "ack": trimmed_ack(raw),  # Kredo's acknowledgement: only the client_guid the callback is matched by (#472)
-        "vin": vin,
-        "cost_zar": CARTRUST_COST_ZAR,
-    }
-    await db.submissions.update_one(
-        {"id": payload.submission_id},
-        {"$set": {"reports.kredo_cartrust": record}},
-    )
-    return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
+        raise _kredo_502(e, "ownership_order", sub["id"]) from e
+    return raw
 
 
 CARTRUST_MAX_AGE_SECONDS = int(os.environ.get("KREDO_CARTRUST_MAX_AGE_SECONDS", "900"))
@@ -745,6 +862,7 @@ async def kredo_cartrust_callback(request: Request):
         logger.warning("cartrust_callback: HMAC verification failed")
         raise HTTPException(status_code=401, detail="signature verification failed")
 
+    request.state.webhook_verified = not _learn_mode()
     payload = _callback_payload(parsed["obj"] if "obj" in parsed else _strict_json(body))
     # One delivery however it was formatted: its identity is the signed content (canonical, without the unsigned
     # hmac object), not the bytes as sent (#459 review).
@@ -753,6 +871,7 @@ async def kredo_cartrust_callback(request: Request):
         logger.info("cartrust_callback: the same signed callback again; nothing changed")
         # Applied before, matched to its order, with its certificate still pending: fetched now (#471, #472).
         await _retry_certificate(_delivery_key(_canonical(payload), timestamp), payload, _signed_at(timestamp))
+        request.state.webhook_duplicate = True
         return {"ok": True, "duplicate": True}
     try:
         return await _apply_callback(payload, delivery, _signed_at(timestamp))
@@ -801,18 +920,24 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     sub: Optional[dict] = None
     vin_order: Optional[dict] = None
     client_guid = payload.get("client_guid") or payload.get("clientGuid")
+    guid_field = "reports.kredo_cartrust.ack.client_guid"
+    sub_projection = {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # fences
+                      "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,  # who is charged, who ordered
+                      "reports.kredo_cartrust.ordered_by_role": 1,
+                      "reports.kredo_cartrust.ordered_at": 1,  # the 90-minute ceiling of its hold (#1114)
+                      "reports.kredo_cartrust.auto_reorder.first_client_guid": 1}  # which attempt a callback is for
     if client_guid:
-        sub = await db.submissions.find_one(
-            {"reports.kredo_cartrust.ack.client_guid": client_guid},
-            {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # vin: fences
-             "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,  # who is charged, and who ordered (billing)
-             "reports.kredo_cartrust.ordered_by_role": 1},
-        )
+        sub = await db.submissions.find_one({guid_field: client_guid}, sub_projection)
         if not sub:
             vin_order = await db.vin_report_orders.find_one(
                 {"report_type": "kredo_cartrust", "kredo_client_guid": client_guid},
                 {"_id": 0, "id": 1, "status": 1, "vin": 1, "dealership_id": 1, "user_id": 1, "user_role": 1}
             )
+        if not sub and not vin_order:
+            # A late part of an order the system re-ordered (#1114): the report now waits on the re-order, but owners
+            # from the first order are still taken. Looked up only for a callback nothing else matched (rare).
+            guid_field = "reports.kredo_cartrust.auto_reorder.first_client_guid"
+            sub = await db.submissions.find_one({guid_field: client_guid}, sub_projection)
     order_vin = typed_vin(((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("vin")
                           or (vin_order or {}).get("vin"))
     reason = None
@@ -840,12 +965,19 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     )
     # Every write re-checks, as it commits, that the order is still the one this callback is for (a re-order gives
     # the submission a new client_guid) and that no callback signed later has been applied to it.
-    sub_match = {"id": sub_id, "reports.kredo_cartrust.ack.client_guid": client_guid,
-                 **_newest_so_far("reports.kredo_cartrust.callback_signed_at", signed_at)}
+    # A car's report can wait on two orders: the dealer's and the system's one re-order (#1114). A callback of either
+    # fills the report (owners in either are kept), and each order keeps its own signing order, so one signed later in
+    # the other order never blocks it. Both fences hold at commit, whichever order replaced `ack` in the meantime.
+    first_guid = (((sub or {}).get("reports") or {}).get("kredo_cartrust", {}).get("auto_reorder") or {}).get("first_client_guid")
+    stamp_field = ("reports.kredo_cartrust.auto_reorder.callback_signed_at" if first_guid and client_guid != first_guid
+                   else "reports.kredo_cartrust.callback_signed_at")
+    attempt = {"$or": [{"reports.kredo_cartrust.ack.client_guid": client_guid},
+                       {"reports.kredo_cartrust.auto_reorder.first_client_guid": client_guid}]}
+    sub_match = {"id": sub_id, "$and": [attempt], **_newest_so_far(stamp_field, signed_at)}
     order_match = {"id": vin_order_id, "kredo_client_guid": client_guid, **_newest_so_far("callback_signed_at", signed_at)}
     sub_open = {**sub_match, "reports.kredo_cartrust.status": {"$ne": "completed"}}
     order_open = {**order_match, "status": {"$ne": "completed"}}
-    sub_stamp = {} if signed_at is None else {"reports.kredo_cartrust.callback_signed_at": signed_at}
+    sub_stamp = {} if signed_at is None else {stamp_field: signed_at}
     order_stamp = {} if signed_at is None else {"callback_signed_at": signed_at}
 
     if kredo_status in ("failed", "error", "rejected"):
@@ -945,18 +1077,34 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     derived = await derive_bounded(f"callback:{sub_id or vin_order_id}", lambda: (
         payload_content(kept), _base64.b64decode(pdf_b64) if pdf_b64 else None))
     ownership_status = derived[0] if derived else None
+    # A later callback carrying title holders but listing no owner leaves ownership to the worker, which derives it
+    # with the owners on record in hand: they are kept and the title holders added (#1087 review).
+    title_only = bool(derived and (derived[1] or {}).get("timeline") and not lists_owners(derived[1]))
+    refresh_status = None if title_only else ownership_status
 
     ownership = ownership_fields(*derived[:2], None, derived[2]) if derived else {"ownership_derivation": None}
     set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
+    # A car's report delivered without its ownership section is held from its delivery: written with the completion, so
+    # its check is never lost with a timer (#1114). Not past 90 minutes from the original order (open_hold).
+    hold: Optional[dict] = None
+    if sub_id and fetched and ownership_status == "not_included":
+        from routes import cartrust_reorder
+        hold = cartrust_reorder.open_hold(
+            ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_at"), datetime.now(timezone.utc))
+        if hold:
+            first_completion["reports.kredo_cartrust.hold"] = hold
+
     applied = 0
+    delivered = False  # a car's report delivered for the first time by this callback
     files: dict = {}  # sealed files the records written here name, stored after the row writes (#588)
     async with docstore.transaction(db):  # state, content and the delivery's "applied" commit together or not at all
         await _mark_applied(delivery)
         if sub_id:
             first = await db.submissions.update_one(sub_open, {"$set": {**set_updates, **first_completion}})
             applied += first.matched_count
+            delivered = bool(first.matched_count and fetched)
             if first.matched_count and fetched and ownership_status != "no_record":
                 # The report reached the dealer for the first time: charged now, with the completion (billing, #863).
                 ordered = (sub.get("reports") or {}).get("kredo_cartrust") or {}
@@ -966,11 +1114,13 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                 # Completed already, maybe a moment ago by another callback: refresh the content only from a
                 # verified PDF, never from a failed fetch, and never the status (#37 RR-5).
                 first = await db.submissions.update_one(
-                    sub_match, {"$set": _content_refresh(set_updates, ownership_status, "reports.kredo_cartrust.")})
+                    sub_match, {"$set": _content_refresh(set_updates, refresh_status, "reports.kredo_cartrust.")})
                 applied += first.matched_count
             if first.matched_count:
                 files |= sub_files
-                if fetched:  # the car's tyre estimate and recall check for the report: a job kept with it (#633)
+                if fetched and guid_field.endswith("ack.client_guid"):
+                    # the car's tyre estimate and recall check for the report: a job kept with it (#633); not for a
+                    # part of the first order that arrives after the re-order replaced it (its job would be refused)
                     await report_ai.enqueue(sub_id, client_guid)
 
         if vin_order_id:
@@ -996,7 +1146,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
             if not first.matched_count and completed_ok:
                 # e.g. the ownership update: refresh the report, keep its status as it was
                 first = await db.vin_report_orders.update_one(order_match, {"$set": {**_content_refresh(
-                    {f"result_data.{k}": v for k, v in result_data.items()}, ownership_status, "result_data."),
+                    {f"result_data.{k}": v for k, v in result_data.items()}, refresh_status, "result_data."),
                     **order_stamp}})
                 applied += first.matched_count
             if first.matched_count:
@@ -1009,6 +1159,9 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
 
     if applied:
         await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
+    if delivered and hold:  # its check when the hold is due: re-ordered once if the ownership section is missing (#1114)
+        from routes import cartrust_reorder
+        cartrust_reorder.nudge()  # the check job looks again for its next due time
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:
@@ -1071,7 +1224,9 @@ def _certificate_fence(target: dict, missing: bool = False) -> tuple[dict, str]:
     completed, the same VIN; with `missing`, still without a certificate."""
     if target.get("coll") == "submissions":
         p = "reports.kredo_cartrust."
-        fence = {"id": target.get("id"), p + "ack.client_guid": target.get("guid"), p + "status": "completed"}
+        # either of the car's orders: the dealer's, or the system's one re-order (#1114)
+        fence = {"id": target.get("id"), p + "status": "completed", "$and": [{"$or": [
+            {p + "ack.client_guid": target.get("guid")}, {p + "auto_reorder.first_client_guid": target.get("guid")}]}]}
         if target.get("vin"):
             fence[p + "vin"] = target["vin"]
     else:

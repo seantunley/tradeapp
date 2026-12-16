@@ -1,16 +1,17 @@
 /**
  * The web app as a PWA: the service worker never touches the API, another origin or a non-GET (nothing personal is
  * cached); the manifest is installable (icons exist at the sizes it names, maskable included, start_url in scope);
- * the page links the manifest; Vercel serves sw.js uncached and the manifest with its type; the CSP allows the worker.
+ * the page links the manifest; The web policy serves sw.js uncached and the manifest with its type; the CSP allows the worker.
  */
 import { describe, expect, test } from "@jest/globals";
 import fs from "fs";
 import path from "path";
+import vm from "vm";
 
 const pub = (f: string) => path.join(__dirname, "..", "public", f);
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { strategyFor, storable, pushNotice } = require("../public/sw.js");
-const ORIGIN = "https://tradeapp-dev.vercel.app";
+const ORIGIN = "https://tradeapp-test.infrastructure-040.workers.dev";
 const at = (u: string, method = "GET", mode = "cors") => strategyFor(new URL(u, ORIGIN), method, mode, ORIGIN);
 
 describe("service worker routing", () => {
@@ -18,23 +19,97 @@ describe("service worker routing", () => {
     expect(at("https://tradeapp-api-development.up.railway.app/api/auth/me")).toBe("network");
     expect(at("https://challenges.cloudflare.com/turnstile/v0/api.js")).toBe("network");
     expect(at("/api/anything")).toBe("network");
+    expect(at("/api", "GET", "navigate")).toBe("network");
+    expect(at("/assets/intro.mp4")).toBe("network");
     expect(at("/_expo/static/js/web/entry-abc.js", "POST")).toBe("network");
   });
 
   test("pages are network-first, hashed bundles cached, icons refreshed", () => {
     expect(at("/submit", "GET", "navigate")).toBe("page");
-    expect(at("/_expo/static/js/web/entry-abc.js")).toBe("immutable");
+    expect(at("/_expo/static/js/web/entry-abc.js")).toBe("network");
+    expect(at("/_expo/static/js/web/entry-" + "a".repeat(32) + ".js")).toBe("immutable");
+    expect(at("/assets/fonts/Icons." + "f".repeat(32) + ".ttf")).toBe("immutable");
+    expect(at("/assets/logo.png")).toBe("refresh");
     expect(at("/icons/icon-192.png")).toBe("refresh");
     expect(at("/manifest.webmanifest")).toBe("refresh");
     expect(at("/robots.txt")).toBe("network");
   });
 
   test("only complete same-origin answers without no-store are kept", () => {
-    const res = (ok: boolean, type: string, cc = "") => ({ ok, type, headers: { get: () => cc } });
+    const res = (ok: boolean, type: string, cc = "") => ({ status: ok ? 200 : 500, type, headers: { get: () => cc } });
     expect(storable(res(true, "basic"))).toBe(true);
     expect(storable(res(false, "basic"))).toBe(false);
     expect(storable(res(true, "opaque"))).toBe(false);
     expect(storable(res(true, "basic", "private, no-store"))).toBe(false);
+    expect(storable(res(true, "basic", "private, no-cache"))).toBe(false);
+    expect(storable({ ...res(true, "basic"), status: 206 })).toBe(false);
+    expect(storable({ ...res(true, "basic"), redirected: true })).toBe(false);
+  });
+});
+
+describe("the installed fetch handler", () => {
+  function worker() {
+    const handlers: Record<string, (event: unknown) => void> = {};
+    const jobs: Promise<unknown>[] = [];
+    const entries = new Map<string, unknown>();
+    let downloads = 0;
+    let offline = false;
+    let release!: () => void;
+    const writing = new Promise<void>(resolve => { release = resolve; });
+    const cache = {
+      match: (key: string) => entries.get(key),
+      put: async (key: string, value: unknown) => {
+        await writing;
+        if (offline) throw Error("Quota exceeded");
+        entries.set(key, value);
+      },
+      keys: () => [...entries.keys()],
+    };
+    const response = { type: "basic", status: 200, clone: () => "copy",
+      headers: { get: (key: string) => key === "Content-Type" ? "text/html" : "" } };
+    vm.runInNewContext(fs.readFileSync(pub("sw.js"), "utf8"), {
+      URL, setTimeout, clearTimeout, caches: { open: () => cache },
+      self: { location: { origin: ORIGIN }, addEventListener: (key: string, fn: typeof handlers[string]) => { handlers[key] = fn; } },
+      fetch: async (req: { mode: string }) => {
+        downloads++;
+        if (offline) throw Error("Offline");
+        return req.mode === "navigate" ? response : { ...response, headers: { get: () => "image/png" } };
+      },
+    });
+    function load(pathname: string, mode = "cors", header = "") {
+      let result: Promise<unknown> | undefined;
+      handlers.fetch({
+        request: { url: ORIGIN + pathname, method: "GET", mode, headers: { has: (k: string) => k === header } },
+        waitUntil: (p: Promise<unknown>) => jobs.push(p),
+        respondWith: (p: Promise<unknown>) => { result = p; },
+      });
+      return result;
+    }
+    return { entries, load, jobs, release, disconnect: () => { offline = true; }, downloads: () => downloads };
+  }
+
+  test("return the page before the write finishes, then open that shell offline", async () => {
+    const w = worker();
+    expect(await w.load("/home", "navigate")).toMatchObject({ status: 200 });
+    expect(w.entries.size).toBe(0);
+    w.release();
+    await Promise.all(w.jobs);
+    w.disconnect();
+    expect(await w.load("/cars", "navigate")).toBe("copy");
+  });
+
+  test("bundle delivery survives a failed cache write and sensitive requests bypass the handler", async () => {
+    const w = worker();
+    const path = "/_expo/static/js/web/entry-" + "b".repeat(32) + ".js";
+    expect(w.load(path, "cors", "Authorization")).toBeUndefined();
+    expect(w.load(path, "cors", "Range")).toBeUndefined();
+    expect(w.load("/api", "navigate")).toBeUndefined();
+    expect(await w.load(path)).toMatchObject({ status: 200 });
+    w.disconnect();
+    w.release();
+    await Promise.all(w.jobs);
+    expect(w.downloads()).toBe(1);
+    expect(w.entries.size).toBe(0);
   });
 });
 
@@ -111,12 +186,13 @@ describe("installable", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<style id="web-polish">');
     expect(html).toMatch(/\*:focus-visible \{ outline: 2px solid/);  // keyboard focus is visible
+    expect(html).toMatch(/outline-offset: -2px !important/);  // and drawn inside the item, where nothing covers it (#1003)
     expect(html).toMatch(/\[role="button"\][^{]*\{\s*cursor: pointer/);
     expect(fs.existsSync(path.join(__dirname, "..", "app", "+html.tsx"))).toBe(false);
   });
 
-  test("Vercel serves sw.js uncached, the manifest with its type, and the CSP allows the worker", () => {
-    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+  test("The web policy serves sw.js uncached, the manifest with its type, and the CSP allows the worker", () => {
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "infrastructure", "cloudflare", "web", "policy.json"), "utf8")).routes;
     const headers = (src: string) => routes.find((r: { src?: string }) => r.src === src)?.headers ?? {};
     expect(headers("/sw.js")["Cache-Control"]).toMatch(/no-cache/);
     expect(headers("/manifest.webmanifest")["Content-Type"]).toMatch(/application\/manifest\+json/);
@@ -127,8 +203,27 @@ describe("installable", () => {
     expect(headers("/(.*)")["X-Frame-Options"]).toBe("DENY");  // other sites still can't frame the app
   });
 
+  test("public media is cached for a year only under a name that carries its own content hash (#1109)", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const crypto = require("crypto");
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "infrastructure", "cloudflare", "web", "policy.json"), "utf8")).routes;
+    const media = routes.find((r: { src?: string }) => r.src?.startsWith("/media/"));
+    expect(media.headers["Cache-Control"]).toBe("public, max-age=31536000, immutable");
+    const re = new RegExp(`^${media.src}$`);
+    const dir = path.join(__dirname, "..", "public", "media");
+    const files = fs.readdirSync(dir);
+    expect(files.length).toBeGreaterThan(0);
+    for (const name of files) {
+      expect(re.test(`/media/${name}`)).toBe(true);
+      // A changed file must get a new name, or browsers keep the old copy for a year.
+      const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(dir, name))).digest("hex").slice(0, 8);
+      expect(name.split(".").at(-2)).toBe(hash);
+    }
+    expect(re.test("/media/tradeapp-intro.mp4")).toBe(false);
+  });
+
   test("crawlers (#436): every page but the public three says noindex, and robots.txt refuses AI crawlers", () => {
-    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "vercel.json"), "utf8")).routes;
+    const routes = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "infrastructure", "cloudflare", "web", "policy.json"), "utf8")).routes;
     const noindex = routes.find((r: { headers?: Record<string, string> }) => r.headers?.["X-Robots-Tag"]);
     expect(noindex.headers["X-Robots-Tag"]).toMatch(/noindex/);
     const re = new RegExp(`^${noindex.src}$`);

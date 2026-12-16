@@ -7,25 +7,36 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 jest.mock("@/src/redesign/useReduceMotion", () => ({ useReduceMotion: () => true }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
+let mockTouch = false; // a computer, unless a test says phone
 jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({
-  isTouchScreen: () => false,
+  isTouchScreen: () => mockTouch,
   pickImage: async () => "data:image/jpeg;base64,evidence",
 }));
+// The phone's wheel renders its rows lazily: each option as a plain button here.
+jest.mock("@/src/components/WheelPicker", () => {
+  const { Text } = require("react-native");
+  const WheelPicker = ({ visible, title, options, onSelect, onClose }: any) => visible ? options.map((o: string) =>
+    <Text key={o} testID={`${title}: ${o}`} onPress={() => { onSelect(o); onClose(); }}>{o}</Text>) : null;
+  return { __esModule: true, default: WheelPicker, WheelPicker };
+});
 jest.mock("@/src/utils/photoUploads", () => ({
   uploadInBackground: jest.fn(),
+  useHeldUploads: () => {},
   sendWithUploads: (photos: Record<string, string>, _generation: number, send: (refs: Record<string, string>) => unknown) =>
     send(Object.fromEntries(Object.keys(photos).map(k => [k, "upload:example"]))),
 }));
 // eslint-disable-next-line import/first
 import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
-import { extrasText, type MarkedPanel, PANELS, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
+import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
-import { PanelMap, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
+import { InteractivePanelDiagram, PanelDiagram, PanelMap, PartPhotos, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
 import { Extras } from "@/src/redesign/submit/StepVehicle";
 // eslint-disable-next-line import/first
 import { ReconTab } from "@/src/redesign/vehicle/Tabs";
+// eslint-disable-next-line import/first
+import { EditConditionSheet, EditPanelsSheet } from "@/src/redesign/vehicle/ConditionEditor";
 
 let last: any = null;
 /** The form's three fields as useSubmitFields holds them. */
@@ -57,7 +68,8 @@ describe("Extras fitted", () => {
 
 describe("Body panels", () => {
   it("keeps every outline inside a distinct touch target on its own view", () => {
-    expect(Object.keys(PANEL_GEOMETRY)).toEqual(PANELS.map(([id]) => id));
+    expect([...Object.keys(PANEL_GEOMETRY), ...WHEELS, ...Object.keys(MECHANICAL), ...Object.keys(DETAILING)]).toEqual(PANELS.map(([id]) => id));
+    for (const [id] of PANELS) expect(statesFor(id)).toContain(isDetail(id) && id !== "detail_other" ? "Required" : "Other");
     const shapes = Object.entries(PANEL_GEOMETRY);
     for (const [id, { d, hit: [x, y, w, h], label }] of shapes) {
       // M/L/Q/Z use absolute point pairs. Quadratic Béziers stay in the convex hull
@@ -98,6 +110,7 @@ describe("Body panels", () => {
     expect(screen.getByLabelText("Bonnet: dents")).toBeTruthy();
     expect(screen.getByText("R 2 350")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("pstate-No damage"));
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 1 marked");
     expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
   });
 
@@ -120,12 +133,90 @@ describe("Body panels", () => {
     await press("panel-steering_wheel");
     await press("pstate-Worn");
     await fireEvent.changeText(screen.getByTestId("panel-cost"), "950");
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 2 marked");
+    expect(screen.getByTestId("condition-Interior").props.accessibilityLabel).toBe("Interior, 2 marked");
+    expect(screen.getByTestId("condition-Interior").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId("condition-Dashboard").props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("5 250");
     await press("panel-row-left_headlight");
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityState.selected).toBe(true);
+    expect(screen.queryByTestId("condition-Dashboard")).toBeNull();
     expect(screen.getByTestId("pstate-Cracked").props.accessibilityState.checked).toBe(true);
     expect(last.markedPanels.map((m: MarkedPanel) => m.panel)).toEqual([
       "left_headlight", "right_taillight", "right_front_seat", "steering_wheel",
     ]);
+  });
+
+  it("keeps tyre, rim and mechanical findings separate, with a required description for Other", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    const type = (id: string, text: string) => fireEvent.changeText(screen.getByTestId(id), text);
+    await press("condition-Tyres & Rims");
+    expect(screen.queryByTestId("panel-map-vehicle")).toBeNull();
+    for (const key of WHEELS) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
+    await press("panel-left_front_tyre");
+    await press("pstate-Uneven wear");
+    await press("pstate-Other");
+    await type("panel-other", "   ");
+    expect(panelError(last.markedPanels)).toContain("Left front tyre");
+    await type("panel-other", "Slow valve leak");
+    await type("tyre-tread", "2,5");
+    await type("panel-cost", "1650");
+    await press("add-panel-photo");
+    await press("panel-left_front_rim");
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    await press("pstate-Kerb rash");
+    await type("panel-cost", "850");
+    await press("add-panel-photo");
+    expect(screen.getByText("Wheel total R 2 500")).toBeTruthy();
+    expect(screen.getByTestId("condition-Tyres & Rims").props.accessibilityLabel).toBe("Tyres & Rims, 2 marked");
+    expect(screen.getByTestId("condition-Mechanical").props.accessibilityLabel).toBe("Mechanical");
+    await press("condition-Mechanical");
+    for (const key of Object.keys(MECHANICAL)) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
+    await press("pstate-No damage");
+    expect(last.markedPanels[2].state).toBe("No issues found");
+    await press("pstate-Knocking");
+    await press("pstate-Other");
+    await type("panel-other", "Loose mount");
+    await type("panel-cost", "2450");
+    expect(screen.getByTestId("condition-Mechanical").props.accessibilityLabel).toBe("Mechanical, 1 marked");
+    await press("add-panel-photo");
+    expect(panelError(last.markedPanels)).toBeNull();
+    expect(screen.getByTestId("panel-subtotal").props.children.join("")).toContain("4 950");
+    expect(last.markedPanels[2]).toMatchObject({ panel: "suspension", state: "Knocking", other: "Loose mount" });
+    expect(Object.keys(last.panelPhotos)).toEqual(["left_front_tyre", "left_front_rim", "suspension"]);
+    await press("panel-row-left_front_tyre");
+    expect(screen.getByTestId("tyre-tread").props.value).toBe("2.5");
+    expect(screen.getByTestId("panel-other").props.value).toBe("Slow valve leak");
+    await press("pstate-Other");
+    expect(last.markedPanels[0].other).toBeUndefined();
+    expect(last.markedPanels[0].tread_mm).toBe(2.5);
+  });
+
+  it("totals selected detailing services, validates Other and attaches evidence to the service", async () => {
+    await render(<Harness>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    await press("condition-Detailing");
+    for (const [part, price] of [["polish", "650"], ["valet", "850"], ["underbody", "250"]]) {
+      await press("panel-detail_" + part);
+      await fireEvent.changeText(screen.getByTestId("cost-detail_" + part), price);
+    }
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 1 750");
+    await press("panel-detail_other");
+    await fireEvent.changeText(screen.getByTestId("detail-other"), "   ");
+    expect(panelError(last.markedPanels)).toContain("Describe");
+    await fireEvent.changeText(screen.getByTestId("detail-other"), "Remove stickers");
+    await fireEvent.press(screen.getByLabelText("Notes and photos for Polish"));
+    await fireEvent.changeText(screen.getByLabelText("Polish notes"), "Soft pad");
+    await press("add-panel-photo");
+    expect(last.panelPhotos.detail_polish).toBeTruthy();
+    expect(panelError(last.markedPanels)).toBeNull();
+    await press("condition-Exterior");
+    expect(screen.getByTestId("condition-Detailing").props.accessibilityLabel).toBe("Detailing, 4 marked");
+    await press("condition-Detailing");
+    await press("panel-detail_valet");
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 900");
+    expect(last.markedPanels[0].note).toBe("Soft pad");
   });
 
   it("accepts up to three photos on a part and reuses a removed slot", async () => {
@@ -140,6 +231,25 @@ describe("Body panels", () => {
     expect(Object.keys(photosOfMarkedPanels(last.panelPhotos, last.markedPanels))).toEqual(["left_mirror__2", "left_mirror__3"]);
     await press("add-panel-photo");
     expect(Object.keys(last.panelPhotos)).toHaveLength(3);
+  });
+
+  it("offers the photo library from the Add photo tile's corner on a phone only (#1076)", async () => {
+    const pick = jest.fn();
+    const tiles = () => <PartPhotos panel="front_bumper" name="Front bumper" photos={{}} pick={pick} remove={jest.fn()} />;
+    await render(tiles());
+    expect(screen.getByText("Add photo")).toBeTruthy();
+    expect(screen.queryByTestId("choose-panel-photo")).toBeNull();
+    mockTouch = true;
+    try {
+      await render(tiles());
+      expect(screen.getByText("Add photo")).toBeTruthy();
+      expect(screen.getByLabelText("Choose a photo of Front bumper from your photos")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("add-panel-photo"));
+      await fireEvent.press(screen.getByTestId("choose-panel-photo"));
+      expect(pick.mock.calls).toEqual([["front_bumper"], ["front_bumper", "gallery"]]);
+    } finally {
+      mockTouch = false;
+    }
   });
 
   it("works the same on a phone (owner, 8 Dec), saying tap", async () => {
@@ -158,6 +268,7 @@ describe("Body panels", () => {
     await press("pstate-Scratches");
     await fireEvent.changeText(screen.getByTestId("panel-cost"), "2350");
     await press("add-panel-photo");
+    expect(screen.getByText("Parts R 2 350")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Collapse panel controls"));
     expect(screen.queryByTestId("panel-cost")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Next panel"));
@@ -173,6 +284,7 @@ describe("Body panels", () => {
     expect(last.markedPanels).toEqual([{ panel: "bonnet", state: "Scratches", microns: null, recon_zar: 2350 }]);
     await press("pstate-No damage");
     expect(screen.queryByTestId("panel-subtotal")).toBeNull();
+    expect(screen.queryByTestId("panel-map-total")).toBeNull();
     expect(last.markedPanels).toEqual([]);
     expect(photosOfMarkedPanels(last.panelPhotos, last.markedPanels)).toEqual({});
   });
@@ -217,10 +329,170 @@ describe("car pages", () => {
 
     await fireEvent.press(screen.getByTestId("view-body-panels"));
     expect(screen.getByTestId("body-panel-details")).toBeTruthy();
+    expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 2 marked");
     expect(screen.getByText("Bonnet")).toBeTruthy();
     expect(screen.getByText("Scratches")).toBeTruthy();
     expect(screen.getByText("210 microns")).toBeTruthy();
     expect(screen.queryByTestId("panel-bonnet")).toBeNull();
+  });
+
+  it("includes an existing manual Valet in both standalone detailing diagrams", async () => {
+    const props = { marks: [], view: "detailing" as const, valet: 850 };
+    const diagram = await render(<PanelDiagram {...props} />);
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 850");
+    await diagram.rerender(<InteractivePanelDiagram {...props} selected={null} onSelect={jest.fn()} />);
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 850");
+  });
+
+  it("shows saved services read-only without counting the derived cost as another valet", async () => {
+    await render(<ReconTab items={[{ category: "Valet", body_panel: "detail_polish", area: "Detailing · Polish", amount_zar: 650 }]}
+      condition="Good" service="Partial" extras="" panels={[{ panel: "detail_polish", state: "Required", microns: null, recon_zar: 650 }]} />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    expect(screen.getByTestId("condition-Detailing").props.accessibilityLabel).toBe("Detailing, 1 marked");
+    expect(screen.getByTestId("panel-detail_polish").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 650");
+    expect(screen.queryByTestId("cost-detail_polish")).toBeNull();
+  });
+
+  it("preserves existing Valet and unsaved detailing when cancelling cover expiry", async () => {
+    const request = jest.mocked(apiFetch);
+    const close = jest.fn();
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 2, marked_panels: [],
+      reconditioning_items: [{ category: "Valet", amount_zar: 850 }] })
+      .mockRejectedValueOnce({ status: 409, data: { detail: { code: "confirm_cover_cancellation", count: 1, token: "a" } } });
+    await render(<EditPanelsSheet owner={{ id: "car-1", setSub: jest.fn() }} onClose={close} />);
+    await fireEvent.press(await screen.findByTestId("condition-Detailing"));
+    expect(screen.getByTestId("panel-detail_valet").props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByText(/1 marked/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("panel-detail_polish"));
+    await fireEvent.changeText(screen.getByTestId("cost-detail_polish"), "650");
+    expect(screen.getByTestId("detailing-total").props.children).toBe("R 1 500");
+    expect(screen.getByText(/2 marked/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Save changes"));
+    await fireEvent.press(await screen.findByTestId("keep-covers"));
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByTestId("cost-detail_polish").props.value).toBe("650");
+    const sent = JSON.parse(String(request.mock.calls[1][1]?.body));
+    expect(sent.marked_panels.map((mark: MarkedPanel) => mark.panel)).toEqual(["detail_polish"]);
+    expect(sent.reconditioning_items).toBeUndefined();
+  });
+
+  const rated = { revision: 3, overall_condition: "Very good", mechanical_condition: 9, cosmetic_condition: 8,
+    interior_condition: 6, history_condition: 9, marked_panels: [], reconditioning_items: [] };
+  const openRatings = async (car: object) => {
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce(car);
+    await render(<EditConditionSheet owner={{ id: "car-1", setSub: jest.fn() }} onClose={jest.fn()} />);
+    await screen.findByText("Overall condition");
+    return async () => {
+      request.mockResolvedValueOnce({ ...car, revision: 4, recon_sources: [] });
+      await fireEvent.press(screen.getByText("Save changes"));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      const { revision, ...sent } = JSON.parse(String(request.mock.calls[1][1]?.body));
+      return sent;
+    };
+  };
+  const pickWord = async (word: string) => {
+    await fireEvent.press(screen.getByTestId("edit-overall"));
+    await fireEvent.press(screen.getByTestId(`Overall condition: ${word}`));
+  };
+
+  it("fills the four areas in from a new overall word and lets the dealer change one (#1037)", async () => {
+    const save = await openRatings(rated);
+    await pickWord("Fair");
+    await fireEvent.press(screen.getByTestId("edit-rate-mechanical-Fair"));
+    // Fair fills in cosmetic, interior and general as Fair and mechanical as Poor; interior was Fair already.
+    expect(await save()).toEqual({ overall_condition: "Fair", mechanical_condition: 6, cosmetic_condition: 6, history_condition: 6 });
+  });
+
+  it("brings the saved ratings back with the saved word, and picking what is there changes nothing", async () => {
+    const save = await openRatings(rated);
+    await pickWord("Fair");
+    await pickWord("Very good");
+    await fireEvent.press(screen.getByTestId("edit-rate-cosmetic-Good")); // stored 8 is Good already
+    await fireEvent.press(screen.getByTestId("edit-rate-history-Poor"));
+    expect(await save()).toEqual({ history_condition: 3 });
+  });
+
+  it("keeps the saved number when an area is changed and put back", async () => {
+    const save = await openRatings(rated);
+    const request = jest.mocked(apiFetch);
+    await fireEvent.press(screen.getByTestId("edit-rate-cosmetic-Fair"));
+    await fireEvent.press(screen.getByTestId("edit-rate-cosmetic-Good"));
+    await fireEvent.press(screen.getByText("Save changes")); // nothing differs, so it stays disabled
+    expect(request).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId("edit-rate-history-Poor"));
+    expect(await save()).toEqual({ history_condition: 3 }); // not cosmetic 9
+  });
+
+  it("keeps the saved numbers when two words are tried one after the other", async () => {
+    const save = await openRatings(rated);
+    await pickWord("Fair");
+    await pickWord("Excellent"); // Good everywhere: only interior (saved as Fair) changes
+    expect(await save()).toEqual({ overall_condition: "Excellent", interior_condition: 9 });
+  });
+
+  it("doesn't show the placeholder ratings of a car submitted unseen", async () => {
+    await openRatings({ ...rated, unseen: true });
+    expect(screen.queryByTestId("edit-rate-mechanical-Good")).toBeNull();
+    expect(screen.queryByText("Mechanical health")).toBeNull();
+  });
+
+  it("keeps the R850 recon draft on cancel and confirms the current set of covers before closing", async () => {
+    const request = jest.mocked(apiFetch);
+    const close = jest.fn();
+    const setSub = jest.fn();
+    const onCancelled = jest.fn();
+    const prompt = (count: number, token: string) => ({ status: 409, data: {
+      detail: { code: "confirm_cover_cancellation", count, token },
+    } });
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 3, marked_panels: [],
+      reconditioning_items: [{ category: "Valet", amount_zar: 650 }] })
+      .mockRejectedValueOnce(prompt(1, "a")).mockRejectedValueOnce(prompt(1, "a"))
+      .mockRejectedValueOnce(prompt(2, "b"))
+      .mockResolvedValueOnce({ revision: 4, recon_sources: [0], reconditioning_items: [{ amount_zar: 850 }],
+        cancelled_covers: ["one", "two"] });
+    await render(<EditConditionSheet owner={{ id: "car-1", setSub, onCancelled }} onClose={close} />);
+    await fireEvent.changeText(await screen.findByLabelText("Estimated cost for item 1"), "850");
+    await fireEvent.press(screen.getByText("Save changes"));
+    expect(await screen.findByText(/cancel 1 active cover/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("keep-covers"));
+    expect(close).not.toHaveBeenCalled();
+    expect(setSub).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Estimated cost for item 1").props.value).toBe("850");
+    await fireEvent.press(screen.getByText("Save changes"));
+    await fireEvent.press(await screen.findByTestId("cancel-covers"));
+    expect(await screen.findByText(/cancel all 2 active covers/)).toBeTruthy();
+    expect(onCancelled).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId("cancel-covers"));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(onCancelled).toHaveBeenCalledWith(["one", "two"]);
+    const bodies = request.mock.calls.slice(1).map(call => JSON.parse(String(call[1]?.body)));
+    expect(bodies.map(b => b.confirm_covers)).toEqual([undefined, undefined, "a", "b"]);
+    expect(bodies[3].reconditioning_items).toEqual([{ index: 0, amount_zar: 850 }]);
+  });
+
+  it("saves a description-only change on existing exterior damage and blocks a blank description", async () => {
+    const request = jest.mocked(apiFetch);
+    const panels = [{ panel: "bonnet", state: "Other", other: "Loose hinge", microns: null }];
+    request.mockClear();
+    request.mockResolvedValueOnce({ revision: 2, marked_panels: panels, reconditioning_items: [] })
+      .mockResolvedValueOnce({ revision: 3, reconditioning_items: [], recon_sources: [] });
+    await render(<ReconTab items={[]} condition="Good" service="Partial" extras="" panels={panels}
+      owner={{ id: "car-1", setSub: () => {} }} />);
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    await fireEvent.press(screen.getByText("Edit condition"));
+    await fireEvent.changeText(await screen.findByTestId("panel-other"), " ");
+    await fireEvent.press(screen.getByText("Save changes"));
+    expect(request).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByTestId("panel-other"), "Broken latch");
+    await fireEvent.press(screen.getByText("Save changes"));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body)).marked_panels[0].other).toBe("Broken latch");
   });
 
   it("saves new evidence without changing damage or re-uploading the original", async () => {

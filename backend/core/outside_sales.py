@@ -24,6 +24,8 @@ COLLECTIONS = ("outside_contacts", "outside_sales", "outside_limits", "outside_b
 FIELDS = car_fields(*TITLE, "vin", "deal.done", "deal.sold", "deal.buyer.kind", "deal.sale_price_zar",
                     "deal.sold_at", "deal.purchased_at", "deal.updated_at", "deleted_at", "archived_at")
 CHANNEL = "outside_purchase"
+REASONS = ("Better price", "Existing relationship", "No suitable cover", "Faster transaction",
+           "Location", "Other")
 
 
 def now():
@@ -133,7 +135,7 @@ async def issue(row, user):
                  ("email/" + person["email"], 6), ("phone/" + person["mobile"], 6)])
     request_id = secrets.token_hex(32)
     stamp = now()
-    row.update(request_id=request_id, state="pending", delivery="queued", issued=stamp.isoformat(),
+    row.update(reason=None, opened_at=None, verified_at=None, request_id=request_id, state="pending", delivery="queued", issued=stamp.isoformat(),
                expires=(stamp + timedelta(hours=48)).isoformat(), access={}, actor=user["id"])
     await notify_outbox.enqueue("outside:" + request_id, CHANNEL, row["id"], {"request_id": request_id})
 
@@ -154,16 +156,31 @@ async def current(row):
     return sub, dealer
 
 
+def history(old, user):
+    """Keep corrections on the private record without retaining old contacts, links or SMS data."""
+    if not old:
+        return []
+    previous = {k: old.get(k) for k in ("amount", "contact_id", "contact_version", "sale_reason", "actor",
+                                         "state", "reason", "issued", "answered", "declaration", "sold_at")}
+    return [*old.get("history", []), dict(previous, changed_by=user["id"], changed_at=now().isoformat())]
+
+
 async def sync(sub, prev, deal, payload, user):
     """Inside the existing sale transaction, before settlement. All financial changes invalidate evidence."""
     details = payload.get("outside")
     if "outside" not in payload and not active(prev):
         return
     old = await db.outside_sales.find_one({"_id": sub["id"]})
+    if old and old.get("tenant") != sub.get("dealership_id"):
+        raise HTTPException(409, "This vehicle changed dealerships. Check the sale first.")
+    linked = old and old.get("active")
     if "outside" not in payload:
-        if old and old.get("active") and (not active(deal) or old["binding"] != binding(sub, deal)):
+        if linked and (not active(deal) or binding(sub, prev) != binding(sub, deal)):
+            if old["revision"] != payload.get("expected_outside_revision"):
+                raise HTTPException(409, "The buyer status changed. Review the outside sale again.")
             await db.outside_sales.update_one({"_id": sub["id"]},
-                {"$set": {"state": "withdrawn", "active": False, "access": {}}})
+                {"$set": {"state": "withdrawn", "active": False, "access": {}, "revision": secrets.token_hex(16),
+                          "history": history(old, user), "grant_hash": None}})
         return
     if not isinstance(details, dict) or not active(deal) or not deal.get("sale_price_zar") or \
             not isinstance(details.get("send"), bool):
@@ -175,14 +192,22 @@ async def sync(sub, prev, deal, payload, user):
         raise HTTPException(403, "Choose an active vehicle from your dealership.")
     if "expected_version" not in details or details["expected_version"] != prev.get("updated_at"):
         raise HTTPException(409, "The outcome changed. Refresh and check it again.")
+    if details.get("expected_revision") != (old["revision"] if linked else None):
+        raise HTTPException(409, "The buyer status changed. Review the outside sale again.")
+    if details.get("reason") not in REASONS:
+        raise HTTPException(400, "Choose why the vehicle sold outside TradeApp.")
     cid = details.get("contact_id")
-    if not isinstance(cid, str) or not isinstance(details.get("contact_version"), str):
+    contact = None
+    if cid is not None:
+        if not isinstance(cid, str) or not isinstance(details.get("contact_version"), str):
+            raise HTTPException(400, "Select a buyer.")
+        contact = await db.outside_contacts.find_one({"tenant": owner, "id": cid, "active": True,
+                                                      "version": details["contact_version"]})
+        if not contact:
+            raise HTTPException(409, "The selected contact is unavailable or changed. Choose again.")
+    elif details["send"] or (linked and old.get("contact_id")):
         raise HTTPException(400, "Select a buyer.")
-    contact = await db.outside_contacts.find_one({"tenant": owner, "id": cid, "active": True,
-                                                  "version": details["contact_version"]})
-    if not contact:
-        raise HTTPException(409, "The selected contact is unavailable or changed. Choose again.")
-    if old and old.get("active") and old["state"] in ("matched", "review") and old["binding"] == binding(sub, deal) \
+    if linked and contact and old["state"] in ("matched", "review") and old["binding"] == binding(sub, deal) \
             and old["contact_id"] == cid and old["contact_version"] == contact["version"]:
         raise HTTPException(409, "This buyer already responded. Check the sale and correct the details first.")
     best = None
@@ -190,9 +215,11 @@ async def sync(sub, prev, deal, payload, user):
         best = await db.cover_offers.find_one({"submission_id": sub["id"], "status": {"$in": ["active", None]}},
                                              {"price_zar": 1}, sort=[("price_zar", -1)])
     sold_at = deal.get("sold_at") or deal.get("purchased_at") or prev.get("updated_at") or now().isoformat()
-    buyer = read(contact, "contact_enc")
-    row = dict(id=sub["id"], tenant=owner, actor=user["id"], contact_id=cid, contact_version=contact["version"],
-               buyer_enc=seal(buyer, "buyer_enc/" + sub["id"]), state="unrequested", delivery=None,
+    buyer = read(contact, "contact_enc") if contact else None
+    row = dict(id=sub["id"], tenant=owner, actor=user["id"], contact_id=cid, contact_version=contact and contact["version"],
+               sale_reason=details["reason"], history=history(old, user) if linked else (old or {}).get("history", []),
+               opened_at=None, verified_at=None, grant_hash=None, grant_until=None, application_id=None, converted_at=None,
+               buyer_enc=seal(buyer, "buyer_enc/" + sub["id"]) if buyer else None, state="unrequested", delivery=None,
                sold_at=sold_at, vehicle=vehicle(sub), amount=deal["sale_price_zar"], active=True,
                best=(old.get("best") if old and old.get("active") else (best or {}).get("price_zar")),
                binding=binding(sub, deal), revision=secrets.token_hex(16), access={}, request_id=None,
@@ -200,6 +227,30 @@ async def sync(sub, prev, deal, payload, user):
     if details.get("send") is True:
         await issue(row, user)
     await db.outside_sales.update_one({"_id": sub["id"]}, {"$set": row}, upsert=True)
+
+
+async def prefill(grant, application_id):
+    """One-use handoff into an ordinary application. Caller holds the draft transaction."""
+    if not enabled() or os.getenv("OUTSIDE_REGISTRATION_ENABLED") != "true":
+        return None
+    query = {"grant_hash": digest("application", grant), "grant_until": {"$gt": now().isoformat()},
+             "state": "matched", "active": True}
+    rows = await db.outside_sales.find_locked(query)
+    if not rows or not await current(rows[0]):
+        return None
+    row = rows[0]
+    person = read(row, "buyer_enc")
+    await db.outside_sales.update_one({"_id": row["id"]}, {"$set": {"grant_hash": None,
+                                                                     "application_id": application_id}})
+    return {"dealership": person["name"], "email": person["email"], "mobile": person["mobile"]}
+
+
+async def record_conversion(application):
+    # Never infer a referral merely from a matching address or a click.
+    query = {"application_id": application["id"], "active": True, "state": "matched"}
+    row = await db.outside_sales.find_one(query, {"id": 1, "buyer_enc": 1})
+    if row and read(row, "buyer_enc")["email"] == application["email"].casefold():
+        await db.outside_sales.update_one(query, {"$set": {"converted_at": now().isoformat()}})
 
 
 def invite_token(row):
@@ -215,7 +266,7 @@ async def deliver(sub_id, payload):
         return True
     live = await current(row) if enabled() else None
     if not live:
-        await db.outside_sales.update_one(query, {"$set": {"delivery": "stopped", "state": "withdrawn", "access": {}}})
+        await db.outside_sales.update_one(query, {"$set": {"delivery": "stopped", "state": "withdrawn", "access": {}, "revision": secrets.token_hex(16)}})
         return True
     seller = html.escape(live[1].get("name") or "The selling dealership")
     link = origin() + "/api/outside-guest/#" + invite_token(row)

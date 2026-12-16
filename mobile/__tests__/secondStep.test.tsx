@@ -7,10 +7,12 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 import React from "react";
+import { Linking } from "react-native";
 
 import SecondStepForm, { useSecondStep } from "@/src/features/auth/SecondStepForm";
 import { SecondStepRedesign } from "@/src/redesign/auth/SecondStepRedesign";
 import { lightPalette } from "@/src/theme/ThemeContext";
+import * as reportError from "@/src/utils/reportError";
 
 const mockAuth = { finishSignIn: jest.fn<any>() };
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
@@ -144,5 +146,29 @@ describe.each([
     await act(async () => { verify.resolve({ token: "late" }); });
     expect(mockAuth.finishSignIn).not.toHaveBeenCalled();
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test("a set-up link that can't open is reported without the key or the link (#323 review)", async () => {
+    const marker = "MARKERSECRET2345";
+    const uri = `otpauth://totp/TradeAPP:a%40b.co?secret=${marker}&issuer=TradeAPP`;
+    const sent: any[] = [];
+    reportError.resetErrorReports();
+    reportError.configureErrorReports(async (body: any) => { sent.push(body); }, "ios");
+    // An operating system's "can't open" error quotes the link it was given, in its message and its stack.
+    const refusal = new Error(`No app can open ${uri}`);
+    refusal.stack = `Error: No app can open ${uri}\n    at openURL (${uri})`;
+    const open = jest.spyOn(Linking, "openURL").mockRejectedValue(refusal);
+    mockApi.mockResolvedValueOnce({ secret: marker, otpauth_uri: uri }); // the set-up, on mount
+    await render(<Screen step={enrol()} onDone={jest.fn()} onCancel={jest.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    await fireEvent.press(screen.getByText("Open in authenticator app"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(open).toHaveBeenCalledWith(uri);
+    expect(sent).toEqual([expect.objectContaining({ kind: "unhandled", action: "open the authenticator app",
+                                                    message: "Could not open the authenticator app", stack: "" })]);
+    expect(JSON.stringify(sent)).not.toContain(marker);
+    expect(JSON.stringify(sent)).not.toContain("otpauth");
+    open.mockRestore();
+    reportError.resetErrorReports();
   });
 });

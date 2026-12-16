@@ -13,6 +13,28 @@ for _k in ("JWT_SECRET", "ADMIN_PASSWORD", "DB_NAME"):  # as run() sets them, so
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def test_ip_limit_across_accounts_and_release(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from core import login_guard
+    monkeypatch.setattr(login_guard, "MAX_PER_IP", 2)
+
+    async def scenario(api, tokens, db):
+        ip = "203.0.113.9"
+        a = await login_guard.reserve("a@example.com", ip)
+        await login_guard.reserve("b@example.com", ip)
+        with pytest.raises(HTTPException) as exc:
+            await login_guard.reserve("c@example.com", ip)
+        assert exc.value.status_code == 429
+        assert await db.login_failures.count_documents({}) == 2
+        await login_guard.reserve("c@example.com", "203.0.113.10")
+        await login_guard.done(a)
+        await login_guard.reserve("c@example.com", ip)
+        assert await db.login_failures.count_documents({}) == 3
+
+    run(monkeypatch, scenario)
+
+
 def test_a_success_keeps_other_attempts_in_flight(monkeypatch):
     from core import login_guard
 
@@ -24,6 +46,21 @@ def test_a_success_keeps_other_attempts_in_flight(monkeypatch):
 
     left, ids = run(monkeypatch, scenario)
     assert left == {ids[2]: "pending"}  # its own row and the failure gone; the attempt still in flight still counts
+
+
+def test_issued_session_only_clears_its_completed_failures(monkeypatch):
+    from core import login_guard
+
+    async def scenario(api, tokens, db):
+        keys = ["a@example.com", "mfa:ua", "b@example.com", "mfa:ub"]
+        await db.login_failures.insert_many([
+            {"email": key, "state": state, "id": key + state} for key in keys for state in ("failed", "pending")
+        ])
+        await login_guard.clear_sign_in(keys[0], "ua")
+        return {r["id"] for r in await db.login_failures.find({}).to_list(None)}, keys
+
+    left, keys = run(monkeypatch, scenario)
+    assert left == {key + "pending" for key in keys} | {key + "failed" for key in keys[2:]}
 
 
 def test_each_process_admits_a_bounded_number_a_minute(monkeypatch):
@@ -58,8 +95,11 @@ def test_waiting_for_a_hashing_turn_is_bounded(monkeypatch):
 
 _WORKER = """
 import asyncio, sys
+import docstore
 from fastapi import HTTPException
 from core import login_guard
+
+docstore.allow_unaudited("test worker process: an isolated test database")  # #324: no server, no audit hook
 
 async def one():
     try:

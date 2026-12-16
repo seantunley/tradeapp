@@ -1,6 +1,9 @@
 import { createContext } from "react";
+import type { MeterScope } from "./readMeter";
 
-/** Vercel build-time opt-in for hosted development only. */
+export const ReadScope = createContext<MeterScope | undefined>(undefined);
+
+/** Build-time opt-in (a GitHub variable the web build embeds) for hosted development only. */
 export function manualMonitoring() {
   return process.env.EXPO_PUBLIC_APP_ECONOMY_MODE === "true";
 }

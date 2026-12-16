@@ -188,6 +188,27 @@ export function reportError(kind: ErrorKind, error: unknown, extra: Extra = {}):
   }
 }
 
+/** A handler for an error the code catches and gets past, but someone should know about (#323): it reports the error
+ * (`action` says what was being done) and returns `fallback`. `promise.catch(reportCaught("open a listing"))`, or
+ * `catch (e) { reportCaught("read the scanned disc")(e); }`. A caught error that is right to hide carries
+ * `silent-ok: <reason>` instead (__tests__/silentCatches.test.ts). */
+export function reportCaught<T = undefined>(action: string, fallback?: T): (error: unknown) => T {
+  return (error: unknown) => {
+    reportError("unhandled", error, { action });
+    return fallback as T;
+  };
+}
+
+/** `reportCaught` for a step that holds something private (#323 review): a link with a set-up secret or a sign-in
+ * code. Only the fixed words "Could not <action>" are sent; the error's message and stack never are, because an
+ * operating system's "can't open" error quotes the link it was given. Use it wherever a link is opened. */
+export function reportCaughtWithoutDetail<T = undefined>(action: string, fallback?: T): (error: unknown) => T {
+  return () => {
+    reportError("unhandled", `Could not ${action}`, { action });
+    return fallback as T;
+  };
+}
+
 /** Report uncaught errors and unhandled promise rejections: the browser's events, and React Native's global handler
  * (which keeps calling whatever handler was there before). Once. */
 export function installGlobalErrorReports() {
@@ -203,7 +224,12 @@ export function installGlobalErrorReports() {
   if (eu && typeof eu.setGlobalHandler === "function") {
     const previous = typeof eu.getGlobalHandler === "function" ? eu.getGlobalHandler() : null;
     eu.setGlobalHandler((error: unknown, isFatal?: boolean) => {
-      reportError(isFatal ? "crash" : "unhandled", error);
+      // On the web, Metro's on-demand import first tries the module synchronously and reports that miss here before
+      // it loads the chunk (#1238). Not a crash: a chunk that really fails rejects the import, and a miss nothing
+      // catches still reaches the window's error event.
+      if (!(context.platform === "web" && /^Requiring unknown module/.test((error as any)?.message ?? ""))) {
+        reportError(isFatal ? "crash" : "unhandled", error);
+      }
       if (typeof previous === "function") previous(error, isFatal);
     });
   }

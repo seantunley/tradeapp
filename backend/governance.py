@@ -8,7 +8,9 @@ Audit trail (`audit_events`)
     their old and new values, or the whole document for an insert or delete), when, and from where (request
     id, method, path, IP, user agent). Secrets are redacted and very long values truncated. Besides data
     changes, every non-GET API request, every data export (PDF/CSV) and every refused request (401/403) is
-    recorded as an `api.request` event, so failed logins and access attempts are on the trail too.
+    recorded as an `api.request` event, so failed logins and access attempts are on the trail too. A refused
+    request with no signed-in user is recorded once per address, method and status a minute; repeats are
+    counted in the system log (#311).
 
 System log (`system_logs`)
     Every WARNING, ERROR and CRITICAL log record from any module, every unhandled exception (with its stack
@@ -88,12 +90,13 @@ IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updat
 # Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
 # metadata (who, when, which version, size) is still recorded on insert and delete.
 AUDIT_OMIT_FIELDS = {"outside_contacts": {"contact_enc", "fingerprint"},
-                     "outside_sales": {"buyer_enc", "access", "binding", "request_id"},
-                     "stored_documents": {"stored"}}
+                     "outside_sales": {"buyer_enc", "access", "binding", "request_id", "history", "grant_hash", "application_id"},
+                     "stored_documents": {"stored"}, "cover_preferences": {"picks", "learning"},
+                     "users": {"cover_picks", "cover_learning"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 # owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
-SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$)", re.I)
+SENSITIVE_KEY = re.compile(r"(password|secret|token|authorization|cookie|otp|jti|api_key|apikey|private_key|hash|id_number|bank_account_no|^disc$|owner_?\d*_?id|idnumber|id_?no$|_enc$|^sealed$)", re.I)
 MAX_VALUE_CHARS = 2000
 BULK_THRESHOLD = 50  # writes touching more documents than this get one summary entry
 BULK_IDS_KEPT = 20000  # ids listed on the summary
@@ -374,6 +377,19 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
                        summary=f"Collection {collection} dropped ({count} documents)")]
     if collection in NOT_AUDITED:
         return []
+    if collection == "billing_state":
+        # Only the short-lived estimate payload is housekeeping (#1255). Keep
+        # schedules, counters, leases and any other fields on the same row.
+        def without_estimates(doc):
+            if doc and doc.get("id") == "balance-estimates-v1":
+                return {k: v for k, v in doc.items() if k != "entries"}
+            return doc
+
+        pairs = [(without_estimates(b), without_estimates(a)) for b, a in pairs
+                 if not (op == "insert" and a and a.get("id") == "balance-estimates-v1"
+                         and "entries" in a and a.keys() <= {"_id", "id", "entries"})]
+        if not pairs:
+            return []
     omit = AUDIT_OMIT_FIELDS.get(collection)
     if omit:
         pairs = [tuple(d and {k: v for k, v in d.items() if k not in omit} for d in pair) for pair in pairs]
@@ -506,8 +522,8 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         HEALTH["events_lost"] += 1
         logging.getLogger("governance").warning("Audit event %s was recorded before the audit trail started and is lost", event)
         return
-    entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
-                   dealership_id=dealership_id, details=sanitize(details or {}))
+    entry = event_entry(event, summary, entity_type=entity_type, entity_id=entity_id, dealership_id=dealership_id,
+                        details=details)
     _note_activity()
     in_transaction = docstore._TX_CONN.get() is not None
     if must_commit_with_change and not in_transaction:
@@ -530,6 +546,22 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         await db[AUDIT_COLLECTION].insert_one(entry)  # all or nothing with the change: a failure raises
         return
     await _write_event(db, entry, event)
+
+
+def event_entry(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
+                dealership_id: Optional[str] = None, details: Optional[dict] = None) -> dict:
+    """One named event's audit entry, as `record` writes it: who did it now, sanitised details and a unique `id`."""
+    return _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
+                  dealership_id=dealership_id, details=sanitize(details or {}))
+
+
+async def write_entry(entry: dict, event: str) -> None:
+    """Write a built entry outside a transaction, counted and retried like any event (business_events.emit_paid)."""
+    if _db is None:
+        HEALTH["events_lost"] += 1
+        logging.getLogger("governance").warning("Audit event %s was recorded before the audit trail started and is lost", event)
+        return
+    await _write_event(_db, entry, event)
 
 
 async def _write_event(db, entry: dict, event: str) -> None:
@@ -760,6 +792,7 @@ def use_database(db) -> None:
 
 async def flush(timeout: float = 5.0) -> None:
     """Wait until queued system log entries are written, including one being written right now (shutdown, tests)."""
+    say_anonymous_refusals()  # the current minute's count, before the log queue drains (#311)
     if _handler.queue is None:
         return
     try:
@@ -799,6 +832,55 @@ def _hands_out_a_document(headers) -> bool:
 # anonymous caller fill a trail that can't be pruned. The client report endpoint stores each accepted report in the
 # system log and counts and says each refusal (routes/client_errors.py). The general case is #311.
 NOT_ON_REQUEST_TRAIL = {"/api/client-errors", "/api/operations/client-performance"}  # bounded, non-business telemetry
+
+# A request with no signed-in user that is refused (4xx) gets one row per address, method and status a minute (#311);
+# repeats in that minute are counted and said in one system log line. The trail keeps the first path for each recorded
+# combination; the Security NOC (core/security_wall.py) shows the area of that first path for 401 and 403 refusals.
+# A script hammering sign-in or an open form can't grow the permanent trail without limit.
+# ponytail: per process (the API runs one worker); a shared counter if it ever runs several.
+SAST = timezone(timedelta(hours=2), "SAST")  # as core.util; times people read are SAST (#671)
+ANON_REFUSAL_KEYS = 10_000  # distinct (address, method, status) a minute before every further refusal is only counted
+_anon = {"minute": -1, "seen": set(), "repeats": 0, "overflow": 0, "timer": None}
+
+
+def say_anonymous_refusals() -> None:
+    """Log the counted (not recorded) refusals of the minute in hand, once, naming that minute, then zero the counts.
+    Called when a new minute starts, by a timer at the end of a minute that counted any (so a burst followed by quiet is
+    still said), and at shutdown (flush)."""
+    if _anon["timer"] is not None:
+        _anon["timer"].cancel()
+        _anon["timer"] = None
+    if not (_anon["repeats"] or _anon["overflow"]):
+        return
+    start = datetime.fromtimestamp(_anon["minute"] * 60, SAST).strftime("%d %b %Y %H:%M SAST")
+    logging.getLogger("governance.request").warning(
+        "Refused requests without sign-in in the minute from %s, counted, not recorded: %d repeat(s) of an address, "
+        "method and status already recorded that minute (on any path), %d over the limit of %d distinct address, "
+        "method and status combinations", start, _anon["repeats"], _anon["overflow"], ANON_REFUSAL_KEYS)
+    _anon.update(repeats=0, overflow=0)
+
+
+def _first_anonymous_refusal(ip: str, method: str, code: int) -> bool:
+    """True when this refusal gets a row; False when it is only counted."""
+    now = time.time()
+    minute = int(now // 60)
+    if minute != _anon["minute"]:
+        say_anonymous_refusals()
+        _anon.update(minute=minute, seen=set())
+    key = (ip, method, code)
+    if key in _anon["seen"]:
+        _anon["repeats"] += 1
+    elif len(_anon["seen"]) >= ANON_REFUSAL_KEYS:
+        _anon["overflow"] += 1
+    else:
+        _anon["seen"].add(key)
+        return True
+    if _anon["timer"] is None:  # one timer, only for a minute that counted something: idle minutes cost nothing
+        try:
+            _anon["timer"] = asyncio.get_running_loop().call_later((minute + 1) * 60 - now + 0.5, say_anonymous_refusals)
+        except RuntimeError:  # no event loop (a direct call): the next minute or the shutdown flush says it
+            pass
+    return False
 
 
 class GovernanceMiddleware:
@@ -846,7 +928,9 @@ class GovernanceMiddleware:
                 code = status["code"]
                 if ctx["path"].startswith("/api") and ctx["path"] not in NOT_ON_REQUEST_TRAIL and (
                         scope["method"] not in ("GET", "HEAD", "OPTIONS")
-                        or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)):
+                        or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)) and (
+                        ctx["actor"] or not 400 <= code < 500
+                        or _first_anonymous_refusal(ctx["ip"], scope["method"], code)):
                     query = redact_text(scope.get("query_string", b"").decode("latin-1"))
                     await record("api.request", f"{scope['method']} {ctx['path']} → {code}",
                                  details={"status": code, "query": query, "ms": int((time.monotonic() - started) * 1000),

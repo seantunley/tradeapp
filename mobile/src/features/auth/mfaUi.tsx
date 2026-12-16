@@ -3,12 +3,22 @@
 import { useMemo } from "react";
 import { View, Text, TextInput, StyleSheet, Platform, Linking } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { SvgXml } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
+import { qrGeometry } from "./qrGeometry";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
+import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 export type TotpSetup = { secret: string; otpauth_uri: string; qr_svg?: string };
+
+export function SetupQr({ geometry }: { geometry: NonNullable<ReturnType<typeof qrGeometry>> }) {
+  return (
+    <Svg viewBox={geometry.viewBox} width={180} height={180}>
+      <Path d={geometry.d} stroke="#000" strokeWidth={1} fill="none" />
+    </Svg>
+  );
+}
 
 export const makeMfaStyles = (c: Palette) =>
   StyleSheet.create({
@@ -29,20 +39,21 @@ export const makeMfaStyles = (c: Palette) =>
 
 export function TotpSetupBlock({ setup, colors }: { setup: TotpSetup; colors: Palette }) {
   const s = useMemo(() => makeMfaStyles(colors), [colors]);
+  const qr = useMemo(() => qrGeometry(setup.qr_svg), [setup.qr_svg]);
   const grouped = setup.secret.match(/.{1,4}/g)?.join(" ") ?? setup.secret;
   return (
     <View style={s.box}>
-      {setup.qr_svg ? (
+      {qr ? (
         <View style={{ alignItems: "center", gap: 6 }}>
           <Text style={s.sub}>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…):</Text>
           <View testID="totp-qr" accessibilityLabel="QR code for your authenticator app"
             style={{ backgroundColor: "#fff", padding: 8, borderRadius: 8 }}>
-            <SvgXml xml={setup.qr_svg.replace(/ class="[^"]*"/g, "")} width={180} height={180} />
+            <SetupQr geometry={qr} />
           </View>
         </View>
       ) : null}
       <Text style={s.sub}>
-        {setup.qr_svg ? "Or add an account with this key:" : "In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) add an account with this key:"}
+        {qr ? "Or add an account with this key:" : "In an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) add an account with this key:"}
       </Text>
       <Text style={s.mono} selectable testID="totp-secret">{grouped}</Text>
       <View style={s.row}>
@@ -50,7 +61,7 @@ export function TotpSetupBlock({ setup, colors }: { setup: TotpSetup; colors: Pa
           <Text style={s.link}>Copy key</Text>
         </TouchableOpacity>
         {Platform.OS !== "web" ? (
-          <TouchableOpacity onPress={() => Linking.openURL(setup.otpauth_uri).catch(() => undefined)}>
+          <TouchableOpacity onPress={() => Linking.openURL(setup.otpauth_uri).catch(reportCaughtWithoutDetail("open the authenticator app"))}>
             <Text style={s.link}>Open in authenticator app</Text>
           </TouchableOpacity>
         ) : (

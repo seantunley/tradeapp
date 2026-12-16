@@ -18,6 +18,7 @@ export function Box({ label, children, style }: { label: string; children: React
 }
 
 type SelectProps<T extends string | number> = {
+  leadingIcon?: React.ReactNode;
   value: T | null; options: T[]; onChange: (v: T) => void; title: string; placeholder?: string; disabled?: boolean; testID?: string;
 };
 
@@ -25,20 +26,20 @@ type SelectProps<T extends string | number> = {
 const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23C7B9A6' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 14px center no-repeat`;
 
 /** `.input select`: a browser select on the web; a bottom-sheet wheel on the phone. 52 high (44 on desktop). */
-export function Select<T extends string | number>({ value, options, onChange, title, placeholder = "", disabled, testID }: SelectProps<T>) {
+export function Select<T extends string | number>({ value, options, onChange, title, placeholder = "", disabled, testID, leadingIcon }: SelectProps<T>) {
   const desk = useDesk();
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState(false);
   if (Platform.OS === "web") {
-    return React.createElement(
+    const select = React.createElement(
       "select",
       {
         value: value ?? "", disabled, "data-testid": testID, "aria-label": title,
         onFocus: () => setFocus(true), onBlur: () => setFocus(false),
         onChange: (e: any) => { const o = options.find((x) => String(x) === e.target.value); if (o != null) onChange(o); },
         style: {
-          height: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field, border: `1.5px solid ${focus ? C.white : C.mist}`,
-          background: `${CHEVRON}, ${C.ink}`, padding: "0 38px 0 14px", appearance: "none", WebkitAppearance: "none",
+          height: leadingIcon ? (desk ? 52 : 44) : desk ? 44 : 52, borderRadius: leadingIcon ? 9 : desk ? 10 : radius.field, border: `1.5px solid ${focus ? C.white : leadingIcon ? C.fog : C.mist}`,
+          background: `${CHEVRON}, ${C.ink}`, padding: leadingIcon ? "0 34px 0 43px" : "0 38px 0 14px", appearance: "none", WebkitAppearance: "none",
           color: C.white, fontFamily: body(400).fontFamily, fontSize: 16, width: "100%", minWidth: 0, outline: "none",
           colorScheme: "dark", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.6 : 1,
         },
@@ -46,11 +47,14 @@ export function Select<T extends string | number>({ value, options, onChange, ti
       value == null ? <option value="">{placeholder}</option> : null,
       ...options.map((o) => <option key={String(o)} value={String(o)} style={{ background: C.ink }}>{String(o)}</option>),
     );
+    if (!leadingIcon) return select;
+    return <View style={{ justifyContent: "center" }}>{select}<View pointerEvents="none" style={{ position: "absolute", left: 14 }}>{leadingIcon}</View></View>;
   }
   return (
     <>
       <Pressable onPress={() => !disabled && setOpen(true)} testID={testID} accessibilityRole="button" accessibilityLabel={title}
-        style={[s.select, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field }]}>
+        style={[s.select, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field }, leadingIcon ? { minHeight: 44, borderColor: C.fog, borderRadius: 9 } : null]}>
+        {leadingIcon}
         <Text numberOfLines={1} style={[TYPE.textMd, { flex: 1, color: value == null ? C.dusk : C.white }]}>{value ?? placeholder}</Text>
         {disabled ? null : <NavIcon name="down" size={16} color={C.sand} />}
       </Pressable>

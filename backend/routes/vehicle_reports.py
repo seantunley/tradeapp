@@ -26,7 +26,7 @@ from core.tenancy import owns, write_guard
 from pdf_documents.report import _build_report_pdf
 
 router = APIRouter()
-REPORT_PDF_VERSION = "2026-12-11"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
+REPORT_PDF_VERSION = "2026-12-16"  # bump when _build_report_pdf changes what it renders: stored copies are rebuilt (#383)
 
 
 # Types /submissions/{id}/reports can actually deliver (live vendor or rule-based decoder).
@@ -191,6 +191,8 @@ async def order_submission_report(
     except DuplicateKeyError:
         raise HTTPException(409, "This report has already been ordered for this valuation")
 
+    # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
+    await business_events.prepare("report_orders", *billing_capture.tables())
     try:
         # bmw_options is a LIVE Bimmervin lookup, not mock data. On failure we
         # do NOT bill the dealer or create the order — we return a 502 so the
@@ -401,15 +403,16 @@ async def order_submission_report(
         "note": note,
         "mocked": False,
     }
-    async with billing_capture.atomic():  # the delivery and its charge commit together (billing, #863)
+    # The delivery, its charge (billing, #863) and its named event (#326) commit together.
+    async with business_events.change("report_orders", *billing_capture.tables()), billing_capture.atomic():
         done = await db.report_orders.update_one({"id": order_id, "status": "processing"}, {"$set": order})
         if not done.matched_count:
             # Cancelled while the vendor was answering: a stale completion is dropped.
             raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
         await billing_capture.report(payload.type, order_id, dealership_id, current)
-    await business_events.emit("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
-                               dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
-                               submission_id=sub_id, status=order.get("status"))
+        await business_events.emit_paid("report.ordered", f"Vehicle report ordered on submission {sub_id}", "report_orders", order_id,
+                                        dealership_id=order.get("dealership_id"), kind=order.get("type") or "vehicle_report",
+                                        submission_id=sub_id, status=order.get("status"))
     return {"order": order}
 
 

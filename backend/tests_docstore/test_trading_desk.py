@@ -1,11 +1,51 @@
 """Dealer desk authorization and activity through the production read and write routes."""
+import base64
+import io
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from PIL import Image
 
 from test_api_core import URL, auth, run
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via npm run test:backend)")
+
+
+def test_dealer_image_reuse_keeps_authorisation_and_live_fields(monkeypatch):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+    mode = "application/json; thumbs=v1"
+    stream = io.BytesIO()
+    exif = Image.Exif()
+    exif[270] = "example metadata"
+    Image.new("RGB", (16, 16), "red").save(stream, "JPEG", exif=exif)
+    image = "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode()
+
+    async def scenario(api, tokens, db):
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        for url, field in (("/api/submissions/my?cover_activity=1", "front_photo"),
+                           ("/api/trading-desk/receiving", "thumbnail")):
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"thumbnail": image, "mileage": 100}})
+            original = (await api.get(url, headers=b)).json()["submissions"][0]
+            assert "thumbnail_key" not in original and original[field]
+            if field == "thumbnail":
+                assert original[field] != image  # desk still strips metadata
+            cold = (await api.get(url, headers={**b, "Accept": mode})).json()["submissions"][0]
+            key = cold.pop("thumbnail_key")
+            assert cold == original
+            known = {"Accept": mode + "." + key}
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"mileage": 200}})
+            warm = await api.get(url, headers={**b, **known})
+            assert "no-store" in warm.headers["cache-control"]
+            row = warm.json()["submissions"][0]
+            assert row["mileage"] == 200 and row[field] is None and row["thumbnail_key"] == key
+            assert (await api.get(url, headers={**a, **known})).json()["submissions"] == []
+            assert (await api.get(url, headers=known)).status_code == 401
+            await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"thumbnail": ""}})
+            removed = (await api.get(url, headers={**b, **known})).json()["submissions"][0]
+            assert removed[field] is None and "thumbnail_key" not in removed
+
+    run(monkeypatch, scenario)
 
 
 def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch):

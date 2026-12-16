@@ -62,6 +62,77 @@ def test_a_new_car_keeps_its_recon_photos_in_the_store_and_each_viewer_gets_its_
     assert rebuilt["reconditioning_items"][0]["photos"] == [DENT, SCRATCH]  # the PDF's inputs: as uploaded
 
 
+def test_negotiated_links_are_owner_only_and_recheck_binding_before_304(monkeypatch):
+    from core import photo_store as ps
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+            ps.RECON: BARE, "market_values": {"status": "ok"}}})
+        await ps.put("sub-b", await ps.prepare_recon(LINES))
+        old = "/api/submissions/sub-b?light=1"
+        linked = old + "&recon_links=1"
+        b, a = auth(tokens["b"]), auth(tokens["a"])
+
+        async def lines(url, headers):
+            response = await api.get(url, headers=headers)
+            assert response.status_code == 200
+            return response.json()["submission"][ps.RECON]
+
+        legacy = await lines(old, b)
+        assert _webp(legacy[0]["photo"])
+        with monkeypatch.context() as patch:
+            async def no_blobs(keys):
+                assert not set(keys), "a linked detail read fetched photo bytes"
+                return {}
+
+            patch.setattr(ps.BLOBS, "get_many", no_blobs)
+            first = await lines(linked, b)
+            assert first == await lines(linked, b)
+            assert (await lines(linked, auth(tokens["admin"])))[0]["photo"].startswith("/api/submissions/")
+        url = first[0]["photo"]
+        assert url == first[0]["photos"][0] and len(first[0]["photos"]) == 2
+        assert first[1]["photo"] is None and first[1]["photos"] == []
+        assert "data:image/" not in str(first)
+        photo = await api.get(url)
+        assert photo.status_code == 200 and photo.headers["cache-control"] == "private, no-cache"
+        assert photo.content == base64.b64decode(legacy[0]["photo"].split(",", 1)[1])
+        conditional = {"If-None-Match": photo.headers["etag"]}
+        again = await api.get(url, headers=conditional)
+        assert again.status_code == 304 and again.content == b""
+        for answer in (photo, again):
+            assert answer.headers["cache-control"] == "private, no-cache"
+            assert answer.headers["etag"] == photo.headers["etag"]
+            assert "set-cookie" not in answer.headers
+            assert {v.strip().lower() for v in answer.headers.get("vary", "").split(",")} <= {"", "accept-encoding", "origin"}
+        path = url.split("?")[0]
+        assert (await api.get(path, headers=conditional)).status_code == 401
+        assert (await api.get(path, headers={**conditional, **a})).status_code == 403
+        other = first[0]["photos"][1].split("?")[0]
+        assert (await api.get(other + "?" + url.split("?")[1])).status_code == 401
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        assert _webp((await lines(linked, a))[0]["photo"])  # unchanged cover allowlist
+        assert (await api.get(path, headers={**conditional, **a})).status_code == 404
+        assert (await api.get("/api/submissions/sub-b/media?original=1", headers=b)).json()["media"][ps.RECON] == LINES
+        with monkeypatch.context() as patch:
+            patch.setattr(ps, "_CONFIRMED", [1])
+            assert _webp((await lines(linked, b))[0]["photo"])
+            assert (await api.get(url, headers=conditional)).status_code == 404
+        with monkeypatch.context() as patch:
+            patch.setenv("PHOTOS_OFF_RECORD", "0")
+            assert _webp((await lines(linked, b))[0]["photo"])
+        # Inline writes by an older server and line edits both displace the old reference.
+        for changed in ({**BARE[0], "photo": SCRATCH}, {**BARE[0], "amount_zar": 12}):
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {ps.RECON: [changed]}})
+            assert (await lines(linked, b))[0].get("photo") == changed.get("photo")
+            assert (await api.get(url, headers=conditional)).status_code == 404
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {ps.RECON: BARE}})
+        await db.users.update_one({"id": "ub"}, {"$inc": {"session_gen": 1}})
+        revoked = await api.get(url, headers=conditional)
+        assert revoked.status_code == 401 and "no-store" in revoked.headers["cache-control"]
+
+    run(monkeypatch, scenario)
+
+
 def test_the_cutover_moves_recon_photos_exactly_and_the_way_back_restores_them(monkeypatch):
     """The move copies, verifies and only then takes the photos off the lines; the reconditioning PDF is built from the
     same inputs before, after and back; an AI result current before stays current; an older app's full read keeps

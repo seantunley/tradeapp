@@ -25,9 +25,14 @@ PAGE = Path(__file__).with_name("outside_guest.html").read_text(encoding="utf-8"
 GONE = "This request is unavailable. Ask the seller for a new link."
 
 
-@router.get("/fonts/{font}", include_in_schema=False)
-async def guest_font(font: Literal["antonio-latin.woff2", "schibsted-grotesk-latin.woff2"]):
-    return FileResponse(Path(__file__).with_name("outside_fonts") / font, media_type="font/woff2")
+@router.get("/fonts/antonio-latin.woff2", include_in_schema=False)
+async def guest_heading():
+    return FileResponse(Path(__file__).with_name("outside_fonts") / "antonio-latin.woff2", media_type="font/woff2")
+
+
+@router.get("/fonts/schibsted-grotesk-latin.woff2", include_in_schema=False)
+async def guest_body():
+    return FileResponse(Path(__file__).with_name("outside_fonts") / "schibsted-grotesk-latin.woff2", media_type="font/woff2")
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -70,13 +75,14 @@ def credentials(request, stage):
 def signup():
     base = os.getenv("APP_BASE_URL", "").rstrip("/")
     if os.getenv("OUTSIDE_REGISTRATION_ENABLED") == "true" and re.fullmatch(r"https://[a-zA-Z0-9.-]+", base):
-        return base + "/register"
+        return base + "/onboarding"
     return None
 
 
 @router.post("/{step}")
 async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], body: Guest,
                 request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
     if not sales.enabled() or request.headers.get("origin") != sales.origin() or \
             request.headers.get("content-type", "").split(";")[0] != "application/json":
         raise HTTPException(403, GONE)
@@ -100,6 +106,10 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
         access = row["access"]
         if step == "exchange" and not hmac.compare_digest(body.token, sales.invite_token(row)):
             raise HTTPException(410, GONE)
+        # A verified session blocks link reuse only while its ten-minute cookie can still answer.
+        if access.get("verified") and access.get("verified_until", "") <= sales.now().isoformat():
+            access.pop("verified")
+            access.pop("verified_until", None)
         if bool(access.get("verified")) != (step == "answer"):
             raise HTTPException(410, GONE)
         if step == "answer":
@@ -116,8 +126,9 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
         change = {}
         # The version guard also covers a simultaneous directory edit/withdrawal.
         if step == "exchange":
-            return {"seller": seller, "ending": person["mobile"][-4:], "flow": session(response, rid, "pre")}
-        if step == "stop":
+            result = {"seller": seller, "ending": person["mobile"][-4:], "flow": session(response, rid, "pre")}
+            change = {"opened_at": row.get("opened_at") or stamp.isoformat(), "access": access}
+        elif step == "stop":
             # The link alone proves access to email only. A sender cannot suppress an unrelated mobile.
             dest = sales.suppression_key(person["email"], field_crypto.KEYS[0])
             await db.outside_blocks.update_one({"_id": dest}, {"$set": {"since": stamp.isoformat()}}, upsert=True)
@@ -144,7 +155,9 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
                           if access["failures"] >= 5 else {"access": access})
             else:
                 verified = session(response, rid, "verified")
-                change = {"access": {"verified": verified}}
+                remaining = {k: access[k] for k in ("count", "next", "failures") if k in access}
+                remaining.update(verified=verified, verified_until=(stamp + timedelta(minutes=10)).isoformat())
+                change = {"access": remaining, "verified_at": stamp.isoformat()}
                 vin = str(sub.get("vin") or "")
                 result = {"flow": verified, "buyer": person["name"], "seller": seller,
                           "vehicle": row["vehicle"], "date": row["sold_at"],
@@ -157,10 +170,18 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
             matched = not body.reason and row["amount"] == body.price
             change = {"state": "matched" if matched else "review", "access": {}, "answered": stamp.isoformat(),
                       "reason": None if matched else (body.reason or "price"), "declaration": 1 if not body.reason else None}
-            result = {"matched": matched, "register": signup() if matched else None}
+            result = {"matched": matched, "register": None}
+            if matched and (url := signup()):
+                # Only a buyer who chooses the link AND starts a new application redeems this capability.
+                grant = secrets.token_hex(32)
+                change.update(grant_hash=sales.digest("application", grant),
+                              grant_until=(stamp + timedelta(minutes=10)).isoformat())
+                result["register"] = url + "#purchase=" + grant
             response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
             await notify_outbox.enqueue("outside-reply:" + rid, "push", [row["actor"]],
                 {"title": "Outside sale", "body": "A buyer responded. Open TradeApp to review the sale."})
+        if "state" in change:
+            change["revision"] = secrets.token_hex(16)
         updated = await db.outside_sales.update_one({**selector, "_id": row["id"], "revision": row["revision"]},
                                                    {"$set": change})
         if not updated.matched_count:

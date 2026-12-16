@@ -105,14 +105,14 @@ from models.registration import (
 # never leaks.
 
 
-# ============ Deal Tracking & Profit Analysis ============
+# ============ Deal Tracking ============
 # The submitting dealer records the outcome of the deal on the vehicle in
 # TWO stages once they've received TradeAPP's Cover + any Pricing Agent
 # covers:
 #   Stage 1 (purchase)  — Did they do the deal? If yes, at what price?
 #   Stage 2 (sale)      — Have they sold the car? If yes, recon spend +
-#                          sale price. From these we compute a live P&L
-#                          which can be downloaded as a PDF.
+#                          sale price. There is no profit figure or profit
+#                          PDF: dealers no longer record a buy-in (#819, #833).
 #
 # Visibility rules:
 #   • Dealer users in the SAME dealership as the submission can edit.
@@ -170,7 +170,7 @@ from core.report_catalog import (  # noqa: E402,F401  (re-exported for `from ser
     _mock_report_data, _RESULT_META_KEYS, REPORT_CATALOG, vendor_result_has_data,
 )
 from core.deals import (  # noqa: E402,F401  (re-exported for `from server import`)
-    _compute_deal_profit, _enrich_submissions_with_covers, _sanitise_deal_int,
+    _enrich_submissions_with_covers, _sanitise_deal_int,
     auto_expire_pending_deal_outcomes, compute_bucket,
 )
 from core.rewards import (  # noqa: E402,F401  (re-exported for `from server import`)
@@ -236,6 +236,10 @@ api_router.include_router(changes_router)
 api_router.include_router(admin_dealers_router)
 from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
 api_router.include_router(dealer_groups_router)
+from routes.regional_managers import router as regional_managers_router  # noqa: E402
+api_router.include_router(regional_managers_router)
+from routes.regional_cars import router as regional_cars_router  # noqa: E402
+api_router.include_router(regional_cars_router)
 api_router.include_router(licence_disc_router)
 api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)
@@ -269,8 +273,12 @@ from routes.saved_cars import router as saved_cars_router  # noqa: E402  (#687)
 api_router.include_router(saved_cars_router)
 from routes.scan_links import router as scan_links_router  # noqa: E402  (#211 step 7)
 api_router.include_router(scan_links_router)
+from routes.share_links import router as share_links_router  # noqa: E402  (#1092)
+api_router.include_router(share_links_router)
 from routes.access_requests import router as access_requests_router  # noqa: E402  (#211 step 8)
 api_router.include_router(access_requests_router)
+from routes.onboarding import router as onboarding_router  # noqa: E402
+api_router.include_router(onboarding_router)
 from routes.support import router as support_router  # noqa: E402  (#211 step 8)
 api_router.include_router(support_router)
 from routes.client_errors import router as client_errors_router  # noqa: E402  (#290)
@@ -294,13 +302,21 @@ api_router.include_router(admin_rating_router)
 from routes.operations import router as operations_router, collector_loop, register_job
 from core import ops_readiness  # noqa: E402
 api_router.include_router(operations_router)
+from routes import running_costs  # noqa: E402
+api_router.include_router(running_costs.router)
+from core.ops_inbound import inbound  # noqa: E402
 from core import ops_telemetry  # noqa: E402
 from routes.operations_insights import router as operations_insights_router  # noqa: E402
 api_router.include_router(operations_insights_router)
 from routes.operations_thresholds import router as operations_thresholds_router  # noqa: E402
 api_router.include_router(operations_thresholds_router)
+from routes.operations_remediation import router as operations_remediation_router  # noqa: E402
+api_router.include_router(operations_remediation_router)
 from routes.operations_status import router as operations_status_router  # noqa: E402
 api_router.include_router(operations_status_router)
+from core import backup_monitor  # noqa: E402
+from routes.backup_noc import router as backup_router  # noqa: E402
+api_router.include_router(backup_router)
 ops_telemetry.install_outbound()  # the data flows view: every outbound call, by provider
 app.include_router(api_router)
 from routes.governance import router as governance_router  # noqa: E402
@@ -311,12 +327,22 @@ from routes.security_operators import router as security_operators_router  # noq
 app.include_router(security_operators_router)
 from routes.admin_staff import router as admin_staff_router  # noqa: E402
 app.include_router(admin_staff_router)
+from notifications.admin import router as notifications_admin_router  # noqa: E402  (#866; importing it registers the "notify.v1" sender)
+app.include_router(notifications_admin_router)
+from routes.admin_secrets import router as admin_secrets_router  # noqa: E402  (#1163: the secrets register, never a value)
+app.include_router(admin_secrets_router)
 
 # Request ids, actor attribution, request audit and logged 500s. Added before CORS so CORS stays outermost
 # and even an error response carries the CORS headers the browser needs to read it.
 # Threat detection runs inside the governance middleware (added first = inner), so it sees the request context.
 from core.threat import ThreatMiddleware  # noqa: E402
-app.add_middleware(ThreatMiddleware, db_getter=lambda: __import__("core.db", fromlist=["db"]).db)
+# Build the exact method/path pairs once from the mounted console, without exempting an entire prefix.
+app.add_middleware(
+    ThreatMiddleware,
+    db_getter=lambda: __import__("core.db", fromlist=["db"]).db,
+    backup_routes=frozenset((method, api_router.prefix + route.path)
+                            for route in backup_router.routes for method in route.methods),
+)
 app.add_middleware(governance.GovernanceMiddleware)
 # Comma-separated allowlist from env (custom domains are added there, no code change). CORS and the web session
 # cookie's CSRF check (SEC-11) use this one list.
@@ -334,8 +360,11 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     # X-Dealership-Id: dealer groups. X-Session-Transport: the web app's cookie session (SEC-11). X-Turnstile-Token:
     # the anti-bot token the web app's sign-in forms send (#895).
+    # X-Draft-Token: a dealer application draft's capability on a document upload (#728), kept out of the URL.
+    # X-Reply-Token: a reply link's secret on a document added to an applicant's answer (#724), likewise.
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Dealership-Id", "X-Session-Transport",
-                   "X-Session-Family", "X-Turnstile-Token"],
+                   "X-Session-Family", "X-Session-Reference", "X-Turnstile-Token", "X-TradeApp-Platform",
+                   "X-Draft-Token", "X-Reply-Token"],
 )
 # Gzip at the origin (#558): Railway bills egress on what it sends the Cloudflare Worker. Placed here on purpose:
 # - outside CORS and the session cookie, which reads the /api/auth/* JSON body, so both see plain bytes;
@@ -435,8 +464,10 @@ async def _admission(request, call_next):
     try:
         await asyncio.wait_for(sem.acquire(), ADMISSION_WAIT)
     except asyncio.TimeoutError:
+        # NOT_ADMITTED: turned away before any handler ran, so nothing was stored (the app may send it again, #1023)
         return JSONResponse(status_code=503, headers={"Retry-After": "5"},
-                            content={"detail": "The system is busy right now. Please try again in a moment."})
+                            content={"detail": "The system is busy right now. Please try again in a moment.",
+                                     "code": "NOT_ADMITTED"})
     try:
         return await call_next(request)
     finally:
@@ -445,15 +476,22 @@ async def _admission(request, call_next):
 
 @app.middleware("http")
 async def _operations_metrics(request, call_next):
-    from time import monotonic
+    from time import monotonic, time
     start = monotonic()
     status = 500
+    path = request.url.path
+    workload = "readiness" if path == "/api/operations/ready" else "operations" if path.startswith("/api/operations/") else "api"
+    token = ops_telemetry.db_workload.set(workload)
+    from core.recovery_status import media_request
+    media_token = media_request.set(request.method == "GET" and workload == "api")
     try:
         response = await call_next(request)
         status = response.status_code
         return response
     finally:
-        if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/operations/"):
+        ops_telemetry.db_workload.reset(token)
+        media_request.reset(media_token)
+        if path.startswith("/api/") and not path.startswith("/api/operations/"):
             route = request.scope.get("route")
             template = getattr(route, "path", "")
             if template and not template.startswith("/api/"):
@@ -461,8 +499,10 @@ async def _operations_metrics(request, call_next):
             # Only registered route templates, never user-supplied URLs or identifiers.
             module = template.split("/")[2] if template.startswith("/api/") else "other"
             elapsed = (monotonic() - start) * 1000
-            ops_telemetry.modules.add(module, status, elapsed)
-            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed)
+            now = time()
+            ops_telemetry.modules.add(module, status, elapsed, now)
+            ops_telemetry.endpoints.add(f"{request.method} {template or '(unmatched)'}", status, elapsed, now)
+            inbound.record(request, template, CORS_ORIGINS, status, elapsed, now)
 
 
 # ============ Startup seed ============
@@ -475,14 +515,31 @@ app.add_middleware(_BodyLimit)  # before body-consuming middleware; inside the o
 # Origin credentials are checked before CORS, admission, body reads and logging.
 # Parse at import time so invalid enforce configuration fails before serving.
 from core.origin_guard import OriginGuardMiddleware, OriginGuardSettings  # noqa: E402
+from core import standby  # noqa: E402
+READ_STANDBY = standby.enabled()
+if READ_STANDBY:
+    app.add_middleware(standby.ReadGate)
 app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env())
 
 
 @app.on_event("startup")
 async def seed_data():
+    from core.keyrings import validate_keys
+    validate_keys()  # fail before any background work, database access or traffic
+    if READ_STANDBY:
+        from core.config import MFA_TEST_OFF
+        if not IS_PRODUCTION or not db._runtime_only or MFA_TEST_OFF or os.getenv("AUDIT_GUARD_REQUIRED") != "true":
+            raise RuntimeError("Read standby needs restricted runtime mode, strong authentication and audit guards")
     # Audit trail and system log first, so everything startup does is recorded.
     governance._system_actor.set("startup")
     _BACKGROUND_TASKS.update(await governance.start(db))
+    from core import kill_switches
+    await kill_switches.load(db)  # an operator's kill switches before any traffic (#96)
+    if READ_STANDBY:
+        # Keep authentication, access logging and the audit writer. Never take ownership
+        # of primary migrations, scheduled jobs, sweeps, deliveries or the collector.
+        ops_readiness.STATE["started"] = True
+        return
     for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
         register_job(_task.get_name().replace("-", "_"), _task)
     from core import audit_integrity
@@ -568,6 +625,8 @@ async def seed_data():
     _cartrust_reports.start_report_check(_BACKGROUND_TASKS)  # registered by job_loop.start
     from routes import report_ai as _report_ai  # an ownership report's tyre estimate and recall check (#633)
     _report_ai.start(_BACKGROUND_TASKS)  # registered by job_loop.start
+    from routes import cartrust_reorder as _cartrust_reorder  # the checks of reports held without owners (#1114)
+    _cartrust_reorder.start(_BACKGROUND_TASKS)  # registered by job_loop.start
 
     _report_configuration()
 
@@ -582,12 +641,16 @@ async def seed_data():
         finally:
             await lock_conn.execute("SELECT pg_advisory_unlock(hashtext('tradeapp-startup'))")
     _BACKGROUND_TASKS.add(asyncio.create_task(collector_loop(), name="operations-collector"))
+    if backup_monitor.enabled():
+        _BACKGROUND_TASKS.add(asyncio.create_task(backup_monitor.loop(), name="backup-collector"))
+    running_costs.store.start(_BACKGROUND_TASKS)
     ops_readiness.STATE["started"] = True  # last: /api/operations/ready reports ready from here on
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
+    await running_costs.tokens.flush()
     await governance.flush()
     from routes import scan_events
     await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped

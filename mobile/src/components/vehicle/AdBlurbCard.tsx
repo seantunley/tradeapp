@@ -132,9 +132,7 @@ export default function AdBlurbCard({
         return;
       }
       await Share.share({ message: activeText });
-    } catch {
-      // User cancelled — no toast.
-    }
+    } catch { /* silent-ok: the person closed the share sheet */ }
   };
 
   return (

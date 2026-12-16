@@ -438,14 +438,16 @@ def test_notification_preferences_change_only_what_is_sent(monkeypatch):
         h = auth(tokens["a"])
         put = lambda prefs: api.put("/api/notifications/preferences", headers=h, json={"preferences": prefs})  # noqa: E731
         await db.users.update_one({"id": "ua"}, {"$set": {"notification_preferences": {"from_a_newer_app": False}}})
-        await asyncio.gather(put({"weekly_summary": True}), put({"cover_wanted": False}), put({"vehicle_priced": False}))
+        await asyncio.gather(put({"weekly_summary": True}), put({"cover_wanted": False}), put({"feed_ending": False}))
         last = (await put({"nonsense": True, "weekly_summary": "yes"})).json()["preferences"]
         stored = (await db.users.find_one({"id": "ua"}))["notification_preferences"]
         return last, stored
 
     last, stored = run(monkeypatch, scenario)
-    assert last == {"cover_offer_received": True, "cover_wanted": False, "vehicle_priced": False, "weekly_summary": True}
-    assert stored == {"from_a_newer_app": False, "weekly_summary": True, "cover_wanted": False, "vehicle_priced": False}
+    assert last == {"cover_offer_received": True, "cover_outcome": True, "cover_wanted": False,
+                    "feed_ending": False,
+                    "weekly_summary": True}
+    assert stored == {"from_a_newer_app": False, "weekly_summary": True, "cover_wanted": False, "feed_ending": False}
 
 
 def test_saved_search_alerts_respect_rights(monkeypatch):
@@ -959,7 +961,7 @@ def test_cartrust_callback_endpoint_with_kredo_signatures(monkeypatch):
 def test_pdf_builders_return_pdfs(monkeypatch):
     async def scenario(api, tokens, db):
         # a legacy pointer to an externally hosted copy is never followed: the PDF is always built fresh
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"pdf_cache_etag": "x", "pdf_cache_url": "https://res.cloudinary.com/x.pdf"}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"pdf_cache_etag": "x", "pdf_cache_url": "https://images.example.com/x.pdf"}})
         valuation = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
         return valuation
 

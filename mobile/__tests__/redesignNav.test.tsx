@@ -1,11 +1,16 @@
 /** Dealer portal redesign (#211): which menu item and phone tab each page lights up. */
 import { describe, expect, it } from "@jest/globals";
-import { dealerTools, activeKey, activeTab, MENU, MORE_LIST, shownWith, TABS } from "@/src/redesign/nav";
+import { dealerTools, activeKey, activeTab, hidesTabBar, MENU, MORE_LIST, shownWith, TABS } from "@/src/redesign/nav";
 
 describe("redesign navigation", () => {
   it("has the design's desktop menu and five phone tabs, in order", () => {
-    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "History", "VIN reports", "Rewards"]);
-    expect(TABS.map((i) => i.label)).toEqual(["Home", "My Valuations", "Give cover", "History", "More"]);
+    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "Valuation History", "VIN reports", "Rewards"]);
+    expect(TABS.map((i) => i.label)).toEqual(["Home", "Get cover", "Give cover", "Valuations", "More"]);
+  });
+
+  it("hides tabs for focused capture and detail pages, but keeps them for the queues", () => {
+    for (const path of ["/(app)/submit", "/scan", "/cover/id", "/covers/id", "/vehicle/id"]) expect(hidesTabBar(path)).toBe(true);
+    for (const path of ["/get-cover", "/saved-drafts", "/cover", "/submissions", "/history"]) expect(hidesTabBar(path)).toBe(false);
   });
 
   it("adds the private directory for a dealer manager only, without changing the shared menu", () => {
@@ -36,7 +41,7 @@ describe("redesign navigation", () => {
     expect(shownWith(MENU, { rewards: true }).map((i) => i.to)).toContain("/rewards");
   });
 
-  it("places the enabled Trading desk below Home and in More on the phone", () => {
+  it("keeps the enabled Trading desk in the desktop menu and the legacy list", () => {
     for (const menu of [MENU, MORE_LIST]) {
       expect(shownWith(menu, { rewards: true }).map((i) => i.to)).not.toContain("/trading-desk");
       expect(shownWith(menu, { rewards: false, tradingDesk: true }).map((i) => i.to)).toContain("/trading-desk");
@@ -49,8 +54,10 @@ describe("redesign navigation", () => {
   it("puts sections without a tab under More on the phone", () => {
     expect(activeTab("/rewards")).toBe("more");
     expect(activeTab("/profile")).toBe("more");
-    expect(activeTab("/submit")).toBe("more");
-    expect(activeTab("/history")).toBe("history");
+    expect(activeTab("/submit")).toBe("getCover");
+    expect(activeTab("/saved-drafts")).toBe("getCover");
+    expect(activeTab("/history")).toBe("more");
+    expect(activeTab("/deal-outcomes")).toBe("more");
     expect(activeTab("/suppliers")).toBe("more"); // opened from More and Profile (#627)
   });
 });

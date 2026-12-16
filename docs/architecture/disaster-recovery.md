@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Verify monitoring settings after restoration (#1166)
+
+On the isolated restored system compare the `operations_settings` document with id `thresholds` and its revision against the last expected change before the restore point. The desktop Thresholds page distinguishes custom workflow pairs from inherited API values. A missing override is valid. Check the operator's recent change history for deliberate resets before recreating a setting. A restored audit trail and working display do not prove that the independent incident store or webhook works. Verify those paths separately before relying on notifications. Do not send test alerts to a live receiver from a recovery exercise. The [Operations reference](operations-control-centre.md) describes the snapshot and audit contracts.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -45,7 +49,7 @@ Update after topology, storage, key, backup or restore changes. No provider sett
 | --- | --- | --- |
 | GitHub | Repo, default branch, release commit, access recovery | Clone immutable revision, verify source/build integrity |
 | Railway | Project/environment/service IDs, source/watch paths, CPU/memory, build/runtime, health path, variables | Recreate in isolated environment; compare hosting snapshot |
-| Vercel | Project, team access, build settings, domains, protection, env target scope | Build matching frontend revision, verify assets/worker |
+| Development web | GitHub export, Cloudflare gateway, static Worker, AWS S3 archive | Check matching digest, restore in isolation, test the API origin and login |
 | Neon | Project, branch, region, version, endpoint type, roles and backups, DATABASE_URL/DB_NAME | Restore isolated branch, compare schema and roles |
 | Cloudflare | Zone, DNS records, Worker source/routes, WAF/rate rules, bypass/origin secret | Recreate in isolated route, verify positive and negative routing |
 | R2 | Private bucket, jurisdiction, object inventory, access token, lifecycle | Recover objects matching database recovery point |
@@ -59,7 +63,7 @@ Read [configuration register](configuration-register.md) for all names, [hosting
 ```mermaid
 flowchart TD
  I[Incident] --> D{Affected dependency}
- D -->|Frontend| F[Restore known-good Vercel build]
+ D -->|Frontend| F[Verify archived export or roll back static Worker]
  D -->|API| A[Rollback compatible Railway revision]
  D -->|Database or media| B[Contain writes and isolate restore]
  D -->|Credentials| K[Revoke and rotate compromised access]
@@ -71,12 +75,37 @@ flowchart TD
  V -->|Pass| C[Owner-approved cutover]
  V -->|Fail| H[Keep isolated and investigate]
 ```
-- Frontend-only failure: inspect Vercel build and deployment protection, retain known-good API compatibility; test service worker update and cache invalidation.
+- For a frontend failure, compare the Cloudflare release with the last known good export. Roll back the static Worker or test the [AWS copy](../modules/web-recovery.md) in isolation. Confirm API compatibility, service worker updates and cache behaviour.
 - API failure: compare actual deploy SHA, logs and readiness; rollback only if previous app supports current schema and media flags. Do not change data as part of a code rollback.
 - Database loss/corruption: suspend writes, establish last known-good time and suspected bad transactions, restore branch separately, preserve damaged branch for evidence. Reconcile objects and outbox before enabling writes; avoid duplicate external charges.
 - R2 loss: restore object inventory or retained DB copies only after manifest reconciliation. Missing objects cannot be repaired by PostgreSQL PITR alone.
 - Account/secret loss: recover provider access and protected escrow, revoke compromised sessions and credentials, preserve old decryption capability under controlled access.
 - Edge failure: verify origin route and protection, restore Worker version and rules; bypassing Cloudflare is a security decision requiring owner approval.
+
+### Checking an isolated media copy (#277, 14 December 2026)
+
+Recovery remains a go-live prerequisite. The development deferral stands. The following check works entirely on an existing local copy. It cannot create a backup, restore a service, send messages, change a store or authorise cutover. Synthetic test results do not establish actual recovery times or backup coverage.
+
+For an authorised exercise, prepare a private, read-only directory outside the source tree. Use one consistent recovery point. Provide one file per collection, including empty collections, with an independent trusted JSON object of expected counts. Its keys must exactly match the collection names below and each value must be a non-negative integer. Do not derive the expected counts from the copy under test.
+
+| Collections | Minimum information to retain privately for this check |
+| --- | --- |
+| `dealerships`, `users`, `submissions` | Record ids, `dealership_id` and `dealer_id` where present, user role, optional `dealership_ids` and submission report file references |
+| `submission_media`, `user_media`, `photo_uploads` | Ids, nested manifest entries and pending thumbnail keys |
+| `submission_drafts`, `advertising_slots`, `vin_report_orders` | Ids, server-managed media fields and all `result_data` file references, including orders without a report type |
+| `stored_documents`, `trash`, `photo_blobs` | Stored PDF descriptors, sizes, hashes and owner references, recoverable bundles, and local blob bytes if present |
+
+Use `<collection>.jsonl` with one raw document per line or one `<collection>.json` array. Each line or complete array is limited to 128 MiB. Choose the line format for large collections. Omit unrelated personal fields. For private object copies retain the exact relative names under `objects/photos/` and `objects/documents/`. Individual object files are limited to 32 MiB. Symbolic links are refused. The checker reads `FIELD_ENCRYPTION_KEY` only from the process environment. Supply historical keys through approved secret handling when the copy includes encrypted files.
+
+From `backend`, run `python -m core.recovery_check COPY --counts COUNTS --media postgres` to verify the database media copy. Choose `--media objects` to verify local encrypted photo objects independently. Check both when both are required. Stored PDF pointers always require their matching local object, even in database mode.
+
+Review the aggregate `observations` separately. A former loader, a move between dealerships or an older submission without a dealership can prevent a historical comparison. Current group membership may also be missing from a raw export. None of these observations proves damage or grants access. Unknown explicit dealerships, missing document parents and conflicting document ownership still count as `problems`.
+
+Exit 0 covers only the selected counts, references, file authentication and hashes. Exit 1 reports mismatches or missing evidence. Exit 2 indicates an incomplete check, including unreadable input. Keep the aggregate result, source revision, chosen recovery point, measured times and remediation decisions in the private drill record. Investigate failures in isolation and repeat from the original evidence. The checker cannot establish database constraints, full application access, unreferenced object coverage, inline legacy content, signature trust, historical key custody or continuity of pending work. Complete the remaining acceptance checks below.
+
+### Observing sign-in after recovery (#962)
+
+Use a dedicated test identity to complete sign-in and inspect the returned province and available dealerships. When comparing the first request with later attempts, treat local counters as empty after a restart. Compare a successful sign-in with an independent audit event and verify that operator-only timings contain no account data.
 
 ## 4. Recovery acceptance and drill record
 | Test | Pass criterion |
@@ -94,15 +123,42 @@ flowchart TD
 Record incident/drill date, start/restore/cutover times, chosen recovery point, actual data-loss interval, measured RTO, RPO, owner, failed checks and corrective issue. Define RPO/RTO with owner before commercial launch; no values are measured here. No destructive restore or credential rotation performed. Neon history and deployed Worker source inspected; independent backup, direct bucket configuration and runtime origin enforcement remain unverified.
 
 
+### Loss of database timing evidence (14 December 2026, #112)
+
+`DatabaseMeter` belongs to one API process. A replacement server starts with empty
+histograms and empty recent connection and acquisition failure lists. The operations
+collector never persists them, so a database restore cannot recover them. Record the
+observation and process start times privately before a planned restart. During an
+outage the operator endpoint may itself lose authentication. Use external probes and
+the readiness checks in the recovery drill to establish the time service returned.
+
+### Market checks after a restart (#982)
+
+The list of active catalogue queries and fifteen minutes of phase timings live only in process memory. Expect both to start empty. Use a synthetic submission in an isolated test and keep external retrieval disabled. Check the link response, refusal for another dealership, and absence of catalogue work on the disabled path. Do not replay searches to rebuild a timing history.
+
 ## R2 recovery dependency
 
 EU-jurisdiction destination historically corroborated; details private. Recover bucket in appropriate jurisdiction, restore encrypted bytes and object names, coordinate field encryption key restoration and PostgreSQL references, then verify hashes/decryptability. Provider lifecycle and lock rules, current object inventory and independent backups remain unknown; no recovery drill performed. Do not create replacement bucket merely because default-jurisdiction API returns 404.
+
+### Recovering interrupted media writes (#923 and #925, in review)
+
+After an interrupted batch, restore database references and sealed objects together. [Photo writes](../../backend/core/photo_store.py) for uploads, submissions and re-submissions first record a short-lived hold row in `photo_uploads` (id `hold-…`) under the sweep lock, then store the files with no lock held, then take the lock again only to swap the references and delete the hold (#923). Every sweep keeps the keys a hold names, so files written during an interruption survive until the hold expires. A failed write releases its hold. If a hold has expired before the swap, the write stores its files under the lock as before. Recovery checks and the R2 certification snapshot skip hold rows, so a restore taken mid-write may contain a hold that simply expires. A database rollback can still leave unreferenced physical objects in private storage. Use the existing reference-aware sweep after reconciliation. A key may also belong to another record, a staged upload or a trashed car.
+
+Verify both a fresh build and a stored download against synthetic media. A stored PDF can pass its integrity check without reading any source images. A fresh build on the manifest path also checks the referenced originals. Investigate a missing or mismatched original before treating the recovery as complete. The profit analysis PDF is gone (#833), but stored copies of it that already exist stay in `stored_documents` rows, and nothing serves them.
+
+## Restoring an independently anchored trail
+
+Isolate the restored database from production writers. Restore the owner and application grants, run the [restricted login check](database-architecture.md#separating-schema-ownership-from-runtime-access) and retain every signing key needed to verify history. Compare against an anchor obtained independently before recovery. Never overwrite the independent evidence or publish a head from the recovery copy. Exclude all five `AUDIT_R2_*` settings from recovery copies before startup. Inspect the [retained history](audit-and-logging.md#daily-fingerprints-in-development-641) separately using read-only access. A valid but older chain can still lack signed history. If the restored head is behind the latest retained seal, preserve both copies and reconcile the missing interval before switching traffic.
 
 ## Provider evidence boundary
 
 Dated provider observations are summarized in the [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) public-safe summaries. Actual settings and identifiers belong in private evidence; current verification is outstanding.
 
-## Restoring inspection evidence (#965)
+## Restoring inspection evidence (#965, #1012, #1033)
+
+Include a vehicle with a Detailing mark and a saved service photo in the existing isolated restore check. Verify that the restored service key still matches its photo slots and priced recon row and that a manual Valet charge is counted once.
+
+After restoring a newer inspection, confirm that tyre and rim slot IDs resolve separately, the tread and Other descriptions survived and the mechanical cost appears once. Use a server that understands all 52 part IDs. Restore the eight selector illustrations with the client release.
 
 Restore the matching server, the map JSON and all three WebP illustrations. Restore the submission, its `submission_media` manifest and the private objects together. Compare `panel_photo_ids` against the manifest and retrieve an original and a later addition through the owner account. Confirm a new report shows the findings while leaving the photos private.
 
@@ -114,10 +170,115 @@ until that row's own end, at most one idle window after the recovery point. If t
 key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one in
 `JWT_PREVIOUS_SECRETS`.
 
+## Regional invitation storage at startup
+
+After restoring regional accounts, verify that [startup](../../backend/core/startup.py) can initialise password_resets before testing invitation recovery. A manager whose link expired can request password recovery for the original account. Check that the account remains unassigned until an administrator confirms access.
+
+## Recon link recovery (#609, in review)
+
+Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
+
+## Notification settings after a restore (#866, stage 1)
+
+Cockpit-installed mail and SMS credentials are sealed with `FIELD_ENCRYPTION_KEY`. Restore that key ring with the database, or the provider shows `unreadable` and is paused; it never falls back to the Railway variables on its own. Pause dispatch before releasing a restored queue. Then compare `uncertain` deliveries with the mail server's log (by `Message-ID`) and the SMS account, before any admin action. The outbox row and its delivery share one attempt count, and an outbox row marked `dead` has closed its delivery (#1038). So after a restore, an open delivery whose outbox row is dead or missing (or a count that differs) means the two tables came back from different points: settle it by hand.
+
+## Recon photo uploads (#1029)
+
+A recon photo added but not yet submitted exists as a `photo_uploads` row and its stored copies. Restoring to a point before the upload loses that row. The server then refuses the submission with a message to add the photo again, and the app sends the photo itself once. Nothing is saved with a missing photo. After submission the manifest names the copies, as for any recon photo.
+
+## Rebuilding the Operations view (#1043)
+
+After failover, expect a new process identity, partial chart windows and no comparison until enough complete minutes accumulate. Workflow and file storage counters, console transfer estimates and the Worker response cache live only in memory. They need no restore. Recover the independent operations store through its existing procedure and reconcile incident acknowledgements there before retiring a stopped server.
+
+A configured backup reporting address only proves that a setting exists. Confirm a successful restore separately. If the Worker panel is blank after a recovery, verify its three backend settings against the target account. Missing analytics must never block readiness, logins, storage reads or the incident collector.
+
+## Interpreting the wall during recovery (#1050)
+
+Check the timestamp and server identity before using a [wall reading](../../mobile/src/features/operations/wall/readings.ts) as incident evidence. A failed refresh preserves the last reading. Pausing the display stops polling. Both conditions prevent acknowledgement from that display. Resume and obtain a fresh snapshot before acting. A missing operations store means shared incident history and actions are unavailable, even if this API instance is still returning local readings.
+
+Verify the affected dealer journey from outside the affected service and confirm the shared incident state separately when the store is available. An empty interval, an acknowledgement, an unavailable analytics feed or a change of API instance cannot establish recovery. No restore, failover or backup operation runs from the wall.
+
+## Restoring development Worker monitoring (#1155)
+
+After replacing a development API, confirm the intended stage before restoring the test script and read-only analytics configuration. Compare one completed minute of traffic and screening decisions after benign activity. Early gaps may reflect reporting delay or the restart. These optional counters carry no customer state and require no database restore. If a release affects traffic, roll back the Worker separately using its deployment history and check both health responses. Record the time range of any gap.
+
+For commercial recovery, keep the development binding out of the replacement. Restore the approved hostname and verify zone analytics through the [production checklist](deployment-and-release.md). Never treat the test counters as proof that firewall protection recovered.
+
+## Recovering security monitoring (#1053, in review)
+
+Restore access to the original application audit, threat and finding tables before relying on the security wall. Replay has no independent store and cannot recover deleted events. Check read status, clock and retention in the restored environment. Confirm the zone and hostname separately before restoring optional credentials. Keep cloud signals disconnected if the restored hostname differs. Correlation aliases can change after recovery. Confirm outstanding work against the register and test delivery through approved channels before trusting notice status.
+
+See the [Security NOC implementation and activation guide](../modules/security-noc.md). Hosted verification remains open under #1057.
+
+## Checking the NOC after API replacement (#1060)
+
+The [provider timestamps](../../backend/core/ops_telemetry.py) and [web route peaks](../../backend/core/ops_inbound.py) live in each API process. Restarting, rolling back or switching replicas can clear or change the displayed history. Restoring a database backup does not recover these readings. There is no replay step.
+
+Check the instance identifier and window completeness before comparing readings. Confirm that an ordinary web request appears on the same instance, then check the next authorised supplier transaction for a new last-success time. Avoid placing a paid report order to populate a quiet row. Verify outstanding CarTrust delivery separately through the callback records. An HTTP success for the order alone cannot establish that the report arrived.
+
+## Recovery of billing monitoring (#1066)
+
+Recover the business ledger through the existing recovery process. Compare an invoice total, a part payment and a held group with the source records before relying on the display. Worker status is local to the responding API instance. The wall has no durable state to restore. An unavailable reading must never prompt automatic charge replay. See the [Billing NOC reference](../modules/billing-noc.md) for the detailed contract.
+
+## Postmark after a restart (#1141)
+
+Check the responding instance and wait for its next authorised send. The local Email counters and last acceptance start empty. A successful connection check verifies server access only. Compare any unconfirmed attempts with the notification log and provider activity before considering a resend. A lost reply can follow a successful submission. Restoring or refreshing the wall must never replay a send. This is a recovery procedure based on source at `4490e8f` plus #1141, not a hosted recovery test.
+
+## Development frontend recovery (#1176)
+
+For a development web outage, [select and test a retained export](../modules/web-recovery.md) by digest. Check the independent API path, allowed web origin, cookies, challenge and media before moving users. A successful ZIP check only proves recoverability of static assets. Restore a previous release through the same workflow if the new site fails acceptance. Keep the original gateway intact for failback.
+
+## Rehearsal of an encrypted recovery point (#1158, in review)
+
+The daily task packages the application schema, internal document functions and private object inventory in an authenticated archive. The separate verifier opens that archive and compares SQL counts, row fingerprints, sequence states, column definitions, indexes, constraints and triggers in an isolated PostgreSQL instance. It checks restored references and media before selecting a generation for fallback. The old recovery point remains available when verification fails, subject to expiry. An externally hosted operations database, external configuration and access roles have separate recovery requirements.
+
+The second storage format in #1162 keeps a complete encrypted manifest for every logical dump. Verification needs that manifest, its referenced data and the relevant keys. Earlier manifests and the source inventory cache are unnecessary. Losing a shared block can affect multiple points. Suspend cleanup on an integrity error, preserve version history and identify affected points before recovery. Rehearse an older point with the same verifier. Only the current successful restore may select a media generation. The old single-archive reader stays available during the transition.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
+
+## Historical restore control · #1168
+
+The Backup NOC offers only currently listed points from a fresh scan. An operator can request historical verification through a fixed launcher. It cannot inject a command or change the active standby pointer. Check task logs and the isolated comparison before considering recovery. A failed attempt stays visible after a retry. An earlier web deployment is separate evidence and carries no database or file recovery assurance.
+
+[Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
+
+## Backup NOC release receipts (#1176)
+
+Use the Backup NOC frontend details to compare the latest reported archive with its independent test and the last deployment attempt. A missing or older receipt requires reconciliation in GitHub Actions. A passed archive test confirms file integrity only. Validate login, media and the approved API origin before moving development users.
+
+Prioritise archive and verification failures over an isolated deployment failure. The latter warrants a warning and a separate drill retry. It cannot by itself open an Operations incident.
+
+## Verifying jobs on replacement hosts (#1192)
+
+After replacing a container, verify that the outgoing API handed over its open incidents. Compare the incoming job’s last success to the handover time. A sole replacement may confirm recovery for an unassigned handover on another host. Where another report remains, confirm ownership and inspect the old instance before considering manual retirement. A missing heartbeat by itself proves neither successful transfer nor recovery. Preserve incident history and check the once-only resolution event in the Operations store.
+
+## Recovery with cold display caches (#1196)
+
+After restoring or switching object stores, start a fresh API process for the recovery drill. The in-process display cache can otherwise mask missing objects. Use an authorised, uncached full request and compare its bytes with the expected display digest. A conditional 304 checks access but never reads the restored object. Overlapping readers can share a single read, so repeat the check after clearing the drill process between independent store tests.
+
+## Verifying a restored schema with the restricted login (#1103)
+
+For the database portion of a rehearsal, verify the restored schema using the same owner prepare and restricted pre-deploy sequence as [container CI](../../.github/workflows/container.yml). The test repairs a deliberately missing index in a disposable database before checking API readiness. A successful container exercise is schema compatibility evidence and does not verify any archived backup.
+
+## API handover during recovery (#1255)
+
+An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore.
+
+## Containment from the Operations console (#96)
+
+During an incident an operator can contain without a deploy: pull a kill switch (listing reads, threat enforcement), cancel a runaway statement or end its connection, or block an abusive address for up to a day. Each needs a recent strong sign-in and a reason, and is audited. These actions change no data. A restore, failover or code rollback stays with the procedures above and is done on the provider, not from the console.
+
+## Vercel removed (#1265)
+
+The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. A web restore therefore means restoring the static web Worker (an earlier verified release or the archive), never re-pointing the gateway at another host.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Clarify API handover evidence and disposable billing estimates. |
+| 2026-12-16 | 3.23.1 | Add the independent development frontend recovery procedure (#1176). |
+| 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -126,3 +287,38 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 | 2026-12-12 | 3.1 | Added “Restoring panel illustrations” (#948). Only this section was checked. |
 | 2026-12-13 | 3.2 | Added what a restore does to sessions (#714). Only that section was checked. |
 | 2026-12-13 | 3.3 | Updated restoring inspection evidence for #965. Review limited to this section. |
+| 2026-12-14 | 3.4 | Added recovery checks for #325 and #641. The procedure requires a separate rehearsal. |
+| 2026-12-14 | 3.5 | Added interrupted media recovery and original verification in review for #923 and #925. |
+| 2026-12-14 | #982 | Market checks after a restart. Reviewed the changed contract only. |
+| 2026-12-14 | 3.6 | Observing sign-in after recovery (#962). Reviewed the changed contract only. |
+| 2026-12-14 | 3.7 | Added the local export contract, isolated media checks and informational loader checks for #277. Operational proof remains outstanding. |
+| 2026-12-14 | 3.8 | Updated restoring inspection evidence for wheel and mechanical findings (#1012). Only this section was checked. |
+| 2026-12-14 | 3.9 | Added “Recon photo uploads” (#1029). Only this section was checked. |
+| 2026-12-14 | 3.10 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
+| 2026-12-14 | 3.11 | Added notification settings after a restore (#866, stage 1). Only this section was checked. |
+| 2026-12-13 | 3.12 | Regional invitation storage at startup (#748). |
+| 2026-12-14 | 3.13 | Reconciling deliveries with the outbox after a restore (#1038). Only this section was checked. |
+| 2026-12-14 | 3.14 | Recovery boundaries for Operations readings (#1043). Only this change was reviewed. |
+| 2026-12-14 | 3.15 | Last readings and independent recovery checks on the NOC wall (#1050). Only this change was reviewed. |
+| 2026-12-14 | 3.16 | Recovering security monitoring (#1053). Review limited to this change. |
+| 2026-12-14 | 3.17 | Recovery checks for local route and supplier history (#1060). Review limited to this change. |
+| 2026-12-14 | 3.18 | Recovery of billing monitoring (#1066). Review limited to this change. |
+| 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
+| 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
+| 2026-12-15 | 3.21 | Added Worker monitoring recovery and isolation (#1155). |
+| 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
+| 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
+| 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
+| 2026-12-16 | 3.25 | Separate archive recovery from drill warnings (#1176). |
+| 2026-12-16 | 3.26 | Added the job handover check for replacement hosts (#1192). |
+| 2026-12-16 | 3.27 | Recovery with cold display caches (#1196, scoped review). |
+| 2026-12-16 | 3.28 | Aligned development recovery with the active frontend (#1174). |
+| 2026-12-16 | 3.29 | Stored profit PDF rows stay and nothing serves them (#833). Only this sentence was checked. |
+| 2026-12-16 | 3.30 | Interrupted media writes: photo files are stored outside the sweep lock behind a hold row that sweeps and recovery checks respect (#923). Only this section was checked. |
+| 2026-12-16 | 3.31 | Containment from the Operations console (#96). Only this section was checked. |
+| 2026-12-16 | 3.32 | Web recovery without the Vercel route (#1265). Only this section was checked. |
+
+
+## Private cost dashboard · #1169
+
+Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

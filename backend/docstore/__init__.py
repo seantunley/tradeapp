@@ -39,12 +39,14 @@ import ssl
 import zlib
 from typing import Optional
 from collections import deque
+from functools import wraps
 
 import asyncpg
 from bson import ObjectId
 from bson.decimal128 import Decimal128
 from pymongo.errors import DuplicateKeyError, OperationFailure
 from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, UpdateResult
+from core import ops_telemetry
 
 from .aggregation import _aggregate
 from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
@@ -90,6 +92,31 @@ class PoolTimeout(Exception):
 _ALL_POOLS: "weakref.WeakSet[_Pool]" = weakref.WeakSet()
 
 
+def _timed_query(method):
+    name = method.__name__
+
+    @wraps(method)
+    async def measured(*args, **kwargs):
+        # Resolve at call time so the local query benchmarks can still instrument the driver.
+        return await ops_telemetry.database.wait("query", getattr(asyncpg.Connection, name)(*args, **kwargs))
+    return measured
+
+
+class _MeasuredConnection(asyncpg.Connection):
+    """Time public driver calls inline, without creating a query log or scheduling callbacks with SQL and values."""
+    __slots__ = ()
+    execute = _timed_query(asyncpg.Connection.execute)
+    executemany = _timed_query(asyncpg.Connection.executemany)
+    fetch = _timed_query(asyncpg.Connection.fetch)
+    fetchmany = _timed_query(asyncpg.Connection.fetchmany)
+    fetchrow = _timed_query(asyncpg.Connection.fetchrow)
+    fetchval = _timed_query(asyncpg.Connection.fetchval)
+
+
+async def _connect(*args, **kwargs):
+    return await ops_telemetry.database.wait("connect", asyncpg.connect(*args, **kwargs))
+
+
 async def close_loop_pools() -> None:
     """Close every client's pool for the running loop. A server has one loop for its life; tests and scripts that run
     several loops call this before each loop ends, or the pools the app's shared clients opened in it keep their
@@ -123,6 +150,7 @@ class _Pool:
             if pool is None or pool.is_closing():
                 from core.economy import pool_options
                 pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
+                                                 connect=_connect, connection_class=_MeasuredConnection,
                                                  **pool_options(), **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
@@ -216,13 +244,20 @@ async def _acquire(pool):
             yield c
 
 
+async def _checkout(pool, *, table=False, in_tx=False):
+    timeout = TABLE_WAIT if in_tx else ACQUIRE_TIMEOUT
+    try:
+        return await ops_telemetry.database.wait("table_acquire" if table else "acquire", pool.acquire(timeout=timeout))
+    except asyncio.TimeoutError:
+        if in_tx:
+            raise  # a first-use table needs its own connection here, with a specific diagnostic below
+        raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+
+
 @contextlib.asynccontextmanager
 async def _pooled(pool):
     """A pooled connection within ACQUIRE_TIMEOUT, else PoolTimeout (a 503), never an endless wait."""
-    try:
-        conn = await pool.acquire(timeout=ACQUIRE_TIMEOUT)
-    except asyncio.TimeoutError:
-        raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+    conn = await _checkout(pool)
     try:
         yield conn
     finally:
@@ -473,6 +508,8 @@ async def backfill_raw_only(db: "Database", batch: int = 50) -> int:
     in SQL, not by the trigger, and the table is marked (reads use the flags, later start-ups skip it) only when all
     of them agree. Speed only: until then reads work the check out from `raw`. Anything that stops a table being
     marked is logged and tried again at the next start."""
+    if db._runtime_only:
+        return 0  # the owner job maintains the column comments and triggers
     log = logging.getLogger(__name__)
     pool = await db.client._pool.get()
     await db._ensure_schema(pool)
@@ -710,6 +747,47 @@ class AggCursor(Cursor):
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
+# With no hook installed, a write is refused (#324): a script that opens the database and forgets
+# governance.run_script must fail, not change data with no audit entry. The only way past is to say so by name, with
+# allow_unaudited(reason) for a whole process (the test suites) or `with unaudited(reason):` for one step (the owner
+# job's schema record). Nothing in the server calls either.
+_UNAUDITED_PROCESS: Optional[str] = None
+_UNAUDITED: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("docstore_unaudited", default=None)
+
+
+class UnauditedWrite(RuntimeError):
+    """A write with no audit hook installed and no named reason to write unaudited (#324)."""
+
+
+def allow_unaudited(reason: str) -> None:
+    """Let this whole process write with no audit hook. For test suites only; `reason` says why."""
+    global _UNAUDITED_PROCESS
+    if not (reason or "").strip():
+        raise ValueError("allow_unaudited needs a reason")
+    _UNAUDITED_PROCESS = reason
+
+
+@contextlib.contextmanager
+def unaudited(reason: str):
+    """Writes in this block may go unaudited when no hook is installed. Name the reason; keep the block small."""
+    if not (reason or "").strip():
+        raise ValueError("unaudited needs a reason")
+    token = _UNAUDITED.set(reason)
+    try:
+        yield
+    finally:
+        _UNAUDITED.reset(token)
+
+
+def _refuse_unaudited(name: str, op: str) -> None:
+    # The one write the trail can't audit is its own entry: an insert into the audit table. An update, delete or drop
+    # of it is a change to the trail like any other, refused without a hook (#324 review).
+    if name == AUDIT_COLLECTION and op == "insert":
+        return
+    if AUDIT_HOOK is None and _UNAUDITED.get() is None and _UNAUDITED_PROCESS is None:
+        raise UnauditedWrite(
+            f"docstore: {op} on {name} refused: no audit hook is installed. Run the script through "
+            "governance.run_script (or start governance) so the change is on the audit trail (#324).")
 # A field a collection works out from other fields of its document (#556), registered by the app with derive():
 # {collection name: fn(document) -> {field: value}}. This layer sets it on every insert, update and replace. Other
 # writers may not (an older release during a deploy or after a rollback, plain SQL, a replica session), so a stored
@@ -790,13 +868,19 @@ class Collection:
 
     async def _conn_pool(self):
         pool = await self._pool.get()
+        if not self._ready and self.database._runtime_only:
+            from .runtime import COLLECTIONS
+            await self.database._ensure_schema(pool)
+            if self.name not in COLLECTIONS:
+                raise RuntimeError("Unknown runtime collection. Update the owner migration first.")
+            self._has_raw_only = self._ready = True
         if not self._ready:
             await self.database._ensure_schema(pool)
             # Inside a transaction this needs a second connection; if the pool is held (by transactions queued behind
             # this one), say so after a bounded wait instead of waiting forever. The fix is docstore.prepare().
             in_tx = _TX_CONN.get() is not None
             try:
-                acquired = await pool.acquire(timeout=TABLE_WAIT if in_tx else None)
+                acquired = await _checkout(pool, table=True, in_tx=in_tx)
             except asyncio.TimeoutError:
                 raise RuntimeError(f"docstore: '{self.name}' was first used inside a transaction and no connection was "
                                    f"free within {TABLE_WAIT} s to create its table; call docstore.prepare(db, "
@@ -1153,6 +1237,24 @@ class Collection:
             r = await c.fetchrow(sql, *w.args)
         return {f: r[f] for f in ("added", "removed", "changed", "watch_changed")}
 
+    async def distinct_rows(self, fields, filter=None) -> list[tuple[dict, int]]:
+        """The distinct combinations of the top-level `fields` among the documents matching `filter`, each with the
+        number of documents that hold it, in order of first appearance. Grouped inside Postgres, so a list built from
+        a few fields of a large collection reads only its answer (#1019). A missing field is left out of the
+        combination. Same filter rule and `doc` caveat as content_checksum."""
+        w = _Where()
+        where = w.filter(filter or {})
+        if not w.exact or w.odd:
+            raise _Unsupported(f"docstore: distinct_rows can't judge {filter!r} exactly in SQL")
+        cols = ", ".join(f"(doc -> {w.arg(f)}::text)::text" for f in fields)  # as text: grouped by hash, not by sort
+        sql = (f"SELECT {cols}, count(*) FROM {self._tbl}" + (f" WHERE {where}" if where else "")
+               + f" GROUP BY {', '.join(str(i + 1) for i in range(len(fields)))} ORDER BY min(seq)")
+        pool = await self._conn_pool()
+        async with _acquire(pool) as c:
+            rows = await c.fetch(sql, *w.args)
+        values = {v: _load(v) for v in {v for r in rows for v in r[:-1]} if v is not None}  # few, repeated in many rows
+        return [({f: values[v] for f, v in zip(fields, r) if v is not None}, r[-1]) for r in rows]
+
     async def estimated_document_count(self, **_ignored):
         pool = await self._conn_pool()
         async with _acquire(pool) as c:
@@ -1185,7 +1287,10 @@ class Collection:
             raise _to_raise(e) from None
 
     async def _record(self, conn, op: str, pairs: list) -> None:
-        """Store the audit entries for a write, on the write's own connection and transaction."""
+        """Store the audit entries for a write, on the write's own connection and transaction. With no hook installed
+        the write is refused here, inside its transaction, so it rolls back (#324)."""
+        if pairs:
+            _refuse_unaudited(self.name, op)
         if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
             return
         audit = self.database[AUDIT_COLLECTION]
@@ -1193,15 +1298,27 @@ class Collection:
             entry.setdefault("_id", ObjectId())
             await audit._insert(conn, entry)
 
-    async def insert_one(self, document, **_ignored):
+    @contextlib.asynccontextmanager
+    async def _write_scope(self, join_transaction: bool, *, single_statement: bool = False):
+        """By default each write gets its own rollback boundary. Only opt in to joining when
+        the caller lets all errors escape its transaction, including audit hook failures."""
+        if join_transaction and (_TX_CONN.get() is None or not _TX_CONN.get().is_in_transaction()):
+            raise RuntimeError("join_transaction requires docstore.transaction()")
+        async with _acquire(await self._conn_pool()) as conn:
+            if join_transaction or (single_statement and not conn.is_in_transaction()):
+                yield conn
+            else:
+                async with conn.transaction():
+                    yield conn
+
+    async def insert_one(self, document, *, join_transaction=False, **_ignored):
         if "_id" not in document:
             document["_id"] = ObjectId()
-        pool = await self._conn_pool()
         stored = _derived(self.name, document)
-        async with _acquire(pool) as conn:
-            async with conn.transaction():
-                await self._insert(conn, stored)
-                await self._record(conn, "insert", [(None, stored)])
+        # An audit event never audits itself. Its standalone INSERT is already atomic in Postgres.
+        async with self._write_scope(join_transaction, single_statement=self.name == AUDIT_COLLECTION) as conn:
+            await self._insert(conn, stored)
+            await self._record(conn, "insert", [(None, stored)])
         return InsertOneResult(document["_id"], True)
 
     async def insert_many(self, documents, ordered=True, **_ignored):
@@ -1325,21 +1442,20 @@ class Collection:
     async def find_one_and_replace(self, filter, replacement, projection=None, sort=None, upsert=False, return_document=False, **_ignored):
         return await self.find_one_and_update(filter, replacement, projection, sort, upsert, return_document)
 
-    async def _delete(self, filter, many: bool, sort=None):
-        pool = await self._conn_pool()
-        async with _acquire(pool) as conn:
-            async with conn.transaction():
-                rows = await self._lock_targets(conn, filter, many, sort)
-                if rows:
-                    await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
-                    await self._record(conn, "delete", [(d, None) for _, d in rows])
-                return rows
+    async def _delete(self, filter, many: bool, sort=None, *, join_transaction=False):
+        async with self._write_scope(join_transaction) as conn:
+            rows = await self._lock_targets(conn, filter, many, sort)
+            if rows:
+                await conn.execute(f"DELETE FROM {self._tbl} WHERE _id = ANY($1::text[])", [k for k, _ in rows])
+                await self._record(conn, "delete", [(d, None) for _, d in rows])
+            return rows
 
     async def delete_one(self, filter, **_ignored):
         return DeleteResult({"n": len(await self._delete(filter, False))}, True)
 
-    async def delete_many(self, filter, **_ignored):
-        return DeleteResult({"n": len(await self._delete(filter, True))}, True)
+    async def delete_many(self, filter, *, join_transaction=False, **_ignored):
+        rows = await self._delete(filter, True, join_transaction=join_transaction)
+        return DeleteResult({"n": len(rows)}, True)
 
     async def find_one_and_delete(self, filter, projection=None, sort=None, **_ignored):
         rows = await self._delete(filter, False, sort=sort)
@@ -1386,18 +1502,37 @@ class Collection:
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
         sql = f"CREATE UNIQUE INDEX IF NOT EXISTS {idx} ON {self._tbl} ({exprs})" + (f" WHERE {' AND '.join(preds)}" if preds else "")
         async with _acquire(pool) as conn:
-            try:
-                # Two processes creating the same index at once (replicas starting together) can make Postgres
-                # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
-                async with conn.transaction():
-                    await conn.execute(UNBOUNDED)  # a unique index on a large table may take minutes to build
-                    await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "index:" + idx)
-                    await conn.execute(sql)
-            except asyncpg.PostgresError as e:
-                raise OperationFailure(f"index build failed: {e}") from None
+            if not self.database._runtime_only:
+                try:
+                    # Two processes creating the same index at once (replicas starting together) can make Postgres
+                    # refuse one with a duplicate pg_class row, IF NOT EXISTS or not: one at a time, across processes.
+                    async with conn.transaction():
+                        await conn.execute(UNBOUNDED)  # a unique index on a large table may take minutes to build
+                        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "index:" + idx)
+                        await conn.execute(sql)
+                except asyncpg.PostgresError as e:
+                    raise OperationFailure(f"index build failed: {e}") from None
+            # Both modes: a matching name alone could hide the wrong expression, filter or an interrupted build, and
+            # IF NOT EXISTS keeps a same-named index built differently (#1103).
+            row = await conn.fetchrow(
+                "SELECT pg_get_expr(i.indpred, i.indrelid) AS pred, "
+                "ARRAY(SELECT pg_get_indexdef(i.indexrelid, k, false) FROM generate_series(1, i.indnkeyatts) k) AS keys "
+                "FROM pg_index i WHERE i.indrelid = to_regclass($1) AND i.indexrelid = to_regclass($2) "
+                "AND i.indisunique AND i.indisvalid AND i.indisready AND i.indislive AND i.indimmediate",
+                self._tbl, f"{_ident(self.database._schema)}.{idx}")
+
+            def canonical(s):
+                # pg_get_expr adds explicit casts and grouping around these fixed, AND-only expressions.
+                return re.sub(r"('(?:[^']|'')*')|::text(?:\[\])?|[()\s]", lambda m: m[1] or "", s or "")
+
+            if (not row or canonical(", ".join(row["keys"])) != canonical(exprs)
+                    or canonical(row["pred"]) != canonical(" AND ".join(preds))):
+                raise OperationFailure(f"Missing or incorrect unique index {idx}. Run the owner migration.")
         return name
 
     async def drop_index(self, name: str):
+        if self.database._runtime_only:
+            raise RuntimeError("Runtime may not drop indexes")
         pool = await self._conn_pool()
         idx = _ident((_table_name(self.name)[:30] + "__" + re.sub(r"\W", "_", name))[:63])
         async with _acquire(pool) as conn:
@@ -1409,9 +1544,14 @@ class Collection:
     async def drop(self, **_ignored):
         """Remove the whole collection. With the audit hook installed the drop is recorded, with how many documents
         went, in the same transaction (#296); the governance stores themselves can't be dropped."""
-        audited = AUDIT_HOOK is not None
-        if audited and self.name in PROTECTED_FROM_DROP:
+        if self.database._runtime_only:
+            raise RuntimeError("Runtime may not drop collections")
+        # The governance stores can't be dropped through docstore at all, with or without a hook or an opt-out
+        # (#324 review): the check stands on its own, before anything that depends on the hook.
+        if self.name in PROTECTED_FROM_DROP:
             raise RuntimeError(f"{self.name} is a governance store and can't be dropped")
+        _refuse_unaudited(self.name, "drop")
+        audited = AUDIT_HOOK is not None
         if audited:
             await self.database[AUDIT_COLLECTION]._conn_pool()  # the audit table exists before the transaction
         pool = await self._pool.get()
@@ -1435,6 +1575,10 @@ class Collection:
 class Database:
     def __init__(self, client: "AsyncIOMotorClient", name: str):
         self.client, self.name = client, name
+        mode = os.environ.get("DB_SCHEMA_MODE", "manage").strip().lower()
+        if mode not in ("manage", "runtime"):
+            raise RuntimeError("DB_SCHEMA_MODE must be manage or runtime")
+        self._runtime_only = mode == "runtime"
         self._schema = re.sub(r"[^a-z0-9_]", "_", name.lower())[:63] or "public"
         self._collections: dict[str, Collection] = {}
         self._ttl: dict[str, list] = {}
@@ -1443,6 +1587,12 @@ class Database:
     async def _ensure_schema(self, pool):
         if not self._schema_ready:
             async with _acquire(pool) as conn:
+                if self._runtime_only:
+                    from .runtime import inspect_schema
+                    async with conn.transaction(isolation="repeatable_read", readonly=True):
+                        await inspect_schema(self, conn)
+                    self._schema_ready = True
+                    return
                 async with conn.transaction():
                     await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "schema:" + self._schema)
                     await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {_ident(self._schema)}")

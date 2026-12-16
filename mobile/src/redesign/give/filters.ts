@@ -13,6 +13,7 @@ export type GiveCar = {
   thumbnail?: string | null; my_cover?: { price_zar: number; status?: string } | null; declined_at?: string;
   has_trust_report?: boolean;
   viewed_before?: boolean;
+  needs_new_cover?: boolean;
   [k: string]: any;
 };
 
@@ -95,12 +96,12 @@ export const filtersOn = (f: Filters) =>
   (f.trans ? 1 : 0) + (f.fuel ? 1 : 0) + f.make.length + (f.body ? 1 : 0) + (f.prov ? 1 : 0) + (f.cond ? 1 : 0)
   + f.mil.length + (f.y0 != null ? 1 : 0) + (f.y1 != null ? 1 : 0) + (f.newOnly ? 1 : 0) + (f.q.trim() ? 1 : 0) + (f.reports ? 1 : 0);
 
-/** A car whose owner declined this dealer's cover: back in Waiting to give another price, listed first (#460). */
-const redo = (c: GiveCar) => (c.my_cover?.status === "declined" ? 1 : 0);
+/** Waiting cars with a declined or cancelled cover can take another price (#460). */
+export const redoPriority = (c: GiveCar) => c.needs_new_cover === true || c.my_cover?.status === "declined" ? 1 : 0;
 
 export function browse(cars: GiveCar[], f: Filters, lastVisit: string | null | undefined) {
   const res = cars.filter((c) => matches(c, f, lastVisit))
-    .sort((a, b) => redo(b) - redo(a) || Date.parse(b.created_at || "") - Date.parse(a.created_at || ""));
+    .sort((a, b) => redoPriority(b) - redoPriority(a) || Date.parse(b.created_at || "") - Date.parse(a.created_at || ""));
   return { res, fresh: res.filter((c) => isNew(c, lastVisit)), older: res.filter((c) => !isNew(c, lastVisit)) };
 }
 

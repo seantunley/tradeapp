@@ -4,9 +4,9 @@
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 
-function loadApi(fetchImpl: any) {
+function loadApi(fetchImpl: any, os = "ios") {
   jest.resetModules();
-  jest.doMock("react-native", () => ({ Platform: { OS: "ios", select: (o: any) => o.ios ?? o.default } }));
+  jest.doMock("react-native", () => ({ Platform: { OS: os, select: (o: any) => o[os] ?? o.default } }));
   jest.doMock("@/src/utils/storage", () => ({ storage: { secureGet: async () => "tok", secureSet: async () => true, secureRemove: async () => true } }));
   jest.doMock("expo-file-system/legacy", () => ({}));
   jest.doMock("expo-sharing", () => ({}));
@@ -35,6 +35,17 @@ describe("app error reports", () => {
       kind: "request", platform: "ios", status: 500, request_id: "abc", action: "GET /api/cover/queue",
       app_version: "1.0.7", screen: "/(app)/cover" })]);
     expect(JSON.stringify(reports(fetchMock))).not.toContain("SECRETVIN");
+  });
+
+  test("reportCaught reports a caught error with what was being done, and hands back the fallback (#323)", async () => {
+    const fetchMock = jest.fn(async () => answer(202, { ok: true }));
+    const { report } = loadApi(fetchMock);
+    await expect(Promise.reject(new Error("no handler for this link")).catch(report.reportCaught("open a listing"))).resolves.toBeUndefined();
+    await expect(Promise.reject(new Error("storage gone")).catch(report.reportCaught("read the scanned licence disc", null))).resolves.toBeNull();
+    await settle();
+    expect(reports(fetchMock).map((r: any) => [r.kind, r.action, r.message])).toEqual([
+      ["unhandled", "open a listing", "no handler for this link"],
+      ["unhandled", "read the scanned licence disc", "storage gone"]]);
   });
 
   test("no answer at all is reported as status 0; a refusal (403) and a cancelled request are not", async () => {
@@ -203,6 +214,31 @@ describe("app error reports", () => {
     expect(reports(fetchMock).map((r: any) => [r.kind, r.message, r.screen])).toEqual([
       ["unhandled", "promise failed", "/scan"], ["crash", "render failed", "/scan"]]);
     expect(previous).toHaveBeenCalledTimes(1);
+  });
+
+  test("on the web, the miss before an on-demand screen loads is not a crash; other errors and phones still report (#1238)", async () => {
+    const run = async (os: string) => {
+      const fetchMock = jest.fn(async () => answer(202, {}));
+      const { report } = loadApi(fetchMock, os);
+      const previous = jest.fn((e: unknown) => { throw e; }); // the default handler rethrows: the import's catch loads the chunk
+      let handler: any = previous;
+      (globalThis as any).window = { addEventListener: () => {}, location: { pathname: "/" } };
+      (globalThis as any).ErrorUtils = { getGlobalHandler: () => handler, setGlobalHandler: (h: any) => { handler = h; } };
+      try {
+        report.installGlobalErrorReports();
+        expect(() => handler(new Error('Requiring unknown module "2389".'), true)).toThrow("Requiring unknown module");
+        expect(() => handler(new Error("render failed"), true)).toThrow("render failed");
+        await settle();
+      } finally {
+        delete (globalThis as any).window;
+        delete (globalThis as any).ErrorUtils;
+        report.resetErrorReports();
+      }
+      expect(previous).toHaveBeenCalledTimes(2);
+      return reports(fetchMock).map((r: any) => r.message);
+    };
+    expect(await run("web")).toEqual(["render failed"]);
+    expect(await run("ios")).toEqual(['Requiring unknown module "2389".', "render failed"]);
   });
 
   test("a report kept from one person's session is never sent under the next person's", async () => {

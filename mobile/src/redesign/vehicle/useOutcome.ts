@@ -6,12 +6,15 @@ import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
+import { phoneMotion } from "../phoneMotion";
 import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type Draft } from "./model";
 
 export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, covers: Cover[], reloadCovers?: () => void) {
   const [draft, setDraftState] = useState<Draft>(EMPTY_DRAFT);
   const [selection, select] = useState<{ buyer: Buyer; enabled: boolean } | null>(null);
   const outsideVersion = useRef<string | null>(null);
+  const evidence = useRef<string | null>(null);
+  const [saleReason, setSaleReason] = useState("");
   const [review, setReview] = useState(false);
   const [saving, setSaving] = useState(false);
   const options = useMemo(() => buyerOptions(covers), [covers]);
@@ -27,8 +30,12 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     setSaving(true);
     try {
       const data = await apiFetch(`/api/submissions/${subId}/deal`, { method: "PATCH", body: JSON.stringify(body) });
-      setSub((p: any) => (p ? { ...p, deal: data.deal, deal_profit: data.profit } : p));
+      setSub((p: any) => (p ? { ...p, deal: data.deal,
+        ...("dealer_offer_zar" in body ? { dealer_offer_zar: data.deal.dealer_offer_zar } : {}) } : p));
       after?.();
+      if ("done" in body && body.done === true && data.deal?.done === true && phoneMotion()) {
+        toast.success("Deal done", undefined, "deal");
+      }
       reloadCovers?.();
       return true;
     } catch (e: any) {
@@ -42,12 +49,17 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
   }, [subId, setSub, reloadCovers]);
 
   return {
-    draft, selection, select, review, setReview,
+    draft, selection, select, review, setReview, saleReason, setSaleReason,
+    reviewEvidence: (revision?: string, reason?: string) => {
+      evidence.current = revision ?? null;
+      setSaleReason(reason || "");
+    },
+    reopenOutside: (revision?: string) => patch({ done: null, expected_outside_revision: revision }, () => setDraftState(EMPTY_DRAFT)),
     outsideSale: sub?.deal?.buyer?.kind === "outside" && sub?.deal?.sold === true,
     saveOutside: (send: boolean) => {
-      if (!resolved.canSave || resolved.chosen?.key !== "outside" || (send && !selection?.enabled)) return Promise.resolve(false);
-      const outside = selection ? { contact_id: selection.buyer.id, contact_version: selection.buyer.version,
-        expected_version: outsideVersion.current, send } : undefined;
+      if (!saleReason || !resolved.canSave || resolved.chosen?.key !== "outside" || (send && !selection?.enabled)) return Promise.resolve(false);
+      const outside = { contact_id: selection?.buyer.id, contact_version: selection?.buyer.version,
+        expected_version: outsideVersion.current, expected_revision: evidence.current, reason: saleReason, send };
       return patch({ ...outcomeBody(draft, options), outside }, () => {
         setDraftState(EMPTY_DRAFT); select(null); setReview(false);
       });
@@ -57,7 +69,11 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     // again instead of applying a price to another offer (#443 review).
     setDraft: (p: Partial<Draft>) => {
       if ("buyer" in p || p.outcome === "nodeal") { select(null); setReview(false); }
-      if (p.buyer === "outside") outsideVersion.current = sub?.deal?.updated_at ?? null;
+      if (p.buyer === "outside") {
+        outsideVersion.current = sub?.deal?.updated_at ?? null;
+        evidence.current = null;
+        setSaleReason("");
+      }
       setDraftState((d) => {
         const next = { ...d, ...p };
         if ("buyer" in p && p.buyer && p.version === undefined) {
@@ -110,6 +126,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
     },
     save: () => (resolved.canSave ? patch(outcomeBody(draft, options), () => setDraftState(EMPTY_DRAFT)) : Promise.resolve(false)),
     reopen: () => patch({ done: null }, () => setDraftState(EMPTY_DRAFT)),
+    addOffer: (n: number) => patch({ dealer_offer_zar: n, offer_if_absent: true }),
     saveOffer: (n: number | null) => patch({ dealer_offer_zar: n }),
   };
 }

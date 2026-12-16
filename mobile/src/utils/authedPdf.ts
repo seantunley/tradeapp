@@ -71,9 +71,7 @@ export async function openAuthedPdfWeb(
   tab.opener = null;
   try {
     tab.document.title = "Opening the report…";
-  } catch {
-    // The PDF can still open when the blank document's title isn't writable.
-  }
+  } catch { /* silent-ok: the PDF still opens when the blank tab's title isn't writable */ }
   try {
     const blob = await fetchAuthedPdf(path, opts);
     if (!blob) {

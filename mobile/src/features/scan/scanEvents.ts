@@ -43,8 +43,6 @@ export function recordScan(e: ScanEvent, { generation }: { generation?: number }
       browser: web ? browserFamily(typeof navigator !== "undefined" ? navigator.userAgent ?? "" : "") : null,
       stream: validStream(e.stream) ? e.stream : null,
     };
-    apiFetch("/api/scan-events", { method: "POST", body: JSON.stringify(body), generation }).catch(() => {});
-  } catch {
-    /* measurement never gets in the way of a scan */
-  }
+    apiFetch("/api/scan-events", { method: "POST", body: JSON.stringify(body), generation }).catch(() => {});  // silent-ok: scan measurements are best effort, and apiFetch reports a failed request
+  } catch { /* silent-ok: measurement never gets in the way of a scan */ }
 }

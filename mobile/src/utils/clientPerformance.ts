@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 
 export const PERF_ENABLED = process.env.EXPO_PUBLIC_CLIENT_PERF_ENABLED === "true";
-export type Target = "home" | "submissions" | "cover_queue" | "cover_history" | "vehicle" | "changes" | "vehicle_covers" | "app_config" | "auth_bootstrap" | "cover_preview" | "cover_detail" | "cover_declined" | "cover_home_history" | "vehicle_media" | "received_covers_batch" | "change_wait" | "history";
+export type Target = "home" | "submissions" | "cover_queue" | "cover_history" | "vehicle" | "changes" | "vehicle_covers" | "app_config" | "auth_bootstrap" | "cover_preview" | "cover_detail" | "cover_declined" | "cover_home_history" | "vehicle_media" | "received_covers_batch" | "change_wait" | "history" | "desk_access" | "desk_receiving" | "desk_giving" | "market_search";
 export type Outcome = "ok" | "failed" | "cancelled" | "refused";
 export type StatusFamily = "1xx" | "2xx" | "3xx" | "4xx" | "5xx" | "no_response";
 export function statusFamily(status?: number): StatusFamily {
@@ -26,6 +26,10 @@ export function apiTarget(path: string): Target | null {
     case "/api/cover/submissions": return "cover_queue";
     case "/api/cover/mine": return "cover_history";
     case "/api/auth/me": return "auth_bootstrap";
+    case "/api/trading-desk/access": return "desk_access";
+    case "/api/trading-desk/receiving": return "desk_receiving";
+    case "/api/trading-desk/giving": return "desk_giving";
+    case "/api/live-listings": return "market_search";
     case "/api/history": return "history";
     case "/api/cover/home-history": return "cover_home_history";
     case "/api/cover/declined-submissions": return "cover_declined";
@@ -70,7 +74,7 @@ async function flush() {
       events = [];
     }
   }
-  catch { /* telemetry is best effort: no retry or recursive report */ }
+  catch { /* silent-ok: telemetry is best effort: no retry and no recursive report */ }
   finally {
     clearTimeout(timeout);
     if (active === controller) {

@@ -17,6 +17,9 @@ export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
 
 export const CHIPS = ["All", SUBMISSION_STATUS.progress.label, SUBMISSION_STATUS.done.label, SUBMISSION_STATUS.nodeal.label] as const;
 export type Chip = (typeof CHIPS)[number] | typeof CHECK_SUBMISSION;
+export const OUTCOME = { All: "all", "In Progress": "progress", "Deal Done": "done", "No Deal Done": "nodeal",
+  [CHECK_SUBMISSION]: "check" } as const satisfies Record<Chip, string>;
+export type HistoryFacets = Record<(typeof OUTCOME)[Chip], number>;
 
 export const TONE = Object.fromEntries(
   Object.values(SUBMISSION_STATUS).map(({ label, tone }) => [label, tone]),
@@ -58,14 +61,14 @@ export const inSpan = (iso: unknown, span: [number, number] | null) => {
 };
 
 /** Everything the screen shows for the chosen timeframe, chip and search, newest first. */
-export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date) {
+export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, facets?: HistoryFacets) {
   const { span, label } = range(tf, now);
   const inTime = rows
     .filter((s) => !s.retracted)
     .filter((s) => inSpan(s.created_at, span))
     .map((s) => ({ raw: s, status: statusOf(s), needsCheck: needsSubmissionCheck(s) }))
     .sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at)));
-  const counts = {
+  const counts = facets ? Object.fromEntries(Object.entries(OUTCOME).map(([label, key]) => [label, facets[key]])) as Record<Chip, number> : {
     ...Object.fromEntries(CHIPS.map(chip => [chip, inTime.filter(row => inChip(chip, row.status)).length])),
     [CHECK_SUBMISSION]: inTime.filter(row => row.needsCheck).length,
   } as Record<Chip, number>;
@@ -73,7 +76,7 @@ export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Dat
   const shown = inTime
     .filter(row => chip === CHECK_SUBMISSION ? row.needsCheck : inChip(chip, row.status))
     .filter((r) => !t || [titleOf(r.raw), r.raw.reference, r.raw.vin].join(" ").toLowerCase().includes(t));
-  const done = inTime.filter(r => r.status === SUBMISSION_STATUS.done.label).length;
+  const done = counts[SUBMISSION_STATUS.done.label];
   return { shown, counts, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
 }
 

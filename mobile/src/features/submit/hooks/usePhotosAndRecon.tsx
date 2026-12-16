@@ -6,7 +6,8 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import * as ImagePicker from "expo-image-picker";
-import { type PhotoKey, panelCostTotal, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
+import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
+import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 
@@ -98,6 +99,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setReconItems,
     setBodyType,
     setOverallCondition,
+    setFeedDays,
     setExtrasFitted,
     setExtrasOther,
     markedPanels,
@@ -109,9 +111,10 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     variantYearRange,
     setVariantYearRange,
     setError,
-    setLoadedDraftId,
+    clearDraft,
     setResubmitFromId,
     setResubmitFromRef,
+    setResubmitDealershipId,
     manualEntry,
     setManualEntry,
     bumpForm,
@@ -170,6 +173,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
           : { ...x, photos: [...(x.photos || []), b64].slice(0, MAX_RECON_PHOTOS) },
       ),
     );
+    uploadInBackground(b64); // as a car photo (#1029)
   };
   const removeReconPhoto = (i: number, pIdx: number) =>
     setReconItems((r) =>
@@ -209,6 +213,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     if (unseen) return null;
     if (step === 2) return serviceHistory ? null : "Please choose the service history.";
     if (step === 3) {
+      const issue = panelError(markedPanels);
+      if (issue) return issue;
       // Condition ratings must be explicitly chosen — all four pillars.
       if (!mechanicalRating) return "Please rate the mechanical health.";
       if (!cosmeticRating) return "Please rate the cosmetic appearance.";
@@ -249,13 +255,13 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setPaintEvidence(false); setPaintQuality(null);
     setAccidentDamage(false); setAccidentTypes([]);
     setReconItems([]);
-    setBodyType(null); setOverallCondition(null);
+    setBodyType(null); setOverallCondition(null); setFeedDays(String(FEED_DAYS));
     setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null); setMaintenancePlanStatus(null); setServicePlanStatus(null);
     setVariantYearRange(null);
     setError(null);
-    setLoadedDraftId(null);
-    setResubmitFromId(null); setResubmitFromRef(null);
+    clearDraft();
+    setResubmitFromId(null); setResubmitFromRef(null); setResubmitDealershipId(null);
     setManualEntry(false);
   };
 

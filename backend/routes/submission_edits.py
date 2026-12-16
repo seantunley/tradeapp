@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import docstore
+import notifications
 from core import business_events, notify_outbox, outside_sales, tenancy
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
@@ -16,7 +17,7 @@ from core.car_fields import DEAL, TITLE, car_fields
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
-from core.deals import _compute_deal_profit, _sanitise_deal_int
+from core.deals import _sanitise_deal_int
 
 router = APIRouter()
 
@@ -30,7 +31,7 @@ async def update_submission_deal(
     """Deal-tracking updates. Accepts (any subset of):
       { "dealer_offer_zar": int,       # dealer's own pre-purchase offer
         "done": bool|null,             # Stage 1 answer
-        "purchase_price_zar": int,     # required when done=True
+        "purchase_price_zar": int,     # historic buy-in, kept for compatibility (#819); no longer used
         "sold": bool|null,             # Stage 2 answer
         "recon_cost_zar": int,         # required when sold=True (can be 0)
         "sale_price_zar": int }        # required when sold=True
@@ -65,14 +66,13 @@ async def update_submission_deal(
 
     # The outcome and its covers change together or not at all, one change per car at a time (the same lock as cover
     # placement and expiry), and the winner's notice is queued in the same transaction, sent after it commits (#231).
-    await docstore.prepare(db, ["cover_offers", *outside_sales.COLLECTIONS])
-    if "outside" in payload:
-        owner = outside_sales.tenant(current)
-        async with tenancy.write_guard(owner, current):
+    owner = outside_sales.tenant(current) if "outside" in payload else None
+    tables = ("cover_offers", *notifications.TABLES, "submissions", "outside_sales")
+    if owner:
+        await business_events.prepare(*tables, *outside_sales.COLLECTIONS)
+    async with (tenancy.write_guard(owner, current) if owner else business_events.change(*tables)):
+        if owner:
             await outside_sales.recheck(current)
-            await docstore.lock(cover_state_lock(sub_id))
-            return await _save_deal(sub_id, payload, current)
-    async with docstore.transaction(db):
         await docstore.lock(cover_state_lock(sub_id))
         result = await _save_deal(sub_id, payload, current)
     notify_outbox.kick()
@@ -86,18 +86,23 @@ def cover_state_lock(sub_id: str) -> str:
 
 async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     """The deal update itself: read under the lock, check, write."""
-    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE, "vin", "deleted_at", "archived_at"))  # the deal, its state and the push (#555)
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE, "dealer_offer_zar", "vin", "deleted_at", "archived_at"))  # the deal, its state and the push (#555)
     if not sub:
         raise HTTPException(404, "Valuation not found")
+    # An edit being saved as a new version holds the car (#1117 review): no outcome or offer is recorded meanwhile, so
+    # none is lost when the original is withdrawn. A withdrawn car's deal belongs on its new version.
+    if sub.get("resubmit_in_progress"):
+        raise HTTPException(409, "This vehicle is being saved as a new version. Open it again in a moment.")
+    if sub.get("retracted"):
+        raise HTTPException(409, "This vehicle was edited and loaded again. Record this on its new version.")
     prev = sub.get("deal") or {}
     now_iso = datetime.now(timezone.utc).isoformat()
     deal = dict(prev)
 
     # ------- Dealer's own offer (new Stage 0) -------
     # Dealers set this BEFORE the seller has accepted. Storing it lets
-    # the P&L show three anchors: what we offered, what we actually
-    # paid, and what we sold it for. Also unlocks the rest of the
-    # deal-tracking flow (Stage 1/2) on the UI.
+    # the dealership look back at what it offered. (There is no profit: the buy-in is retired, #819, #833.)
+    # Also unlocks the rest of the deal-tracking flow (Stage 1/2) on the UI.
     #
     # We ALSO keep a running audit history in `deal.dealer_offer_history`
     # — one entry per genuine change — so the dealership can look back
@@ -105,6 +110,15 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     # captures the amount, the timestamp, and the user who saved it.
     if "dealer_offer_zar" in payload:
         val = _sanitise_deal_int(payload.get("dealer_offer_zar"), "dealer_offer_zar")
+        if payload.get("offer_if_absent") is True:
+            # The Trust Report can add a missing offer. Recheck under the deal lock, including older records.
+            recorded = prev.get("dealer_offer_zar")
+            if recorded is None:
+                recorded = sub.get("dealer_offer_zar")
+            if recorded is not None:
+                raise HTTPException(409, "An offer was already recorded. Refresh the vehicle to see it.")
+            if val is None or val <= 0:
+                raise HTTPException(400, "Enter an offer above R 0.")
         old_val = prev.get("dealer_offer_zar")
         deal["dealer_offer_zar"] = val
         if val is not None and not prev.get("dealer_offer_at"):
@@ -149,7 +163,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
 
     if "purchase_price_zar" in payload:
         buy_in = _sanitise_deal_int(payload.get("purchase_price_zar"), "purchase_price_zar")
-        # A done deal locks the buy-in it was recorded with, so the profit on the sale can't be changed after the
+        # A done deal locks the historic buy-in it was recorded with, so it can't be changed after the
         # fact (#463). One not yet entered can still be added; changing the outcome ("Change outcome") unlocks it.
         if (prev.get("done") is True and deal.get("done") is True and prev.get("purchase_price_zar") is not None
                 and buy_in != prev.get("purchase_price_zar")):
@@ -201,8 +215,12 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
 
     # Save only if nobody else saved in between (the read above is the base for this update); otherwise
     # one person's change would silently overwrite another's, including the offer history (DEAL-13..20).
+    changes = {"$set": {"deal": deal}}
+    if "dealer_offer_zar" in payload and "dealer_offer_zar" in sub:
+        # Once explicitly changed or cleared, the legacy price must never reappear.
+        changes["$unset"] = {"dealer_offer_zar": ""}
     res = await db.submissions.update_one(
-        {"id": sub_id, "deal.updated_at": prev.get("updated_at")}, {"$set": {"deal": deal}}
+        {"id": sub_id, "deal.updated_at": prev.get("updated_at")}, changes
     )
     if res.matched_count == 0:
         raise HTTPException(409, "Someone else updated this deal a moment ago. Refresh and try again.")
@@ -217,8 +235,7 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
             buyer_kind=(deal.get("buyer") or {}).get("kind"), cover_id=(deal.get("buyer") or {}).get("cover_id"),
             no_deal_reason=deal.get("no_deal_reason"), purchase_price_zar=deal.get("purchase_price_zar"),
             sale_price_zar=deal.get("sale_price_zar"))
-    profit = _compute_deal_profit(deal)
-    return {"ok": True, "deal": deal, "profit": profit}
+    return {"ok": True, "deal": deal}
 
 
 # ─── Recording an outcome (dealer portal redesign, #211; README §5) ──
@@ -322,6 +339,10 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
                    f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
         "action_url": f"/cover/{sub_id}",  # the car itself: it opens for the agent who covered it
     })
+    await notifications.email("cover_won", user_id=winner["agent_user_id"], dealership_id=winner.get("agent_dealership_id"),
+                              key=f"cover-accepted:{now}:{deal.get('updated_at')}", data={
+        "car": title or sub.get("reference") or "A vehicle you covered",
+        "amount": f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}", "path": f"/cover/{sub_id}"})
 
 
 # ─── PATCH /submissions/{sub_id}/identity — manual VIN/engine/plate ──

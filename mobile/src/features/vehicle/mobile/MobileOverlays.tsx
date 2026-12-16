@@ -132,7 +132,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
             try {
               await apiFetch(`/api/submissions/${sub!.id}/covers`, {
                 method: "POST",
-                body: JSON.stringify({ price_zar: n }),
+                body: JSON.stringify({ price_zar: n, cover_revision: coverMeta.cover_revision }),
               });
               setCoverPriceInput("");
               if (isUpdate) {
@@ -227,9 +227,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
           try {
             const fresh = await apiFetch(`/api/submissions/${sub!.id}`);
             setSub(fresh.submission ?? fresh);
-          } catch {
-            /* non-fatal */
-          }
+          } catch { /* silent-ok: apiFetch reports a failed request; pull to refresh loads it again */ }
         }}
       />
     </>

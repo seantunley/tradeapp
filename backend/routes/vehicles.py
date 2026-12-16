@@ -16,10 +16,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from core.auth import _resolve_user_from_token, require_admin
+from core import vin_match
+from core.auth import _resolve_user_from_token, get_current_user, require_admin
 from core.config import KREDO_SPECS_PATH, logger
+from core.tenancy import dealership_scope
 from core.db import db
 from core.util import _read_kredo_specs, now_utc
 
@@ -62,8 +64,21 @@ def _write_kredo_specs(rows: list) -> None:
 
 
 # /vehicles/options answers, keyed by the filters: the catalogue only changes on a reload or a visibility
-# edit, both of which clear this (CORE-12: every picker step used to read all ~28,000 catalogue rows).
+# edit, both of which clear this (CORE-12: every picker step used to read all the catalogue's rows).
 _VEHICLE_OPTIONS_CACHE: dict = {}
+_options_generation = 0  # moves on every such change: an answer read before one is never kept after it (#1021 review)
+
+
+def _forget_options() -> None:
+    """The catalogue or what an admin hides has changed (call it once that is committed): drop the kept picker
+    answers, and keep none that is still being worked out from what was read before."""
+    global _options_generation
+    _options_generation += 1
+    _VEHICLE_OPTIONS_CACHE.clear()
+
+
+# The only fields a picker answer is made from (#1019: the list holds 20 years of cars, ~54,000 rows).
+_PICKER_FIELDS = ["make", "model", "fuel_type", "year_of_production", "transmission"]
 
 
 def catalogue_digest(rows: list[dict]) -> str:
@@ -187,7 +202,7 @@ async def _swap_kredo_specs(rows: list[dict], generation: str, *, preview: bool,
         )
         if before_commit is not None:
             await before_commit(report)
-    _VEHICLE_OPTIONS_CACHE.clear()
+        docstore.after_commit(_forget_options)  # the start-up repair runs this inside its own transaction
     return deleted, inserted, report
 
 
@@ -201,6 +216,33 @@ async def _loaded_years() -> dict:
     return {"current_rows": await count(KREDO), "newest": newest, "this_year": this_year,
             "newest_count": await count({**KREDO, "year_of_production": newest}) if newest else 0,
             "current_year_count": await count({**KREDO, "year_of_production": {"$in": [this_year, this_year + 1]}})}
+
+
+class VinCheck(BaseModel):
+    """The car as picked. The VIN is in the body, never in the address, so no access log keeps it."""
+    vin: str = Field(max_length=40)
+    make: str = Field(max_length=80)
+    model: str = Field(max_length=120)
+    year_of_production: int = Field(ge=1900, le=2100)
+    manual_entry: bool = False
+    tu_quote_id: Optional[str] = Field(default=None, max_length=64)  # the TransUnion value the dealer accepted, at the last check
+
+
+@router.post("/vehicles/vin-check")
+async def check_vin(payload: VinCheck, current: dict = Depends(get_current_user)):
+    """What the VIN says differently from the car picked (#1044, core/vin_match): empty when it fits or can't tell.
+    Reads the catalogue and the caller's own TransUnion lookups only; never makes one. It is asked for the dealership
+    the car is for (X-Dealership-Id, as the lookup and the submit send it, already refused by sign-in unless the caller
+    acts for it) and, at the last check, for the quote the dealer accepted, so the model it compares is the one the
+    server will record when the car is saved. A group manager viewing all dealerships names none: no model verdict."""
+    dealership_id = None if current.get("view_all") else current.get("dealership_id")
+    scope = await dealership_scope(current)
+    if dealership_id and scope is not None and dealership_id not in scope:
+        raise HTTPException(403, "That dealership is not one of yours.")
+    return {"problems": await vin_match.problems(vin=payload.vin, make=payload.make, model=payload.model,
+                                                 year=payload.year_of_production, user_id=current["id"],
+                                                 dealership_id=dealership_id, quote_id=payload.tu_quote_id,
+                                                 manual=payload.manual_entry)}
 
 
 @router.get("/vehicles/options")
@@ -223,6 +265,9 @@ async def vehicle_options(
     `derivative` is an optional post-selection filter used by the client to
     look up the full manufacture-year range of a single variant so we can
     warn when the registration year falls outside it.
+
+    The derivatives and their M&M codes are read and sent only once a model (or a derivative) is chosen: before that
+    they are thousands of names no picker shows (#1019).
 
     Admin-visibility filter: dealers (and unauthenticated callers) never
     see makes or models that the admin has disabled in the Make
@@ -247,7 +292,10 @@ async def vehicle_options(
     cache_key = (tuple(sorted(query.items())), is_admin)
     if cache_key in _VEHICLE_OPTIONS_CACHE:
         return _VEHICLE_OPTIONS_CACHE[cache_key]
-    rows = await db.vehicle_specs.find(query, {"_id": 0}).to_list(None)
+    generation = _options_generation  # before anything is read
+    # No make or model holds a NUL character, and SQL can't look for one: the answer is simply empty.
+    rows = [] if any("\x00" in str(v) for v in query.values()) else await db.vehicle_specs.distinct_rows(
+        _PICKER_FIELDS + (["derivative", "mm_code"] if model or derivative else []), query)
 
     # Apply the admin curation for non-admin callers.
     if not is_admin:
@@ -265,10 +313,10 @@ async def vehicle_options(
                 if mk and md and md in disabled_models.get(mk, set()):
                     return False
                 return True
-            rows = [r for r in rows if _keep(r)]
+            rows = [(r, n) for r, n in rows if _keep(r)]
 
     def distinct_sorted(key: str, numeric: bool = False):
-        vals = sorted({r[key] for r in rows if r.get(key) is not None}, reverse=numeric)
+        vals = sorted({r[key] for r, _ in rows if r.get(key) is not None}, reverse=numeric)
         return list(vals)
 
     # Build a map of derivative-name -> mm_code so the mobile client
@@ -276,14 +324,14 @@ async def vehicle_options(
     # derivative is shown (submit helper line, submissions / history /
     # cover lists, vehicle-detail Identity card) without having to add
     # a new endpoint. Strictly additive — existing fields unchanged.
-    # Same-derivative rows across years share the same mm_code; we keep
-    # the first non-empty value we encounter per name.
-    derivative_mm_codes: dict[str, str] = {}
-    for r in rows:
-        d = r.get("derivative")
-        c = r.get("mm_code")
-        if d and c and d not in derivative_mm_codes:
-            derivative_mm_codes[d] = str(c)
+    # One name can have another code in another year (1,439 of them in the
+    # 20-year list), so a code is given only when every matching row has
+    # it; once the year is chosen there is one (#1021 review).
+    codes: dict[str, set] = {}
+    for r, _ in rows:
+        if r.get("derivative"):
+            codes.setdefault(r["derivative"], set()).add(r.get("mm_code") or None)
+    derivative_mm_codes = {d: str(c) for d, (c, *more) in codes.items() if c and not more}
 
     result = {
         "makes": distinct_sorted("make"),
@@ -293,11 +341,12 @@ async def vehicle_options(
         "models": distinct_sorted("model"),
         "derivatives": distinct_sorted("derivative"),
         "derivative_mm_codes": derivative_mm_codes,
-        "count": len(rows),
+        "count": sum(n for _, n in rows),
     }
-    if len(_VEHICLE_OPTIONS_CACHE) > 5000:  # bounded: filter combinations are finite but don't grow forever
-        _VEHICLE_OPTIONS_CACHE.clear()
-    _VEHICLE_OPTIONS_CACHE[cache_key] = result
+    if generation == _options_generation:  # nothing changed while it was read
+        if len(_VEHICLE_OPTIONS_CACHE) > 5000:  # bounded: filter combinations are finite but don't grow forever
+            _VEHICLE_OPTIONS_CACHE.clear()
+        _VEHICLE_OPTIONS_CACHE[cache_key] = result
     return result
 
 
@@ -335,20 +384,13 @@ async def admin_get_makes_catalogue(current: dict = Depends(require_admin)):
     payload is designed to power the "Make Catalogue" screen in
     WebAdminDashboard."""
 
-    # 1) Pull every distinct make/model pair from the flatfile-seeded
-    # vehicle_specs collection. `distinct` on a compound is not ideal
-    # in Motor, so we do an aggregation.
-    pipe = [
-        {"$group": {"_id": {"make": "$make", "model": "$model"}}},
-        {"$sort": {"_id.make": 1, "_id.model": 1}},
-    ]
-    pairs = await db.vehicle_specs.aggregate(pipe).to_list(50000)
+    # 1) Every make/model pair in the catalogue, worked out inside Postgres.
+    pairs = await db.vehicle_specs.distinct_rows(["make", "model"])
 
     make_to_models: dict[str, list[str]] = {}
-    for row in pairs:
-        _id = row.get("_id") or {}
-        mk = _id.get("make")
-        md = _id.get("model")
+    for pair, _ in pairs:
+        mk = pair.get("make")
+        md = pair.get("model")
         if not mk:
             continue
         make_to_models.setdefault(mk, [])
@@ -424,8 +466,8 @@ async def admin_patch_makes_catalogue(
     # Sanitise: drop empties, dedupe, and drop entries for makes that
     # aren't in the flatfile any more (so a Kredo refresh doesn't leave
     # ghost rules around).
-    known_makes = await db.vehicle_specs.distinct("make")
-    known_makes_set = {m for m in known_makes if m}
+    known = {(p.get("make"), p.get("model")) for p, _ in await db.vehicle_specs.distinct_rows(["make", "model"])}
+    known_makes_set = {m for m, _ in known if m}
 
     disabled_makes = sorted({m.strip() for m in (payload.disabled_makes or []) if m and m.strip() in known_makes_set})
 
@@ -435,13 +477,11 @@ async def admin_patch_makes_catalogue(
         if not mk_clean or mk_clean not in known_makes_set:
             continue
         # Only keep model names that still exist for that make.
-        known_models = await db.vehicle_specs.distinct("model", {"make": mk_clean})
-        known_models_set = {m for m in known_models if m}
+        known_models_set = {md for m, md in known if m == mk_clean and md}
         cleaned = sorted({m.strip() for m in (mds or []) if m and m.strip() in known_models_set})
         if cleaned:
             disabled_models_clean[mk_clean] = cleaned
 
-    _VEHICLE_OPTIONS_CACHE.clear()  # visibility changed: picker answers must be rebuilt
     await db.catalogue_settings.update_one(
         {"_id": CATALOGUE_SETTINGS_ID},
         {"$set": {
@@ -452,6 +492,7 @@ async def admin_patch_makes_catalogue(
         }},
         upsert=True,
     )
+    docstore.after_commit(_forget_options)
     return {
         "status": "ok",
         "disabled_makes": disabled_makes,
@@ -474,10 +515,13 @@ async def admin_upload_flatfile(
     """
     import openpyxl as _openpyxl
     from io import BytesIO as _BytesIO
+    # Errors are said in our own words; an exception's own text never reaches the caller, only the log (#369).
     try:
-        from scripts.import_kredo_flatfile import convert_workbook_to_specs, workbook_from_csv  # no sys.path changes (ARCH-12)
-    except Exception as e:
-        raise HTTPException(500, f"Import of flat-file converter failed: {e}")
+        from scripts.import_kredo_flatfile import (  # no sys.path changes (ARCH-12)
+            MissingColumns, convert_workbook_to_specs, workbook_from_csv)
+    except Exception:
+        logger.exception("Flat-file converter import failed")
+        raise HTTPException(500, "The flat-file importer isn't available on this server.")
 
     name = (file.filename or "").lower()
     if not name.endswith((".csv", ".xlsx", ".xlsm")):
@@ -499,17 +543,19 @@ async def admin_upload_flatfile(
         else:
             wb = await asyncio.to_thread(_openpyxl.load_workbook, _BytesIO(payload), read_only=True, data_only=True)
     except Exception as e:
-        raise HTTPException(400, f"Could not read the file — is it a valid Kredo flat-file? ({e})")
+        logger.warning("Flat-file upload could not be read (%s)", type(e).__name__)
+        raise HTTPException(400, "Could not read the file. Is it the monthly flat-file (.csv or .xlsx)?")
 
     try:
         rows, stats = await asyncio.to_thread(convert_workbook_to_specs, wb)
-    except ValueError as e:
-        raise HTTPException(400, f"Flat-file is missing required columns: {e}")
+    except MissingColumns as e:  # the column names are ours to say; nothing else of the exception is
+        raise HTTPException(400, f"The flat-file is missing these columns: {', '.join(map(str, e.columns))}.")
     except csv.Error as e:  # a malformed CSV row: refused before anything is staged or changed
-        raise HTTPException(400, f"Could not read the file as CSV: {e}")
-    except Exception as e:
+        logger.warning("Flat-file CSV row could not be read (%s)", type(e).__name__)
+        raise HTTPException(400, "A row in the CSV file couldn't be read. Nothing was changed.")
+    except Exception:
         logger.exception("Flat-file conversion failed")
-        raise HTTPException(500, f"Conversion failed: {e}")
+        raise HTTPException(500, "The flat-file couldn't be converted. Nothing was changed.")
 
     if not rows:
         raise HTTPException(400, "The uploaded flat-file produced zero rows — refusing to wipe the DB.")
@@ -542,6 +588,7 @@ async def admin_upload_flatfile(
                 current.get("id"), file.filename, len(payload) // 1024, len(rows), changes, len(warnings))
     return {"filename": file.filename, "file_size_bytes": len(payload), "conversion_stats": stats,
             "preview": preview, "summary": _summary_line(len(rows), changes), "warnings": warnings,
+            "notes": catalogue_notes(stats),
             "token": token, "expires_at": expires_at}
 
 
@@ -589,6 +636,13 @@ def catalogue_warnings(*, current_rows: int, changes: dict, newest_file: int, ne
             out.append(f"{changes['price_changed']:,} of the current {current_rows:,} vehicles "
                        f"({pct(changes['price_changed'])}%) would change price.")
     return out
+
+
+def catalogue_notes(stats: dict) -> list[str]:
+    """What an admin should know about a new file, with nothing to acknowledge."""
+    n = stats["incomplete_variants"]
+    return [f"{n:,} vehicles in this file have no fuel type or no transmission. They are loaded as they are; a dealer who "
+            "picks one is asked to type the car in."] if n else []
 
 
 class FlatfileConfirm(BaseModel):

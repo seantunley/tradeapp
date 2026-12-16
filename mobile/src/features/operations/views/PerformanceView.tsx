@@ -1,11 +1,18 @@
+import { DesktopRegister } from "./DesktopRegister";
+import { workflowPeriod } from "./DesktopWorkflows";
 import React from "react";
 import { Text, View } from "react-native";
+import { tasks } from "../workflowTasks";
+import { ResponseHistory } from "./ResponseHistory";
 import { LatencyChart } from "../LatencyChart";
 import { LIMITS, formatBytes, formatDateTime, formatNumber, formatPercent, parseTime, serviceName } from "../model";
 import type { OperationsData } from "../useOperationsData";
-import { Card, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
+import { Card, DesktopConsole, Empty, Meter, Row, StatusLabel, useLayout, useOpsStyles } from "../ui";
 
 const JOB_NAMES: Record<string, string> = { trash_retention: "Trash clean-up", cover_expiry: "Cover expiry", weekly_summary: "Weekly summaries", scan_link_purge: "Scan link clean-up", notify_outbox: "Notices to dealers", access_request_retention: "Access request clean-up", system_log_writer: "System log writer", system_log_prune: "System log clean-up", audit_event_retry: "Audit event retry" };
+
+const BACKLOG: Record<string, string> = { trash_retention: "Eligible trash", cover_expiry: "Overdue covers",
+  notify_outbox: "Pending notices", audit_event_retry: "Pending audit events", weekly_summary: "Pending summaries" };
 
 function Fact({
   label,
@@ -34,6 +41,7 @@ function Fact({
 
 export function PerformanceView({ ops }: { ops: OperationsData }) {
   const { s, c } = useOpsStyles();
+  const desktop = React.useContext(DesktopConsole);
   const { wide } = useLayout();
   const { data } = ops;
   if (!data) {
@@ -61,17 +69,27 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
 
   return (
     <View style={{ gap: 16 }}>
+      <DesktopRegister title="Performance by area" columns={["Area","Samples","Failed","p95"]}
+        panel="Trace a slowdown" icon="speedometer-outline" period={data.workflows?.rows.length ? workflowPeriod(data.workflows.minutes, data.workflows.rows) : "Last minute"} stale={ops.phase !== "live"}
+        guide="Compare client experience with server processing time. Start with the slowest request in the same time window."
+        link={["endpoints","Endpoints"]} rows={data.workflows?.rows.length ? data.workflows.rows.map(r => ({
+          id:r.key, values:[(tasks[r.key]?.[0] ?? r.key) + (r.complete ? "" : " · Partial"),formatNumber(r.requests),r.requests ? r.server_errors : "—",r.p95_ms == null ? "—" : Math.round(r.p95_ms) + " ms"],
+          accent:3,level:r.status === "failed" ? "down" : r.status === "degraded" ? "warn" : "none", note:tasks[r.key]?.[2]
+        })) : modules.map(([id,m]) => ({
+          id, values: [serviceName(id),formatNumber(m.requests),m.errors,"—"], accent: 2, level: m.errors ? "warn" : "none",
+          details: <Text style={s.meta}>Area totals only include request and failure counts. Open Endpoints for route timings.</Text>
+        }))}/>
       {data.client_performance ? <Card title="Client responsiveness" hint={data.client_performance.scope}>
         {!data.client_performance.enabled ? <Text style={s.meta}>Collection disabled.</Text> : null}
-        {data.client_performance.rows.length ? data.client_performance.rows.map((r, i) => <Fact key={r.key} first={i === 0} label={r.key}
+        {data.client_performance.rows.length ? data.client_performance.rows.map((r, i) => <Fact key={r.key} first={i === 0} label={r.key.split("/").map(part => part.replace(/_/g, " ")).join(" · ")}
           value={[`${r.requests} samples`, `P50 ${r.p50_ms ?? "—"} ms`, r.requests >= 20 && `P95 ${r.p95_ms ?? "—"} ms`,
             r.requests >= 100 && `P99 ${r.p99_ms ?? "—"} ms`].filter(Boolean).join(" · ")} />) : <Text style={s.meta}>No sampled readings yet.</Text>}
       </Card> : null}
-      <LatencyChart
+      {desktop ? <ResponseHistory history={ops.history} data={data} end={parseTime(data.observed_at)}/> : <LatencyChart
         history={ops.history}
         endMs={parseTime(data.observed_at)}
         storeOn={data.shared_status === "available"}
-      />
+      />}
       <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
         <View style={column}>
           <Card title="Requests by area" hint="The last minute on the server that answered this page.">
@@ -125,12 +143,12 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
                     <Row key={job.id} first={i === 0}>
                       <View style={{ flex: 1, gap: 4 }}>
                         <Text style={s.body}>{JOB_NAMES[job.id] ?? serviceName(job.id)}</Text>
-                        {job.status === "disabled" ? <Text style={s.meta}>Automatic trash retention is disabled.</Text> : (
+                        {job.status === "disabled" ? <Text style={s.meta}>{JOB_NAMES[job.id] ?? serviceName(job.id)} is disabled.</Text> : (
                           <>
                             <Text style={s.meta}>Last attempt: {job.last_attempt ? formatDateTime(parseTime(job.last_attempt)) : "Not observed"}</Text>
                             <Text style={s.meta}>Last successful check: {job.last_success ? formatDateTime(parseTime(job.last_success)) : "Not observed"}</Text>
                             <Text style={s.meta}>Next check: {job.in_progress ? "In progress" : job.next_run ? formatDateTime(parseTime(job.next_run)) : "Unknown"}</Text>
-                            <Text style={s.meta}>Eligible trash backlog: {job.backlog ?? "Not measured"}</Text>
+                            <Text style={s.meta}>{BACKLOG[job.id] ?? "Pending work"} · {job.backlog ?? "Not measured"}</Text>
                             {job.health_error || job.last_error ? <Text style={[s.meta, { color: c.danger }]}>{job.health_error || job.last_error}</Text> : null}
                           </>
                         )}

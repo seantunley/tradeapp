@@ -1,5 +1,14 @@
-/** Dealer navigation (README §3): the desktop menu, the phone tab bar and the phone "More" list. */
+/** Dealer navigation (README §3): the desktop menu, the phone tab bar and the fallback More links. */
 import type { IconName } from "./NavIcon";
+import type { Href, ImperativeRouter } from "expo-router";
+
+/** Finish a native capture tab without leaving it in Back history. Expo's tab replace
+ * removes an entry by tab index, which can drop the caller instead of Scan or Submit. */
+export function advanceCapture(router: ImperativeRouter, to: Href) {
+  if (router.canGoBack()) router.back();
+  else router.push("/get-cover");
+  router.push(to);
+}
 
 export type NavKey = "home" | "getCover" | "giveCover" | "submissions" | "history" | "vinReports" | "rewards" | "more" | "tradingDesk";
 export type NavItem = { key: NavKey; label: string; icon: IconName; to: string };
@@ -8,7 +17,7 @@ const item = (key: NavKey, label: string, to: string): NavItem => ({ key, label,
 const home = item("home", "Home", "/");
 const giveCover = item("giveCover", "Give cover", "/cover");
 const submissions = item("submissions", "My Valuations", "/submissions");
-const history = item("history", "History", "/history");
+const history = item("history", "Valuation History", "/history");
 
 export const MENU: NavItem[] = [
   home,
@@ -21,9 +30,13 @@ export const MENU: NavItem[] = [
   item("rewards", "Rewards", "/rewards"),
 ];
 
-export const TABS: NavItem[] = [home, submissions, giveCover, history, item("more", "More", "/more")];
+/** One set of dealer tabs for native, installed web and browser phones. */
+export const TABS: NavItem[] = [
+  home, item("getCover", "Get cover", "/get-cover"), giveCover,
+  { ...submissions, label: "Valuations" }, item("more", "More", "/more"),
+];
 
-/** The phone's "More" list, in the prototype's order and icons (app.js vMore, #485); Sign out is added by the screen. */
+/** The web fallback menu. Dealer phones use MoreApp. */
 export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "Get cover", to: "/get-cover", icon: "getCover" },
   { label: "Trading desk", to: "/trading-desk", icon: "tradingDesk" },
@@ -32,8 +45,6 @@ export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "Profile", to: "/profile", icon: "user" },
   { label: "Recon suppliers", to: "/suppliers", icon: "phone" },
   { label: "Support & FAQs", to: "/support", icon: "help" },
-  { label: "Privacy policy", to: "/privacy", icon: "submissions" },
-  { label: "Why TradeAPP", to: "/why", icon: "check" },
 ];
 
 export function dealerTools(items: typeof MORE_LIST, user?: { role: string; is_manager?: boolean; is_pricing_agent?: boolean } | null) {
@@ -66,6 +77,7 @@ const SECTIONS: [string, NavKey][] = [
   ["/more", "more"],
   ["/profile", "more"],
   ["/suppliers", "more"],
+  ["/regional", "more"],
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(base + "/");
@@ -80,12 +92,11 @@ export function activeKey(pathname: string): NavKey | "" {
 /** Full-screen phone pages with their own back button and no tab bar (vehicle detail #1d, car detail, scan). */
 export function hidesTabBar(pathname: string): boolean {
   const path = pathname.replace(/^\/\(app\)/, "") || "/";
-  // A covering dealer's car page (/cover/{id}) keeps the tab bar, as the prototype's cover/<id> does (#621).
-  return /^\/(vehicle|covers)\/[^/]+/.test(path) || under(path, "/scan");
+  return /^\/(vehicle|covers|cover)\/[^/]+/.test(path) || under(path, "/scan") || under(path, "/submit");
 }
 
 /** The phone tab for a path: sections without a tab of their own sit under More. */
 export function activeTab(pathname: string): NavKey | "" {
   const key = activeKey(pathname);
-  return key === "getCover" || key === "vinReports" || key === "rewards" || key === "tradingDesk" ? "more" : key;
+  return TABS.some(tab => tab.key === key) ? key : "more";
 }

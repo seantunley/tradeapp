@@ -22,7 +22,10 @@ export type TuQuote =
   | { state: "missing" | "loading" | "none" | "error"; trade: null; id: null }
   | { state: "ok"; trade: number; id: string };
 
-export type QuoteInputs = { vin?: string | null; plate?: string | null; mileage?: string | number | null; year?: number | null };
+/** `mm`: the car's M&M code. The server asks TransUnion by it only when the VIN finds no car (#1120). */
+export type QuoteInputs = {
+  vin?: string | null; plate?: string | null; mileage?: string | number | null; year?: number | null; mm?: string | null;
+};
 
 const FRESH_MS = 23 * 3600 * 1000; // under the server's 24 h quote life
 const MAX_KEPT = 50;
@@ -31,7 +34,7 @@ const inFlight = new Map<string, Promise<TuQuote>>();
 const ERROR: TuQuote = { state: "error", trade: null, id: null };
 
 /** The lookup's key, or null when TransUnion can't be asked (no VIN, registration or mileage). */
-export function quoteKey({ vin, plate, mileage, year }: QuoteInputs): string | null {
+export function quoteKey({ vin, plate, mileage, year, mm }: QuoteInputs): string | null {
   // Only a VIN that passes the one rule on its raw text is asked about, in its canonical form (#456): upper-casing
   // first could turn "ß" into "SS" and ask TransUnion about a VIN nobody typed.
   if (!isVin(vin)) return null;
@@ -39,7 +42,8 @@ export function quoteKey({ vin, plate, mileage, year }: QuoteInputs): string | n
   const p = String(plate ?? "").replace(/\s+/g, "").toUpperCase();
   const km = parseInt(String(mileage ?? "").replace(/[^\d]/g, ""), 10);
   if (!p || !Number.isFinite(km) || km <= 0) return null;
-  return [v, p, km, year ?? ""].join("|");
+  const code = /^\d{6,8}$/.test(String(mm ?? "").trim()) ? String(mm).trim() : "";
+  return [v, p, km, year ?? "", ...(code ? [code] : [])].join("|");
 }
 
 /** Forget every kept answer: a change of session, or a submit refused because its quote no longer fits. */
@@ -64,12 +68,13 @@ export function lookUp(key: string, dealership: string | null): Promise<TuQuote>
   if (kept && Date.now() - kept.at < FRESH_MS) return Promise.resolve(kept.quote);
   const going = inFlight.get(full);
   if (going) return going;
-  const [vin, reg, mileage, year] = key.split("|");
+  const [vin, reg, mileage, year, mm] = key.split("|");
   const p = apiFetch("/api/kredo/tu-values", {
     method: "POST",
     generation,
     headers: dealership ? { "X-Dealership-Id": dealership } : undefined,
-    body: JSON.stringify({ vin, reg, mileage: Number(mileage), ...(year ? { manufacture_year: Number(year) } : {}) }),
+    body: JSON.stringify({ vin, reg, mileage: Number(mileage), ...(year ? { manufacture_year: Number(year) } : {}),
+      ...(mm ? { mm_code: mm } : {}) }),
   })
     .then((r: any): TuQuote => {
       if (generation !== authGeneration()) return ERROR; // answered for another session: never shown

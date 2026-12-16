@@ -12,16 +12,48 @@ def test_insights_are_admin_only_and_accurate(monkeypatch):
             await api.get("/api/auth/me", headers=auth(tokens["a"]))
         await api.get("/api/submissions/sub-b", headers=auth(tokens["a"]))  # 403: another dealership's car
         out = {"dealer": [(await api.get(f"/api/operations/{p}", headers=auth(tokens["a"]))).status_code
-                          for p in ("endpoints", "flows", "database", "encryption")]}
+                          for p in ("endpoints", "flows", "database", "encryption", "edge", "snapshot?workflows=true&topology_minutes=5")]}
         out["endpoints"] = (await api.get("/api/operations/endpoints?key=GET%20/api/auth/me", headers=adm)).json()
         out["database"] = (await api.get("/api/operations/database", headers=adm)).json()
+        summary = await api.get("/api/operations/database?summary=true", headers=adm)
+        assert set(summary.json()) == {"connections", "waiting_locks", "cache_hit_ratio", "deadlocks",
+                                       "size", "complete", "age_seconds"}
+        assert "no-store" in summary.headers["cache-control"]
+        assert (await api.get("/api/operations/database?summary=true", headers=auth(tokens["a"]))).status_code == 403
         out["encryption"] = (await api.get("/api/operations/encryption", headers=adm)).json()
         out["flows"] = (await api.get("/api/operations/flows", headers=adm)).json()
         out["topology"] = (await api.get("/api/operations/topology", headers=adm)).json()
+        monkeypatch.delenv("OPS_CF_ANALYTICS_TOKEN", raising=False)
+        edge = await api.get("/api/operations/edge", headers=adm)
+        assert edge.json() == {"status": "not_configured"} and "no-store" in edge.headers["cache-control"]
+        path = "/api/operations/snapshot"
+        assert (await api.get(path + "?topology_minutes=16", headers=adm)).status_code == 422
+        out["extra"] = (await api.get(path + "?workflows=true&topology_minutes=5", headers=adm)).json()
+        assert (await api.get(path + "?wall=true", headers=auth(tokens["a"]))).status_code == 403
+        wall = await api.get(path + "?wall=true&workflows=true", headers=adm)
+        assert "no-store" in wall.headers["cache-control"]
+        out["wall"] = wall.json()
+        assert "workflows" not in (await api.get(path + "?wall=true", headers=adm)).json()
+        out["series"] = (await api.get("/api/operations/endpoints?series_only=true&key=GET%20/api/auth/me", headers=adm)).json()
         return out
 
     out = run(monkeypatch, scenario)
-    assert out["dealer"] == [403, 403, 403, 403]
+    assert out["dealer"] == [403] * 6
+    snap = out["extra"]
+    assert snap["topology"]["instance"] == snap["instance"]["id"] == out["series"]["instance"]
+    assert len(snap["topology"]["traffic"]["series"]["api"]) == 5
+    graph = out["wall"]["topology"]
+    assert graph["instance"] == out["wall"]["instance"]["id"]
+    assert graph["minutes"] == graph["traffic"]["minutes"] == 5
+    assert len(graph["traffic"]["series"]["api"]) == 15
+    assert all(len(points) == 5 for points in graph["traffic"]["series"]["providers"].values())
+    assert out["wall"]["workflows"]["minutes"] == 15
+    assert "endpoints" not in out["wall"] and "flows" not in out["wall"]
+    assert "endpoints" in snap and "flows" in snap
+    assert not out["wall"]["controls"]["can_acknowledge"]
+    assert not snap["controls"]["can_acknowledge"]
+    assert {r["key"] for r in snap["workflows"]["rows"]} == {"sign_in", "photos", "get_cover", "give_cover", "trust_report"}
+    assert out["series"]["rows"] == [] and sum(p["requests"] or 0 for p in out["series"]["series"]) == 3
     rows = {r["key"]: r for r in out["endpoints"]["rows"]}
     me = rows["GET /api/auth/me"]
     assert me["requests"] == 3 and me["server_errors"] == 0 and me["p95_ms"] is not None
@@ -51,7 +83,7 @@ def test_one_slow_minute_is_a_note_two_in_a_row_are_degraded_on_every_view(monke
         out = {}
         for name, previous in (("alone", fast), ("repeated", slow)):
             # the minute being reported is slow; the one before it is `previous`
-            monkeypatch.setattr(operations, "request_metrics", lambda now=None, p=previous: p if now else slow)
+            monkeypatch.setattr(operations, "request_metrics", lambda now=None, p=previous, **kw: p if now else slow)
             snap = (await api.get("/api/operations/snapshot", headers=adm)).json()
             topo = (await api.get("/api/operations/topology", headers=adm)).json()
             card = next(n for n in topo["nodes"] if n["id"] == "api")
@@ -192,7 +224,7 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
         # The collector raises incidents at the levels in force, and says where they came from.
         operations_thresholds._effective = None
         th, source = await operations_thresholds.effective()
-        monkeypatch.setattr(operations, "request_metrics", lambda now=None: {"requests": 10, "errors": 0, "p95_ms": 750})
+        monkeypatch.setattr(operations, "request_metrics", lambda now=None, **kw: {"requests": 10, "errors": 0, "p95_ms": 750})
         monkeypatch.setattr(operations, "database_probe", lambda: _healthy())
         snap = await operations.collect()
         out["alert"] = [i["service"] for i in snap["incidents"]]
@@ -223,3 +255,58 @@ def test_thresholds_need_a_strong_operator_and_are_revisioned_ranged_audited_and
                              "after": {"api_p95_ms": {"warn": 400.0, "crit": 700.0}}}]
     assert out["th"] == 700 and "api" in out["alert"]
     assert out["source"]["source"] == "stored" and out["source"]["revision"] == 1
+
+
+def test_workflow_overrides_are_diagnostic_inherited_and_audited(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        from core import ops_operator, ops_telemetry, ops_workflows
+        from routes import operations_thresholds
+
+        monkeypatch.setattr(governance, "_db", db)
+        monkeypatch.setattr(operations_thresholds, "_effective", None)
+        url = "/api/operations/thresholds"
+        history = url + "/history"
+        assert (await api.get(history, headers=auth(tokens["a"]))).status_code == 403
+        assert (await api.get(history, headers=auth(tokens["admin"]))).status_code == 403
+        await db.users.update_one({"id": "adm"}, {"$set": {"security_operator": True}})
+        password = (await db.users.find_one({"id": "adm"}))["password_hash"]
+        admin = auth(_strong_token(pwv=ops_operator.password_version(password)))
+        key = "workflow_get_cover_p95_ms"
+        rate = "workflow_photos_error_rate"
+        custom = {"warn": 100, "crit": 200}
+        reason = "Test submission timing"
+
+        async def save(rev, values):
+            res = await api.patch(url, headers=admin, json={"revision": rev, "values": values, "reason": reason})
+            assert res.status_code == 200
+            return res.json()["thresholds"]
+
+        levels = await save(0, {key: custom, rate: {"warn": .1, "crit": .2}})
+        assert key not in (await api.get(url, headers=admin)).json()["thresholds"]
+        assert (await api.get(url + "?workflows=true", headers=admin)).json()["thresholds"] == levels
+        assert levels[key]["overridden"] and not levels[key]["alerts"]
+        assert "workflow_home_p95_ms" not in levels
+        endpoints = ops_telemetry.Meter(track_workflows=True)
+        monkeypatch.setattr(ops_telemetry, "endpoints", endpoints)
+        endpoints.trends.since = 0
+        for i in range(20):
+            endpoints.add("POST /api/submissions", 200, 300, now=5999)
+            endpoints.add("POST /api/photo-uploads", 500 if i == 0 else 200, 300, now=5999)
+        def read(console):
+            return {r["key"]: r for r in ops_workflows.workflows(levels, now=6000, console=console)["rows"]}
+        assert read(True)["get_cover"]["status"] == "failed"
+        assert read(True)["photos"]["status"] == "healthy"
+        assert read(False)["get_cover"]["status"] == "healthy"
+        assert "limits" not in read(False)["get_cover"]
+        levels = await save(1, {key: None, "api_p95_ms": {"warn": 400, "crit": 600}})
+        assert not levels[key]["overridden"] and levels[key]["warn"] == 400
+        assert read(True)["get_cover"]["status"] == "healthy"
+        log = await api.get(history, headers=admin)
+        assert "no-store" in log.headers["Cache-Control"]
+        change, original = log.json()["changes"]
+        assert change["before"][key] == custom and change["after"][key] is None
+        assert original["revision"] == 1 and original["reason"] == reason
+        assert original["actor"] == "admin@example.com"
+
+    run(monkeypatch, scenario)

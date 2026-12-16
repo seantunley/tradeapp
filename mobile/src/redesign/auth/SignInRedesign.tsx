@@ -10,6 +10,7 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import { signInError } from "@/src/features/auth/signInError";
+import { returningToCover } from "@/src/navigation/returnTo";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
 import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
@@ -21,7 +22,7 @@ import ScanFace from "lucide-react-native/icons/scan-face";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { body, TYPE } from "../fonts";
 import { C } from "../tokens";
-import { Field, PasswordField } from "../ui";
+import { Field, FOCUS_ROOM, PasswordField } from "../ui";
 import { FontGate, Labelled, useWide } from "./parts";
 import { useSecurityCheck } from "./securityCheck";
 import { SecondStepRedesign } from "./SecondStepRedesign";
@@ -113,7 +114,7 @@ function SignInLink({ label, testID, onPress, icon }: {
 }) {
   const footer = icon === "help" || icon === "info";
   return (
-    <Pressable accessibilityRole="link" accessibilityLabel={label} testID={testID} onPress={onPress}
+    <Pressable accessibilityRole="link" accessibilityLabel={label} testID={testID} onPress={onPress} {...FOCUS_ROOM}
       style={({ pressed }) => [s.link, pressed && { opacity: 0.7 }]}>
       {icon === "help" && <Headset size={18} color={silver} />}
       {icon === "info" && <Info size={18} color={silver} />}
@@ -139,6 +140,12 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
         <View style={s.notice} testID="login-notice">
           <Info size={21} color={C.amber} />
           <Text role="status" accessibilityLiveRegion="polite" style={s.noticeText}>{x.notice}</Text>
+        </View>
+      ) : null}
+      {returningToCover() ? (
+        <View style={s.notice} testID="login-cover-note">
+          <Info size={21} color={C.amber} />
+          <Text style={s.noticeText}>Sign in to give cover. You&apos;ll go straight to the shared car.</Text>
         </View>
       ) : null}
       <Labelled label="Email" labelStyle={s.label}>

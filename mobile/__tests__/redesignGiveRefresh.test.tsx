@@ -1,7 +1,7 @@
 /** Give cover browse (#211, review #233): refresh on focus and foreground, per user and dealership, errors with Retry. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { sortGive } from "@/src/redesign/give/filters";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
@@ -56,6 +56,34 @@ beforeEach(() => {
 });
 
 describe("Give cover refresh", () => {
+  it("ranks Waiting on both layouts, keeps manual sorting and leaves other lists alone", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    await answer("first", { picks: { ford: 2 }, learning: true, submissions: [
+      { id: "other", preference_bonus: 20 }, { id: "match", make_name: "Ford" },
+    ] });
+    expect(result.current.res.map(c => c.id)).toEqual(["match", "other"]);
+    expect(result.current.forYou).toBe(true);
+    await act(() => result.current.sortBy("km"));
+    expect(result.current.forYou).toBe(false);
+    await act(() => result.current.restoreOrder());
+    expect(result.current.forYou).toBe(true);
+    await act(() => result.current.setTab("given"));
+    expect(result.current.forYou).toBe(false);
+    expect(result.current.res[0].id).toBe("first-g");
+  });
+
+  it("keeps another-price cars above ordinary favourites in For you order", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    await answer("first", { picks: { ford: 2, toyota: -1 }, learning: true, submissions: [
+      { id: "favourite", make_name: "Ford", preference_bonus: 40 },
+      { id: "declined", make_name: "Toyota", my_cover: { price_zar: 10000, status: "declined" } },
+      { id: "cancelled", make_name: "BMW", needs_new_cover: true, my_cover: null },
+      { id: "ordinary-pass", make_name: "Toyota" },
+    ] });
+    expect(result.current.res.map(c => c.id)).toEqual(["cancelled", "declined", "favourite", "ordinary-pass"]);
+    expect(result.current.forYou).toBe(true);
+  });
+
   it("skips only a matching three-list poll, still records visits and catches a mid-load write", async () => {
     await renderHook(() => useGiveCover());
     const settle = async (versions: (string | null)[]) => {
@@ -67,10 +95,10 @@ describe("Give cover refresh", () => {
     await settle(["e1.aa", "e1.aa", "e1.aa"]);
     expect(mockApiFetch).toHaveBeenCalledTimes(3);
     await act(() => mockFocus());
-    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&visit=1");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1");
     await act(async () => mockWatch("e1.bb"));
     await settle(["e1.bb", "e1.aa", "e1.bb"]);
-    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1");
     await settle(["e1.bb", "e1.bb", null]);
     await act(async () => mockWatch("e1.bb"));
     await settle(["e1.bb", "e1.bb", "e1.bb"]);
@@ -78,8 +106,8 @@ describe("Give cover refresh", () => {
     await settle(["e1.cc", "e1.cc", "e1.cc"]);
   });
 
-  it("combines saved waiting and given cars on desktop, then drops them on dealership switch", async () => {
-    mockDesktop = true;
+  it.each(["desktop", "installed app"])("combines saved waiting and given cars on %s, then drops them on dealership switch", async mode => {
+    mockDesktop = mode === "desktop";
     const { result, rerender } = await renderHook(() => useGiveCover());
     await answer("first", { saved_ids: ["first-w", "first-g"] });
     expect(result.current.savedN).toBe(2);
@@ -94,22 +122,27 @@ describe("Give cover refresh", () => {
     expect(result.current.res).toEqual([]);
   });
 
-  it("keeps the phone's saved filter scoped to the current list", async () => {
-    const { result } = await renderHook(() => useGiveCover());
-    await answer("first", { saved_ids: ["first-w", "first-g"] });
-    await act(() => result.current.setSavedOnly(true));
-    expect(result.current.res.map(car => car.id)).toEqual(["first-w"]);
+  it("combines saved vehicles in the phone browser without additional list reads", async () => {
+    const original = Platform.OS;
+    Platform.OS = "web";
+    try {
+      const { result } = await renderHook(() => useGiveCover());
+      await answer("first", { saved_ids: ["first-w", "first-g"] });
+      await act(() => result.current.setSavedOnly(true));
+      expect(result.current.res.map(car => car.id).sort()).toEqual(["first-g", "first-w"]);
+      expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    } finally { Platform.OS = original; }
   });
   it("loads on focus as a visit, and again on every return to the tab", async () => {
     const { result } = await renderHook(() => useGiveCover());
     expect(result.current.loading).toBe(true);
-    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?worklist=1&visit=1");
+    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1");
     await answer("first");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["first-w"]);
     expect(result.current.lastVisit).toBe("2026-12-01T10:00:00+00:00");
 
     await act(() => mockFocus()); // the dealer comes back to the mounted tab
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&visit=1");
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1");
     await answer("second");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["second-w"]);
   });
@@ -123,7 +156,7 @@ describe("Give cover refresh", () => {
     await act(() => result.current.sortBy("status"));
     expect(shown()).toEqual([["a", false], ["b", false]]);
     await act(() => result.current.reload()); // b was opened without a cover, then Refresh
-    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1");
     await answer("x", queue(["b"]));
     expect(shown()).toEqual([["b", true], ["a", false]]);
   });
@@ -151,7 +184,7 @@ describe("Give cover refresh", () => {
     expect(result.current.countLine).toBe("");
 
     await act(() => result.current.reload());
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1"); // Retry is not a new visit
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&personal=1"); // Retry is not a new visit
     await answer("ok");
     expect(result.current.error).toBeNull();
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["ok-w"]);
