@@ -117,8 +117,13 @@ TU valued-car path enqueues reward:<submission_id> in same transaction when pric
 
 Operational diagnostic order: check feature flag/app-config, account scope, valued submission, award outbox state, full ledger totals, redemption state, notification delivery and named audit. Never manually edit balance as a cached number; correct through reviewed auditable adjustment where appropriate. Avoid replaying a voucher purchase. Test [test_rewards_module.py](../../backend/tests_docstore/test_rewards_module.py), [test_rewards_races.py](../../backend/tests_docstore/test_rewards_races.py), [redesignRewards.test.tsx](../../mobile/__tests__/redesignRewards.test.tsx), [Rewards screen](../../mobile/src/redesign/rewards/RewardsRedesign.tsx). Require feature-off preservation, concurrent redemption/debit, duplicate key different email, rollback, concurrent fulfill/reject, full-vs-capped aggregation, wrong account, referral privacy, outbox retry, negative raw ledger and restore reconciliation. No new tests executed. See [governance](data-governance.md), [audit](audit-and-logging.md), [background processing](background-processing.md), [billing](billing-architecture.md).
 
+## Redemption lookups after an unconfirmed send (#323)
+
+When a redemption's answer was lost and the lookup for it also fails, the attempt stays unconfirmed and is sent again with the same key, so no second redemption is made. The failed lookup is already reported by `apiFetch`; the code says so (`silent-ok`).
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
+| 2026-12-16 | 1.1 | Unconfirmed redemption lookups explained (#323). Only this section was checked. |

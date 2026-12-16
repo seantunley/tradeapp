@@ -84,7 +84,7 @@ export function useQueue(scope: string) {
     let live = true;
     apiFetch("/api/cover/submissions")
       .then((r: any) => { if (live) setQueue({ scope, ids: (r?.submissions ?? []).map((c: any) => c.id) }); })
-      .catch(() => {}); // Previous / Next simply don't show: the car itself loads on its own
+      .catch(() => {}); // silent-ok: apiFetch reports a failed request; Previous and Next don't show; the car loads on its own
     return () => { live = false; };
   }, [scope]);
   return queue.scope === scope ? queue.ids : []; // another scope's list never shows while this one loads

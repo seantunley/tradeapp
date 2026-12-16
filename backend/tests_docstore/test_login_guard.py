@@ -95,8 +95,11 @@ def test_waiting_for_a_hashing_turn_is_bounded(monkeypatch):
 
 _WORKER = """
 import asyncio, sys
+import docstore
 from fastapi import HTTPException
 from core import login_guard
+
+docstore.allow_unaudited("test worker process: an isolated test database")  # #324: no server, no audit hook
 
 async def one():
     try:

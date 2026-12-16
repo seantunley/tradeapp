@@ -18,6 +18,7 @@ import uuid
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import docstore  # noqa: E402
 from docstore import AsyncIOMotorClient  # noqa: E402
 import asyncpg  # noqa: E402
 
@@ -106,4 +107,5 @@ async def main():
         await client._pool.close()
 
 
-asyncio.run(main())
+with docstore.unaudited("benchmark: throwaway rows in its own local schema, dropped at the end"):  # #324
+    asyncio.run(main())

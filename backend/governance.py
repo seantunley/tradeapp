@@ -520,8 +520,8 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         HEALTH["events_lost"] += 1
         logging.getLogger("governance").warning("Audit event %s was recorded before the audit trail started and is lost", event)
         return
-    entry = _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
-                   dealership_id=dealership_id, details=sanitize(details or {}))
+    entry = event_entry(event, summary, entity_type=entity_type, entity_id=entity_id, dealership_id=dealership_id,
+                        details=details)
     _note_activity()
     in_transaction = docstore._TX_CONN.get() is not None
     if must_commit_with_change and not in_transaction:
@@ -544,6 +544,22 @@ async def record(event: str, summary: str, *, entity_type: Optional[str] = None,
         await db[AUDIT_COLLECTION].insert_one(entry)  # all or nothing with the change: a failure raises
         return
     await _write_event(db, entry, event)
+
+
+def event_entry(event: str, summary: str, *, entity_type: Optional[str] = None, entity_id: Optional[str] = None,
+                dealership_id: Optional[str] = None, details: Optional[dict] = None) -> dict:
+    """One named event's audit entry, as `record` writes it: who did it now, sanitised details and a unique `id`."""
+    return _entry(entity_type or "app", "event", event=event, summary=summary, entity_id=entity_id,
+                  dealership_id=dealership_id, details=sanitize(details or {}))
+
+
+async def write_entry(entry: dict, event: str) -> None:
+    """Write a built entry outside a transaction, counted and retried like any event (business_events.emit_paid)."""
+    if _db is None:
+        HEALTH["events_lost"] += 1
+        logging.getLogger("governance").warning("Audit event %s was recorded before the audit trail started and is lost", event)
+        return
+    await _write_event(_db, entry, event)
 
 
 async def _write_event(db, entry: dict, event: str) -> None:

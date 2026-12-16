@@ -396,7 +396,7 @@ body.shr-hidden .shr-away{display:flex}
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "PrintScreen" || ((e.ctrlKey || e.metaKey) && "ps".includes(e.key.toLowerCase()))) { e.preventDefault(); hide(true); }
     };
-    const onKeyUp = (e: KeyboardEvent) => { if (e.key === "PrintScreen") navigator.clipboard?.writeText("").catch(() => undefined); };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.key === "PrintScreen") navigator.clipboard?.writeText("").catch(() => undefined); };  // silent-ok: clearing the clipboard is a courtesy; a refusal changes nothing
     const stop = (e: Event) => e.preventDefault();
     addEventListener("blur", onBlur); addEventListener("focus", onFocus); addEventListener("keydown", onKey); addEventListener("keyup", onKeyUp);
     document.addEventListener("visibilitychange", onVis); document.addEventListener("contextmenu", stop); document.addEventListener("copy", stop);

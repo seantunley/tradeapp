@@ -155,9 +155,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         if (!cancelled && (stored === "dark" || stored === "light")) {
           setModeState(stored);
         }
-      } catch {
-        // Ignore — dark stays as default.
-      } finally {
+      } catch { /* silent-ok: a display preference: dark stays the default */ } finally {
         if (!cancelled) setReady(true);
       }
     })();
@@ -168,13 +166,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setMode = useCallback((m: ThemeMode) => {
     setModeState(m);
-    AsyncStorage.setItem(STORAGE_KEY, m).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY, m).catch(() => {});  // silent-ok: a display preference: the screen already shows the choice, only the next start forgets it
   }, []);
 
   const toggle = useCallback(() => {
     setModeState((prev) => {
       const next: ThemeMode = prev === "dark" ? "light" : "dark";
-      AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {});
+      AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {});  // silent-ok: a display preference: the screen already shows the choice, only the next start forgets it
       return next;
     });
   }, []);

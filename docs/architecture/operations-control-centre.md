@@ -523,6 +523,10 @@ Operate > Controls gathers the fixes. Each one needs a security operator signed 
 
 Speed and cost: the remediation read is one small query when Controls, Database or an Assign form opens, never polled. Kill-switch checks are in-memory. No paid call, no new table or index.
 
+## Silent telemetry, said so (#323)
+
+The read meter's optional byte size and the client performance sender stay best effort, and now say why in the code (`silent-ok`), so the app's check for hidden errors passes without reporting telemetry about telemetry.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -567,6 +571,7 @@ Speed and cost: the remediation read is one small query when Controls, Database 
 | 2026-12-16 | 3.33 | Fixing from the console: kill switches, stopping a query, blocking an address, assigning an incident and Railway links (#96). Scoped to this change. |
 | 2026-12-16 | 3.34 | Stopping a statement names the exact run the console showed and re-checks it when signalling (#96 review). Only that row and bullet were checked. |
 | 2026-12-16 | 3.35 | The Stop form pins the chosen run and closes when the pid moves on (#96 re-review). Only that bullet was checked. |
+| 2026-12-16 | 3.36 | Telemetry catches explained (#323). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

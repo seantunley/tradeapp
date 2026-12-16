@@ -62,7 +62,7 @@ Local Chromium measurements used the shared web picker, a 123-make fixture, an e
 
 All twelve moved with positive separation in each sample, including separate 1.7 second runs with all twelve marked as favourites. Reduced motion at 390 px gave zero displacement. These checks cover web rendering only. Revert the #1270 picker and test changes together to restore adaptive page counts. No asset rebuild or data change is needed.
 
-A like plays a short pop. A favourite plays a brighter double pop. A pass or removal plays a lower sound. The device remembers mute locally. Three original, synthesised mono WAV clips play via [browser audio](../../mobile/src/redesign/give/useBubblePop.web.ts) or [Expo Audio](../../mobile/src/redesign/give/useBubblePop.ts). No music, recording, background playback or server audio preference is involved.
+A like plays a short pop. A favourite plays a brighter double pop. A pass or removal plays a lower sound. The device remembers mute locally. Three original, synthesised mono WAV clips play via [browser audio](../../mobile/src/redesign/give/useBubblePop.web.ts) or [Expo Audio](../../mobile/src/redesign/give/useBubblePop.ts). No music, recording, background playback or server audio preference is involved. A sound that won't play (a browser blocking autoplay) and a mute choice that can't be saved stay silent on purpose, with the reason beside each in the code (`silent-ok`, #323): neither changes what the screen shows.
 
 ## Order and explanations
 

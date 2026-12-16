@@ -246,9 +246,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       if (loadedDraftId) {
         try {
           await apiFetch(`/api/drafts/${loadedDraftId}`, { method: "DELETE" });
-        } catch {
-          /* non-blocking */
-        }
+        } catch { /* silent-ok: apiFetch reports a failed request; a leftover draft can be deleted from the list */ }
       }
       // Aug 2026 fix: reset every form field back to its initial
       // state BEFORE navigating so the tab-router's cached submit
@@ -315,7 +313,7 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
             if (msg) {
               parts.push(loc ? `${loc}: ${msg}` : String(msg));
             } else {
-              try { parts.push(JSON.stringify(entry)); } catch { /* skip */ }
+              try { parts.push(JSON.stringify(entry)); } catch { /* silent-ok: an entry that can't be shown as text is left out of the message */ }
             }
           }
         }

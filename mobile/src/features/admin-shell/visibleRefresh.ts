@@ -31,7 +31,7 @@ export function startVisibleRefresh(
     lastStart = Date.now();
     if (badgeScope) badgeStart = { scope: badgeScope, at: lastStart };
     try { await read(); }
-    catch { /* caller reports failures; a rejected read must not stop future checks */ }
+    catch { /* silent-ok: the caller reports failures; a rejected read must not stop future checks */ }
     finally { running = false; schedule(); }
   }
   const unsubscribe = every === null ? () => {} : subscribe(() => {

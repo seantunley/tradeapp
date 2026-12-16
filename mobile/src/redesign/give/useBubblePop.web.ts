@@ -18,6 +18,6 @@ export function useBubblePop() {
     const player = sounds.current[vote === 2 ? 2 : vote === 1 ? 1 : 0];
     if (!player) return;
     player.currentTime = 0;
-    void player.play().catch(() => {});
+    void player.play().catch(() => {});  // silent-ok: a feedback sound that will not play (a browser blocking autoplay) changes nothing on screen
   };
 }

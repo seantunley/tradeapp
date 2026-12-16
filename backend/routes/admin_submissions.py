@@ -6,7 +6,6 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-import docstore
 import trash
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -369,9 +368,10 @@ async def admin_decline(
         "price_notes": None,
         "priced_at": None,
     }
-    await db.submissions.update_one({"id": sub_id}, {"$set": update})
-    await business_events.emit("submission.declined", f"{sub.get('reference') or sub_id} declined: no offer will be made",
-                               "submissions", sub_id, dealership_id=sub.get("dealership_id"))
+    async with business_events.change():  # the change and its named event commit together (#326)
+        await db.submissions.update_one({"id": sub_id}, {"$set": update})
+        await business_events.emit("submission.declined", f"{sub.get('reference') or sub_id} declined: no offer will be made",
+                                   "submissions", sub_id, dealership_id=sub.get("dealership_id"))
     try:
         await send_push(
             recipients=[sub["dealer_id"]],
@@ -398,7 +398,7 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
     # names them.
     from core import photo_store
     await photo_store.tables()
-    async with docstore.transaction(db):
+    async with business_events.change():  # the move and its named event commit together (#326)
         if await points_already_spent(sub_id):
             raise HTTPException(409, "A reward point from this submission has already been spent on a voucher, "
                                      "so it can't be deleted.")
@@ -413,8 +413,8 @@ async def admin_delete_submission(sub_id: str, current: dict = Depends(require_a
                      ("reward_ledger", {"sub_id": sub_id}), ("stored_documents", {"submission_id": sub_id}),
                      ("market_estimate_history", {"submission_id": sub_id})],
         )
-    await business_events.emit("submission.deleted", f"Submission {sub.get('reference') or sub_id} moved to the trash",
-                               "submissions", sub_id, trash_id=entry and entry["id"])
+        await business_events.emit("submission.deleted", f"Submission {sub.get('reference') or sub_id} moved to the trash",
+                                   "submissions", sub_id, trash_id=entry and entry["id"])
     return {"status": "deleted", "trash_id": entry and entry["id"]}
 
 

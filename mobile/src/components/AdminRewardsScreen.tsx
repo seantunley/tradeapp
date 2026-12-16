@@ -129,9 +129,7 @@ export default function AdminRewardsScreen() {
       try {
         const p = await apiFetch("/api/admin/reward-redemptions?status=pending");
         pending = (p.redemptions || []).length;
-      } catch {
-        /* ignore: badge just won't show */
-      }
+      } catch { /* silent-ok: apiFetch reports a failed request; the badge just doesn't show */ }
     }
     return { redemptions: res.redemptions || [], pending };
   }, [filter]);

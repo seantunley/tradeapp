@@ -28,6 +28,7 @@ function failSheet() {
 
 export function warmPickerArt(bodies: boolean) {
   if (bodies) {
+    // silent-ok: a warm-up only; a photo that fails to prefetch loads normally when the picker shows it
     for (const photo of photos) void Image.prefetch(Asset.fromModule(photo).uri).catch(() => {});
   } else if (!sheetFailed) {
     void Image.prefetch(sheet).catch(failSheet);

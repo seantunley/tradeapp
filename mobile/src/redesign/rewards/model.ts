@@ -58,7 +58,7 @@ const flying = new Set<string>();
 /** One redeem or resume at a time per stored attempt, across remounts: each waits for the one before it. */
 function serial<T>(store: string, op: () => Promise<T>): Promise<T> {
   const next = (tails.get(store) ?? Promise.resolve()).then(op);
-  tails.set(store, next.catch(() => undefined));
+  tails.set(store, next.catch(() => undefined));  // silent-ok: the caller gets this promise and its error; this copy only keeps the queue going
   return next;
 }
 
@@ -90,7 +90,7 @@ export function makeRedeemer(post: (key: string, body: RedeemBody) => Promise<Re
       return made;
     } catch (e) {
       if (!isUnconfirmed(e)) { await clearIf(store, key); throw e; }
-      const found = await lookup(key).catch(() => null);
+      const found = await lookup(key).catch(() => null);  // silent-ok: apiFetch reports a failed request; with no answer the attempt stays unconfirmed and is sent again with the same key
       if (found) { await clearIf(store, key); return found; }
       throw e; // kept: the retry sends the same key and body
     }
@@ -109,7 +109,7 @@ export function makeRedeemer(post: (key: string, body: RedeemBody) => Promise<Re
     resume: () => serial(store, async (): Promise<{ made: Redemption | null; pending: MoneyAttempt<RedeemBody> | null }> => {
       const a = await loadUnconfirmed<RedeemBody>(store);
       if (!a) return { made: null, pending: null };
-      const found = await lookup(a.key).catch(() => null);
+      const found = await lookup(a.key).catch(() => null);  // silent-ok: apiFetch reports a failed request; with no answer the attempt stays unconfirmed and is offered again
       if (!found) return { made: null, pending: a };
       await clearIf(store, a.key);
       return { made: found, pending: null };

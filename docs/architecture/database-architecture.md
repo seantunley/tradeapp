@@ -566,6 +566,10 @@ In [docstore](../../backend/docstore/__init__.py), `join_transaction=True` requi
 
 The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined and already covered submissions before sorting. Startup prepares `cover_declines` with `submissions` and `cover_offers` for the joined query. The new `cover_preferences` collection keeps one user-keyed row outside authentication reads. The optional history read uses existing activity rows. A bounded cache holds only aggregate history and the ranked IDs, and a cache hit re-reads current eligible rows.
 
+## No write without the audit hook (#324)
+
+`docstore` refuses an insert, update, replace, delete or drop that would change something while no audit hook is installed (`UnauditedWrite`), inside the write's own transaction, so nothing lands. A write that changes nothing writes nothing and is not refused. The opt-out is named in the call: `allow_unaudited(reason)` for a whole process (the test suites) or `with unaudited(reason):` for one step. The owner job (`scripts/database_roles.py`) uses the second for its own record in `migrations`, because it never loads the server. Cost: one comparison in memory per write.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -609,3 +613,4 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 | 2026-12-16 | 2.32 | Added “VIN match warning (#1044)”. Only this section was checked. |
 | 2026-12-16 | 2.33 | `check_unavailable` on `vin_mismatch` (#1044 review). Only this section was checked. |
 | 2026-12-16 | 2.34 | A legacy dealer's first dealership: one conditional update matching every identity field (#363 review). Only this section was checked. |
+| 2026-12-16 | 2.35 | Writes refused with no audit hook; the owner job's named opt-out (#324). Only this section was checked. |

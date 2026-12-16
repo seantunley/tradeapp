@@ -74,7 +74,7 @@ async function flush() {
       events = [];
     }
   }
-  catch { /* telemetry is best effort: no retry or recursive report */ }
+  catch { /* silent-ok: telemetry is best effort: no retry and no recursive report */ }
   finally {
     clearTimeout(timeout);
     if (active === controller) {

@@ -198,9 +198,7 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
                         try {
                           await apiFetch(`/api/drafts/${d.id}`, { method: "DELETE" });
                           setDrafts((prev) => prev.filter((x) => x.id !== d.id));
-                        } catch {
-                          /* silent */
-                        }
+                        } catch { /* silent-ok: apiFetch reports a failed request; the draft stays in the list, so the person sees it wasn't deleted */ }
                       }}
                     >
                       <Ionicons name="trash-outline" size={16} color={colors.danger} />

@@ -4,6 +4,7 @@ import { StyleSheet, View, StyleProp, ViewStyle, ImageStyle } from "react-native
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useRouter } from "expo-router";
 import { useTheme, type Palette } from "@/src/theme/ThemeContext";
+import { reportCaught } from "@/src/utils/reportError";
 
 type Props = {
   /**
@@ -70,9 +71,7 @@ export default function BrandLogo({ size = "md", style, containerStyle, testID, 
         onPress={() => {
           try {
             router.push("/(app)" as any);
-          } catch {
-            /* no-op */
-          }
+          } catch (caught) { reportCaught("open home from the logo")(caught); }
         }}
         activeOpacity={0.75}
         accessibilityRole="link"
