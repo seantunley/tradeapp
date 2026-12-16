@@ -218,7 +218,9 @@ export function ScanRedesign() {
   const note = !web || live || gallery ? null
     : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
     : reader === "failed" ? "The barcode reader couldn't load. Capture takes a photo of the disc instead."
-    : !possible || String(permission?.status) === "denied" ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead."
+    // Plain words, and the real reason: camera access refused, or no camera on this page (#417).
+    : possible && String(permission?.status) === "denied" ? "Camera access is off for this site. Turn it on in your browser's settings, or Capture takes a photo of the disc instead."
+    : !possible ? "Your camera isn't available here. Capture takes a photo of the disc instead."
     : null;
   const onReady = web ? () => setCam((c) => (c === "failed" ? c : "ready")) : undefined; // a failure stays
   const onFail = web ? () => setCam("failed") : undefined;
