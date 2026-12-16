@@ -161,7 +161,8 @@ flowchart TD
   C --> S[SessionCookieMiddleware]
   S --> U[GovernanceMiddleware]
   U --> T[ThreatMiddleware]
-  T --> R[FastAPI routing and dependency validation]
+  T -->|Registered console request or other normal traffic| R[FastAPI routing and dependency validation]
+  T -->|Decoy request| D[Record finding and return 404]
   R --> H[Handler and domain services]
 ```
 
@@ -177,7 +178,7 @@ flowchart TD
 | CORSMiddleware | exact origins, allow credentials, GET/POST/PUT/PATCH/DELETE, explicitly allowed Authorization, Content-Type, Idempotency-Key, X-Dealership-Id, X-Session-Transport |
 | SessionCookieMiddleware | Optional host-only cookie to Authorization conversion; cookie-authenticated writes require trusted Origin and transport header |
 | GovernanceMiddleware | Request correlation, actor attribution, audit, logged failures |
-| ThreatMiddleware | Detection inside governance context; not managed Cloudflare WAF |
+| ThreatMiddleware | Detection inside the governance context. [Server setup](../../backend/server.py) passes the exact Backup NOC methods and paths to [the detector](../../backend/core/threat.py) at startup. These requests still pass through the normal identity and access checks (#1185). |
 | FastAPI routes | Path, query, typed body/dependency validation then business logic; explicit error mapping |
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.
@@ -892,7 +893,8 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 | 2026-12-16 | 3.66 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
 | 2026-12-16 | 3.67 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
 | 2026-12-16 | 3.68 | Lookup records' `by` null when unknown; reused older answers leave `mm_used` out; `price_found_by` (#1182). Only these two paragraphs were checked. |
-| 2026-12-16 | 3.69 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
+| 2026-12-16 | 3.69 | Document how the five registered Backup NOC requests reach normal API access checks (#1185). |
+| 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 
