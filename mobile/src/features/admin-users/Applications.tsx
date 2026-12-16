@@ -55,14 +55,14 @@ function History({ items }: { items: Exchange[] }) {
   if (!items.length) return null;
   return <View style={{ gap: 10, paddingVertical: 12 }} testID="application-history">
     <Text style={{ color: c.text, fontWeight: "600", fontSize: 15 }}>Questions and answers</Text>
-    {items.map((item) => <View key={item.id} style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 10, gap: 6 }}>
+    {items.map((item, i) => <View key={item.id} style={{ borderTopWidth: 1, borderColor: c.border, paddingTop: 10, gap: 6 }}>
       <Text style={muted}>{"Asked " + sastLocaleString(item.asked_at, "en-ZA")}</Text>
       <Text selectable style={{ color: c.text, fontSize: 15 }}>{item.message}</Text>
       {item.replied_at ? <>
         <Text style={muted}>{"Answered " + sastLocaleString(item.replied_at, "en-ZA")
           + (item.documents ? ` · ${item.documents} ${item.documents === 1 ? "document" : "documents"} added` : "")}</Text>
         <Text selectable style={{ color: c.text, fontSize: 15 }}>{item.reply}</Text>
-      </> : <Text style={muted}>No answer yet</Text>}
+      </> : <Text style={muted}>{i < items.length - 1 ? "Not answered: a later question replaced it" : "No answer yet"}</Text>}
     </View>)}
   </View>;
 }

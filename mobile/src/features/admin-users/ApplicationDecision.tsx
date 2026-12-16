@@ -275,7 +275,7 @@ function RequestInfoForm({ applicant, close, hold, onDone }:
         <DialogButton label={busy ? "Sending…" : "Send question"} kind="default" onPress={() => { void send(); }} disabled={busy}
           testID="info-confirm" />
       </>}>
-      <DialogField label="What do you need?" value={message} maxLength={1000} editable={!busy} autoFocus multiline
+      <DialogField label="What do you need?" value={message} maxLength={1000} editable={!busy} autoFocus multiline numberOfLines={4}
         autoCapitalize="sentences" onChangeText={(v) => { setMessage(v.replace(/[<>]/g, "")); setError(null); }}
         testID="info-message" />
       {error ? <Text style={[s.note, { color: c.danger }]} role="alert" testID="info-error">{error}</Text> : null}
