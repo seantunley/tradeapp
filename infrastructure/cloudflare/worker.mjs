@@ -128,7 +128,19 @@ function inspectRequest(request, url) {
   return null;
 }
 
-function rateLimited(category) {
+// Development only. Emit one fixed decision per screened request. No URL, user,
+// address or request data reaches the dataset. Observability cannot change access.
+function recordDecision(env, decision) {
+  try {
+    env.TRADEAPP_DEV_SIGNALS?.writeDataPoint({ indexes: ["dev-v1"], blobs: [decision] });
+  } catch {
+    // A missing or unavailable dataset must not affect the original response.
+  }
+}
+
+function rateLimited(category, env) {
+  recordDecision(env, category === "authentication" ? "auth" :
+    category === "sensitive_operations" ? "sensitive" : "api");
   console.warn(JSON.stringify({
     event: "rate_limit_exceeded",
     category,
@@ -208,7 +220,7 @@ async function enforceRateLimits(request, env, url, visitorIp) {
       if (typeof result?.success !== "boolean") {
         return limiterFailure("rate_limiter_invalid_response", category);
       }
-      if (!result.success) return rateLimited(category);
+      if (!result.success) return rateLimited(category, env);
     } catch {
       return limiterFailure("rate_limiter_unavailable", category);
     }
@@ -285,17 +297,38 @@ export default {
     // Screen frontend and API requests before contacting either origin.
     const rejected = inspectRequest(request, publicUrl);
 
-    if (rejected) return rejected;
+    if (rejected) {
+      recordDecision(env, "screened");
+      return rejected;
+    }
 
     const isApi =
       publicUrl.pathname === "/api" ||
       publicUrl.pathname.startsWith("/api/");
+
+    // Optional, development only. The existing gateway remains the public origin.
+    // Send the static service no cookies, identity headers or query strings.
+    if (!isApi && env.WEB_DEV) {
+      recordDecision(env, "passed");
+      const url = new URL(publicUrl);
+      url.search = "";
+      const headers = new Headers();
+      for (const key of ["Accept", "Range", "If-Range", "If-None-Match", "If-Modified-Since"]) {
+        if (request.headers.has(key)) headers.set(key, request.headers.get(key));
+      }
+      try {
+        return await env.WEB_DEV.fetch(new Request(url, { method: request.method, headers }));
+      } catch {
+        return unavailable("Web application temporarily unavailable.", 502);
+      }
+    }
 
     const secret = isApi
       ? env.TRADEAPP_ORIGIN_SECRET
       : env.VERCEL_PROTECTION_BYPASS;
 
     if (!secret) {
+      recordDecision(env, "proxy_missing");
       return unavailable("Proxy secret is not configured.");
     }
 
@@ -306,6 +339,7 @@ export default {
       visitorIp = request.headers.get("CF-Connecting-IP");
 
       if (!visitorIp) {
+        recordDecision(env, "ip_missing");
         return unavailable("Visitor IP is unavailable.");
       }
 
@@ -316,8 +350,13 @@ export default {
         visitorIp
       );
 
-      if (blocked) return blocked;
+      if (blocked) {
+        // rateLimited already recorded the category for this 429.
+        if (blocked.status === 503) recordDecision(env, "unavailable");
+        return blocked;
+      }
     }
+    recordDecision(env, "passed");
 
     // Versioned internal cache namespace prevents reuse of older cache entries.
     const edgeCached = !isApi && allowEdgeCache(publicUrl, request);

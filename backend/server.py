@@ -608,6 +608,7 @@ async def seed_data():
 @app.on_event("shutdown")
 async def shutdown_db_client():
     ops_readiness.STATE["draining"] = True  # first: the load balancer stops sending traffic here
+    await running_costs.tokens.flush()
     await governance.flush()
     from routes import scan_events
     await scan_events.stop_writer()  # #261: queued decode events written (briefly), then the writer stopped

@@ -14,8 +14,8 @@ class Missing(Exception):
     """Not configured for this installation."""
 
 
-def setting(key):
-    value = os.environ.get(key, "").strip()
+def setting(value):
+    value = (value or "").strip()
     if not value:
         raise Missing()
     return value
@@ -66,11 +66,11 @@ async def billing_lines(response):
 
 
 async def vercel(http, end):
-    project, team = setting("OPS_VERCEL_PROJECT_ID"), setting("OPS_VERCEL_TEAM_ID")
+    project, team = setting(os.getenv("OPS_VERCEL_PROJECT_ID")), setting(os.getenv("OPS_VERCEL_TEAM_ID"))
     # The billing day starts in Pacific time. Keep the last ten fully closed days.
     amounts = {}
     params = {"teamId": team, "from": iso(end - timedelta(days=12)), "to": iso(end)}
-    headers = {"Authorization": "Bearer " + setting("COST_VERCEL_TOKEN")}
+    headers = {"Authorization": "Bearer " + setting(os.getenv("COST_VERCEL_TOKEN"))}
     async with http.stream("GET", "https://api.vercel.com/v1/billing/charges", params=params, headers=headers,
                            extensions={"ops_analytics": True}) as response:
         response.raise_for_status()
@@ -116,13 +116,13 @@ RAIL_QUERY = """query Costs($workspace: String!, $start: DateTime!, $end: DateTi
 
 
 async def railway(http, end):
-    core = setting("COST_RAILWAY_PROJECT_ID")
+    core = setting(os.getenv("COST_RAILWAY_PROJECT_ID"))
     trial = os.getenv("COST_RAILWAY_TRIAL_ID", "").strip()
     if core == trial:
         raise ValueError()
     start = end - timedelta(days=7)
-    payload = await read(http, "https://backboard.railway.com/graphql/v2", setting("COST_RAILWAY_TOKEN"),
-                         query={"query": RAIL_QUERY, "variables": {"workspace": setting("COST_RAILWAY_WORKSPACE_ID"),
+    payload = await read(http, "https://backboard.railway.com/graphql/v2", setting(os.getenv("COST_RAILWAY_TOKEN")),
+                         query={"query": RAIL_QUERY, "variables": {"workspace": setting(os.getenv("COST_RAILWAY_WORKSPACE_ID")),
                                                                    "start": iso(start), "end": iso(end)}})
     data = payload["data"]
     plan = data["workspace"]["plan"]
@@ -141,14 +141,14 @@ NEON_METRICS = ("compute_unit_seconds", "root_branch_bytes_month", "child_branch
 
 
 async def neon(http, end):
-    projects = {p.strip() for p in setting("COST_NEON_PROJECT_IDS").split(",") if p.strip()}
+    projects = {p.strip() for p in setting(os.getenv("COST_NEON_PROJECT_IDS")).split(",") if p.strip()}
     if not 1 <= len(projects) <= 10:
         raise ValueError()
     start = end - timedelta(days=7)
-    params = {"org_id": setting("COST_NEON_ORG_ID"), "from": iso(start), "to": iso(end),
+    params = {"org_id": setting(os.getenv("COST_NEON_ORG_ID")), "from": iso(start), "to": iso(end),
               "granularity": "daily", "metrics": ",".join(NEON_METRICS), "project_ids": ",".join(sorted(projects))}
     value = await read(http, "https://console.neon.tech/api/v2/consumption_history/v2/projects",
-                       setting("COST_NEON_API_KEY"), params=params)
+                       setting(os.getenv("COST_NEON_API_KEY")), params=params)
     totals = []
     plans = set()
     seen = set()
@@ -199,15 +199,15 @@ R2_QUERY = """query Costs($account: String!, $start: Time!, $end: Time!, $bucket
 
 async def cloudflare(http, end):
     start = end - timedelta(days=7)
-    token = setting("OPS_CF_ANALYTICS_TOKEN")
-    variables = {"account": setting("OPS_CF_ACCOUNT_ID"), "start": iso(start), "end": iso(end)}
+    token = setting(os.getenv("OPS_CF_ANALYTICS_TOKEN"))
+    variables = {"account": setting(os.getenv("OPS_CF_ACCOUNT_ID")), "start": iso(start), "end": iso(end)}
 
     async def query(document, **extra):
         payload = await read(http, "https://api.cloudflare.com/client/v4/graphql", token,
                              query={"query": document, "variables": {**variables, **extra}})
         return payload["data"]["viewer"]["accounts"][0]
 
-    account = await query(WORKER_QUERY, name=setting("OPS_CF_WORKER"))
+    account = await query(WORKER_QUERY, name=setting(os.getenv("OPS_CF_WORKER")))
     days = account["workersInvocationsAdaptive"]
     if not days or len(days) > 7:
         raise ValueError()
@@ -249,8 +249,8 @@ def _aws(start, end, tag):
     # No ambient credentials, no account-wide fallback, one paid page at most.
     with get_session().create_client(
         "ce", region_name="us-east-1", endpoint_url="https://ce.us-east-1.amazonaws.com",
-        aws_access_key_id=setting("COST_AWS_ACCESS_KEY_ID"),
-        aws_secret_access_key=setting("COST_AWS_SECRET_ACCESS_KEY"),
+        aws_access_key_id=setting(os.getenv("COST_AWS_ACCESS_KEY_ID")),
+        aws_secret_access_key=setting(os.getenv("COST_AWS_SECRET_ACCESS_KEY")),
         aws_session_token=os.getenv("COST_AWS_SESSION_TOKEN") or None,
         config=Config(connect_timeout=3, read_timeout=7, retries={"total_max_attempts": 1}),
     ) as ce:
@@ -273,7 +273,7 @@ async def aws(http, end):
     if os.getenv("COST_AWS_ENABLED") != "1":
         raise Missing()
     until = end - timedelta(days=1)
-    return await asyncio.to_thread(_aws, until - timedelta(days=7), until, setting("COST_AWS_PROJECT_TAG"))
+    return await asyncio.to_thread(_aws, until - timedelta(days=7), until, setting(os.getenv("COST_AWS_PROJECT_TAG")))
 
 
 SOURCES = {"vercel": vercel, "railway": railway, "neon": neon, "cloudflare": cloudflare,

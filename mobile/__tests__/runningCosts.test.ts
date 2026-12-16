@@ -1,3 +1,4 @@
+import { expect, it } from "@jest/globals";
 import { type CostBook, subtotal, csv, dailyForecast } from "../src/features/operations/costs/model";
 
 const book = {

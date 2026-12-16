@@ -1,4 +1,6 @@
 import React from "react";
+import { development, readWorker, workerDetail } from "./worker";
+import { WorkerMetrics, WorkerTraffic, WorkerDecisions } from "./WorkerPanels";
 import { investigation, type Control } from "./investigation";
 import { Icon, type Glyph } from "../wall/Icon";
 import { Dot, Head } from "../wall/parts";
@@ -30,6 +32,8 @@ export type Detail = {
   rows: Reading[];
   selected?: Reading;
   coverage?: boolean;
+  worker?: boolean;
+  checks?: [string, string][];
   keys?: string[];
   at?: number;
 };
@@ -74,6 +78,7 @@ function series(d: Dataset, rows: Reading[], keys: string[], feed?: EdgeFeed) {
   return bins;
 }
 export function Metrics({ d, rows, open }: WallProps) {
+  const worker = development(d);
   const items: [string, Glyph, string[], Tone, EdgeFeed?][] = [
     ["Failed passwords", "KeyRound", ["failure"], "red"],
     ["Sign-in locks", "LockKeyhole", ["lock"], "amber"],
@@ -83,7 +88,7 @@ export function Metrics({ d, rows, open }: WallProps) {
   ];
   return (
     <section className="metrics" aria-label="Security readings">
-      {items.map(([title, icon, keys, colour, feed]) => {
+      {items.slice(0, worker ? 2 : items.length).map(([title, icon, keys, colour, feed]) => {
         const n = feed
           ? edgeTotal(d, feed, keys)
           : d.sources.audit === "unavailable"
@@ -122,6 +127,7 @@ export function Metrics({ d, rows, open }: WallProps) {
           </button>
         );
       })}
+      {worker && <WorkerMetrics d={d} rows={rows} open={open} sample={worker} />}
     </section>
   );
 }
@@ -210,6 +216,8 @@ export function Passwords({ d, rows, open }: WallProps) {
   );
 }
 export function EdgeMap({ d, rows, open }: WallProps) {
+  const sample = development(d);
+  if (sample) return <WorkerTraffic sample={sample} d={d} rows={rows} open={open} />;
   const show = (title: string, keys?: string[]) =>
     open({
       ...investigation("Cloudflare", d),
@@ -354,14 +362,16 @@ export function Signals({ d, rows, open }: WallProps) {
   );
 }
 export function Timeline({ d, rows, open }: WallProps) {
-  const show = () =>
+  const worker = development(d);
+  const m = worker && readWorker(worker, d.end);
+  const show = () => worker ? open(workerDetail(worker, d, "Worker limits and sign-ins")) :
     open({
       title: "Attack timeline",
       text: "Both charts show 15 one-minute intervals. Each has its own scale. Complete Cloudflare minutes can lag behind application events.",
       rows: rows.filter((r) => ["edge_block", "failure", "ddos"].includes(r.kind)),
     });
   const line = (title: string, key: string, colour: Tone, feed?: EdgeFeed) => {
-    const values = series(d, rows, [key], feed),
+    const values = m && feed ? m.limited : series(d, rows, [key], feed),
       peak = Math.max(0, ...values.map((v) => v ?? 0)),
       missing = values.every((v) => v == null);
     return (
@@ -371,7 +381,7 @@ export function Timeline({ d, rows, open }: WallProps) {
             <Dot tone={colour} />
             <b>{title} / min</b>
           </span>
-          <span>{missing ? "No samples" : "Peak " + number(peak)}</span>
+          <span>{missing ? "No samples" : "Peak " + (m && feed ? m.outcome(peak) : number(peak))}</span>
         </span>
         <span className="sec-plot">
           {missing ? (
@@ -386,14 +396,14 @@ export function Timeline({ d, rows, open }: WallProps) {
   return (
     <section className="panel tf">
       <Head
-        title="Attack timeline"
+        title={worker ? "Limits & sign-ins" : "Attack timeline"}
         icon="ChartNoAxesCombined"
         meta="15 min"
         action="Explore"
         onClick={show}
       />
       <button className="charts" onClick={show}>
-        {line("Edge blocks", "edge_block", "blue", "firewall")}
+        {line(worker ? "Rate limited" : "Edge blocks", "edge_block", "blue", "firewall")}
         {line("Failed passwords", "failure", "red")}
         <span className="axis">
           {[15, 10, 5, 0].map((n) => (
@@ -405,6 +415,7 @@ export function Timeline({ d, rows, open }: WallProps) {
   );
 }
 export function Crawlers({ d, rows, open }: WallProps) {
+  const sample = development(d);
   const total = edgeTotal(d, "crawlers"),
     denied = edgeTotal(d, "crawlers", ["crawler_denied"]);
   const percent = total && denied != null ? Math.round((denied * 100) / total) : null;
@@ -419,6 +430,7 @@ export function Crawlers({ d, rows, open }: WallProps) {
   const list = rows.filter((r) => r.kind === "automation");
   return (
     <section className="panel db">
+      {sample ? <WorkerDecisions sample={sample} d={d} rows={rows} open={open} /> : <>
       <Head
         title="AI & automation"
         icon="Bot"
@@ -462,6 +474,7 @@ export function Crawlers({ d, rows, open }: WallProps) {
           ))}
         </span>
       </button>
+      </>}
       <button
         className="botobserved"
         onClick={() =>

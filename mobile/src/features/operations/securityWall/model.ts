@@ -35,7 +35,16 @@ export type EdgeGroup = {
   status: "sampled" | "empty" | "limited" | "unavailable";
   points: [number, string, number][];
 };
+export type Decision = "passed" | "auth" | "api" | "sensitive" | "screened" | "unavailable" | "proxy_missing" | "ip_missing";
+type SourceState = "available" | "no_data" | "unavailable" | "not_configured";
+export type WorkerSample = {
+  start: number; end: number;
+  traffic: { status: SourceState; requests?: number; errors?: number; subrequests?: number;
+    cpu_p99_ms?: number | null; minutes?: [number, number, number][] };
+  decisions: { status: SourceState; sampled?: boolean; points?: [number, Decision, number][] };
+};
 export type Dataset = {
+  worker?: WorkerSample;
   start: number;
   end: number;
   replay: boolean;

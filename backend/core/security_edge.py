@@ -93,6 +93,11 @@ def missing_inputs():
     return [label for label, value in zip(("zone", "host", "token"), _settings()) if not value]
 
 
+def zone_unconfigured() -> bool:
+    """Even one configured value means the operator intends to use the domain feed."""
+    return not any(_settings())
+
+
 async def read_edge(replay: bool, end: int) -> dict:
     zone, host, token = _settings()
     if not (host and zone and token):

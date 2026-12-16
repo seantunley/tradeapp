@@ -276,7 +276,7 @@ The same settings cover photos on reconditioning lines. `PHOTO_UPLOAD_HOURS` is 
 
 ## Operations Worker analytics (#1043)
 
-The server reads these settings only for the administrator's Worker panel. All default to empty. Configure all three together on the intended backend. No client build setting, zone migration or write access is needed.
+The server reads these settings for administrator Worker metrics and, in development, the [Security NOC](../modules/security-noc.md). All default to empty. Configure all three together on the intended backend. No client build setting, zone migration or write access is needed.
 
 | Backend name | Accepted value | Handling |
 |---|---|---|
@@ -289,6 +289,13 @@ Leaving a field blank produces `not_configured` without an outbound request. Inv
 ## Days in the live feed (#1063)
 
 `COVER_FEED_DAYS` (14) is the default and `MAX_FEED_DAYS` the longest choice. The longest equals `ARCHIVE_AFTER_DAYS` (30). Both are constants in [core/config.py](../../backend/core/config.py), not environment variables. No deployment setting changes.
+
+## Test Worker counters (#1155)
+
+`TRADEAPP_DEV_SIGNALS` is an Analytics Engine binding on the development Worker only. It writes fixed decision categories to `tradeapp_test_decisions_v1`. The API reuses the read-only Worker account analytics credential above. Check GraphQL and Analytics Engine access independently. Do not grant deploy privileges. There is no new Railway secret.
+
+The fallback requires `APP_STAGE=development`, `OPS_CF_WORKER=tradeapp-test` and all three zone settings absent. Production defaults to the hostname feed. Omit the development binding and test script from production. Follow the [production checklist](deployment-and-release.md).
+
 ## Optional Cloudflare security analytics (#1053, in review)
 
 These settings belong only on the Railway API. All three must be present for the server to query the provider. Keep the separate Worker performance connection unchanged. No application user can override the chosen zone or host.
@@ -353,6 +360,35 @@ supplier is called.
 installed. Never the value, its length or any part of it. No environment was inspected or changed for this
 document; whether each hosted variable is set shows on the screen of that environment.
 
+## Vercel build skip (#1171, in review)
+
+`mobile/vercel.json` sets `ignoreCommand`. It reads two variables Vercel supplies to every build; neither is set by hand and neither is a secret.
+
+| Variable | Set by | Used for |
+| --- | --- | --- |
+| `VERCEL_GIT_COMMIT_REF` | Vercel | The branch being built. A named branch other than `main` is skipped. Blank: Vercel builds. |
+| `VERCEL_GIT_PREVIOUS_SHA` | Vercel | The last commit deployed for the branch. On `main` the build is skipped when `mobile/` is unchanged since it. Blank or unreachable: Vercel builds. |
+
+Vercel supplies both only while the project setting "Automatically expose System Environment Variables" is on (Project, Settings, Environment Variables). With it off both are blank and every push builds, on every branch: nothing breaks, but the saving is lost. Keep it on.
+
+See [deployment and release](deployment-and-release.md) for the rule and how to force a build.
+
+## Development web deployment (#1174)
+
+The [workflow](../../.github/workflows/ci.yml) has a separate development-only publisher. The settings below describe required setup, not evidence that GitHub already holds the values. Store the public variables at **repository** scope, so the unprivileged build can read them. Set the enable flag last.
+
+| Name | Source | Behavior |
+| --- | --- | --- |
+| `EXPO_PUBLIC_BACKEND_URL` | GitHub variable | Defaults to the existing tradeapp-test Worker address. The deploy gate requires the approved address and checks that the bundle includes it. Update the CSP and gate together if the address moves. |
+| `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | GitHub variable | Public site key of the development widget registered for the gateway. Required for retention. Never use the verification secret. |
+| `EXPO_PUBLIC_APP_ECONOMY_MODE` | GitHub variable | Match the development client setting. A change requires a fresh export. |
+| `CLOUDFLARE_ACCOUNT_ID` | GitHub variable | Account containing the development web origin. |
+| `CLOUDFLARE_WEB_DEV_TOKEN` | GitHub environment secret | Restrict the cloudflare-web-dev environment to main. Use Workers Scripts Write for this account only. Rotation is tracked in the [register](../../backend/core/secrets_register.py). No runtime or PR receives this value. |
+| `CLOUDFLARE_WEB_DEV_ENABLED` | GitHub variable | Absent or anything other than true disables retention and automatic deployment. |
+| `WEB_DEV` | Development gateway service binding | Bound to `tradeapp-web-dev` on development gateway v14 on 16 December 2026. Removing it selects the retained Vercel fallback. |
+
+Keep the gateway's existing origin credentials and limiter bindings. Do not reuse a monitoring token for deployment. See [release and recovery](deployment-and-release.md#cloudflare-development-web-origin-1174).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -382,6 +418,11 @@ document; whether each hosted variable is set shows on the screen of that enviro
 | 2026-12-15 | 2.19 | Secrets register: catalogue, cockpit screen and the CI check that keeps it complete (#1163). Only this section was written; the variable tables above were not re-verified. |
 | 2026-12-15 | 2.20 | Secrets register: split what CI checks from what the reviewer checks; sealed fields compared by full path (review of PR 1165). Only this section was reviewed. |
 | 2026-12-15 | 2.21 | Secrets register: nested sealed writes checked by provider and field together (second review of PR 1165). Only this row was checked. |
+| 2026-12-16 | 2.22 | Vercel build skip: the two Vercel-supplied variables `ignoreCommand` reads (#1171). Only this section was reviewed. |
+| 2026-12-16 | 2.23 | Vercel build skip: the project setting that supplies the variables; blank builds (review of PR 1172). Only this section was reviewed. |
+| 2026-12-16 | 2.24 | Registered the GitHub deployment credential, controls and optional development service binding (#1174). Review limited to this section. |
+| 2026-12-16 | 2.25 | Registered the development counter and verified WEB_DEV and the main-only publishing environment (#1155, #1174). |
+
 
 ## Private cost dashboard · #1169
 

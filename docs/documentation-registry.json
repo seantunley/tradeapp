@@ -193,6 +193,7 @@
       "id": "deployment-and-release",
       "doc": "docs/architecture/deployment-and-release.md",
       "globs": [
+        "infrastructure/cloudflare/web/**",
         ".dockerignore",
         ".githooks/pre-commit",
         ".github/dependabot.yml",
@@ -259,6 +260,7 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
+        "mobile/scripts/vercel-ignore.sh",
         "mobile/tsconfig.json",
         "mobile/vercel.json",
         "mobile/yarn.lock",
@@ -815,6 +817,7 @@
       "globs": [
         "backend/core/security_edge.py",
         "backend/core/security_wall.py",
+        "backend/core/security_worker.py",
         "backend/routes/security_ops.py",
         "mobile/src/features/operations/securityWall/**"
       ]
@@ -849,6 +852,10 @@
       "id": "testing-and-quality",
       "doc": "docs/architecture/testing-and-quality.md",
       "globs": [
+        "infrastructure/cloudflare/web/origin.test.mjs",
+        "infrastructure/cloudflare/web/validate.mjs",
+        ".github/scripts/web-export-needed.sh",
+        ".github/scripts/web-export-needed.test.mjs",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",

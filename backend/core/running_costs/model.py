@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from calendar import monthrange
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -74,7 +74,8 @@ def estimate(key, data, prefs, days):
             usd += (project["compute_unit_seconds"] / 3600 * prefs.neon_rate +
                     (storage * .35 + project.get("instant_restore_bytes_month", 0) * .20 +
                      project.get("snapshot_storage_bytes_month", 0) * .09) / 1e9) * days / 7
-            usd += max(0., project.get("public_network_transfer_bytes", 0) * days / 7e9 - 500) * .09
+        transfer = sum(p.get("public_network_transfer_bytes", 0) for p in data["projects"])
+        usd += max(0., transfer * days / 7e9 - 500) * .09
         return usd
     if key == "aws":
         return data["usage"] * days / 7
@@ -106,13 +107,35 @@ def snapshot(readings, prefs, now, meter=None):
             "missing": sum(x["usd"] is None for x in rows)}
 
 
+def close_month(book, meter):
+    """Update only the AI part. Keep the archived cloud figures and exchange rate."""
+    month = meter["month"]
+    year, number = map(int, month.split("-"))
+    days = monthrange(year, number)[1]
+    end = datetime(year, number, days, 23, 59, 59, tzinfo=timezone.utc)
+    prefs = effective(book.get("preferences", {}))
+    history = book.setdefault("history", {})
+    entry = history.setdefault(month, {"missing": len(ORDER), "trial": None, "total": 0,
+                                       "fx": prefs.fx, "at": end.isoformat(), "subscription": prefs.subscription})
+    prefs.production_model = entry.get("production_model", prefs.production_model)
+    prefs.volume = entry.get("volume", prefs.volume)
+    ai = tokens.summary(meter, end, prefs, days)
+    entry.update(ai=ai["monthly"], production=ai["production"],
+                 partial=bool(ai["missing"] or any(row["actual"] is None or row["production"] is None
+                                                  for row in ai["groups"])))
+    book["history"] = dict(sorted(history.items())[-12:])
+
+
 def record_month(book, now, meter):
+    if meter and meter["month"] < now.strftime("%Y-%m"):
+        close_month(book, meter)
     prefs = effective(book.get("preferences", {}))
     view = snapshot(book.get("readings", {}), prefs, now, meter)
     history = book.setdefault("history", {})
     history[view["month"]] = {k: view[k] for k in ("total", "trial", "missing")}
     ai = view["ai"]
     history[view["month"]].update(fx=prefs.fx, at=now.isoformat(), ai=ai["monthly"], production=ai["production"],
+                                  production_model=prefs.production_model, volume=prefs.volume,
                                   subscription=prefs.subscription, partial=bool(ai["missing"] or any(
                                       row["actual"] is None or row["production"] is None for row in ai["groups"])))
     book["history"] = dict(sorted(history.items())[-12:])

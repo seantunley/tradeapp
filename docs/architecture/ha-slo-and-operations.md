@@ -120,6 +120,12 @@ Use the [wall](operations-control-centre.md#noc-wall-1050) to locate a problem, 
 
 The Worker panel uses its own 15 completed minutes. A missing or delayed provider reading does not change readiness. The database trend collects successive round trips on the current instance and starts again when that instance changes. The dashboard alone cannot certify an availability objective. See the [recovery checks](disaster-recovery.md#interpreting-the-wall-during-recovery-1050).
 
+## Development traffic comparison (#1155)
+
+The Security NOC can show 15 minutes of Worker traffic alongside the previous 15 minutes. A rise to at least twice a baseline of 20 or more requests prompts investigation. It does not change availability, page the operator, or trigger failover. Compare the same minute with sign-ins and origin failures before classifying it. A screening refusal, a limiter failure and a Worker execution error measure different outcomes.
+
+The two Worker sources share a 60-second cache per API process. A provider interruption cannot veto application readiness. Missing intervals remain gaps. [Production activation](deployment-and-release.md) requires separate hostname verification.
+
 ## Interpreting security readings (#1053, in review)
 
 The security wall reports application evidence separately from sampled zone analytics. A late or denied feed cannot establish normal operation. Look at application availability, dealer workflows and origin errors separately when an HTTP DDoS signal appears. Compare identical UTC intervals, host filters and caps before drawing traffic conclusions. If a source repeatedly times out, measure the existing query plan and resource pressure before tuning. The four-second provider deadline and 4.5-second local deadline run concurrently.
@@ -157,7 +163,9 @@ The Email tile reflects the worst active send provider or failed connection chec
 | 2026-12-14 | Billing reading health (#1066). Review limited to this change. |
 | 2026-12-15 | Added daily evidence monitoring (#641). Review limited to this change. |
 | 2026-12-15 | Postmark acceptance, message refusals, connection checks and alert thresholds (#1141). Scoped review. |
+| 2026-12-15 | Added development Worker traffic interpretation (#1155). |
+
 
 ## Private cost dashboard · #1169
 
-[The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours. Token recording has its own lock and a short time budget. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+[The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours. Token writes run in bounded background batches. The owner lock serialises month closure with daily readings and budget edits. Shutdown drains the worker before the database closes. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

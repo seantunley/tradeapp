@@ -2,7 +2,7 @@
 import asyncio
 import json
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -50,8 +50,8 @@ def test_api_models_and_cache_units():
 def test_subscription_forecast_and_unknown_tokens(monkeypatch):
     from services.chatgpt_protocol import StreamReader
     monkeypatch.setenv("COST_OWNER_USER_ID", "test")
-    meter = AsyncMock()
-    monkeypatch.setattr(tokens, "persist", meter)
+    meter = Mock()
+    monkeypatch.setattr(tokens, "enqueue", meter)
 
     async def call():
         async with tokens.capture("chatgpt", "gpt-6-sol", "market_analysis"):
@@ -62,7 +62,7 @@ def test_subscription_forecast_and_unknown_tokens(monkeypatch):
         async with tokens.capture("chatgpt", "gpt-6-sol", "vehicle_insights"):
             tokens.observe(None, "never-record")
     asyncio.run(call())
-    first, second = [x.args[0] for x in meter.await_args_list]
+    first, second = [x.args[0] for x in meter.call_args_list]
     assert "never-record" not in str(first) + str(second)
     assert first["counts"]["cached"] == 100 and second["counts"] is None
     group = {**first, **first["counts"], "calls": 2, "missing": 1, "long": False}
@@ -126,10 +126,22 @@ def test_owner_only_revision_replay_and_encrypted_storage(monkeypatch):
             async with tokens.capture("openai_api", "gpt-5.2", "ad_blurb"):
                 tokens.observe({"prompt_tokens": 100, "completion_tokens": 40}, "gpt-5.2-2025-12-11")
         await asyncio.gather(record(), record())
+        await tokens.flush()
         response = (await api.get(PATH, headers=user)).json()
         assert response["ai"]["groups"][0]["calls"] == 2
         assert response["ai"]["groups"][0]["output"] == 80
         assert response["revision"] == 1
+        # First month starts at activation. The following one includes its quiet days.
+        row = {"model": "gpt-5.2", "provider": "openai_api", "purpose": "ad_blurb",
+               "counts": dict(input=1000000, output=0, cached=0, write5=0, write60=0)}
+        await store.write({}, "-tokens")
+        late = NOW.replace(day=31, hour=23)
+        january = NOW.replace(year=2027, month=1, day=4)
+        await tokens.persist([(row, NOW.replace(day=1)), (row, late), (row, january)])
+        await tokens.persist([(row, late)])
+        closed = (await store.read())["history"]["2026-12"]
+        assert closed["ai"] == 3 * 1.75 and closed["production"] == closed["ai"]
+        assert (await store.read("-tokens"))["start"] == "2027-01-01"
         await db.users.update_one({"id":"adm"},{"$set":{"security_operator":False}})
         assert (await api.get(PATH, headers=user)).status_code == 403
         assert (await api.put(PATH, headers=user, json=payload)).status_code == 403
@@ -190,3 +202,33 @@ def test_project_scoping_and_disabled_paid_requests(monkeypatch):
             with pytest.raises(ValueError):
                 await sources.neon(http, NOW.date())
     asyncio.run(run())
+
+
+def test_one_transfer_allowance_per_account():
+    projects = [{"compute_unit_seconds": 0, "root_branch_bytes_month": 0,
+                 "public_network_transfer_bytes": 70_000_000_000} for _ in range(2)]
+    reading = {"state": "ok", "at": NOW.isoformat(), "data": {"projects": projects, "plan": "Launch"}}
+    assert snapshot({"neon": reading}, Preferences(), NOW)["total"] == pytest.approx(120*.09)
+
+
+def test_ai_replies_release_before_meter_io_and_flush_in_one_batch(monkeypatch):
+    monkeypatch.setenv("COST_OWNER_USER_ID", "test")
+    calls = []
+
+    async def run():
+        release = asyncio.Event()
+
+        async def blocked(batch):
+            calls.append(batch)
+            await release.wait()
+
+        monkeypatch.setattr(tokens, "persist", blocked)
+        for _ in range(50):
+            async with tokens.capture("openai_api", "gpt-5.2", "market_analysis"):
+                tokens.observe({"prompt_tokens": 10, "completion_tokens": 2}, "gpt-5.2")
+        assert not calls
+        release.set()
+        await tokens.flush()
+        assert len(calls) == 1 and len(calls[0]) == 50
+
+    asyncio.run(asyncio.wait_for(run(), 3))
