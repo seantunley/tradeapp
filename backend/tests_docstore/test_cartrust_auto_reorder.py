@@ -31,6 +31,12 @@ def _car(sid, guid="g1", ownership="not_included", ordered=20, due=1, hold=True,
             "license_plate": "CA123456", "reports": {"kredo_cartrust": report}}
 
 
+def _claimed(guid="g1", **extra):
+    """A claimed re-order, with what the claim pinned: its token, the first guid, the VIN and the dealership."""
+    return {"state": "claimed", "token": "t1", "at": _ago(3), "first_client_guid": guid, "pinned_vin": VIN,
+            "pinned_report_vin": VIN, "pinned_dealership_id": "D1", **extra}
+
+
 class Supplier:
     """The supplier, simulated: nothing here reaches a real one."""
     def __init__(self):
@@ -272,7 +278,7 @@ def test_a_claim_that_never_reached_the_call_is_dispatched_once_by_the_next_chec
     async def scenario(db, callback):
         await _dealer(db)
         # the worker was lost between the claim and the call: claimed, no call, no guid
-        await db.submissions.insert_one(_car("S1", auto_reorder={"state": "claimed", "at": _ago(3), "first_client_guid": "g1"}))
+        await db.submissions.insert_one(_car("S1", auto_reorder=_claimed()))
         await cartrust_reorder.check("S1")
         await cartrust_reorder.check("S1")
         return await _report(db, "S1")
@@ -310,11 +316,11 @@ def test_an_unknown_outcome_is_reconciled_by_staff_never_sent_again(monkeypatch)
         supplier.fail = None
         # a worker lost after the dispatch marker, found much later (a start-up sweep)
         await db.submissions.update_one({"id": "DEAD"}, {"$set": {f"{P}.auto_reorder": {
-            "state": "dispatching", "dispatch_at": _ago(30), "first_client_guid": "g3"}}})
+            "state": "dispatching", "dispatch_at": _ago(30), "dispatch_token": "x", "first_client_guid": "g3"}}})
         await cartrust_reorder.check("DEAD")
         # one still inside its call elsewhere: left alone, no second call
         await db.submissions.update_one({"id": "BUSY"}, {"$set": {f"{P}.auto_reorder": {
-            "state": "dispatching", "dispatch_at": _ago(1), "first_client_guid": "g4"}}})
+            "state": "dispatching", "dispatch_at": _ago(1), "dispatch_token": "y", "first_client_guid": "g4"}}})
         await cartrust_reorder.check("BUSY")
         # refused for good before anything was sent (no plate): a failure, still alerted
         await db.submissions.update_one({"id": "NOPLATE"}, {"$unset": {"license_plate": ""}})
@@ -358,28 +364,189 @@ def test_a_failed_alert_leaves_no_marker_and_the_next_check_alerts(monkeypatch):
     assert [e["id"] for e in emails] == ["ownership-missing:S1"] and report["hold"]["alerted_at"]
 
 
-def test_the_sweep_pages_through_every_open_hold_however_old_and_a_real_timer_fires(monkeypatch):
+def test_the_check_job_pages_through_every_due_hold_however_old_and_one_failure_stops_nothing(monkeypatch):
     supplier, _ = _setup(monkeypatch)
-    monkeypatch.setattr(cartrust_reorder, "_timers_on", lambda: True)
-    monkeypatch.setattr(cartrust_reorder, "CHECK_MARGIN_S", 0)
-    monkeypatch.setattr(cartrust_reorder, "SWEEP_PAGE", 2)
+    monkeypatch.setattr(cartrust_reorder, "PAGE", 2)
+    real = cartrust_reorder.check
+    failed = []
+
+    async def flaky(sub_id):
+        if not failed:
+            failed.append(sub_id)
+            raise RuntimeError("the database blinked")      # any exception, once
+        await real(sub_id)
+    monkeypatch.setattr(cartrust_reorder, "check", flaky)
 
     async def scenario(db, callback):
         await _dealer(db)
         cars = [_car(f"S{i}", f"g{i}", ordered=30 + i) for i in range(1, 6)]
         cars.append(_car("OLD", "g9", ordered=200))               # older than any fixed window: still looked at
-        cars.append(_car("DONE", "g8", ownership="populated"))    # nothing open here
+        cars.append(_car("DONE", "g8", ownership="populated"))
+        cars.append(_car("LATER", "g7", due=-10))                 # its hold is not due yet: not read
         await db.submissions.insert_many(cars)
         await db.submissions.update_one({"id": "DONE"}, {"$set": {f"{P}.hold.open": False}})
-        scheduled = await cartrust_reorder.resume()
-        await asyncio.gather(*list(cartrust_reorder._TASKS))
-        return scheduled, [await _report(db, s) for s in ("S1", "S5", "OLD")], await _emails(db)
+        first = await cartrust_reorder.drain()
+        again = await cartrust_reorder.drain()                    # the next pass takes up what the failure left
+        return first, again, [await _report(db, s) for s in ("S1", "S5", "OLD", "LATER")], await _emails(db)
 
-    scheduled, reports, emails = run(monkeypatch, scenario)
-    assert scheduled == 6                                         # five and the old one, over three pages
+    first, again, reports, emails = run(monkeypatch, scenario)
+    assert first == 6 and failed == ["OLD"]                       # five and the old one, over three pages
     assert len(supplier.orders) == 5                              # each re-ordered once; the old one is past 90 minutes
-    assert reports[0]["auto_reorder"]["state"] == "accepted" and reports[2]["hold"]["alerted_at"]
-    assert [e["id"] for e in emails] == ["ownership-missing:OLD"]
+    assert reports[0]["auto_reorder"]["state"] == "accepted" and reports[1]["auto_reorder"]["state"] == "accepted"
+    assert reports[2]["hold"]["alerted_at"] and "auto_reorder" not in reports[3]
+    assert [e["id"] for e in emails] == ["ownership-missing:OLD"] and again == 1
+
+
+def test_the_job_wakes_for_the_next_due_hold_and_sleeps_when_none_is_open(monkeypatch):
+    _setup(monkeypatch)
+    from core import economy
+    monkeypatch.setattr(economy, "enabled", lambda: True)
+    monkeypatch.setattr(economy, "until_shared_wake", lambda: 7200.0)
+
+    async def scenario(db, callback):
+        idle = await cartrust_reorder._next_wait()
+        await db.submissions.insert_one(_car("S1", due=-10))     # due in 10 minutes
+        return idle, await cartrust_reorder._next_wait()
+
+    idle, soon = run(monkeypatch, scenario)
+    assert idle == 7200.0 and 500 < soon < 700
+
+
+def _during_first_read(monkeypatch, db, change):
+    """Run `change(db)` right after the dispatch's first read of the report: the window between what it was told and
+    the fenced step."""
+    real, seen = cartrust_reorder._read, []
+
+    async def read(sub_id):
+        out = await real(sub_id)
+        if not seen:
+            seen.append(1)
+            await change(db)
+        return out
+    monkeypatch.setattr(cartrust_reorder, "_read", read)
+
+
+def test_the_paid_call_is_fenced_to_the_vehicle_and_report_as_they_are_at_dispatch(monkeypatch):
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        changes = {
+            "VIN": lambda d: d.submissions.update_one({"id": "VIN"}, {"$set": {"vin": "WVWZZZ1KZAW000002"}}),
+            "REPORTVIN": lambda d: d.submissions.update_one({"id": "REPORTVIN"}, {"$set": {f"{P}.vin": "WVWZZZ1KZAW000002"}}),
+            "DEALERSHIP": lambda d: d.submissions.update_one({"id": "DEALERSHIP"}, {"$set": {"dealership_id": "D2"}}),
+            "RETRACTED": lambda d: d.submissions.update_one({"id": "RETRACTED"}, {"$set": {"retracted": True}}),
+            "OWNERS": lambda d: d.submissions.update_one({"id": "OWNERS"}, {"$set": {f"{P}.ownership_status": "populated"}}),
+            "GUID": lambda d: d.submissions.update_one({"id": "GUID"}, {"$set": {f"{P}.ack.client_guid": "other"}}),
+            "HOLD": lambda d: d.submissions.update_one({"id": "HOLD"}, {"$set": {f"{P}.hold.open": False}}),
+            "DISABLED": lambda d: d.users.update_one({"id": "u1"}, {"$set": {"active": False}}),
+            "DELETED": lambda d: d.submissions.delete_one({"id": "DELETED"}),
+        }
+        for sid in changes:
+            await db.submissions.insert_one(_car(sid, auto_reorder=_claimed()))
+        out = {}
+        for sid, change in changes.items():
+            await db.users.update_one({"id": "u1"}, {"$set": {"active": True}})
+            _during_first_read(monkeypatch, db, change)
+            await cartrust_reorder._dispatch(sid)
+            row = await db.submissions.find_one({"id": sid}, {"_id": 0})
+            out[sid] = ((row or {}).get("reports", {}).get("kredo_cartrust", {}).get("auto_reorder") or {}).get("state")
+        return out, await db.operations_settings.find_one({"id": cartrust_reorder.QUOTA_ID})
+
+    out, quota = run(monkeypatch, scenario)
+    assert supplier.orders == []                                  # not one paid call, for any of the changes
+    assert out["DELETED"] is None and all(s in ("skipped", "claimed") for k, s in out.items() if k != "DELETED")
+    assert out["DISABLED"] == "skipped" and out["OWNERS"] == "skipped" and out["VIN"] == "skipped"
+    assert quota is None                                          # nothing was counted against the limit
+
+
+def test_a_stale_recovery_cannot_undo_an_acceptance_and_a_late_acceptance_is_kept_never_resent(monkeypatch):
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        await db.submissions.insert_many([_car("LATE", "g1", auto_reorder=_claimed()),
+                                          _car("STALE", "g2", auto_reorder=_claimed("g2"))])
+        # 1: while the call is out, a recovery pass calls it unknown (as if the call took too long); the supplier then
+        # accepts. The acceptance finds the record moved on: it is stored for reconciliation.
+        order = supplier.order_cartrust_pdf
+
+        async def slow(**kw):
+            await db.submissions.update_one({"id": "LATE"}, {"$set": {f"{P}.auto_reorder.dispatch_at": _ago(10)}})
+            await cartrust_reorder.check("LATE")
+            return await order(**kw)
+        supplier.order_cartrust_pdf = slow
+        await cartrust_reorder.check("LATE")
+        supplier.order_cartrust_pdf = order
+        for _ in range(3):
+            await cartrust_reorder.check("LATE")
+            await cartrust_reorder.drain()
+        late = await _report(db, "LATE")
+        # 2: a recovery that read `dispatching` before the acceptance landed finds the state moved: it does nothing
+        await cartrust_reorder.check("STALE")
+        accepted = await _report(db, "STALE")
+        await cartrust_reorder._alert(
+            "STALE", "stale", state="unknown", force=True,
+            expect={f"{P}.auto_reorder.state": "dispatching", f"{P}.auto_reorder.dispatch_token": "the-old-one"})
+        return late, accepted, await _report(db, "STALE"), await _emails(db), await db.audit_findings.find(
+            {"rule": "ownership_reorder_late_ack"}, {"_id": 0}).to_list(None)
+
+    late, accepted, stale, emails, findings = run(monkeypatch, scenario)
+    assert late["auto_reorder"]["state"] == "unknown" and late["auto_reorder"]["late_ack"]["client_guid"] == "re-1"
+    assert len(supplier.orders) == 2                              # one call each, never a second for either
+    assert {e["id"] for e in emails} == {"ownership-missing:LATE", "ownership-reorder-late-ack:LATE"}
+    assert len(findings) == 1 and not late["hold"]["open"]
+    assert accepted["auto_reorder"]["state"] == "accepted" and stale["auto_reorder"]["state"] == "accepted"
+    assert stale["hold"]["open"] and "alerted_at" not in stale["hold"]
+
+
+def test_owners_arriving_during_an_ambiguous_dispatch_do_not_close_it_unreconciled(monkeypatch):
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        fresh = _car("FRESH", "g1", ownership="populated", auto_reorder=_claimed(
+            state="dispatching", dispatch_at=_ago(1), dispatch_token="a"))
+        stale = _car("STALE", "g2", ownership="populated", auto_reorder=_claimed(
+            "g2", state="dispatching", dispatch_at=_ago(30), dispatch_token="b"))
+        done = _car("DONE", "g3", ownership="populated", auto_reorder={"state": "accepted"})
+        await db.submissions.insert_many([fresh, stale, done])
+        for sid in ("FRESH", "STALE", "DONE"):
+            await cartrust_reorder.check(sid)
+        return [await _report(db, s) for s in ("FRESH", "STALE", "DONE")], await _emails(db)
+
+    (fresh, stale, done), emails = run(monkeypatch, scenario)
+    assert fresh["hold"]["open"] and fresh["auto_reorder"]["state"] == "dispatching"   # a call may be out: waits
+    assert stale["auto_reorder"]["state"] == "unknown" and not stale["hold"]["open"]   # reconciled, owners or not
+    assert not done["hold"]["open"] and [e["id"] for e in emails] == ["ownership-missing:STALE"]
+    assert supplier.orders == []
+
+
+def test_the_paid_send_is_counted_when_it_is_dispatched_not_when_it_was_claimed(monkeypatch):
+    supplier, _ = _setup(monkeypatch, limit="2")
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        # a claim made more than an hour ago (its report is still inside its 90 minutes), recovered now while the
+        # hour's two sends are already taken by others
+        await db.submissions.insert_many([_car(f"A{i}", f"a{i}", auto_reorder=_claimed(f"a{i}", at=_ago(80)))
+                                          for i in range(1, 5)])
+        await db.operations_settings.insert_one({"id": cartrust_reorder.QUOTA_ID, "slots": [
+            {"sub": "x", "at": _ago(5)}, {"sub": "y", "at": _ago(6)}]})
+        await cartrust_reorder.check("A1")
+        full = (await _report(db, "A1"))["auto_reorder"]
+        # the hour frees up: fresh sends from several workers at once are bounded by the limit
+        await db.operations_settings.update_one({"id": cartrust_reorder.QUOTA_ID}, {"$set": {"slots": []}})
+        await asyncio.gather(*(cartrust_reorder.check(f"A{i}") for i in (2, 3, 4)))
+        monkeypatch.setenv("KREDO_AUTO_REORDER_PER_HOUR", "0")
+        await db.submissions.insert_one(_car("B", "b", auto_reorder=_claimed("b")))
+        await cartrust_reorder.check("B")                         # the off switch is read again for a recovered claim
+        return full, [(await _report(db, f"A{i}"))["auto_reorder"]["state"] for i in (2, 3, 4)], (await _report(db, "B"))["auto_reorder"]
+
+    full, states, b = run(monkeypatch, scenario)
+    assert full["state"] == "skipped" and full["skipped"] == "hourly limit"
+    assert sorted(states) == ["accepted", "accepted", "skipped"] and len(supplier.orders) == 2
+    assert b["state"] == "skipped" and b["skipped"] == "off"
 
 
 def test_callbacks_of_both_orders_are_kept_whichever_interleaving(monkeypatch):

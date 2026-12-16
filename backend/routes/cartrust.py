@@ -1053,7 +1053,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
         await _ask_for_derivation_if_unstamped(sub_id, vin_order_id)
     if delivered and hold:  # its check when the hold is due: re-ordered once if the ownership section is missing (#1114)
         from routes import cartrust_reorder
-        cartrust_reorder.schedule(sub_id, hold["due_at"])
+        cartrust_reorder.nudge()  # the check job looks again for its next due time
     if applied and certificate_may_pass:
         raise _retry_later()  # the report is applied; Kredo's retry is a duplicate that fetches the certificate again
     if not applied:
