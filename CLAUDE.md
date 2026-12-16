@@ -71,7 +71,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
   - **Say which case applied.** The merge note states that this rule was used, and lists both sets of files.
 
   GitHub's merge still creates the combined commit, and `main`'s CI then checks it. `main`'s CI still finishes between merges (next rule).
-- When merging several PRs, wait for `main`'s CI to finish between merges: a newer push cancels the running CI, and Railway treats a cancelled run as failed and skips the deploy.
+- When merging several PRs, wait for `main`'s CI to finish between merges. A newer push leaves the running `main` job in place. A third push can replace the pending run, so that pending commit may miss deployment. Railway skips failed or cancelled runs. The separate archive job can warn without blocking an otherwise successful deployment.
 - GitHub sometimes drops `pull_request` events. Then dispatch `ci.yml` and `container.yml` on the branch (`gh workflow run ... --ref`) and view those runs by ID.
 - Post code reviews on the PR (as review comments) and audit or security findings as labelled GitHub issues, not in chat (29 Nov 2026). Chat gets a short pointer with the link. Leave approval to the external reviewer.
 

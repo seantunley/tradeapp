@@ -972,6 +972,14 @@
         "mobile/src/redesign/vehicle/DealLog.tsx",
         "mobile/src/redesign/vehicle/useConditionEdit.ts"
       ]
+    },
+    {
+      "id": "web-recovery",
+      "doc": "docs/modules/web-recovery.md",
+      "globs": [
+        "infrastructure/web-recovery/**",
+        ".github/workflows/web-recovery.yml"
+      ]
     }
   ]
 }
