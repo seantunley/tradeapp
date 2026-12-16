@@ -201,4 +201,4 @@ Records imported from the original app can name a photo by a public `res.cloudin
 | 2026-12-14 | 3.9 | Documented Detailing in the vehicle condition section (#1033). Reviewed this section only. |
 | 2026-12-14 | 3.10 | Storage SDK timing scope (#1043). Only this change was reviewed. |
 | 2026-12-16 | 3.11 | Simultaneous display downloads (#1196, scoped review). |
-| 2026-12-16 | 3.12 | Uploads and submissions store files before the sweep lock, behind a hold (#923). Only that section was checked. |
+| 2026-12-16 | 3.13 | Uploads and submissions store files before the sweep lock, behind a hold (#923). Only that section was checked. |
