@@ -4,10 +4,14 @@ from __future__ import annotations
 import uuid
 from typing import Optional
 
+from fastapi import HTTPException
+
+from core import field_crypto
 from core.auth import is_cover_agent
 
 from core.config import logger
 from core.db import db
+from core.keyrings import Unreadable
 from core.util import now_utc
 
 
@@ -34,6 +38,18 @@ async def next_reference_number() -> str:
             return ref
 
 
+# The users' record-bound identity fields re-sealed when a legacy dealer gets a dealership (#363).
+IDENTITY_PATHS = tuple(field + "_enc" for owner, field, _ in field_crypto.FIELDS if owner == "users")
+
+
+class IdentityUnreadable(HTTPException):
+    """A legacy dealer's stored identity value fails verification, so no dealership is linked (#363 review)."""
+
+    def __init__(self):
+        super().__init__(409, "Your account needs a quick check by TradeAPP support before it can be linked to a "
+                              "dealership. Please contact support.")
+
+
 async def _ensure_dealership_for_user(user: dict) -> str:
     """Idempotently create a Dealership for a legacy dealer user that
     doesn't have one yet. Returns the dealership id.
@@ -56,12 +72,28 @@ async def _ensure_dealership_for_user(user: dict) -> str:
         "active": True,
         "created_at": now_utc(),
     }
+    # A version two ID number is bound to the user's dealership (#363). Joining one is a legitimate move, so the
+    # value is re-sealed under the new dealership in the same write. The write matches every sealed identity field
+    # exactly as read (absent included), so a value written meanwhile is never stranded under the old context.
+    match = {"id": user["id"], "dealership_id": {"$in": [None, ""]}}
+    changes = {"dealership_id": dealership_id}
+    current = await db.users.find_one(match, {"_id": 0, "id": 1, "dealership_id": 1, "sa_id_number_enc": 1,
+                                              "dealer_info.id_number_enc": 1})
+    if current:
+        try:
+            resealed = field_crypto.rebind("users", current, {"id": user["id"], "dealership_id": dealership_id})
+        except Unreadable:
+            # One value doesn't open where it is. Moving the user would also strand any value that still does, so
+            # nothing is linked or created; staff must repair the record first. No value is logged.
+            logger.error("dealerships: a stored identity value failed verification; user %s was not linked",
+                         user.get("id"))
+            raise IdentityUnreadable() from None
+        for path in IDENTITY_PATHS:
+            match[path] = field_crypto.get(current, path)
+        changes.update(resealed)
     await db.dealerships.insert_one(doc)
     # Link only if nobody linked the user meanwhile; the loser of a race removes its unused dealership (CORE-8).
-    linked = await db.users.update_one(
-        {"id": user["id"], "dealership_id": {"$in": [None, ""]}},
-        {"$set": {"dealership_id": dealership_id}},
-    )
+    linked = await db.users.update_one(match, {"$set": changes})
     if linked.matched_count == 0:
         await db.dealerships.delete_one({"id": dealership_id})
         fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "dealership_id": 1}) or {}

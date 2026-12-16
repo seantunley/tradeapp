@@ -35,7 +35,8 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from core.db import db
-from core.media_refs import MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, keys as _keys
+from core.media_refs import (HOLD_PREFIX, MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, is_hold,
+                             keys as _keys)
 from core.storage import BLOBS, thumbnail
 from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
@@ -253,7 +254,8 @@ async def tables() -> None:
 
 async def put(sub_id: str, prepared: dict, *, timings: Optional[dict] = None) -> None:
     """Store prepared media for a submission, inside the caller's transaction if there is one. Only the fields given
-    change. Blobs no manifest names any more are left for `sweep` (another car may share them, or a trashed one)."""
+    change. Blobs no manifest names any more are left for `sweep` (another car may share them, or a trashed one).
+    Media `stage`d first stores nothing here: its hold is handed to the manifest in this transaction (#923)."""
     if not prepared["set"]:
         return
     import docstore
@@ -264,10 +266,65 @@ async def put(sub_id: str, prepared: dict, *, timings: Optional[dict] = None) ->
         locked = time.monotonic()
         await _claim_uploads(prepared.get("uploads") or [])
         storing = time.monotonic()
-        await BLOBS.put_many(prepared["blobs"])
+        hold = prepared.get("hold")
+        # The hold still there means the sweep kept its files: the manifest names them from this commit on. A hold
+        # gone (expired, or never staged) stores the files here, under the lock, as before.
+        if not (hold and (await db[UPLOADS].delete_one({"id": hold})).deleted_count):
+            await BLOBS.put_many(prepared["blobs"])
         if timings is not None:  # the outer transaction ends the lock, so the caller measures its full hold
             timings.update(wait=locked - waiting, locked=locked, storage=time.monotonic() - storing)
         await db[MEDIA].update_one({"id": sub_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
+
+
+async def _hold(keys) -> str:
+    """Keep `keys` from the sweep before their files are stored, with a row the sweep reads (`held`). Written under
+    SWEEP_LOCK, so a running sweep has finished and one that starts after this commit sees it: the files can then be
+    stored with no lock held, even where the same bytes already sit unnamed in the store. Only this small insert is
+    under the lock. Expires with the uploads (UPLOAD_HOURS), and its files with the next sweep after that.
+
+    `held` names each key as a manifest entry does, so a sweep from any build (one still running in a deploy's
+    overlap included) keeps them. Recovery checks skip holds: their files may not be stored yet (`is_hold`)."""
+    import uuid
+    from datetime import datetime, timezone
+    import docstore
+    hold_id = HOLD_PREFIX + uuid.uuid4().hex
+    held = [{"thumb_key": k} if k.startswith("thumb/") else {"display" if k.startswith("display/") else "original": {"key": k}}
+            for k in sorted(keys)]
+    await tables()
+    async with docstore.transaction(db):
+        await docstore.lock(SWEEP_LOCK)
+        await db[UPLOADS].insert_one({"id": hold_id, "created_at": datetime.now(timezone.utc), "held": held})
+    return hold_id
+
+
+async def release(prepared: dict) -> None:
+    """Drop a hold the write never used (refused, rolled back): its files are the sweep's again. Best effort; a hold
+    left behind expires by itself."""
+    if hold := prepared.pop("hold", None):
+        try:
+            await db[UPLOADS].delete_one({"id": hold})
+        except Exception:
+            logger.warning("photo hold not released; it expires after %d hours", UPLOAD_HOURS)
+
+
+async def stage(prepared: dict, *, timings: Optional[dict] = None) -> None:
+    """Store prepared media's new files before the write that names them (#923), so a submission's uploads never run
+    inside its transaction or under SWEEP_LOCK. `put` then hands the hold to the manifest. Without it, `put` stores
+    the files itself, as before. The caller `release`s the hold if its write fails."""
+    blobs = prepared.get("blobs") or {}
+    if not blobs or prepared.get("hold"):
+        return
+    started = time.monotonic()
+    hold = await _hold(blobs)
+    held = time.monotonic()
+    try:
+        await BLOBS.put_many(blobs)
+    except BaseException:
+        await release({"hold": hold})
+        raise
+    prepared["hold"] = hold
+    if timings is not None:
+        timings.update(hold=held - started, staged=time.monotonic() - held)
 
 
 async def _claim_uploads(claims: list) -> None:
@@ -473,17 +530,26 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
               "created_at": datetime.now(timezone.utc), "thumb_key": keys["thumb"],
               "entry": {"original": {"key": keys["original"], "prefix": "data:image/jpeg;base64,"},
                         "display": {"key": keys["display"], "type": "image/webp", "w": shown[0], "h": shown[1]}}}
-    await tables()
-    async with docstore.transaction(db):
-        waiting = time.monotonic()
-        await docstore.lock(SWEEP_LOCK)  # the sweep sees these blobs only with the upload naming them
-        locked = time.monotonic()
+    # The files are stored with no lock held (#923): a hold keeps them from the sweep first, and the upload row
+    # takes its place under the lock, so the sweep always sees one or the other naming them.
+    waiting = time.monotonic()
+    hold = await _hold(keys.values())
+    storing = time.monotonic()
+    try:
         await BLOBS.put_many({key: p[kind] for kind, key in keys.items()})
         stored = time.monotonic()
-        await db[UPLOADS].insert_one(upload)
-    logger.debug("photo upload input_bytes=%d blob_bytes=%d process_ms=%.1f wait_ms=%.1f store_ms=%.1f hold_ms=%.1f",
-                 len(raw), sum(len(p[k][0]) for k in keys), (processed - processing) * 1000,
-                 (locked - waiting) * 1000, (stored - locked) * 1000, (time.monotonic() - locked) * 1000)
+        async with docstore.transaction(db):
+            await docstore.lock(SWEEP_LOCK)
+            locked = time.monotonic()
+            await db[UPLOADS].insert_one(upload)
+            await db[UPLOADS].delete_one({"id": hold})
+    except BaseException:
+        await release({"hold": hold})
+        raise
+    logger.debug("photo upload input_bytes=%d blob_bytes=%d process_ms=%.1f hold_ms=%.1f store_ms=%.1f "
+                 "name_wait_ms=%.1f name_hold_ms=%.1f", len(raw), sum(len(p[k][0]) for k in keys),
+                 (processed - processing) * 1000, (storing - waiting) * 1000, (stored - storing) * 1000,
+                 (locked - stored) * 1000, (time.monotonic() - locked) * 1000)
     return {"ref": UPLOAD_PREFIX + upload["id"], "w": p["w"], "h": p["h"]}
 
 
@@ -1165,12 +1231,14 @@ async def _wanted(trash: str) -> set:
 TRASHED = {"collection": {"$in": sorted({"submissions", "users", *ROW_REFS, *CARTRUST_HOLDERS})}}
 
 
-async def _live_wanted() -> set:
-    """The blobs named by live manifests, pending uploads, drafts and ad slots."""
+async def _live_wanted(held: bool = True) -> set:
+    """The blobs named by live manifests, pending uploads, drafts and ad slots. `held`: also those a write in progress
+    holds (#923), as the sweep must keep them; a recovery snapshot leaves them out, as they may not be stored yet."""
     wanted = set()
     for coll in (MEDIA, USER_MEDIA, UPLOADS):
         for doc in await db[coll].find({}, {"_id": 0}).to_list(None):
-            wanted |= _keys(doc)
+            if held or not is_hold(doc):
+                wanted |= _keys(doc)
     for coll, field in ROW_REFS.items():  # only the field the server writes: a draft's own data is the dealer's text
         for doc in await db[coll].find({}, {"_id": 0, field: 1}).to_list(None):
             wanted |= _keys(doc.get(field))

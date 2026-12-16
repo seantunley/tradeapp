@@ -961,7 +961,7 @@ def test_cartrust_callback_endpoint_with_kredo_signatures(monkeypatch):
 def test_pdf_builders_return_pdfs(monkeypatch):
     async def scenario(api, tokens, db):
         # a legacy pointer to an externally hosted copy is never followed: the PDF is always built fresh
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"pdf_cache_etag": "x", "pdf_cache_url": "https://res.cloudinary.com/x.pdf"}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"pdf_cache_etag": "x", "pdf_cache_url": "https://images.example.com/x.pdf"}})
         valuation = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
         return valuation
 

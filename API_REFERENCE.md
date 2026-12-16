@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-348 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+353 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -478,16 +478,20 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/operations/history` | admin | Stored minutes for the last `hours` (up to 7 days), in at most ~360 buckets (core/operations_store.history). |
 | GET | `/api/operations/incidents` | admin |  |
 | POST | `/api/operations/incidents/acknowledge` | admin | An operations operator (an admin granted `security_operator`, the one operator model) says someone is on it, with a note; recorded with who and when, and shown  |
+| POST | `/api/operations/incidents/assign` | security operator, recent step-up | Hand an open incident to an operator (yourself included). Shown in the incident's history; the latest assignment is its owner. The operator it goes to must be a |
 | POST | `/api/operations/incidents/close-retired` | security operator, recent step-up | Retire the server that raised this incident (it has stopped reporting): closes everything it raised. |
 | POST | `/api/operations/incidents/retire-stopped` | security operator, recent step-up | Retire the stopped servers the operator lists, closing all they raised (with the reason). |
 | GET | `/api/operations/incidents/{incident_id}/actions` | admin |  |
 | GET | `/api/operations/live` | no session |  |
 | GET | `/api/operations/operator-actions/{action_id}` | admin | Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer instead of a guess. 404: it never happened, so trying |
+| POST | `/api/operations/queries/{pid}/stop` | security operator, recent step-up | cancel: stop the statement; its transaction rolls back and the connection stays. terminate: end the connection (for a session stuck idle in a transaction, or on |
 | GET | `/api/operations/ready` | no session |  |
+| GET | `/api/operations/remediation` | admin |  |
 | GET | `/api/operations/running-costs` | admin |  |
 | PUT | `/api/operations/running-costs` | security operator, recent step-up |  |
 | GET | `/api/operations/scan-metrics` | admin | Success = any read (live, photo, upload, ocr); manual and cancelled are not. The median counts reads only. |
 | GET | `/api/operations/security` | admin | Counts are exact. `events` is one page, newest first, ordered by (at, id) so findings with the same time are neither skipped nor repeated: pass `next_cursor` ba |
+| POST | `/api/operations/security/addresses/{ip}/block` | admin | Refuse requests from an address that is not signed in, for 1 to 24 hours (#96). Signed-in people are never refused by address (lock the account instead). Privat |
 | POST | `/api/operations/security/addresses/{ip}/release` | admin |  |
 | POST | `/api/operations/security/approvals` | admin | A second operator's approval for one operator to take one action on one admin account, valid 10 minutes, used once, and bound to this session of the approver's  |
 | POST | `/api/operations/security/events/{event_id}/close` | admin |  |
@@ -495,6 +499,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/operations/security/wall` | admin | A masked 15-minute wall or one frozen 24-hour replay. No live user directory or request bodies. |
 | GET | `/api/operations/snapshot` | admin |  |
 | GET | `/api/operations/status` | no session |  |
+| POST | `/api/operations/switches/{name}` | security operator, recent step-up | Pull (engage) or release a kill switch. Pulling one already pulled, or releasing one not pulled, is refused (409) so two operators can't both believe they did i |
 | GET | `/api/operations/thresholds` | admin |  |
 | PATCH | `/api/operations/thresholds` | security operator, recent step-up | Changes only the measures named; null puts one back to its default. |
 | GET | `/api/operations/thresholds/history` | admin | Read only the last ten threshold events, on explicit operator request. |

@@ -336,6 +336,8 @@ While compatibility mode is active, a manager changing a bank number reads the c
 
 The invoice details PDF endpoint authenticates the bank number under the requested dealership. An unreadable stored number yields HTTP 503 before the server returns any PDF bytes. A genuinely unconfigured bank field remains optional. Administrator dealer responses omit both legacy and sealed identity fields, and dealership details expose a masked bank number.
 
+A dealer request that has to create a legacy dealer's first dealership re-seals their bound identity numbers in the same write (#363). The linking write matches every sealed identity field as it was read, absent included. If a concurrent edit changes or adds one first, the link is not made and the request reads the dealership the user has by then. If any stored value fails verification, no dealership is created or linked and the request gets a 409 asking the dealer to contact support (#363 review). No response carries the values.
+
 `routes/mfa.py` withdraws a reserved attempt when server-side authenticator verification fails. The challenge remains available until its original expiry. An incorrect user code still counts. `tests_docstore/test_mfa_review.py` checks a retry with the same ticket after restoring the reader.
 
 ## 8. Submission and media request flows
@@ -878,6 +880,10 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 `routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a check job (in the operations console) that reads the open holds that are due; the CarTrust callback only wakes it. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. A standalone VIN order is not part of this: it keeps its 90-minute hold. The status, cover and PDF reads pass the report's `hold` to `history_arriving`.
 
+## Operations console fixes (#96)
+
+Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
+
 ## Give cover personalisation (#1159, in review)
 
 The same permission protects `GET /api/cover/preferences/makes`. It returns only the dealer-visible make names from cached vehicle options. The write endpoint checks canonical make keys against this same list and rejects unavailable selections with HTTP 422. An empty reset or skip bypasses the catalogue read.
@@ -986,6 +992,9 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 | 2026-12-16 | 3.85 | The profit analysis route removed; deal outcome stats carry no profit total (#833). Only this paragraph was checked. |
 | 2026-12-16 | 3.86 | Admin queue: `attention_reasons` beside the state counts, for the Overview (#1126). Only that paragraph was checked. |
 | 2026-12-16 | 3.87 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.88 | First dealership for a legacy dealer re-seals bound ID numbers (#363). Only that paragraph was checked. |
+| 2026-12-16 | 3.89 | Operations console fix routes (#96). Only this section was checked. |
+| 2026-12-16 | 3.90 | A legacy dealer whose stored ID number fails verification is not linked; every identity field is matched as read (#363 review). Only that paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

@@ -175,7 +175,8 @@ class Check:
             if self.media == "postgres":
                 self._photo(key, raw)
         elif collection in (refs.MEDIA, refs.USER_MEDIA, refs.UPLOADS):
-            self.required.update(refs.keys(doc, strict=True))
+            if not refs.is_hold(doc):  # a write in progress (#923): its files may not be stored yet
+                self.required.update(refs.keys(doc, strict=True))
         elif collection in refs.ROW_REFS:
             self.required.update(refs.keys(doc.get(refs.ROW_REFS[collection]), strict=True))
         elif collection in ("submissions", "vin_report_orders"):

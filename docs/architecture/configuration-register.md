@@ -182,7 +182,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PHOTO_UPLOAD_MAX_MB` | Review classification | Private | 8 | Photos uploaded while the dealer works (#565): largest upload in MB, photos processed at once, and how many hours an upload no submission used is kept. |
 | `PHOTO_UPLOAD_SLOTS` | Review classification | Private | 2 | See source and feature-specific reference. |
 | `PHOTO_UPLOAD_HOURS` | Review classification | Private | 24 | See source and feature-specific reference. |
-| `IMAGE_URL_HOSTS` | Review classification | Private | Blank | Extra https hosts whose image links may be stored and fetched for PDFs (comma-separated). Empty: legacy host only. |
+| `IMAGE_URL_HOSTS` | Review classification | Private | Blank | Https hosts whose image links may be stored and fetched for PDFs (comma-separated). Empty (the default): no link is accepted or fetched; the old Cloudinary host was removed (#148). |
 | `KREDO_CARTRUST_MAX_AGE_SECONDS` | Review classification | Private | 900 | How old a signed vendor callback may be, in seconds (default 15 minutes). |
 | `GEN_API_REFERENCE_CHILD` | Review classification | Private | Blank | Internal: set only by scripts/gen_api_reference.py for its isolated child process (#307). Never set it yourself. |
 
@@ -432,6 +432,10 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 
 `TRADEAPP_RECOVERY_ORIGIN_SECRET` is optional and requires `APP_STAGE=development` and `TRADEAPP_ORIGIN_MODE=enforce`. Hosted development keeps `APP_ENV=production` for its safety checks. Configure a separate value in Railway and in the AWS Secrets Manager entry selected by the isolated site stack's `RecoveryApiSecretName` parameter. `RecoveryTesterIps` names permitted tester egress addresses. None of these settings are shipped in a browser bundle. The [recovery runbook](../modules/web-recovery.md#independent-development-api-for-the-drill) describes prerequisites and rotation.
 
+## Kill switches and Railway ids (#96)
+
+An operator's kill switch on the Operations console overrides two settings towards safe, until released: `LIVE_LISTINGS_ENABLED` (listing reads stop) and `THREAT_DETECTION_MODE` (findings are recorded only). The switch state is one `operations_settings` row, not a setting, and releasing it hands control back to the setting. `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID` are set by Railway. They are ids, not credentials. The console uses them only to link to the service on Railway for restarts, rollbacks and scaling. Leave them unset elsewhere.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -480,6 +484,7 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 | 2026-12-16 | 2.35 | Registered the configuration kit writer and isolated verifier (#1197). |
 | 2026-12-16 | 2.36 | expo-router sitemap switched off in app.json (#415). Only this paragraph was checked. |
 | 2026-12-16 | 2.37 | `NOT_INCLUDED_WAIT`, 15 minutes, and `KREDO_AUTO_REORDER_PER_HOUR`, default 20, counted durably in a rolling hour (#1114, review). Only this change was reviewed. |
+| 2026-12-16 | 2.38 | Kill switches over two settings and the Railway ids (#96). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

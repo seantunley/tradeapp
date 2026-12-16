@@ -224,6 +224,8 @@ New records use the legacy encrypted format until an operator opts in. Existing 
 
 `core/field_crypto.py` authenticates a canonical JSON sequence of format, collection, record id, dealership id and field using AES-GCM for identity and bank values. A dealership is its own tenant. Older values authenticate only the field. The version selects the reader before authentication. A failed check cannot switch readers. An authenticator secret has a version and key identifier. A legacy secret is tried against the configured keys in order. Neither mechanism logs stored values on failure.
 
+A legitimate move re-seals rather than relaxes the binding (`field_crypto.rebind`, 16 December 2026, #363). Today the only one is a legacy dealer getting their first dealership: the linking write authenticates each version two identity number under its old context and seals it under the new dealership, matched on the exact old ciphertext. The write also matches each identity field it did not re-seal, absent included, so a value written meanwhile is never left under the old context. If any value fails verification, nothing is re-sealed, created or linked (#363 review): moving the user would strand the values that still open. Version one values are left as they are.
+
 `core/key_rotation.py` scans bounded pages up to each table's initial sequence limit. It selects only relevant subtrees and processes a large report or trash bundle individually. A replacement must authenticate, parse and produce no further changes on a second pass. The writer locks the original row and compares its projected fields, including ownership, before changing any values. It commits a maintenance event with each changed row. If another edit wins, the operator reruns verification. The database scan cannot certify external objects, archives, backups or restored copies.
 
 The tests in `tests_docstore/test_key_rotation.py` exercise substitution, key overlap, rollback and redacted failures. `test_sec03_field_encryption.py` covers a concurrent edit, bounded replay, pending factors, the credential queue and transactional restore. See [release and rollback](deployment-and-release.md) for the operator sequence.
@@ -417,6 +419,10 @@ expo-router's `/_sitemap` page, which listed every route of the app including th
 
 The [development recovery route](../modules/web-recovery.md#independent-development-api-for-the-drill) uses a separate server-to-server origin credential. CloudFront admits approved tester addresses for API application traffic, replaces caller-provided origin proof and forwards the trusted viewer address. User authentication and scope remain in the API. The origin guard requires the validated `APP_STAGE=development`, an enforced primary gate and a distinct strong recovery credential. Hosted development keeps `APP_ENV=production` so production-mode safety checks still apply.
 
+## Operator containment controls (#96)
+
+The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -476,3 +482,7 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 | 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |
 | 2026-12-14 | 3.47 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
 | 2026-12-16 | 3.48 | No route serves a profit figure or a stored profit PDF (#833). Only this paragraph was checked. |
+| 2026-12-16 | 3.49 | Record-bound ID numbers are re-sealed when a legacy dealer gets a dealership (#363). Only that paragraph was checked. |
+| 2026-12-16 | 3.50 | Operator containment controls (#96). Only this section was checked. |
+| 2026-12-16 | 3.51 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
+| 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |

@@ -69,6 +69,12 @@ limit. The meter counts returned candidates before digesting and committing. Onl
 chain, signed checkpoint and verification establish what was sealed. The meter retains
 no row contents, IDs, digests, signatures or query text.
 
+The count of entries still too new to seal, taken at the end of each pass, reads only above
+the same sequence floor as that pass's scan (16 December 2026, #926). The quick pass can't
+seal anything below its floor, so counting there only read the whole audit table each
+minute. The hourly `reconcile` pass (floor zero) still counts every entry. The count is a
+number on the job's status and holds no row contents.
+
 [The disposable replay](../../backend/tests_docstore/test_audit_scan_cost.py) keeps two
 inserts uncommitted through a busy pass. A 256-sequence shortcut misses one entry that
 the normal window subsequently seals. The older entry still requires reconciliation.
@@ -153,6 +159,23 @@ Audit copies redact sealed envelopes and encrypted fields, including queued cred
 | Neon history | Private provider setting | Retained history is not an independent backup |
 | R2 | EU bucket corroborated | Lifecycle, lock, public access and independent backup unverified |
 | Vendor copies / exports | Contract/operator policy | Inventory and actual deletion evidence required |
+
+### Proposed retention by category (target, not adopted, #364)
+
+**Today:** nothing below is built. Live records stay until someone deletes them, the trash keeps them indefinitely (owner, 11 December 2026) and only the periods in the register above run. The owner reviewed this proposal on 16 December 2026 and chose to keep everything for now: nothing is deleted on a schedule, and the table stays a proposal to revisit before production. A row becomes a rule only once the owner approves it. The legal periods are a starting point for a privacy adviser to confirm: five years for tax records (Tax Administration Act, SARS) and seven for company accounting records (Companies Act).
+
+| Category | Proposed period | Then |
+| --- | --- | --- |
+| Cars: record, covers, outcome, photos, stored PDFs and supplier reports | 5 years after the car is archived | Deleted with its photos, files and reports; a retention deletion is a purge, not a move to the trash |
+| Raw supplier callbacks that match no car | 90 days | Deleted; matched ones keep only the accepted content (#358) |
+| Billing: invoices, payments, charges | 7 years after the tax period | Deleted |
+| Dealer and user accounts | While active; 5 years after closure | Identity numbers, contact details and documents deleted; the name stays on the audit trail |
+| Applications and access requests | 180 days (decided) | As today |
+| Trash | Indefinite (decided) | As today; retention deletions above bypass it |
+| System logs | 90 days (current default) | As today |
+| Audit trail | Indefinite (decided design) | As today |
+| Backups and provider history | The provider window as set | A restore re-applies deletions before traffic reopens |
+| CSV exports | Not stored by TradeAPP | The downloading admin's responsibility |
 
 Review actual values and operator retention approval. Retention clock may be UTC, local schedule or event age depending on subsystem. Do not conflate physical cleanup with access removal. A restore from backup can revive purged data; apply deletion ledger or reviewed remediation before reopening traffic.
 
@@ -254,3 +277,5 @@ Each cover agent's choices and learning switch live in a separate per-user row. 
 | 2026-12-16 | 3.20 | `check_unavailable` on the VIN mismatch record (#1044 review). Only this section was checked. |
 | 2026-12-16 | 3.21 | The trail keeps the first path; the Security NOC shows its area for 401 and 403 refusals only (#311 review note). Only this section was checked. |
 | 2026-12-16 | 3.22 | The business data list no longer names deal profit details (#833). Only this section was checked. |
+| 2026-12-16 | 3.23 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
+| 2026-12-16 | 3.24 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
