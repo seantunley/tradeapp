@@ -612,6 +612,10 @@ Applications omit emails that already have accounts and page newest first. The d
 
 [Directory routes](../../backend/routes/regional_managers.py) separate pending applications from dealer lists. Only administrators can see applicants and filter dealerships by archived users. Group search supports paging. The brief dealership response omits billing data and totals.
 
+### One dealership from the directory (#1049)
+
+`GET /api/admin/dealer-directory` accepts an optional `dealership_id` (at most 100 characters). It returns that dealership in the usual shape, or an empty list when it does not exist or is outside the caller's scope. Names repeat, so a search can't be relied on to find a dealership that was just added.
+
 ## Regional invitations and account settings
 
 GET /api/admin/access-network searches groups and independent dealerships. GET /api/admin/people accepts group_id, independent_id or unassigned, optional branch_id and view, and returns sites and a sorted page of users. Use role=network without an organisation to find all dealer and regional accounts. Destinations for that result page are loaded in one group lookup. Both are administrator-only. PUT /api/admin/users/{user_id}/regional-scope accepts an optional home object with the dealership ID and previous and desired Manager and Give Cover flags. GET /api/admin/regional-managers/{user_id} supplies assignment labels on demand. PUT /api/admin/regional-managers/{user_id}/status validates the current version and requires recent strong authentication. POST /api/admin/regional-managers/preview accepts details=true for a page of matching dealerships and reasons. PATCH /api/admin/users/{user_id}/permissions accepts is_manager and/or is_cover_agent and changes only those sent; it reads the stored flags locked (FOR UPDATE) in the same transaction as the write and its event, so two overlapping changes to one person both stick (#1085).
@@ -942,6 +946,7 @@ The admin-only `GET /api/operations/database` details include the migration prep
 | 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
 | 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
+| 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 
