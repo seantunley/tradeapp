@@ -380,6 +380,10 @@ The wheel tests check independent tyre and rim photos, zero and fractional tread
 
 `extrasPanels.test.tsx` checks each map for overlapping targets and exercises the lamp, seat, steering wheel, three-photo limit and photo-only edit. `test_panel_photos.py` checks ownership, occupied slots, stale revisions, audit rollback and a changed price. `test_trust_report_seal.py` builds a report with every part and verifies that private evidence stays out of the text. For visual checks use an empty inspection and a second edit with existing photos.
 
+## Deal outcome and profit removal checks (#833)
+
+`test_no_profit.py` records a sold deal that still carries a buy-in, then checks that the profit analysis route answers 404 for the owner and for an admin, that the deal outcome counts, the Deal outcomes list and the admin per-dealership roll-up carry no profit field, that a car and the deal reply carry no profit block, and that the buy-in and a stored profit PDF row are still there afterwards. In `mobile/__tests__/`, `redesignDealOutcomes.test.tsx` checks that every bucket shows the recorded value and that no Profit column or signed figure appears.
+
 ## Dealer sign-in regression checks (#398)
 
 In `mobile/__tests__/`, `redesignSignIn.test.tsx` checks the session notice, validation alert, navigation links, autofill hints, request locking and code step. `redesignSignInSecurityCheck.test.tsx` uses a simulated widget to check delayed feedback, challenge visibility, expiry, failure and token reset. `redesignSignInResize.test.tsx` changes the layout during password entry, sign-in and authenticator setup. It checks that the password visibility choice survives and recovery codes stay visible.
