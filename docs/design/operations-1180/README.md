@@ -73,3 +73,19 @@ The local browser harness used synthetic Operations responses, the app theme and
 ![Implemented desktop with one sign-in](one-sample-1440.webp)
 
 The table and investigation panel were checked with a 642 ms reading against a 500 ms warning level, one sign-in and no samples. The last two scenarios keep unavailable readings blank and show sampling progress. The app retains the extra details needed to diagnose failures and adjust thresholds. Native screens and the full-screen NOC walls are outside this comparison.
+
+## Review checks
+
+In Chromium, filtering out the selected submissions route closed its chart. Hovering the active endpoint and workflow preserved their tints. One failed sign-in among 654 samples with a healthy server verdict kept the failure count visible without an attention warning. A partial 15-minute window with 32 samples retained its measured 634 ms p95 and the partial label on both screens.
+
+## Snapshot cost
+
+The local benchmark used a fixed synthetic snapshot and the server's workflow counters with 28 requests per workflow per minute over 30 minutes. Times are medians of 150 runs, including workflow calculation when requested and compact JSON serialization. Gzip sizes are for comparison. The timings exclude compression, database access and network latency.
+
+| Snapshot | JSON bytes | Gzip bytes | Median time |
+| --- | ---: | ---: | ---: |
+| Without workflows | 1,188 | 427 | 0.009 ms |
+| Five server workflows | 6,239 | 835 | 0.366 ms |
+| Five plus sampled Home | 7,122 | 859 | 0.464 ms |
+
+Performance requests the extra data on a cache miss. Subsequent polls can reuse the window until the next minute on the same server with the same sampling access. The existing poll interval is unchanged.

@@ -1,6 +1,8 @@
 import React, { useContext, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { ArrowRight, ChevronRight, MousePointerClick } from "lucide-react-native";
+import ArrowRight from "lucide-react-native/icons/arrow-right";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import MousePointerClick from "lucide-react-native/icons/mouse-pointer-click";
 import { Ionicons } from "@expo/vector-icons";
 import { DesktopConsole, tint, useLayout, useOpsStyles, useTone, type IconName } from "../ui";
 import type { Level } from "../model";
@@ -27,7 +29,7 @@ type Props = {
   empty?: string;
   initial?: string | null;
   tools?: React.ReactNode;
-  onSelect?: (key: string) => void;
+  selection?: [string | null, (key: string | null) => void];
   stale?: boolean;
 };
 
@@ -40,12 +42,13 @@ export function DesktopRegister(props: Props) {
   return useContext(DesktopConsole) ? <Register {...props}/> : null;
 }
 
-function Register({ title, period, columns, rows, panel, guide, link, icon, empty, initial, tools, onSelect, stale }: Props) {
+function Register({ title, period, columns, rows, panel, guide, link, icon, empty, initial, tools, selection, stale }: Props) {
   const { s, c } = useOpsStyles();
   const { width } = useLayout();
   const tone = useTone();
   const open = useContext(OpenSection);
-  const [id, select] = useState(initial);
+  const localSelection = useState(initial ?? null);
+  const [id, select] = selection ?? localSelection;
   const selected = rows.find(r => r.id === id) ?? rows[0];
   const [expanded, expand] = useState(false);
   const many = rows.length > 10;
@@ -71,7 +74,7 @@ function Register({ title, period, columns, rows, panel, guide, link, icon, empt
         {visible.map(r => {
           const active = selected === r;
           return <Pressable key={r.id} testID={r.testID ?? "register-" + r.id} accessibilityRole="button" accessibilityState={{ selected: active }}
-            onPress={() => { select(r.id); onSelect?.(r.id); }}
+            aria-selected={active} onPress={() => select(r.id)}
             style={({pressed}) => [row, { minHeight: 60, paddingVertical: 10, backgroundColor: active ? tint(c.primary,.08) : pressed ? c.cardElev : "transparent" }]}>
             {active && <View style={{ position: "absolute", left: 0, width: 3, top: 0, bottom: 0, backgroundColor: c.primary }}/>}
             {r.values.map((v,i) => <Text key={i} style={[s.body, { flex: weights[i], lineHeight: 18, fontVariant: ["tabular-nums"],
@@ -82,7 +85,7 @@ function Register({ title, period, columns, rows, panel, guide, link, icon, empt
         <View style={[row, { paddingVertical: 11 }]}>
           <MousePointerClick size={15} color={c.textSecondary}/>
           <Text style={[s.meta, { flex: 1 }]}>Select a row to see its details.</Text>
-          {many && <Pressable accessibilityRole="button" onPress={() => {expand(!all); if (rows.indexOf(selected) >= 10) select(rows[0].id);}}>
+          {many && <Pressable accessibilityRole="button" onPress={() => {expand(!all); if (rows.indexOf(selected) >= 10) select(null);}}>
             <Text style={s.meta}>{all ? "Show fewer" : "Show all " + rows.length}</Text>
           </Pressable>}
         </View>

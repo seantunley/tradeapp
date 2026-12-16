@@ -7,7 +7,7 @@ import type { Snapshot, Workflow } from "../types";
 import { Button, DesktopConsole, Segmented, StatusMark, tint, useDetailsTarget, useLayout, useOpsStyles, useTone } from "../ui";
 
 import { tasks } from "../workflowTasks";
-import { WorkflowTable, WorkflowAdvice, WorkflowIcon, useWorkflowStyle } from "./DesktopWorkflows";
+import { WorkflowTable, WorkflowAdvice, WorkflowIcon, useWorkflowStyle, workflowPeriod } from "./DesktopWorkflows";
 import { DesktopPlot } from "./DesktopPlot";
 
 const display = (value: number | null) => (value == null ? "—" : fmt.ms(value));
@@ -58,7 +58,6 @@ export function WorkflowBoard({
     (!summary ? w.rows.find((r) => r.key === workflow) : undefined) ??
     w.rows.find((r) => r.status === "failed") ??
     w.rows.find((r) => r.status === "degraded") ??
-    (desktop ? w.rows.find((r) => r.server_errors) : undefined) ??
     w.rows.find((r) => r.requests) ??
     w.rows[0];
   const [title, what, next] = tasks[selected.key] ?? [selected.key, "Requests", "Check recent errors."];
@@ -198,7 +197,7 @@ export function WorkflowBoard({
         <View style={[line, { justifyContent: "space-between" }]}>
           <Text style={[s.bodyStrong, { fontSize: desktop ? 28 : 21 }]}>{desktop && measure === "requests" ? formatNumber(selected.requests) : display(selected.p95_ms)}</Text>
           <Text style={s.meta}>
-            {desktop && measure === "requests" ? w.minutes + " completed minutes" : "Previous " + w.minutes + " min · " + display(selected.previous_ms)}
+            {desktop && measure === "requests" ? workflowPeriod(w.minutes, [selected]) : "Previous " + w.minutes + " min · " + display(selected.previous_ms)}
           </Text>
         </View>
         {desktop && measure === "p95_ms" && limitText}

@@ -1,6 +1,16 @@
 import React from "react";
 import { Pressable, Text, View } from "react-native";
-import { Activity, ArrowRight, CarFront, ChevronRight, CircleDashed, FileText, HandCoins, House, Image, Info, KeyRound } from "lucide-react-native";
+import Activity from "lucide-react-native/icons/activity";
+import ArrowRight from "lucide-react-native/icons/arrow-right";
+import CarFront from "lucide-react-native/icons/car-front";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import CircleDashed from "lucide-react-native/icons/circle-dashed";
+import FileText from "lucide-react-native/icons/file-text";
+import HandCoins from "lucide-react-native/icons/hand-coins";
+import House from "lucide-react-native/icons/house";
+import Image from "lucide-react-native/icons/image";
+import Info from "lucide-react-native/icons/info";
+import KeyRound from "lucide-react-native/icons/key-round";
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from "react-native-svg";
 import { formatClock, formatNumber, levelOf } from "../model";
 import { fmt } from "../noc/shared";
@@ -16,6 +26,10 @@ const name = (r: Workflow) => tasks[r.key]?.[0] ?? r.key;
 const slow = (r: Workflow) => r.p95_ms != null && r.limits && r.p95_ms >= r.limits.p95_ms.warn;
 const flagged = (r: Workflow) => r.status === "failed" || r.status === "degraded";
 
+export function workflowPeriod(minutes: number, rows: Workflow[]) {
+  return rows.some(r => !r.complete) ? minutes + " min · Partial window" : minutes + " completed minutes";
+}
+
 export function WorkflowIcon({ row, color, size = 16 }: { row: Workflow; color: string; size?: number }) {
   const Icon = icons[row.key] ?? Activity;
   return <Icon size={size} color={color} strokeWidth={1.6}/>;
@@ -28,7 +42,7 @@ export function useWorkflowStyle(stale: boolean) {
     const sampled = r.key === "home" && r.complete && r.requests > 0 && !flagged(r);
     const color = stale ? c.textSecondary : flagged(r) ? tone(levelOf(r.status)).color :
       !r.complete || !r.requests ? c.textSecondary : sampled ? c.info : tone(levelOf(r.status)).color;
-    const label = stale ? "Last known" : !r.complete ? flagged(r) || r.server_errors ? "Check · partial" : "Partial" :
+    const label = stale ? "Last known" : !r.complete ? flagged(r) ? "Check · partial" : "Partial" :
       !r.requests ? "No samples" : r.status === "failed" ? "Critical" : r.status === "degraded" ? slow(r) ? "Slow" : "Check" :
       sampled ? "Sampled" : r.p95_ms == null ? "Low volume" : r.status === "healthy" ? "Normal" : "Unknown";
     return { color, label };
@@ -90,9 +104,9 @@ export function WorkflowTable({ rows, selected, stale, inspect, select, start, e
     <View style={[line, { paddingHorizontal: gutter, paddingTop: 18, paddingBottom: 15 }]}>
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={s.title} accessibilityRole="header">Dealer workflows</Text>
-        <Text style={s.meta}>{formatClock(start)} – {formatClock(end)} SAST   ·   {minutes} completed minutes</Text>
+        <Text style={s.meta}>{formatClock(start)} – {formatClock(end)} SAST   ·   {workflowPeriod(minutes, rows)}</Text>
       </View>
-      {inspect ? <DesktopBadge label={stale ? "Last known" : count === 1 && rows.some(r => flagged(r) && slow(r) && !r.server_errors) ? "1 slow workflow" : count ? count + " flagged" : style(selected).label} color={style(rows.find(flagged) ?? selected).color}/> :
+      {inspect ? <DesktopBadge label={stale ? "Last known" : count === 1 && rows.some(r => r.complete && flagged(r) && slow(r)) ? "1 slow workflow" : count ? count + " flagged" : style(selected).label} color={style(rows.find(flagged) ?? selected).color}/> :
         <Pressable accessibilityRole="button" onPress={() => select(selected.key)} style={line}>
           <Text style={s.meta}>Inspect</Text><ArrowRight size={15} color={c.textSecondary}/>
         </Pressable>}
@@ -106,7 +120,7 @@ export function WorkflowTable({ rows, selected, stale, inspect, select, start, e
       const active = inspect && r === selected;
       const { color, label } = style(r);
       return <Pressable key={r.key} testID={"workflow-" + r.key} accessibilityRole="button" accessibilityState={{ selected: active }}
-        onPress={() => select(r.key)} style={({ pressed }) => [row, { flexGrow: 1, paddingVertical: 6,
+        aria-selected={active} onPress={() => select(r.key)} style={({ pressed }) => [row, { flexGrow: 1, paddingVertical: 6,
           minHeight: inspect ? 64 : 45, backgroundColor: active ? tint(color,.08) : pressed ? c.cardElev : "transparent" }]}>
         {active && <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, backgroundColor: color }}/>}
         <View style={[line, { flex: weights[0], gap: tight ? 5 : 9 }]}>
@@ -135,14 +149,16 @@ export function WorkflowAdvice({ selected: r, stale, select }: Pick<Props,"selec
   const { s,c } = useOpsStyles();
   const { color } = useWorkflowStyle(stale)(r);
   const title = name(r);
-  const waiting = !stale && !flagged(r) && !r.server_errors && r.p95_ms == null;
+  // The server assesses error rates against effective thresholds, including workflow overrides.
+  const attention = !stale && flagged(r);
+  const waiting = !stale && !attention && !r.server_errors && r.p95_ms == null;
   const warn = r.limits?.p95_ms.warn;
-  const latency = !stale && r.complete && slow(r) && flagged(r) && !r.server_errors;
+  const latency = attention && r.complete && slow(r) && !r.server_errors;
   const scale = Math.max(1, r.p95_ms ?? 0, r.limits?.p95_ms.crit ?? 0);
   const accent = waiting ? c.warning : color;
   const Icon = waiting ? CircleDashed : Activity;
   const heading = stale ? "Last known workflow" : waiting ? "Waiting for workflow samples" :
-    latency ? title + " is slow" : flagged(r) || r.server_errors ? "Check " + title : title;
+    latency ? title + " is slow" : attention ? "Check " + title : title;
   const detail = stale ? "Refresh to confirm the latest reading before investigating." :
     waiting ? "Each workflow needs 20 samples to show p95. A dash means there’s no reading yet." :
     latency && r.p95_ms != null && warn != null ?
@@ -156,7 +172,7 @@ export function WorkflowAdvice({ selected: r, stale, select }: Pick<Props,"selec
   return <View style={[s.card, { padding: 21, gap: 16, flexGrow: 1 }]}>
     <View style={line}><Icon size={16} color={accent}/>
       <Text style={[s.meta, { fontSize: 10, fontWeight: "800", letterSpacing: 1.35, color: accent }]}>
-        {stale ? "LAST KNOWN" : waiting ? "SAMPLING" : flagged(r) || r.server_errors ? "NEEDS ATTENTION" : "WORKFLOW DETAIL"}
+        {stale ? "LAST KNOWN" : waiting ? "SAMPLING" : attention ? "NEEDS ATTENTION" : "WORKFLOW DETAIL"}
       </Text>
     </View>
     <View style={{ gap: 7 }}><Text style={[s.title, { fontSize: 19, lineHeight: 24 }]}>{heading}</Text>

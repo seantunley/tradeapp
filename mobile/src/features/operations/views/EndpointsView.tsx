@@ -24,15 +24,18 @@ export function EndpointsView({ route, server }: { route?: string | null; server
   const [minutes, setMinutes] = useState(route ? 15 : 5);
   const [sort, setSort] = useState<SortKey>("server_errors");
   const [filter, setFilter] = useState("");
-  const [open, setOpen] = useState<string | null>(route ?? null);
+  const [requested, setOpen] = useState<string | null>(route ?? null);
   const all = useInsight<Endpoints>(`/api/operations/endpoints?minutes=${minutes}`, 10000);
-  const one = useInsight<Endpoints>(open ? `/api/operations/endpoints?minutes=${minutes}&key=${encodeURIComponent(open)}&series_only=true` : null, 10000);
   const d = all.data;
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase();
     return (d?.rows ?? []).filter((r) => !q || r.key.toLowerCase().includes(q))
       .sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1) || b.requests - a.requests);
   }, [d, filter, sort]);
+  // A fallback row is a local preview. Never poll it or keep polling a hidden route.
+  const open = desktop && d && !rows.some(r => r.key === requested) ? null : requested;
+  if (open !== requested) setOpen(null);
+  const one = useInsight<Endpoints>(open ? `/api/operations/endpoints?minutes=${minutes}&key=${encodeURIComponent(open)}&series_only=true` : null, 10000);
   if (!d) return <Card><Empty icon="git-network-outline" title={all.failing ? "Endpoint data unavailable. Use Refresh to retry." : "Loading endpoints"} /></Card>;
   const total = d.rows.reduce((n, r) => n + r.requests, 0);
   const errors = d.rows.reduce((n, r) => n + r.server_errors, 0);
@@ -55,7 +58,7 @@ export function EndpointsView({ route, server }: { route?: string | null; server
       </View>
       {desktop && <DesktopRegister title="API routes" panel="Route evidence" icon="git-branch-outline"
         columns={["Endpoint","Requests","Errors","p95"]} period={"Last " + minutes + " min"} stale={all.failing}
-        initial={route} onSelect={setOpen} link={["topology","Topology & flows"]}
+        selection={[open, setOpen]} link={["topology","Topology & flows"]}
         guide="Compare slow requests with photo transfers and database timing. Check the release history for changes in the affected window."
         empty={filter ? "No route matches" : "No requests in this window"}
         tools={<View style={{ paddingHorizontal: 20, paddingBottom: 12, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 12 }}>

@@ -1,4 +1,5 @@
 import { DesktopRegister } from "./DesktopRegister";
+import { workflowPeriod } from "./DesktopWorkflows";
 import React from "react";
 import { Text, View } from "react-native";
 import { tasks } from "../workflowTasks";
@@ -69,10 +70,10 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
   return (
     <View style={{ gap: 16 }}>
       <DesktopRegister title="Performance by area" columns={["Area","Samples","Failed","p95"]}
-        panel="Trace a slowdown" icon="speedometer-outline" period={data.workflows?.rows.length ? data.workflows.minutes + " completed minutes" : "Last minute"} stale={ops.phase !== "live"}
+        panel="Trace a slowdown" icon="speedometer-outline" period={data.workflows?.rows.length ? workflowPeriod(data.workflows.minutes, data.workflows.rows) : "Last minute"} stale={ops.phase !== "live"}
         guide="Compare client experience with server processing time. Start with the slowest request in the same time window."
         link={["endpoints","Endpoints"]} rows={data.workflows?.rows.length ? data.workflows.rows.map(r => ({
-          id:r.key, values:[tasks[r.key]?.[0] ?? r.key,formatNumber(r.requests),r.requests ? r.server_errors : "—",r.p95_ms == null ? "—" : Math.round(r.p95_ms) + " ms"],
+          id:r.key, values:[(tasks[r.key]?.[0] ?? r.key) + (r.complete ? "" : " · Partial"),formatNumber(r.requests),r.requests ? r.server_errors : "—",r.p95_ms == null ? "—" : Math.round(r.p95_ms) + " ms"],
           accent:3,level:r.status === "failed" ? "down" : r.status === "degraded" ? "warn" : "none", note:tasks[r.key]?.[2]
         })) : modules.map(([id,m]) => ({
           id, values: [serviceName(id),formatNumber(m.requests),m.errors,"—"], accent: 2, level: m.errors ? "warn" : "none",

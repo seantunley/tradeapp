@@ -9,6 +9,8 @@ import { createRoot } from "test-renderer";
 import { WorkflowBoard } from "@/src/features/operations/views/WorkflowBoard";
 import { DesktopRegister, OpenSection } from "@/src/features/operations/views/DesktopRegister";
 import { DesktopConsole } from "@/src/features/operations/ui";
+import { EndpointsView } from "@/src/features/operations/views/EndpointsView";
+import { PerformanceView } from "@/src/features/operations/views/PerformanceView";
 import { ThresholdsView } from "@/src/features/operations/views/ThresholdsView";
 import { historyWindow } from "@/src/features/operations/views/ResponseHistory";
 import { thresholdReadings } from "@/src/features/operations/views/thresholdReadings";
@@ -146,6 +148,45 @@ describe("operations NOC views", () => {
     expect(screen.getByText("1 route failing")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("endpoint-POST /api/submissions"));
     await waitFor(() => expect(mockApiFetch.mock.calls.some(([p]) => p.includes("key=POST%20%2Fapi%2Fsubmissions"))).toBe(true));
+  });
+
+  test("desktop route filtering closes the hidden chart without probing a fallback", async () => {
+    await render(<DesktopConsole.Provider value><EndpointsView/></DesktopConsole.Provider>);
+    const probes = () => mockApiFetch.mock.calls.filter(([path]) => path.includes("series_only=true"));
+    await fireEvent.press(await screen.findByTestId("endpoint-POST /api/submissions"));
+    expect(await screen.findByTestId("endpoint-drill-latency")).toBeTruthy();
+    const search = screen.getByLabelText("Filter routes");
+    await fireEvent.changeText(search, "auth");
+    expect(screen.getByTestId("endpoint-GET /api/auth/me").props.accessibilityState.selected).toBe(true);
+    expect(screen.queryByTestId("endpoint-drill-latency")).toBeNull();
+    await fireEvent.changeText(search, "");
+    expect(screen.queryByText("Close")).toBeNull();
+    expect(probes()).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId("endpoint-GET /api/auth/me"));
+    expect(probes()[1][0]).toContain("key=GET%20%2Fapi%2Fauth%2Fme");
+  });
+
+  test("collapsing the route list and losing a route on refresh both stop its drill-down", async () => {
+    const path = "/api/operations/endpoints";
+    const routes = Array.from({length:11}, (_,i) => row("GET /api/area" + i, {requests: 100-i}));
+    let visible = routes;
+    mockApiFetch.mockImplementation((url, options) => url.startsWith(path)
+      ? Promise.resolve({...RESPONSES[path], rows:visible}) : respond(url,options));
+    const page = (revision:number) => <OperationsRefresh.Provider value={{revision,refresh:jest.fn()}}>
+      <DesktopConsole.Provider value><EndpointsView/></DesktopConsole.Provider>
+    </OperationsRefresh.Provider>;
+    const view = await render(page(0));
+    await fireEvent.press(await screen.findByText("Show all 11"));
+    await fireEvent.press(screen.getByTestId("endpoint-GET /api/area10"));
+    expect(await screen.findByTestId("endpoint-drill-latency")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Show fewer"));
+    expect(screen.queryByText("Close")).toBeNull();
+    await fireEvent.press(screen.getByTestId("endpoint-GET /api/area1"));
+    expect(await screen.findByTestId("endpoint-drill-latency")).toBeTruthy();
+    visible = routes.slice(2);
+    await view.rerender(page(1));
+    await waitFor(() => expect(screen.queryByText("Close")).toBeNull());
+    expect(screen.getByTestId("endpoint-GET /api/area2").props.accessibilityState.selected).toBe(true);
   });
 
   test("topology: HA is shown as planned with what it needs; the failing provider flow is listed", async () => {
@@ -543,6 +584,44 @@ describe("operations NOC views", () => {
     expect(mockApiFetch).not.toHaveBeenCalled();
   });
 
+  test("workflow advice respects the server verdict even with nonzero failures", async () => {
+    const board = (status:string, server_errors:number) => {
+      const data = {...ops().data, workflows:{minutes:15,end:1000,rows:[{
+        key:"sign_in", requests:654, server_errors, client_errors:0, complete:true,
+        p95_ms:197, previous_ms:null, status, route:null, series:[],
+        limits:{p95_ms:{warn:500,crit:800},error_rate:{warn:.01,crit:.05}}
+      }]}};
+      return <DesktopConsole.Provider value>
+        <WorkflowBoard data={data} stale={false} onOpenView={jest.fn()}/>
+      </DesktopConsole.Provider>;
+    };
+    const view = await render(board("healthy",1));
+    expect(screen.getByText("Normal")).toBeTruthy();
+    expect(screen.getByText(/654 samples · 1 failed/)).toBeTruthy();
+    expect(screen.queryByText("NEEDS ATTENTION")).toBeNull();
+    expect(screen.queryByText("Check Sign-in")).toBeNull();
+    await view.rerender(board("degraded",7));
+    expect(screen.getByText("NEEDS ATTENTION")).toBeTruthy();
+    expect(screen.getByText("Check Sign-in")).toBeTruthy();
+  });
+
+  test("Performance distinguishes a partial interval with enough samples for p95", async () => {
+    const state = ops();
+    const sample = {key:"get_cover", requests:32, server_errors:0, client_errors:0, complete:false,
+      p95_ms:633.8, previous_ms:null, status:"degraded", route:null, series:[]};
+    const data = {...state.data, workflows:{minutes:15,end:1000,rows:[
+      sample, {...sample,key:"sign_in",complete:true,status:"healthy",p95_ms:197},
+    ]}};
+    await render(<DesktopConsole.Provider value>
+      <PerformanceView ops={{...state,data} as React.ComponentProps<typeof PerformanceView>["ops"]}/>
+    </DesktopConsole.Provider>);
+    expect(screen.getByText("15 min · Partial window")).toBeTruthy();
+    expect(screen.getAllByText("Get Cover · Partial").length).toBeGreaterThan(0);
+    expect(screen.getByText("Sign-in")).toBeTruthy();
+    expect(screen.getByText("634 ms")).toBeTruthy();
+    expect(screen.queryByText("15 completed minutes")).toBeNull();
+  });
+
   test("one sign-in shows sampling progress and never invents a slow reading", async () => {
     const data = { ...ops().data, workflows:{ minutes:15,end:1000,rows:[
       {key:"sign_in",requests:1,server_errors:0,client_errors:0,complete:false,p95_ms:null,previous_ms:null,status:"unknown",route:null,series:[]}
@@ -551,6 +630,7 @@ describe("operations NOC views", () => {
       <WorkflowBoard data={data} stale={false} onOpenView={jest.fn()}/>
     </DesktopConsole.Provider>);
     expect(screen.getByText("Partial")).toBeTruthy();
+    expect(screen.getByText(/15 min · Partial window/)).toBeTruthy();
     expect(screen.getByText("1 of 20")).toBeTruthy();
     expect(screen.queryByText("p95 —")).toBeNull();
     expect(screen.queryByText("NEEDS ATTENTION")).toBeNull();

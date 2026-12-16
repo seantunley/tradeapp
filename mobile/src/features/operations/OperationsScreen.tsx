@@ -110,7 +110,8 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
     const url = Asset.fromModule(require("../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
     face.textContent = `@font-face{font-family:OperationsSans;src:url("${url}") format("woff2");font-weight:400 900;font-display:swap}
       #ops-register-panel, #ops-threshold-panel { position:sticky; top:12px; max-height:calc(100vh - 106px); overflow-y:auto }
-      #ops-workflows [role="button"]:hover, #ops-register [role="button"]:hover { background-color:${c.cardElev} !important }
+      #ops-workflows [role="button"]:not([aria-selected="true"]):hover,
+      #ops-register [role="button"]:not([aria-selected="true"]):hover { background-color:${c.cardElev} !important }
     `;
     document.head.appendChild(face);
     return () => face.remove();
@@ -312,8 +313,8 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
             Economy mode · {manualMonitoring() ? "Refresh to check now." : "Automatic UI polling is on."} {economy?.background_database_probes === false
               ? "Background database checks are off." : "Background database checks may still run."} {!economy?.enabled && "Backend economy mode unconfirmed. "}Disable before commercial launch.
           </Text>}
-          {(ops.phase !== "live" || !ops.data || (view !== "overview" && (head.level === "down" || head.level === "warn"))) &&
-            <Text style={s.meta}>{head.title} · {head.detail}</Text>}
+          {(ops.phase !== "live" || !ops.data || head.level === "down" || head.level === "warn") &&
+            <Text style={s.meta}>{view === "overview" && !rail ? head.detail : head.title + " · " + head.detail}</Text>}
           <OpenSection.Provider value={open}>{content}</OpenSection.Provider>
         </ScrollView>
       </View>
