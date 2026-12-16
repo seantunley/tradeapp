@@ -26,6 +26,19 @@ export type Submission = {
   condition: number;
   status: "pending" | "priced" | "declined";
   bucket?: "incoming" | "priced" | "archived";
+  /** The queue's state and attention flag, worked out by the server (#1126; routes/admin_submissions.queue_state). */
+  state?: Exclude<QueueState, "attention"> | null;
+  attention?: boolean;
+  dealership_name?: string | null;
+  submitter_name?: string | null;
+  outcome?: { done?: boolean | null; buyer_kind?: "cover" | "outside" | "stock" | null; no_deal_reason?: string | null } | null;
+  feed_until?: string | null;
+  cover_count?: number;
+  top_cover_zar?: number | null;
+  highest_cover_zar?: number | null;
+  tu_values_trade?: number | null;
+  license_number?: string | null;
+  vin?: string;
   price: number | null;
   price_source?: string | null; // "transunion" for a car valued at submit (#331)
   priced_at?: string | null;
@@ -192,6 +205,10 @@ export type SubmissionFull = Submission & {
   } | null;
 };
 
-export type Bucket = "incoming" | "priced" | "archived";
+/** The admin queue's tabs (#1126): a car's real state, plus "attention", which overlaps live and no outcome. */
+export type QueueState = "live" | "no_outcome" | "done" | "nodeal" | "archived" | "attention";
+export type QueueCounts = Record<QueueState, number>;
+/** Why cars need attention, for the Overview: no current TransUnion value, and "Check valuation" (declined). */
+export type AttentionReasons = { no_value: number; check: number };
 
 export type CockpitView = "home" | "submissions" | "dealers" | "rating" | "rewards" | "ads" | "catalogue" | "partner-api" | "ai" | "billing" | "notifications" | "secrets";

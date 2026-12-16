@@ -4,13 +4,13 @@ import { useDialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import type { useAdminDashboardData } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
+import { QUEUE_TABS, outcomeBadge } from "@/src/features/admin-dashboard/queue";
 
 /** AI analysis, tyre estimates, deleting and the CSV export. A car is valued at its TransUnion trade value (#331). */
 export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashboardData>) {
   const dlg = useDialog(); // closed with the screen and on a session change
   const {
     counts,
-    publicPendingCount,
     setSelectedId,
     selected,
     setSelected,
@@ -79,8 +79,11 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     const rows = [
       [
         "Reference",
-        "Status",
-        "Price",
+        "State",
+        "Outcome",
+        "TransUnion trade",
+        "Covers",
+        "Highest cover",
         "Year",
         "Make",
         "Model",
@@ -94,8 +97,11 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
       ],
       ...filtered.map((s) => [
         s.reference ?? "",
-        s.status,
-        s.price ?? "",
+        QUEUE_TABS.find((t) => t.value === s.state)?.label ?? "",
+        outcomeBadge(s).label,
+        s.tu_values_trade ?? "",
+        s.cover_count ?? 0,
+        s.top_cover_zar ?? s.highest_cover_zar ?? "",
         s.year,
         s.make_name,
         s.model_name,
@@ -127,23 +133,14 @@ export function useAdminSubmissionActions(prev: ReturnType<typeof useAdminDashbo
     // @ts-ignore
     URL.revokeObjectURL(url);
   };
-  const pendingCount = counts.incoming;
-  const pricedCount = counts.priced;
-  const archivedCount = counts.archived;
-  // Combined "Incoming" figure — dealer submissions + public-lead
-  // submissions that are still Pending. Drives both the lighthouse
-  // pulse and the big number rendered on the tile so admins never
-  // miss a fresh submission from either channel.
-  const incomingTotal = pendingCount + publicPendingCount;
+  // The sidebar's badge on Submissions: cars that need the admin (#1126), never a pricing queue (#331).
+  const attentionCount = counts.attention;
 
   return {
     handleAnalyse,
     handleTyreEstimate,
     handleDelete,
     exportCsv,
-    pendingCount,
-    pricedCount,
-    archivedCount,
-    incomingTotal,
+    attentionCount,
   };
 }

@@ -59,7 +59,7 @@ export function AdminShell() {
     [router],
   );
   const [collapsed, setCollapsed] = useState(false);
-  const [incoming, setIncoming] = useState(0);
+  const [attention, setAttention] = useState(0);
   const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
   const badgeScope = JSON.stringify([user?.id, generation]);
   const [badge, setBadge] = useState<{ scope: string; open: number } | null>(null);
@@ -134,14 +134,14 @@ export function AdminShell() {
         onNavigate={navigate}
         collapsed={collapsed}
         onToggleCollapsed={toggleCollapsed}
-        incomingCount={incoming}
+        attentionCount={attention}
         findingsCount={findings}
         user={{ name: user?.name, email: user?.email, initials: initialsOf(user as never) }}
         onLogout={onLogout}
       />
       <View style={{ flex: 1, minWidth: 0 }}>
         <AdminBar active={onGovernance ? "governance" : view} />
-        {onGovernance ? <Slot /> : <WebAdminDashboard nav={{ view, setView }} onIncomingCount={setIncoming} />}
+        {onGovernance ? <Slot /> : <WebAdminDashboard nav={{ view, setView }} onAttentionCount={setAttention} />}
       </View>
     </View>
   );
