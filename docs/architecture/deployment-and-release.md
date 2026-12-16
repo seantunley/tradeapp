@@ -381,7 +381,7 @@ The keyboard focus ring (a white ring with a black edge) is set once for every s
 
 No migration and no new setting: the register's details use the existing `operations_settings` table, so the owner job is not needed and the `schema-migration` check lists nothing for it. No feature switch; the screen is admin only.
 
-After a deploy, open Cockpit, Set-up, Secrets register on that environment. Each setting shows whether that server has a value, which is a quick check of a new environment's variables against the catalogue without printing any of them. Owners and dates start blank until an admin records them. Rolling back the build removes the screen and leaves the stored details in place for the next deploy.
+After a deploy, open Cockpit, System, Secrets register on that environment. Each setting shows whether that server has a value, which is a quick check of a new environment's variables against the catalogue without printing any of them. Owners and dates start blank until an admin records them. Rolling back the build removes the screen and leaves the stored details in place for the next deploy.
 
 From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
 
@@ -537,7 +537,8 @@ The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves he
 | 2026-12-15 | 3.45 | Development Backup NOC rollout (#1168, scoped review). |
 | 2026-12-16 | 3.46 | Document the frontend report reader rollout (#1176). |
 | 2026-12-16 | 3.47 | Add a Backup NOC route check and describe the risk of false alarms after rollback (#1185). |
-| 2026-12-16 | 3.48 | Development cache release check (#1196, scoped review). |
+| 2026-12-16 | 3.48 | Use System for the Secrets register deployment check after PR #1195. Only the menu path changed. |
+| 2026-12-16 | 3.49 | Development cache release check (#1196, scoped review). |
 
 
 ## Private cost dashboard · #1169

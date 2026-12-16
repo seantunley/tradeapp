@@ -1,9 +1,11 @@
 /** Small pieces the car page's tabs share, built from the admin look (features/admin-shell/ui) and its colours. */
 import React from "react";
-import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
+import { fonts } from "@/src/theme";
 import { Table, useAdminUi, toneColors, type Column, type Tone } from "@/src/features/admin-shell/ui";
 
-export const NUMS = { fontVariant: ["tabular-nums" as const] };
+export const NUMS = { fontFamily: fonts.number, fontVariant: ["tabular-nums" as const] };
 
 /** One figure with its label, as a quiet tile. */
 export function Fact({ label, value, note, small }: { label: string; value: React.ReactNode; note?: string | null; small?: boolean }) {
