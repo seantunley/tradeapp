@@ -61,7 +61,8 @@ function LoadError({ h }: { h: Home }) {
   return (
     <Callout testID="home-counts-error">
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <Text style={[sand, { flex: 1, color: C.white }]}>{`Couldn't load your Home (${h.error}).`}</Text>
+        {/* Plain words, as the dashboard says it: never the raw error text (#407). */}
+        <Text style={[sand, { flex: 1, color: C.white }]}>{h.data ? "Couldn’t refresh Home. Showing earlier data." : "Couldn’t load Home."}</Text>
         <Btn small label="Retry" onPress={h.reload} testID="home-counts-retry" />
       </View>
     </Callout>

@@ -22,8 +22,9 @@ export const ds = StyleSheet.create({
   left: { minWidth: 0, overflow: "visible" },
   // Photos, the details block and covers (owner, 15 Dec 2026, #1101).
   leftWide: { flex: 1.18, minWidth: 358 },
-  middleWide: { flex: 0.82, minWidth: 260 },
-  coversWide: { flex: 1.5, minWidth: 0 },
+  // The middle column keeps a slim fixed width and the covers stop at 720, so a wide window grows the photo (owner, 16 Dec 2026, #1228).
+  middleWide: { width: 270, flexShrink: 0 },
+  coversWide: { flex: 1.5, minWidth: 0, maxWidth: 720 },
   leftMedium: { flex: 0.95, minWidth: 300 },
   coversMedium: { flex: 1.75 },
   middle: { flexGrow: 1, padding: 12, gap: 12 },
@@ -37,11 +38,12 @@ export const ds = StyleSheet.create({
   identifierLabel: { ...body(500), fontSize: 11, lineHeight: 14, letterSpacing: 0.6, textTransform: "uppercase", color: D.muted },
   panel: { backgroundColor: D.panel, borderWidth: 1, borderColor: D.border, borderRadius: 9, overflow: "hidden" },
   facts: { paddingHorizontal: 12, paddingVertical: 7, gap: 5 },
-  references: { flexDirection: "row", alignItems: "stretch", paddingHorizontal: 5 },
+  // A narrow photo column (about 1280 wide) wraps the logo under the figures rather than cutting them off (#1229).
+  references: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", paddingHorizontal: 5 },
   referenceLabel: { flexDirection: "row", alignItems: "center", minHeight: 30, gap: 4, zIndex: 1 },
-  value: { flex: 1, minWidth: 0 },
+  value: { flex: 1, minWidth: 112 },
   retail: { borderLeftWidth: 1, borderColor: D.border, paddingLeft: "6%" },
-  sourceLogo: { width: 84, alignItems: "flex-end", justifyContent: "center" },
+  sourceLogo: { width: 84, marginLeft: "auto", alignItems: "flex-end", justifyContent: "center" },
   valueAmount: { ...body(700), color: D.text, fontSize: 21, lineHeight: 26 },
   factsHeading: { ...body(700), fontSize: 17, color: D.text },
   quickFacts: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 28, rowGap: 3 },

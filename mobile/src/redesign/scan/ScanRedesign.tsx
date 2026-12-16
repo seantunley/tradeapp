@@ -220,7 +220,9 @@ export function ScanRedesign() {
   const note = !web || live || gallery ? null
     : cam === "failed" ? "The camera couldn't start (it may be in use or missing). Capture takes a photo of the disc instead."
     : reader === "failed" ? "The barcode reader couldn't load. Capture takes a photo of the disc instead."
-    : !possible || String(permission?.status) === "denied" ? "No live camera here (it needs camera access over https). Capture takes a photo of the disc instead."
+    // Plain words, and the real reason: camera access refused, or no camera on this page (#417).
+    : possible && String(permission?.status) === "denied" ? "Camera access is off for this site. Turn it on in your browser's settings, or Capture takes a photo of the disc instead."
+    : !possible ? "Your camera isn't available here. Capture takes a photo of the disc instead."
     : null;
   const onReady = web ? () => setCam((c) => (c === "failed" ? c : "ready")) : undefined; // a failure stays
   const onFail = web ? () => setCam("failed") : undefined;
@@ -448,6 +450,8 @@ export function ScanRedesign() {
   };
   const close = () => (router.canGoBack() ? router.back() : router.replace("/" as never));
   const enterWizard = () => nativeApp() ? advanceCapture(router, "/submit") : router.replace("/submit");
+  // Opened from a form (a VIN report, the TransUnion value lookup, a car's disc): Type it goes back to it (#1231).
+  const caller = !!params.returnPath && params.returnPath !== "submit";
   // Defer until focus settles, including StrictMode's setup/cleanup rehearsal. Use the
   // normal scan pipeline so printed VIN review, photo resizing and session checks still apply.
   useEffect(() => {
@@ -490,7 +494,9 @@ export function ScanRedesign() {
       const kept = await stashScan(disc, { owner, target: scanTarget(params), current });
       if (kept && current()) {
         const target = scanReturnTarget(params);
-        if (target && (!nativeApp() || params.returnPath !== "submit")) router.replace(target);
+        // The lookup is a sheet on Home, still open underneath: back to it, and it takes the disc (#1231).
+        if (params.returnPath === "tuLookup") close();
+        else if (target && (!nativeApp() || params.returnPath !== "submit")) router.replace(target);
         else enterWizard();
       }
     } catch (e: any) {
@@ -548,7 +554,8 @@ export function ScanRedesign() {
             </Pressable>
             <Side icon="type" label="Type it" a11y="Enter details manually" testID="scan-manual" onPress={() => {
               endScan(session.current, Date.now() - openedAt.current, "manual");
-              enterWizard();
+              if (caller) close();
+              else enterWizard();
             }} />
           </View>
           {web ? null : (
@@ -606,7 +613,7 @@ export function ScanRedesign() {
                   </View>
                 ) : kv("VIN", p.vin, true)}
               </View>
-              <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : "Continue · step 1 of 4"} onPress={() => { void carryOn(); }} disabled={busy || checkVin}
+              <Btn kind="primary" size={17} label={params.link ? "Send to my computer" : caller ? "Use these details" : "Continue · step 1 of 4"} onPress={() => { void carryOn(); }} disabled={busy || checkVin}
                 accessibilityLabel={checkVin ? "Check the VIN first, then carry on" : undefined} style={{ minHeight: 52 }} testID="scan-continue" />
               <Btn label="Re-scan" onPress={rescan} style={{ minHeight: 44 }} testID="scan-rescan" />
             </>

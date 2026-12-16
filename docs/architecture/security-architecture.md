@@ -397,6 +397,10 @@ The [login guard](../../backend/core/login_guard.py) removes completed password 
 
 Both phases of [the wall](../../backend/core/security_wall.py) require the administrator dependency. Only the local read can carry internal finding handles, and the display projection still masks them. The second result supplies only edge and Worker readings. It cannot update a finding, replace a record, extend the acknowledgement window or affect frozen replay. The client remounts the reader on session generation changes. The tests exercise unauthorised, dealer and administrator requests for each phase.
 
+### No public route list (#415)
+
+expo-router's `/_sitemap` page, which listed every route of the app including the admin pages, is switched off (`mobile/app.json`, expo-router `sitemap: false`). Unknown addresses render `mobile/app/+not-found.tsx`, which is public in `mobile/app/_layout.tsx` (`PUBLIC_ROUTES`); it shows no data and offers only Home and Help & support. Access to every real page is unchanged: the server still checks each request.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -453,3 +457,4 @@ Both phases of [the wall](../../backend/core/security_wall.py) require the admin
 | 2026-12-16 | 3.43 | Private image variance (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.44 | Security wall timing and permissions (#1204, scoped review). |
 | 2026-12-16 | 3.45 | Recorded development origin and web policy source (#1174). |
+| 2026-12-16 | 3.46 | No public route list; the not-found page is public and shows no data (#415). Only this paragraph was checked. |

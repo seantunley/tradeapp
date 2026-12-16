@@ -85,3 +85,15 @@ def test_the_document_matches_the_stored_invoice():
     assert doc["lines"] == [{"description": "Ownership report", "quantity": 3.0, "unit_price_cents": 2500, "amount_cents": 7500}]
     assert (doc["period_from"], doc["period_to"], doc["paid_cents"]) == ("2026-11-01", "2026-11-30", 0)
     assert invoices.PDFS == "billing_invoice_pdfs"
+
+
+def test_the_period_is_printed_as_the_dates_lago_billed():
+    """Lago without a licence bills UTC months (#1207): its December period ends at 23:59:59Z, which is 1 January in
+    SAST. The invoice says 31 December, as Lago billed it, on the tax invoice and on the screens."""
+    utc = {"number": "TRA-2", "issuing_date": "2027-01-01", "due_date": "2027-01-07", "period_from": "2026-12-12T17:33:06Z",
+           "period_to": "2026-12-31T23:59:59Z", "lines": [], "subtotal_cents": 0, "vat_cents": 0, "total_cents": 0}
+    doc = invoice_docs.document(utc)
+    assert (doc["period_from"], doc["period_to"]) == ("2026-12-12", "2026-12-31")
+    assert {k: invoices.dated(utc)[k] for k in ("period_from", "period_to")} == {"period_from": "2026-12-12", "period_to": "2026-12-31"}
+    waiting = {k: v for k, v in utc.items() if k != "period_from"}       # no period yet: as it is, the issue date printed
+    assert invoices.dated(waiting) == waiting and invoice_docs.document(waiting)["period_from"] == "2027-01-01"

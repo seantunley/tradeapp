@@ -6,6 +6,7 @@ import { DETAILING, isDetail, type MarkedPanel, OTHER_MAX, PANELS, panelCostTota
 import { body, heading } from "../fonts";
 import { rand, reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { C } from "../tokens";
 import { Field } from "../ui";
 
@@ -133,11 +134,11 @@ export function Detailing({ marks, setMarks, valet, attachment, photoPanels, onP
               <Text style={[s.label, { color: C.green }]}>View photos</Text>
             </Pressable> : null}
           </>}
-          {expanded === id && setMarks ? <>
+          {setMarks ? <Reveal open={expanded === id} style={{ gap: 5 }}>
             <Field value={mark.note ?? ""} maxLength={OTHER_MAX} accessibilityLabel={label + " notes"}
               placeholder="Instructions for the detailer (optional)" onChangeText={note => update(id, { note: note || undefined })} />
             {attachment?.(id, label)}
-          </> : null}
+          </Reveal> : null}
         </View>;
       })}
       {archived.map(id => <View key={id}>

@@ -11,7 +11,10 @@ SUBSCRIPTION_NAME = "TradeAPP monthly subscription"
 TAX_CODE = "vat_za"
 VAT_PERCENT = "15"  # South Africa's rate (owner, 11 December 2026); Lago adds it on the invoice
 CURRENCY = "ZAR"
-TIMEZONE = "Africa/Johannesburg"  # Lago's calendar months, and so the pro-rata days, are SAST ones
+# Set on every Lago customer. Lago honours a customer's zone only with a licence: without one (development, 16 Dec 2026,
+# #1206) it bills UTC calendar months, so a month ends at 02:00 SAST on the 1st. Code that reads Lago's periods takes the
+# zone from the period itself, never from here.
+TIMEZONE = "Africa/Johannesburg"
 # Terms (owner, 11 December 2026): issued on the 1st, due on the 7th. Lago's due date is the issuing date plus the
 # customer's net_payment_term (Invoices::CreateGeneratingService#payment_due_date), so 6 days.
 NET_PAYMENT_TERM_DAYS = 6

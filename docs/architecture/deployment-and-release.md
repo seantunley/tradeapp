@@ -502,6 +502,10 @@ Verify using two successive builds. Leave a tab on the first build, publish the 
 
 The Python audit job in [CI](../../.github/workflows/ci.yml) runs the development kit tests and renders the verifier template with Node 22. It needs no provider access. A green check permits review of the artefacts. Activation still requires a private conditional-write rehearsal and isolated replay under the [development recovery procedure](../modules/development-recovery.md).
 
+### Web build: no route list, branded not-found page (#415)
+
+From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router `sitemap: false`), and an unknown address renders `mobile/app/+not-found.tsx` ("Page not found", with Go to Home and Help & support). Vercel's catch-all route to `index.html` is unchanged; the app decides what an unknown path shows.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -565,6 +569,7 @@ The Python audit job in [CI](../../.github/workflows/ci.yml) runs the developmen
 | 2026-12-16 | 3.49.1 | Updated web release, monitoring and rollback for Cloudflare and the independent archive (#1174). |
 | 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
+| 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 
 
 ## Private cost dashboard · #1169

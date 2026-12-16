@@ -854,6 +854,10 @@ The admin-only [security wall](../../backend/routes/security_ops.py) accepts par
 
 The admin-only `GET /api/operations/database` details include the migration preparation timestamp, commit, last verification and any recorded refusal. The field is optional during a mixed-version rollout. Its state distinguishes a missing record, unknown reading, prepared, verified, incomplete and blocked. The summary form does not include migration metadata.
 
+### Report PDFs carry no price (#848, in part)
+
+`GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -941,7 +945,8 @@ The admin-only `GET /api/operations/database` details include the migration prep
 | 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
 | 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
-| 2026-12-14 | 3.77 | One dealership from the directory (#1049). Only this section was checked. |
+| 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
+| 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

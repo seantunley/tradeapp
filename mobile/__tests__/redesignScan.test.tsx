@@ -215,6 +215,28 @@ describe("scan screen", () => {
     expect((await takeScan("u1", "attach:sub-1"))?.parsed).toEqual(GOOD.parsed); // left for that car
   });
 
+  test("from the TransUnion value lookup: Use these details goes back to it with the disc, Type it goes back (#1231)", async () => {
+    mockParams = { returnPath: "tuLookup" };
+    mockFetch.mockResolvedValue(GOOD);
+    await open();
+    await act(async () => { mockCamera.onBarcodeScanned({ data: "%MVL1CC%" }); });
+    expect(screen.getByTestId("scan-continue")).toHaveTextContent("Use these details");
+    await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
+    await flush();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+    expect(await takeScannedDisc("u1", "tuLookup")).toEqual({ vin: "AHTKB3CD702614573", make: "TOYOTA", plate: "CA 482-913" });
+    await screen.unmount();
+    mockRouter.back.mockClear();
+    await open();
+    await fireEvent.press(screen.getByTestId("scan-manual"));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
   test("a failed hand-over is said, and Continue works again", async () => {
     mockFetch.mockResolvedValue(GOOD);
     await open();

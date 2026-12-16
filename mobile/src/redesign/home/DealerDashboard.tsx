@@ -1,11 +1,13 @@
-import React, { useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import Layers from "lucide-react-native/icons/layers";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CarFront from "lucide-react-native/icons/car-front";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
+import { useAuth } from "@/src/context/AuthContext";
+import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { sastLocaleDateString, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { AccountHold } from "../billing/Billing";
 import { body, TYPE } from "../fonts";
@@ -22,9 +24,21 @@ import { dashboardCars, dealBreakdown, type Filter } from "./dashboardModel";
 import { PlatformActivity } from "./PlatformActivity";
 import { HomeAnalytics } from "./HomeAnalytics";
 import { useHomeAnalytics } from "./dashboardAnalytics";
+import type { LookupForm } from "./TuLookupSheet";
 import { NO_AGENT, type Home } from "./useHome";
 
 const Lookup = React.lazy(() => import("./TuLookupSheet"));
+const same = (a: string, b: string) => !!a && a.toUpperCase().replace(/[^A-Z0-9]/g, "") === b.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** The lookup form after a disc scan. No scan (cancel, Type it): the typed form as it was. A scan that read only one
+ *  of VIN and plate keeps the typed other half only when the half it read matches what was typed; otherwise that half
+ *  is left empty, so a lookup never pairs one car's VIN with another car's plate. */
+export function afterScan(form: LookupForm, disc: { vin?: string; plate?: string } | null): LookupForm {
+  if (!disc) return form;
+  const vin = disc.vin || "", plate = disc.plate || "";
+  const keep = same(vin, form.vin) || same(plate, form.plate);
+  return { vin: vin || (keep ? form.vin : ""), plate: plate || (keep ? form.plate : "") };
+}
 const mint = C.green;
 const metrics = [
   { key: "mine", icon: Layers, label: "Valuations in progress" },
@@ -127,7 +141,25 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     clearShortcut();
     setLocalFilter(next);
   }
-  const [lookup, showLookup] = useState(false);
+  // The value lookup's form, open with what it holds. Scan disc closes it (its layer would cover the scan screen) and
+  // keeps the form in `away`; back on Home it reopens, with the disc's VIN and plate if one was read (#1231).
+  const [lookup, showLookup] = useState<LookupForm | null>(null);
+  const away = useRef<LookupForm | null>(null);
+  const owner = useAuth().user?.id;
+  useFocusEffect(useCallback(() => {
+    const form = away.current;
+    if (!form) return;
+    away.current = null;
+    let live = true;
+    takeScannedDisc(owner, "tuLookup").catch(() => null)
+      .then(d => live && showLookup(afterScan(form, d)));
+    return () => { live = false; };
+  }, [owner]));
+  const scanForLookup = (form: LookupForm) => {
+    away.current = form;
+    showLookup(null);
+    router.push({ pathname: "/(app)/scan", params: { returnPath: "tuLookup" } } as never);
+  };
   const [period, showPeriod] = useState(false);
   const [choice, select] = useState<DealPeriod>("rolling");
   const rolling = choice === "rolling";
@@ -171,7 +203,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const give = () => router.push("/cover" as never);
   const get = () => router.push("/get-cover" as never);
   const total = count(breakdown.deals.length, dealsCut);
-  const buttons = { get, give, tu: () => { clearShortcut(); showLookup(true); } };
+  const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
   const myValuations = () => router.push("/submissions" as never);
   const myCovers = () => open("covered");
@@ -323,11 +355,12 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
           </Card>)}
       </View>
       <View style={[s.row, { gap }]}>
-        {[{ id: "submissions", name: "My Valuations", icon: Layers, go: myValuations },
-          ...(agent ? [{ id: "cover", name: "My Covers", icon: ShieldCheck, go: myCovers }] : [])].map(({ id, name, icon: Icon, go }) =>
+        {/* Styled like the Get and Give cover buttons above them (owner, 16 Dec 2026, #1219). */}
+        {[{ id: "submissions", name: "My Valuations", icon: Layers, go: myValuations, action: "get" as const },
+          ...(agent ? [{ id: "cover", name: "My Covers", icon: ShieldCheck, go: myCovers, action: "give" as const }] : [])].map(({ id, name, icon: Icon, go, action }) =>
           <Card key={id} label={name} id={"dashboard-link-" + id} onPress={go} disabled={id === "cover" && (!data || data.detailsPending)}
-            style={{ ...s.inline, flex: 1, gap: 7, paddingHorizontal: 8, minHeight: 56 }}>
-            <Icon size={17} color={C.white} strokeWidth={1.7} />
+            action={action} style={{ ...s.inline, flex: 1, gap: 7, paddingHorizontal: 8, minHeight: 56 }}>
+            <Icon size={17} color={HOME.tiles[action].light} strokeWidth={1.7} />
             <Text style={[s.bold, s.flex, { fontSize: 14 }]}>{name}</Text>
             {!small && <NavIcon name="proceed" size={17} color={mint} />}
           </Card>)}
@@ -346,7 +379,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       </Pressable>)}
     </Sheet>}
     {lookup && <React.Suspense fallback={<Text style={s.muted}>Opening lookup…</Text>}>
-      <Lookup onClose={() => showLookup(false)} />
+      <Lookup initial={lookup} onScan={scanForLookup} onClose={() => showLookup(null)} />
     </React.Suspense>}
     {data && filter && !(filter === "covered" && data.detailsPending) && <DashboardDetails key={filter} filter={filter}
       onClose={() => open(null)}

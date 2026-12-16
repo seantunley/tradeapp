@@ -10,8 +10,10 @@
 (Invoices::CustomerUsageService builds fees from the plan's charges only). So the subscription to date is added here as
 Lago bills a calendar month (provision.py): the monthly price of the plan Lago holds for the payer (`GET /plans/:code`,
 so a price change that hasn't reached Lago yet is not counted early) times the period's days so far, over the days in
-that month, plus VAT. Only a reply for the period that contains today counts, and only once every field is checked
-(currency, whole-cent amounts in range, finite units): anything else is "unavailable", and is never kept.
+that month, plus VAT. Days and months are Lago's own: in the zone Lago bills in, read off its period (UTC on a Lago
+without a licence, which ignores the customer's SAST zone, #1206). Only a reply for the period that contains now
+counts, and only once every field is checked (currency, whole-cent amounts in range, finite units): anything else is
+"unavailable", and is never kept.
 
 **Never a silent zero.** A month that can't be read leaves the row's total unknown (None), and the row and the summary
 incomplete. The states:
@@ -51,7 +53,6 @@ from fastapi import APIRouter, Depends, Response
 
 from core.auth import require_admin
 from core.db import db
-from core.util import SAST
 
 from billing import capture, clients, config, invoices, items, provision, sync
 from billing.client import Lago, LagoError
@@ -95,10 +96,6 @@ def _confirmed(entry) -> datetime | None:
         return None
 
 
-def _sast_date(stamp: str) -> date:
-    return _when(stamp).astimezone(SAST).date()
-
-
 def _cents(v) -> int:
     if type(v) is not int or not 0 <= v <= MAX_CENTS:
         raise ValueError("amount")
@@ -112,13 +109,16 @@ def _units(v) -> float:
     return u
 
 
-def month_so_far(usage: dict, sub_cents: int, today: date) -> dict:
-    """The next invoice as it stands today, from Lago's period and usage and the plan's monthly price. Lago's price per day
-    for a calendar month is the monthly price over the days in that month. Raises ValueError (or KeyError, TypeError) on
-    a reply that isn't Lago's shape, isn't in rands or isn't for the period that contains today."""
+def month_so_far(usage: dict, sub_cents: int, now: datetime) -> dict:
+    """The next invoice as it stands now, from Lago's period and usage and the plan's monthly price. Lago's price per day
+    for a calendar month is the monthly price over the days in that month, counted in the zone Lago bills in. Raises
+    ValueError (or KeyError, TypeError) on a reply that isn't Lago's shape, isn't in rands or isn't for the period that
+    contains now."""
     if not isinstance(usage, dict) or usage.get("currency") != config.CURRENCY:
         raise ValueError("currency")
-    start, end = _sast_date(usage["from_datetime"]), _sast_date(usage["to_datetime"])
+    zone = invoices.lago_zone(usage["to_datetime"])  # Lago's own days and months (#1206)
+    start, end = _when(usage["from_datetime"]).astimezone(zone).date(), _when(usage["to_datetime"]).astimezone(zone).date()
+    today = now.astimezone(zone).date()
     if not start <= today <= end:
         raise ValueError("not the current period")
     if (start.year, start.month) != (end.year, end.month):
@@ -164,7 +164,7 @@ async def _get(lago: Lago, path: str, none_codes: set = frozenset()):
     raise LagoError(f"HTTP {r.status_code}")
 
 
-async def _read(lago: Lago, gate: asyncio.Semaphore, payer: str, today: date):
+async def _read(lago: Lago, gate: asyncio.Semaphore, payer: str, now: datetime):
     """{"usage", "plan_cents"} for a payer (checked), "none", or "unavailable" (not kept). One payer's failure, of any
     kind, is that payer's alone."""
     async with gate:
@@ -175,14 +175,14 @@ async def _read(lago: Lago, gate: asyncio.Semaphore, payer: str, today: date):
                 return "none"
             plan = await _get(lago, f"/plans/{quote(config.plan_code(payer))}")
             got = {"usage": usage["customer_usage"], "plan_cents": _cents(plan["plan"]["amount_cents"])}
-            month_so_far(got["usage"], got["plan_cents"], today)  # checked before it is kept
+            month_so_far(got["usage"], got["plan_cents"], now)  # checked before it is kept
             return got
         except Exception as e:  # noqa: BLE001 - isolate the payer; class name only, never Lago's body
             logger.warning("billing balances: Lago's answer for %s is unusable (%s)", payer, type(e).__name__)
             return "unavailable"
 
 
-async def _lago_reads(keys: dict, fresh: bool, today: date) -> dict:
+async def _lago_reads(keys: dict, fresh: bool, instant: datetime) -> dict:
     """payer -> Lago's answer, from the cache where it is current. One read of Lago at a time on this server."""
     async with _lock:
         now = time.monotonic()
@@ -196,7 +196,7 @@ async def _lago_reads(keys: dict, fresh: bool, today: date) -> dict:
         if want:
             gate = asyncio.Semaphore(AT_ONCE)
             async with Lago(config.api_url(), config.api_key()) as lago:
-                fetched = dict(zip(want, await asyncio.gather(*(_read(lago, gate, p, today) for p in want))))
+                fetched = dict(zip(want, await asyncio.gather(*(_read(lago, gate, p, instant) for p in want))))
             for p, g in fetched.items():
                 if g != "unavailable":
                     _cache[keys[p]] = (time.monotonic(), g)
@@ -219,7 +219,7 @@ async def _names(payers: set[str]) -> dict:
 @router.get("/admin/billing/balances")
 async def balances(response: Response, fresh: bool = False, current: dict = Depends(require_admin)):
     response.headers["Cache-Control"] = "no-store"
-    today = date.fromisoformat(today_sast())
+    today, now = date.fromisoformat(today_sast()), datetime.now(timezone.utc)
     recs = await db[clients.COLL].find({}, {"_id": 0, "id": 1, "active": 1, "synced": 1, "synced_at": 1, "sync_pending": 1,
                                             "stopped_at": 1, "payer_mode": 1, "overrides": 1, "ended": 1}).to_list(None)
     cat = await items.current()
@@ -247,7 +247,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
 
     usage = {}
     if config.enabled() and in_lago:
-        usage = await _lago_reads({p: (p, today.isoformat(), r.get("synced_at")) for p, r in in_lago.items()}, fresh, today)
+        usage = await _lago_reads({p: (p, today.isoformat(), r.get("synced_at")) for p, r in in_lago.items()}, fresh, now)
     # A stopped client's payer that Lago no longer runs, with no ending recorded (it ended before the sync recorded endings,
     # #1188): its stop time stands in for the ending, or nothing (then it stays unknown). Coverage of older endings, whose
     # payers have already left `synced`, starts with the recorded ones: see docs/architecture/billing.md, section 11.
@@ -291,9 +291,13 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
         unpaid = sum(c for _, c in due)
         overdue = sum(c for o, c in due if o.get("due_date") and o["due_date"] < today.isoformat())
         u = usage.get(p) if p in in_lago else None
-        pending_price = False
+        pending_price, month = False, None
         if isinstance(u, dict):
-            month = month_so_far(u["usage"], u["plan_cents"], today)  # checked when it was read, for this same day
+            try:  # checked when it was read; Lago's month may have turned since (its midnight isn't SAST's)
+                month = month_so_far(u["usage"], u["plan_cents"], now)
+            except ValueError:
+                u = "unavailable"
+        if month:
             rec = in_lago[p]
             pending_price = bool(rec.get("sync_pending")) or provision.prices(rec, cat)["subscription"] != u["plan_cents"]
         elif u == "unavailable" or (p in in_lago and not config.enabled()):
