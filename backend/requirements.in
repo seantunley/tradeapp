@@ -26,7 +26,7 @@ pyhanko==0.38.2          # PDF digital signatures: the seal on the Trust Report 
 pillow==13.0.0
 pdfplumber==0.11.11
 openpyxl==3.1.5
-zxing-cpp==3.2.2         # licence-disc barcodes
+zxing-cpp==3.1.0         # licence-disc barcodes; 3.2.x fails a licence-disc rescue decode (#1256)
 playwright==1.66.0       # JLR service-history scraper
 botocore==1.44.23        # private file storage on Cloudflare R2 over its S3 API (core/r2.py, #148)
 
