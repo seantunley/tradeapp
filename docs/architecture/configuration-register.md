@@ -439,3 +439,8 @@ The collector requires both development stage and the explicit BACKUP_NOC switch
 | 2026-12-15 | 2.26 | Recovery configuration for development (#1158). |
 | 2026-12-15 | 2.27 | Documented the collector gate in #1162. No provider values inspected. |
 | 2026-12-15 | 2.28 | Backup NOC environment (#1168, scoped review). |
+
+
+## Private cost dashboard · #1169
+
+Server-only settings default to empty except `COST_AWS_ENABLED` which defaults to 0. `COST_OWNER_USER_ID` selects a single security operator. Treat `COST_NEON_API_KEY`, `COST_RAILWAY_TOKEN`, `COST_VERCEL_TOKEN`, `COST_AWS_SECRET_ACCESS_KEY` and `COST_AWS_SESSION_TOKEN` as secrets. Keep the access key ID and all project, workspace and organisation identifiers on the server. The [register](../../backend/core/secrets_register.py) describes ownership and rotation. Confirm the selected projects with the owner before enabling collection or opting into paid reads. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

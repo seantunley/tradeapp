@@ -512,3 +512,8 @@ Apply the standalone owner migration to the independent store and verify restric
 | 2026-12-16 | 3.43 | Recorded the development web switch, monitoring, fallback and production analytics checklist (#1155, #1174). |
 | 2026-12-15 | 3.44 | Recovery rollout order for development (#1158). |
 | 2026-12-15 | 3.45 | Development Backup NOC rollout (#1168, scoped review). |
+
+
+## Private cost dashboard · #1169
+
+Deploy with the owner ID unset, then set it consistently across replicas once the operator role and field keys have been confirmed. Test a denied account, a verified settings write and a provider failure in development. Enable AWS separately only after confirming Cost Explorer access and the allocation tag. Unset the owner and restart to disable new collection and access. Preserve the sealed records and keys on rollback. There is no schema migration. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

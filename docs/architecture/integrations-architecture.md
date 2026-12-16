@@ -201,3 +201,7 @@ let go, for a fresh or a reused answer.
 | 2026-12-14 | 3.9 | Confirmed no supplier call changes (#1063). Only this change was reviewed. |
 | 2026-12-15 | 3.10 | Title-holder rows kept from the ownership report (#1087). No supplier call changes. |
 | 2026-12-15 | 3.11 | The TransUnion lookup answers with the dealer estimate; no supplier call added (#1126). Only that section was checked. |
+
+## Private cost dashboard · #1169
+
+[Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

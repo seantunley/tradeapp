@@ -2,6 +2,7 @@
 import type { MeterRow, Topology } from "./noc/types";
 
 export type Workflow = {
+  limits?: Record<"p95_ms" | "error_rate", { warn: number; crit: number }>;
   key: string; requests: number; server_errors: number; client_errors: number; complete: boolean;
   p95_ms: number | null; previous_ms: number | null; status: string; route: string | null;
   series: { at: number; requests: number | null; p95_ms: number | null }[];
@@ -80,13 +81,14 @@ export type Snapshot = {
   modules: Record<string, { requests: number; errors: number }>;
   /** Per route over the last minute (core/ops_telemetry.py). */
   endpoints?: MeterRow[];
+  flows?: MeterRow[];
   client_performance?: { enabled: boolean; scope: string; rows: MeterRow[] };
   /** "available" | "not_configured" | "failed": the optional store that keeps incidents and history. */
   shared_status: string;
   /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */
   alerting?: { store: boolean; webhook: boolean; preview?: boolean };
   /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */
-  features?: { security: boolean };
+  features?: { security: boolean; running_costs?: boolean };
   readiness_checks?: { stage: string; mfa_exception: boolean; billing: "configured" | "incomplete" | "disabled";
     backup_reporting: boolean; external_monitor: boolean };
   controls?: { can_acknowledge?: boolean };

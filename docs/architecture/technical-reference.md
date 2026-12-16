@@ -156,3 +156,8 @@ The independent console records backup events outside the business database. Its
 | 2026-12-16 | 3.8 | Indexed the development web migration and rollback instructions (#1174). |
 | 2026-12-15 | 3.9 | Added the storage and retention reference for #1162. Scoped review. |
 | 2026-12-15 | 3.10 | Backup monitoring scope (#1168, scoped review). |
+
+
+## Private running costs
+
+[Running costs](../modules/running-costs.md) covers the owner dashboard, daily collection, project allocation, API token measurements, the production forecast and credential setup. Customer invoices remain in Billing.
