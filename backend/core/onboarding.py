@@ -35,6 +35,10 @@ SENDS_PER_DRAFT, SENDS_PER_ADDRESS, SENDS_PER_IP, SEND_GAP_S = 5, 5, 10, 60
 ADDRESS_BOUND = ("resume_grant_hash", "resume_grant_expires_at", "resume_grant_fp", "resume_request", "resume_claim",
                  "email_code_hash", "email_code_for", "email_code_tries", "email_code_expires_at", "code_request",
                  "code_claim")
+# A row the purge keeps only to count recent emails (routes/access_requests._keep_send_counts): never an application.
+SEND_LOG = "send_log"
+# Rows that are not submitted applications, for the submission limits.
+NOT_APPLICATIONS = ("draft", "discarded", SEND_LOG)
 # Removed when a draft is discarded or sent. The send log (`email_send_log`) stays: it is what the daily limits count.
 DRAFT_ONE_TIME = {"contact_email_enc": "", "contact_fp": "", **{k: "" for k in ADDRESS_BOUND}}
 

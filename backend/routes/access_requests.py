@@ -29,7 +29,7 @@ from core.config import SUPPORT_EMAIL
 from core.db import db
 from models.registration import PROVINCES
 from models.onboarding import OnboardingDetails
-from core.onboarding import CONSENT_VERSION, DRAFT_ONE_TIME, email_fp, find_draft, reference, seal_data, verification_required
+from core.onboarding import CONSENT_VERSION, DRAFT_ONE_TIME, NOT_APPLICATIONS, SEND_LOG, email_fp, find_draft, reference, seal_data, verification_required
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -109,7 +109,8 @@ async def request_access(body: AccessRequestIn, request: Request):
             raise HTTPException(422, "Confirm your email address with the code we email you before you submit.")
         if draft and sorted(body.document_ids or []) != sorted(d["id"] for d in draft.get("documents") or []):
             raise HTTPException(409, "Your documents changed in another window. Reload the draft before submitting.")
-        submitted = {"status": {"$nin": ["draft", "discarded"]}, "created_at": {"$gte": since}}
+        # Applications only: drafts and the purge's email-count rows (#1264 review) are not submissions.
+        submitted = {"status": {"$nin": list(NOT_APPLICATIONS)}, "created_at": {"$gte": since}}
         if await db.access_requests.count_documents({**submitted, "ip": ip}) >= PER_ADDRESS_PER_DAY \
                 or await db.access_requests.count_documents({**submitted, "email": email}) >= PER_EMAIL_PER_DAY:
             raise HTTPException(429, "We already have your request. We'll be in touch within one working day.")
@@ -157,7 +158,7 @@ async def _keep_send_counts(gone: list, now: datetime) -> None:
         if recent:
             last = max(e["at"] for e in recent)
             await db.access_requests.insert_one({
-                "id": str(uuid.uuid4()), "status": "send_log", "created_at": now.isoformat(),
+                "id": str(uuid.uuid4()), "status": SEND_LOG, "created_at": now.isoformat(),
                 "email_send_log": recent, "last_send_at": last,
                 "purge_at": (datetime.fromisoformat(last) + timedelta(days=1)).isoformat()})
 
@@ -182,6 +183,10 @@ async def purge_expired() -> int:
                 await db.access_requests.delete_many({"id": {"$in": ids}})
                 await db.notify_outbox.delete_many({"id": {"$in": keys}})
                 await _keep_send_counts(gone, now)
+            # Kept applications drop send-log entries once all are a day old: the limits no longer need them.
+            await db.access_requests.update_many(
+                {"email_send_log": {"$exists": True}, "last_send_at": {"$lt": (now - timedelta(days=1)).isoformat()}},
+                {"$unset": {"email_send_log": "", "last_send_at": ""}})
         # Supporting documents (#728) go with their application, once its row is gone, except an accepted one's: those
         # are on its dealership's file until an admin removes them (owner, 15 Dec 2026). Then any file that nothing
         # names any more (a delete that failed earlier, an upload whose record didn't commit).

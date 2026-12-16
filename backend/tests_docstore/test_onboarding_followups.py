@@ -367,6 +367,18 @@ def test_send_counts_outlive_a_decision_and_the_purge(monkeypatch):
         second = (await _start(api))["token"]
         assert [(await api.post(DRAFT, json={"action": "send_code", "token": second})).status_code
                 for _ in range(3)] == [200, 200, 429]  # 3 + 2 = 5 to this address
+        # Email-count rows are not applications: a full day's worth leaves submissions open.
+        from routes.access_requests import ALL_PER_DAY
+        await db.access_requests.insert_many([{**kept, "id": f"{kept['id'][:-4]}{i:04d}"} for i in range(ALL_PER_DAY)])
+        payload = {**APPLICATION, "email": "other@example.com", "draft_token": second, "draft_revision": 0,
+                   "document_ids": []}
+        assert (await api.post("/api/access-requests", json=payload)).status_code == 201
+        # A kept application whose sends are all a day old loses its send log at the daily run.
+        other = await db.access_requests.find_one({"email": "other@example.com"}, {"_id": 0, "id": 1, "email_send_log": 1})
+        assert len(other["email_send_log"]) == 2
+        await db.access_requests.update_one({"id": other["id"]}, {"$set": {"last_send_at": "2000-01-01T00:00:00+00:00"}})
+        await purge_expired()
+        assert "email_send_log" not in await db.access_requests.find_one({"id": other["id"]}, {"_id": 0})
 
     with_governance(monkeypatch, scenario)
 
