@@ -830,6 +830,10 @@ GET /api/admin/findings/summary?badge=1 uses the same administrator dependency a
 
 The authenticated [listings route](../../backend/routes/live_listings.py) accepts card=1. It applies the same name, year and submission access checks as the full read. On success the response includes comparison metadata and rows containing year, price, match, similar and unconfirmed. Omitting the flag preserves the entire popup response. Disabled, failed and link-only results retain their status.
 
+## Staged security wall reads (#1204)
+
+The admin-only [security wall](../../backend/routes/security_ops.py) accepts part=local for masked events, current control readings and a loading status, or part=analytics for provider aggregates only. Each response remains private and no-store. The default full read keeps the existing contract. Combining replay=true with either partial mode returns 422. The live API never accepts a caller-selected timestamp for provider queries.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -915,6 +919,7 @@ The authenticated [listings route](../../backend/routes/live_listings.py) accept
 | 2026-12-16 | 3.72 | Sign-in and cover list reads (#1196, scoped review). |
 | 2026-12-16 | 3.73 | Administrator count-only query and compatibility (#1199). |
 | 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
+| 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
 
 ## Private cost dashboard · #1169
 

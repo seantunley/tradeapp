@@ -321,6 +321,7 @@ export function mfaLabel(c: Dataset["current"]) {
 }
 
 export function edgeNote(d: Dataset) {
+  if (d.edge.status === "loading") return "Checking…";
   if (d.edge.status === "not_configured") return "Setup needed";
   if (d.edge.status === "invalid_configuration") return "Check settings";
   if (d.edge.status !== "connected") return "Unavailable";
