@@ -20,7 +20,7 @@ export function ListStatus({ g, headerRefresh }: { g: Give; headerRefresh?: bool
           <Btn label="Retry" size={13} onPress={g.reload} testID="give-retry" />
         </View>
       ) : null}
-      {g.cut ? line(`Showing the newest ${g.cut} only. There are more than the list can hold.`, "give-cut") : null}
+      {g.cut ? line(g.personalised ? `Showing up to ${g.cut} cars in preference order, plus cars returned for another price. More cars are available.` : `Showing the newest ${g.cut} only. There are more than the list can hold.`, "give-cut") : null}
       {g.unavailable.length ? (
         <View style={s.row} testID="give-saved-gone">
           {line(`${g.unavailable.length} saved car${g.unavailable.length === 1 ? " is" : "s are"} no longer available.`, "give-saved-gone-text")}

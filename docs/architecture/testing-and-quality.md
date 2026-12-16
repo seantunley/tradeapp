@@ -453,11 +453,16 @@ CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposa
 
 The CI web export (the build that is published to the Cloudflare development web origin from `main`) receives only the `EXPO_PUBLIC_*` settings `ci.yml` names. `EXPO_PUBLIC_WEB_SESSION_COOKIE` is now one of them, read from the repository variable of the same name, so a pull request's export and the published build use the same sign-in transport. It must be `true` only while the API has `WEB_SESSION_COOKIE` on.
 
+## Give cover picker (#1159, in review)
+
+For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and the final partial page. The [backend regression](../../backend/tests_docstore/test_cover_picks.py) checks separate storage, another-price ordering and reuse of ranking work on unchanged refreshes. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-16 | #1103 | Describe the restricted database startup regression check. |
+| 2026-12-16 | #1159 | Added catalogue and bubble sound checks. |
 | 2026-12-16 | 3.11.1 | Test stale reruns and S3 failures in the frontend archive (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
