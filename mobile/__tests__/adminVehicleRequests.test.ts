@@ -7,26 +7,34 @@ const mockFetch = jest.fn<any>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockFetch(path) }));
 beforeEach(() => { mockFetch.mockReset(); });
 
-test("cockpit reads four recent vehicles, pages inside a bucket and exports the complete search", async () => {
-  const row = (id: string) => ({ id, bucket: "incoming", make_name: "VW", reference: id });
+test("the Overview reads counts only; the queue pages inside a state and exports the complete search (#1126)", async () => {
+  const row = (id: string, state = "live") => ({ id, state, attention: false, make_name: "VW", reference: id });
+  const counts = { live: 41, no_outcome: 2, done: 0, nodeal: 0, archived: 0, attention: 1 };
   mockFetch.mockImplementation(async (path: string) => {
-    if (path.endsWith("&limit=4&recent=1")) return { submissions: [row("home")] };
-    if (path.endsWith("&limit=40")) return { submissions: [row("first")], next_offset: 40, counts: { incoming: 41 } };
+    if (path === "/api/admin/submissions/counts") return { state_counts: counts, attention_reasons: { no_value: 1, check: 0 } };
+    if (path.endsWith("&limit=40")) return { submissions: [row("first")], next_offset: 40, state_counts: counts };
     if (path.endsWith("&offset=40")) return { submissions: [row("last")], next_offset: null };
-    return { submissions: [row("first"), row("last")] };
+    return { submissions: [row("first"), row("last"), row("gone", "no_outcome")] };
   });
   const { result } = await renderHook(() => useAdminDashboardData());
   await act(async () => {});
-  expect(result.current.subs[0]?.id).toBe("home");
+  expect(mockFetch.mock.calls.map(([p]) => p)).toEqual(["/api/admin/submissions/counts"]); // no rows, no photos
+  expect(result.current.subs).toEqual([]);
+  expect(result.current.counts.attention).toBe(1);
+  expect(result.current.reasons).toEqual({ no_value: 1, check: 0 });
+  expect(result.current.countsTruncated).toBe(false);
   await act(async () => { result.current.setView("submissions"); });
-  expect(result.current.counts.incoming).toBe(41);
+  expect(mockFetch).toHaveBeenLastCalledWith("/api/admin/submissions?state=live&limit=40");
+  expect(result.current.counts.live).toBe(41);
   expect(result.current.filtered.map(s => s.id)).toEqual(["first"]);
   await act(async () => { await result.current.pages.more?.(); });
   expect(result.current.filtered.map(s => s.id)).toEqual(["first", "last"]);
   await act(async () => { result.current.setSearch("last"); });
   expect(result.current.filtered.map(s => s.id)).toEqual(["last"]);
   expect((await result.current.exportRows(0)).map(s => s.id)).toEqual(["last"]);
-  expect(mockFetch).toHaveBeenLastCalledWith("/api/admin/submissions?bucket=incoming&omit_images=1");
+  expect(mockFetch).toHaveBeenLastCalledWith("/api/admin/submissions?state=live&omit_images=1");
+  await act(async () => { result.current.setSearch(""); result.current.setQueueState("no_outcome"); });
+  expect(mockFetch).toHaveBeenLastCalledWith("/api/admin/submissions?state=no_outcome&limit=40");
 });
 
 test("core vehicle opens without waiting for media or VIN", async () => {
@@ -64,7 +72,7 @@ test("media cannot overwrite record identity and omitted photos clear old values
 
 test("switching A to B to A ignores late reads and actions, and never opens VIN compare on its own", async () => {
   const reads: { path: string; resolve: (value: unknown) => void }[] = [];
-  mockFetch.mockImplementation((path: string) => path.startsWith("/api/admin/submissions?") || path.endsWith("/covers")
+  mockFetch.mockImplementation((path: string) => path.startsWith("/api/admin/submissions?") || path === "/api/admin/submissions/counts" || path.endsWith("/covers")
     ? Promise.resolve({}) : new Promise(resolve => reads.push({ path, resolve })));
   const hook = await renderHook(() => useAdminDashboardData());
   const select = (id: string) => act(() => hook.result.current.setSelectedId(id));

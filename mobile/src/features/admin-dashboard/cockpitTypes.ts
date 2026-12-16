@@ -23,13 +23,3 @@ export type MtdStats = {
     };
     covers: { count: number; total_zar: number };
   };
-
-export type DealerOutcome = {
-    dealership_id: string;
-    name: string;
-    pending: number;
-    deal_done: number;
-    no_deal: number;
-    sold: number;
-    total: number;
-  };
