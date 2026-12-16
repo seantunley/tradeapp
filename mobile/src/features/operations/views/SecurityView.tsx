@@ -1,9 +1,10 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import { useAuth } from "@/src/context/AuthContext";
 import { fonts } from "@/src/theme";
 import { formatClock, formatDateTime, parseTime, type Level } from "../model";
-import { Button, Card, Empty, Row, Segmented, StatusLabel, useLayout, useOpsStyles } from "../ui";
+import { Button, Card, DesktopConsole, Empty, Row, Segmented, StatusLabel, useLayout, useOpsStyles } from "../ui";
 import { useSecurityData, type SecurityEvent, type Target, type UserAction } from "../useSecurityData";
 import { ConfirmAction, MFA_UNAVAILABLE } from "./ConfirmAction";
 
@@ -35,6 +36,7 @@ export function SecurityView({ enabled = true }: { enabled?: boolean }) {
 }
 
 function SecurityPanel({ enabled }: { enabled: boolean }) {
+  const desktop = React.useContext(DesktopConsole);
   const { s, c } = useOpsStyles();
   const { wide } = useLayout();
   const sec = useSecurityData(enabled);
@@ -83,7 +85,12 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
           {sec.outcome.text}
         </Text>
       ) : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+      {desktop ? <DesktopRegister title="Security activity" panel="Review access" icon="shield-outline"
+        columns={["Control","Count","Period","Review"]} period={updated} stale={sec.failing}
+        guide="Review findings by time and account. Confirm the account owner before deciding whether to release a hold."
+        link={["runbooks","Runbooks"]} rows={tiles.map(([name,value],i) => ({
+          id:name,values:[i ? name : "Findings",value,i ? "Current" : "7 days",value ? "Review" : "None"],accent:3,level:value ? "warn" : "none"
+        }))}/> : <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
         {tiles.map(([label, value, alert]) => (
           <View key={label} style={[s.card, { padding: 14, minWidth: wide ? 170 : 140, flexGrow: 1 }, alert && { borderColor: c.danger }]}>
             <Text style={[s.number, { fontSize: 24, fontWeight: "700" }, alert && { color: c.danger }]}>
@@ -92,7 +99,7 @@ function SecurityPanel({ enabled }: { enabled: boolean }) {
             <Text style={s.meta}>{label}</Text>
           </View>
         ))}
-      </View>
+      </View>}
 
       <Card
         title="Findings"

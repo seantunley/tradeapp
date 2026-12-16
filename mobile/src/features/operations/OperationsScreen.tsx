@@ -6,9 +6,11 @@ import BrandLogo from "@/src/components/BrandLogo";
 import { Ionicons } from "@expo/vector-icons";
 import { type as typeScale, useTheme } from "@/src/theme";
 import { currentIssues, formatClock, formatDateTime, formatSpan, headline, issueCount, parseTime, vitals } from "./model";
+import { Asset } from "expo-asset";
 import { NocWall } from "./NocWall";
 import type { OperationsData } from "./useOperationsData";
-import { Button, DesktopConsole, RevealDetails, Segmented, StatusMark, tint, useLayout, useOpsStyles, type IconName } from "./ui";
+import { Button, DesktopConsole, RevealDetails, Segmented, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, type IconName } from "./ui";
+import { OpenSection } from "./views/DesktopRegister";
 import { DatabaseView } from "./views/DatabaseView";
 import { EndpointsView } from "./views/EndpointsView";
 import { IncidentsView } from "./views/IncidentsView";
@@ -102,6 +104,17 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
   const theme = useTheme();
   const { width, wide, compact } = useLayout();
   const desktop = React.useContext(DesktopConsole);
+  useEffect(() => {
+    if (!desktop || typeof document === "undefined") return;
+    const face = document.createElement("style");
+    const url = Asset.fromModule(require("../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
+    face.textContent = `@font-face{font-family:OperationsSans;src:url("${url}") format("woff2");font-weight:400 900;font-display:swap}
+      #ops-register-panel, #ops-threshold-panel { position:sticky; top:12px; max-height:calc(100vh - 106px); overflow-y:auto }
+      #ops-workflows [role="button"]:hover, #ops-register [role="button"]:hover { background-color:${c.cardElev} !important }
+    `;
+    document.head.appendChild(face);
+    return () => face.remove();
+  }, [desktop, c.cardElev]);
   const securityAvailable = ops.data?.features?.security !== false;
   const [tab, setView] = useState<View_>("overview");
   const view = tab === "security" && !securityAvailable ? "overview" : tab;
@@ -126,7 +139,7 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
       wall === "billing" ? { view: "billing", minutes: 5, paused: true } :
       wall === "securityWall" ? { view: "securityWall", minutes: 15, paused: true } :
       wall === "wall" ? { view: "wall", minutes: 5, paused: hold } :
-        desktop && view === "thresholds" ? { view, minutes, workflowReadings: true } : { view, minutes });
+        desktop && (view === "thresholds" || view === "performance") ? { view, minutes, workflowReadings: true } : { view, minutes });
   }, [ops.setScope, view, minutes, wall, hold, desktop]);
   const issues = useMemo(() => currentIssues(ops.data), [ops.data]);
   const head = useMemo(() => headline(ops.phase, ops.data, issues), [ops.phase, ops.data, issues]);
@@ -238,9 +251,9 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
       </Pressable>}
       {WALLS.filter(({ id }) => id !== "costs" || costsAvailable).map(({ id, icon, label, testID }) => id === "securityWall" && !securityAvailable ? null : (
         <Pressable key={id} testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={() => setWall(id)}
-          style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact ? 4 : 10, paddingVertical: 5 },
+          style={({ pressed }) => [s.button, { backgroundColor: c.cardElev, paddingHorizontal: compact || (desktop && width < 1140) ? 4 : 10, paddingVertical: 5 },
             !inline && { flex: 1, minHeight: 44 }, split && { flexBasis: "45%" }, pressed && s.pressed]}>
-          {!compact && <Ionicons name={icon} size={16} color={c.primary} />}
+          {!compact && !(desktop && width < 1140 && costsAvailable) && <Ionicons name={icon} size={16} color={desktop ? c.textSecondary : c.primary} />}
           <Text style={[s.buttonText, { textAlign: "center", flexShrink: 1 }]}>
             {width < 440 && securityAvailable ? label.replace(" ", "\n") : label}
           </Text>
@@ -254,7 +267,7 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
     const economy = ops.data?.economy;
     return <View style={{ flex: 1, backgroundColor: c.bg }}>
       <View style={[row, { backgroundColor: c.paper, paddingHorizontal: 20, height: 66, borderBottomWidth: 1, borderColor: c.border }]}>
-        <View style={{ width: 186, borderRightWidth: 1, borderColor: c.border }}><BrandLogo size="sm" linkToHome /></View>
+        <View style={{ width: width < 1140 ? 162 : 186, borderRightWidth: 1, borderColor: c.border }}><BrandLogo size="sm" linkToHome /></View>
         <Pressable testID="ops-back" accessibilityRole="button" accessibilityLabel="Back to the admin dashboard"
           onPress={onBack} style={row}><Ionicons name="arrow-back" size={16} color={c.textSecondary}/><Text style={s.meta}>Admin</Text></Pressable>
         <Ionicons name="chevron-forward" size={14} color={c.textSecondary}/>
@@ -265,19 +278,26 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
       </View>
       <View style={{ flex: 1, flexDirection: "row" }}>
         <ScrollView style={{ width: rail ? 72 : 218, flexGrow: 0, backgroundColor: c.paper, borderRightWidth: 1, borderColor: c.border }}
-          contentContainerStyle={{ padding: 12, paddingTop: 20, gap: 18 }}>
+          contentContainerStyle={{ flexGrow: 1, padding: 12, paddingTop: 20, gap: 18 }}>
           {nav.map(g => <View key={g.group} style={{ gap: 3 }}>
             {!rail && <Text style={[s.meta, { fontSize: 10, fontWeight: "700", letterSpacing: 1.3, paddingLeft: 10, marginBottom: 5 }]}>{g.group.toUpperCase()}</Text>}
             {g.items.map(i => item(i, false))}
           </View>)}
-          {!rail && <Text style={[s.meta, { padding: 10 }]}>Server · {ops.data?.instance?.id?.slice(0, 8) || "Unknown"}</Text>}
+          {!rail && <View style={[row, { padding: 10, marginTop: "auto", borderTopWidth: 1, borderColor: c.border }]}>
+            <Ionicons name="server-outline" color={c.textSecondary} size={18}/>
+            <View><Text style={s.bodyStrong}>Server</Text>
+              <Text style={s.meta}>{ops.data?.instance?.id?.slice(0,8) || "Unknown"}</Text></View>
+          </View>}
         </ScrollView>
-        <ScrollView ref={viewport} key={view} style={{ flex: 1 }} contentContainerStyle={{ padding: width < 1200 ? 16 : 26, gap: 16, paddingBottom: 48 }}>
+        <ScrollView ref={viewport} key={view} style={{ flex: 1 }} contentContainerStyle={{ padding: width < 1200 ? 16 : 30, paddingTop: 24, gap: 16, paddingBottom: 48 }}>
           <View style={[row, { flexWrap: "wrap", justifyContent: "space-between" }]}>
             <View style={{ gap: 6 }}>
-              <Text accessibilityRole="header" style={[s.title, { fontSize: 28, lineHeight: 35, letterSpacing: -.9 }]}>
+              <View style={[row, { flexWrap: "wrap" }]}>
+              <Text accessibilityRole="header" style={[s.title, { fontSize: 29, lineHeight: 35, letterSpacing: -.9 }]}>
                 {view === "overview" ? rail ? "Workflow inspector" : "Operations overview" : label}
               </Text>
+              {view === "overview" && !rail && <StatusLabel level={head.level} label={head.title}/>}
+              </View>
               <View style={[row, { flexWrap: "wrap" }]}><Freshness ops={ops}/>
                 {!!ops.data && <Text style={s.meta}>·  {formatDateTime(parseTime(ops.data.observed_at))} SAST</Text>}
               </View>
@@ -292,8 +312,9 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
             Economy mode · {manualMonitoring() ? "Refresh to check now." : "Automatic UI polling is on."} {economy?.background_database_probes === false
               ? "Background database checks are off." : "Background database checks may still run."} {!economy?.enabled && "Backend economy mode unconfirmed. "}Disable before commercial launch.
           </Text>}
-          {view !== "overview" && <Text style={s.meta}>{head.title}</Text>}
-          {content}
+          {(ops.phase !== "live" || !ops.data || (view !== "overview" && (head.level === "down" || head.level === "warn"))) &&
+            <Text style={s.meta}>{head.title} · {head.detail}</Text>}
+          <OpenSection.Provider value={open}>{content}</OpenSection.Provider>
         </ScrollView>
       </View>
     </View>;

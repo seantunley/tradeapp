@@ -6,6 +6,8 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { createRoot } from "test-renderer";
+import { WorkflowBoard } from "@/src/features/operations/views/WorkflowBoard";
+import { DesktopRegister, OpenSection } from "@/src/features/operations/views/DesktopRegister";
 import { DesktopConsole } from "@/src/features/operations/ui";
 import { ThresholdsView } from "@/src/features/operations/views/ThresholdsView";
 import { historyWindow } from "@/src/features/operations/views/ResponseHistory";
@@ -516,6 +518,59 @@ describe("operations NOC views", () => {
     await fireEvent.press(screen.getByText("Discard draft"));
     expect(screen.getByTestId("th-api_p95_ms-warn").props.value).toBe("500");
     expect(mockApiFetch.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
+  });
+
+  test("desktop workflows compare actual limits and inspect the flagged row without a probe", async () => {
+    const select = jest.fn();
+    const sample = { key:"get_cover", requests:428, server_errors:0, client_errors:0, complete:true,
+      p95_ms:642, previous_ms:460, status:"degraded", route:"POST /api/submissions",
+      limits:{ p95_ms:{warn:500,crit:800},error_rate:{warn:.01,crit:.05} },
+      series:[{at:1,requests:24,p95_ms:620},{at:61,requests:2,p95_ms:null},{at:121,requests:31,p95_ms:664}] };
+    const data = { ...ops().data, workflows:{ minutes:15,end:1000,rows:[
+      {...sample,key:"sign_in",status:"healthy",p95_ms:190},sample
+    ]}};
+    const board = (stale:boolean) => <DesktopConsole.Provider value>
+      <WorkflowBoard data={data} stale={stale} setWorkflow={select} onOpenView={jest.fn()}/>
+    </DesktopConsole.Provider>;
+    const view = await render(board(false));
+    expect(screen.getByText("Slow")).toBeTruthy();
+    expect(screen.getByText(/142 ms over the warning level/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Investigate Get Cover"));
+    expect(select).toHaveBeenCalledWith("get_cover");
+    await view.rerender(board(true));
+    expect(screen.queryByText(/over the warning level/)).toBeNull();
+    expect(screen.getByText("Last known workflow")).toBeTruthy();
+    expect(mockApiFetch).not.toHaveBeenCalled();
+  });
+
+  test("one sign-in shows sampling progress and never invents a slow reading", async () => {
+    const data = { ...ops().data, workflows:{ minutes:15,end:1000,rows:[
+      {key:"sign_in",requests:1,server_errors:0,client_errors:0,complete:false,p95_ms:null,previous_ms:null,status:"unknown",route:null,series:[]}
+    ]}};
+    await render(<DesktopConsole.Provider value>
+      <WorkflowBoard data={data} stale={false} onOpenView={jest.fn()}/>
+    </DesktopConsole.Provider>);
+    expect(screen.getByText("Partial")).toBeTruthy();
+    expect(screen.getByText("1 of 20")).toBeTruthy();
+    expect(screen.queryByText("p95 —")).toBeNull();
+    expect(screen.queryByText("NEEDS ATTENTION")).toBeNull();
+  });
+
+  test("desktop section details follow the selected identity when rows change order", async () => {
+    const open = jest.fn();
+    const register = (ids:string[]) => <DesktopConsole.Provider value><OpenSection.Provider value={open}>
+      <DesktopRegister title="Service map" panel="Follow the request" icon="pulse-outline"
+        columns={["Service","Requests","Failed","p95"]} link={["endpoints","Endpoints"]}
+        rows={ids.map(id=>({id,values:[id,4,0,"—"],testID:"row-"+id,note:"Details for "+id}))}/>
+    </OpenSection.Provider></DesktopConsole.Provider>;
+    const view = await render(register(["API","Postmark"]));
+    await fireEvent.press(screen.getByTestId("row-Postmark"));
+    await view.rerender(register(["Storage","Postmark","API"]));
+    expect(screen.getByText("Details for Postmark")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Open Endpoints"));
+    expect(open).toHaveBeenCalledWith("endpoints");
+    await view.rerender(register(["API"]));
+    expect(screen.getByText("Details for API")).toBeTruthy();
   });
 
   test("desktop separates missing values, incomplete workflows and measured zero failures", () => {

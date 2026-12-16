@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { formatDateTime, parseTime } from "../model";
 import { changedLevels, levelFor, levelProblem, type Draft, type Thresholds } from "../noc/thresholds";
@@ -36,6 +36,7 @@ const NEEDS: Record<string, string> = {
 export function ThresholdsView({ data = null }: { data?: Snapshot | null }) {
   const desktop = React.useContext(DesktopConsole);
   const tone = useTone();
+  const [review, setReview] = useState("");
   const [extra, setExtra] = useState(false);
   const [history, setHistory] = useState(false);
   const [baseRevision, setBaseRevision] = useState<number | null>(null);
@@ -44,7 +45,7 @@ export function ThresholdsView({ data = null }: { data?: Snapshot | null }) {
   const encryption = useInsight<Encryption>(desktop && extra ? "/api/operations/encryption" : null, null);
   const readings = thresholdReadings(data, database.failing ? null : database.data, encryption.failing ? null : encryption.data);
   const { s, c } = useOpsStyles();
-  const { compact } = useLayout();
+  const { compact, width } = useLayout();
   const got = useInsight<Stored>("/api/operations/thresholds" + (desktop ? "?workflows=true" : ""), 60000);
   const [draft, setDraft] = useState<Draft>({}); // only what was typed; everything else shows the stored level
   const [reason, setReason] = useState("");
@@ -111,9 +112,11 @@ export function ThresholdsView({ data = null }: { data?: Snapshot | null }) {
     }
   }
 
+  const cell = desktop ? width < 1280 ? 68 : 82 : compact ? 90 : 100;
   const input = (k: string, f: "warn" | "crit") => (
     <TextInput testID={`th-${k}-${f}`} value={value(k, f)} keyboardType="decimal-pad" editable={editable}
       accessibilityLabel={`${measureName(k)} ${f === "warn" ? "warning" : "critical"} level`}
+      onFocus={desktop ? () => setReview(k) : undefined}
       onChangeText={(v) => {
         setBaseRevision(revision);
         setOutcome(null);
@@ -121,7 +124,7 @@ export function ThresholdsView({ data = null }: { data?: Snapshot | null }) {
         setReset(old => old.filter(key => key !== k));
         setDraft(d => ({ ...d, [k]: pair }));
       }}
-      style={[s.body, s.number, { width: compact ? 90 : 100, backgroundColor: c.inputBg, borderWidth: 1, borderColor: f === "warn" ? c.warning : c.danger,
+      style={[s.body, s.number, { width: cell, backgroundColor: c.inputBg, borderWidth: 1, borderColor: f === "warn" ? c.warning : c.danger,
         borderRadius: 8, paddingHorizontal: 8, minHeight: 44, textAlign: "right", opacity: canChange ? 1 : 0.6 },
         desktop && { minHeight: 36, borderColor: problems[k] ? c.danger : k in changed ? c.primary : c.borderLight,
           backgroundColor: k in changed ? tint(c.primary, .08) : c.inputBg }]} />
@@ -130,11 +133,12 @@ export function ThresholdsView({ data = null }: { data?: Snapshot | null }) {
     + (canChange ? "" : " " + (NEEDS[needs ?? "operator"] ?? NEEDS.operator));
 
   if (desktop) {
+    const selected = th[review] ? review : keys[0];
     const table = (title: string, measures: string[]) => measures.length ? <Card title={title}>
       <View style={{ flexDirection: "row", gap: 8, paddingBottom: 9 }}>
         <Text style={[s.meta, { flex: 1 }]}>Measure</Text>
-        {["Reading", "Warning", "Critical", "Default", ...(canChange ? [""] : [])].map(name =>
-          <Text key={name} style={[s.meta, { width: name === "" ? 76 : 100, textAlign: "right",
+        {["Reading", "Warning", "Critical", ...(canChange ? [""] : [])].map(name =>
+          <Text key={name} style={[s.meta, { width: name === "" ? 72 : cell, textAlign: "right",
             color: name === "Warning" ? c.warning : name === "Critical" ? c.danger : c.textSecondary }]}>{name}</Text>)}
       </View>
       {measures.map(k => {
@@ -142,21 +146,21 @@ export function ThresholdsView({ data = null }: { data?: Snapshot | null }) {
         const base = t.inherits;
         const defaults = base ? value(base, "warn") + " / " + value(base, "crit") : t.default.warn + " / " + t.default.crit;
         const inherited = base && (reset.includes(k) || (!t.overridden && !(k in changed)));
-        return <View key={k} style={{ paddingVertical: 10, borderTopWidth: 1, borderColor: c.border, gap: 5 }}>
+        return <View key={k} style={{ paddingVertical: 10, borderTopWidth: 1, borderColor: c.border, gap: 5, paddingHorizontal: 21, marginHorizontal: -21, backgroundColor: selected === k ? tint(c.primary,.08) : "transparent" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <View style={{ flex: 1, gap: 4 }}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: selected === k }} onPress={() => setReview(k)} style={{ flex: 1, gap: 4 }}>
               <Text style={s.bodyStrong}>{measureName(k)}</Text>
               <Text style={[s.meta, { color: t.alerts ? c.info : c.textSecondary }]}>
                 {t.alerts ? "Alert rule" : "Display only"}{base ? inherited ? " · Follows API" : " · Custom" : ""}
                 {k in changed ? " · Unsaved" : ""}
               </Text>
-            </View>
-            <Text style={[s.number, { width: 100, textAlign: "right", color: tone(levelFor(th, k, current)).color }]}>
+              <Text style={s.meta}>{base ? "API" : "Default"} · {defaults}</Text>
+            </Pressable>
+            <Text style={[s.number, { width: cell, textAlign: "right", color: tone(levelFor(th, k, current)).color }]}>
               {current == null ? "—" : Number(current.toFixed(5))}
             </Text>
             {input(k, "warn")}{input(k, "crit")}
-            <Text style={[s.meta, { width: 100, textAlign: "right" }]}>{defaults}</Text>
-            {canChange && <View style={{ width: 76 }}><Button testID={"th-reset-" + k} label="Reset"
+            {canChange && <View style={{ width: 72 }}><Button testID={"th-reset-" + k} label="Reset"
               disabled={!editable || reset.includes(k) || (!draft[k] && !t.overridden && t.warn === t.default.warn && t.crit === t.default.crit)}
               onPress={() => restore(k)}/></View>}
           </View>
@@ -165,39 +169,51 @@ export function ThresholdsView({ data = null }: { data?: Snapshot | null }) {
       })}
     </Card> : null;
     return <View style={{ gap: 15 }}>
-      <Card title="Monitoring limits" hint={hint}>
-        <View style={{ gap: 10 }}>
-          <Text style={s.hint}>Warning and critical levels are shared. Only alert rules can raise incidents. Workflow limits affect this console and inherit the API settings until changed. Home includes device time and has no server limit.</Text>
-          <Text style={s.meta}>Rates use 0–1 (0.05 = 5%). API and highest provider readings cover one minute. Workflows cover 15 completed minutes. A dash means there is no usable reading.</Text>
-          <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <Button label={extra ? "Reload diagnostics" : "Load database and certificate readings"} icon="server-outline"
-              onPress={() => { if (extra) { database.reload(); encryption.reload(); } else setExtra(true); }}/>
-            {got.data.can_view_history && <Button label={history ? "Hide changes" : "Change history"} icon="time-outline" onPress={() => setHistory(x => !x)}/>}
-          </View>
-          {extra && <Text style={s.meta}>{database.failing || encryption.failing ? "Some diagnostics are unavailable." :
-            database.receivedAt && encryption.receivedAt ? "Diagnostics received " + formatDateTime(Math.min(database.receivedAt, encryption.receivedAt)) + " SAST" : "Loading diagnostics…"}</Text>}
-          {got.failing && <Text style={[s.meta, { color: c.warning }]}>Levels are out of date. Refresh to continue.</Text>}
+      <View style={{ flexDirection: "row", gap: 16, alignItems: "flex-start" }}>
+        <View style={{ flex: 1.9, gap: 16 }}>
+          {table("Monitoring thresholds", keys.filter(k => !th[k].inherits))}
+          {table("Dealer workflows", keys.filter(k => th[k].inherits))}
         </View>
-      </Card>
+        <View nativeID="ops-threshold-panel" style={{ flex: 1, gap: 16 }}>
+          {((canChange && baseRevision != null) || conflict || outcome) && <Card title={count + (count === 1 ? " pending change" : " pending changes")}>
+            <View style={{ gap: 10 }}>
+              {conflict && <Text style={[s.hint, { color: c.warning }]}>Another operator changed the levels. Discard this draft before editing the new revision.</Text>}
+              {Object.entries(changed).map(([key, change]) => <Text key={key} style={s.hint}>
+                {measureName(key)} · {th[key]?.warn} / {th[key]?.crit} → {change ? change.warn + " / " + change.crit : th[key]?.inherits ? "Follow API" : "Default"}
+              </Text>)}
+              {canChange && <TextInput testID="th-reason" value={reason} onChangeText={setReason} editable={editable}
+                maxLength={300} accessibilityLabel="Reason for the change" placeholder="Reason (5+ characters)"
+                placeholderTextColor={c.textSecondary} style={[s.body, { backgroundColor: c.inputBg, padding: 12, borderRadius: 8 }]}/>}
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {canChange && <Button testID="th-save" label={busy ? "Saving…" : "Save levels"} primary disabled={!editable || invalid || !count || reason.trim().length < 5} onPress={save}/>}
+                <Button label="Discard draft" disabled={busy} onPress={discard}/>
+              </View>
+              {outcome && <Text accessibilityLiveRegion="polite" style={[s.body, { color: outcome.ok ? c.success : c.danger }]}>{outcome.text}</Text>}
+            </View>
+          </Card>}
+          <Card title="Review a threshold" hint={hint}>
+            <View style={{ gap: 10 }}>
+              {selected && <View style={{ padding: 14, backgroundColor: c.cardElev, gap: 6, borderRadius: 8 }}>
+                <Text style={s.bodyStrong}>{measureName(selected)}</Text>
+                <Text style={s.meta}>Warning {value(selected,"warn")} · Critical {value(selected,"crit")}</Text>
+                <Text style={s.meta}>{th[selected].higher_is_worse ? "Higher is worse" : "Lower is worse"}{th[selected].range ? " · Range " + th[selected].range?.join(" – ") : ""}</Text>
+              </View>}
+              <Text style={s.hint}>Warning and critical levels are shared. Only alert rules can raise incidents. Workflow limits affect this console and inherit the API settings until changed. Home includes device time and has no server limit.</Text>
+              <Text style={s.meta}>Load diagnostics to include database and certificate readings.</Text>
+              <Text style={s.meta}>Rates use 0–1 (0.05 = 5%). API and highest provider readings cover one minute. Workflows cover 15 completed minutes. A dash means there is no usable reading.</Text>
+              <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <Button label={extra ? "Reload diagnostics" : "Load diagnostics"} icon="server-outline"
+                  onPress={() => { if (extra) { database.reload(); encryption.reload(); } else setExtra(true); }}/>
+                {got.data.can_view_history && <Button label={history ? "Hide changes" : "Change history"} icon="time-outline" onPress={() => setHistory(x => !x)}/>}
+              </View>
+              {extra && <Text style={s.meta}>{database.failing || encryption.failing ? "Some diagnostics are unavailable." :
+                database.receivedAt && encryption.receivedAt ? "Diagnostics received " + formatDateTime(Math.min(database.receivedAt, encryption.receivedAt)) + " SAST" : "Loading diagnostics…"}</Text>}
+              {got.failing && <Text style={[s.meta, { color: c.warning }]}>Levels are out of date. Refresh to continue.</Text>}
+            </View>
+          </Card>
+        </View>
+      </View>
       {history && got.data.can_view_history && <ThresholdHistory key={revision}/>}
-      {table("Dealer workflows", keys.filter(k => th[k].inherits))}
-      {table("System and providers", keys.filter(k => !th[k].inherits))}
-      {(canChange || conflict || outcome) && <Card title={count + (count === 1 ? " pending change" : " pending changes")}>
-        <View style={{ gap: 10 }}>
-          {conflict && <Text style={[s.hint, { color: c.warning }]}>Another operator changed the levels. Discard this draft before editing the new revision.</Text>}
-          {Object.entries(changed).map(([key, change]) => <Text key={key} style={s.hint}>
-            {measureName(key)} · {th[key]?.warn} / {th[key]?.crit} → {change ? change.warn + " / " + change.crit : th[key]?.inherits ? "Follow API" : "Default"}
-          </Text>)}
-          {canChange && <TextInput testID="th-reason" value={reason} onChangeText={setReason} editable={editable}
-            maxLength={300} accessibilityLabel="Reason for the change" placeholder="Why are you changing these levels? (at least 5 characters)"
-            placeholderTextColor={c.textSecondary} style={[s.body, { backgroundColor: c.inputBg, padding: 12, borderRadius: 8 }]}/>}
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {canChange && <Button testID="th-save" label={busy ? "Saving…" : "Save levels"} primary disabled={!editable || invalid || !count || reason.trim().length < 5} onPress={save}/>}
-            <Button label="Discard draft" disabled={busy} onPress={discard}/>
-          </View>
-          {outcome && <Text accessibilityLiveRegion="polite" style={[s.body, { color: outcome.ok ? c.success : c.danger }]}>{outcome.text}</Text>}
-        </View>
-      </Card>}
     </View>;
   }
   return (

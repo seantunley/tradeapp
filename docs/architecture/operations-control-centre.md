@@ -462,6 +462,16 @@ The existing recovery probe remains in Operations for continuity. The separate b
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Desktop investigation views · #1180
+
+On web at 1,000 px and wider, [OperationsScreen](../../mobile/src/features/operations/OperationsScreen.tsx) supplies desktop styles and section navigation. The wall hosts leave this context before rendering. The 13 desktop sections use the same permissions and existing routes as the compact console.
+
+[DesktopWorkflows](../../mobile/src/features/operations/views/DesktopWorkflows.tsx) renders each workflow supplied in the snapshot. Home stays absent when the server omits it. A missing per-minute p95 breaks the trend line. A missing aggregate p95 with fewer than 20 samples shows collection progress unless failures require attention. A complete slow workflow compares its measured p95 to the server-supplied warning level on a common scale. Stale advice asks for a refresh. Investigation keeps the selected route, server and window as evidence.
+
+Desktop Performance now requests workflow counters on the existing snapshot, using the same minute cache as Overview. That increases the payload when the cache needs refreshing. The request frequency is unchanged. The other section registers use their existing data sources. [DesktopRegister](../../mobile/src/features/operations/views/DesktopRegister.tsx) keeps selection by record identity and falls back to the first visible record when it disappears. Endpoint selection still loads route details on demand. Trends suppresses changes across missing or incomplete intervals.
+
+Threshold selection previews the draft pair and its direction alongside the inputs. The save path still requires operator access, validation, a reason and a matching revision. Database and certificate diagnostics and revision history remain on demand. See the [desktop comparisons](../design/operations-1180/README.md) for the reference, rendered screens and limits of the checks.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -494,6 +504,7 @@ The existing recovery probe remains in Operations for continuity. The separate b
 | 2026-12-15 | 3.23 | Recovery on the wall and in Protection for development (#1158). |
 | 2026-12-15 | 3.24 | Defined storage readings separately from verified recovery health (#1162, in review). |
 | 2026-12-15 | 3.25 | Dedicated Backup NOC boundary (#1168, scoped review). |
+| 2026-12-16 | 3.26 | Documented desktop investigation panels, workflow data and threshold review (#1180). |
 
 
 ## Private cost dashboard · #1169

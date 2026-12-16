@@ -1,3 +1,4 @@
+import { DesktopRegister } from "./DesktopRegister";
 import React from "react";
 import { Text, View } from "react-native";
 import { fonts } from "@/src/theme";
@@ -38,6 +39,21 @@ export function DatabaseView() {
     <View style={{ gap: 16 }}>
       {got.failing ? <Text style={[s.meta, { color: c.danger }]}>Not updating: showing the last reading.</Text> : null}
       {!d.complete ? <Text style={[s.meta, { color: c.warning }]}>The database did not answer every check in time: figures marked unknown are not zero.</Text> : null}
+      <DesktopRegister title="Database health" panel="Database checks" icon="server-outline" stale={got.failing}
+        columns={["Measure","Reading","Warning","State"]} period={d.complete ? "Snapshot" : "Partial reading"}
+        guide="Look for waiting locks and long-running queries before resizing the connection pool. Review usage alongside request volume."
+        link={["performance","Performance"]} rows={([
+          ["db_connections_pct","Connections",conn,fmt.pct],
+          ["db_cache_hit","Cache hits",d.cache_hit_ratio,fmt.rate],
+          ["waiting_locks","Waiting on locks",d.waiting_locks,fmt.count],
+          ["query_seconds","Longest query",longest,(v:number) => v + " s"],
+          ["db_size_pct","Storage used",size,fmt.pct],
+          ["disk_pct","API instance disk",disk,fmt.pct],
+        ] as const).map(([id,label,value,print]) => {
+          const level = levelFor(th,id,value);
+          return { id,values:[label,text(value,print),th[id] ? print(th[id].warn) : "—",
+            { ok:"Normal", warn:"Warning", down:"Critical", none:"Unknown" }[level]], accent:3,level };
+        })}/>
       <Grid>
         <Gauge testID="db-gauge-connections" label="Connections" percent={conn} level={levelFor(th, "db_connections_pct", conn)}
           detail={d.connections ? `${d.connections.total} of ${d.connections.max} server connections${pool ? ` · this app's pool ${pool.size - pool.idle} of ${pool.max} in use` : ""}` : "Unknown: no answer in time"} />
