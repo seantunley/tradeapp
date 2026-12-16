@@ -174,6 +174,26 @@ Land #1052 first, refresh this change against main, then release the API before 
 
 This view supports triage. It cannot reconstruct records lost before ingestion, resolve cross-process aliases or replace a full forensic export. HTTP evidence is limited to one configured hostname. Separate host coverage, alert transport, plan decisions and activation belong to #1055–#1057.
 
+## Reading incidents before Cloudflare responds (#1204)
+
+Open a live incident as soon as the application records appear. Checking means Cloudflare has not returned a reading. Do not treat it as zero traffic. If the reading is unavailable, inspect the application evidence independently and refresh to check the provider again. Each provider sample retains its own window. Manual mode starts no recurring polling.
+
+```mermaid
+flowchart TD
+  A[Open security wall] --> B{Replay}
+  B -->|Yes| R[Single frozen snapshot]
+  B -->|No| L[Local incidents and audit state]
+  L --> S[Show local records immediately]
+  S --> P{Provider reading requested}
+  P -->|Already included| F[Keep complete response]
+  P -->|Checking| E[Read analytics once]
+  E -->|Success| G[Update provider information only]
+  E -->|Provider unavailable| U[Keep local time and mark gap]
+  E -->|Access denied| X[Clear reading]
+```
+
+The [host](../../mobile/src/features/operations/securityWall/SecurityHost.tsx) accepts a complete response from an older API without issuing another request. Test a delayed analytics response while changing to replay. The late result must not change the replay.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -185,3 +205,4 @@ This view supports triage. It cannot reconstruct records lost before ingestion, 
 | 2026-12-15 | 1.4 | Added control-specific evidence and after-hours investigation (#1145). |
 | 2026-12-15 | 1.5 | Added operator steps, scoped evidence and unique replay matching (#1154). |
 | 2026-12-15 | 1.6 | #1155. Documented the test Worker view, sampling limits and production exclusion. |
+| 2026-12-16 | 1.7 | Reading incidents before Cloudflare responds (#1204, scoped review). |

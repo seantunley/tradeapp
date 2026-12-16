@@ -317,6 +317,55 @@ test("investigation buttons use only known screens and are inactive in replay", 
   await root.unmount();
 });
 
+test("local incidents appear before analytics and retain their original time and handles", async () => {
+  let resolve!: (value: unknown) => void;
+  mockFetch.mockResolvedValueOnce({ ...data, edge: { status: "loading" } })
+    .mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+  const root = await render(<SecurityHost onExit={() => {}} />);
+  await act(async () => {});
+  expect(mockSurface.input.data?.records[0].can_ack).toBe(true);
+  expect(edgeNote(mockSurface.input.data!)).toBe("Checking…");
+  expect(mockFetch.mock.calls[1][0]).toBe("/api/operations/security/wall?part=analytics");
+  const at = mockSurface.input.receivedAt;
+  await act(async () => {
+    jest.advanceTimersByTime(1800);
+    resolve({ edge: { status: "connected" }, end: 99999, records: [], replay: true });
+  });
+  expect(mockSurface.input.receivedAt).toBe(at);
+  expect(mockSurface.input.data?.end).toBe(data.end);
+  expect(mockSurface.input.data?.edge.status).toBe("connected");
+  expect(mockSurface.input.data?.records[0].can_ack).toBe(true);
+  expect(JSON.stringify(mockSurface.input.data)).not.toContain(id);
+  await root.unmount();
+});
+
+test("a failed analytics read preserves local evidence, denied access clears it", async () => {
+  for (const status of [503, 403]) {
+    mockFetch.mockResolvedValueOnce({ ...data, edge: { status: "loading" } }).mockRejectedValueOnce({ status });
+    const root = await render(<SecurityHost onExit={() => {}} />);
+    await act(async () => {});
+    if (status === 403) expect(mockSurface.input.data).toBeNull();
+    else {
+      expect(mockSurface.input.data?.records.length).toBe(1);
+      expect(mockSurface.input.data?.edge.status).toBe("unavailable");
+    }
+    await root.unmount();
+  }
+});
+
+test("a late analytics result cannot replace a frozen replay", async () => {
+  let resolve!: (value: unknown) => void;
+  mockFetch.mockResolvedValueOnce({ ...data, edge: { status: "loading" } })
+    .mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+  const root = await render(<SecurityHost onExit={() => {}} />);
+  await act(async () => {});
+  await act(async () => { await mockSurface.onSwitch("A9"); });
+  await act(async () => { resolve({ edge: { status: "connected" } }); });
+  expect(mockSurface.input.data?.replay).toBe(true);
+  expect(mockSurface.input.data?.edge.status).toBe(data.edge.status);
+  await root.unmount();
+});
+
 test("changing from live to replay stops polling and cannot replay a write", async () => {
   const root = await render(<SecurityHost onExit={() => {}} />);
   await act(async () => {});
@@ -335,7 +384,7 @@ test("changing from live to replay stops polling and cannot replay a write", asy
     jest.advanceTimersByTime(300000);
   });
   expect(mockFetch.mock.calls.map((args) => args[0])).toEqual([
-    "/api/operations/security/wall",
+    "/api/operations/security/wall?part=local",
     "/api/operations/security/wall?replay=true",
   ]);
   expect(await mockSurface.onAck("A9", "Checked")).toBe(false);
@@ -356,6 +405,6 @@ test("manual monitoring reads once and uses only the existing acknowledgement ro
     "/api/admin/findings/" + id + "/acknowledge",
     { method: "POST", body: JSON.stringify({ note: "Checked" }) },
   ]);
-  expect(mockFetch.mock.calls[2][0]).toBe("/api/operations/security/wall");
+  expect(mockFetch.mock.calls[2][0]).toBe("/api/operations/security/wall?part=local");
   await root.unmount();
 });

@@ -493,6 +493,10 @@ The endpoint table and route chart share the selected key. If a filter, refresh 
 
 Threshold selection previews the draft pair and its direction alongside the inputs. The save path still requires operator access, validation, a reason and a matching revision. Database and certificate diagnostics and revision history remain on demand. See the [desktop comparisons](../design/operations-1180/README.md) for the reference, rendered screens and limits of the checks.
 
+## Progressive security readings (#1204)
+
+[useInsight](../../mobile/src/features/operations/noc/useInsight.ts) can publish local evidence and then make one metered follow-up read within the same timeout, cancellation and polling cycle. The local receipt time remains fixed. A failed provider read leaves the incidents visible with unavailable coverage. Rejected access clears the reading. A pause, unmount or replay change prevents an old result from overwriting the next screen. The cost is a second authenticated request per live refresh when the server supports it.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -530,6 +534,7 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 | 2026-12-16 | 3.28 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
 | 2026-12-16 | 3.29 | Separated job failures and confirmed scheduler recovery after a host replacement (#1192). |
 | 2026-12-16 | 3.30 | Kept acknowledgement visible during recovery and dated failures from their sample (#1192). |
+| 2026-12-16 | 3.31 | Progressive security readings (#1204, scoped review). |
 
 
 ## Private cost dashboard · #1169

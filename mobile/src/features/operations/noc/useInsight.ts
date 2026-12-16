@@ -20,7 +20,8 @@ export type Insight<T> = { data: T | null; failing: boolean; receivedAt: number 
  * failing, so a view never goes blank when the server stops answering. `path` null: not polling. A reading belongs
  * to the signed-in user and the path it answers: after signing in as someone else nothing of the last user shows.
  */
-export function useInsight<T>(path: string | null, everyMs: number | null = 15000, meter?: MeterScope, paused = false): Insight<T> {
+export function useInsight<T>(path: string | null, everyMs: number | null = 15000, meter?: MeterScope, paused = false,
+  follow?: (data: T) => { path: string; merge: (extra: unknown) => T } | null): Insight<T> {
   const { user } = useAuth();
   const inherited = useContext(ReadScope);
   const scope = meter ?? inherited;
@@ -45,9 +46,23 @@ export function useInsight<T>(path: string | null, everyMs: number | null = 1500
       try {
         const signal = controller.signal;
         const data = (await trackRead(scope, () => apiFetch(path!, { signal }))) as T;
-        if (!stopped) setState({ key, data, failing: false, receivedAt: Date.now() });
-      } catch {
-        if (!stopped) setState((s) => (s.key === key ? { ...s, failing: true } : { key, data: null, failing: true, receivedAt: null }));
+        if (stopped) return;
+        const receivedAt = Date.now();
+        setState({ key, data, failing: false, receivedAt });
+        // One refresh cycle, timeout and cancellation scope. Extra evidence must never renew a reading's age.
+        const next = follow?.(data);
+        if (next) {
+          let extra: unknown = null;
+          try {
+            extra = await trackRead(scope, () => apiFetch(next.path, { signal }));
+          } catch (error) {
+            if ([401, 403, 409].includes((error as { status?: number })?.status ?? 0)) throw error;
+          }
+          if (!stopped) setState({ key, data: next.merge(extra), failing: false, receivedAt });
+        }
+      } catch (error) {
+        const denied = [401, 403, 409].includes((error as { status?: number })?.status ?? 0);
+        if (!stopped) setState((s) => (s.key === key && !denied ? { ...s, failing: true } : { key, data: null, failing: true, receivedAt: null }));
       } finally {
         clearTimeout(timeout);
         if (!stopped && everyMs !== null && !manualMonitoring()) timer = setTimeout(poll, everyMs);
@@ -59,6 +74,6 @@ export function useInsight<T>(path: string | null, everyMs: number | null = 1500
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [key, path, everyMs, nonce, revision, scope, paused]);
+  }, [key, path, everyMs, nonce, revision, scope, paused, follow]);
   return state.key === key ? { ...state, reload } : { data: null, failing: false, receivedAt: null, reload };
 }
