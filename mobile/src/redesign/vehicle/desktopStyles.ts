@@ -22,8 +22,9 @@ export const ds = StyleSheet.create({
   left: { minWidth: 0, overflow: "visible" },
   // Photos, the details block and covers (owner, 15 Dec 2026, #1101).
   leftWide: { flex: 1.18, minWidth: 358 },
-  middleWide: { flex: 0.82, minWidth: 260 },
-  coversWide: { flex: 1.5, minWidth: 0 },
+  // The middle column keeps a slim fixed width and the covers stop at 720, so a wide window grows the photo (owner, 16 Dec 2026, #1228).
+  middleWide: { width: 270, flexShrink: 0 },
+  coversWide: { flex: 1.5, minWidth: 0, maxWidth: 720 },
   leftMedium: { flex: 0.95, minWidth: 300 },
   coversMedium: { flex: 1.75 },
   middle: { flexGrow: 1, padding: 12, gap: 12 },
