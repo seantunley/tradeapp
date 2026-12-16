@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { DealerReporting } from "./DealerReporting";
 import { StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
@@ -107,26 +107,23 @@ function Phone({ v, reporting }: { v: V; reporting: React.ReactNode }) {
 }
 
 /** Remounted per user and acting dealership (review of #228): a switch closes the editor and loads afresh. */
-export function ProfileRedesign({ embedded = false }: { embedded?: boolean } = {}) {
+/** `onLeave`: closes the dialog it is embedded in, before another page opens. */
+export function ProfileRedesign({ embedded = false, onLeave }: { embedded?: boolean; onLeave?: () => void } = {}) {
   const { user } = useAuth();
   const acting = useActingDealership();
-  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} embedded={embedded} />;
+  return <Screen key={`${user?.id ?? ""}|${acting ?? ""}`} acting={acting} embedded={embedded} onLeave={onLeave} />;
 }
 
-function Screen({ acting, embedded }: { acting: string | null; embedded: boolean }) {
+function Screen({ acting, embedded, onLeave }: { acting: string | null; embedded: boolean; onLeave?: () => void }) {
   const account = useBillingAccount().data;
   const invoices = useInvoices(outstandingStamp(account));
   const v: V = { ...useProfile({ details: false }), ...useDetails(acting), account, invoices };
   const desk = useDesk();
-  const [showReporting, setReporting] = useState(false);
+  const router = useRouter();
   if (!v.user) return null;
   const allowed = v.user.role === "dealer" && v.user.capabilities?.dealer_directory_read;
-  if (allowed && showReporting) {
-    const content = <DealerReporting onClose={() => setReporting(false)} />;
-    return embedded ? content : <Page>{content}</Page>;
-  }
   const reporting = allowed && <Btn small label="Regional reporting" style={{ alignSelf: "flex-start" }}
-    onPress={() => setReporting(true)} testID="profile-reporting" />;
+    onPress={() => { onLeave?.(); router.push("/regional" as never); }} testID="profile-reporting" />;
   return (
     <>
       {desk || embedded ? <Desktop v={v} embedded={embedded} reporting={reporting} /> : <Phone v={v} reporting={reporting} />}

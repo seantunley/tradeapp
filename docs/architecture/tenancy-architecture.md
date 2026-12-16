@@ -215,6 +215,10 @@ The [display reader](../../backend/core/photo_store.py) can share identical immu
 
 When the browser's passkey response can't be verified, `core/passkeys.register` answers 400 "The passkey couldn't be verified. Try again." The WebAuthn library's own text stays in the `passkeys` log (type only), never in the response. Test: `tests_docstore/test_error_text_hidden.py`.
 
+## Regional reporting in the dealer design (#972)
+
+The regional page moved to the dealer design with no change to who may read what. Its [report](../../backend/core/regional.py) now lists every dealership with activity in the person's scope (200 at most) instead of the busiest 20; administrators still get 20. A dealer needs the `dealer_directory_read` capability to see it, and the app sends anyone else to Home; the [directory](../../backend/routes/regional_managers.py) checks every read itself. A regional manager never mounts a dealer or administrator page, whatever address is opened. [AdminDealersScreen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) is now for administrators only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -242,3 +246,4 @@ When the browser's passkey response can't be verified, `core/passkeys.register` 
 | 2026-12-16 | 3.17 | Sharing bytes across requests (#1196, scoped review). |
 | 2026-12-16 | 3.18 | Passkey registration failure no longer returns the library's text (#369). Only this paragraph was checked. |
 | 2026-12-14 | 3.19 | Who may add a dealership from the directory (#1049). Only this paragraph was checked. |
+| 2026-12-14 | 3.20 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |

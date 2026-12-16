@@ -73,6 +73,12 @@ def test_analytics_large_cohort_is_complete_and_ranking_is_bounded(monkeypatch):
         assert len(data["dealerships"]) == 20
         assert data["dealerships"][0]["id"] == "R1"
         assert data["dealerships"][0]["submissions"] == 2001
+        # Regional reporting lists every dealership of the group with its results, not the busiest twenty (#972).
+        await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DB", *(f"R{i}" for i in range(30))]})
+        await db.users.update_one({"id": "ub"}, {"$set": {"reporting_group_id": "G", "reporting_mode": "group"}})
+        data = (await api.get(path, headers=auth(tokens["b"]))).json()
+        assert data["active_dealerships"] == 31 and len(data["dealerships"]) == 25
+        assert sum(d["submissions"] for d in data["dealerships"]) == data["current"]["submissions"] == 50001
     run(monkeypatch, scenario)
 
 

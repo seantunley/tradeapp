@@ -100,11 +100,12 @@ test("cancelling New dealer keeps the directory", async () => {
   expect(request.mock.calls.some(([, options]: any) => options?.method === "POST")).toBe(false);
 });
 
-test("a regional manager stays read-only", async () => {
+test("a regional manager gets no dealer directory and no New dealer (#972: their own screens)", async () => {
   mockRole = "regional_manager";
   await render(<AdminDealersScreen />);
-  await screen.findByText("A Motors");
+  expect(await screen.findByText("Access restricted.")).toBeTruthy();
   expect(screen.queryByTestId("dealers-new-dealership-btn")).toBeNull();
+  expect(paths().some(path => path.startsWith("/api/admin/dealer-directory"))).toBe(false);
 });
 
 test("an empty dealership still has account and dealership actions", async () => {
