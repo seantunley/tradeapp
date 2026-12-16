@@ -447,6 +447,21 @@ it("shows only the highest open amount and gates the outcome workflow by editing
   options[0].onPress!();
   options[1].onPress!();
   expect(open.mock.calls.map(c => c[0])).toEqual(["tel:1234", "https://wa.me/1234"]);
+  // A browser has no system choice, so the same two open in a small sheet.
+  const os = Platform.OS;
+  Platform.OS = "web";
+  try {
+    open.mockClear();
+    await fireEvent.press(screen.getByLabelText("Call Jamie on 1234"));
+    expect(ask).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId("call-choice-whatsapp"));
+    expect(screen.queryByTestId("call-choice")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Call Jamie on 1234"));
+    await fireEvent.press(screen.getByTestId("call-choice-phone"));
+    expect(open.mock.calls.map(c => c[0])).toEqual(["https://wa.me/1234", "tel:1234"]);
+  } finally {
+    Platform.OS = os;
+  }
   ask.mockRestore();
   open.mockRestore();
   await view.rerender(<VehicleMobile s={{ ...x, canEdit: true }} />);

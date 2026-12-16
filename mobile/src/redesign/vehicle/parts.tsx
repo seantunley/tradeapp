@@ -49,23 +49,28 @@ export function RoundLink({ icon, label, href, onPress, testID }: {
   );
 }
 
-/** The phone button asks how to call: an ordinary phone call or WhatsApp (owner, 16 Dec 2026, #1221). A browser has no such
- * native choice, so there the phone's own dialler opens, as before. */
-export function callOrWhatsApp(name: string, phone: string) {
-  if (Platform.OS === "web") return void Linking.openURL(telHref(phone));
-  Alert.alert(`Call ${name}`, phone, [
-    { text: "Phone call", onPress: () => void Linking.openURL(telHref(phone)) },
-    { text: "WhatsApp", onPress: () => void Linking.openURL(waHref(phone)) },
+/** The phone button asks how to call: an ordinary phone call or WhatsApp (owner, 16 Dec 2026, #1221). The apps use the
+ * system's own choice; a browser has none, so there the same two choices open in a small sheet. */
+export function Contact({ name, phone }: { name: string; phone?: string | null }) {
+  const [asking, setAsking] = useState(false);
+  if (!phone) return null;
+  const go = (href: string) => { setAsking(false); void Linking.openURL(href); };
+  const ask = () => Platform.OS === "web" ? setAsking(true) : Alert.alert(`Call ${name}`, phone, [
+    { text: "Phone call", onPress: () => go(telHref(phone)) },
+    { text: "WhatsApp", onPress: () => go(waHref(phone)) },
     { text: "Cancel", style: "cancel" },
   ]);
-}
-
-export function Contact({ name, phone }: { name: string; phone?: string | null }) {
-  if (!phone) return null;
   return (
     <>
-      <RoundLink icon="phone" label={`Call ${name} on ${phone}`} onPress={() => callOrWhatsApp(name, phone)} testID="contact-call" />
+      <RoundLink icon="phone" label={`Call ${name} on ${phone}`} onPress={ask} testID="contact-call" />
       <RoundLink icon={<WhatsAppLogo size={18} color={C.whatsapp} />} label={`WhatsApp ${name}`} href={waHref(phone)} />
+      {asking ? (
+        <Sheet open title={`Call ${name}`} titleDetail={phone} onClose={() => setAsking(false)} icon="phone" testID="call-choice"
+          actions={<>
+            <Btn block kind="graphite" icon="phone" label="Phone call" onPress={() => go(telHref(phone))} testID="call-choice-phone" />
+            <Btn block kind="graphite" icon="chat" iconColor={C.whatsapp} label="WhatsApp" onPress={() => go(waHref(phone))} testID="call-choice-whatsapp" />
+          </>} />
+      ) : null}
     </>
   );
 }
