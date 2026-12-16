@@ -179,7 +179,7 @@ All below under /api/operations. Admin reads require current app session, except
 | GET /operator-actions/{action_id} | Admin reconciliation of known result |
 | GET /remediation | Admin. Kill switches with who pulled them and why, operators an incident can go to, Railway links, and whether this session may act (#96) |
 | POST /switches/{name} | Recent strong operator and reason. Pull or release `live_listings` or `threat_enforce`; 409 when already in that state (#96) |
-| POST /queries/{pid}/stop | Recent strong operator and reason. `cancel` or `terminate`, only while that pid still runs the statement id the console showed; 409 otherwise or when the database refuses (#96) |
+| POST /queries/{pid}/stop | Recent strong operator and reason. `cancel` or `terminate`, only while that pid still runs the exact execution the console showed (`execution_id`: connection start, statement start and statement id, keyed), checked again in the signalling statement itself; 409 otherwise or when the database refuses (#96) |
 | POST /incidents/assign | Recent strong operator and note. Assignee must be a usable operator; recorded as an `assign` action on the incident (#96) |
 | GET /deployments | Legacy Operations inventory only. Independent of Backup NOC |
 
@@ -510,7 +510,7 @@ Operations > Database shows the latest recorded preparation, last passing restri
 Operate > Controls gathers the fixes. Each one needs a security operator signed in with a passkey or authenticator code in the last 10 minutes and a reason. [operations_remediation.py](../../backend/routes/operations_remediation.py) re-checks the operator on their locked row inside the action's transaction and writes the audit record in the same transaction.
 
 - **Kill switches** ([kill_switches.py](../../backend/core/kill_switches.py)). A switch only moves a feature towards safe. `live_listings` stops reading the listing sites whatever `LIVE_LISTINGS_ENABLED` says. `threat_enforce` makes threat detection record only whatever `THREAT_DETECTION_MODE` says; restrictions already in force stay until they lapse or are released. Releasing a switch hands control back to the setting. The state is one `operations_settings` row ("kill-switches"), read at start-up and applied to this process on change. Like address blocks it is per process: one worker, one replica.
-- **Stop a long query** (Database, Running now). Cancel stops the statement and rolls back its transaction; End connection closes the connection. The request names the statement id the console showed, so a pid reused by other work is refused. The database refuses to signal another login's sessions (for example the owner job), and the console reports that.
+- **Stop a long query** (Database, Running now). Cancel stops the statement and rolls back its transaction; End connection closes the connection. The request names the execution the console showed (an opaque id over the connection start, the statement start and the statement id), and the signal is sent only if that same run is still there when it is sent, so a pid reused by other work, or the same statement run again on a pooled connection, is refused (#96 review). The database refuses to signal another login's sessions (for example the owner job), and the console reports that.
 - **Block an address** (Security, Blocked addresses). Refuses signed-out requests from one public address for 1, 4 or 24 hours. Private, loopback and reserved addresses are refused, because a misconfigured proxy makes every visitor arrive from one of them, and so is the operator's own address. Signed-in people are never refused by address.
 - **Assign an incident** (Incidents, Assign). Hands an open incident to an operator who can act now. It is an `assign` row in the incident's history (`ops.actions`, no schema change), naming who it went to and why, and an `operations.incident_assigned` audit record. It doesn't acknowledge or close the incident, and nobody is notified yet.
 - **Restart, roll back or scale.** Done on Railway. Controls links to the service, its deployments and its settings from `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`, which Railway sets. The API holds no Railway token that could redeploy it (owner's choice, 16 December 2026).
@@ -558,6 +558,7 @@ Speed and cost: the remediation read is one small query when Controls, Database 
 | 2026-12-16 | 3.31 | Progressive security readings (#1204, scoped review). |
 | 2026-12-16 | 3.32 | Removed the retired inventory from Backup NOC incident timing. Frontend archive signals retain a 30-minute freshness window (#1174). |
 | 2026-12-16 | 3.33 | Fixing from the console: kill switches, stopping a query, blocking an address, assigning an incident and Railway links (#96). Scoped to this change. |
+| 2026-12-16 | 3.34 | Stopping a statement names the exact run the console showed and re-checks it when signalling (#96 review). Only that row and bullet were checked. |
 
 
 ## Private cost dashboard · #1169

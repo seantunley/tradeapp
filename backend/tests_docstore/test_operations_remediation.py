@@ -78,24 +78,24 @@ def test_stopping_a_query_needs_the_statement_the_operator_saw(monkeypatch):
             for _ in range(50):
                 await asyncio.sleep(0.1)
                 running = (await api.get("/api/operations/database", headers=op)).json().get("running") or []
-                seen = next((q for q in running if q["pid"] == pid and q["query"]), None)
+                seen = next((q for q in running if q["pid"] == pid and q["query"] and q["execution"]), None)
                 if seen:
                     break
             url = f"/api/operations/queries/{pid}/stop"
             out = {"seen": bool(seen),
                    "not operator": (await api.post(url, headers=auth(_strong_token()), json={
-                       "mode": "cancel", "statement_id": seen["query"]["id"], "reason": "Runaway report"})).status_code,
+                       "mode": "cancel", "execution_id": seen["execution"], "reason": "Runaway report"})).status_code,
                    "other statement": (await api.post(url, headers=op, json={
-                       "mode": "cancel", "statement_id": "000000000000", "reason": "Runaway report"})).status_code,
+                       "mode": "cancel", "execution_id": "0000000000000000", "reason": "Runaway report"})).status_code,
                    "cancelled": (await api.post(url, headers=op, json={
-                       "mode": "cancel", "statement_id": seen["query"]["id"], "reason": "Runaway report"})).status_code}
+                       "mode": "cancel", "execution_id": seen["execution"], "reason": "Runaway report"})).status_code}
             try:
                 await asyncio.wait_for(sleeper, 5)
                 out["sleep"] = "finished"
             except asyncpg.QueryCanceledError:
                 out["sleep"] = "cancelled"
             out["gone"] = (await api.post(url, headers=op, json={
-                "mode": "cancel", "statement_id": seen["query"]["id"], "reason": "Runaway report"})).status_code
+                "mode": "cancel", "execution_id": seen["execution"], "reason": "Runaway report"})).status_code
             out["audit"] = await db.audit_events.count_documents({"event": "operations.query_stopped"})
             return out
         finally:
@@ -104,6 +104,54 @@ def test_stopping_a_query_needs_the_statement_the_operator_saw(monkeypatch):
     out = run(monkeypatch, scenario)
     assert out["seen"] and out["not operator"] in (401, 403) and out["other statement"] == 409
     assert out["cancelled"] == 200 and out["sleep"] == "cancelled" and out["gone"] == 409 and out["audit"] == 1
+
+
+def test_a_stop_aimed_at_an_earlier_run_never_reaches_a_later_one(monkeypatch):
+    """#96 review: the same statement run twice on one pooled connection has one fingerprint but two executions.
+    A stop the operator aimed at the first run is refused once the second has started, and the second keeps running."""
+    async def scenario(api, tokens, db):
+        op = await _operator(db)
+        conn = await asyncpg.connect(URL)
+
+        async def watch(pid):
+            from routes import operations_insights
+            for _ in range(50):
+                await asyncio.sleep(0.1)
+                operations_insights._db_cache = None  # a fresh reading each time, not the shared one
+                running = (await api.get("/api/operations/database", headers=op)).json().get("running") or []
+                hit = next((q for q in running if q["pid"] == pid and q["query"] and q["execution"]), None)
+                if hit:
+                    return hit
+
+        try:
+            pid = await conn.fetchval("SELECT pg_backend_pid()")
+            first_run = asyncio.create_task(conn.execute("SELECT pg_sleep(3)"))
+            first = await watch(pid)
+            await first_run
+            second_run = asyncio.create_task(conn.execute("SELECT pg_sleep(30)"))
+            second = await watch(pid)
+            while second and second["execution"] == first["execution"]:
+                second = await watch(pid)
+            url = f"/api/operations/queries/{pid}/stop"
+            body = {"mode": "cancel", "reason": "Runaway report"}
+            out = {"same statement": first["query"]["id"] == second["query"]["id"],
+                   "stale": (await api.post(url, headers=op, json={**body, "execution_id": first["execution"]})).status_code}
+            await asyncio.sleep(0.3)
+            out["still running"] = not second_run.done()
+            out["current"] = (await api.post(url, headers=op, json={**body, "execution_id": second["execution"]})).status_code
+            try:
+                await asyncio.wait_for(second_run, 5)
+                out["second"] = "finished"
+            except asyncpg.QueryCanceledError:
+                out["second"] = "cancelled"
+            out["audit"] = await db.audit_events.count_documents({"event": "operations.query_stopped"})
+            return out
+        finally:
+            await conn.close()
+
+    out = run(monkeypatch, scenario)
+    assert out["same statement"] and out["stale"] == 409 and out["still running"]
+    assert out["current"] == 200 and out["second"] == "cancelled" and out["audit"] == 1
 
 
 def test_assigning_an_incident_goes_to_a_usable_operator_and_is_in_its_history(monkeypatch):

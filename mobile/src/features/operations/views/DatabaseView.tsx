@@ -111,19 +111,19 @@ export function DatabaseView() {
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={[s.meta, { fontFamily: fonts.mono, flex: 1 }]} numberOfLines={1}>{q.query ? q.query.operation + " · statement " + q.query.id : "(no statement)"}</Text>
-                {q.query && fixes.data?.can_act && stopping !== q.pid ? (
+                {q.query && q.execution && fixes.data?.can_act && stopping !== q.pid ? (
                   <Button testID={"db-stop-" + q.pid} label="Stop" onPress={() => setStopping(q.pid)} />
                 ) : null}
               </View>
-              {stopping === q.pid && q.query ? (
+              {stopping === q.pid && q.query && q.execution ? (
                 <FixForm testID={"db-stop-" + q.pid}
                   intro="Cancel stops this statement and rolls back its transaction; the connection stays. End connection also closes the connection, for a session stuck in a transaction or one that ignores a cancel. Only this exact statement is stopped: if it has finished or changed, nothing is."
                   placeholder="For example: a report query holding locks for 10 minutes"
                   actions={[
                     { label: "Cancel statement", primary: true, run: (reason) => remediate(`/api/operations/queries/${q.pid}/stop`,
-                      { mode: "cancel", statement_id: q.query!.id, reason }) },
+                      { mode: "cancel", execution_id: q.execution!, reason }) },
                     { label: "End connection", run: (reason) => remediate(`/api/operations/queries/${q.pid}/stop`,
-                      { mode: "terminate", statement_id: q.query!.id, reason }) },
+                      { mode: "terminate", execution_id: q.execution!, reason }) },
                   ]}
                   onDone={() => { setStopping(null); got.reload(); }} onCancel={() => setStopping(null)} />
               ) : null}

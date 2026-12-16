@@ -101,7 +101,8 @@ async def change_switch(name: str, body: SwitchChange, current: dict = Depends(o
 
 class QueryStop(BaseModel):
     mode: Literal["cancel", "terminate"]
-    statement_id: str = Field(min_length=1, max_length=32)  # the id the console showed: a different statement is refused
+    # the run the console showed (connection, start times and statement): a later run of the same statement is refused
+    execution_id: str = Field(min_length=1, max_length=32)
     reason: Reason
 
 
@@ -111,24 +112,32 @@ async def stop_query(pid: int, body: QueryStop, current: dict = Depends(ops_oper
     (for a session stuck idle in a transaction, or one that ignores a cancel). Only a statement in this database that
     is still running the statement the operator saw; never this check's own connection. The database refuses to stop
     another login's work (the owner job's, say) unless this login may signal it: that is reported, not retried."""
-    from routes.operations_insights import fingerprint
+    from routes.operations_insights import execution_id, fingerprint
+    stale = "That statement is no longer running. Reload and check."
     pool = await client._pool.get()
     async with docstore.transaction(db):
         await docstore.lock("operations.queries")
         await ops_operator.confirm(db, current)
         async with ops_telemetry.probe_connection(pool, timeout=connection_budget(1.5)) as conn:
-            row = await conn.fetchrow("""SELECT query, state FROM pg_stat_activity
+            row = await conn.fetchrow("""SELECT query, state, backend_start, query_start FROM pg_stat_activity
                 WHERE pid = $1 AND datname = current_database() AND pid <> pg_backend_pid()""", pid, timeout=2)
             seen = fingerprint(row["query"]) if row else None
-            if not row or row["state"] == "idle" or not seen or seen["id"] != body.statement_id:
-                raise HTTPException(409, "That statement is no longer running. Reload and check.")
+            if (not row or row["state"] == "idle" or not seen
+                    or execution_id(pid, row["backend_start"], row["query_start"], seen) != body.execution_id):
+                raise HTTPException(409, stale)
             fn = "pg_cancel_backend" if body.mode == "cancel" else "pg_terminate_backend"
             try:
-                done = await conn.fetchval(f"SELECT {fn}($1)", pid, timeout=5)
+                # The signal is sent only if the same run is still there when it is sent: a statement that finished
+                # and a new one on the same pooled connection since the check above has a new query_start (#96 review).
+                done = await conn.fetchval(f"""SELECT {fn}(pid) FROM pg_stat_activity
+                    WHERE pid = $1 AND backend_start = $2 AND query_start = $3 AND state <> 'idle'
+                      AND datname = current_database()""", pid, row["backend_start"], row["query_start"], timeout=5)
             except Exception as e:
                 # the operator gets the 409 below; the log keeps only the error type, never the statement text
                 logger.warning("operations: %s refused for pid %s (%s)", fn, pid, type(e).__name__)
                 done = False
+            if done is None:
+                raise HTTPException(409, stale)
         if not done:
             raise HTTPException(409, "The database did not stop it: it finished, or it belongs to another database "
                                      "login this one may not signal.")

@@ -31,7 +31,7 @@ const REMEDIATION = {
 const DATABASE = {
   connections: { by_state: { active: 2 }, total: 2, max: 10, pool: null }, running: [
     { pid: 4242, state: "active", wait_event_type: null, wait_event: null, seconds: 600,
-      query: { operation: "SELECT", id: "abc123def456" } }],
+      query: { operation: "SELECT", id: "abc123def456" }, execution: "0f1e2d3c4b5a6978" }],
   waiting_locks: 0, cache_hit_ratio: 0.99, deadlocks: 0, commits: 1, rollbacks: 0, temp_bytes: 0, tables: [],
   replication: { status: "none_visible", replicas: [] }, instance_disk: { used_bytes: null, total_bytes: null },
   size: { bytes: 1, limit_bytes: null }, migration: { status: "verified" }, complete: true,
@@ -84,7 +84,7 @@ describe("Fixing from the console", () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     const [path, options] = posts()[0];
     expect(path).toBe("/api/operations/queries/4242/stop");
-    expect(JSON.parse(options.body)).toEqual({ mode: "terminate", statement_id: "abc123def456", reason: "Report holding locks" });
+    expect(JSON.parse(options.body)).toEqual({ mode: "terminate", execution_id: "0f1e2d3c4b5a6978", reason: "Report holding locks" });
   });
 
   test("no stop button without operator access", async () => {
