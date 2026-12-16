@@ -259,6 +259,10 @@ Each cover agent's choices and learning switch live in a separate per-user row. 
 
 The [audit hook](../../backend/governance.py) excludes the disposable `entries` payload only on the `balance-estimates-v1` row of `billing_state`. Creating that cache with just its identifiers and payload or refreshing the payload creates no audit event. A change to a separate field on that row still records that field. Lease, counter and schedule rows keep their normal history. The [PostgreSQL test](../../backend/tests_docstore/test_balance_snapshot_audit.py) verifies the writes as well as the audit entries.
 
+## Every change event is guaranteed (#326)
+
+`core/business_events.SAME_TRANSACTION` now holds every event that names a change: covers, submissions, outcomes, stock and report orders join access, credentials, accounts and balances. Seven events name no change and stay best effort, each with its reason in `NO_CHANGE_TO_COMMIT_WITH`: sign-out, report runs, exports and the four sensitive views. A test fails if an event is in neither list. The audit evidence for a business action can no longer be lost by a restart between the change and its named line.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -291,4 +295,5 @@ The [audit hook](../../backend/governance.py) excludes the disposable `entries` 
 | 2026-12-16 | 3.23 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
 | 2026-12-16 | 3.24 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
 | 2026-12-16 | 3.25 | Retired business events kept in the action filter (#638). Only that section was checked. |
-| 2026-12-16 | 3.26 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |
+| 2026-12-16 | 3.26 | Every change event commits with its change; the rest are listed with reasons (#326). Only this section was checked. |
+| 2026-12-16 | 3.27 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |

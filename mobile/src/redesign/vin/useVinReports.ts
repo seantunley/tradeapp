@@ -19,6 +19,7 @@ import { typedVin } from "@/src/utils/vin";
 import { useScopedLoad } from "../useScopedLoad";
 import { CARTRUST, missing, newRequestId, outcomeOf, type Order, type Report } from "./model";
 import { findAttempt, sendAttempt, type Attempt, type Outcome } from "./order";
+import { reportCaught } from "@/src/utils/reportError";
 
 export type { Order } from "./model";
 const NO_MAKES: string[] = [];
@@ -78,7 +79,7 @@ export function useVinReports() {
       if (d.plate) setPlate((p) => p || d.plate);
       const found = makes.find((m) => m.toUpperCase() === d.make.toUpperCase());
       if (found) setMakeRaw((m) => m || found);
-    }).catch(() => {});
+    }).catch(reportCaught("read the scanned licence disc"));
     return () => { live = false; };
   }, [makes, owner]));
 

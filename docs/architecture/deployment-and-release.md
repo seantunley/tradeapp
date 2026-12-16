@@ -532,6 +532,10 @@ Run the owner preparation and restricted verification for the new `cover_prefere
 
 When the server is already handling its limit of requests (`MAX_CONCURRENT_REQUESTS`), a request that waits past `ADMISSION_WAIT` gets a 503 with `Retry-After: 5` and `"code": "NOT_ADMITTED"` ([server](../../backend/server.py)). The code marks a request turned away before any handler ran, so the app may send a photo upload again after the wait. A database timeout in the middle of a request (`_busy`) keeps its 503 with no code, because it may already have stored something. Releases that change admission must keep this difference.
 
+## Release note: no write without the audit hook (#324)
+
+No setting and no migration. The server installs the hook at start-up as before. A maintenance script that opens the database without `governance.run_script` now stops at its first write with `UnauditedWrite` instead of changing data unrecorded; run it through `run_script`. The owner job and `scripts/bench_queries.py` name their opt-out and run as before.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -607,6 +611,7 @@ When the server is already handling its limit of requests (`MAX_CONCURRENT_REQUE
 | 2026-12-16 | 3.59 | App dependency updates (#976): `barcode-detector` 3.2.6 brings zxing-wasm 3.1.9, so the copied `zxing_reader.wasm` changes (#1256). Only the package.json paragraph was checked. |
 | 2026-12-16 | 3.60 | Admission refusal code (#1023, review of #1260). Only this section was checked. |
 | 2026-12-16 | 3.61 | WAV sounds served as `audio/wav` with the fingerprinted asset cache (#1267). Only the cache release check paragraph was checked. |
+| 2026-12-16 | 3.62 | Release note for the audit hook refusal (#324). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

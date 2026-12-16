@@ -38,7 +38,7 @@ async function saveCsv(csv: string, name: string) {
     await FileSystem.writeAsStringAsync(path, csv);
     await Sharing.shareAsync(path, { mimeType: "text/csv", dialogTitle: "History" });
   } finally {
-    await FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});
+    await FileSystem.deleteAsync(path, { idempotent: true }).catch(() => {});  // silent-ok: a temporary file left behind is cleared with the OS cache
   }
 }
 

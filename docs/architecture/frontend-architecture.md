@@ -743,6 +743,10 @@ The make picker measures the bubble area and limits each page to 32 animated mak
 
 [Web artwork](../../mobile/src/redesign/give/PickerArt.web.tsx) loads a single local sheet when setup opens. Each bubble clips the cell for its exact key in the generated grid. The first load error switches all current and future pages to individual badges until the browser reloads. The separate [native entry](../../mobile/src/redesign/give/PickerArt.tsx) uses [bundled images](../../mobile/src/redesign/give/PickerImages.tsx) without importing the sheet or web markup. The four small body photos warm during make selection on web. The swipe hint is visual on touch devices and only the page range is announced. See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, measurements and rollback.
 
+## Errors the app catches (#323)
+
+Every `catch` in `mobile/src` and `mobile/app` that hides an error either reports it with `reportCaught(action, fallback)` (`src/utils/reportError.ts`), shows it, or carries `// silent-ok: <reason>`. Reported: links and the phone's settings that would not open, a scanned licence disc that could not be read, the notification tap, the push nudge and the required-update check. Explained: failed requests already reported by `apiFetch`, display preferences, a closed share sheet, and queue tails whose caller gets the error. `__tests__/silentCatches.test.ts` fails on a new one.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -880,3 +884,4 @@ The make picker measures the bubble area and limits each page to 32 animated mak
 | 2026-12-16 | 3.122 | Admin Submissions queue and Overview by the car's state; old cockpit styles removed (#1126). Contact support from the cover-agent note on Home (#408). Only those sections were checked. |
 | 2026-12-16 | 3.123 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
 | 2026-12-16 | 3.124 | Admin queue second review: empty tab or search scoped to the counted cars; old-server trade fallback uses latestNoPrice (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.125 | Caught errors in the app are reported or explained, with a test (#323). Only this section was checked. |

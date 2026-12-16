@@ -188,7 +188,7 @@ export function useAiSettings() {
           const r = await apiFetch("/api/admin/ai/chatgpt/start", { method: "POST" });
           await load();
           // Web opens a new tab; native opens the system browser. If it is blocked, the page offers a link.
-          Linking.openURL(r.verification_url).catch(() => undefined);
+          Linking.openURL(r.verification_url).catch(() => undefined);  // silent-ok: a blocked new tab is expected; the page shows the link to open by hand
         }),
     [confirm, load],
   );

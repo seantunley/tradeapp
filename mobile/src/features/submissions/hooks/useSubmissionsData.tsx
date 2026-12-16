@@ -76,19 +76,17 @@ export function useSubmissionsData() {
         const savedCols = await AsyncStorage.getItem("submissions.gridColumns");
         const n = Number(savedCols);
         if (n === 3 || n === 6) setGridColumns(n as 3 | 6);
-      } catch {
-        // First load / storage unavailable — keep defaults.
-      }
+      } catch { /* silent-ok: a display preference: the defaults are kept */ }
     })();
   }, [canUseGrid]);
   // Persist whenever the user changes either preference.
   const setViewModePersist = useCallback((next: "list" | "grid") => {
     setViewMode(next);
-    AsyncStorage.setItem("submissions.viewMode", next).catch(() => {});
+    AsyncStorage.setItem("submissions.viewMode", next).catch(() => {});  // silent-ok: a display preference: the screen already shows the choice, only the next start forgets it
   }, []);
   const setGridColumnsPersist = useCallback((next: 3 | 6) => {
     setGridColumns(next);
-    AsyncStorage.setItem("submissions.gridColumns", String(next)).catch(() => {});
+    AsyncStorage.setItem("submissions.gridColumns", String(next)).catch(() => {});  // silent-ok: a display preference: the screen already shows the choice, only the next start forgets it
   }, []);
   // The grid can't render at 6 columns on narrow web (< 1280px) without
   // cards becoming too skinny to read the offer amounts — auto-clamp

@@ -9,6 +9,11 @@ os.environ.setdefault("APP_ENV", "test")  # tests are not production (see core.c
 for _key, _value in (("DB_NAME", "unused"), ("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only")):
     os.environ.setdefault(_key, _value)
 
+# Most tests write straight to a test database without the server's audit hook. The data layer refuses that unless
+# the process says so by name (#324); test_unaudited_writes.py takes this away to prove the refusal.
+import docstore  # noqa: E402
+docstore.allow_unaudited("test suite: writes to an isolated test database")
+
 
 @pytest.fixture(autouse=True)
 def no_listing_site_is_ever_read(monkeypatch):

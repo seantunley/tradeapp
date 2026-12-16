@@ -115,7 +115,7 @@ function AcceptForm({ applicant, close, hold, onDone }:
 
   const copyIt = async () => {
     if (!done?.password) return;
-    const ok = await Clipboard.setStringAsync(done.password).catch(() => false);
+    const ok = await Clipboard.setStringAsync(done.password).catch(() => false);  // silent-ok: shown: the button says the copy failed
     setCopy(ok ? "copied" : "failed");
   };
 

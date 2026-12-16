@@ -67,7 +67,7 @@ async def update_submission_deal(
     # The outcome and its covers change together or not at all, one change per car at a time (the same lock as cover
     # placement and expiry), and the winner's notice is queued in the same transaction, sent after it commits (#231).
     await docstore.prepare(db, ["submissions", "cover_offers", *notifications.TABLES])  # the winner's push and email (#1130)
-    async with docstore.transaction(db):
+    async with business_events.change():  # with the outcome's named events, submission.deal_recorded and cover.accepted (#326)
         await docstore.lock(cover_state_lock(sub_id))
         result = await _save_deal(sub_id, payload, current)
     notify_outbox.kick()

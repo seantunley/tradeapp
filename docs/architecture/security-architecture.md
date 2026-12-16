@@ -436,6 +436,10 @@ The Operations console adds four audited controls, all for a security operator w
 
 The initial password read supplies the sign-out clock and a hint for which dealership to lock. [MFA issuance](../../backend/core/mfa.py) locks the dealership and then the account, checks that the role and home dealership still match, and checks the current password version, session generation, account restrictions and required factors. A changed role or home returns 409. MFA and renewals keep their independent reads. [PostgreSQL tests](../../backend/tests_docstore/test_login_round_trips.py) cover sign-out, password change, suspension and reassignment during issuance.
 
+## Audit trail guarantees (#324, #326)
+
+Two gaps in the audit evidence are closed. A process with no audit hook can't change data (#324): the data layer refuses the write unless the caller names an opt-out, and a test lists the only users (the owner job and the local benchmark). Every named event for a change commits with that change (#326), so a crash can't leave a cover, sale, stock move or report order without its named line.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -502,3 +506,4 @@ The initial password read supplies the sign-out clock and a hint for which deale
 | 2026-12-16 | 3.51 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
 | 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |
 | 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
+| 2026-12-16 | 3.54 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |

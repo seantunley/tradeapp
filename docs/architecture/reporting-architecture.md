@@ -227,6 +227,10 @@ A report a dealer ordered never prints what it cost, as the billing rule says (r
 
 A car's ownership report delivered with no ownership section is held 15 minutes from its delivery, re-ordered once by the system (free to the dealer), and held 15 more minutes, never past 90 minutes from the original order. The hold is a record on the report, open until the check closes it, so the report is pending for the dealer, the cover page and the PDFs throughout and never opens and then turns pending again. If the owners are still missing at the end, the hold closes, the report opens with what arrived, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The checks are done by one job (`cartrust_reorder`, started with the server and shown in the operations console). Each pass reads the open holds that are due, in one small projected query paged by id, and in economy mode the job sleeps until the earliest is due, so an idle database stays asleep. Outside economy mode (production) the job reads every minute even when no hold is open: one small query, and it does not keep a database awake that is never asleep. Each check runs as its own task, so a cancelled or failed check ends only itself; the job's own cancellation (the server shutting down) still ends the job and its running check. The job does not depend on any one request or timer, so a hold is never left waiting for a restart. A standalone VIN order keeps its 90-minute hold. While a report is held, its PDFs are refused as before (`history_arriving`, which now reads the report's `hold`).
 
+## Report delivery and its named event (#326)
+
+A delivered VIN report or vehicle report writes its `report.ordered` event in the transaction that stores the result and its charge. A completion dropped because the order was cancelled meanwhile records nothing.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -256,3 +260,4 @@ A car's ownership report delivered with no ownership section is held 15 minutes 
 | 2026-12-16 | 3.18 | Ownership report without an ownership section: a durable hold from delivery, one automatic re-order, the start-up sweep of every open hold (#1114, review). Only this change was reviewed. |
 | 2026-12-16 | 3.19 | The profit analysis PDF and its stored-document kind removed (#833). Only this section was checked. |
 | 2026-12-16 | 3.20 | Report inputs after photo writes moved outside the sweep lock (#923) and Cloudinary removed (#148). Only this paragraph was checked. |
+| 2026-12-16 | 3.21 | Report delivery records its named event in the same transaction (#326). Only this section was checked. |

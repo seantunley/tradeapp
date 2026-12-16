@@ -213,7 +213,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } else if (deviceToken && !deviceSecret) {
       // Registered by an older app version (no secret yet): release with the session while it is still valid.
       await apiFetch("/api/unregister-push", { method: "POST", body: JSON.stringify({ device_token: deviceToken }) })
-        .catch(() => undefined);
+        .catch(() => undefined);  // silent-ok: apiFetch reports a failed request; the server releases the old device with the session
     }
     await storage.secureRemove(PUSH_DEVICE_KEY);
     await storage.secureRemove(PUSH_SECRET_KEY);
@@ -233,9 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await apiFetch("/api/auth/me");
       setUser(data.user);
-    } catch {
-      /* silent — the caller can decide how to handle */
-    }
+    } catch { /* silent-ok: apiFetch reports a failed request; a 401 signs out there; the caller keeps the user it has */ }
   }, []);
 
   // One stable object, so screens that read the session re-render only when it changes, not every time this

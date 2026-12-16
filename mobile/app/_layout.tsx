@@ -24,7 +24,7 @@ import { WebTooltips } from "@/src/components/feedback/WebTooltips";
 import { DialogHost } from "@/src/components/feedback/DialogHost";
 import { webAlert } from "@/src/components/feedback/dialog";
 import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
-import { installGlobalErrorReports, setReportContext } from "@/src/utils/reportError";
+import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src/utils/reportError";
 import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
 
@@ -198,7 +198,7 @@ export default function RootLayout() {
   // app immediately; icons will fade in when the fonts finish loading.
   useEffect(() => {
     const t = setTimeout(() => {
-      SplashScreen.hideAsync().catch(() => {});
+      SplashScreen.hideAsync().catch(() => {});  // silent-ok: the splash screen was already hidden or never shown
     }, 2500);
     return () => clearTimeout(t);
   }, []);
@@ -253,21 +253,19 @@ export default function RootLayout() {
               text: "Later",
               style: "cancel",
               onPress: () => {
-                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});
+                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});  // silent-ok: the weekly nudge may come back sooner; nothing else depends on it
               },
             },
             {
               text: "Open Settings",
               onPress: () => {
-                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});
-                Linking.openSettings().catch(() => {});
+                AsyncStorage.setItem("pushNudgeAt", String(Date.now())).catch(() => {});  // silent-ok: the weekly nudge may come back sooner; nothing else depends on it
+                Linking.openSettings().catch(reportCaught("open the phone's settings"));
               },
             },
           ],
         );
-      } catch {
-        /* non-fatal */
-      }
+      } catch (caught) { reportCaught("show the push settings nudge")(caught); }
     })();
 
     return () => {

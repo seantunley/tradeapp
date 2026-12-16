@@ -171,7 +171,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
         // populates immediately; the reconciler useEffect downstream
         // then swaps to canonical casing.
         setPendingScannedMake(diskMake);
-        fetchOptions({}).catch(() => {});
+        fetchOptions({}).catch(() => {});  // silent-ok: apiFetch reports a failed request; the scanned make is matched when the catalogue next loads
       }
     }
   }, [options.makes, fetchOptions, bumpForm]);

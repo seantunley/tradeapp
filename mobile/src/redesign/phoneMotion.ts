@@ -23,9 +23,7 @@ export function move(target: unknown, duration: number, ...poses: string[]) {
     const release = () => media?.removeEventListener?.("change", cancel);
     animation.onfinish = animation.oncancel = release;
     media?.addEventListener?.("change", cancel);
-  } catch {
-    // Some older web views expose animate but reject perspective on SVG.
-  }
+  } catch { /* silent-ok: some older web views reject perspective on SVG; the screen just doesn't move */ }
 }
 
 export function tabPress(target: unknown) {

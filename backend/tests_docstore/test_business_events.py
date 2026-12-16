@@ -14,7 +14,7 @@ def test_every_event_emitted_in_code_is_listed():
     emitted = set()
     for path in [*ROOT.glob("routes/*.py"), *ROOT.glob("core/*.py")]:
         for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.viewed", "_viewed") and node.args:
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.emit_paid", "business_events.viewed", "_viewed") and node.args:
                 first = node.args[0]
                 names = ([first.value] if isinstance(first, ast.Constant)
                          else [n.value for n in ast.walk(first) if isinstance(n, ast.Constant) and isinstance(n.value, str)
@@ -81,33 +81,90 @@ def test_covers_pricing_and_user_changes_are_named(monkeypatch):
 
 # ----------------------------------------------------------------------------- review of #306
 
-def _transaction_ancestors(tree):
-    """{emit call: is it inside `async with business_events.change()`} for every business_events.emit in a file."""
+# Blocks that open a transaction with the audit table already open: business_events.change(), and the write guards
+# that prepare the trail before theirs (tenancy.WRITE_COLLECTIONS, routes/stock._car_stock_lock) (#326).
+TRANSACTION_BLOCKS = ("business_events.change", "write_guard", "_car_stock_lock")
+# Helpers whose only callers run them inside one of those blocks (file, function, caller that holds the block). The
+# test checks each caller; emit checks the transaction itself when it runs.
+CALLED_INSIDE = {("submission_edits.py", "_save_deal"): "update_submission_deal",
+                 ("submission_edits.py", "_settle_covers"): "_save_deal",
+                 ("vin_match.py", "log"): None}  # None: called from other files as vin_match.log, each inside a block
+
+
+def _transaction_ancestors(tree, filename=""):
+    """{emit call: is it inside a transaction block} for every business_events.emit in a file."""
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     out = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.viewed", "_viewed") and node.args:
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("business_events.emit", "business_events.emit_paid", "business_events.viewed", "_viewed") and node.args:
             inside, up = False, node
             while up in parents:
                 up = parents[up]
-                if isinstance(up, ast.AsyncWith) and any("business_events.change" in ast.unparse(i.context_expr) for i in up.items):
+                if isinstance(up, ast.AsyncWith) and any(b in ast.unparse(i.context_expr) for i in up.items for b in TRANSACTION_BLOCKS):
+                    inside = True
+                if isinstance(up, ast.AsyncFunctionDef) and (filename, up.name) in CALLED_INSIDE:
                     inside = True
             out[node] = inside
     return out
 
 
-def test_access_and_credential_events_are_emitted_inside_the_changes_transaction():
+def _calls_inside_blocks(tree, name: str) -> list:
+    """Each call of `name` (exactly as written, `_save_deal` or `vin_match.log`) in a file: is it inside a transaction
+    block."""
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == name:
+            inside, up = False, node
+            while up in parents:
+                up = parents[up]
+                if isinstance(up, ast.AsyncWith) and any(b in ast.unparse(i.context_expr) for i in up.items for b in TRANSACTION_BLOCKS):
+                    inside = True
+            out.append(inside)
+    return out
+
+
+def test_every_event_is_written_with_its_change_or_says_why_not():
+    """#326: every listed event is in SAME_TRANSACTION or in NO_CHANGE_TO_COMMIT_WITH with a reason, never both."""
+    from core.business_events import EVENTS, NO_CHANGE_TO_COMMIT_WITH, SAME_TRANSACTION
+    assert not SAME_TRANSACTION & set(NO_CHANGE_TO_COMMIT_WITH)
+    assert set(EVENTS) == SAME_TRANSACTION | set(NO_CHANGE_TO_COMMIT_WITH)
+    assert all(len(why) > 20 for why in NO_CHANGE_TO_COMMIT_WITH.values())
+
+
+def test_helpers_that_emit_are_only_called_inside_a_transaction():
+    """The helpers in CALLED_INSIDE emit outside a block of their own: every call of each is inside one, or inside the
+    one helper allowed to call it."""
+    for (filename, helper), via in CALLED_INSIDE.items():
+        found = []
+        for path in [*ROOT.glob("routes/*.py"), *ROOT.glob("core/*.py")]:
+            tree = ast.parse(path.read_text())
+            if via:  # called only from `via`, in the same file
+                callers = [f.name for f in ast.walk(tree) if isinstance(f, ast.AsyncFunctionDef)
+                           and any(isinstance(c, ast.Call) and ast.unparse(c.func).split(".")[-1] == helper for c in ast.walk(f))]
+                if callers:
+                    assert path.name == filename and callers == [via], (helper, path.name, callers)
+                    found.append(True)
+            else:
+                found += _calls_inside_blocks(tree, f"{filename[:-3]}.{helper}")
+        assert found and all(found), f"{filename}:{helper} is called outside a transaction block"
+    # and the outermost caller of the outcome's helpers holds the block
+    tree = ast.parse((ROOT / "routes" / "submission_edits.py").read_text())
+    assert _calls_inside_blocks(tree, "_save_deal") == [True]
+
+
+def test_every_change_event_is_emitted_inside_the_changes_transaction():
     from core.business_events import EVENTS, SAME_TRANSACTION
     assert SAME_TRANSACTION <= set(EVENTS)
     seen, outside = set(), []
     for path in [*ROOT.glob("routes/*.py"), *ROOT.glob("core/*.py")]:
-        for call, inside in _transaction_ancestors(ast.parse(path.read_text())).items():
+        for call, inside in _transaction_ancestors(ast.parse(path.read_text()), path.name).items():
             names = {n.value for n in ast.walk(call.args[0]) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
             for name in names & SAME_TRANSACTION:
                 seen.add(name)
                 if not inside:
                     outside.append(f"{path.name}:{call.lineno} {name}")
-    assert outside == [], "must be emitted inside `async with business_events.change():`"
+    assert outside == [], "must be emitted inside a transaction block (TRANSACTION_BLOCKS)"
     assert seen == set(SAME_TRANSACTION), "listed in SAME_TRANSACTION but not found at a call site"
 
 
@@ -362,9 +419,9 @@ def test_a_guaranteed_event_is_refused_at_run_time_wherever_it_could_not_commit_
             # an event that is not on the guaranteed list still follows its transaction, best effort
             db.audit_events._ready = False
             async with docstore.transaction(db):
-                await business_events.emit("stock.sold", "Stock car sold", "stock_items", "s1")
+                await business_events.emit("auth.logout", "Signed out", "users", "u1")
             return rolled_back, (await db.partner_api_clients.find_one({"id": "p1"}))["active"], len(stored), \
-                len(governance._pending), await db.audit_events.count_documents({"event": "stock.sold"})
+                len(governance._pending), await db.audit_events.count_documents({"event": "auth.logout"})
         finally:
             governance._pending.clear()
             pool = await client._pool.get()

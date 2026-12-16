@@ -8,6 +8,7 @@ import { qrGeometry } from "./qrGeometry";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, radius } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
+import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 export type TotpSetup = { secret: string; otpauth_uri: string; qr_svg?: string };
 
@@ -60,7 +61,7 @@ export function TotpSetupBlock({ setup, colors }: { setup: TotpSetup; colors: Pa
           <Text style={s.link}>Copy key</Text>
         </TouchableOpacity>
         {Platform.OS !== "web" ? (
-          <TouchableOpacity onPress={() => Linking.openURL(setup.otpauth_uri).catch(() => undefined)}>
+          <TouchableOpacity onPress={() => Linking.openURL(setup.otpauth_uri).catch(reportCaughtWithoutDetail("open the authenticator app"))}>
             <Text style={s.link}>Open in authenticator app</Text>
           </TouchableOpacity>
         ) : (
