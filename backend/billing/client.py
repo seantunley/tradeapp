@@ -25,6 +25,8 @@ class LagoRefused(LagoError):
 
 class Lago:
     def __init__(self, url: str, key: str, transport: httpx.AsyncBaseTransport | None = None):
+        # One client per sync pass. Collect affected payers across all accepted batches.
+        self.changed_payers: set[str] = set()
         self._http = httpx.AsyncClient(base_url=f"{url}/api/v1", headers={"Authorization": f"Bearer {key}"},
                                        timeout=httpx.Timeout(TOTAL_S, connect=CONNECT_S), transport=transport,
                                        follow_redirects=False)

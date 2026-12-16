@@ -193,6 +193,7 @@ async def _send(lago: Lago, payers: set[str]) -> None:
         await _hold()
         new, seen, rejected = await lago.send_events([_event(r) for r in rows])
         bad = {e["transaction_id"]: reason for e, reason in rejected}
+        lago.changed_payers.update(r["payer"] for r in rows if r["id"] not in bad)
         now = now_utc()
         await db[capture.CHARGES].update_many({"_id": {"$in": [r["id"] for r in rows if r["id"] not in bad]}, "status": "pending"},
                                               {"$set": {"status": "sent", "sent_at": now}})
@@ -221,7 +222,11 @@ async def _reconcile(lago: Lago, payers: set[str]) -> None:
                                           {"_id": 0}).sort("at", 1).to_list(10_000)
     for i in range(0, len(rows), BATCH_MAX):
         await _hold()
-        new, _, _ = await lago.send_events([_event(r) for r in rows[i:i + BATCH_MAX]])
+        batch = rows[i:i + BATCH_MAX]
+        new, _, rejected = await lago.send_events([_event(r) for r in batch])
+        if new:  # Lago reports a count of recovered events, without their individual ids.
+            bad = {e["transaction_id"] for e, _ in rejected}
+            lago.changed_payers.update(r["payer"] for r in batch if r["id"] not in bad)
         await _count(reconciled=new)
     await db[STATE].update_one({"id": "reconcile"}, {"$set": {"at": now_utc()}}, upsert=True)
 
@@ -357,6 +362,10 @@ async def loop() -> None:
             with governance.system_actor("billing"):
                 async with Lago(config.api_url(), config.api_key()) as lago:
                     await run_pass(lago)
+                if STATUS["last_pass_ok"] and getattr(lago, "changed_payers", None):
+                    # No lease or provider client held while estimates are refreshed.
+                    from billing import balances
+                    balances.after_sync(lago.changed_payers)
         except Exception as e:  # noqa: BLE001 - run_pass never raises; this keeps the loop alive whatever happens
             STATUS.update(last_pass_ok=False, last_error=type(e).__name__)
             logger.warning("billing: loop error (%s); tried again later", type(e).__name__)

@@ -19,6 +19,10 @@
 
 Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
 
+## Give cover preferences (#1159)
+
+`cover_preferences` holds one row per user, keyed by `_id`. Only the personalised Waiting read and preference save use it in normal operation. The startup preparation and runtime allowlists include the collection. The owner migration prepares its table and grants before release. The worklist learns from existing `cover_vehicle_views`, `cover_offers` and `submissions`, and excludes the agent's `cover_declines` before the cap. Account trash and restore carry the preference row with the account. Even the [test dealer purge](../../backend/scripts/purge_test_dealers.py) removes the associated row.
+
 ## Database objects that are not collections
 
 | Object | Purpose |
@@ -152,10 +156,15 @@ The operations database now has two separately managed relations. `backup.state`
 
 `users`: linking a legacy dealer to their first dealership writes `dealership_id` and the re-sealed `sa_id_number_enc` and `dealer_info.id_number_enc` in one conditional update, matched on each field as read. `dealerships`: the new row is removed again when that update matches nothing, and is never inserted when a stored value fails verification. No new collection, field or index.
 
+## Sign-in writes (#1255, in review)
+
+The login optimisation reuses the existing `login_failures`, `session_families` and `audit_events` collections. The reservation ID identifies just one pending row. The session family keeps its ordinary insert and deletion audit entries. No new collection, index, retention policy or migration is required.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Clarify which collections participate in sign-in cleanup. |
 | 2026-12-09 | 2.0 | Startup transaction inventory |
 | 2026-12-09 | 3.0 | Historical reconciliation superseded by public-safe source register |
 | 2026-12-12 | 3.1 | Added the shared schema, function and trigger behind raw_only (#858); only that section was re-verified |

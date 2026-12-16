@@ -247,10 +247,19 @@ The admin sidebar needs only the number of open findings. Its [summary request](
 
 A car saved with a mismatch carries `vin_mismatch`: the differing fields, whether the warning was skipped, `check_unavailable` when the app's last check couldn't answer (so it isn't known whether a warning was shown), the user's ID and the time. It is on the record and in the audit trail as `submission.vin_mismatch`, written in the transaction that saves the car. The event holds the years, makes or models that differ, not the VIN. The covering-dealer view is an allowlist and leaves the field out; a test checks this. It is kept as long as the car's record and its audit entry are. The check itself is a diagnostic: if its optional model read fails, nothing is recorded for the model and the car is saved.
 
+## Give cover preferences (#1159)
+
+Each cover agent's choices and learning switch live in a separate per-user row. The personalised Waiting route reads that row after normal cover-agent and dealership checks. Preference values are excluded from audit entries. Reset replaces the choices with an empty selection and turns learning off on save. Account deletion moves the row to the same trash entry as the account, so restore and permanent purge cover both. Learning reads existing operational activity in the current dealership scope. Its aggregate cache expires after 45 seconds and creates no durable activity profile. See [Give cover preferences](../modules/cover-picks.md).
+
+## Billing estimate retention (#1255, in review)
+
+The [audit hook](../../backend/governance.py) excludes the disposable `entries` payload only on the `balance-estimates-v1` row of `billing_state`. Creating that cache with just its identifiers and payload or refreshing the payload creates no audit event. A change to a separate field on that row still records that field. Lease, counter and schedule rows keep their normal history. The [PostgreSQL test](../../backend/tests_docstore/test_balance_snapshot_audit.py) verifies the writes as well as the audit entries.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Limit the estimate exception to one cache payload. |
 | 2026-12-09 | 1.0–2.0 | Initial lifecycle and inventory |
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
