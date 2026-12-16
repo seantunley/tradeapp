@@ -100,7 +100,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `PDF_SEAL_ALLOW_UNSIGNED` | Review classification | Private | Blank | A hosted server with no certificate refuses to build the report (it must never issue an unsealed one by accident). true allows unsealed reports on a hosted server that is not the commercial service (APP_STAGE=development), until its certificate is installed. Ignored on the commercial service. Local development and tests need neither. |
 | `MARKET_LISTINGS_STORE` | Review classification | Private | Blank | Keep the listings live listings read in TradeAPP's vehicle market database, and re-check cars open for cover (#345): true or false. OFF unless set to true, everywhere: keeping the sites' data needs its own permission, separate from reading them on demand. Never on while LIVE_LISTINGS_ENABLED is off. |
 | `KREDO_API_KEY` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
-| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. An answer that holds only TransUnion's estimated figures is one lookup like any other; using them has no setting and costs no second lookup (#1013). |
+| `TU_LOOKUPS_PER_HOUR` | Review classification | Private | 40 | Limits fresh paid TransUnion lookups per person per hour (#331, #941). The same user in the same dealership can reuse an identical request for 24 hours without spending another lookup. This includes a definite unmatched vehicle or a recognised vehicle with no guide price. Supplier errors remain retryable. An answer that holds only TransUnion's estimated figures is one lookup like any other; using them has no setting and costs no second lookup (#1013). Asking again by the car's M&M code after the VIN found no car is a second lookup and counts against this limit (#1120). |
 | `KREDO_USERNAME` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `KREDO_PASSWORD` | Yes / protect | Private | Secret / withheld | See source and feature-specific reference. |
 | `KREDO_CARTRUST_HMAC_HEADER` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -444,6 +444,7 @@ The collector requires both development stage and the explicit BACKUP_NOC switch
 | 2026-12-15 | 2.26 | Recovery configuration for development (#1158). |
 | 2026-12-15 | 2.27 | Documented the collector gate in #1162. No provider values inspected. |
 | 2026-12-15 | 2.28 | Backup NOC environment (#1168, scoped review). |
+| 2026-12-15 | 2.29 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |
 
 
 ## Private cost dashboard · #1169

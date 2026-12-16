@@ -302,6 +302,7 @@ class KredoClient:
         condition: str = "G",
         guide_year: Optional[int] = None,
         guide_month: Optional[int] = None,
+        mm_code: Optional[str] = None,
     ) -> dict[str, Any]:
         """Fetch TransUnion trade + retail values via Kredo's TU Values
         passthrough. Response envelope: `{code, message, meta, data}`.
@@ -309,6 +310,9 @@ class KredoClient:
 
         Fields are returned as strings; callers should coerce to float and
         treat the literal strings "0" / "0.0" as "value unavailable".
+
+        `mm_code`: value this M&M code. TransUnion then values the code, not the VIN's own match (tested 15 Dec 2026),
+        so callers send it only when the VIN found no car (#1120). The VIN and registration are still required.
         """
         if guide_year is None or guide_month is None:
             from datetime import datetime, timezone as _tz
@@ -324,6 +328,7 @@ class KredoClient:
             "condition": str(condition or "G"),
             "guide_year": str(int(guide_year)),
             "guide_month": str(int(guide_month)),
+            **({"mm_code": str(mm_code)} if mm_code else {}),
         }
         return await self._post("/public/tu_values", payload)
 

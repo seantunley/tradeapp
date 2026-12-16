@@ -10,13 +10,20 @@ const market = { trade_price_zar: 800166, retail_price_zar: 874242, new_list_pri
 describe("TransUnion card", () => {
   it("found by VIN: TransUnion's own fields, with no mark that the M&M code was used", () => {
     const tu = tuCard({ tu_values_trade: 658200, tu_values_retail: 741500, tu_values_list_price: 1091200, tu_values_mm_code: "29035470",
-      tu_values_fetched_at: "2026-12-15T12:38:00Z", tu_values_attempt: { result_code: "OK" } });
+      tu_values_fetched_at: "2026-12-15T12:38:00Z", tu_values_attempt: { result_code: "OK" }, tu_values_found_by: "vin" });
     expect(tu).toMatchObject({ state: "found", trade: 658200, retail: 741500, listPrice: 1091200, mmCode: "29035470", foundBy: "VIN", noCarForVin: false });
   });
 
-  it("found by M&M code when the attempt says the code was used", () => {
-    const tu = tuCard({ tu_values_trade: 658200, tu_values_attempt: { mm_used: "29035470" } });
-    expect(tu.foundBy).toBe("M&M code");
+  it("found by M&M code when the valuation says so, straight after submission too (no stored answer yet)", () => {
+    expect(tuCard({ tu_values_trade: 658200, tu_values_found_by: "mm_code" }).foundBy).toBe("M&M code");
+    expect(tuCard({ tu_values_trade: 658200, tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "29035470" } }).foundBy).toBe("M&M code");
+  });
+
+  it("a car valued before this was kept doesn't say how it was found: neither is shown, the VIN is not assumed", () => {
+    expect(tuCard({ tu_values_trade: 658200, tu_values_attempt: { result_code: "OK" } }).foundBy).toBeNull();
+    expect(tuCard({ tu_values_trade: 658200 }).foundBy).toBeNull();
+    // The label goes with the valuation shown, not with the latest answer: a later no-price answer by code says nothing.
+    expect(tuCard({ tu_values_trade: 658200, tu_values_found_by: "vin", tu_values_fetched_at: "2026-12-15T10:00:00Z" }).foundBy).toBe("VIN");
   });
 
   it("takes the M&M code from the car when TransUnion sent none, and never the placeholder", () => {
@@ -78,7 +85,17 @@ describe("Look up again", () => {
     const priced = tuLookupPatch({ trade: 650000, retail: 700000, list_price: null, mm_code: "123", key: "K", fetched_at: "2026-12-15T10:00:00Z", last_attempt_at: "2026-12-15T10:00:00Z" });
     expect(priced).toMatchObject({ tu_values_trade: 650000, tu_values_retail: 700000, tu_values_fetched_at: "2026-12-15T10:00:00Z",
       tu_values_attempt: { key: "K", at: "2026-12-15T10:00:00Z", trade: 650000 } });
+    // How TransUnion found the car comes with the reply (`mm_used`), fresh or reused, and goes with the valuation.
+    const byCode = tuLookupPatch({ trade: 650000, mm_code: "29035470", mm_used: "29035470", reused: true });
+    expect(byCode).toMatchObject({ tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "29035470" } });
+    expect(tuCard(byCode).foundBy).toBe("M&M code");
+    const byVin = tuLookupPatch({ trade: 650000, mm_code: "29035470", mm_used: null });
+    expect(byVin).toMatchObject({ tu_values_found_by: "vin", tu_values_attempt: { mm_used: null } });
+    expect(tuCard(byVin).foundBy).toBe("VIN");
+    expect(priced.tu_values_found_by).toBeNull(); // a reply that doesn't say: unknown
+    expect(tuCard(priced).foundBy).toBeNull();
     const none = tuLookupPatch({ trade: null, retail: null, result_code: "MSG039", last_attempt_at: "2026-12-15T11:00:00Z" });
+    expect(none).not.toHaveProperty("tu_values_found_by"); // the last good valuation keeps its own
     expect(none).not.toHaveProperty("tu_values_trade");
     expect(none).toMatchObject({ tu_values_result_code: "MSG039", tu_values_attempt: { at: "2026-12-15T11:00:00Z", trade: null } });
   });
@@ -176,7 +193,7 @@ describe("panels (#1126 review)", () => {
 
 describe("values panel", () => {
   it("valuation: its figure, its source and its newest change", () => {
-    const v = valuationInfo({ price: 658200, price_source: "transunion", tu_values_trade: 658200, tu_values_attempt: { mm_used: "1" }, priced_at: "2026-12-15T12:38:00Z",
+    const v = valuationInfo({ price: 658200, price_source: "transunion", tu_values_trade: 658200, tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "1" }, priced_at: "2026-12-15T12:38:00Z",
       price_history: [{ new_price: 650000, previous_price: null, at: "2026-12-14T10:00:00Z" }, { new_price: 658200, previous_price: 650000, at: "2026-12-15T12:38:00Z" }] });
     expect(v.price).toBe(658200);
     expect(v.source).toBe("TransUnion trade, found by M&M code");

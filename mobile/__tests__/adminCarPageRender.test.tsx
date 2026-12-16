@@ -42,7 +42,7 @@ const selected = {
   dealer_name: "Sipho Dlamini", company_name: "Northgate Motors", dealer_phone: "082 555 0101", dealer_email: "sipho@example.test",
   created_at: "2026-12-05T10:31:00Z", feed_until: FUTURE, feed_days: 14, unseen: true, status: "priced", price: 658200, price_source: "transunion",
   tu_values_trade: 658200, tu_values_retail: 741500, tu_values_list_price: 1091200, tu_values_mm_code: "29035470", mm_code: "29035470",
-  tu_values_attempt: { mm_used: "29035470" }, market_values: { trade_price_zar: 800166, retail_price_zar: 874242 },
+  tu_values_found_by: "mm_code", tu_values_attempt: { mm_used: "29035470" }, market_values: { trade_price_zar: 800166, retail_price_zar: 874242 },
   deal: { dealer_offer_zar: 640000, dealer_offer_history: [{ price_zar: 630000, at: "2026-12-15T13:20:00Z" }, { price_zar: 640000, at: "2026-12-15T14:02:00Z", by_name: "Sipho" }] },
   mechanical_condition: 9, cosmetic_condition: 9, interior_condition: 9, history_condition: 6, overall_condition: "Good",
   marked_panels: [{ panel: "front_bumper", state: "Scratches", microns: 145 }, { panel: "left_front_tyre", state: null, tread_mm: 5.5, microns: null }],

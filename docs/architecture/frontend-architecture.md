@@ -374,6 +374,12 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 [TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo.
 
+## TransUnion lookups by M&M code (#1120, #1121, in review)
+
+The submit wizard's quote ([useTuQuote.ts](../../mobile/src/features/submit/useTuQuote.ts)) adds the chosen derivative's M&M code to its key and sends it as `mm_code`. Cars typed in by hand send no code. The server uses the code only when TransUnion finds no car for the VIN. A change of derivative therefore makes a new request, but the server reuses its paid answer unless that answer was by code.
+
+The admin car page's TransUnion card (`tuCard` in [model.ts](../../mobile/src/features/admin-dashboard/sections/car/model.ts), from #1126) reads the car's TransUnion fields (`tu_values_*` and the latest answer, as the dealer screens do through [tuAnswer.ts](../../mobile/src/features/vehicle/tuAnswer.ts)) and says whether the value was found by the VIN or by the M&M code. It reads `tu_values_found_by`, which the server keeps with the last good valuation on submission and on every priced lookup, so the label is right straight after submission and after Look up again (`tuLookupPatch` sets it from the reply's `mm_used`, fresh or reused). A car valued before the field was kept shows no "Found by" row: the VIN is never assumed. The submit wizard and the card's code comparison read a code as 6 to 8 digits, as the server does. The earlier right rail, which showed the market guide's figures under TransUnion's logo (#1121), was removed by #1126, so this change adds no admin screen code.
+
 ## Vehicle step: a car the list can't complete (#1019)
 
 [useCatalogue.ts](../../mobile/src/redesign/submit/useCatalogue.ts) returns `missing`: the label of the first field, fuel type or transmission, for which the dropdown reply counts matching cars but lists no value. The Vehicle step then says which one the list lacks and offers **Type it in**, the same switch as "Not in the list? Type it in"; what was chosen stays filled in. The value is never guessed. The M&M code shown is the one sent for the chosen year, make, model and derivative, or a dash when the server sends none. In the admin's vehicle list upload, [FlatfileUploader.tsx](../../mobile/src/components/admin/FlatfileUploader.tsx) shows the preview's `notes` (how many cars lack one of the two) above its warnings; notes need no tick.
@@ -670,3 +676,6 @@ The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and cur
 | 2026-12-15 | 3.91 | Cockpit secrets register screen and panel (#1163). Only this section was reviewed. |
 | 2026-12-15 | 3.92 | Secrets register panel: drafts pinned to their revision, no retry after a conflict, failed re-read shown, one request per save (review of PR 1165). Only this section was reviewed. |
 | 2026-12-15 | 3.93 | Admin backup console (#1168, scoped review). |
+| 2026-12-15 | 3.94 | Added “TransUnion lookups by M&M code” (#1120, #1121). Only that section was checked. |
+| 2026-12-16 | 3.95 | “TransUnion lookups by M&M code”: the admin card is #1126's `tuCard`; the old right rail is gone (second review of PR 1122). Only that paragraph was checked. |
+| 2026-12-16 | 3.96 | “TransUnion lookups by M&M code”: “Found by” from `tu_values_found_by`, unknown for older cars; codes are 6 to 8 digits in the app (third review of PR 1122). Only that paragraph was checked. |

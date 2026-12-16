@@ -634,6 +634,15 @@ after this answer, for a fresh or a reused answer, or null when TransUnion's val
 `core.value_estimate.estimate` the car read gives, from one small projected read of the car, so a screen needn't read
 the car again (that read can start the market guide's own supplier fetch). The direct form is unchanged.
 
+The direct form also accepts an optional `mm_code`: the car's M&M code, used only when TransUnion finds no car for the VIN
+(#1120, in review). The car form takes the car's own code. The reply's fields are unchanged. The car form replies 409
+("details changed") when the car's code changes while its lookup waits or runs. A reply asked by the code whose
+returned `mm_code` is another code, or none, comes back with no prices, no `mm_code` and `raw` null; a quote from
+it is refused on submission ("TransUnion valued a different vehicle"). Every reply, fresh or reused, carries
+`mm_used`: the code the answer was asked by, or null for the VIN. A car's record keeps `tu_values_found_by`
+(`mm_code` or `vin`) with its last good valuation, set on submission from the accepted quote and on each priced
+lookup; a car valued earlier has no such field.
+
 ## Notification cockpit routes (#866, stage 1)
 
 `backend/notifications/admin.py` adds `/api/admin/notifications/*`, mounted on the app beside the staff routes. Every route needs an admin. A route that changes something also needs a passkey or authenticator sign-in within 10 minutes. Without it, the route answers 403 `{"step_up": "mfa"}`.
@@ -876,6 +885,10 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 | 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
 | 2026-12-15 | 3.62 | Restricted standby API for development (#1158). |
 | 2026-12-15 | 3.63 | Backup API boundaries (#1168, scoped review). |
+| 2026-12-15 | 3.64 | Optional `mm_code` on the TransUnion lookup (#1120). Only this paragraph was checked. |
+| 2026-12-15 | 3.65 | The car form's 409 when the code changes during a lookup (review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.66 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.67 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

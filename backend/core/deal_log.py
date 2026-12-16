@@ -83,6 +83,7 @@ VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
 # Bookkeeping: never worth a line of its own.
 _QUIET = {
     "updated_at", "thumbnail", "idempotency_key", "seed", "price_history", "tu_values_fetched_at", "tu_values_mm_code",
+    "tu_values_found_by",
     "tu_values_list_price", "tu_values_raw", "tu_values_result_code", "tu_values_result_description", "tu_quote_id",
     "market_values_at", "market_analysis_at", "vehicle_insights_at", "tyre_estimate_at", "license_disk_history",
     "license_disk_info", "deal", "status", "submitted_at", "priced_at", "priced_by", "price", "price_source",

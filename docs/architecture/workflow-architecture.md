@@ -455,6 +455,8 @@ A completed deal and its accepted cover keep their outcome. The original submiss
 dealer's own purchase offer stay unchanged. See the [deal log](audit-and-logging.md) for the closure trail.
 Managers open that log on a computer from the Deal log row under the car page's valuation timeline (#1101); the phone
 car page has no Deal log (#1107). Each step is still recorded by the server as it happens, wherever the log is opened from.
+The log gives no line of its own to bookkeeping fields that travel with a TransUnion value, such as when it was
+fetched, its M&M code and, from #1120, how the car was found (`tu_values_found_by`): the value's own line covers them.
 
 ## Opening photos on repair lines (#609, in review)
 
@@ -579,3 +581,4 @@ Staff open a car, see its values by source, and move between tabs without reload
 | 2026-12-15 | 3.34 | Cover and feed emails beside the push (#1130). Only the notification section was checked. |
 | 2026-12-15 | 3.35 | Admin queue states (#1126, in review). Only this section was checked. |
 | 2026-12-15 | 3.36 | Admin looking at one car (#1126). Only this change was reviewed. |
+| 2026-12-16 | 3.37 | The deal log gives how a TransUnion value was found no line of its own (#1120, third review of PR 1122). Only this sentence was checked. |
