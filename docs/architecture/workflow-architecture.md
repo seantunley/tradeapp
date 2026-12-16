@@ -238,7 +238,7 @@ The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, 
 | `no_outcome` | not archived, no outcome, and not `open_for_cover` (out of the feed, declined, or being re-submitted) |
 | `attention` | overlaps `live` and `no_outcome`: not archived, no outcome recorded, and no TransUnion trade value or declined ("Check valuation"); a finished car never needs attention |
 
-The counts carry `attention_reasons` beside `state_counts`: `no_value` (no current TransUnion trade value) and `check` (declined), from the same snapshot; a car can count in both. The cockpit uses them for the Overview's "Needs your attention" rows and its queue tabs, and no screen speaks of waiting for a price.
+The counts carry `attention_reasons` beside `state_counts`: `no_value` (no current TransUnion trade value) and `check` (declined), from the same snapshot; a car can count in both. Each row's `tu_trade_current` is null when that rule finds a newer answer without a price over the stored trade value. The cockpit uses them for the Overview's "Needs your attention" rows and its queue tabs, and no screen speaks of waiting for a price.
 
 Done and no-deal cars leave those states once they archive (30 days), so the five states split the queue with no overlap, and `attention` is counted on top. Covers have no timer, so a `no_outcome` car keeps its covers.
 
@@ -652,3 +652,4 @@ Regional managers can look at a dealership's valuations; the workflow itself doe
 | 2026-12-14 | 3.47 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
 | 2026-12-16 | 3.48 | A regional photo link ends with its car (#1054 review). Only this section was checked. |
 | 2026-12-16 | 3.49 | Admin queue: attention reasons and counts-only reads outside the queue (#1126). Only these paragraphs were checked. |
+| 2026-12-16 | 3.50 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |

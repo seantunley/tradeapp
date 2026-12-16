@@ -6,7 +6,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { useWindowDimensions, Platform } from "react-native";
 import { apiFetch } from "@/src/api";
 import { type Submission, type SubmissionFull, type CockpitView, type QueueState, type QueueCounts, type AttentionReasons } from "@/src/features/admin-dashboard/types";
-import { EMPTY_COUNTS, EMPTY_REASONS, inQueue, matchesSearch, readCounts, readReasons } from "@/src/features/admin-dashboard/queue";
+import { EMPTY_COUNTS, inQueue, matchesSearch, readCounts, readReasons } from "@/src/features/admin-dashboard/queue";
 import { type ListPage, useListPages } from "@/src/redesign/submissions/useListPages";
 
 /** Which cockpit section is showing. Owned by the admin shell (its sidebar) when given; otherwise kept here. */
@@ -24,7 +24,9 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [listError, setListError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [counts, setCounts] = useState<QueueCounts>(EMPTY_COUNTS);
-  const [reasons, setReasons] = useState<AttentionReasons>(EMPTY_REASONS);
+  const [reasons, setReasons] = useState<AttentionReasons | null>(null);
+  // Older cars are left out of the counts when the server says so (#1126 review): never read as an all-clear.
+  const [countsTruncated, setCountsTruncated] = useState(false);
   const [countsReady, setCountsReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selection = useMemo(() => ({ id: selectedId }), [selectedId]);
@@ -88,6 +90,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setListError(false);
     setCounts(readCounts(data?.state_counts));
     setReasons(readReasons(data?.attention_reasons));
+    setCountsTruncated(data?.counts_truncated === true);
     setCountsReady(true);
     if (!queue) return;
     const items: Submission[] = data?.submissions || [];
@@ -145,6 +148,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     counts,
     reasons,
     countsReady,
+    countsTruncated,
     selectedId,
     selectionLoading: !!selectedId && recordOpening && !selected,
     setSelectedId,

@@ -311,6 +311,10 @@ async def admin_list_submissions(
         sub["front_photo"] = sub.pop("thumbnail", None)
         sub["dealership_name"] = sub.get("company_name")
         sub["submitter_name"] = sub.get("submitted_by_name") or sub.get("dealer_name")
+        # The trade value that stands now (#1126 review): a newer answer without a price supersedes the older figure,
+        # by the same rule that flags the car for attention, so the queue and its CSV never show a value that no
+        # longer stands. `tu_values_trade` stays as stored.
+        sub["tu_trade_current"] = None if latest_no_price(sub) else sub.get("tu_values_trade")
         deal = sub.get("deal") or {}
         sub["outcome"] = {"done": deal.get("done"), "buyer_kind": (deal.get("buyer") or {}).get("kind"),
                           "no_deal_reason": deal.get("no_deal_reason")}

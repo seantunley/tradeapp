@@ -10,7 +10,7 @@ import { useFeatures } from "@/src/utils/features";
 import { sastLocaleDateString } from "@/src/utils/sast";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import type { QueueState } from "@/src/features/admin-dashboard/types";
-import { attentionTasks, type AttentionTask } from "@/src/features/admin-dashboard/queue";
+import { QUEUE_WINDOW, attentionTasks, type AttentionTask } from "@/src/features/admin-dashboard/queue";
 import { Button, PageHeader, toneColors, useAdminUi } from "@/src/features/admin-shell/ui";
 import { buildTasks } from "./tasks";
 import { Blueprint } from "./Blueprint";
@@ -37,7 +37,7 @@ function useAttentionData() {
   return { vouchers: rewards ? vouchers : 0, failed: rewards && failed, reload };
 }
 
-const TONE: Record<AttentionTask["key"], "warn" | "danger" | "neutral"> = { no_value: "warn", check: "danger", no_outcome: "neutral" };
+const TONE: Record<AttentionTask["key"], "warn" | "danger" | "neutral"> = { no_value: "warn", check: "danger", no_outcome: "neutral", attention: "warn" };
 
 /**
  * The cockpit's first page: what needs the admin, from the queue's states (#1126), then the month so far. The counts
@@ -46,7 +46,7 @@ const TONE: Record<AttentionTask["key"], "warn" | "danger" | "neutral"> = { no_v
  */
 export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const { c, s } = useAdminUi();
-  const { setView, setQueueState, setSearch, setSelectedId, counts, reasons, mtdLoading,
+  const { setView, setQueueState, setSearch, setSelectedId, counts, reasons, countsTruncated, mtdLoading,
     loadMtd, exportCsv, loading, loadList, listError } = screen;
   const { vouchers, failed, reload } = useAttentionData();
   const compact = useWindowDimensions().height < 800;
@@ -60,7 +60,8 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
   const voucher = buildTasks({ pendingVouchers: vouchers })[0];
   const busy = loading || mtdLoading;
   const ready = !loading && !listError;
-  const clear = ready && tasks.length === 0;
+  // An all-clear only from complete counts: every car counted, and the server said why cars need attention.
+  const clear = ready && tasks.length === 0 && !countsTruncated;
   const pad = compact ? 18 : 24;
 
   return (
@@ -93,6 +94,12 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
                     <Button label="View submissions" onPress={() => openQueue("live")} testID="cockpit-home-view-all-subs" />
                   </View>
                 </>
+              ) : null}
+              {ready && countsTruncated ? (
+                // Older cars are not counted (#1126 review): never an all-clear, and any rows above may be short.
+                <Text testID="overview-partial" style={{ color: c.warn, fontSize: 14 }}>
+                  {tasks.length ? "" : "Nothing needs attention among the newest 4,000 cars. "}These counts cover {QUEUE_WINDOW} only; older cars are not checked here.
+                </Text>
               ) : null}
             </View>
             {clear ? (

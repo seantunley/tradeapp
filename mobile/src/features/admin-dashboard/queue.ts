@@ -17,7 +17,6 @@ export const QUEUE_TABS: { value: QueueState; label: string }[] = [
 ];
 
 export const EMPTY_COUNTS: QueueCounts = { live: 0, no_outcome: 0, done: 0, nodeal: 0, archived: 0, attention: 0 };
-export const EMPTY_REASONS: AttentionReasons = { no_value: 0, check: 0 };
 
 export const QUEUE_EMPTY: Record<QueueState, string> = {
   live: "No cars are in the live feed.",
@@ -36,12 +35,10 @@ export function readCounts(raw: unknown): QueueCounts {
   return out;
 }
 
-export function readReasons(raw: unknown): AttentionReasons {
+/** The server's reasons, or null when it sent none or not both (never read as zero). */
+export function readReasons(raw: unknown): AttentionReasons | null {
   const r = (raw ?? {}) as Partial<Record<keyof AttentionReasons, unknown>>;
-  return {
-    no_value: typeof r.no_value === "number" ? r.no_value : 0,
-    check: typeof r.check === "number" ? r.check : 0,
-  };
+  return typeof r.no_value === "number" && typeof r.check === "number" ? { no_value: r.no_value, check: r.check } : null;
 }
 
 /** Whether a row belongs on a tab: "attention" overlaps the others. */
@@ -89,14 +86,32 @@ export function coversCell(s: Submission, money: (n: number) => string): string 
   return n && top != null ? `${n} · ${money(top)}` : String(n);
 }
 
-export const rowCar = (s: Submission) => carName(s.year, s.make_name, s.model_name) || "Vehicle details missing";
+/** The TransUnion trade value that stands now, from the server (#1126 review): a newer answer without a price
+ *  supersedes the stored figure. A server from before the field sends only the stored one. */
+export const currentTrade = (s: Submission): number | null =>
+  (s.tu_trade_current !== undefined ? s.tu_trade_current : s.tu_values_trade) ?? null;
+
+/** The counts cover the newest 4,000 cars; `counts_truncated` says older ones were left out. */
+export const QUEUE_WINDOW = "the newest 4,000 cars";
+
+export const rowCar =(s: Submission) => carName(s.year, s.make_name, s.model_name) || "Vehicle details missing";
 export const rowDealership = (s: Submission) => s.dealership_name || s.company_name || null;
 export const rowPerson = (s: Submission) => s.submitter_name || s.submitted_by_name || s.dealer_name || null;
 
 /** The Overview's rows: what needs the admin, each opening its queue tab. Empty rows are left out. */
-export type AttentionTask = { key: "no_value" | "check" | "no_outcome"; count: number; title: string; detail: string; tab: QueueState };
+export type AttentionTask = { key: "no_value" | "check" | "no_outcome" | "attention"; count: number; title: string; detail: string; tab: QueueState };
 
-export function attentionTasks(reasons: AttentionReasons, counts: QueueCounts): AttentionTask[] {
+/** `reasons` null: the server sent no reasons (an older server during a deploy), so the cars that need attention are
+ *  one row, never left out. */
+export function attentionTasks(reasons: AttentionReasons | null, counts: QueueCounts): AttentionTask[] {
+  if (!reasons) {
+    return [
+      { key: "attention" as const, count: counts.attention, tab: "attention" as QueueState, title: counts.attention === 1 ? "Car that needs attention" : "Cars that need attention",
+        detail: "No current TransUnion value, or marked “Check valuation”, with no outcome yet." },
+      { key: "no_outcome" as const, count: counts.no_outcome, tab: "no_outcome" as QueueState, title: "Out of the feed without an outcome",
+        detail: "Their days in the live feed ended; the dealer has not recorded deal done or no deal." },
+    ].filter((t) => t.count > 0);
+  }
   const all: AttentionTask[] = [
     { key: "no_value", count: reasons.no_value, tab: "attention", title: reasons.no_value === 1 ? "Car without a TransUnion value" : "Cars without a TransUnion value",
       detail: "TransUnion has no current trade value for the car. Look it up again by VIN or M&M code on the car page." },

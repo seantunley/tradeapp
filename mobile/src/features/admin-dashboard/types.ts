@@ -37,6 +37,8 @@ export type Submission = {
   top_cover_zar?: number | null;
   highest_cover_zar?: number | null;
   tu_values_trade?: number | null;
+  /** The trade value that stands now: null when a newer answer without a price superseded the stored one (#1126). */
+  tu_trade_current?: number | null;
   license_number?: string | null;
   vin?: string;
   price: number | null;

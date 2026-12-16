@@ -5,7 +5,7 @@ import React from "react";
 import type { WebAdminDashboardVM } from "@/src/features/admin-dashboard/useWebAdminDashboard";
 import type { Submission } from "@/src/features/admin-dashboard/types";
 import {
-  attentionTasks, coversCell, feedCell, inQueue, matchesSearch, outcomeBadge, readCounts, readReasons,
+  attentionTasks, coversCell, currentTrade, feedCell, inQueue, matchesSearch, outcomeBadge, readCounts, readReasons,
 } from "@/src/features/admin-dashboard/queue";
 import { SubmissionsQueue } from "@/src/features/admin-dashboard/sections/SubmissionsQueue";
 
@@ -46,9 +46,18 @@ describe("queue model", () => {
     expect(matchesSearch(car({}), "toyota")).toBe(false);
   });
 
+  test("the trade value shown and exported is the one that stands now (#1126 review)", () => {
+    // An older R200,000 superseded by a newer answer without a price: the server sends tu_trade_current null.
+    expect(currentTrade(car({ tu_values_trade: 200000, tu_trade_current: null }))).toBeNull();
+    expect(currentTrade(car({ tu_values_trade: 200000, tu_trade_current: 200000 }))).toBe(200000);
+    expect(currentTrade(car({ tu_values_trade: 200000 }))).toBe(200000); // a server from before the field
+  });
+
   test("counts read safely and empty attention rows are left out", () => {
     expect(readCounts({ live: 3, attention: "x" })).toEqual({ ...NONE, live: 3 });
-    expect(readReasons(undefined)).toEqual({ no_value: 0, check: 0 });
+    expect(readReasons(undefined)).toBeNull(); // never read as zero (#1126 review)
+    expect(readReasons({ no_value: 2 })).toBeNull();
+    expect(attentionTasks(null, { ...NONE, attention: 4 }).map((t) => [t.key, t.count, t.tab])).toEqual([["attention", 4, "attention"]]);
     expect(attentionTasks({ no_value: 0, check: 2 }, { ...NONE, no_outcome: 7 }).map((t) => [t.key, t.count, t.tab]))
       .toEqual([["check", 2, "attention"], ["no_outcome", 7, "no_outcome"]]);
   });
@@ -83,6 +92,15 @@ describe("SubmissionsQueue", () => {
     expect(screenVm.setSelectedId).toHaveBeenCalledWith("a");
     await fireEvent.press(screen.getByTestId("admin-filter-attention"));
     expect(screenVm.setQueueState).toHaveBeenCalledWith("attention");
+  });
+
+  test("a superseded trade value shows as no value, and partial counts are said to be partial", async () => {
+    await render(<SubmissionsQueue screen={vm({ countsTruncated: true,
+      filtered: [car({ tu_values_trade: 200000, tu_trade_current: null, attention: true })] })} />);
+    const row = within(screen.getByTestId("admin-row-a"));
+    expect(row.getByText("No TransUnion value")).toBeTruthy();
+    expect(row.queryByText("R 200 000")).toBeNull();
+    expect(screen.getByTestId("admin-queue-showing").props.children).toBe("Showing 1 of 18. Counts cover the newest 4,000 cars only.");
   });
 
   test("an empty tab says so in its own words, and a failed read offers a retry", async () => {

@@ -11,7 +11,7 @@ import { Badge, Button, Card, ICON_STROKE, PageHeader, Table, Tabs, formatRand, 
 import { dayMonth } from "@/src/redesign/format";
 import { endScroll } from "@/src/redesign/ScrollRegion";
 import {
-  QUEUE_EMPTY, QUEUE_TABS, coversCell, feedCell, outcomeBadge, rowCar, rowDealership, rowPerson,
+  QUEUE_EMPTY, QUEUE_TABS, QUEUE_WINDOW, coversCell, currentTrade, feedCell, outcomeBadge, rowCar, rowDealership, rowPerson,
 } from "@/src/features/admin-dashboard/queue";
 
 /**
@@ -22,7 +22,7 @@ import {
  */
 export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
   const { c } = useAdminUi();
-  const { loading, setSelectedId, search, setSearch, queueState, setQueueState, counts, countsReady, filtered, pages, exportCsv } = screen;
+  const { loading, setSelectedId, search, setSearch, queueState, setQueueState, counts, countsReady, countsTruncated, filtered, pages, exportCsv } = screen;
   const small = { color: c.textSecondary, fontSize: 13 };
   const strong = { color: c.text, fontSize: 14, fontWeight: "600" as const };
   const columns: Column<Submission>[] = [
@@ -72,8 +72,8 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
     {
       key: "tu", label: "TransUnion trade", width: 136, align: "right", render: (s) => (
         <View style={{ alignItems: "flex-end", gap: 4 }}>
-          {s.tu_values_trade != null
-            ? <Text style={{ color: c.text, fontSize: 14, fontVariant: ["tabular-nums"] }}>{formatRand(s.tu_values_trade)}</Text>
+          {currentTrade(s) != null
+            ? <Text style={{ color: c.text, fontSize: 14, fontVariant: ["tabular-nums"] }}>{formatRand(currentTrade(s))}</Text>
             : <Badge label="No TransUnion value" tone="warn" />}
           {s.attention && s.status === "declined" ? <Badge label="Check valuation" tone="warn" /> : null}
         </View>
@@ -126,7 +126,8 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
           </Card>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
             <Text style={small} testID="admin-queue-showing">
-              {search ? `${filtered.length} found` : `Showing ${filtered.length} of ${Math.max(total, filtered.length)}`}
+              {(search ? `${filtered.length} found` : `Showing ${filtered.length} of ${Math.max(total, filtered.length)}`)
+                + (countsTruncated ? `. Counts${search ? " and search" : ""} cover ${QUEUE_WINDOW} only.` : "")}
             </Text>
             {pages.more ? <Button label={pages.moreLabel === "Load more vehicles" ? "Show more" : pages.moreLabel}
               onPress={pages.more} testID="admin-queue-more" /> : null}

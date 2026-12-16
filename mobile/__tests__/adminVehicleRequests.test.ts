@@ -22,6 +22,7 @@ test("the Overview reads counts only; the queue pages inside a state and exports
   expect(result.current.subs).toEqual([]);
   expect(result.current.counts.attention).toBe(1);
   expect(result.current.reasons).toEqual({ no_value: 1, check: 0 });
+  expect(result.current.countsTruncated).toBe(false);
   await act(async () => { result.current.setView("submissions"); });
   expect(mockFetch).toHaveBeenLastCalledWith("/api/admin/submissions?state=live&limit=40");
   expect(result.current.counts.live).toBe(41);

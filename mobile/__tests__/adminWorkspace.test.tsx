@@ -69,6 +69,22 @@ describe("desktop admin workspace", () => {
     expect(vm.setQueueState).toHaveBeenLastCalledWith("attention");
   });
 
+  test("truncated counts never read as an all-clear (#1126 review)", async () => {
+    const { Overview } = require("@/src/features/admin-overview/Overview");
+    await render(<Overview screen={dashboard({ countsTruncated: true })} />);
+    expect(screen.queryByTestId("overview-clear")).toBeNull();
+    expect(screen.getByTestId("overview-partial")).toBeTruthy();
+    expect(screen.getByText(/Nothing needs attention among the newest 4,000 cars/)).toBeTruthy();
+  });
+
+  test("a response without reasons shows the cars that need attention as one row, never an all-clear", async () => {
+    const { Overview } = require("@/src/features/admin-overview/Overview");
+    await render(<Overview screen={dashboard({ counts: { ...NONE, attention: 3 }, reasons: null })} />);
+    expect(screen.queryByTestId("overview-clear")).toBeNull();
+    expect(screen.getByText("Cars that need attention")).toBeTruthy();
+    expect(screen.getByTestId("overview-task-attention")).toBeTruthy();
+  });
+
   test("no attention row for a reason with no cars", async () => {
     const { Overview } = require("@/src/features/admin-overview/Overview");
     await render(<Overview screen={dashboard({ counts: { ...NONE, attention: 1 }, reasons: { no_value: 1, check: 0 } })} />);
