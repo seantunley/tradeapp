@@ -10,6 +10,7 @@ import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { dashboardCars, dealBreakdown } from "@/src/redesign/home/dashboardModel";
 import { followUps } from "@/src/redesign/home/dashboardAnalytics";
 import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
+import { afterScan } from "@/src/redesign/home/DealerDashboard";
 import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
 import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
@@ -49,14 +50,28 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockSetParams = jest.fn();
 let mockView: string | undefined;
+let mockFocus = 0; // bump and re-render: the screen came back into focus
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
     useLocalSearchParams: () => ({ view: mockView }),
     useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
-    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
+    useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn, mockFocus]); },
   };
 });
+// Jest's CommonJS runner can't run Metro's import(): Home's lazy lookup sheet loads with require instead.
+jest.mock("react", () => {
+  const real = jest.requireActual<typeof import("react")>("react");
+  const lazy = real.lazy;
+  Object.assign(real, { lazy: (load: Parameters<typeof lazy>[0]) =>
+    lazy(/TuLookupSheet/.test(String(load)) ? async () => require("@/src/redesign/home/TuLookupSheet") : load) });
+  return real;
+});
+let mockDisc: { vin: string; make: string; plate: string } | null = null;
+jest.mock("@/src/features/scan/discScan", () => ({
+  ...jest.requireActual<object>("@/src/features/scan/discScan"),
+  takeScannedDisc: () => Promise.resolve(mockDisc),
+}));
 
 const H = 3_600_000;
 const NOW = Date.parse("2026-12-07T10:00:00Z");
@@ -491,6 +506,33 @@ describe("Home dashboard", () => {
     expect(screen.getByTestId("tu-guide-plate-input")).toHaveDisplayValue("CA482-913");
     expect(screen.getByTestId("tu-guide-fetch-btn")).toBeEnabled();
     expect(mockApiFetch).not.toHaveBeenCalledWith("/api/kredo/tu-values", expect.anything()); // never looked up by itself
+  });
+
+  it("a partial disc scan never pairs one car's VIN with another car's plate (#1210 review)", () => {
+    const typed = { vin: "WVWZZZ1KZAW000001", plate: "CA123456" };
+    expect(afterScan(typed, { vin: "AHTKB3CD702614573", plate: "" })).toEqual({ vin: "AHTKB3CD702614573", plate: "" });
+    expect(afterScan(typed, { vin: "", plate: "GP 99-88" })).toEqual({ vin: "", plate: "GP 99-88" });
+    expect(afterScan(typed, { vin: "WVWZZZ1KZAW000001", plate: "" })).toEqual(typed); // same car: keep the typed plate
+    expect(afterScan(typed, { vin: "", plate: "CA 123-456" })).toEqual({ vin: typed.vin, plate: "CA 123-456" });
+    expect(afterScan({ vin: "", plate: "CA123456" }, { vin: "AHTKB3CD702614573", plate: "" })).toEqual({ vin: "AHTKB3CD702614573", plate: "" });
+    expect(afterScan(typed, { vin: "AHTKB3CD702614573", plate: "GP9988" })).toEqual({ vin: "AHTKB3CD702614573", plate: "GP9988" });
+    expect(afterScan(typed, null)).toBe(typed); // cancelled or Type it
+  });
+
+  it("coming back from a cancelled scan reopens the lookup with what was typed", async () => {
+    await render(<HomeRedesign />);
+    await answer(0, 0);
+    await fireEvent.press(screen.getByTestId("dashboard-action-tu"));
+    await fireEvent.changeText(await screen.findByTestId("tu-guide-vin-input"), "wvwzzz1kzaw000001");
+    await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
+    await fireEvent.press(screen.getByTestId("tu-guide-scan"));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/(app)/scan", params: { returnPath: "tuLookup" } });
+    expect(screen.queryByTestId("tu-guide-vin-input")).toBeNull();
+    mockDisc = null;
+    mockFocus += 1;
+    await screen.rerender(<HomeRedesign />);
+    expect(await screen.findByTestId("tu-guide-vin-input")).toHaveDisplayValue("WVWZZZ1KZAW000001");
+    expect(screen.getByTestId("tu-guide-plate-input")).toHaveDisplayValue("CA123456");
   });
 
   it("only requests a lookup after valid input and explicit submission, and shows an unmatched answer", async () => {

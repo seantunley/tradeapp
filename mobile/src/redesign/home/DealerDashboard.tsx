@@ -28,6 +28,17 @@ import type { LookupForm } from "./TuLookupSheet";
 import { NO_AGENT, type Home } from "./useHome";
 
 const Lookup = React.lazy(() => import("./TuLookupSheet"));
+const same = (a: string, b: string) => !!a && a.toUpperCase().replace(/[^A-Z0-9]/g, "") === b.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** The lookup form after a disc scan. No scan (cancel, Type it): the typed form as it was. A scan that read only one
+ *  of VIN and plate keeps the typed other half only when the half it read matches what was typed; otherwise that half
+ *  is left empty, so a lookup never pairs one car's VIN with another car's plate. */
+export function afterScan(form: LookupForm, disc: { vin?: string; plate?: string } | null): LookupForm {
+  if (!disc) return form;
+  const vin = disc.vin || "", plate = disc.plate || "";
+  const keep = same(vin, form.vin) || same(plate, form.plate);
+  return { vin: vin || (keep ? form.vin : ""), plate: plate || (keep ? form.plate : "") };
+}
 const mint = C.green;
 const metrics = [
   { key: "mine", icon: Layers, label: "Valuations in progress" },
@@ -141,7 +152,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     away.current = null;
     let live = true;
     takeScannedDisc(owner, "tuLookup").catch(() => null)
-      .then(d => live && showLookup({ vin: d?.vin || form.vin, plate: d?.plate || form.plate }));
+      .then(d => live && showLookup(afterScan(form, d)));
     return () => { live = false; };
   }, [owner]));
   const scanForLookup = (form: LookupForm) => {
