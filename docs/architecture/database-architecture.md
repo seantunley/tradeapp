@@ -544,10 +544,15 @@ Apply the owner migration only to the separate operations database. The applicat
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Recorded migration checks (#1103)
+
+The [owner job](../../backend/scripts/database_roles.py) records a verified timestamp when the restricted pre-deploy check passes. If a required migration is missing, it tries to record a refusal timestamp on the current owner record and returns the original failure. A database, permission or schema error can prevent recording. The Operations reader exposes a small allowlist of dates, preparation commit and derived state. The record is operational metadata, and the actual catalogue checks remain authoritative.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Record restricted migration refusals. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Physical DDL, field dictionary, indexes, transaction protocol, settings, live verification and test matrix |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
