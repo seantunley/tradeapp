@@ -164,6 +164,10 @@ Backup point age and task duration have separate thresholds from web service hea
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Frontend archive incidents (#1176)
+
+Every 15 minutes the development collector reads the frontend reports. Operations accepts two distinct observations up to 30 minutes apart, allowing polling delays. Longer gaps start a new count. A drill-only warning has no effect on the health of the stored release.
+
 ## Revision history
 
 | Date | Change |
@@ -182,6 +186,7 @@ Backup point age and task duration have separate thresholds from web service hea
 | 2026-12-15 | Postmark acceptance, message refusals, connection checks and alert thresholds (#1141). Scoped review. |
 | 2026-12-15 | Added development Worker traffic interpretation (#1155). |
 | 2026-12-15 | Backup alert interpretation (#1168, scoped review). |
+| 2026-12-16 | Document frontend backup incident timing (#1176). |
 
 
 ## Private cost dashboard · #1169

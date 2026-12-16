@@ -42,3 +42,16 @@ test("writes require an operator with recent strong authentication", () => {
   expect(access({ ...sample, operator: true, strong: true })).toBe("");
   expect(filterQuery({ run: "a&result=ok", cursor: "99.2" })).toBe("run=a%26result%3Dok&cursor=99.2");
 });
+
+test("frontend tests match the exact archive, never an earlier export of the same commit", () => {
+  const data = {
+    latest: now, archive_status: "passed", archive_commit: "c", archive_digest: "a",
+    verify_status: "passed", verify_at: now, verify_commit: "c", verify_digest: "b",
+  };
+  const status = (patch: Partial<typeof data>) =>
+    evidence({ ...sample, sources: { web: { ...source, data: { ...data, ...patch } } } }, "web").label;
+  expect(status({})).toBe("Captured");
+  expect(status({ verify_digest: "a" })).toBe("Archive tested");
+  expect(status({ verify_digest: "a", verify_at: now - 9 * 86400 })).toBe("Captured");
+  expect(status({ verify_digest: "a", verify_status: "failed" })).toBe("Captured");
+});

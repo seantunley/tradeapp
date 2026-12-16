@@ -93,7 +93,7 @@ function Spark({ values, color }: { values: number[]; color: string }) {
   );
 }
 export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
-  const workloads = systems.slice(0, 6);
+  const workloads = systems.slice(0, 7);
   const count = workloads.filter((w) => ["green", "blue"].includes(evidence(s, w.id).color)).length;
   const vault = s.sources.vault,
     r = vault?.data.recovery,
@@ -119,7 +119,7 @@ export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
         note={
           count === workloads.length
             ? "All current"
-            : "Check " + (workloads.length - count) + (count === 5 ? " workload" : " workloads")
+            : "Check " + (workloads.length - count) + (workloads.length - count === 1 ? " workload" : " workloads")
         }
         color="green"
         onClick={() => nav.category("all")}
@@ -226,7 +226,7 @@ export function Coverage({ s, nav }: { s: Summary; nav: Nav }) {
         <span>State</span>
         <i />
       </div>
-      {systems.slice(0, 6).map((w) => {
+      {systems.slice(0, 7).map((w) => {
         const row = evidence(s, w.id);
         return (
           <div className="cover tr" key={w.id}>
@@ -579,7 +579,7 @@ export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string 
                   : id === "vercel"
                     ? (d?.commit ?? "Revision unknown")
                     : d?.count != null
-                      ? d.count + " snapshots"
+                      ? d.count + (id === "web" ? " releases" : " snapshots")
                       : id === "points"
                         ? (d?.points?.length ?? "—") + " points"
                         : when(row?.success)}
@@ -621,6 +621,21 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
     ["Last successful check", when(row?.success)],
     ["Source", row?.fresh ? "Current" : (row?.code ?? "No evidence")],
   ];
+  if (key === "web")
+    facts.push(
+      ["Archive job", d?.archive_status ?? "No receipt"],
+      ["Releases at last archive", d?.count],
+      ["Recovery files", d?.files],
+      ["Git commit", d?.archive_commit?.slice(0, 12)],
+      ["Release SHA-256", d?.archive_digest && <code style={{ overflowWrap: "anywhere" }}>{d.archive_digest}</code>],
+      ["Archive test", d?.verify_status ?? "No receipt"],
+      ["Test time", when(d?.verify_at)],
+      ["Tested commit", d?.verify_commit?.slice(0, 12)],
+      ["Latest deployment attempt", d?.deploy_status ?? "No receipt"],
+      ["Deployment time", when(d?.deploy_at)],
+      ["Deployment commit", d?.deploy_commit?.slice(0, 12)],
+      ["Deployment SHA-256", d?.deploy_digest && <code style={{ overflowWrap: "anywhere" }}>{d.deploy_digest}</code>],
+    );
   if (key === "vercel")
     facts.push(
       ["Target build", when(d?.latest)],
@@ -650,7 +665,7 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
       ["Uploaded", bytes(r.transfer?.uploaded_bytes)],
     );
   if (d?.history != null) facts.push(["Native history", d.history / 3600 + " h"]);
-  if (d?.count != null) facts.push(["Retained snapshots", d.count], ["Schedules", d.schedules ?? "Unconfirmed"]);
+  if (key !== "web" && d?.count != null) facts.push(["Retained snapshots", d.count], ["Schedules", d.schedules ?? "Unconfirmed"]);
   if (d?.latest) facts.push(["Latest", when(d.latest)]);
   const alert = s.alerts.find((a) => a.source === key);
   return (
@@ -661,6 +676,16 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
           "Check the reader policy, regional source and timestamp. Missing evidence cannot confirm a backup."}
       </p>
       <Facts pairs={facts} />
+      {key === "web" && s.operator && (
+        <a
+          className="btn"
+          href="https://github.com/seantunley/tradeapp/actions/workflows/web-recovery.yml"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open recovery tests in GitHub
+        </a>
+      )}
       {alert && (
         <>
           <div className="callout">

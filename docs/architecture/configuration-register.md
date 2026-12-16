@@ -407,6 +407,12 @@ The collector requires both development stage and the explicit BACKUP_NOC switch
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Backup NOC release receipts (#1176)
+
+Set `BACKUP_WEB_BUCKET` to the separate Cape Town web archive name on the development collector only. This is a non-secret identifier. The existing recovery reader needs prefix-limited listing and read permission for three fixed reports. Missing configuration appears as a coverage gap.
+
+The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a non-secret companion identifier. Rotating its credentials does not require changing the bucket name.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -445,7 +451,8 @@ The collector requires both development stage and the explicit BACKUP_NOC switch
 | 2026-12-15 | 2.27 | Documented the collector gate in #1162. No provider values inspected. |
 | 2026-12-15 | 2.28 | Backup NOC environment (#1168, scoped review). |
 | 2026-12-15 | 2.29 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |
-| 2026-12-16 | 2.30 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
+| 2026-12-16 | 2.30 | Register the web archive bucket as a non-secret reader setting (#1176). |
+| 2026-12-16 | 2.31 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
 
 
 ## Private cost dashboard · #1169

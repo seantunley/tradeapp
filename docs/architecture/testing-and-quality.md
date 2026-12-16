@@ -411,6 +411,12 @@ Run `node --test infrastructure/cloudflare/worker.test.mjs infrastructure/cloudf
 
 The origin test also loads the generated Worker module with a bare asset response to verify the actual CSP on the shell. It exercises the four static file types through direct script invocation, as well as a range across chunks that cancels the upstream video early. These tests do not substitute for a live service binding test or Safari CPU measurement. See [the activation checklist](deployment-and-release.md#binding-and-header-checks-before-switching-testers).
 
+## Backup NOC release receipts (#1176)
+
+The frontend receipt test uses a simulated read-only S3 client to reject stale verification, mismatched builds, invalid counts, timestamps and malformed reports. The Backup NOC model test checks that two exports sharing the same Git commit require separate digest evidence. The UI never asserts successful failover based on those bytes.
+
+The incident test passes real collector signals through Operations evaluation and confirmation with 16-minute gaps. It checks duplicate observations, two failures, two recoveries, a failed drill during recovery and expiry after a 32-minute gap.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -430,3 +436,4 @@ The origin test also loads the generated Worker module with a bare asset respons
 | 2026-12-16 | 3.9 | Web export check: folder-scoped diff with its tests; a blank or unreadable build command fails (second review of PR 1172). Only this section was reviewed. |
 | 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |
 | 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |
+| 2026-12-16 | 3.12 | Exercise frontend incident confirmation across delayed polls (#1176). |

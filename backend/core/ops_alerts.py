@@ -23,7 +23,7 @@ CONFIRM = 2  # distinct consecutive readings that must agree before an incident 
 CERT_FRESH = 2 * 3600  # seconds a certificate reading stays usable
 EVIDENCE_FRESH = 900  # seconds after which an unrepeated reading no longer counts towards opening or closing
 FRESH_FOR = {"certificates": CERT_FRESH, **{
-    "backup_" + k: 1800 for k in ("db", "ops", "billing", "redis", "vercel", "points")
+    "backup_" + k: 1800 for k in ("db", "ops", "billing", "redis", "vercel", "web", "points")
 }, "backup_kit": 7200, "backup_spend": 46800, "backup_storage": 46800, "backup_journal": 7200}  # measures read less often than every few minutes keep evidence longer
 
 

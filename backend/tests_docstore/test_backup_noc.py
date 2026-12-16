@@ -1,8 +1,10 @@
 """The dashboard must never infer a successful restore from a snapshot or deployment."""
 import asyncio
+import io
 import json
 import os
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import asyncpg
 import pytest
@@ -10,6 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from core import backup_aws as aws, backup_monitor as monitor, backup_providers as sources, backup_store as db
+from core import ops_alerts
 from core.auth import require_admin
 from routes import backup_noc as noc
 
@@ -267,3 +270,82 @@ def test_launch_requires_fresh_inventory_and_confirmation(monkeypatch):
         with pytest.raises(HTTPException) as err:
             asyncio.run(noc.record_control(Conn(), body, "op", "token"))
         assert err.value.status_code == code
+
+
+def test_frontend_receipts_are_read_only_and_bound_to_release(monkeypatch):
+    monkeypatch.setenv("BACKUP_WEB_BUCKET", "archive")
+    monkeypatch.setenv("APP_STAGE", "development")
+    reports = {}
+
+    class S3:
+        def list_objects_v2(self, **kwargs):
+            assert kwargs == {"Bucket": "archive", "Prefix": "reports/", "MaxKeys": 10}
+            return {"Contents": [{"Key": k} for k in reports]}
+
+        def get_object(self, Bucket, Key):
+            assert Bucket == "archive" and Key.startswith("reports/")
+            doc = reports[Key]
+            return {"Body": io.BytesIO(json.dumps(doc).encode()),
+                    "LastModified": datetime.fromtimestamp(doc["at"], timezone.utc)}
+
+    monkeypatch.setattr(aws, "client", lambda service: S3())
+
+    def read():
+        data, events = aws.collect("web", NOW, {})
+        values = {"web": {"at": NOW, "code": "ok", "data": data}}
+        return monitor.issues(values, NOW).get("web"), data, events
+
+    assert read()[0]["severity"] == "critical"
+    doc = dict(action="archive", status="passed", files=188, count=1, commit="a"*40,
+               digest="b"*64, at=NOW-40, version=1, unexpected="ignore")
+    reports["reports/archive.json"] = doc
+    assert read()[0]["severity"] == "warning"
+    verify = reports["reports/verify.json"] = dict(doc, action="verify", digest="c"*64)
+    assert "awaits" in read()[0]["problem"]
+    verify.update(digest=doc["digest"])
+    issue, data, events = read()
+    assert not issue and data["files"] == 188 and len(events) == 2
+    assert "ignore" not in str((data, events)) and events == read()[2]
+    verify.update(at=NOW-9*86400)
+    assert "overdue" in read()[0]["problem"]
+    reports["reports/deploy.json"] = dict(action="deploy", status="started", at=NOW-1300, version=1)
+    assert "overdue" in read()[0]["problem"]
+    verify.update(at=NOW)
+    assert read()[0]["severity"] == "warning" and "drill" in read()[0]["problem"]
+    reports["reports/deploy.json"]["status"] = "failed"
+    assert read()[0]["severity"] == "warning" and "deploy failed" in read()[0]["problem"]
+    del reports["reports/archive.json"]
+    assert read()[0]["severity"] == "critical" and "No archived" in read()[0]["problem"]
+    for change in ({"count": 31}, {"digest": "not a digest"}, {"at": NOW+120},
+                   {"action": "deploy"}, {"unexpected": "x"*2049}):
+        reports["reports/archive.json"] = dict(doc, **change)
+        with pytest.raises(ValueError):
+            read()
+
+
+def test_frontend_incident_opens_and_clears_across_delayed_polls():
+    evidence = ops_alerts.Evidence()
+    period = monitor.INTERVAL["web"] + 60
+    failed = {"archive_status": "failed"}
+    recovered = dict(archive_status="passed", verify_status="passed", verify_at=NOW,
+                     archive_commit="c", verify_commit="c", archive_digest="d", verify_digest="d",
+                     deploy_status="failed")
+
+    def observe(elapsed, collected, data):
+        values = {"web": {"at": NOW+collected, "code": "ok", "data": data}}
+        probes = monitor.signals(values, NOW+elapsed)
+        incidents, clear = ops_alerts.evaluate(db={}, api={}, jobs=[], flows=[], th={}, probes=probes)
+        with patch.object(ops_alerts, "time") as clock:
+            clock.monotonic.return_value = elapsed
+            opened, closed = evidence.update(incidents, clear)
+        return any(i["service"] == "backup_web" for i in opened), "backup_web" in closed
+
+    assert observe(0, 0, failed) == (False, False)
+    assert observe(60, 0, failed) == (False, False)  # same reading
+    assert observe(period, period, failed) == (True, False)
+    assert observe(2*period, 2*period, recovered) == (False, False)
+    assert observe(2*period+60, 2*period, recovered) == (False, False)
+    assert observe(3*period, 3*period, recovered) == (False, True)
+    # A long collector gap must break the evidence chain.
+    assert observe(4*period, 4*period, failed) == (False, False)
+    assert observe(6*period, 6*period, failed) == (False, False)

@@ -7,9 +7,9 @@ import time
 from core import backup_aws, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
-            "db": 900, "ops": 900, "billing": 900, "redis": 900, "vercel": 900, "kit": 3600, "spend": 21600}
+            "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "vercel": 900, "kit": 3600, "spend": 21600}
 DEFAULTS = {"age": [24, 26], "railway": [25, 30], "restore": [600, 1080], "task": [15, 20]}
-OPTIONAL = {"spend", "requests", "kit"}
+OPTIONAL = {"spend", "requests", "kit", "vercel"}
 _log = logging.getLogger(__name__)
 _last = None
 
@@ -29,7 +29,7 @@ def fresh(source, item, now):
     return item.get("code") == "ok" and 0 <= now-item["at"] <= INTERVAL[source]*2+120
 
 
-def issues(values, now):
+def issues(values, now, *, include_drills=True):
     limits = values.get("settings", {}).get("limits", DEFAULTS)
     found = {}
 
@@ -77,6 +77,27 @@ def issues(values, now):
                 "Check the job image and log format. Valid events were retained.", "warning")
         elif key == "points" and not data.get("points"):
             add(key, "No retained points", "Check the vault lifecycle and the copy task before attempting verification.")
+        elif key == "web":
+            operations = ("archive", "verify")
+            failed = [op for op in operations if data.get(op+"_status") == "failed"]
+            running = [op for op in operations if data.get(op+"_status") == "started"]
+            if failed:
+                add(key, "Frontend " + ", ".join(failed) + " failed",
+                    "Inspect the failed GitHub run and verify the last good archive before recovery.")
+            elif any(now-data[op+"_at"] > 1200 for op in running):
+                add(key, "Frontend job has no final report", "Check for cancellation or lost report access in GitHub Actions.")
+            elif running:
+                add(key, "Frontend check in progress", "Wait for the final receipt before relying on this build.", "warning")
+            elif data.get("archive_status") != "passed":
+                add(key, "No archived frontend confirmed", "Review the main publication and archive job.")
+            elif data.get("verify_status") != "passed" or now-data["verify_at"] > 8*86400:
+                add(key, "Frontend restore test overdue", "Run Development frontend recovery with verify and latest.", "warning")
+            elif data["verify_digest"] != data["archive_digest"] or data["verify_commit"] != data["archive_commit"]:
+                add(key, "Latest build awaits a restore test", "Verify latest in GitHub Actions before relying on it.", "warning")
+            elif include_drills and data.get("deploy_status") == "failed":
+                add(key, "Frontend drill deploy failed", "Check the isolated site and API origin before retrying.", "warning")
+            elif include_drills and data.get("deploy_status") == "started" and now-data["deploy_at"] > 1200:
+                add(key, "Frontend drill has no final report", "Check the recovery workflow and site pointer.", "warning")
         elif key == "vercel":
             if not data.get("latest"):
                 add(key, "Active deployment unconfirmed", "Check the project target and domain assignment in Vercel.", "warning")
@@ -151,7 +172,8 @@ def signals(values, now):
     # One outage must not mask a recovery on a different provider. Re-reading
     # the same snapshot is not new evidence. Unknown inputs never clear alarms.
     result = []
-    active = issues(values, now)
+    # A drill warning must neither page Operations nor block clearance of a recovered archive.
+    active = issues(values, now, include_drills=False)
     for key in [*INTERVAL, "copy", "verify", "restore", "collect", "journal", "collector"]:
         problem = active.get(key)
         record = (values.get("heartbeat") if key == "collector" else values.get("integrity") if key == "journal"

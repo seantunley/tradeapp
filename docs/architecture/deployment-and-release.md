@@ -462,6 +462,12 @@ Apply the standalone owner migration to the independent store and verify restric
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Backup NOC release receipts (#1176)
+
+Apply the web archive and identity stacks, attach WebReportsPolicy only to the dedicated reader and configure `BACKUP_WEB_BUCKET`. Deploy the collector after the Backup NOC dependencies. Verify the matching release and test digest under Frontend recovery. Remove the optional bucket mapping and grant to stop these reads without deleting evidence.
+
+Archive failures no longer block CI. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -517,6 +523,7 @@ Apply the standalone owner migration to the independent store and verify restric
 | 2026-12-16 | 3.43 | Recorded the development web switch, monitoring, fallback and production analytics checklist (#1155, #1174). |
 | 2026-12-15 | 3.44 | Recovery rollout order for development (#1158). |
 | 2026-12-15 | 3.45 | Development Backup NOC rollout (#1168, scoped review). |
+| 2026-12-16 | 3.46 | Document the frontend report reader rollout (#1176). |
 
 
 ## Private cost dashboard · #1169
