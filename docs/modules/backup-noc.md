@@ -155,3 +155,27 @@ Use the WebReportsPolicy output of the development web identity stack for the ex
 The collector stores the last reported release count, commit, digest and file count with distinct test and deployment outcomes. Receipts are snapshots. Several runs between polls can replace one another. The journal records observed events with deterministic identity keys. The last deployment attempt may describe a failed candidate. It does not identify the current live site. Compare against GitHub job history after missing or cancelled workflows.
 
 An archive or verification failure, or either job left started beyond 20 minutes, raises a critical alert. Two distinct failed polls within 30 minutes confirm the Operations incident. Two distinct good readings clear it. A failed or stalled drill on the isolated recovery site is a lower-priority warning. It neither obscures an archive or verification issue nor prevents confirmed recovery. Missing verification, a test older than eight days or a release mismatch generates a warning. An operator can open the fixed GitHub Actions workflow through frontend details, choose main and run verify on latest. GitHub separately enforces run permissions. Confirm a matching digest at the next poll. A passed archive test verifies files only. Test authentication and API access separately in the isolated site before directing users there.
+
+## Interactive map of development backups (#1224)
+
+16 December 2026. The [overview](../../mobile/src/features/backups/BackupMap.tsx) shows eight [routes](../../mobile/src/features/backups/routes.ts). The shared TradeApp database tile opens both options. Selecting a destination or its timestamp opens its evidence, provider details and logs. On a phone the two database routes have separate source tiles. Backup coverage opens the 14 or 30 day SAST journal. Gaps mean no recorded event in the returned history, which can be limited to 750 events. Monitoring expands to metrics, findings, CloudWatch and recent activity.
+
+```mermaid
+flowchart LR
+    A["TradeApp database"] --> N["Neon snapshots"]
+    A --> C["Joint encrypted copy"]
+    R["Cloudflare R2"] --> C
+    C --> V["Cape Town archive"]
+    V --> T["Isolated restore and mirror check"]
+    O["Operations database"] --> P["Operations snapshots"]
+    D["Billing PostgreSQL"] --> B["Railway database volume backups"]
+    K["Billing Redis"] --> L["Railway cache volume backups"]
+    F["Cloudflare frontend build"] --> W["Cape Town release archive"]
+    S["Selected app settings"] --> E["Encrypted recovery kit"]
+```
+
+The admin overview and revision pulse remain the only data inputs. Each arrow shows successful capture time and age in SAST. For the joint copy, the protected point drives the age limit and the arrow shows completion. The database and media share restore proof. Media also requires archived and mirrored objects. Blue indicates a native capture. Green refers to the specific check shown, including a matching frontend test within eight days or a sealed kit receipt. A receipt alone cannot establish application recovery. The map separates missing snapshots, stale evidence, denied access and disabled collectors. Automatic monitoring marks the routes as last known when the heartbeat goes silent. A server pulse ahead of a slow display clock stays valid. Manual mode checks the heartbeat against the overview time and shows the snapshot age. The routes retain their recorded status while idle. Changes pause after four minutes without a current heartbeat. Failed reads and snapshots collected with a stale heartbeat still show last known. The overview and wall show the leading unacknowledged finding outside the map and its recommended action above the routes. When all such findings have been acknowledged, the first remains visible with its acknowledgement. Red indicates missed limits or critical findings. Amber requests review. The R2 simulation clears on refresh, navigation, loss of eligibility or a new overview reading. Only the operator can restart it. It never changes stored evidence, counts in the coverage menu, alerts or controls.
+
+The [provider readers](../../backend/core/backup_providers.py) can add an optional `data.location` city to an existing reading. The source is Neon project `region_id` or the Railway volume instance region. These fields describe the running resource. The location of managed snapshot storage is unspecified. A single Neon branch schedule with whole-day retention supplies `data.retention_days` independently of point-in-time history. Unknown locations and ambiguous retention are omitted. If the optional Railway field is rejected the reader can fall back once to its original read. Capture mutations never use this fallback.
+
+No new permissions, tables, jobs, device polling or provider keys are required. After deployment check the next provider readings, compare the two native databases with their branch schedules and confirm the volume locations against Railway. Older readings remain usable without a city. Reverting the overview and optional metadata restores the previous presentation without touching history or backups. See [region and fallback tests](../../backend/tests_docstore/test_backup_regions.py) and [route, threshold and simulation tests](../../mobile/__tests__/backupRoutes.test.ts).
