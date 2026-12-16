@@ -210,6 +210,8 @@ The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still de
 
 ## Frontend and edge
 
+Give cover setup (#1159) uses the [Expo Audio plugin](../../mobile/app.json) with `recordAudioAndroid`, `enableBackgroundRecording` and `enableBackgroundPlayback` disabled. Existing camera permissions are separate. The [picker](../../mobile/src/redesign/give/PreferenceSetup.tsx) stores the device mute choice under `giveCover.bubbles.muted` in local storage. It adds no server setting, remote sound URL or credential.
+
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.
 
 ### Web export measurement (#989)
@@ -417,6 +419,7 @@ The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1159 | Recorded playback settings and the device mute preference. |
 | 2026-12-16 | 2.27.1 | Document the two frontend archive and restore roles (#1176). |
 | 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
