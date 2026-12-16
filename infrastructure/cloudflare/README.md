@@ -37,7 +37,7 @@ Check the Worker deployment history before changing it. To revert **this release
 
 ## Vercel route removed from the gateway source (#1265)
 
-Vercel is retired (owner, 16 December 2026). The reviewed [gateway source](worker.mjs) no longer has the Vercel route. A web request goes to WEB_DEV, or gets a 503 (decision `proxy_missing`) when no web origin is bound; it is never sent to another origin. The gateway no longer keeps the web bundle in Cloudflare's shared cache, because the static web Worker sets its own asset caching. API routing, limits, decisions and the private photo policy are unchanged. The live gateway (v16) still holds the old route and the VERCEL_PROTECTION_BYPASS binding, unused while WEB_DEV is attached. The next gateway release, with the owner's approval, publishes this source and removes that binding.
+Vercel is retired (owner, 16 December 2026). The reviewed [gateway source](worker.mjs) no longer has the Vercel route. A web request goes to WEB_DEV, or gets a 503 (decision `proxy_missing`) when no web origin is bound; it is never sent to another origin. The gateway no longer keeps the web bundle in Cloudflare's shared cache, because the static web Worker sets its own asset caching. API routing, limits, decisions and the private photo policy are unchanged. The retired Vercel bypass header and query key (`x-vercel-protection-bypass`, `x-vercel-set-bypass-cookie`) are still stripped before the API, so an old client or bookmark can't pass them on. The live gateway (v16) still holds the old route and the VERCEL_PROTECTION_BYPASS binding, unused while WEB_DEV is attached. The next gateway release, with the owner's approval, publishes this source and removes that binding.
 
 ## Tests
 

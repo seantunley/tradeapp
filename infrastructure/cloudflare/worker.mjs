@@ -1,6 +1,9 @@
 const BACKEND = "https://tradeapp-api-development.up.railway.app";
 
 const PRIVATE_HEADERS = [
+  // Retired with Vercel (#1265); still stripped so an old client or bookmark can't pass them to the API.
+  "x-vercel-protection-bypass",
+  "x-vercel-set-bypass-cookie",
   "x-tradeapp-origin-secret",
   "x-tradeapp-client-ip",
   "x-tradeapp-challenge",

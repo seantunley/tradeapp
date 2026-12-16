@@ -102,6 +102,16 @@ test('API response remains no-store and never enters shared cache', async t => {
   assert.equal(calls.fetch[0].headers.get('X-TradeApp-Origin-Secret'), 'mock-api-secret');
 });
 
+test('retired Vercel bypass headers and query keys never reach the API (#1265)', async t => {
+  const { calls, request } = setup(t);
+  const res = await request('/api/auth/me?x-vercel-protection-bypass=old&x-vercel-set-bypass-cookie=true&keep=1', {
+    headers: { 'CF-Connecting-IP': '192.0.2.1', 'x-vercel-protection-bypass': 'old', 'x-vercel-set-bypass-cookie': 'true' } });
+  assert.equal(res.status, 200);
+  assert.equal(new URL(calls.fetch[0].url).search, '?keep=1');
+  assert.equal(calls.fetch[0].headers.has('x-vercel-protection-bypass'), false);
+  assert.equal(calls.fetch[0].headers.has('x-vercel-set-bypass-cookie'), false);
+});
+
 const digest = '6ebff8860c420d810f31fe4361bd2907';
 const photo = '/api/submissions/car-1/photos/' + digest;
 const photoHeaders = { 'Cache-Control': 'private, no-cache', ETag: '"' + digest + '"', 'Content-Type': 'image/jpeg' };
