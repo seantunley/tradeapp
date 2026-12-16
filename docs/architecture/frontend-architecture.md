@@ -573,6 +573,10 @@ The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and cur
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Web startup through the bound origin (#1196)
+
+The gateway supplies only public headers to the [web origin](../../infrastructure/cloudflare/web/origin.mjs). It now passes the browser's validators through to the asset binding and retains the security headers on a conditional 304. The [installed client](../../mobile/public/sw.js) returns successful HTML and bundle responses while local storage writes finish. A full cache therefore no longer turns a working online navigation into an offline fallback. See the [PWA contract](pwa-architecture.md) for upgrade and bypass behaviour.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -680,3 +684,4 @@ The `/backups` route uses a separate lazy-loaded DOM screen. Route focus and cur
 | 2026-12-16 | 3.95 | “TransUnion lookups by M&M code”: the admin card is #1126's `tuCard`; the old right rail is gone (second review of PR 1122). Only that paragraph was checked. |
 | 2026-12-16 | 3.96 | “TransUnion lookups by M&M code”: “Found by” from `tu_values_found_by`, unknown for older cars; codes are 6 to 8 digits in the app (third review of PR 1122). Only that paragraph was checked. |
 | 2026-12-16 | 3.97 | “TransUnion lookups by M&M code”: the Valuation card and the lookups list never assume the VIN (#1182). Only that paragraph was checked. |
+| 2026-12-16 | 3.98 | Web startup through the bound origin (#1196, scoped review). |

@@ -200,8 +200,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             passkey_id=passkey_id)
         dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
     with _phase("audit"):
-        await login_guard.clear(user["email"])
-        await login_guard.clear(f"mfa:{user['id']}")
+        await login_guard.clear_sign_in(user["email"], user["id"])
         governance.set_actor(user)
         await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
                                 dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch

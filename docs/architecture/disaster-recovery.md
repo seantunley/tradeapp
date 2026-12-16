@@ -248,6 +248,10 @@ Use the Backup NOC frontend details to compare the latest reported archive with 
 
 Prioritise archive and verification failures over an isolated deployment failure. The latter warrants a warning and a separate drill retry. It cannot by itself open an Operations incident.
 
+## Recovery with cold display caches (#1196)
+
+After restoring or switching object stores, start a fresh API process for the recovery drill. The in-process display cache can otherwise mask missing objects. Use an authorised, uncached full request and compare its bytes with the expected display digest. A conditional 304 checks access but never reads the restored object. Overlapping readers can share a single read, so repeat the check after clearing the drill process between independent store tests.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -285,6 +289,7 @@ Prioritise archive and verification failures over an isolated deployment failure
 | 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
 | 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
 | 2026-12-16 | 3.25 | Separate archive recovery from drill warnings (#1176). |
+| 2026-12-16 | 3.26 | Recovery with cold display caches (#1196, scoped review). |
 
 
 ## Private cost dashboard · #1169

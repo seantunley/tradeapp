@@ -33,6 +33,30 @@ test("application navigation returns the shell and public pages keep the indexin
   for (const p of ["/why","/privacy","/support"]) assert.equal((await run(p)).headers.has("X-Robots-Tag"),false);
   assert.equal((await run("/",{method:"HEAD"})).body,null);
 });
+test("revalidate only with public validators and keep the policy on a bodyless 304", async ()=>{
+  for (const path of ["/why", "/cars/17", video]) {
+    const validators = { "If-None-Match": '"v1"', "If-Modified-Since": "Tue, 15 Dec 2026 09:00:00 GMT" };
+    const req = new Request("https://test.invalid"+path+"?ignored=1", {
+      headers: { ...validators, Cookie:"ignore", Authorization:"unused", Range:"bytes=0-1" }
+    });
+    const result = await origin.fetch(req, {ASSETS:{fetch:async request=>{
+      assert.equal(new URL(request.url).search, "");
+      assert.equal(new URL(request.url).pathname, path === video ? video : "/index.html");
+      assert.deepEqual([...request.headers], [...new Headers(validators)]);
+      return new Response(null, { status:304, headers:{ ETag:'"v1"' } });
+    }}});
+    assert.equal(result.status,304);
+    assert.equal(result.body,null);
+    assert.equal(result.headers.get("ETag"),'"v1"');
+    assert.equal(result.headers.get("X-Frame-Options"),"DENY");
+    assert.equal(result.headers.has("X-Robots-Tag"),path !== "/why");
+    assert.equal(result.headers.get("Cache-Control"),path === video ? policy.immutable : "no-cache, must-revalidate");
+  }
+  const unexpected = await origin.fetch(new Request("https://test.invalid/"), {
+    ASSETS:{fetch:()=>new Response(null,{status:304})}
+  });
+  assert.equal(unexpected.status,502);
+});
 test("no shell for missing assets or API requests",async ()=>{
   for (const p of ["/api", "/api/ping", "/missing.js", "/assets/none","/_expo/missing"]) assert.equal((await run(p)).status,404);
   assert.equal((await run("/",{method:"POST"})).status,405);
@@ -65,6 +89,24 @@ test("asset delivery preserves the web header contract", async ()=>{
   assert.ok(!rules._headers.includes("/media/*"));
 });
 
+test("only exact fingerprinted asset paths get long-lived caching, within the rule budget", async ()=>{
+  const fonts = Object.fromEntries(Array.from({length:110}, (_,i) =>
+    ["/assets/Font." + i.toString(16).padStart(32,"0") + ".ttf", {size:i+1}]));
+  const {policy:built,assets:rules} = config(vercel, {
+    ...fonts, [video]:{size:10}, "/assets/logo.png":{size:1000}, "/assets/logo.deadbeef.png":{size:1000}
+  });
+  assert.equal(rules._headers.split("\n\n").length,100);
+  assert.equal(built.cache[video],policy.immutable);
+  assert.equal(built.cache["/assets/logo.png"],undefined);
+  assert.equal(built.cache["/assets/logo.deadbeef.png"],undefined);
+  assert.equal(built.cache[Object.keys(fonts)[0]],undefined);
+  const path = Object.keys(fonts).at(-1);
+  assert.equal(built.cache[path],policy.immutable);
+  const res = await createOrigin(built).fetch(new Request("https://test.invalid"+path),{
+    ASSETS:{fetch:()=>new Response("font")}
+  });
+  assert.equal(res.headers.get("Cache-Control"),policy.immutable);
+});
 test("script-generated responses set the policy even without any asset headers",async ()=>{
   for (const path of ["/","/index.html","/cars/17","/missing.js","/api/data",video]) {
     const r=await run(path);

@@ -106,6 +106,23 @@ Measured on a local Postgres with 8,000 cars of about 7 KB each, 30% of them on 
 
 Home looks back 30 days instead of 14 for today's cover changes. That reads more cars only on the first days of a month or when an earlier month is picked, because the page already reads the whole previous month.
 
+## Development web delivery and API reads (#1196)
+
+The gateway and the static web service have separate releases. Check the deployed gateway before relying on private image revalidation. Test an authorised image twice and then revoke access. Expect the second request to reach the API with a validator and the last request to be refused. A 304 saves bytes while retaining the permission check.
+
+```mermaid
+flowchart TD
+  G[Development gateway] -->|Public navigation| W[Web service]
+  W -->|Browser validators| S[Static asset binding]
+  S -->|Unchanged| H[304 with no body]
+  G -->|Vehicle photo| A[Current access and photo check]
+  A -->|Allowed and changed| B[Read or join immutable bytes]
+  A -->|Allowed and unchanged| H
+  A -->|Denied| D[Refuse without storage]
+```
+
+An isolated fixture with 100 cars and 1,000 active offers reduced the count result from 1,000 rows to 100. Median time over 15 alternating runs after warmup was 15.96 ms before and 1.35 ms after. Eight simultaneous cold requests for one 128 KiB display copy used one simulated storage read instead of eight. These results measure local work. Compare matched device and network samples before claiming a user-visible improvement.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -121,3 +138,4 @@ Home looks back 30 days instead of 14 for today's cover changes. That reads more
 | 2026-12-14 | 3.4 | Initial and deferred web assets (#989). Reviewed the changed contract only. |
 | 2026-12-14 | 3.5 | Bounded console reads and workflow counters (#1043). Only this change was reviewed. |
 | 2026-12-14 | 3.6 | Read cost of per-car feed days (#1063). Only this change was reviewed. |
+| 2026-12-16 | 3.7 | Development web delivery and API reads (#1196, scoped review). |

@@ -57,6 +57,14 @@ export function config(vercel, manifest) {
     cache[path] = immutable["Cache-Control"];
     if (path.endsWith(".mp4")) video[path] = manifest[path].size;
   }
+  // Exact Metro fingerprints only. Reserve rules for the shell and versioned media first.
+  const fingerprinted = Object.keys(manifest).filter(path =>
+    /^\/assets\/[A-Za-z0-9_@./-]+\.[a-f0-9]{32}\.(?:ttf|otf|woff2?|png|jpe?g|webp|avif|gif|svg|mp4)$/.test(path)
+    && path.length <= 2000);
+  const remaining = 100 - 2 - Object.keys(cache).length;
+  if (remaining < 0) throw new Error("Too many mandatory header rules");
+  fingerprinted.sort((a,b) => manifest[b].size - manifest[a].size || a.localeCompare(b));
+  for (const path of fingerprinted.slice(0,remaining)) cache[path] = immutable["Cache-Control"];
   const rules = [rule("/*",headers),rule("/_expo/static/*",immutable),
     ...Object.entries(cache).map(([path,value])=>rule(path,{"Cache-Control":value}))];
   return {
