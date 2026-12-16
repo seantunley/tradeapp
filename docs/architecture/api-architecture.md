@@ -7,6 +7,12 @@
 
 ## 1. System boundaries and execution model
 
+### Desktop Operations settings contract (#1166)
+
+`GET /api/operations/thresholds?workflows=true` adds ten optional workflow pairs to the admin settings response. Omitting the flag keeps the existing measure list. The desktop also requests `GET /api/operations/snapshot?workflows=true` to display measured p95 and error rates. Each server workflow carries the limits used for that snapshot. A wall request retains its original rules and payload.
+
+`PATCH /api/operations/thresholds` accepts named pairs or null to remove an override, plus a reason and the revision the operator edited. The transaction rechecks the operator and rejects an intervening edit with HTTP 409. Changing a workflow limit affects display grading only. The separate `GET /api/operations/thresholds/history` endpoint requires the security operator grant in addition to admin access. It returns at most ten records in descending time order with actor email, timestamp, reason, revision and changed pairs. The response is private and must not be cached. A history read never grants write permission. See the [Operations contract](operations-control-centre.md) for sample windows, fallback rules and rollback.
+
 TradeAPP is a FastAPI modular monolith: route modules own transport contracts, core modules enforce domain and cross-cutting rules, services encapsulate suppliers, and the Motor-compatible docstore persists to PostgreSQL via asyncpg. Routers are not independently deployable microservices. Railway hosts the API and Vercel the Expo frontend; Cloudflare Worker routes exact /api and /api/ prefixes to Railway, remaining requests to Vercel. One API replica was observed. Optional backend SPA fallback is registered last only if WEB_DIST_DIR/index.html exists; unknown API paths are not served HTML. See [hosting snapshot](hosting-configuration-2026-12-09.md) and [edge source verification](cloudflare-live-configuration-2026-12-09.md).
 
 ```mermaid
@@ -863,3 +869,7 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.60 | Secrets register: an added account and its details save in one request; names unique on rename; what a client does after 409 (review of PR 1165). Only this section was checked. |
 | 2026-12-15 | 3.61 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
 | 2026-12-15 | 3.62 | Restricted standby API for development (#1158). |
+
+## Private cost dashboard · #1169
+
+[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

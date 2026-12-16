@@ -137,6 +137,9 @@ class StreamReader:
             self.completed = _text(parts)
             model = (event.get("response") or {}).get("model") if isinstance(event.get("response"), dict) else None
             self.model = model if isinstance(model, str) and len(model) <= 64 else self.model
+            if isinstance(event.get("response"), dict):
+                from core.running_costs.tokens import observe
+                observe(event["response"].get("usage"), self.model)
             self.refused = self.refused or _refused(parts)
         elif kind == "response.failed":
             self.terminal, self.failed = True, _error_code(event.get("response")) or "failed"

@@ -304,6 +304,8 @@ async def snapshot(
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
+    from core.running_costs.store import permitted
+    result["features"] = {**result.get("features", {}), "running_costs": permitted(_admin)}
     # A lone slow minute is a note on the API card, not a live problem on the overview or NOC (the collector
     # still sees every reading, so an incident opens after two in a row, as before).
     if any(s["id"] == "api" and s.get("note") for s in result["services"]):
@@ -340,7 +342,7 @@ async def snapshot(
             result["topology"] = topology_reading(result, th, topology_minutes, detail=True, wall=wall, client=samples)
         if workflows:
             from core.ops_workflows import workflows as read_workflows
-            result["workflows"] = read_workflows(th, client=samples)
+            result["workflows"] = read_workflows(th, client=samples, console=not wall)
     if _admin.get("security_operator"):
         from core.config import APP_STAGE, IS_PRODUCTION, MFA_TEST_OFF
         from billing.config import enabled as billing_enabled

@@ -5,6 +5,10 @@ No figure is promised to anyone until it has been measured in drills under agree
 
 ## 1. How availability is measured
 
+### Desktop workflow diagnostics (#1166)
+
+Use Operations → Inspect to compare a workflow with the previous completed 15 minutes on the same server. Check the sample count before interpreting a change. A missing p95 or an unmonitored service cannot establish recovery. Check incident evidence separately and confirm external reachability. The diagnostic warning and critical pairs for each server workflow can differ from the shared API pair. Changing them affects the desktop comparison only. It does not adjust availability objectives, incident confirmation, notifications or the three wall displays. See the [Operations control centre](operations-control-centre.md) for the inheritance and reset contract.
+
 | Term | Definition |
 |---|---|
 | Measured service | The public API hostname and the static web hostname, probed from **outside** the hosting provider. |
@@ -171,3 +175,8 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | Added daily evidence monitoring (#641). Review limited to this change. |
 | 2026-12-15 | Postmark acceptance, message refusals, connection checks and alert thresholds (#1141). Scoped review. |
 | 2026-12-15 | Added development Worker traffic interpretation (#1155). |
+
+
+## Private cost dashboard · #1169
+
+[The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours. Token writes run in bounded background batches. The owner lock serialises month closure with daily readings and budget edits. Shutdown drains the worker before the database closes. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

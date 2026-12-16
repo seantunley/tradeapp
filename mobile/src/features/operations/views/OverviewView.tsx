@@ -4,9 +4,10 @@ import { type as typeScale } from "@/src/theme";
 import { LatencyChart, Sparkline } from "../LatencyChart";
 import { formatClock, issueCount, parseTime, serviceGroups, type Headline, type Issue, type Vital } from "../model";
 import type { OperationsData } from "../useOperationsData";
-import { Button, Card, Row, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, useTone } from "../ui";
+import { Button, Card, DesktopConsole, Row, StatusLabel, StatusMark, tint, useLayout, useOpsStyles, useTone } from "../ui";
 import { IssueRow } from "./IssueRow";
 import { WorkflowBoard, type WorkflowSelection } from "./WorkflowBoard";
+import { DesktopOverview } from "./DesktopOverview";
 import { manualMonitoring } from "../economy";
 
 const SHOWN_ISSUES = 4;
@@ -67,6 +68,8 @@ export function OverviewView({
   const { s, c } = useOpsStyles();
   const { wide, compact } = useLayout();
   const { data } = ops;
+  const desktop = React.useContext(DesktopConsole);
+  const [setup, setSetup] = React.useState(false);
   const nowMs = parseTime(data?.observed_at);
   const { monitored, unmonitored } = serviceGroups(data);
   const tone = useTone()(head.level);
@@ -74,7 +77,10 @@ export function OverviewView({
 
   return (
     <View style={{ gap: 16 }}>
-      <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 10 : 16,
+      {desktop ? <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+        <StatusLabel level={head.level} label={head.title}/>
+        <Text style={[s.meta, { flexShrink: 1 }]}>{head.detail}</Text>
+      </View> : <View style={{ flexDirection: "row", gap: 14, alignItems: "flex-start", paddingVertical: compact ? 10 : 16,
         paddingHorizontal: compact ? 12 : 18, borderRadius: 12, borderLeftWidth: 6, borderLeftColor: tone.color,
         backgroundColor: head.level === "none" ? c.card : tint(tone.color, 0.14) }}>
         <View style={{ paddingTop: compact ? 9 : 12 }}>
@@ -92,7 +98,7 @@ export function OverviewView({
           </Text>
           <Text style={[s.hint, { fontSize: 14 }]}>{head.detail}</Text>
         </View>
-      </View>
+      </View>}
 
       {ops.notice && <Text accessibilityRole="alert" style={[s.bodyStrong,{color:ops.notice.tone==="ok"?c.success:c.danger}]}>{ops.notice.text}</Text>}
       {data && data.database.tls?.status !== "ok" ? (
@@ -104,15 +110,19 @@ export function OverviewView({
         </Card>
       ) : null}
       {data?.alerting && (!data.alerting.store || !data.alerting.webhook) ? (
-        <View style={[s.card, { borderColor: c.warning, borderLeftWidth: 6, backgroundColor: tint(c.warning, 0.12), padding: 14, gap: 2 }]}>
+        <View style={[s.card, { borderColor: tint(c.warning, .35), backgroundColor: tint(c.warning, 0.09), padding: 14, gap: 5 }]}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
           <Text style={[s.bodyStrong, { color: c.warning }]}>
             {!data.alerting.store ? "Alerts are off on this server" : "Problems are recorded, but nobody is alerted"}
           </Text>
-          <Text style={s.hint}>
+          {desktop && <Button label={setup ? "Hide setup" : "Review setup"} onPress={() => setSetup(v => !v)} icon="options-outline"/>}
+          </View>
+          {!desktop || setup ? <Text style={s.hint}>
             {!data.alerting.store
               ? "The operations store (OPS_DATABASE_URL) is not set: no incident is kept and no alert is sent. What you see here is live only."
               : "No alert webhook is set (OPS_ALERT_WEBHOOK_URL and OPS_ALERT_WEBHOOK_TOKEN): incidents are listed here, but no one is paged."}
-          </Text>
+          </Text> : !data.alerting.store && <Text style={s.hint}>Incident history is off. Only live readings are available.</Text>}
+          {desktop && setup && <Text style={s.hint}>Confirm the store and webhook in Infrastructure. Verify a test alert reaches the operator and keep independent uptime monitoring active.</Text>}
         </View>
       ) : null}
 
@@ -131,7 +141,7 @@ export function OverviewView({
           </View>
         ) : box?.dead ? <Text style={[s.hint,{color:c.warning}]}>{box.dead} past alert deliveries failed. Check their history and confirm receipt before replaying.</Text> : null;
       })()}
-      {data?.alerting?.preview ? (
+      {!desktop && data?.alerting?.preview ? (
         <Text style={[s.meta, { color: c.info }]}>
           Preview: these alerts are not yet watched from outside. Keep an independent uptime monitor in place until they are.
         </Text>
@@ -170,7 +180,7 @@ export function OverviewView({
         </Card>
       ) : null}
 
-      {data ? (
+      {desktop && data ? <DesktopOverview {...selection} ops={ops} data={data} vitals={vitals} onOpenView={onOpenView} /> : data ? (
         <>
           <WorkflowBoard {...selection} data={data} stale={ops.phase==="stale"} onOpenView={onOpenView}/>
           {data.database.tls?.status==="ok" && <View style={{flexDirection:"row",alignItems:"center",gap:12,flexWrap:"wrap"}}>

@@ -168,7 +168,8 @@ All below under /api/operations. Admin reads require current app session, except
 | GET /topology | Catalogue and measured/planned/unknown source |
 | GET /database | Database diagnostics and fingerprinted queries, no raw SQL/value disclosure intended |
 | GET /encryption | Database TLS, certificates, application security/visitor-IP evidence |
-| GET /thresholds | Effective levels/revision, permission/change_needs |
+| GET /thresholds | Effective levels, revision and change permissions. Desktop requests `workflows=true` for ten additional level pairs. |
+| GET /thresholds/history | Admin with security operator grant. Last ten threshold changes, private and uncached. |
 | PATCH /thresholds | Recent strong operator, reason and optimistic revision |
 | POST /incidents/acknowledge | Operator, note3–500, current session locked recheck; no recent-step-up requirement stated for this route; 409 already ack/resolved/missing |
 | POST /incidents/close-retired | Recent strong operator, reason, incident/instance/action ID |
@@ -277,6 +278,29 @@ flowchart TD
 The Authentication node and Sign-in row both use `ops_workflows.assess`. Below 20 requests, suppress p95. A slow success alone leaves health unknown, one to four server failures prompt a check and five failures allow a rate assessment. The worse result wins when an independent HTTPS probe is configured. The map includes the running minute, while Overview uses completed minutes. Compare the same traffic before interpreting a difference.
 
 Home counts failed client samples even at low volume. It prompts a check only with at least five failures and a failure rate at or above the configured API warning rate. It never grades device latency against backend targets. Provider cards use inclusive warning and critical thresholds for both failure rate and p95. For example, at the default 5,000 ms critical limit the card reads Critical even with zero failures. The provider paging rule still depends on failures and confirmation.
+
+### Desktop inspection and workflow overrides (#1166)
+
+The web console at 1,000 px and wider opens on Overview. The header retains all three wall launchers, subject to the existing security feature flag. Selecting a dealer row opens Inspect with its original workflow key. Traffic and release links preserve the server and SAST interval for comparison. The inspector shows the completed window, previous p95, chart gaps, failure counts and the limits used for that measurement. The service ring counts measured services separately from unknowns. In economy mode Refresh requests a new reading. Review setup explains the missing store or webhook without treating a configured destination as confirmed receipt.
+
+`views/ResponseHistory.tsx` separates servers and aligns the previous 15 or 30 minutes to the same horizontal scale. The one-hour view uses the whole available hour. `views/DesktopPlot.tsx` splits lines at missing values or gaps over 90 seconds. Only measured values appear in the traces. `useOperationsData.ts` requests workflow rows while Thresholds is visible on desktop, with the same reuse boundary as Overview. A view change, server switch, sampling grant change or explicit refresh invalidates local reuse. The live wall keeps the existing aggregate API rules. The map also continues to use those aggregate thresholds.
+
+```mermaid
+flowchart LR
+    A[Shared API threshold pair] --> B{Workflow override stored?}
+    B -->|No| C[Inherit current API pair]
+    B -->|Yes| D[Use stored pair]
+    C --> E[Grade completed workflow window]
+    D --> E
+    E --> F[Desktop overview and inspector]
+    A --> G[Existing collector and wall rules]
+```
+
+For each of `sign_in`, `get_cover`, `photos`, `trust_report` and `give_cover`, the settings keys are `workflow_<name>_p95_ms` and `workflow_<name>_error_rate`. Each inherits the corresponding API pair independently. A PATCH value containing warn and crit pins that pair. A null value removes the override, including when the same transaction changes its API parent. The response names the parent in `inherits`, reports `overridden` and returns the effective parent as `default`. Error rates are fractions. The alert flag remains false for every workflow pair. The underlying global rules, optional Home sampling and the three wall surfaces are unchanged.
+
+On the desktop Thresholds page, the last completed minute supplies API readings and the highest observed provider values. These are context for tuning. Provider incident evaluation uses independent five-minute blocks. Workflow rows with incomplete windows have no comparison reading. An explicit diagnostics request reads the existing database and encryption endpoints for plan capacity, disk, locks, query duration and certificate expiry. They are timestamped, and a failed read leaves missing values blank. Opening change history reads only threshold audit events for the operator, newest first, with actor, reason, revision and before/after pairs. A missing stored pair means default inheritance. No new collection, index, polling loop or supplier request is required. A changed revision blocks editing until the draft is discarded. After a timeout verify the stored revision before retrying.
+
+Verification on isolated PostgreSQL 18 covers inheritance, override removal, audit projection, role checks and unchanged wall grading in `backend/tests_docstore/test_operations_insights.py`. The UI tests in `mobile/__tests__/operationsNoc.test.tsx` exercise resets, on-demand history and missing data. In a local five-workflow fixture with 20 requests per workflow per minute, the JSON workflow result grew from 4,318 to 4,733 bytes. Five batches of 100 reads including serialisation took a median 0.62 and 0.59 ms per read respectively. These are local costs. See [overview](../design/operations-1166/overview-1440.jpg) and [inspector](../design/operations-1166/inspect-1440.jpg) for desktop comparisons with synthetic data.
 
 ### Investigation and incident lifecycle
 
@@ -460,5 +484,11 @@ A delayed scan leaves recovery health intact. A missing reading after 90 minutes
 | 2026-12-15 | 3.19 | Linked service-specific actions to measurements and recovery checks across Operations and Billing (#1154). |
 | 2026-12-15 | 3.20 | Documented Security NOC control and incident details (#1145). |
 | 2026-12-16 | 3.21 | Separated development gateway decisions from zone evidence (#1155). |
-| 2026-12-15 | 3.22 | Recovery on the wall and in Protection for development (#1158). |
-| 2026-12-15 | 3.23 | Defined storage readings separately from verified recovery health (#1162, in review). |
+| 2026-12-15 | 3.22 | Desktop workflow inspection, diagnostic thresholds, inheritance and history (#1166). Scoped to this change. |
+| 2026-12-15 | 3.23 | Recovery on the wall and in Protection for development (#1158). |
+| 2026-12-15 | 3.24 | Defined storage readings separately from verified recovery health (#1162, in review). |
+
+
+## Private cost dashboard · #1169
+
+The owner sees **Running costs** alongside the NOC shortcuts. [CostsHost](../../mobile/src/features/operations/costs/CostsHost.tsx) reads a private snapshot every five minutes while open. The normal wall poll pauses. Review missing sources, check a service window and compare the current AI mix with production API prices. The owner can change forecast assumptions and export a CSV on web. Returning restores the prior Operations view. Billing NOC continues to track customer invoicing separately. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
