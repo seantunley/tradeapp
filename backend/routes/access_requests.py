@@ -29,7 +29,7 @@ from core.config import SUPPORT_EMAIL
 from core.db import db
 from models.registration import PROVINCES
 from models.onboarding import OnboardingDetails
-from core.onboarding import CONSENT_VERSION, email_fp, find_draft, reference, seal_data, verification_required
+from core.onboarding import CONSENT_VERSION, DRAFT_ONE_TIME, email_fp, find_draft, reference, seal_data, verification_required
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -126,9 +126,7 @@ async def request_access(body: AccessRequestIn, request: Request):
                 "$set": {k: v for k, v in doc.items() if k != "id"},
                 "$unset": {"draft_payload_enc": "", "draft_revision": "", "draft_step": "",
                            # the draft's saved address and any open link or code: the request keeps its own email
-                           "contact_email_enc": "", "resume_grant_hash": "", "resume_grant_expires_at": "",
-                           "email_code_hash": "", "email_code_for": "", "email_code_tries": "",
-                           "email_code_expires_at": ""},
+                           **DRAFT_ONE_TIME},
             })
         else:
             await db.access_requests.insert_one(doc)

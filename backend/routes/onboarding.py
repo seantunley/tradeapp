@@ -124,8 +124,10 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
 
 
 # A draft's saved address and its one-time secrets: removed when the draft is discarded or sent.
-_ONE_TIME = {"contact_email_enc": "", "resume_grant_hash": "", "resume_grant_expires_at": "", "email_code_hash": "",
-             "email_code_for": "", "email_code_tries": "", "email_code_expires_at": ""}
+_ADDRESS_BOUND = onboarding.ADDRESS_BOUND
+_ONE_TIME = onboarding.DRAFT_ONE_TIME
+# A reply link and what it is bound to: the question it answers (#1264 review).
+_REPLY_GRANT = {"reply_grant_hash": "", "reply_grant_expires_at": "", "reply_grant_for": ""}
 
 
 def _draft_view(row: dict) -> dict:
@@ -157,21 +159,30 @@ async def _send(row: dict, action: str, ip: str, now: datetime) -> dict:
     sends = onboarding.sent_recently(row, now)
     if len(sends) >= onboarding.SENDS_PER_DRAFT:
         raise HTTPException(429, "We've sent several emails for this application today. Please try again tomorrow.")
-    if sends and sends[-1] > (now - timedelta(seconds=onboarding.SEND_GAP_S)).isoformat():
+    if sends and sends[-1]["at"] > (now - timedelta(seconds=onboarding.SEND_GAP_S)).isoformat():
         raise HTTPException(429, "We've just sent you an email. Wait a minute before asking again.")
-    fp, since = email_fp(email), (now - timedelta(days=1)).isoformat()
-    others = {"id": {"$ne": row["id"]}, "last_send_at": {"$gte": since}}
-    if await db.access_requests.count_documents({**others, "contact_fp": fp}) >= onboarding.SENDS_PER_ADDRESS or \
-            await db.access_requests.count_documents({**others, "last_send_ip": ip}) >= onboarding.SENDS_PER_IP:
+    fp = email_fp(email)
+    by_address, by_ip = await onboarding.sends_today(fp, ip, now)
+    if by_address >= onboarding.SENDS_PER_ADDRESS or by_ip >= onboarding.SENDS_PER_IP:
         raise HTTPException(429, "We can't send more emails from here today. Please try again tomorrow.")
-    await db.access_requests.update_one({"id": row["id"]}, {"$set": {
+    kind = "resume" if action == "send_link" else "code"
+    request = onboarding.new_request()
+    # A new address revokes every link and code sent to the old one, so whoever reads that inbox can't use them.
+    revoke = {k: "" for k in _ADDRESS_BOUND} if row.get("contact_fp") and row["contact_fp"] != fp else {}
+    revoke.pop(f"{kind}_request", None)
+    revoke[f"{kind}_claim"] = ""  # the new request is claimed by its own email; an older one still queued gets nothing
+    update = {"$set": {
         "contact_email_enc": onboarding.seal_text(email, row["id"], "contact"), "contact_fp": fp,
-        "last_send_at": now.isoformat(), "last_send_ip": ip, "email_sends": [*sends, now.isoformat()]}})
+        f"{kind}_request": request, "last_send_at": now.isoformat(),
+        "email_send_log": [*sends, {"at": now.isoformat(), "fp": fp, "ip": ip}]}}
+    if revoke:
+        update["$unset"] = revoke
+    await db.access_requests.update_one({"id": row["id"]}, update)
     event = "application_resume" if action == "send_link" else "application_email_code"
     name = open_data(row["draft_payload_enc"], row["id"], "draft").get("first_name") or ""
     try:
         queued = await notifications.notify(event, application_id=row["id"], channel="email",
-                                            key=f"{event}:{row['id']}:{secrets.token_hex(6)}", data={"name": name})
+                                            key=f"{event}:{row['id']}:{request}", data={"name": name, "request": request})
     except notifications.NotSendable:
         queued = None
     if not queued:
@@ -201,14 +212,16 @@ async def _resume(grant: str) -> dict:
     """Use a resume link (inside the caller's transaction): once only. The draft gets a new capability, returned
     here, so the device it was started on can no longer change it. Opening the link also proves the applicant reads
     that address, so a draft whose saved address is still the one it went to counts as confirmed."""
+    # find_grant refuses a link whose address is no longer the draft's (and the one it was sent to), so opening it
+    # proves exactly the address it went to (#1264 review).
     row = await onboarding.find_grant("resume", grant, "draft")
     token = secrets.token_hex(32)
-    sent_to = onboarding.contact(row)
-    email = (open_data(row["draft_payload_enc"], row["id"], "draft").get("email") or "").strip()
-    proven = {"email_verified_fp": email_fp(email)} if email and sent_to and email_fp(email) == email_fp(sent_to) else {}
-    await db.access_requests.update_one({"id": row["id"]}, {
+    proven = {"email_verified_fp": row["resume_grant_fp"]}
+    used = await db.access_requests.update_one({"id": row["id"], "status": "draft", "resume_grant_hash": token_hash(grant)}, {
         "$set": {"draft_token_hash": token_hash(token), **proven},
-        "$unset": {"resume_grant_hash": "", "resume_grant_expires_at": ""}})
+        "$unset": {"resume_grant_hash": "", "resume_grant_expires_at": "", "resume_grant_fp": ""}})
+    if not used.matched_count:
+        raise HTTPException(404, "This link has run out or was already used.")
     await governance.record("onboarding.resumed", "Dealer application continued on another device", entity_id=row["id"])
     return {"token": token, **_draft_view({**row, **proven})}
 
@@ -379,10 +392,13 @@ async def onboarding_reply(body: InfoReply, response: Response):
         now = now_utc()
         asked[-1] = {**last, "replied_at": now, "document_count": len(files),
                      "reply_enc": seal_text(body.message, row["id"], "reply:" + last["id"])}
-        await db.access_requests.update_one({"id": row["id"], "status": "needs_info"}, {
-            "$set": {"status": "new", "info_requests": asked, "last_reply_at": now,
-                     "documents": [*(row.get("documents") or []), *files]},
-            "$unset": {"reply_grant_hash": "", "reply_grant_expires_at": "", "reply_documents": ""}})
+        used = await db.access_requests.update_one(
+            {"id": row["id"], "status": "needs_info", "reply_grant_hash": token_hash(body.token)}, {
+                "$set": {"status": "new", "info_requests": asked, "last_reply_at": now,
+                         "documents": [*(row.get("documents") or []), *files]},
+                "$unset": {**_REPLY_GRANT, "reply_request": "", "reply_claim": "", "reply_documents": ""}})
+        if not used.matched_count:
+            raise HTTPException(404, "This link has run out or was already used.")
         await business_events.emit("application.info_received", "Dealer applicant answered a question",
                                    "access_requests", row["id"], documents=len(files))
         ref = reference(row["id"])
@@ -415,8 +431,8 @@ async def onboarding_request_info(application_id: uuid.UUID, body: InfoRequest, 
             "message_enc": seal_text(body.message, row["id"], "info:" + item_id)}]
         done = await db.access_requests.update_one(
             {"id": row["id"], **open_filter(datetime.now(timezone.utc).isoformat())},
-            {"$set": {"status": "needs_info", "info_requests": asked},
-             "$unset": {"reply_grant_hash": "", "reply_grant_expires_at": ""}})
+            {"$set": {"status": "needs_info", "info_requests": asked, "reply_request": item_id},
+             "$unset": {**_REPLY_GRANT, "reply_claim": ""}})
         if not done.matched_count:
             raise HTTPException(409, "This application changed meanwhile. Reload and try again.")
         await business_events.emit("application.info_requested", "Dealer applicant asked for more information",
@@ -426,7 +442,8 @@ async def onboarding_request_info(application_id: uuid.UUID, body: InfoRequest, 
                 tell = bool(await notifications.notify(
                     "application_needs_info", application_id=row["id"], channel="email", key=f"info:{row['id']}:{item_id}",
                     actor_id=current["id"],
-                    data={"name": row.get("first_name") or "", "dealership": row.get("dealership") or "your dealership"}))
+                    data={"name": row.get("first_name") or "", "request": item_id,
+                          "dealership": row.get("dealership") or "your dealership"}))
             except notifications.NotSendable:
                 tell = False
     return {"status": "needs_info", "applicant_emailed": tell}
@@ -591,7 +608,8 @@ async def _mark_decided(row: dict, changes: dict) -> None:
     link stops working: the applicant's reply page then says the link has run out."""
     done = await db.access_requests.update_one(
         {"id": row["id"], **open_filter(datetime.now(timezone.utc).isoformat())},
-        {"$set": {"decided_at": now_utc(), **changes}, "$unset": {"reply_grant_hash": "", "reply_grant_expires_at": ""}})
+        {"$set": {"decided_at": now_utc(), **changes},
+         "$unset": {**_REPLY_GRANT, "reply_request": "", "reply_claim": "", "email_send_log": ""}})
     if not done.matched_count:
         raise HTTPException(409, "This application changed while it was being decided. Reload and try again.")
 

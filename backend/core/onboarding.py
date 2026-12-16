@@ -31,6 +31,14 @@ CODE_TRIES = 5
 SENDS_PER_DRAFT, SENDS_PER_ADDRESS, SENDS_PER_IP, SEND_GAP_S = 5, 5, 10, 60
 
 
+# A draft's links and codes, all bound to the address they went to: a new address revokes them (#1264 review).
+ADDRESS_BOUND = ("resume_grant_hash", "resume_grant_expires_at", "resume_grant_fp", "resume_request", "resume_claim",
+                 "email_code_hash", "email_code_for", "email_code_tries", "email_code_expires_at", "code_request",
+                 "code_claim")
+# Removed when a draft is discarded or sent. The send log (`email_send_log`) stays: it is what the daily limits count.
+DRAFT_ONE_TIME = {"contact_email_enc": "", "contact_fp": "", **{k: "" for k in ADDRESS_BOUND}}
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
@@ -89,11 +97,27 @@ def contact(row: dict) -> str:
 
 
 def sent_recently(row: dict, now: datetime) -> list:
+    """This application's send log for the last day, oldest first; older entries are dropped as new ones are added,
+    so the log stays at most SENDS_PER_DRAFT long."""
     since = (now - timedelta(days=1)).isoformat()
-    return [t for t in row.get("email_sends") or [] if t >= since]
+    return [e for e in row.get("email_send_log") or [] if isinstance(e, dict) and e.get("at", "") >= since]
+
+
+def draft_email(row: dict) -> str:
+    """The address saved in a draft's own contact details now."""
+    return (open_data(row["draft_payload_enc"], row["id"], "draft").get("email") or "").strip().lower() \
+        if row.get("draft_payload_enc") else ""
+
+
+def new_request() -> str:
+    """A request's id: it names which emailed link or code is the current one, and is no secret (#1264 review)."""
+    return secrets.token_hex(8)
 
 
 async def _locked(application_id: str, status: str) -> Optional[dict]:
+    """The application, under the same locks as every other change to it (the shared one first, then the row)."""
+    import docstore
+    await docstore.lock("access-requests:all")
     rows = await db.access_requests.find_locked({"id": application_id}, {"_id": 0})
     row = rows[0] if rows else None
     if not row or row.get("status") != status or row.get("purge_at", "") <= datetime.now(timezone.utc).isoformat():
@@ -101,35 +125,61 @@ async def _locked(application_id: str, status: str) -> Optional[dict]:
     return row
 
 
-async def issue_link(application_id: str, dest: str, kind: str) -> Optional[str]:
-    """A one-time link's secret for this application, made as its email goes out. Only the newest works. None when the
-    application no longer qualifies (sent, decided, discarded, or its address changed): the email is then not sent."""
+def _claimable(row: dict, kind: str, request: str, delivery: str) -> bool:
+    """Only the newest request may be minted, and only by one email: the delivery that first claimed it (whose own
+    retries, never submitted, may mint again). An older email still in the queue, a duplicate, or one for a request
+    the applicant or an admin has since replaced gets nothing (#1264 review)."""
+    if not request or not delivery or row.get(f"{kind}_request") != request:
+        return False
+    claim = row.get(f"{kind}_claim") or {}
+    return not claim or claim == {"request": request, "delivery": delivery}
+
+
+async def issue_link(application_id: str, dest: str, kind: str, request: str = "", delivery: str = "") -> Optional[str]:
+    """A one-time link's secret for this application, made as its email goes out. None when the application no longer
+    qualifies (sent, decided, discarded, its address changed, or the email is not for the current request): the email
+    is then not sent. A resume link is bound to the address it went to; a reply link to the question it answers."""
     import docstore
     status, ttl = {"resume": ("draft", RESUME_LINK_S), "reply": ("needs_info", REPLY_LINK_S)}[kind]
     grant = secrets.token_hex(32)
     async with docstore.transaction(db):
         row = await _locked(application_id, status)
-        if not row:
+        if not row or not _claimable(row, kind, request, delivery):
             return None
-        to = contact(row) if kind == "resume" else (row.get("email") or "")
+        if kind == "resume":
+            to = contact(row)
+            if not to or email_fp(to) != email_fp(draft_email(row) or "-"):
+                return None  # the draft's address changed after this was asked for
+            bound = {"resume_grant_fp": email_fp(to)}
+        else:
+            to = row.get("email") or ""
+            last = (row.get("info_requests") or [{}])[-1]
+            if last.get("id") != request or last.get("replied_at"):
+                return None
+            bound = {"reply_grant_for": request}
         if not to or email_fp(to) != email_fp(dest):
             return None
         await db.access_requests.update_one({"id": application_id}, {"$set": {
-            f"{kind}_grant_hash": token_hash(grant),
+            f"{kind}_grant_hash": token_hash(grant), **bound,
+            f"{kind}_claim": {"request": request, "delivery": delivery},
             f"{kind}_grant_expires_at": (datetime.now(timezone.utc) + timedelta(seconds=ttl)).isoformat()}})
     return grant
 
 
-async def issue_code(application_id: str, dest: str) -> Optional[str]:
-    """A six-digit code for the draft's address, made as its email goes out; it replaces any earlier one."""
+async def issue_code(application_id: str, dest: str, request: str = "", delivery: str = "") -> Optional[str]:
+    """A six-digit code for the draft's address, made as its email goes out, for the current request only."""
     import docstore
     code = f"{secrets.randbelow(1_000_000):06d}"
     async with docstore.transaction(db):
         row = await _locked(application_id, "draft")
-        if not row or not contact(row) or email_fp(contact(row)) != email_fp(dest):
+        if not row or not _claimable(row, "code", request, delivery):
+            return None
+        to = contact(row)
+        if not to or email_fp(to) != email_fp(dest) or email_fp(to) != email_fp(draft_email(row) or "-"):
             return None
         await db.access_requests.update_one({"id": application_id}, {"$set": {
             "email_code_hash": _code_hash(application_id, code), "email_code_for": email_fp(dest), "email_code_tries": 0,
+            "code_claim": {"request": request, "delivery": delivery},
             "email_code_expires_at": (datetime.now(timezone.utc) + timedelta(seconds=CODE_S)).isoformat()}})
     return code
 
@@ -145,4 +195,34 @@ async def find_grant(kind: str, grant: str, status: str) -> dict:
     if not row or row.get("status") != status or row.get("purge_at", "") <= now \
             or row.get(f"{kind}_grant_expires_at", "") <= now:
         raise HTTPException(404, "This link has run out or was already used.")
+    if kind == "reply":
+        last = (row.get("info_requests") or [{}])[-1]
+        if row.get("reply_grant_for") != last.get("id") or last.get("replied_at"):
+            raise HTTPException(404, "This link has run out or was already used.")
+    if kind == "resume":
+        # Bound to the address it went to: if the draft's address changed since, the link proves nothing about it.
+        email = draft_email(row)
+        if not email or row.get("resume_grant_fp") != email_fp(email) \
+                or row.get("resume_grant_fp") != email_fp(contact(row) or "-"):
+            raise HTTPException(404, "This link was sent to an earlier email address. Ask for a new one.")
     return row
+
+
+async def sends_today(fp: str, ip: str, now: datetime) -> tuple[int, int]:
+    """Emails sent today to this address and from this caller, across every application (this one included). Each
+    send is kept as its own entry on its application (`email_send_log`: time, address fingerprint, caller), so
+    changing the saved address or the caller's IP never hides an earlier send (#1264 review). Read under the shared
+    lock that every send takes, so two requests can't both pass the limit."""
+    import docstore
+    since = (now - timedelta(days=1)).isoformat()
+    sql = f"""
+        SELECT coalesce(sum((SELECT count(*) FROM jsonb_array_elements(doc->'email_send_log') e
+                             WHERE (e->>'at') COLLATE "C" >= $1 AND e->>'fp' = $2)), 0)::int AS by_address,
+               coalesce(sum((SELECT count(*) FROM jsonb_array_elements(doc->'email_send_log') e
+                             WHERE (e->>'at') COLLATE "C" >= $1 AND e->>'ip' = $3)), 0)::int AS by_ip
+        FROM {db.access_requests._tbl}
+        WHERE jsonb_typeof(doc->'email_send_log') = 'array' AND (doc->>'last_send_at') COLLATE "C" >= $1
+    """
+    async with docstore._acquire(await db.access_requests._conn_pool()) as conn:
+        got = await conn.fetchrow(sql, since, fp, ip)
+    return int(got["by_address"]), int(got["by_ip"])

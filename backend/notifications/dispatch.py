@@ -93,7 +93,8 @@ async def _link(row: dict, kind: str, to: dict, dest: str, data: dict) -> str:
     if kind in APPLICANT_LINKS and to.get("application"):
         # An applicant's one-time link (#724, #727): its secret is made now and only its hash kept on the application.
         from core import onboarding
-        grant = await onboarding.issue_link(to["application"], dest, APPLICANT_LINKS[kind][0])
+        grant = await onboarding.issue_link(to["application"], dest, APPLICANT_LINKS[kind][0],
+                                            str(data.get("request") or ""), row["id"])
         if not grant:
             await deliveries.move(row, "skipped", reason="no_longer_needed")
             raise Failed("skipped: no_longer_needed")
@@ -190,7 +191,8 @@ async def handle(to, payload: dict) -> bool:
             data["link"] = await _link(row, spec["link"], to or {}, dest, data)
         if spec.get("secret") == "email_code":  # made now, so the queue never holds a working code (#727)
             from core import onboarding
-            code = (to or {}).get("application") and await onboarding.issue_code(to["application"], dest)
+            code = (to or {}).get("application") and await onboarding.issue_code(
+                to["application"], dest, str(data.get("request") or ""), row["id"])
             if not code:
                 await deliveries.move(row, "skipped", reason="no_longer_needed")
                 raise Failed("skipped: no_longer_needed")
