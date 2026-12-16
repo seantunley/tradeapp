@@ -444,12 +444,19 @@ The export runs once in the GitHub mobile job. Uploading the result uses no Work
 
 ## Development frontend recovery (#1176)
 
-The development publisher sets its output only after Cloudflare accepts a release. On enabled main runs the archive job then downloads that exact candidate and verifies the S3 copy before rotation. main runs finish in sequence, while obsolete pull request jobs can still be cancelled. A failed archive needs a job retry even if the public site works. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
+The development publisher sets its output only after Cloudflare accepts a release. On enabled main runs the archive job then downloads that exact candidate and verifies the S3 copy before rotation. The active main run finishes, but a new push may replace a pending run. The archive checks the current main ref before writing to S3. An archive failure posts an Actions warning without blocking the Railway deploy. Retry only the current tip or dispatch CI on main to publish again. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
+
+## Recovery rollout order (#1158, in review)
+
+Publish the recovery image by reviewed digest and keep both schedules disabled. Prove a copy and an independent restore, then verify an older point without moving the pointer. Connect the Operations reader before enabling media fallback. Provision a restricted second service on the approved release and exercise the test Worker without a DNS change. On rollback, disable routing first, then media fallback and schedules. Retain encrypted data and the matching keys for the approved window. None of these steps belongs in the ordinary API pre-deploy command.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
 
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 3.44.1 | Protect the latest release and isolate archive failures from Railway (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |
@@ -498,3 +505,9 @@ The development publisher sets its output only after Cloudflare accepts a releas
 | 2026-12-16 | 3.41 | Added the development artifact contract, service binding, release costs and version rollback (#1174). Review limited to this section. |
 | 2026-12-16 | 3.42 | Added script response headers, asset routing, streaming seek and deployment tag checks after review (#1174). |
 | 2026-12-16 | 3.43 | Recorded the development web switch, monitoring, fallback and production analytics checklist (#1155, #1174). |
+| 2026-12-15 | 3.44 | Recovery rollout order for development (#1158). |
+
+
+## Private cost dashboard · #1169
+
+Deploy with the owner ID unset, then set it consistently across replicas once the operator role and field keys have been confirmed. Test a denied account, a verified settings write and a provider failure in development. Enable AWS separately only after confirming Cost Explorer access and the allocation tag. Unset the owner and restart to disable new collection and access. Preserve the sealed records and keys on rollback. There is no schema migration. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

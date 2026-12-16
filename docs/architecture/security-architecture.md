@@ -365,6 +365,12 @@ The [development gateway](../../infrastructure/cloudflare/worker.mjs) keeps requ
 
 Only the main deployment job may receive the scoped publishing token. Use the main-only GitHub environment and the [configuration register](configuration-register.md#development-web-deployment-1174). The web origin receives only the ASSETS binding and public build output. Never upload source maps, server configuration, credentials or customer media.
 
+## Separate recovery authorities (#1158, in review)
+
+The archive writer can request a data key and create an archive without decrypting prior backups. Only the isolated verifier receives historical field keys and a KMS decrypt grant. The API receives read-only access to state and mirror objects. Its normal access checks still govern file delivery. The standby proves control of an independently keyed secret bound to its hostname, release and a one-time challenge before the Worker sends user credentials. No owner credentials belong in any service.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -414,3 +420,4 @@ Only the main deployment job may receive the scoped publishing token. Use the ma
 | 2026-12-15 | 3.36 | Test switch start time per account (#1129). Only that row was reviewed. |
 | 2026-12-16 | 3.37 | Recorded development gateway and publish trust boundaries (#1174). Review limited to this section. |
 | 2026-12-16 | 3.38 | Documented the boundary between gateway decision counts and the static origin (#1155, #1174). |
+| 2026-12-15 | 3.39 | Separate recovery authorities for development (#1158). |

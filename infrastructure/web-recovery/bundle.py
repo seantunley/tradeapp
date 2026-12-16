@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import zipfile
 
+# Keep this exact origin aligned with CI's EXPO_PUBLIC_BACKEND_URL guard and
+# the development CSP in infrastructure/cloudflare/web/publish.mjs.
 PRIMARY = "https://tradeapp-test.infrastructure-040.workers.dev"
 ALTERNATE = "https://tradeapp-api-development.up.railway.app"
 LIMIT = 120 * 1024 * 1024

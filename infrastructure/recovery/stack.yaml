@@ -1,0 +1,528 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: TradeApp development recovery in Cape Town. No inbound network access. Schedules default to off.
+Parameters:
+  Image:
+    Type: String
+    AllowedPattern: '[0-9]{12}\.dkr\.ecr\.af-south-1\.amazonaws\.com/[a-z0-9_./-]+@sha256:[0-9a-f]{64}'
+  RepositoryArn:
+    Type: String
+    AllowedPattern: 'arn:aws:ecr:af-south-1:[0-9]{12}:repository/[a-z0-9_./-]+'
+  Vpc:
+    Type: AWS::EC2::VPC::Id
+  PublicSubnet:
+    Type: AWS::EC2::Subnet::Id
+  SourceSecret:
+    Type: String
+    AllowedPattern: 'arn:aws:secretsmanager:af-south-1:[0-9]{12}:secret:tradeapp-dev-copy-[a-zA-Z0-9_-]+'
+  VerifySecret:
+    Type: String
+    AllowedPattern: 'arn:aws:secretsmanager:af-south-1:[0-9]{12}:secret:tradeapp-dev-verify-[a-zA-Z0-9_-]+'
+  ScheduleState:
+    Type: String
+    Default: DISABLED
+    AllowedValues: [DISABLED, ENABLED]
+  Reclaim:
+    Type: String
+    Default: report
+    AllowedValues: [report, apply]
+Rules:
+  CapeTown:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, af-south-1]
+        AssertDescription: Deploy only in Cape Town.
+      - Assert:
+          Fn::EachMemberEquals:
+            - Fn::ValueOfAll: [AWS::EC2::Subnet::Id, VpcId]
+            - !Ref Vpc
+        AssertDescription: Subnet must be in this VPC.
+Resources:
+  Vault:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: ArchiveWindow, Prefix: archives/, Status: Enabled, ExpirationInDays: 30}
+          - {Id: MirrorWindow, Prefix: mirror/, Status: Enabled, ExpirationInDays: 3}
+          # Only manifests expire by age. Shared data lives until every reference expires.
+          - {Id: RecoveryPoints, Prefix: points/, Status: Enabled, ExpirationInDays: 30}
+          - {Id: StandbySets, Prefix: standby-sets/, Status: Enabled, ExpirationInDays: 3}
+          - {Id: AbandonedLocks, Prefix: locks/, Status: Enabled, ExpirationInDays: 1}
+          - Id: PreviousVersions
+            Status: Enabled
+            NoncurrentVersionExpiration: {NoncurrentDays: 2}
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+      Tags:
+        - {Key: Environment, Value: development}
+        - {Key: Purpose, Value: tradeapp-recovery}
+  SecureTransport:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref Vault
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Vault.Arn, !Sub '${Vault.Arn}/*']
+            Condition:
+              Bool: {aws:SecureTransport: 'false'}
+  ArchiveKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: TradeApp development envelope encryption
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'}
+            Action: kms:*
+            Resource: '*'
+  ApiReads:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach only to the dedicated development recovery reader
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: [!Sub '${Vault.Arn}/state/*', !Sub '${Vault.Arn}/mirror/*', !Sub '${Vault.Arn}/standby-objects/*', !Sub '${Vault.Arn}/standby-sets/*']
+  Network:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Development recovery tasks, outbound TLS only
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 5432, ToPort: 5432, CidrIp: 0.0.0.0/0}
+  Cluster:
+    Type: AWS::ECS::Cluster
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 14}
+  CopyExecution:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:af-south-1:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: PullAndInject
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: 'ecr:GetAuthorizationToken', Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage]
+                Resource: !Ref RepositoryArn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - {Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref SourceSecret}
+  CopyIdentity:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:af-south-1:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: ArchiveCopy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: kms:GenerateDataKey
+                Resource: !GetAtt ArchiveKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:EncryptionContext:purpose: tradeapp-development
+                    kms:EncryptionContext:bucket: !Ref Vault
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: [!Sub '${Vault.Arn}/chunks/*', !Sub '${Vault.Arn}/points/*', !Sub '${Vault.Arn}/state/copy.json']
+              - Effect: Deny
+                Action: s3:PutObject
+                Resource: [!Sub '${Vault.Arn}/chunks/*', !Sub '${Vault.Arn}/points/*']
+                Condition:
+                  'Null': {s3:if-none-match: 'true'}
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${Vault.Arn}/locks/recovery-v2'
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Vault.Arn
+                Condition:
+                  StringEquals: {s3:prefix: [chunks/, catalog/]}
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Vault.Arn}/catalog/confirmed.json'
+  CopyTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Cpu: '512'
+      Memory: '2048'
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      TaskRoleArn: !GetAtt CopyIdentity.Arn
+      ExecutionRoleArn: !GetAtt CopyExecution.Arn
+      ContainerDefinitions:
+        - Name: recovery
+          Image: !Ref Image
+          Essential: true
+          Command: [copy]
+          Environment:
+            - {Name: APP_STAGE, Value: development}
+            - {Name: ARCHIVE_KEY_ARN, Value: !GetAtt ArchiveKey.Arn}
+            - {Name: RECOVERY_BUCKET, Value: !Ref Vault}
+          Secrets:
+            - {Name: BACKUP_DATABASE_URL, ValueFrom: !Sub '${SourceSecret}:BACKUP_DATABASE_URL::'}
+            - {Name: R2_ENDPOINT, ValueFrom: !Sub '${SourceSecret}:R2_ENDPOINT::'}
+            - {Name: R2_BUCKET, ValueFrom: !Sub '${SourceSecret}:R2_BUCKET::'}
+            - {Name: R2_ACCESS_KEY_ID, ValueFrom: !Sub '${SourceSecret}:R2_ACCESS_KEY_ID::'}
+            - {Name: R2_SECRET_ACCESS_KEY, ValueFrom: !Sub '${SourceSecret}:R2_SECRET_ACCESS_KEY::'}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-region: !Ref AWS::Region
+              awslogs-group: !Ref Logs
+              awslogs-stream-prefix: copy
+  CopyDaily:
+    Type: AWS::Events::Rule
+    Properties:
+      State: !Ref ScheduleState
+      ScheduleExpression: 'cron(0 23 * * ? *)'
+      Targets:
+        - Id: dailyCopy
+          RoleArn: !GetAtt Launch.Arn
+          Arn: !GetAtt Cluster.Arn
+          RetryPolicy: {MaximumRetryAttempts: 1, MaximumEventAgeInSeconds: 300}
+          EcsParameters:
+            TaskDefinitionArn: !Ref CopyTask
+            TaskCount: 1
+            LaunchType: FARGATE
+            PlatformVersion: '1.4.0'
+            NetworkConfiguration:
+              AwsVpcConfiguration:
+                AssignPublicIp: ENABLED
+                SecurityGroups: [!GetAtt Network.GroupId]
+                Subnets: [!Ref PublicSubnet]
+  VerifyExecution:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:af-south-1:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: PullAndInject
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: 'ecr:GetAuthorizationToken', Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage]
+                Resource: !Ref RepositoryArn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - {Effect: Allow, Action: 'secretsmanager:GetSecretValue', Resource: !Ref VerifySecret}
+  VerifyIdentity:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:af-south-1:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: ArchiveVerify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !GetAtt ArchiveKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:EncryptionContext:purpose: tradeapp-development
+                    kms:EncryptionContext:bucket: !Ref Vault
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: [!Sub '${Vault.Arn}/archives/*', !Sub '${Vault.Arn}/points/*', !Sub '${Vault.Arn}/chunks/*', !Sub '${Vault.Arn}/state/copy.json', !Sub '${Vault.Arn}/standby-sets/*', !Sub '${Vault.Arn}/standby-objects/*']
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - !Sub '${Vault.Arn}/mirror/*'
+                  - !Sub '${Vault.Arn}/standby-objects/*'
+                  - !Sub '${Vault.Arn}/standby-sets/*'
+                  - !Sub '${Vault.Arn}/catalog/confirmed.json'
+                  - !Sub '${Vault.Arn}/state/verified.json'
+                  - !Sub '${Vault.Arn}/state/restore.json'
+              - Effect: Deny
+                Action: s3:PutObject
+                Resource: [!Sub '${Vault.Arn}/standby-objects/*', !Sub '${Vault.Arn}/standby-sets/*']
+                Condition:
+                  'Null': {s3:if-none-match: 'true'}
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${Vault.Arn}/locks/recovery-v2'
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Vault.Arn
+                Condition:
+                  StringEquals: {s3:prefix: [points/, standby-objects/, standby-sets/]}
+  VerifyTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Cpu: '512'
+      Memory: '2048'
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      TaskRoleArn: !GetAtt VerifyIdentity.Arn
+      ExecutionRoleArn: !GetAtt VerifyExecution.Arn
+      ContainerDefinitions:
+        - Name: recovery
+          Image: !Ref Image
+          Essential: true
+          Command: [restore]
+          Environment:
+            - {Name: APP_STAGE, Value: development}
+            - {Name: ARCHIVE_KEY_ARN, Value: !GetAtt ArchiveKey.Arn}
+            - {Name: RECOVERY_BUCKET, Value: !Ref Vault}
+          Secrets:
+            - {Name: FIELD_ENCRYPTION_KEY, ValueFrom: !Sub '${VerifySecret}:FIELD_ENCRYPTION_KEY::'}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-region: !Ref AWS::Region
+              awslogs-group: !Ref Logs
+              awslogs-stream-prefix: verify
+  VerifyDaily:
+    Type: AWS::Events::Rule
+    Properties:
+      State: !Ref ScheduleState
+      ScheduleExpression: 'cron(30 23 * * ? *)'
+      Targets:
+        - Id: dailyVerify
+          RoleArn: !GetAtt Launch.Arn
+          Arn: !GetAtt Cluster.Arn
+          RetryPolicy: {MaximumRetryAttempts: 1, MaximumEventAgeInSeconds: 300}
+          EcsParameters:
+            TaskDefinitionArn: !Ref VerifyTask
+            TaskCount: 1
+            LaunchType: FARGATE
+            PlatformVersion: '1.4.0'
+            NetworkConfiguration:
+              AwsVpcConfiguration:
+                AssignPublicIp: ENABLED
+                SecurityGroups: [!GetAtt Network.GroupId]
+                Subnets: [!Ref PublicSubnet]
+  CollectExecution:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:af-south-1:${AWS::AccountId}:*'}
+      Policies:
+        - PolicyName: PullAndLog
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: 'ecr:GetAuthorizationToken', Resource: '*'}
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:GetDownloadUrlForLayer, ecr:BatchGetImage]
+                Resource: !Ref RepositoryArn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+  CollectIdentity:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: {aws:SourceAccount: !Ref AWS::AccountId}
+              ArnLike: {aws:SourceArn: !Sub 'arn:aws:ecs:af-south-1:${AWS::AccountId}:*'}
+      Tags: [{Key: Reclaim, Value: !Ref Reclaim}]
+      Policies:
+        - PolicyName: InspectReferences
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !GetAtt ArchiveKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:EncryptionContext:purpose: tradeapp-development
+                    kms:EncryptionContext:bucket: !Ref Vault
+                    kms:EncryptionContext:part: manifest
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${Vault.Arn}/locks/recovery-v2'
+              - Effect: Allow
+                Action: s3:ListBucketVersions
+                Resource: !GetAtt Vault.Arn
+                Condition:
+                  StringEquals: {s3:prefix: [points/, standby-sets/]}
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt Vault.Arn
+                Condition:
+                  StringEquals: {s3:prefix: [chunks/, standby-objects/]}
+              - Effect: Allow
+                Action: s3:GetBucketVersioning
+                Resource: !GetAtt Vault.Arn
+              - Effect: Allow
+                Action: s3:GetObjectVersion
+                Resource: [!Sub '${Vault.Arn}/points/*', !Sub '${Vault.Arn}/standby-sets/*']
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Vault.Arn}/state/verified.json'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${Vault.Arn}/state/efficiency.json'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:DeleteObject]
+                Resource: [!Sub '${Vault.Arn}/chunks/*', !Sub '${Vault.Arn}/standby-objects/*']
+                Condition:
+                  StringEquals: {aws:PrincipalTag/Reclaim: apply}
+                  'Null': {s3:if-match: 'false'}
+  CollectTask:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Cpu: '512'
+      Memory: '2048'
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      TaskRoleArn: !GetAtt CollectIdentity.Arn
+      ExecutionRoleArn: !GetAtt CollectExecution.Arn
+      ContainerDefinitions:
+        - Name: recovery
+          Image: !Ref Image
+          Essential: true
+          Command: [collect]
+          Environment:
+            - {Name: APP_STAGE, Value: development}
+            - {Name: ARCHIVE_KEY_ARN, Value: !GetAtt ArchiveKey.Arn}
+            - {Name: RECOVERY_BUCKET, Value: !Ref Vault}
+            - {Name: RECLAIM, Value: !Ref Reclaim}
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-region: !Ref AWS::Region
+              awslogs-group: !Ref Logs
+              awslogs-stream-prefix: collect
+  CollectDaily:
+    Type: AWS::Events::Rule
+    Properties:
+      State: !Ref ScheduleState
+      ScheduleExpression: 'cron(0 0 * * ? *)'
+      Targets:
+        - Id: dailyCollect
+          RoleArn: !GetAtt Launch.Arn
+          Arn: !GetAtt Cluster.Arn
+          RetryPolicy: {MaximumRetryAttempts: 1, MaximumEventAgeInSeconds: 300}
+          EcsParameters:
+            TaskDefinitionArn: !Ref CollectTask
+            TaskCount: 1
+            LaunchType: FARGATE
+            PlatformVersion: '1.4.0'
+            NetworkConfiguration:
+              AwsVpcConfiguration:
+                AssignPublicIp: ENABLED
+                SecurityGroups: [!GetAtt Network.GroupId]
+                Subnets: [!Ref PublicSubnet]
+  Launch:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: events.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RunReviewedTasks
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: [!Ref CopyTask, !Ref VerifyTask, !Ref CollectTask]
+                Condition:
+                  ArnEquals: {ecs:cluster: !GetAtt Cluster.Arn}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt CopyExecution.Arn
+                  - !GetAtt VerifyExecution.Arn
+                  - !GetAtt CopyIdentity.Arn
+                  - !GetAtt VerifyIdentity.Arn
+                  - !GetAtt CollectExecution.Arn
+                  - !GetAtt CollectIdentity.Arn
+                Condition:
+                  StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
+Outputs:
+  RecoveryBucket:
+    Value: !Ref Vault
+  ApiReaderPolicy:
+    Value: !Ref ApiReads
+  TaskCluster:
+    Value: !Ref Cluster
+  CopyTaskDefinition:
+    Value: !Ref CopyTask
+  VerificationTaskDefinition:
+    Value: !Ref VerifyTask
+  CollectionTaskDefinition:
+    Value: !Ref CollectTask

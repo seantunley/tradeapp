@@ -154,10 +154,17 @@ The first slot retains the part ID. Two optional slots append `__2` and `__3`. B
 
 The fixed `File storage SDK` label appears in Operations alongside any separately metered HTTP storage traffic. These are local call counts, not storage invoices or a bucket audit. No key, object path, content, signature, namespace or dealership is included. The separate storage meter never feeds the provider paging policy.
 
+## Media read fallback (#1158, in review)
+
+Within an API GET, eligible content-addressed R2 reads can try the verified Cape Town mirror after a transport failure or recognised transient service error. A missing key, denied request or invalid ciphertext never authorises a retry there. The reader authenticates the original object name and verifies its content digest again. Keep writes, migration certification, sweep operations and rollback checks on R2. New media remains exposed to an outage until its first successful verification.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-15 | 3.11 | Media read fallback for development (#1158). |
 | 2026-12-14 | 3.5 | Reconditioning display images in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |

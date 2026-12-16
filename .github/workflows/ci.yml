@@ -300,6 +300,8 @@ jobs:
         run: node infrastructure/cloudflare/web/publish.mjs
 
   archive-web-dev:
+    # Railway gates development API deployments on CI. Only this backup job is non-blocking.
+    continue-on-error: true
     needs: cloudflare-web-dev
     if: ${{ github.repository == 'seantunley/tradeapp' && github.ref == 'refs/heads/main' && needs.cloudflare-web-dev.outputs.published == 'true' && vars.WEB_RECOVERY_ENABLED == 'true' }}
     permissions:
@@ -331,6 +333,12 @@ jobs:
         env:
           WEB_ARCHIVE_BUCKET: ${{ vars.WEB_ARCHIVE_BUCKET }}
         run: python infrastructure/web-recovery/release.py archive
+      - name: Flag missing archive even if AWS credentials or report delivery failed
+        if: failure()
+        run: |
+          echo "::warning title=Frontend archive failed::Check this job and the last verified release before recovery."
+          echo "### Frontend archive failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Check the failed step for $GITHUB_SHA. The previous S3 report may still be visible. Republish current main if needed." >> "$GITHUB_STEP_SUMMARY"
 
   secrets:
     runs-on: ubuntu-latest

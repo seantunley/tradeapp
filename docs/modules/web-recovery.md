@@ -6,7 +6,9 @@
 
 ## Implementation and storage
 
-[CI](../../.github/workflows/ci.yml) downloads the successful main candidate again only when the [publisher](../../infrastructure/cloudflare/web/publish.mjs) reports a completed PUT. A skipped publication creates no release. A failed post-publication archive fails CI without undoing the published worker. Re-run the failed job while its one-day artifact exists. After expiry use the CI dispatch on current main to republish and record a fresh candidate.
+[CI](../../.github/workflows/ci.yml) downloads the successful main candidate again only when the [publisher](../../infrastructure/cloudflare/web/publish.mjs) reports a completed PUT. A skipped publication creates no release. Only the archive job uses `continue-on-error`. An AWS, credentials or upload failure leaves the published worker in place and does not block Railway through the CI conclusion. Inspect the Actions warning and job summary even if CI is green. If AWS access failed before a report could be written, the prior S3 report can still look healthy.
+
+Before writing any receipt or release, the archive job resolves the current main ref from GitHub. An inaccessible ref or a different commit stops the attempt without touching S3. Retry the archive only for the current tip while its one-day candidate exists. For a superseded commit, missing artifact or uncertain result, dispatch CI on current main to force publication and capture a fresh export. Confirm its commit and digest in the new receipt. A newer push can replace a pending run while a main run is active. Finish each merge run before starting the next.
 
 [The packer](../../infrastructure/web-recovery/bundle.py) preserves `primary/` and derives a portable `recovery/` tree from the same files. It substitutes the development API origin with `https://tradeapp-api-development.up.railway.app`, rekeys affected Expo JS files and updates references. Unknown paths, links, cycles, missing PWA assets, residual gateway references and oversized exports fail closed. Each tree is bounded to 3,000 files and 120 MiB with a 25 MiB file ceiling.
 
@@ -36,7 +38,7 @@ In GitHub Actions select [Development frontend recovery](../../.github/workflows
 
 For a drill select `deploy`. The API must serve valid app configuration allowing the exact HTTPS recovery origin. If origin enforcement blocks direct Railway access, stop and provision a sanctioned, authenticated secondary API route. Never copy an origin credential into the browser bundle or turn off the guard. Review the alternate origin in both packer and CSP before changing it. Session cookies, passkeys, Turnstile and R2 may still depend on the primary origin or provider.
 
-After preflight, six concurrent uploads stage a digest-specific prefix. A conditional write changes the CloudFront key. The job checks the deep link, worker script, manifest, scanner and entry bytes plus response headers. Probe failure attempts to restore the prior pointer using the new ETag. If another writer won or a run was interrupted, inspect the active key and verify the prior digest manually. To roll back select a previous digest and deploy. On first deployment removing the key returns the site to 503. Staged site objects have a separate lifecycle. Remove unused prefixes only after checking the active and rollback releases.
+After preflight, six concurrent uploads stage a digest-specific prefix. A conditional write changes the CloudFront key. The job checks the deep link, worker script, manifest, scanner and entry bytes plus response headers. Probe failure attempts to restore the prior pointer using the new ETag. If another writer won or a run was interrupted, inspect the active key and verify the prior digest manually. To roll back select a previous digest and deploy. On first deployment removing the key returns the site to 503. The 30-release rotation applies only to the archive. The restore role cannot delete staged site trees, which accumulate under `site/<digest>/` and incur storage charges until manually cleaned up. Remove unused prefixes only after checking the active and rollback releases.
 
 Before sending users to the isolated hostname, exercise sign-in, protected API calls, PWA updates and media in a clean browser. Recheck the primary site before directing users back. No production domain or DNS changes are automated. Recovery time and application availability require an end-to-end drill.
 
@@ -58,4 +60,4 @@ Run `python -m unittest discover -s infrastructure/web-recovery -v` for offline 
 
 ## Revision history
 
-16 December 2026. Initial development implementation for #1176. Evidence from an S3 restore covers one development export. No production readiness or completed live failover is claimed.
+16 December 2026. Added the main tip check, non-blocking archive and operator failure procedure. Initial development implementation for #1176. Evidence from an S3 restore covers one development export. No production readiness or completed live failover is claimed.

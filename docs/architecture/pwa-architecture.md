@@ -219,6 +219,12 @@ On 16 December 2026 the WEB_DEV binding went live. The binding on the [existing 
 
 The [static origin](../../infrastructure/cloudflare/web/origin.mjs) serves the shell for extensionless navigation. Revalidate HTML and sw.js, keep hashed Expo assets immutable, and verify the versioned introduction MP4 supports byte ranges in Safari. On the existing URL verify an old installation updates, opens offline and still runs the scanner after reconnecting. [Rollback](deployment-and-release.md#cloudflare-development-web-origin-1174) keeps the public URL stable.
 
+## Worker read continuity (#1158, in review)
+
+For five dealer GETs the opt-in Worker path retries once after transport failure or a 502, 503 or 504 response without session cookies. A clean standby challenge carries no visitor credentials. Only a valid proof permits forwarding the original session through the existing origin gate. The Worker keeps the response private and tries the primary first again on the next request. Login, uploads, form actions, live listings and WebSocket handshakes keep the single-origin path.
+
+See [development recovery](../modules/development-recovery.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -242,3 +248,4 @@ The [static origin](../../infrastructure/cloudflare/web/origin.mjs) serves the s
 | 2026-12-15 | 3.13 | Framed-field focus rule added by the app, not the loading page (review of PR 1134). Only this section was reviewed. |
 | 2026-12-16 | 3.14 | Covered development origin changes and installed app checks (#1174). Review limited to this section. |
 | 2026-12-16 | 3.15 | Verified the existing PWA origin after the development switch and documented gateway screening counts (#1155, #1174). |
+| 2026-12-15 | 3.16 | Worker read continuity for development (#1158). |

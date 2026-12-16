@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import re
+import subprocess
 import sys
 import time
 from urllib.request import Request, urlopen
@@ -131,8 +132,21 @@ def activate(kvs, arn, digest, probe):
         raise
 
 
+def require_main_tip(revision):
+    # Main CI runs are serialized, but an operator can retry an old run after a newer one.
+    # Check before writing even a started receipt, so a retry cannot mask a newer result.
+    require(RELEASE.fullmatch(revision), "Invalid archive revision")
+    ref = "refs/heads/main"
+    line = subprocess.check_output(
+        ["git", "ls-remote", "--exit-code", "https://github.com/seantunley/tradeapp.git", ref],
+        text=True, timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    require(line.split() == [revision, ref], "Archive revision is no longer the tip of main")
+
+
 def run(action, s3, bucket, session):
     require(action in ("archive", "verify", "deploy"), "Unknown operation")
+    if action == "archive":
+        require_main_tip(os.environ["GITHUB_SHA"])
     report = {"version": 1, "action": action, "status": "started", "at": int(time.time())}
 
     def record(state):

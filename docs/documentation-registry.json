@@ -2,6 +2,42 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "backup-deduplication",
+      "doc": "docs/modules/backup-deduplication.md",
+      "globs": [
+        "infrastructure/recovery/incremental.py",
+        "infrastructure/recovery/maintenance.py",
+        "infrastructure/recovery/vault.py"
+      ]
+    },
+    {
+      "id": "development-recovery",
+      "doc": "docs/modules/development-recovery.md",
+      "globs": [
+        "backend/core/recovery_status.py",
+        "backend/core/standby.py",
+        "infrastructure/recovery/access.sql",
+        "infrastructure/recovery/archive.py",
+        "infrastructure/recovery/database.py",
+        "infrastructure/recovery/Dockerfile",
+        "infrastructure/recovery/Dockerfile.dockerignore",
+        "infrastructure/recovery/run.py",
+        "infrastructure/recovery/stack.yaml",
+        "infrastructure/recovery/test_recovery.py",
+        "infrastructure/cloudflare/failover.test.mjs",
+        "infrastructure/cloudflare/worker.mjs"
+      ]
+    },
+    {
+      "id": "running-costs",
+      "doc": "docs/modules/running-costs.md",
+      "globs": [
+        "backend/core/running_costs/**",
+        "backend/routes/running_costs.py",
+        "mobile/src/features/operations/costs/**"
+      ]
+    },
+    {
       "id": "advertising-architecture",
       "doc": "docs/architecture/advertising-architecture.md",
       "globs": [
@@ -14,6 +50,8 @@
       "id": "ai-processing-architecture",
       "doc": "docs/architecture/ai-processing-architecture.md",
       "globs": [
+        "backend/llm_compat.py",
+        "backend/services/anthropic_client.py",
         "backend/routes/admin_ai.py",
         "backend/routes/report_ai.py",
         "backend/routes/submission_ai.py",

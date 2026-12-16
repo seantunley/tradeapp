@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Verify monitoring settings after restoration (#1166)
+
+On the isolated restored system compare the `operations_settings` document with id `thresholds` and its revision against the last expected change before the restore point. The desktop Thresholds page distinguishes custom workflow pairs from inherited API values. A missing override is valid. Check the operator's recent change history for deliberate resets before recreating a setting. A restored audit trail and working display do not prove that the independent incident store or webhook works. Verify those paths separately before relying on notifications. Do not send test alerts to a live receiver from a recovery exercise. The [Operations reference](operations-control-centre.md) describes the snapshot and audit contracts.
+
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).
 
 **Living reference — v3.0 | 2026-12-09**  
@@ -224,10 +228,19 @@ Check the responding instance and wait for its next authorised send. The local E
 
 For a development web outage, [select and test a retained export](../modules/web-recovery.md) by digest. Check the independent API path, allowed web origin, cookies, challenge and media before moving users. A successful ZIP check only proves recoverability of static assets. Restore a previous release through the same workflow if the new site fails acceptance. Keep the original gateway intact for failback.
 
+## Rehearsal of an encrypted recovery point (#1158, in review)
+
+The daily task packages the application schema, internal document functions and private object inventory in an authenticated archive. The separate verifier opens that archive and compares SQL counts, row fingerprints, sequence states, column definitions, indexes, constraints and triggers in an isolated PostgreSQL instance. It checks restored references and media before selecting a generation for fallback. The old recovery point remains available when verification fails, subject to expiry. An externally hosted operations database, external configuration and access roles have separate recovery requirements.
+
+The second storage format in #1162 keeps a complete encrypted manifest for every logical dump. Verification needs that manifest, its referenced data and the relevant keys. Earlier manifests and the source inventory cache are unnecessary. Losing a shared block can affect multiple points. Suspend cleanup on an integrity error, preserve version history and identify affected points before recovery. Rehearse an older point with the same verifier. Only the current successful restore may select a media generation. The old single-archive reader stays available during the transition.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 3.23.1 | Add the independent development frontend recovery procedure (#1176). |
 | 2026-12-14 | 3.5 | Recon link recovery in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
@@ -256,3 +269,10 @@ For a development web outage, [select and test a retained export](../modules/web
 | 2026-12-15 | 3.19 | Isolated restored databases from automatic publication (#641). Review limited to this change. |
 | 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
 | 2026-12-15 | 3.21 | Added Worker monitoring recovery and isolation (#1155). |
+| 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
+| 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
+
+
+## Private cost dashboard · #1169
+
+Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

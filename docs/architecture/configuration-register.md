@@ -393,10 +393,19 @@ Keep the gateway's existing origin credentials and limiter bindings. Do not reus
 
 The [frontend archive](../modules/web-recovery.md) uses the Actions repository switch `WEB_RECOVERY_ENABLED` and environment variables `WEB_ARCHIVE_BUCKET`, `WEB_ARCHIVE_ROLE`, `WEB_RECOVERY_ROLE`, `WEB_HOST`, `WEB_SITE_BUCKET` and `WEB_KVS_ARN`. These identify resources for short-lived AWS sessions. The separate Backup NOC change introduces its own optional backend bucket name when that reader lands. Its report policy grants no access to builds.
 
+## Recovery configuration (#1158, in review)
+
+The Railway API reads RECOVERY_BUCKET and a separate secret pair, RECOVERY_ACCESS_KEY_ID and RECOVERY_SECRET_ACCESS_KEY. MEDIA_READ_FAILOVER defaults off. TRADEAPP_SERVER_ROLE defaults to primary. Only the read-standby uses STANDBY_PROOF_KEY and Railway's RAILWAY_PUBLIC_DOMAIN with RAILWAY_GIT_COMMIT_SHA. The Worker additionally takes READ_FAILOVER, STANDBY_HOST, STANDBY_REVISION and the confidential STANDBY_ORIGIN_SECRET. Store the proof and origin secrets independently. The copy and verification task variables belong to separate secret records. None of these example names attests to a live deployment.
+
+The proposed format 2 stack in #1162 adds a third scheduled task. The non-secret CloudFormation string `Reclaim` defaults to `report`. The template applies it to the collector role tag and the collector's `RECLAIM` variable. Only the exact value `apply` permits conditional deletion of unreachable content. No application setting can enable it. The collector receives neither source nor field credentials. `ScheduleState` defaults to `DISABLED` for all three tasks. Review stack changes and a restore drill before changing either control.
+
+See [development recovery](../modules/development-recovery.md) and [backup deduplication](../modules/backup-deduplication.md) for configuration, verification and rollback.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 2.27.1 | Document the two frontend archive and restore roles (#1176). |
 | 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |
@@ -426,3 +435,10 @@ The [frontend archive](../modules/web-recovery.md) uses the Actions repository s
 | 2026-12-16 | 2.23 | Vercel build skip: the project setting that supplies the variables; blank builds (review of PR 1172). Only this section was reviewed. |
 | 2026-12-16 | 2.24 | Registered the GitHub deployment credential, controls and optional development service binding (#1174). Review limited to this section. |
 | 2026-12-16 | 2.25 | Registered the development counter and verified WEB_DEV and the main-only publishing environment (#1155, #1174). |
+| 2026-12-15 | 2.26 | Recovery configuration for development (#1158). |
+| 2026-12-15 | 2.27 | Documented the collector gate in #1162. No provider values inspected. |
+
+
+## Private cost dashboard · #1169
+
+Server-only settings default to empty except `COST_AWS_ENABLED` which defaults to 0. `COST_OWNER_USER_ID` selects a single security operator. Treat `COST_NEON_API_KEY`, `COST_RAILWAY_TOKEN`, `COST_VERCEL_TOKEN`, `COST_AWS_SECRET_ACCESS_KEY` and `COST_AWS_SESSION_TOKEN` as secrets. Keep the access key ID and all project, workspace and organisation identifiers on the server. The [register](../../backend/core/secrets_register.py) describes ownership and rotation. Confirm the selected projects with the owner before enabling collection or opting into paid reads. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

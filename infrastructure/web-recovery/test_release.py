@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from bundle import ALTERNATE, PRIMARY, sha, pack, restore, verify
-from release import archive, select, stage, activate, run
+from release import archive, inventory, select, stage, activate, run
 
 REV = "c" * 40
 ENTRY = "_expo/static/js/web/entry-" + "a"*32 + ".js"
@@ -154,3 +154,30 @@ class Recovery(unittest.TestCase):
             self.assertTrue((out/"index.html").is_file())
             with self.assertRaises(FileExistsError):
                 restore(zip_path, out, REV, sha(raw))
+
+    def test_stale_rerun_cannot_replace_latest_or_its_receipt(self):
+        vault = Vault()
+        tip = REV + "\trefs/heads/main\n"
+        with patch.dict("os.environ", GITHUB_SHA=REV), patch("release.collect", return_value=FILES), \
+                patch("release.subprocess.check_output", return_value=tip):
+            run("archive", vault, "vault", None)
+        before = vault.objects.copy()
+        latest = select(inventory(vault, "vault"), "latest")
+        self.assertIn(REV, latest)
+        self.assertEqual(json.loads(before["reports/archive.json"])["status"], "passed")
+        for remote in (tip, "", "d"*40 + "\trefs/heads/other\n"):
+            with patch.dict("os.environ", GITHUB_SHA="d"*40), patch("release.collect") as collect, \
+                    patch("release.subprocess.check_output", return_value=remote), self.assertRaises(ValueError):
+                run("archive", vault, "vault", None)
+            collect.assert_not_called()
+            self.assertEqual(vault.objects, before)
+            self.assertEqual(select(inventory(vault, "vault"), "latest"), latest)
+
+    def test_archive_reports_s3_error_and_propagates_to_the_job(self):
+        vault = Vault()
+        vault.bad = True
+        with patch.dict("os.environ", GITHUB_SHA=REV), patch("release.collect", return_value=FILES), \
+                patch("release.subprocess.check_output", return_value=REV + "\trefs/heads/main\n"), \
+                self.assertRaises(ValueError):
+            run("archive", vault, "vault", None)
+        self.assertEqual(json.loads(vault.objects["reports/archive.json"])["status"], "failed")

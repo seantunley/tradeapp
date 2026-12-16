@@ -6,7 +6,13 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { createRoot } from "test-renderer";
+import { DesktopConsole } from "@/src/features/operations/ui";
+import { ThresholdsView } from "@/src/features/operations/views/ThresholdsView";
+import { historyWindow } from "@/src/features/operations/views/ResponseHistory";
+import { thresholdReadings } from "@/src/features/operations/views/thresholdReadings";
+import { OperationsRefresh } from "@/src/features/operations/economy";
 
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 const mockApiFetch = jest.fn<(path: string, options?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: any) => mockApiFetch(path, options) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "adm" } }) }));
@@ -239,6 +245,40 @@ describe("operations NOC views", () => {
     await waitFor(() => expect(screen.getByTestId("backups-planned")).toBeTruthy());
   });
 
+  test("a failed restore retains the previous point and gives the operator the next check", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => path.startsWith("/api/operations/topology") ?
+      { nodes: [{ id: "backups", status: "failed", source: "Restore failed", recovery: {
+        action: "Keep the last verified copy.", copied: 1796112000, point: 1796025600, restored: 1796025750,
+        tables: 2, rows: 18, objects: 8, mirrored: 6, enabled: true, served: 3, errors: 1, last_served: null,
+      } }] } : respond(path));
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-protection"));
+    await waitFor(() => expect(screen.getByTestId("recovery-evidence")).toBeTruthy());
+    expect(screen.getByText("Keep the last verified copy.")).toBeTruthy();
+    expect(screen.getByText(/2 tables · 18 rows · 8 files · 6 mirrored/)).toBeTruthy();
+    expect(screen.getByText(/3 served · 1 failed/)).toBeTruthy();
+    expect(screen.getByText(/Last verified recovery point.*SAST/)).toBeTruthy();
+  });
+
+  test("the recovery view separates deduplication savings, compressed storage and mirror size", async () => {
+    mockApiFetch.mockImplementation(async (path: string) => path.startsWith("/api/operations/topology") ?
+      { nodes: [{ id: "backups", status: "healthy", source: "Verified", recovery: {
+        action: "Verified restore.", restored: 1796025750, tables: 3, rows: 210, objects: 20, mirrored: 19,
+        enabled: true, served: 1, errors: 0, transfer: { logical_bytes: 8192, new_bytes: 1024,
+          uploaded_bytes: 900, manifest_bytes: 124, db_blocks: 14, reused_blocks: 13, fetched: 0 },
+        efficiency: { points: 4, logical_bytes: 32768, unique_bytes: 8192, physical_bytes: 7168,
+          mirror_bytes: 4096, applied: false, marked_bytes: 0, candidates: 2, at: 1796025850 },
+      } }] } : respond(path));
+    await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
+    await fireEvent.press(screen.getByTestId("ops-nav-protection"));
+    await waitFor(() => expect(screen.getByTestId("recovery-efficiency")).toBeTruthy());
+    expect(screen.getByText(/32 KB logical · 8 KB unique · 7 KB stored/)).toBeTruthy();
+    expect(screen.getByText(/4[.,]00× deduplication · 75[.,]0% less data/)).toBeTruthy();
+    expect(screen.getByText(/24 KB before compression/)).toBeTruthy();
+    expect(screen.getByText(/13 of 14 database blocks reused · 0 of 20/)).toBeTruthy();
+    expect(screen.getByText(/Preview only · 2 unreferenced/)).toBeTruthy();
+  });
+
   test("runbooks open their steps and lead to the view that shows the problem", async () => {
     await render(<OperationsScreen ops={ops()} onBack={jest.fn()} />);
     await fireEvent.press(screen.getByTestId("ops-nav-runbooks"));
@@ -439,6 +479,64 @@ describe("operations NOC views", () => {
     const wall = buildWall(mockWall.input, Date.now());
     expect(wall.status).toContainEqual(expect.objectContaining({name:"Database TLS",value:"Verified"}));
     expect(wall.status).toContainEqual(expect.objectContaining({id:"jobs",tone:"red"}));
+  });
+
+  test("desktop reset removes just the workflow override and history loads only on request", async () => {
+    const key = "workflow_get_cover_p95_ms";
+    mockStored.thresholds = { ...DEFAULT_THRESHOLDS, [key]: { ...DEFAULT_THRESHOLDS.api_p95_ms,
+      warn: 900, crit: 1200, overridden: true, inherits: "api_p95_ms", alerts: false } };
+    mockStored.can_view_history = true;
+    mockApiFetch.mockImplementation((path, options) => path.endsWith("/thresholds/history")
+      ? Promise.resolve({ changes: [{ revision: 3, reason: "A slower upload", before: { [key]: null }, after: { [key]: { warn: 900, crit: 1200 } } }] })
+      : respond(path, options));
+    await render(<DesktopConsole.Provider value><ThresholdsView/></DesktopConsole.Provider>);
+    await fireEvent.press(await screen.findByTestId("th-reset-" + key));
+    expect(screen.getByTestId("th-" + key + "-warn").props.value).toBe("500");
+    expect(mockApiFetch.mock.calls.map(([p]) => p)).toEqual(["/api/operations/thresholds?workflows=true"]);
+    await fireEvent.press(screen.getByText("Change history"));
+    expect(await screen.findByText("A slower upload")).toBeTruthy();
+    expect(screen.getByText(/Follows API → 900 \/ 1200/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Use shared levels");
+    await fireEvent.press(screen.getByTestId("th-save"));
+    const sent = mockApiFetch.mock.calls.find(([, o]) => o?.method === "PATCH")!;
+    expect(JSON.parse(sent[1].body)).toEqual({ revision: 3, values: { [key]: null }, reason: "Use shared levels" });
+  });
+
+  test("a background refresh cannot silently move an existing draft to a new revision", async () => {
+    const editor = (revision: number) => <OperationsRefresh.Provider value={{ revision, refresh: jest.fn() }}>
+      <DesktopConsole.Provider value><ThresholdsView/></DesktopConsole.Provider>
+    </OperationsRefresh.Provider>;
+    const view = await render(editor(0));
+    await fireEvent.changeText(await screen.findByTestId("th-api_p95_ms-warn"), "420");
+    await fireEvent.changeText(screen.getByTestId("th-reason"), "Review timing");
+    mockStored = { ...mockStored, revision: 4 };
+    await view.rerender(editor(1));
+    expect(await screen.findByText(/Another operator changed/)).toBeTruthy();
+    expect(screen.getByTestId("th-save").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByText("Discard draft"));
+    expect(screen.getByTestId("th-api_p95_ms-warn").props.value).toBe("500");
+    expect(mockApiFetch.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
+  });
+
+  test("desktop separates missing values, incomplete workflows and measured zero failures", () => {
+    const state = ops().data;
+    const values = thresholdReadings({ ...state, workflows: { minutes: 15, end: 1000, rows: [
+      { key: "photos", requests: 15, complete: false, p95_ms: null, server_errors: 0, client_errors: 0,
+        previous_ms: null, status: "unknown", route: null, series: [] }] } });
+    expect(values.api_error_rate).toBe(0);
+    expect(values.workflow_photos_error_rate).toBeUndefined();
+    expect(values.db_connections_pct).toBe(30);
+    expect(values.provider_error_rate).toBeNull();
+  });
+
+  test("history comparison excludes other servers and preserves holes", () => {
+    const end = Date.parse("2026-12-15T19:00:00Z");
+    const points = [0, 1, 15, 25].map(minutes => ({ instance: "a", api_p95_ms: minutes || null,
+      database_ms: null, at: new Date(end - minutes * 60000).toISOString() }));
+    const window = historyWindow([...points, { ...points[0], instance: "b" }], "a", "api_p95_ms", end, 15);
+    expect(window.current.map(p => p.v)).toEqual([1, null]);
+    expect(window.previous.map(p => p.v)).toEqual([25, 15]);
+    expect(window.previous[1].t).toBe(end);
   });
 
   test("thresholds need a reason; only the changed measure is sent, against the revision on screen", async () => {

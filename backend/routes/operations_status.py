@@ -42,10 +42,14 @@ async def _from_store(read):
 
 
 @router.get("/ready", include_in_schema=False)
-async def ready(response: Response):
+async def ready(response: Response, x_tradeapp_challenge: Optional[str] = Header(None)):
     response.headers["Cache-Control"] = "no-store"
     result = await ops_readiness.check()
     response.status_code = 200 if result["ready"] else 503
+    if result["ready"] and isinstance(x_tradeapp_challenge, str):
+        from core.standby import proof
+        if signature := proof(x_tradeapp_challenge):
+            response.headers["X-TradeApp-Standby-Proof"] = signature
     return {"status": "ready" if result["ready"] else "not_ready", "checks": result["checks"]}
 
 

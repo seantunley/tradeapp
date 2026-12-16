@@ -83,7 +83,8 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
     for probe in probes:
         obs = str(probe.get("checked_at") or reading)
         if probe.get("status") == "failed":
-            add("P2", probe["id"], "Its configured health check failed", obs)
+            reason = probe["source"] if probe.get("recovery") else "Its configured health check failed"
+            add("P2", probe["id"], reason, obs)
         elif probe.get("status") == "healthy":
             clear[probe["id"]] = obs
     failed = [(j, reason) for j in jobs for status, reason in [assess(j)] if status == 'failed']

@@ -21,8 +21,8 @@ CATALOGUE: tuple[dict, ...] = (
      "enabled_by": "OPS_HA_ENABLED", "needs": "A streaming replica and failover (HA target, docs/architecture/ha-target.md)"},
     {"id": "secondary_host", "name": "Secondary API host (HA)", "group": "app", "depends_on": ["database"],
      "enabled_by": "OPS_HA_ENABLED", "needs": "A second API instance in another zone behind the edge"},
-    {"id": "backups", "name": "Backups and offline escrow", "group": "data", "depends_on": ["database"],
-     "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Backup job reporting its last good run (SD-4)"},
+    {"id": "backups", "name": "Backups and restore checks", "group": "data", "depends_on": ["database"],
+     "enabled_by": "OPS_BACKUP_STATUS_URL", "needs": "Connect the read-only recovery account and verify a restore"},
     {"id": "storage", "name": "File storage", "group": "data", "depends_on": [], "measured_by": ["Storage", "File storage SDK"]},
     {"id": "authentication", "name": "Sign-in, passkeys and MFA", "group": "app", "depends_on": ["database"]},
     {"id": "webhooks", "name": "Inbound webhooks", "group": "providers", "depends_on": ["api"]},
@@ -54,7 +54,7 @@ def _switches() -> dict:
     """The catalogue's switches, read by name so every variable the code reads is listed (tests/test_env_example).
     A new `enabled_by` needs its line here and in .env.example."""
     return {"CLOUDFLARE_ZONE_ID": os.getenv("CLOUDFLARE_ZONE_ID"), "OPS_HA_ENABLED": _on(os.getenv("OPS_HA_ENABLED")),
-            "OPS_BACKUP_STATUS_URL": os.getenv("OPS_BACKUP_STATUS_URL"),
+            "OPS_BACKUP_STATUS_URL": os.getenv("OPS_BACKUP_STATUS_URL") or os.getenv("RECOVERY_BUCKET"),
             "OPS_EXTERNAL_MONITOR_URL": os.getenv("OPS_EXTERNAL_MONITOR_URL")}
 
 
@@ -75,6 +75,7 @@ def topology(statuses: dict[str, dict]) -> dict:
         status = "planned" if planned(s) else live.get("status", "unknown")
         nodes.append({"id": s["id"], "name": s["name"], "group": s["group"], "status": status,
                       "source": live.get("source") or ("not built yet" if status == "planned" else "not monitored"),
+                      **({"recovery": live["recovery"]} if s["id"] == "backups" and "recovery" in live else {}),
                       **({"providers": s["measured_by"]} if s.get("measured_by") else {}),
                       **({"needs": s["needs"]} if status == "planned" else {})})
     edges = [{"from": s["id"], "to": d} for s in CATALOGUE for d in s["depends_on"]]
