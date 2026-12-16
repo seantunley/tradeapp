@@ -17,6 +17,7 @@ import { Field } from "@/src/features/admin-users/Field";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { fetchModels, PROVIDER_LABEL, useAiSettings, type AiModel, type AiProvider, type AiStatus } from "./useAiSettings";
 import { sastLocaleString } from "@/src/utils/sast";
+import { reportCaught } from "@/src/utils/reportError";
 
 const when = (iso?: string | null) => (iso ? sastLocaleString(iso) : "—");
 
@@ -121,7 +122,7 @@ function SignInCard({ ai }: { ai: ReturnType<typeof useAiSettings> }) {
       {login?.mine ? (
         <View testID="ai-chatgpt-pending" style={{ gap: 8, marginBottom: 12 }}>
           <Text style={{ color: c.text, fontSize: 14 }}>1. Open the OpenAI sign-in page and sign in with the ChatGPT account.</Text>
-          <Button label="Open sign-in page" size="small" onPress={() => Linking.openURL(login.verification_url!).catch(() => undefined)} />
+          <Button label="Open sign-in page" size="small" onPress={() => Linking.openURL(login.verification_url!).catch(reportCaught("open the sign-in page"))} />
           <Text style={{ color: c.text, fontSize: 14 }}>2. Enter this code:</Text>
           <Text selectable testID="ai-chatgpt-code" style={{ color: c.text, fontSize: 28, fontWeight: "700", letterSpacing: 4, fontFamily: "monospace" }}>
             {login.user_code}

@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { Alert, Linking, Platform } from "react-native";
 import { readAppConfig } from "./appConfig";
+import { reportCaught } from "@/src/utils/reportError";
 
 // "1.10.0" > "1.9.3": compare numerically, part by part.
 export function isOlder(current: string, minimum: string): boolean {
@@ -30,11 +31,9 @@ export async function checkForRequiredUpdate(): Promise<void> {
       Alert.alert(
         "Update required",
         `This version of TradeAPP (${current}) is no longer supported. Please update to continue.`,
-        [{ text: "Update", onPress: () => { if (url) Linking.openURL(url).catch(() => {}); setTimeout(prompt, 500); } }],
+        [{ text: "Update", onPress: () => { if (url) Linking.openURL(url).catch(reportCaught("open the app store")); setTimeout(prompt, 500); } }],
         { cancelable: false },
       );
     prompt();
-  } catch {
-    /* fail open */
-  }
+  } catch (caught) { reportCaught("check for a required update")(caught); }
 }

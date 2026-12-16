@@ -401,9 +401,7 @@ export function VinLinkedReportsCard({
                                 year: "numeric",
                               });
                             }
-                          } catch {
-                            /* leave lastChangeLabel null */
-                          }
+                          } catch { /* silent-ok: a date that won't format leaves its label out */ }
                         }
                         let label: string;
                         if (count !== null && lastChangeLabel) {

@@ -65,7 +65,7 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
           ctx.imageSmoothingQuality = "high";
           ctx.drawImage(v, c.x, c.y, c.w, c.h, 0, 0, c.outW, c.outH);
           for (const reader of barcodeReaders()) {
-            const data = (await reader.detect(canvas).catch(() => []))[0]?.rawValue;
+            const data = (await reader.detect(canvas).catch(() => []))[0]?.rawValue;  // silent-ok: a frame the reader can't decode is skipped; the next one is tried
             if (data && !stopped) {
               by = reader.name;
               latest.current.onBarcodeScanned?.({ data });
@@ -127,7 +127,7 @@ export function WebDiscCamera({ ref, ...props }: WebDiscCameraProps) {
 
   useEffect(() => {
     const t = track.current;
-    if (t && (t.getCapabilities?.() as any)?.zoom) t.applyConstraints(constraints(t, latest.current)).catch(() => {}); // refused: stays as it was
+    if (t && (t.getCapabilities?.() as any)?.zoom) t.applyConstraints(constraints(t, latest.current)).catch(() => {}); // silent-ok: refused: the zoom stays as it was
   }, [props.zoom]);
 
   useImperativeHandle(ref, () => ({

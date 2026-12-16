@@ -28,16 +28,12 @@ export function writeShared(s: Omit<Shared, "at">): void {
   if (!usable()) return;
   try {
     localStorage.setItem(SHARED_KEY, JSON.stringify({ ...s, at: Date.now() }));
-  } catch {
-    /* storage blocked or full: the tabs just don't share */
-  }
+  } catch { /* silent-ok: storage blocked or full: the tabs just don't share */ }
 }
 
 export function clearShared(): void {
   if (!usable()) return;
   try {
     localStorage.removeItem(SHARED_KEY);
-  } catch {
-    /* nothing to do */
-  }
+  } catch { /* silent-ok: storage blocked: there is nothing to remove */ }
 }

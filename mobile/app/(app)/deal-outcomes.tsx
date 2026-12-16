@@ -119,9 +119,7 @@ function DealOutcomesScreen() {
     try {
       const r = await apiFetch("/api/stats/deal-outcomes/list");
       setReport(r as Report);
-    } catch {
-      // Non-fatal; the empty-state falls through.
-    } finally {
+    } catch { /* silent-ok: apiFetch reports a failed request; the screen shows its empty state */ } finally {
       setLoading(false);
       setRefreshing(false);
     }

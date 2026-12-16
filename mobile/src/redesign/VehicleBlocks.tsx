@@ -27,14 +27,14 @@ export function useVehicleLayout(screen: "give" | "submissions" | "home" | "get-
     let live = true;
     void AsyncStorage.getItem(key).then(saved => {
       if (live && !changed.current && (saved === "grid" || saved === "list")) setLayout(saved);
-    }).catch(() => {});
+    }).catch(() => {});  // silent-ok: a display preference: the default layout is kept
     return () => { live = false; };
   }, [key]);
 
   function change(next: Layout) {
     changed.current = true;
     setLayout(next);
-    void AsyncStorage.setItem(key, next).catch(() => {});
+    void AsyncStorage.setItem(key, next).catch(() => {});  // silent-ok: a display preference: the screen already shows the choice, only the next start forgets it
   }
 
   return { layout, change };

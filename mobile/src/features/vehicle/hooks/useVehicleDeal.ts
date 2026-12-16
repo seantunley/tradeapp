@@ -99,9 +99,7 @@ export function useVehicleDeal(prev: ReturnType<typeof useVehicleCore> & ReturnT
     const t = setTimeout(() => {
       try {
         scrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
-      } catch {
-        // no-op
-      }
+      } catch { /* silent-ok: the scroll view may be gone already */ }
     }, 0);
     return () => clearTimeout(t);
   }, [id, isCoverMode]);

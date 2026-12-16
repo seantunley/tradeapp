@@ -94,9 +94,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     try {
       const info = await apiFetch("/api/auth/session", { generation: gen });
       if (!known.current) adopt(info, gen, asked); // a late answer never replaces a newer one
-    } catch {
-      /* not known yet (a 401 has already ended the session through apiFetch) */
-    }
+    } catch { /* silent-ok: not known yet; a 401 has already ended the session through apiFetch */ }
   }, [adopt]);
 
   const renew = useCallback(async () => {
@@ -116,9 +114,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
       const locks = Platform.OS === "web" && typeof navigator !== "undefined" ? (navigator as any).locks : undefined;
       if (locks?.request) await locks.request("tradeapp-renew", { ifAvailable: true }, async (lock: unknown) => { if (lock) await once(); });
       else await once();
-    } catch {
-      /* a refusal (401) has already ended the session through apiFetch; any other failure is tried again at the next look */
-    } finally {
+    } catch { /* silent-ok: a 401 has already ended the session through apiFetch; anything else is tried at the next look */ } finally {
       if (renewing.current === gen) renewing.current = null;
     }
   }, [adopt]);

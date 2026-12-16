@@ -188,6 +188,17 @@ export function reportError(kind: ErrorKind, error: unknown, extra: Extra = {}):
   }
 }
 
+/** A handler for an error the code catches and gets past, but someone should know about (#323): it reports the error
+ * (`action` says what was being done) and returns `fallback`. `promise.catch(reportCaught("open a listing"))`, or
+ * `catch (e) { reportCaught("read the scanned disc")(e); }`. A caught error that is right to hide carries
+ * `silent-ok: <reason>` instead (__tests__/silentCatches.test.ts). */
+export function reportCaught<T = undefined>(action: string, fallback?: T): (error: unknown) => T {
+  return (error: unknown) => {
+    reportError("unhandled", error, { action });
+    return fallback as T;
+  };
+}
+
 /** Report uncaught errors and unhandled promise rejections: the browser's events, and React Native's global handler
  * (which keeps calling whatever handler was there before). Once. */
 export function installGlobalErrorReports() {

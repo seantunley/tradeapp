@@ -21,6 +21,7 @@ import { AppState } from "react-native";
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import { storage } from "@/src/utils/storage";
+import { reportCaught } from "@/src/utils/reportError";
 
 const KEY = "tradeapp.push.pendingOpen";
 const NOTED_KEY = "tradeapp.push.noted";
@@ -33,7 +34,7 @@ type Noted = { id: string; at: number }[];
 let tail: Promise<unknown> = Promise.resolve();
 function serial<T>(op: () => Promise<T>): Promise<T> {
   const next = tail.then(op);
-  tail = next.catch(() => null);
+  tail = next.catch(() => null);  // silent-ok: the caller gets this promise and its error; this copy only keeps the queue going
   return next;
 }
 
@@ -90,14 +91,14 @@ const eventIdOf = (r: Response) => ((r?.notification.request.content.data as any
 export async function noteResponse(response: Response, n: Notifier): Promise<void> {
   const id = eventIdOf(response);
   if (!id || (await keep(String(id))) === "failed") return;
-  const last = await n.getLastNotificationResponseAsync().catch(() => null);
+  const last = await n.getLastNotificationResponseAsync().catch(reportCaught("read the notification tap", null));
   if (String(eventIdOf(last)) !== String(id)) return;
   await n.clearLastNotificationResponseAsync?.().catch((e) => console.warn("Couldn't clear the notification", e));
 }
 
 /** The tap that launched the app. */
 export async function noteLaunchTap(n: Notifier): Promise<void> {
-  await noteResponse(await n.getLastNotificationResponseAsync().catch(() => null), n);
+  await noteResponse(await n.getLastNotificationResponseAsync().catch(reportCaught("read the notification tap", null)), n);
 }
 
 /** A deliberate sign-out: a kept tap never opens for whoever signs in next. */

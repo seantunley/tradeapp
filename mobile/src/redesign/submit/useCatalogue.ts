@@ -68,7 +68,7 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     if (vm.manualEntry) return;
     let live = true;
     for (const q of new Set(key.split("|"))) {
-      load(q).then((r) => live && setLists((l) => (l[q] ? l : { ...l, [q]: r }))).catch(() => {});
+      load(q).then((r) => live && setLists((l) => (l[q] ? l : { ...l, [q]: r }))).catch(() => {});  // silent-ok: apiFetch reports a failed request; the list loads again when the choices change
     }
     return () => { live = false; };
   }, [key, vm.manualEntry]);

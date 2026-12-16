@@ -157,9 +157,7 @@ export function useVehicleActions(prev: ReturnType<typeof useVehicleCore> & Retu
         // re-trigger the flow.
         try {
           router.setParams({ attach: undefined } as any);
-        } catch (_e) {
-          /* setParams is optional-safe */
-        }
+        } catch (_e) { /* silent-ok: clearing the parameter is optional; the flow runs once either way */ }
       })();
       return () => {
         cancelled = true;

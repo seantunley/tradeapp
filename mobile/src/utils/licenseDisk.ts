@@ -179,7 +179,7 @@ export function decodeLicenseDisk(raw: string): LicenseDiskInfo {
   // Some scanners hand the `%` delimiters back URL-encoded (`%25`).
   let s = raw;
   if (s.includes("%25")) {
-    try { s = decodeURIComponent(s); } catch { /* keep the original */ }
+    try { s = decodeURIComponent(s); } catch { /* silent-ok: not URL-encoded after all: the original is kept */ }
   }
   const pos = byPosition(s);
   if (!pos) return { raw, ...byPattern(s) };
