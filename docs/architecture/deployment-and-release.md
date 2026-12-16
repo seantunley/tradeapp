@@ -522,6 +522,10 @@ After review, deploy the backend support for the separate recovery credential on
 
 The Operations console's Controls view links to this service's deployments and settings on Railway, built from Railway's own `RAILWAY_PROJECT_ID`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`. Restarts, rollbacks and scaling still happen on Railway; the API holds no token that could redeploy it. The rollback rules above apply unchanged. Kill switches pulled on the console are read from the database at start-up, so a restart or rollback keeps them. A rollback to a build from before #96 ignores them: release any pulled switch first, or set the matching Railway variable.
 
+## Give cover picker (#1159, in review)
+
+Run the owner preparation and restricted verification for the new `cover_preferences` collection before merging #1159. The native clients include the [Expo Audio dependency](../../mobile/package.json) and [plugin configuration](../../mobile/app.json). Testers need a fresh iOS or Android EAS build with the new runtime fingerprint to receive updates built for that runtime. The browser uses local WAV assets and its own audio player. Deploy the API before the picker.
+
 ## Release note: no write without the audit hook (#324)
 
 No setting and no migration. The server installs the hook at start-up as before. A maintenance script that opens the database without `governance.run_script` now stops at its first write with `UnauditedWrite` instead of changing data unrecorded; run it through `run_script`. The owner job and `scripts/bench_queries.py` name their opt-out and run as before.
@@ -531,6 +535,7 @@ No setting and no migration. The server installs the hook at start-up as before.
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-16 | #1103 | Add the restricted API boot rehearsal to container CI. |
+| 2026-12-16 | #1159 | Recorded native audio build compatibility. |
 | 2026-12-16 | 3.44.1 | Protect the latest release and isolate archive failures from Railway (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |

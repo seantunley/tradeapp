@@ -6,6 +6,7 @@ import { useScopedLoad } from "../useScopedLoad";
 import { browse, countLine, filtersOn, FIRST_SORT, makeCounts, nextSort, NO_FILTERS, type Filters, type GiveCar, type GiveSort, type GiveSortKey } from "./filters";
 import { useSaved } from "./useSaved";
 import { useSavedCars } from "./useSavedCars";
+import { preferred, type Picks } from "./picks";
 
 export type Tab = "waiting" | "given" | "declined";
 const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
@@ -14,7 +15,7 @@ const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
 export async function loadGive(signal: AbortSignal, visit: boolean) {
   const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
   const all = await Promise.all([
-    readDealerList(`/api/cover/submissions?worklist=1${visit ? "&visit=1" : ""}`, "thumbnail", signal, "waiting"),
+    readDealerList(`/api/cover/submissions?worklist=1&personal=1${visit ? "&visit=1" : ""}`, "thumbnail", signal, "waiting"),
     readDealerList("/api/cover/mine", "thumbnail", signal, "given"),
     readDealerList("/api/cover/declined-submissions", "thumbnail", signal, "declined"),
   ]);
@@ -27,7 +28,8 @@ export async function loadGive(signal: AbortSignal, visit: boolean) {
   // The cars this user saved for later (#687), with the cars: always the signed-in user's, in this same scoped load.
   const first = all[0]?.change_version;
   const version = typeof first === "string" && all.every(r => r?.change_version === first) ? first : null;
-  return { lists, cut, version, updatedAt: Date.now(), lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
+  const picks = all[0]?.picks as Picks | null | undefined; // undefined on an older server, null on first visit
+  return { lists, cut, version, picks, learning: all[0]?.learning === true, updatedAt: Date.now(), lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
 }
 
 export function useGiveCover() {
@@ -43,6 +45,22 @@ export function useGiveCover() {
   const [sideShut, setSideShut] = useState(false);
 
   const [savedOnly, setSavedOnly] = useState(false);
+  const [editing, edit] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [local, setLocal] = useState<{ picks: Picks; learning: boolean; at: number } | null>(null);
+  const awaitingWindow = !!local && !!data && local.at >= data.started;
+  const settings = awaitingWindow ? local : data;
+  const picks = settings?.picks;
+  const learning = !!settings?.learning;
+  const waiting = !savedOnly && tab === "waiting";
+  const personalised = waiting && !!picks && (Object.keys(picks).length > 0 || (learning && !!lists?.waiting.some(c => c.preference_bonus > 0)));
+  const forYou = personalised && !manual;
+  const savePicks = (value: Picks, learn: boolean) => {
+    setLocal({ picks: value, learning: learn, at: Date.now() });
+    edit(false);
+    setManual(false);
+    reload();
+  };
   // Saved is a standalone tab on desktop and phones. Use the already scoped lists, once per vehicle.
   const combined = useMemo(() => {
     const all = new Map<string, GiveCar>();
@@ -52,7 +70,11 @@ export function useGiveCover() {
     return [...all.values()];
   }, [lists]);
   const cars = useMemo(() => savedOnly ? combined : lists?.[tab] ?? [], [savedOnly, combined, lists, tab]);
-  const base = useMemo(() => browse(cars, f, lastVisit), [cars, f, lastVisit]);
+  const base = useMemo(() => {
+    const result = browse(cars, f, lastVisit);
+    if (personalised && picks) result.res = preferred(result.res, picks, learning);
+    return result;
+  }, [cars, f, lastVisit, personalised, picks, learning]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
   const savedCars = useSavedCars(data?.saved ?? null, data?.started ?? null); // cars saved for later (#687)
@@ -68,7 +90,16 @@ export function useGiveCover() {
   return {
     // A save or a successful cover can move a car to another list while its detail is still open.
     listedCar: (id: string) => combined.find(car => car.id === id),
-    cars, updatedAt: data?.updatedAt, loading, error, hasData: !!lists, tab, setTab, sort, sortBy: (k: GiveSortKey) => setSort((s) => nextSort(s, k)), f, lastVisit, sideShut, setSideShut, saved, savedCars,
+    picks, learning, editing, edit, savePicks, personalised, forYou, restoreOrder: () => setManual(false),
+    // Restart the phone pager once the personalised window arrives. An older favourite may have been
+    // beyond the previous read cap. Routine refreshes must still keep the current car by identity.
+    preferenceKey: JSON.stringify([picks, learning, awaitingWindow]),
+    cars, updatedAt: data?.updatedAt, loading, error, hasData: !!lists, tab, setTab, sort,
+    sortBy: (key: GiveSortKey) => {
+      if (personalised) setManual(true);
+      setSort(s => forYou ? { key, dir: 1 } : nextSort(s, key));
+    },
+    f, lastVisit, sideShut, setSideShut, saved, savedCars,
     savedOnly, setSavedOnly, savedN, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
     cut: savedOnly && data ? Object.values(data.cut).find(Boolean) ?? null : data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),

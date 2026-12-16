@@ -25,7 +25,8 @@ import secrets
 import time
 from collections import OrderedDict
 
-WATCHED = frozenset({"submissions", "cover_offers", "cover_declines", "cover_vehicle_views", "public_submissions"})
+WATCHED = frozenset({"submissions", "cover_offers", "cover_declines", "cover_preferences", "cover_vehicle_views",
+                     "public_submissions"})
 PROFILE_TTL_S = 15 * 60
 PROFILE_MAX = 5000
 
@@ -55,6 +56,8 @@ def scopes_of_write(collection: str, before: dict | None, after: dict | None) ->
                                    for k in ("created_at", "deleted_at", "vehicle")) else set()
     if collection == "cover_vehicle_views":
         return {f"u:{d['user_id']}" for d in (before, after) if d and d.get("user_id")}
+    if collection == "cover_preferences":
+        return {f"u:{d['_id']}" for d in (before, after) if d and d.get("_id")}
     out = {"all"}
     if collection == "submissions":
         fields = ("id", "dealership_id", "retracted", "created_at", "submitted_at", "year", "year_registered",
@@ -65,8 +68,10 @@ def scopes_of_write(collection: str, before: dict | None, after: dict | None) ->
             return None
         if facts(before) != facts(after):
             out.add("activity")
-    if collection == "cover_offers" and (before or {}).get("created_at") != (after or {}).get("created_at"):
-        out.add("activity")
+    if collection == "cover_offers":
+        out.update(f"u:{d['agent_user_id']}" for d in (before, after) if d and d.get("agent_user_id"))
+        if (before or {}).get("created_at") != (after or {}).get("created_at"):
+            out.add("activity")
     # A cover holds its agent's dealership; the car owner's is signalled by the cover route itself (routes/cover.py).
     for doc in (before or {}, after or {}):
         for field in ("dealership_id", "agent_dealership_id"):
@@ -80,6 +85,10 @@ def scopes_of_write(collection: str, before: dict | None, after: dict | None) ->
 def bump(scopes) -> None:
     for s in scopes:
         _counts[s] = _counts.get(s, 0) + 1
+
+
+def cover_history_version(user_id: str) -> int:
+    return _counts.get(f"u:{user_id}", 0)
 
 
 def scopes_of_user(user: dict) -> frozenset:

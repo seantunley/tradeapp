@@ -558,6 +558,10 @@ A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven smal
 
 The link is one conditional `users` update: it matches the user with no dealership and each sealed identity field (`sa_id_number_enc`, `dealer_info.id_number_enc`) exactly as read, absent included, and sets `dealership_id` with the re-sealed values. A concurrent write to any of them makes it match nothing; the new `dealerships` row is then deleted. A value that fails verification stops the link before the row is inserted. No new table or index.
 
+## Personalised Waiting query (#1159)
+
+The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined and already covered submissions before sorting. Startup prepares `cover_declines` with `submissions` and `cover_offers` for the joined query. The new `cover_preferences` collection keeps one user-keyed row outside authentication reads. The optional history read uses existing activity rows. A bounded cache holds only aggregate history and the ranked IDs, and a cache hit re-reads current eligible rows.
+
 ## No write without the audit hook (#324)
 
 `docstore` refuses an insert, update, replace, delete or drop that would change something while no audit hook is installed (`UnauditedWrite`), inside the write's own transaction, so nothing lands. A write that changes nothing writes nothing and is not refused. The opt-out is named in the call: `allow_unaudited(reason)` for a whole process (the test suites) or `with unaudited(reason):` for one step. The owner job (`scripts/database_roles.py`) uses the second for its own record in `migrations`, because it never loads the server. Cost: one comparison in memory per write.
@@ -567,6 +571,7 @@ The link is one conditional `users` update: it matches the user with no dealersh
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-16 | #1103 | Record restricted migration refusals. |
+| 2026-12-15 | #1159 | Added the Waiting query and startup preparation for declines. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Physical DDL, field dictionary, indexes, transaction protocol, settings, live verification and test matrix |
 | 2026-12-09 | 2.1 | Added dated Neon/Cloudflare verification and remaining gaps |

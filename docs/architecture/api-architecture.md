@@ -884,6 +884,14 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
 
+## Give cover personalisation (#1159, in review)
+
+The same permission protects `GET /api/cover/preferences/makes`. It returns only the dealer-visible make names from cached vehicle options. The write endpoint checks canonical make keys against this same list and rejects unavailable selections with HTTP 422. An empty reset or skip bypasses the catalogue read.
+
+`PUT /api/cover/preferences` accepts only the known make, body and mileage keys with integer votes plus an optional Boolean learning setting. Its cover-agent dependency also protects `GET /api/cover/submissions?worklist=1&personal=1`. The server derives the account and dealership scope and reads preferences from a separate row for that user. The response distinguishes null picks from an empty object and marks cars that can take another price with `needs_new_cover: true`. The card's optional `preference_bonus` is a positive aggregate activity score. Home and older callers keep their current contract.
+
+See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, test coverage and rollback.
+
 ## Named events commit with their change (#326)
 
 The routes that cover, decline, record an outcome, move stock, decline or delete a submission, request a password reset and order a report now write their named audit event inside the transaction that makes the change. A failed event write rolls the change back and the route answers 500, instead of the change succeeding with the event left in memory to retry. Responses and status codes are otherwise unchanged. `tenancy.write_guard` and the stock lock open the audit table before their transaction, so a first request after start-up never waits on a second connection.
@@ -892,6 +900,8 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1159 | Documented make discovery and dynamic validation. |
+| 2026-12-15 | #1159 | Documented the caller’s cover preferences and the scoped submission read. |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |
 | 2026-12-14 | 3.6.2 | Added worklist outcome, continuation, preview and export parameters (#586). |
 | 2026-12-14 | 3.12 | Opt-in recon photos in review for #609. Scope limited to this change. |

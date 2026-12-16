@@ -81,7 +81,21 @@ No row is written for an admin's order, a failed order, an item that is switched
 4. Pending charges, in batches of 100, as usage events whose transaction id is the charge key.
 5. Subscriptions of stopped clients, and of payers a client no longer bills through (who pays changed), are ended only once none of their charges is pending or refused with retries left; until then their charges keep being sent. Lago invoices the days used. Before asking Lago to end one, the client adds an ending to `ended.<payer id>`, a list kept for good, so the Balances tab (section 11) can wait for that subscription's final invoice. Each ending is `{asked, at}`: `asked` is written before Lago is asked, so a failed request never loses it, and `at` is Lago's own termination time from its answer once the request works. It adds one ending per lifecycle: a lifecycle starts when the payer is set up in Lago again (`started.<payer id>`), so a retried ending adds nothing and a stop after a restart adds a second one.
 
-A charge wakes the loop; otherwise it runs hourly, backing off to 4 hours while Lago keeps failing. If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
+**When it runs (#1253, owner, 16 Dec 2026):**
+- **Once a day at 15:00 SAST** (`SYNC_HOUR_UTC`). The day's charges and admin changes (prices, clients started or stopped) stay pending until then.
+- **Sync now** on the admin Billing page runs a pass at once, on any day, even while Lago is failing.
+- **On the last day of a UTC month,** the day Lago closes and bills the month (section 4, point 2), each charge or change wakes the loop as it happens, so it reaches that month's invoice. A charge that still misses its invoice is caught by the month-end check (section 5) and billed on the next one.
+- **A pass that stops at its limit** (`MAX_PAGES` batches of 100) is followed at once by another, so the rest are not left until tomorrow.
+- **A restart or deploy** runs a pass at once only in three cases:
+  - the latest 15:00 slot has no finished pass since it, for example because the server was down then or Lago was failing;
+  - the last pass stopped at its limit with charges left;
+  - it is a month's last day.
+
+  Each finished pass records its start time, and whether it stopped at its limit, in one write to `billing_state` ("schedule"). A pass that drains the backlog clears that flag. Otherwise the loop waits for the next 15:00, so a deploy never sends the day's charges early.
+- **After a failed pass,** it tries again after 1 hour, doubling to at most 4 hours (`retry_wait`). Economy mode doesn't stretch this, because its six-hour wake-ups could push a retry past the day. Charges don't wake a failing loop, not even one that arrived during the failed pass. Sync now still runs a pass at once.
+- **Reconciliation** (point 3) is due after 20 hours, so passes a day apart never skip a day.
+
+If Lago can't be reached, the pass stops, nothing is raised into the app, and every charge stays pending. The admin cockpit shows the connection as "Normal" or "Paused: Lago not answering".
 
 ## 5. Invoices, payments and holds
 
@@ -119,7 +133,10 @@ All in the host's variables (`backend/.env.example` lists them):
 ## 9. Speed, cost and reliability
 
 - **No Lago call on a dealer's request.** Capture is one indexed lookup and one insert inside the request's own transaction; everything else runs in the background.
-- **Idle costs nothing extra.** The loops wake on a charge, a webhook or an admin's payment; otherwise the sync runs hourly and the jobs loop once a day (sooner only while Lago still has to be told something), so the database can sleep.
+- **Idle costs nothing extra.**
+  - The sync runs once a day at 15:00 SAST, or when an admin presses Sync now. On a month's last day it also runs on each charge (#1253).
+  - The jobs loop runs once a day, sooner only while Lago still has to be told something. A webhook or an admin's payment wakes it.
+  - In between, the database can sleep.
 - **Small reads.** Invoice lists leave out lines; PDFs live in their own table and in R2; prices, payers and holds are cached per server for 60 seconds and cleared at once when an admin changes them.
 - **Nothing lost, nothing doubled.** Charges, webhook deliveries, emails and daily steps are each keyed; Lago outages only delay sending.
 - **Lago itself** runs in its own Railway project (API, worker, clock, web screen, Postgres, Redis), about USD 14 a month idle. Development only: production needs Lago's database backups to R2, a restore drill and health alerts before real billing starts.
@@ -202,4 +219,7 @@ For VIN reports, vehicle reports and the accident and claim history lookup, the 
 | 2026-12-16 | #1188 | Balances review round 5: each ending keeps Lago's confirmed termination time (section 4), and only that time is matched to the final invoice (section 11). |
 | 2026-12-16 | #1206, #1207 | Lago without a licence bills UTC months: the zone is read off each period (section 4); invoices and the screens show the dates Lago billed (section 5); Balances counts Lago's own days (section 11). |
 | 2026-12-16 | #833 | Noted that the removed profit analysis PDF was never a charge. Only this paragraph was checked. |
+| 2026-12-16 | #1253 | The sync to Lago runs once a day at 15:00 SAST, plus Sync now, and on each charge only on a UTC month's last day; the hourly backstop is gone (sections 4 and 9). Only these two places were checked. |
+| 2026-12-16 | #1254 review | A restart runs a pass only if the day's slot was missed (recorded in `billing_state`); retries aren't stretched by economy mode, and a charge queued during a failed pass doesn't skip the wait (section 4). Only section 4 was checked. |
+| 2026-12-16 | #1254 review 2 | A pass that stops at its limit records that with its finish time, so a restart before the follow-on pass still sends the rest (section 4). Only that bullet was checked. |
 | 2026-12-16 | #326 | Report delivery, charge and named event commit together (#326). Only this section was checked. |
