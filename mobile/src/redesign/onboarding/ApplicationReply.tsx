@@ -14,7 +14,7 @@ import { Btn, Field, Labelled } from "../ui";
 import { C } from "../tokens";
 import { TYPE, body } from "../fonts";
 import { ApplicationBar, ContinueButton, s } from "./Showroom";
-import { errorMessage, takeGrant, type UploadedDocument } from "./draft";
+import { errorMessage, forgetHash, readGrant, type UploadedDocument } from "./draft";
 import { DocumentsStep } from "./DocumentsStep";
 
 type Question = { first_name: string; dealership: string; reference: string; question: string;
@@ -25,31 +25,25 @@ const GONE = "This link has run out or was already used. If we still need someth
 function Reply() {
   const router = useRouter();
   const wide = useWide();
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(() => readGrant("token"));
   const [q, setQ] = useState<Question | null>(null);
   const [answer, setAnswer] = useState("");
   const [documents, setDocuments] = useState<UploadedDocument[]>([]);
   const [working, setWorking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(() => !!token);
+  const [error, setError] = useState(() => token ? "" : GONE);
   const [sent, setSent] = useState("");
   const started = useRef(false);
 
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || !token) return;
     started.current = true;
-    const grant = takeGrant("token");
-    if (!grant) { setError(GONE); return; }
-    setToken(grant);
-    void (async () => {
-      setBusy(true);
-      try {
-        const r: Question = await apiFetch("/api/access-requests/reply", { method: "POST", body: JSON.stringify({ action: "read", token: grant }) });
-        setQ(r); setDocuments(r.documents || []);
-      } catch (e: any) { setError(e?.status === 404 ? GONE : errorMessage(e)); }
-      finally { setBusy(false); }
-    })();
-  }, []);
+    forgetHash();
+    apiFetch("/api/access-requests/reply", { method: "POST", body: JSON.stringify({ action: "read", token }) })
+      .then((r: Question) => { setQ(r); setDocuments(r.documents || []); })
+      .catch((e: any) => setError(e?.status === 404 ? GONE : errorMessage(e)))
+      .finally(() => setBusy(false));
+  }, [token]);
 
   async function send() {
     if (busy || working || !q) return;

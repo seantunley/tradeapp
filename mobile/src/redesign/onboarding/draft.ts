@@ -103,11 +103,14 @@ export function grantFromHash(hash: string, name: "resume" | "token"): string {
   const found = new RegExp(`(?:^#|&)${name}=([a-f0-9]{64})(?:&|$)`).exec(hash || "");
   return found ? found[1] : "";
 }
-export function takeGrant(name: "resume" | "token"): string {
+export function readGrant(name: "resume" | "token"): string {
   if (Platform.OS !== "web" || typeof window === "undefined") return "";
-  const grant = grantFromHash(window.location.hash, name);
-  if (grant) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-  return grant;
+  return grantFromHash(window.location.hash, name);
+}
+/** Wipe the fragment once its secret is held in memory (called from an effect, after the first render). */
+export function forgetHash() {
+  if (Platform.OS !== "web" || typeof window === "undefined" || !window.location.hash) return;
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
 }
 
 /** Same-address check the server makes, as the applicant sees it: case and spaces don't matter. */

@@ -11,7 +11,7 @@ import { useSecurityCheck } from "../auth/securityCheck";
 import { ApplicationBar, ContinueButton, Progress, Showroom, s } from "./Showroom";
 import { body, TYPE } from "../fonts";
 import { C } from "../tokens";
-import { documentSummary, draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability, sameEmail, takeGrant, type UploadedDocument } from "./draft";
+import { documentSummary, draftCommand, errorMessage, forgetCapability, initialForm, keepCapability, loadCapability, forgetHash, readGrant, sameEmail, type UploadedDocument } from "./draft";
 import { ContinueElsewhere, EmailConfirm } from "./EmailTools";
 import { DocumentsStep } from "./DocumentsStep";
 import { DESCRIPTIONS, firstInvalidStep, Form, Key, STEPS, STEP_KEYS, submission, validate } from "./model";
@@ -97,32 +97,32 @@ function Wizard() {
   }
   /** A link from the email "Continue your application" (#727): its one-time secret moves the draft to this device,
    *  which keeps the draft's new capability; the device it was started on can no longer change it. */
-  async function resumeFromLink(grant: string) {
-    setBusy(true); setError(""); setLoadBlocked(false);
-    try {
-      const d = await draftCommand({ action: "resume", grant });
-      if (!d.token) throw new Error("The application could not be opened. Ask for a new link.");
-      setToken(d.token); setRevision(d.revision); setForm(d.data); setStep(d.step);
-      setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
-      setEmailCheck(!!d.email_verification); setVerifiedEmail(d.verified_email || "");
-      setSnapshot(JSON.stringify({ form: d.data, step: d.step })); setResumeChoice(false);
-      setResumeWarning(!(await keepCapability(d.token)));
-    } catch (e: any) {
-      const why = e?.status === 404
-        ? "This link has run out or was already used. Ask for a new one from the device where you started, or start a new application."
-        : errorMessage(e);
-      setBusy(false);
-      await load(true);  // a draft already on this device is still offered
-      setError(why);
-      return;
-    }
-    setLoaded(true); setBusy(false);
+  async function openResumed(d: Awaited<ReturnType<typeof draftCommand>>) {
+    if (!d.token) throw new Error("The application could not be opened. Ask for a new link.");
+    setToken(d.token); setRevision(d.revision); setForm(d.data); setStep(d.step);
+    setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
+    setEmailCheck(!!d.email_verification); setVerifiedEmail(d.verified_email || "");
+    setSnapshot(JSON.stringify({ form: d.data, step: d.step })); setResumeChoice(false);
+    setLoaded(true);
+    setResumeWarning(!(await keepCapability(d.token)));
+  }
+  async function resumeFailed(e: any) {
+    const why = e?.status === 404
+      ? "This link has run out or was already used. Ask for a new one from the device where you started, or start a new application."
+      : errorMessage(e);
+    await load(true);  // a draft already on this device is still offered
+    setError(why);
+  }
+  /** Runs from the mount effect: every state change is in the promise's callbacks (react-hooks/set-state-in-effect). */
+  function resumeFromLink(grant: string) {
+    return draftCommand({ action: "resume", grant }).then(openResumed).catch(resumeFailed);
   }
   useEffect(() => {
     if (!initialised.current) {
       initialised.current = true;
-      const grant = takeGrant("resume");
-      void (grant ? resumeFromLink(grant) : load(true));
+      const grant = readGrant("resume");
+      forgetHash();
+      void Promise.resolve(grant).then((g) => (g ? resumeFromLink(g) : load(true)));
     }
     // The initial referral is intentionally only used on a new draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
