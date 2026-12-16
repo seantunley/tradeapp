@@ -6,6 +6,9 @@
 import { Platform, useWindowDimensions } from "react-native";
 import { TRADEAPP_GREEN } from "@/src/theme/brand";
 
+/** Use for native platform behaviour only. Dealer layouts use useDesk(), including the phone PWA. */
+export const nativeApp = () => Platform.OS === "ios" || Platform.OS === "android";
+
 /** Dealer portal palette, including accents for dialog actions. */
 export const C = {
   void: "#0A0A0A",

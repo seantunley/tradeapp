@@ -3,7 +3,7 @@
  * TransUnion values and live listings. Uses the cover detail view's approved registration and vehicle facts.
  */
 import React from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { extrasText, panelsText } from "@/src/features/submit/options";
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
@@ -26,10 +26,32 @@ const COND_DESC: Record<string, string> = {
 const SCALE = ["Fair", "Good", "Very good", "Excellent"];
 const PLAN: Record<string, string> = { active: "Active", expired: "Expired" };
 
+/** Public shares use the same facts in expandable rows. Signed-in car pages keep their existing layout. */
+export const FoldDetails = React.createContext(false);
+
 /** A detail section is the design system's Panel: a bordered ink block on desktop, a hairline section on the phone. */
-export function Section({ title, right, children, compact, testID }: {
+export function Section({ title, right, children, compact, testID, defaultOpen }: {
   title: string; right?: React.ReactNode; children: React.ReactNode; compact?: boolean; testID?: string;
+  /** Folded (shared page) only: start expanded. */
+  defaultOpen?: boolean;
 }) {
+  const folded = React.useContext(FoldDetails);
+  const [open, setOpen] = React.useState(!!defaultOpen);
+  if (folded) return (
+    <View style={{ backgroundColor: C.ink, borderRadius: 12, borderWidth: 1, borderColor: C.mist }} testID={testID}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}
+        testID={testID ? `${testID}-toggle` : undefined}
+        style={{ padding: 16, flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <NavIcon name="submissions" color={C.sand} size={17} />
+        <Text style={[body(600), { fontSize: 16, color: C.white, flex: 1 }]}>{title}</Text>
+        <NavIcon name={open ? "chevUp" : "down"} color={C.sand} size={18} />
+      </Pressable>
+      {open ? <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
+        {right ? <View style={{ alignSelf: "flex-start" }}>{right}</View> : null}
+        {children}
+      </View> : null}
+    </View>
+  );
   if (compact) {
     return (
       <Panel style={s.compactPanel} testID={testID}>
@@ -46,9 +68,9 @@ export function Section({ title, right, children, compact, testID }: {
 
 const muted55 = (mode: string) => (mode === "dark" ? "rgba(244,244,242,0.55)" : "rgba(12,12,12,0.55)");
 
-export function Identity({ sub, columns = 3 }: { sub: any; columns?: number }) {
+export function Identity({ sub, columns = 3, plate = true }: { sub: any; columns?: number; plate?: boolean }) {
   const t = useTokens();
-  const rows = [["Plate", sub?.license_number], ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
+  const rows = [...(plate ? [["Plate", sub?.license_number]] : []), ["M&M code", sub?.tu_values_mm_code ?? sub?.mm_code],
     ["VIN", sub?.vin], ["Engine no", sub?.engine_number],
     ["Colour", sub?.colour], ["Gearbox · fuel", [transOf(sub), fuelOf(sub)].filter(Boolean).join(" · ")], ["Year", yearOf(sub)]];
   return (
@@ -98,7 +120,7 @@ export function MileageIndicator({ sub }: { sub: any }) {
   );
 }
 
-export function ConditionService({ sub, compact }: { sub: any; compact?: boolean }) {
+export function ConditionService({ sub, compact, section }: { sub: any; compact?: boolean; section?: "condition" | "service" }) {
   const t = useTokens();
   const cond = conditionLabel(sub) ?? "—";
   const idx = SCALE.indexOf(cond);
@@ -113,16 +135,18 @@ export function ConditionService({ sub, compact }: { sub: any; compact?: boolean
     ["Vehicle condition", panelsText(sub) || "—"],
   ];
   if (compact) {
-    const summary = details.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");
+    const rows = section === "service" ? details.slice(0, 3) : section === "condition" ? details.slice(3) : details;
+    const title = section === "service" ? "Service & plans" : section === "condition" ? "Condition" : "Condition & service";
+    const summary = rows.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");
     return (
-      <Section title="Condition & service" compact right={cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
+      <Section title={title} compact right={section === "service" || cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
         {summary.map(([label, value]) => (
           <View key={label} style={s.summaryRow}>
             <Text style={s.summaryText}>{label}</Text>
             <Text style={[s.summaryText, s.summaryValue]}>{value === "—" ? "Not supplied" : value}</Text>
           </View>
         ))}
-        {rates.some(([, value]) => value != null) ? (
+        {section !== "service" && rates.some(([, value]) => value != null) ? (
           <View style={s.compactRates}>
             {rates.map(([label, value]) => value == null ? null : (
               <View key={label} style={s.compactRate}>
@@ -139,7 +163,7 @@ export function ConditionService({ sub, compact }: { sub: any; compact?: boolean
     );
   }
   return (
-    <Section title="Condition & service">
+    <Section title="Condition & service" defaultOpen>
       <View style={[s.overall, { borderColor: t.text }]}>
         <View style={{ flex: 1 }}>
           <Label size={10} style={{ color: muted55(t.mode) }}>Overall condition</Label>

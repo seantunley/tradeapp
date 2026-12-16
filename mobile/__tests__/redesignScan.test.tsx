@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { StrictMode } from "react";
+import { requestDiscPhoto } from "@/src/redesign/scan/galleryRequest";
 
 const mockFetch = jest.fn<(path: string, init?: any) => Promise<any>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: any) => mockFetch(path, init) }));
 let mockUser: any = { id: "u1", role: "dealer", dealership_id: "D1" };
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
-const mockRouter = { replace: jest.fn(), back: jest.fn(), canGoBack: () => true };
+const mockRouter = { replace: jest.fn(), push: jest.fn(), back: jest.fn(), canGoBack: () => true };
 let mockParams: Record<string, string> = {};
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useIsFocused: () => true }));
 let mockPermission: any = { granted: true, canAskAgain: true };
@@ -69,6 +70,8 @@ beforeEach(async () => {
   mockManipulate.mockReset();
   mockManipulate.mockResolvedValue({ base64: "U0hBUlA=" });
   mockRouter.replace.mockClear();
+  mockRouter.push.mockClear();
+  mockRouter.back.mockClear();
   mockParams = {};
   mockPermission = { granted: true, canAskAgain: true };
   await AsyncStorage.clear();
@@ -221,10 +224,12 @@ describe("scan screen", () => {
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
     await flush();
     expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.push).not.toHaveBeenCalled();
     expect(screen.getByTestId("disc-sheet")).toBeTruthy();
     await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
     await flush();
-    expect(mockRouter.replace).toHaveBeenCalledWith("/submit");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).toHaveBeenCalledWith("/submit");
     jest.restoreAllMocks();
     expect((await takeScan("u1", "submit"))?.parsed).toEqual(GOOD.parsed);
   });
@@ -248,6 +253,29 @@ describe("scan screen", () => {
     expect(mockFetch).toHaveBeenCalledWith(DECODE, expect.objectContaining({ body: JSON.stringify({ image_base64: "data:image/jpeg;base64,AAAA" }) }));
     expect(screen.getByTestId("disc-sheet")).toBeTruthy();
     jest.restoreAllMocks();
+  });
+
+  test("Get cover opens the picker once, reuses the checked handoff and ignores a replayed URL", async () => {
+    mockFetch.mockResolvedValue(GOOD);
+    mockPicker.launchImageLibraryAsync.mockReset().mockResolvedValue({ canceled: false, assets: [{ base64: "AAAA" }] });
+    mockParams = { gallery: requestDiscPhoto() };
+    const view = await render(<StrictMode><ScanRedesign /></StrictMode>);
+    expect(await screen.findByTestId("disc-sheet")).toBeTruthy();
+    expect(decodes()).toBe(1);
+    await view.unmount();
+    await render(<ScanRedesign />);
+    await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    expect(mockPicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("disc-sheet")).toBeNull();
+  });
+
+  test("a different session cannot trigger the gallery", async () => {
+    mockPicker.launchImageLibraryAsync.mockReset();
+    mockParams = { gallery: requestDiscPhoto() };
+    bumpAuthGeneration();
+    await render(<ScanRedesign />);
+    await act(async () => { await new Promise(r => setTimeout(r, 10)); });
+    expect(mockPicker.launchImageLibraryAsync).not.toHaveBeenCalled();
   });
 
   test("Upload photo cancelled sends nothing, and Upload works again", async () => {
@@ -413,6 +441,7 @@ describe("scan screen", () => {
       await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
       await flush();
       expect(mockRouter.replace).not.toHaveBeenCalled();
+      expect(mockRouter.push).not.toHaveBeenCalled();
       await act(async () => { await fireEvent.press(screen.getByTestId("vin-edit")); });
       await act(async () => { await fireEvent.changeText(screen.getByTestId("vin-input"), "ahtkb3cd70261457"); }); // one short
       expect(screen.getByTestId("vin-ok").props.accessibilityState).toEqual({ disabled: true });
@@ -421,7 +450,7 @@ describe("scan screen", () => {
       expect(screen.queryByTestId("vin-check")).toBeNull();
       await act(async () => { await fireEvent.press(screen.getByTestId("scan-continue")); });
       await flush();
-      expect(mockRouter.replace).toHaveBeenCalledWith("/submit");
+      expect(mockRouter.push).toHaveBeenCalledWith("/submit");
       jest.restoreAllMocks();
       expect((await takeScan("u1", "submit"))?.parsed?.vin).toBe("AHTKB3CD702614574"); // the corrected VIN goes on
     });
@@ -617,7 +646,8 @@ describe("scan screen", () => {
     expect(mockCamera.onBarcodeScanned).toBeUndefined();
     expect(screen.getByTestId("scan-capture")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("scan-manual"));
-    expect(mockRouter.replace).toHaveBeenCalledWith("/submit");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).toHaveBeenCalledWith("/submit");
     jest.restoreAllMocks();
   });
 });

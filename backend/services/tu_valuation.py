@@ -11,6 +11,7 @@ A quote counts only when all of these hold (quote_for):
 - it is for this car: the same VIN and mileage; the same manufacture year when both are known; and, when the car's
   licence disc gives its numbers, one of them (plate or register number);
 - it is on the current guide in the standard condition ("G", no guide year or month override);
+- when it was asked by the car's M&M code (TransUnion found no car for the VIN, #1120), the car still has that code;
 - its trade value is a finite positive number.
 
 A submission that names a quote which fails any of these is refused (QuoteRefused, 409 at the route): the dealer was
@@ -19,7 +20,7 @@ couldn't be reached, the car had no VIN, registration or mileage, or an older ap
 valuation, as the screen said (owner's decision on #331). Legacy `pending` cars stay open for cover as before.
 
 Paid lookups: the same car asked again by the same person and dealership within the quote's life gets the lookup
-already paid for (recent_quote), and each person has an hourly cap on fresh lookups (charge_lookup).
+already paid for (recent_quotes), and each person has an hourly cap on fresh lookups (charge_lookup).
 
 The rewards point for a valued car is queued in the same transaction as the car (notify_outbox channel
 "reward_award"), so a crash can't lose it, and awarding is idempotent per car (the ledger's `sub_id`).
@@ -49,6 +50,27 @@ SOURCE = "transunion"
 LOOKUPS_PER_HOUR = int(os.environ.get("TU_LOOKUPS_PER_HOUR", "40"))
 # ponytail: per-process hourly cap; a shared counter if the backend runs more than one replica.
 _lookups: dict[str, deque] = defaultdict(deque)
+
+
+def mm_code_of(raw) -> Optional[str]:
+    """A car's M&M code as TransUnion knows it, or None. TransUnion's codes are 8 digits; the catalogue stores some
+    without their leading zeros (5020560 for 05020560), which TransUnion doesn't recognise (#1120, tested 15 Dec 2026).
+    Six to eight digits only: every one of the catalogue's 53,999 codes is (measured 16 Dec 2026), and nothing longer is
+    a code TransUnion could have meant."""
+    s = str(raw or "").strip()
+    return s.zfill(8) if s.isascii() and s.isdigit() and 6 <= len(s) <= 8 else None
+
+
+def found_by(mm_used) -> str:
+    """How TransUnion found the car a value is for, kept with a car's last good valuation (`tu_values_found_by`): by
+    the car's M&M code, or by the VIN. A car valued before this was kept has no such field: unknown, never assumed."""
+    return "mm_code" if mm_used else "vin"
+
+
+def answers_its_code(row: dict) -> bool:
+    """A reply asked by an M&M code (`mm_used`) is for that code only when TransUnion's own returned code is the same
+    one: it values whatever it resolves, so a reply naming another code, or none, is not this car's value (#1120)."""
+    return mm_code_of(row.get("mm_code")) == row.get("mm_used")
 
 
 class QuoteRefused(Exception):
@@ -114,6 +136,10 @@ def quote_problem(q: Optional[dict], doc: dict, user_id: str, now: Optional[date
     numbers = _disc_numbers(doc)
     if numbers and _plate(q.get("plate")) not in numbers:
         return "the registration changed"
+    if q.get("mm_used") and q["mm_used"] != mm_code_of(doc.get("mm_code")):
+        return "the vehicle changed"  # valued by an M&M code (#1120): only for a car with that code
+    if q.get("mm_used") and not answers_its_code(q):
+        return "TransUnion valued a different vehicle"  # asked by a code, answered for another or none
     if (q.get("condition") or "G") != "G" or q.get("guide_year") or q.get("guide_month"):
         return "it wasn't on the current guide"
     if not _valid_trade(q.get("trade")):
@@ -144,6 +170,12 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
                        "tu_values_list_price": q.get("list_price"), "tu_values_mm_code": q.get("mm_code"),
                        "tu_values_result_code": q.get("result_code"),
                        "tu_values_fetched_at": (_at(q.get("timestamp")) or datetime.now(timezone.utc)).isoformat()})
+        if "mm_used" in q:  # a quote from before the code was recorded (#1120) doesn't say: left unknown
+            fields["tu_values_found_by"] = found_by(q["mm_used"])
+            if trade:
+                # The valuation set on the car (`price`) keeps how its own quote was found: a later refresh changes
+                # tu_values_found_by but never the set valuation (#1182).
+                fields["price_found_by"] = found_by(q["mm_used"])
     return fields
 
 
@@ -176,16 +208,19 @@ def _answered(row: dict) -> bool:
     if row.get("source") != "tu-values-guide" or row.get("trade") is not None:
         return False
     code = str(row.get("result_code") or "").strip().upper()
-    return code == "MSG039" or (bool(row.get("mm_code")) and code in ("", "MSG000"))
+    # Asked by an M&M code and no price: TransUnion's last word for that code (no car, no price, or another car's
+    # figures, which are dropped: market_values), so it isn't paid for again within the quote's life (#1120).
+    return code == "MSG039" or bool(row.get("mm_used")) or (bool(row.get("mm_code")) and code in ("", "MSG000"))
 
 
-async def recent_quote(canonical: dict) -> Optional[dict]:
-    """Reuse fresh answers for the same user, dealership and lookup inputs, including definite misses."""
+async def recent_quotes(canonical: dict) -> list[dict]:
+    """Fresh answers for the same user, dealership and lookup inputs, including definite misses, newest first: the
+    caller reuses the newest that fits the car's M&M code (#1120)."""
     rows = await db.tu_lookup_log.find(
         canonical, {"_id": 0}).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)
-    same = [r for r in rows if _fresh(r, now) and _answered(r)]
-    return max(same, key=lambda r: _at(r.get("timestamp"))) if same else None
+    return sorted((r for r in rows if _fresh(r, now) and _answered(r)),
+                  key=lambda r: _at(r.get("timestamp")), reverse=True)
 
 
 _locks: dict[tuple, list] = {}  # key -> [lock, users]
@@ -194,8 +229,10 @@ _locks: dict[tuple, list] = {}  # key -> [lock, users]
 @contextlib.asynccontextmanager
 async def lookup_lock(user_id, dealership_id, payload):
     """One pre-submit lookup at a time per person, dealership and car (the request's own inputs, normalised as the
-    lookup does), so a second identical request waits and then finds the first's quote (recent_quote) instead of
-    paying again. Per process; the reuse in recent_quote still covers other servers.
+    lookup does), so a second identical request waits and then finds the first's quote (recent_quotes) instead of
+    paying again. Per process; the reuse in recent_quotes still covers other servers. The M&M code is left out
+    (#1120): every request for the VIN starts with the same paid VIN lookup, so requests naming any code, or none, wait
+    their turn and then take the stored answer that fits their code.
     ponytail: per-process lock; a shared lock (advisory lock) if the backend runs more than one replica."""
     key = (user_id, dealership_id, clean_vin(getattr(payload, "vin", "") or ""),
            (getattr(payload, "reg", "") or "").strip().upper(), int(getattr(payload, "mileage", 0) or 0),

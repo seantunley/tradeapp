@@ -31,5 +31,6 @@ async def app_config():
         "ios_store_url": os.environ.get("IOS_STORE_URL", "https://apps.apple.com/app/id6826128497"),
         "android_store_url": os.environ.get("ANDROID_STORE_URL", ""),
         # Modules switched on for this server: the app shows them only when true (src/utils/features.ts).
-        "features": {"rewards": rewards_enabled(), "trading_desk": trading_desk_enabled()},
+        "features": {"rewards": rewards_enabled(), "trading_desk": trading_desk_enabled(),
+                     "feed_days": True},  # not a switch: this release keeps a car's own days in the live feed (#1063)
     }

@@ -96,22 +96,27 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
       pending: "NaTIS owners query pending.", no_record: "No ownership record returned.",
       not_included: "Ownership history not included in this report.", unknown: "Ownership details aren’t available to display.",
     };
-    if (d.ownership_status !== "populated") return { blocks: [], notes: [NOTE[d.ownership_status] ?? NOTE.unknown] };
+    const populated = d.ownership_status === "populated";
+    const note = populated ? [] : [NOTE[d.ownership_status] ?? NOTE.unknown];
+    // Not populated: only title holders are listed (#1087), with the status note; never owners, a count or a date.
+    const timeline: unknown[] = (Array.isArray(sum.timeline) ? sum.timeline : [])
+      .filter((e: any) => populated || e?.role === "title_holder");
+    if (!populated && !timeline.length) return { blocks: [], notes: note };
     const rows: [string, string][] = [];
-    if (Number(sum.count) > 0) rows.push(["Owners on record", `${sum.complete === false ? "At least " : ""}${sum.count}`]);
-    if (sum.last_change) rows.push(["Last change of ownership", dayMonthYear(sum.last_change)]);
-    const timeline: unknown[] = Array.isArray(sum.timeline) ? sum.timeline : [];
+    if (populated && Number(sum.count) > 0) rows.push(["Owners on record", `${sum.complete === false ? "At least " : ""}${sum.count}`]);
+    if (populated && sum.last_change) rows.push(["Last change of ownership", dayMonthYear(sum.last_change)]);
     const owners = timeline.flatMap<[string, string]>(entry => {
       if (!entry || typeof entry !== "object") return [];
       const e = entry as Record<string, unknown>;
       const date = typeof e.date_iso === "string" ? dayMonthYear(e.date_iso) : null;
       const value = [plain(e.name) ? e.name : null, date].filter(Boolean).join(" · ");
       if (!value) return [];
-      const label = e.kind === "current" ? "Current owner" : e.kind === "previous" ? "Previous owner" : "Owner";
+      const role = e.role === "title_holder" ? "title holder" : "owner"; // title holders are listed too (#1087)
+      const label = e.kind === "current" ? `Current ${role}` : e.kind === "previous" ? `Previous ${role}` : role === "owner" ? "Owner" : "Title holder";
       return [[label, value]];
     });
     const summary = [...rows, ...owners];
-    return { blocks: summary.length ? [{ rows: summary }] : [], notes: owners.length ? [] : ["Individual ownership entries aren’t available to display."] };
+    return { blocks: summary.length ? [{ rows: summary }] : [], notes: owners.length || !populated ? note : ["Individual ownership entries aren’t available to display."] };
   }
   if (o.report_type === "kredo_service_history") {
     // The server's cleaned view (core.cover_view.service_history_view), section by section (#434); a part that

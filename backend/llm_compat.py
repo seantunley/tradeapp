@@ -27,6 +27,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from core.running_costs import tokens as cost_tokens
+
 MAX_INPUT_CHARS = 60_000
 MAX_IMAGE_B64 = 8_000_000  # base64 characters of images in one request (~6 MB)
 MAX_HISTORY = 4
@@ -118,7 +120,8 @@ class LlmChat:
             message = UserMessage(text=minimise(message.text), file_contents=message.file_contents)
             reply = await self._text_ai(message)
         elif self.provider == "gemini":
-            reply = await self._gemini(message)
+            async with cost_tokens.capture("gemini", self.model, "licence_disc"):
+                reply = await self._gemini(message)
         else:
             raise RuntimeError(f"llm_compat: provider '{self.provider}' is not configured")
         # Kept masked: a reply can echo the input, and history is sent again with the next turn.
@@ -158,7 +161,8 @@ class LlmChat:
         model = chosen["models"][provider]
         if provider == "chatgpt" and image_bytes:
             raise AiUnavailable("images are not sent to the ChatGPT subscription.")
-        async with ai_guard.admitted(provider, self.user_id, self.dealership_id):
+        async with (ai_guard.admitted(provider, self.user_id, self.dealership_id),
+                    cost_tokens.capture(provider, model, self.purpose)):
             if provider == "chatgpt":
                 reply, answered = await self._chatgpt(message, model, expect)
             elif provider == "anthropic_api":
@@ -220,6 +224,7 @@ class LlmChat:
             resp = await asyncio.wait_for(client.chat.completions.create(
                 model=model, messages=messages, max_completion_tokens=self.max_tokens or DEFAULT_MAX_TOKENS),
                 API_TIMEOUT_SEC)
+            cost_tokens.observe(getattr(resp, "usage", None), getattr(resp, "model", None))
         except asyncio.TimeoutError:
             ai_guard.failed("openai_api")
             raise AiUnavailable(f"the OpenAI API did not answer within {API_TIMEOUT_SEC} seconds.") from None
@@ -267,6 +272,7 @@ class LlmChat:
             retry_options=types.HttpRetryOptions(attempts=1)))
         try:
             resp = await client.aio.models.generate_content(model=self.model, contents=contents, config=config)
+            cost_tokens.observe(getattr(resp, "usage_metadata", None), getattr(resp, "model_version", None))
         finally:
             await _close(client.aio)  # its connection pool, every path, cancellation included
         self.provider_used, self.model_used = "gemini", self.model

@@ -191,11 +191,25 @@ The admin drill-down narrows team records to one dealership. [The directory](../
 
 The user directory is restricted to administrators. A regional account remains distinct from dealer and admin accounts. Group, province and direct grants combine by union. Membership changes affect the next read. The admin preview identifies every source of access without granting additional authority.
 
-[Manager assignment](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews the live union before confirmation. The preview grants nothing. A dedicated regional user receives projected team names and roles only for authorised dealerships, with a 404 for other requests.
+[Manager assignment](../../mobile/src/features/admin-dealers/RegionalManagersPanel.tsx) previews the live union before confirmation. The preview grants nothing. Since #1081 it changes regional reporting only: a dealer's Manager and Give Cover permissions, sign-in, suspension and archive are changed on their [person page](../../mobile/src/features/admin-users/PersonPage.tsx) in Cockpit > Accounts, through the existing admin-only endpoints (`PATCH /api/admin/users/{id}/permissions`, `POST /api/admin/dealers/{id}/active`, `/password`, `/archive`, `/restore`, `DELETE /api/admin/users/{id}/mfa` with the admin's step-up). No tenancy rule changed: every one of these endpoints still requires an administrator and acts on the named account only. Since #1085 the permissions endpoint reads the stored flags locked in the same transaction as its write, so two admins (or two tabs) changing different flags on the same person at once both keep their change. The page reads the person through the admin-only `GET /api/admin/dealers/{id}/summary` (#1086), which returns that one dealer and no other account; it shows the person and offers its actions only while their home dealership is the one the admin opened. A dedicated regional user receives projected team names and roles only for authorised dealerships, with a 404 for other requests.
 
 ## Regional network performance
 
 The [regional report](../../backend/core/regional.py) intersects live dealerships with the same group, direct and province grants used by the directory. Only administrators can select the full live network. Empty assignments return zero counts. The read uses one PostgreSQL snapshot and excludes individual submissions and personal details.
+
+## Pre-membership applications (#968, in review)
+
+An [onboarding application](../modules/dealer-onboarding.md) belongs to no active dealer session. Selecting a trading name, region or referral code grants no dealer rights. The public draft endpoint requires the capability for every command after start. Submitted applications enter the platform-admin queue under Cockpit > Accounts > Applications, marked "Full application". A signed-in dealer cannot enumerate the queue or retrieve another applicant’s details. A dealership or membership is created only by a platform admin: by hand in the dealer network, or by accepting the application (#724, in review). Acceptance is explicit, admin-only and once per application (it takes the application's lock and needs it undecided). It creates a dealer account in one dealership only, with the Manager and Give Cover switches the admin chose, and never joins a dealer group or gives regional reach. Adding the person to an existing dealership needs the admin to pick it after a name clash, and that dealership must be live. The welcome email (#1130) goes only to the new account's own address, read again when it is sent. A decline note goes to the address on the application itself (recipient `{"application": id}`); it reaches no dealership and carries no reason.
+
+Application documents (#728) carry no dealer rights either: the capability reaches only its own open draft, and only platform admins read a file. On acceptance the files join the chosen dealership's `verification_documents`; dealers never see them.
+
+## Two-factor test switch: start time per account (#1129, in review)
+
+On a testing server, MFA_TEST_OFF lets the accounts in MFA_TEST_OFF_EMAILS sign in with a password only. Those sessions carry the "tst" method and count only from the time their account was last listed with the switch on. That time is kept per account (a hash of the address, never the address) in the `mfa_test_off` record of `operations_settings` and read at start-up by `load_mfa_test_since`. Adding or removing another account no longer ends anyone else's sessions: before this, any change to the list reset one shared time and signed every tester out (the owner was signed out on development on 15 Dec 2026). Turning the switch on, or listing an account again after it was removed, still starts that account from the restart, so no old session revives; turning it off still ends them all. The single time stored before this carries over when the list is unchanged. The commercial service refuses to start with the switch. Speed and cost: one small read at start-up, as before; nothing per request.
+
+## Sharing bytes across requests (#1196)
+
+The [display reader](../../backend/core/photo_store.py) can share identical immutable content after the requesting viewer passes the route's own dealership, grant and current-photo checks. A shared task cannot stand in for a scope check. [Cover list enrichment](../../backend/routes/cover.py) receives only cars already selected by the list's ownership and visibility rules. PostgreSQL returns standing counts by ID. The client receives no other agent's price or identity from this calculation.
 
 ## Revision history
 
@@ -215,4 +229,11 @@ The [regional report](../../backend/core/regional.py) intersects live dealership
 | 2026-12-13 | 3.8 | Dealer management centre (#745). |
 | 2026-12-13 | 3.9 | Regional invitations and account settings (#748). |
 | 2026-12-13 | 3.10 | Regional network performance (#751). |
-| 2026-12-14 | 3.11 | Who may add a dealership from the directory (#1049). Only this paragraph was checked. |
+| 2026-12-15 | 3.11 | Cockpit > Accounts: a dealer's own permissions and sign-in moved to their person page; reporting editor changes reporting only (#1081). Only that paragraph was checked. |
+| 2026-12-15 | 3.12 | Permission changes for one person no longer undo each other when two overlap (#1085). Only that sentence was checked. |
+| 2026-12-15 | 3.13 | The person page reads one dealer by id instead of the dealership roster (#1086). Only that paragraph was checked. |
+| 2026-12-15 | 3.14 | Full dealer applications are reviewed from Cockpit > Accounts > Applications (#968). Only the pre-membership paragraph was checked. |
+| 2026-12-15 | 3.15 | Accepting an application emails the new dealer; declining emails the applicant by application reference (#1130). Only the pre-membership paragraph was checked. |
+| 2026-12-15 | 3.16 | Two-factor test switch: start time per account (#1129). Only this section was reviewed. |
+| 2026-12-16 | 3.17 | Sharing bytes across requests (#1196, scoped review). |
+| 2026-12-14 | 3.18 | Who may add a dealership from the directory (#1049). Only this paragraph was checked. |

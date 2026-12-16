@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
@@ -49,6 +49,19 @@ async def robots():
 def _cursor(e: dict) -> str:
     at = e["at"].isoformat() if isinstance(e["at"], datetime) else e["at"]
     return f"{at}|{e['id']}"
+
+
+@router.get("/api/operations/security/wall")
+async def security_wall(response: Response, replay: bool = False, current: dict = Depends(require_admin),
+                        part: Literal["full", "local", "analytics"] = "full"):
+    """A masked 15-minute wall or one frozen 24-hour replay. No live user directory or request bodies."""
+    from core import security_wall as wall
+    response.headers["Cache-Control"] = "private, no-store"
+    if replay and part != "full":
+        raise HTTPException(422, "Replay requires one complete snapshot")
+    if part == "analytics":
+        return await wall.analytics()
+    return await wall.snapshot(db, replay, bool(current.get("security_operator")), local_only=part == "local")
 
 
 @router.get("/api/operations/security")

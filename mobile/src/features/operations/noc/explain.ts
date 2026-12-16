@@ -1,7 +1,7 @@
 /**
  * What an incident means, the evidence behind it and what to do, from the report of the server that raised it.
  * Pure, so the wording is tested without rendering. Keep the steps in line with runbooks.ts and the Operations
- * Centre document, section 7.
+ * Centre document's symptom checks in section 8.
  */
 import { limitsOf, formatClock, formatDateTime, formatMs, formatNumber, formatSpan, parseTime, serviceName, type Issue } from "../model";
 import type { Identity, Instance, Snapshot } from "../types";
@@ -186,6 +186,32 @@ export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number 
   if (issue.service === "heartbeat") return heartbeat(issue, data, nowMs);
   const { report, who, gone, raiser, live } = context(issue, data);
   const label = live ? "Serving server" : serverLabel(issue.instance, who);
+  if (issue.jobId || issue.jobState === "historical") {
+    const previous = issue.jobState === "historical";
+    const job = (previous ? data : report)?.jobs?.find(j => j.id === issue.jobId);
+    const scope = previous ? "Current API server" : label;
+    const billing = issue.jobId === "billing";
+    const pending = previous || issue.jobState === "pending";
+    return {
+      meaning: previous ? "The server that reported this failure has stopped. Its last error is historical."
+        : pending ? "Recovery needs two consecutive healthy readings for this job."
+        : billing ? "The billing sync failed. Check whether charges are waiting to reach Lago."
+        : "This job failed or missed its scheduled run.",
+      evidence: [issue.message, scope + " · " + (job?.health ?? "No current result"),
+        "Last success · " + formatDateTime(parseTime(job?.last_success)),
+        "Next scheduled check · " + formatDateTime(parseTime(job?.next_run))],
+      steps: pending ? [
+        "Check the latest run for this job. An unknown result keeps the incident open.",
+        previous ? "Confirm which server replaced it. Only retire an old server after checking all its open incidents."
+          : "Refresh after the next reading. A successful run and two healthy readings confirm recovery.",
+      ] : billing ? [
+        "Check pending and rejected charges in the Billing NOC and compare the last sync with the API logs.",
+        "For a 404, verify the Lago API address and requested record. Check the next sync before retrying any charges.",
+      ] : ["Check the job name and last error in the API logs.", "Verify the next successful run before retrying work."],
+      view: { id: "performance", label: "Open Performance" },
+      retirable: gone,
+    };
+  }
   const body =
     issue.service === "api" ? api(report, label)
       : issue.service === "database" ? database(issue, report, label)

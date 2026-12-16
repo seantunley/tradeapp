@@ -39,6 +39,7 @@ def test_api_sources_on_the_wall(monkeypatch):
     app.include_router(router)
     app.include_router(webhooks.router)
 
+    @app.get("/api/example/{item_id}")
     @app.get("/api/example")
     @app.get("/api/operations/example")
     def example():
@@ -48,7 +49,8 @@ def test_api_sources_on_the_wall(monkeypatch):
         for os in ("ios", "android"):
             assert client.get("/api/example", headers={"X-TradeApp-Platform": os}).is_success
         web = {"sec-fetch-site": "same-origin", "sec-fetch-mode": "cors"}
-        assert client.get("/api/example", headers=web).is_success
+        assert client.get("/api/example/private-value?secret=private-query", headers=web).is_success
+        assert client.get("/api/private-missing?secret=private-query", headers=web).status_code == 404
         assert client.get("/api/operations/example", headers=web).is_success
         assert client.post(CARTRUST, json={}, headers={"X-TradeApp-Platform": "ios"}).is_client_error
         assert client.post(LAGO, headers=web).status_code == 503
@@ -59,10 +61,15 @@ def test_api_sources_on_the_wall(monkeypatch):
     graph = operations_insights.topology_reading(snap, TH, 5, detail=True, wall=True)
     traffic = graph["traffic"]
     sources = traffic["sources"]
-    assert traffic["inbound"]["requests"] == 6
+    assert traffic["inbound"]["requests"] == 7
+    assert "GET (unmatched)" in {r["key"] for r in ops_telemetry.endpoints.summary()}
     assert {k: r["requests"] for k, r in sources.items()} == {"web": 1, "mobile": 2, "webhooks": 2}
     assert all(len(s["history"]) == len(traffic["series"]["api"]) == 15 for s in sources.values())
     assert "home" not in sources["web"]
+    peaks = sources["web"]["slowest_routes"]
+    assert [p["route"] for p in peaks] == ["GET /api/example/{item_id}"]
+    assert "private" not in str(peaks)
+    assert "slowest_routes" not in sources["mobile"]
     assert sources["mobile"]["breakdown"]["ios"]["requests"] == 1
     assert sources["mobile"]["breakdown"]["android"]["requests"] == 1
     assert sources["webhooks"]["breakdown"]["cartrust"]["client_errors"] == 1
@@ -219,3 +226,58 @@ def test_busy_healthy_source_cannot_mask_a_failing_peer():
     assert mobile["status"] == "failed"
     assert mobile["breakdown"]["ios"]["status"] == "healthy"
     assert mobile["breakdown"]["android"]["status"] == "failed"
+
+
+def test_slow_peer_keeps_its_own_p95_separate_from_the_combined_reading():
+    counter = Inbound()
+    counter.meter.since = NOW // 60 - 100
+    for _ in range(500):
+        counter.meter.add("ios", 200, 10, NOW)
+    for _ in range(20):
+        counter.meter.add("android", 200, 1200, NOW)
+    mobile = counter.readings(5, NOW, TH)["mobile"]
+    assert mobile["status"] == "failed" and mobile["latency_only"]
+    assert mobile["p95_ms"] < 20 and mobile["worst_peer_p95_ms"] > 1100
+
+
+def test_web_peaks_keep_one_maximum_per_route_expire_and_stay_bounded():
+    counter = Inbound()
+    request = SimpleNamespace(method="GET", headers={"x-session-transport": "cookie"})
+    for i in range(20):
+        for j in range(12):
+            counter.record(request, f"/api/route{j}", [], 200, 100 + j, NOW + i * 60)
+    now = NOW + 19 * 60
+    counter.record(request, "/api/route11", [], 503, 950, now - 60)
+    counter.record(request, "/api/route11", [], 200, 200, now)
+    counter.record(request, "/api/old", [], 200, 2000, now - 300)
+    assert len(counter.web_peaks) == ops_telemetry.WINDOW
+    assert all(len(rows) <= 5 for rows in counter.web_peaks.values())
+    peaks = counter.readings(5, now, TH, history=15)["web"]["slowest_routes"]
+    assert [p["peak_ms"] for p in peaks] == [950, 110, 109, 108, 107]
+    assert peaks[0]["status"] == 503 and peaks[0]["route"] == "GET /api/route11"
+    assert counter.slowest_web(15, now)[0]["peak_ms"] == 2000
+    assert counter.slowest_web(5, now + 300) == []
+
+
+def test_latency_alone_is_slow_but_does_not_hide_failures(monkeypatch):
+    counter = Inbound()
+    monkeypatch.setattr(operations_insights, "inbound", counter)
+    now = time.time()
+    counter.meter.since = int(now // 60) - 10
+    for _ in range(38):
+        counter.meter.add("web", 200, 1190, now)
+    snap = {"services": [], "api": {"requests": 0}, "database": {"status": "healthy", "latency_ms": 2},
+            "instance": {"id": "here"}, "observed_at": "now"}
+
+    def web():
+        graph = operations_insights.topology_reading(snap, TH, 5, detail=True, wall=True)
+        return next(node for node in graph["nodes"] if node["id"] == "web")
+
+    node = web()
+    assert node["status"] == "failed" and node["latency_only"] and "critical limit 800 ms" in node["source"]
+    snap["services"] = [{"id": "web", "source": "configured HTTPS probe", "status": "failed"}]
+    assert not web().get("latency_only")
+    snap["services"] = []
+    for _ in range(4):
+        counter.meter.add("web", 503, 1200, now)
+    assert web()["status"] == "failed" and not web().get("latency_only")

@@ -4,12 +4,12 @@
  * removed (#209). The scan link, the lists and the hand-over to Submit are the ones the app already had.
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import FileText from "lucide-react-native/icons/file-text";
 import Play from "lucide-react-native/icons/play";
-import Smartphone from "lucide-react-native/icons/smartphone";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
 import Send from "lucide-react-native/icons/send";
 import { coverList } from "../CoverList";
 
@@ -20,12 +20,13 @@ import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { decodePhoto, decodeRaw, stashScan, usableDisc } from "@/src/features/scan/discScan";
 import { VIN_RULE, vinProblem } from "@/src/utils/vin";
 import { body, TYPE } from "../fonts";
-import { NavIcon, type IconName } from "../NavIcon";
+import { NavIcon } from "../NavIcon";
 import { Page, PageControls, PageHead } from "../Page";
-import { C, radius } from "../tokens";
+import { C, HOME, vehicleColors } from "../tokens";
 import { Btn, Field, Labelled, Panel } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { CurrentCovers } from "./CurrentCovers";
+import { DiscMethodArt, type DiscMethod } from "./DiscMethodArt";
 import { maskPhone, vinCheck } from "./model";
 import { fullUrl } from "./scanLinkUrl";
 import { draftLabel, loadDrafts } from "./SavedDrafts";
@@ -133,9 +134,9 @@ function useDeskRead() {
   return { busy, error, fromScanner, fromPhoto, clear: () => setError(null) };
 }
 
-type Mode = "cam" | "phone" | "wedge" | "upload";
-const MODES: [Mode, string, IconName][] = [["phone", "My phone", "phone"], ["cam", "Camera", "camera"],
-  ["wedge", "Scanner", "barcode"], ["upload", "Upload photo", "gallery"]];
+const MODES: [DiscMethod, string][] = [
+  ["phone", "My phone"], ["cam", "Camera"], ["wedge", "Scanner"], ["upload", "Upload photo"],
+];
 const minutesLeft = (iso?: string) => { const m = iso ? Math.round((Date.parse(iso) - Date.now()) / 60000) : NaN; return m > 0 ? m : null; };
 
 /** Keyed by user and acting dealership: another one starts a fresh screen (no link, typing or lists carried over). */
@@ -157,13 +158,14 @@ function StageText({ title, text, labelFor }: { title: string; text?: string; la
 
 function GetCover() {
   const router = useRouter();
+  const compact = useWindowDimensions().width < 1160;
   const { user } = useAuth();
   const { link, send, sending } = useScanLink();
   const { data: drafts } = useScopedLoad(loadDrafts);
   const latest = drafts?.[0];
   const draftsLabel = drafts ? `Saved drafts (${drafts.length})` : "Saved drafts";
   const deskRead = useDeskRead();
-  const [mode, setMode] = useState<Mode>("phone");
+  const [mode, setMode] = useState<DiscMethod>("phone");
   const [reg, setReg] = useState("");
   const [vinText, setVin] = useState("");
   const [wedge, setWedge] = useState("");
@@ -178,9 +180,11 @@ function GetCover() {
   const stage = (() => {
     if (mode === "cam") {
       return (
-        <View style={s.gsIn}>
-          <StageText title="Hold the disc up to your camera" text="Fit it inside the circle. A laptop's built-in camera or a USB webcam both work." />
-          <Btn kind="primary" small icon="camera" label="Start camera" onPress={() => router.push("/scan" as never)} style={s.gsBtn} testID="start-camera" />
+        <View style={s.actionRow}>
+          <View style={{ flex: 1 }}>
+            <StageText title="Hold the disc up to your camera" text="Fit it inside the circle. A laptop's built-in camera or a USB webcam both work." />
+          </View>
+          <Btn kind="success" small icon="camera" label="Start camera" onPress={() => router.push("/scan" as never)} style={s.actionButton} testID="start-camera" />
         </View>
       );
     }
@@ -202,8 +206,8 @@ function GetCover() {
     if (mode === "upload") {
       return (
         <Pressable onPress={deskRead.fromPhoto} disabled={deskRead.busy} accessibilityRole="button" accessibilityLabel="Choose a photo of the disc"
-          testID="upload-disc" style={({ hovered }: any) => [s.drop, { borderColor: hovered ? C.white : C.mist }]}>
-          <NavIcon name="upload" size={28} color={C.sand} />
+          testID="upload-disc" style={({ hovered }) => [s.drop, hovered && s.dropHover]}>
+          <NavIcon name="upload" size={24} color={C.green} />
           <StageText title={deskRead.busy ? "Reading the disc…" : "Choose a photo of the disc"} text="Click to pick one from this computer" />
           {deskRead.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="desk-read-error">{deskRead.error}</Text> : null}
         </Pressable>
@@ -211,11 +215,12 @@ function GetCover() {
     }
     // My phone: the SMS scan link (BulkSMS); the details land here.
     if (!link) return (
-      <View style={s.phoneRow}>
+      <View style={s.actionRow}>
+        <View style={s.secure}><ShieldCheck color={C.green} size={22} aria-hidden /></View>
         <View style={{ flex: 1 }}>
           <StageText title="Send a secure scan link" text={`SMS to ${phone}`} />
         </View>
-        <Btn kind="primary" small onPress={send} disabled={sending} style={s.scanButton} testID="send-scan-link" accessibilityLabel="Send link"
+        <Btn kind="success" small onPress={() => void send()} disabled={sending} style={s.actionButton} testID="send-scan-link" accessibilityLabel="Send link"
           label={<><Send size={15} color={C.void} aria-hidden /><Text style={[s.draftLabel, { color: C.void }]}>{sending ? "Sending…" : "Send link"}</Text></>} />
       </View>
     );
@@ -236,7 +241,7 @@ function GetCover() {
             </>
         )}
         {link?.reconnecting ? <Text style={[TYPE.textSm, { color: C.sand }]}>Reconnecting…</Text> : null}
-        <Btn kind="primary" small block onPress={send} disabled={sending}
+        <Btn kind="success" small block onPress={() => void send()} disabled={sending}
           label={sending ? "Sending…" : "Send a new link"} testID="send-scan-link" style={s.scanButton} />
       </View>
     );
@@ -259,21 +264,25 @@ function GetCover() {
         </View>
         } />
         <View style={s.top}>
-          <Panel style={[s.entryPanel, { flex: 1.27 }]} testID="read-disc">
+          <Panel style={[s.entryPanel, { flex: 1.27 }, compact && s.compactPanel]} testID="read-disc">
             <View style={s.scanLayout}>
               <View style={s.methodArea}>
-                <Text accessibilityRole="header" style={s.scanTitle}>Read the disc</Text>
-                <View role="group" accessibilityLabel="How to read the disc" style={s.methods}>
-                  {MODES.map(([key, label, icon]) => {
+                <View style={s.scanHeading}>
+                  <NavIcon name="getCover" size={23} color={C.green} />
+                  <Text accessibilityRole="header" style={s.scanTitle}>Read the disc</Text>
+                </View>
+                <View role="group" accessibilityLabel="How to read the disc" style={[s.methods, compact && s.compactMethods]}>
+                  {MODES.map(([key, label]) => {
                     const active = mode === key;
-                    const color = active ? C.green : C.white;
                     return (
                       <Pressable key={key} role="button" accessibilityLabel={key === "phone" ? "My phone (recommended)" : label}
                         accessibilityState={{ selected: active }} aria-pressed={active} testID={`mode-${key}`}
                         onPress={() => { setMode(key); deskRead.clear(); }}
-                        style={({ hovered }) => [s.method, hovered && s.methodHover, active && s.methodOn]}>
-                        {key === "phone" ? <Smartphone size={24} strokeWidth={1.7} color={color} aria-hidden /> : <NavIcon name={icon} size={24} color={color} />}
-                        <Text style={[s.methodLabel, { color }]}>{label}</Text>
+                        style={({ hovered, pressed }) => [s.method, compact && s.compactMethod, compact && key === "upload" && s.compactUpload,
+                          hovered && s.methodHover, active && s.methodOn, pressed && s.methodPressed]}>
+                        <View style={[s.art, compact && s.compactArt]}><DiscMethodArt method={key} /></View>
+                        <Text style={[s.methodLabel, compact && s.compactLabel, active && s.activeLabel]}>{label}</Text>
+                        {active && <View style={s.selected}><NavIcon name="check" size={14} color={C.void} /></View>}
                       </Pressable>
                     );
                   })}
@@ -308,27 +317,45 @@ function GetCover() {
   );
 }
 
+const gradient = (backgroundImage: string) => Platform.OS === "web" ? { backgroundImage } : {};
+
 const s = StyleSheet.create({
   top: { flexDirection: "row", gap: 14, alignItems: "stretch" },
   draftActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   draftButton: { borderRadius: 7, minHeight: 36, paddingHorizontal: 12 },
   draftLabel: { ...body(600), fontSize: 13, lineHeight: 17, color: C.white },
   entryPanel: { minWidth: 0, padding: 14, gap: 14, justifyContent: "space-between", backgroundColor: C.ink, borderColor: C.mist },
-  scanLayout: { gap: 16 },
+  compactPanel: { paddingHorizontal: 14 },
+  scanLayout: { flexGrow: 1, justifyContent: "space-between", gap: 14 },
+  scanHeading: { flexDirection: "row", alignItems: "center", gap: 7 },
   methodArea: { minWidth: 0 },
   scanTitle: { ...body(700), fontSize: 18, lineHeight: 24, color: C.white },
   stageTitle: { ...body(700), fontSize: 14, lineHeight: 20, color: C.white },
   scanCaption: { ...body(400), fontSize: 14, lineHeight: 19, color: C.paper },
   methods: { flexDirection: "row", gap: 8, marginTop: 12 },
-  method: { flex: 1, minWidth: 0, minHeight: 76, justifyContent: "center", alignItems: "center", gap: 6, padding: 5,
-    borderRadius: radius.nav, borderWidth: 1, borderColor: C.fog, backgroundColor: C.ink },
-  methodHover: { backgroundColor: C.mist, borderColor: C.paper },
-  methodOn: { backgroundColor: `${C.green}33`, borderColor: C.green, borderWidth: 2 },
-  methodLabel: { ...body(600), fontSize: 13, lineHeight: 16, maxWidth: "100%", color: C.white, textAlign: "center" },
-  phoneRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  stage: { minWidth: 0 },
+  compactMethods: { gap: 6 },
+  method: { flex: 1, minWidth: 0, minHeight: 98, alignItems: "center", gap: 6, paddingVertical: 10, paddingHorizontal: 3,
+    borderRadius: 10, borderWidth: 1, borderColor: vehicleColors.cardBorder, backgroundColor: C.slate,
+    ...gradient("linear-gradient(160deg, #2a2e33, #1c1f23 64%, #191b1f)"), boxShadow: "inset 0 1px 0 #ffffff0d, 0 2px 4px #0003" },
+  compactMethod: { paddingTop: 16, paddingHorizontal: 0, gap: 2 },
+  compactUpload: { flex: 1.22 },
+  methodHover: { ...gradient(vehicleColors.headGradient), borderColor: HOME.hint },
+  methodOn: { backgroundColor: HOME.tiles.get.inset, borderColor: C.green,
+    ...gradient("linear-gradient(155deg, #284c40, #18332c 63%, #142924)"),
+    boxShadow: "inset 0 1px 0 #baffd823, 0 0 12px #61efac15" },
+  methodPressed: { transform: [{ scale: 0.98 }] },
+  art: { filter: "drop-shadow(0 3px 3px #0008)" },
+  compactArt: { transform: [{ scale: 0.88 }] },
+  selected: { position: "absolute", top: 5, right: 5, width: 17, height: 17, borderRadius: 9, alignItems: "center",
+    justifyContent: "center", backgroundColor: C.green },
+  methodLabel: { ...body(600), fontSize: 14, lineHeight: 18, maxWidth: "100%", color: C.white, textAlign: "center" },
+  compactLabel: { fontSize: 12 },
+  activeLabel: { color: HOME.tiles.get.light },
+  actionRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  secure: { width: 36, height: 36, borderRadius: 10, backgroundColor: C.greenTint, justifyContent: "center", alignItems: "center" },
+  actionButton: { minHeight: 38, borderRadius: 8, paddingHorizontal: 15 },
+  stage: { minWidth: 0, borderTopWidth: 1, borderTopColor: HOME.divider, paddingTop: 12 },
   gsIn: { gap: 6, alignItems: "flex-start" },
-  gsBtn: { marginTop: 8 },
   scanButton: { minHeight: 36, borderRadius: 7, marginTop: 3, paddingHorizontal: 9 },
   continueDisabled: { opacity: 1, backgroundColor: C.mist, borderColor: C.fog },
   disabledText: { color: C.paper },
@@ -337,6 +364,7 @@ const s = StyleSheet.create({
   vinField: { flex: 1.65 },
   manualLabel: { ...body(600), color: C.paper },
   manualInput: { backgroundColor: C.ink, color: C.white, minHeight: 38, borderRadius: 7, paddingHorizontal: 10, fontSize: 14 },
-  drop: { minHeight: 122, alignSelf: "stretch", justifyContent: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1,
-    borderStyle: "dashed", borderRadius: 14 },
+  drop: { alignSelf: "stretch", alignItems: "center", gap: 4, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1,
+    borderStyle: "dashed", borderColor: C.fog, borderRadius: 10 },
+  dropHover: { backgroundColor: C.greenTint, borderColor: C.green },
 });

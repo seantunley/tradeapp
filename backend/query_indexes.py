@@ -114,6 +114,42 @@ async def missing_query_indexes(db) -> list[str]:
     return sorted(name for _, name, _ in expected - present)
 
 
+async def _definitions(conn, schema: str, names: list[str]) -> dict[str, str]:
+    """What each named index or statistics object is built on, without its name or table, as Postgres writes it."""
+    rows = await conn.fetch(
+        "SELECT c.relname AS name, pg_get_indexdef(c.oid) AS def, false AS stats FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind = 'i' AND c.relname = ANY($2) "
+        "UNION ALL SELECT s.stxname, pg_get_statisticsobjdef(s.oid), true FROM pg_statistic_ext s "
+        "JOIN pg_namespace n ON n.oid = s.stxnamespace WHERE n.nspname = $1 AND s.stxname = ANY($2)", schema, names)
+    return {r["name"]: (r["def"].split(" ON ", 1)[1].rsplit(" FROM ", 1)[0] if r["stats"]
+                        else r["def"].split(" USING ", 1)[1]) for r in rows}
+
+
+async def changed_query_indexes(db) -> list[str]:
+    """Owner job only: required objects present under their name but built differently from the code (#1103), so an
+    old definition is never recorded as prepared. Postgres writes both sides: the expected ones are built on empty
+    copies of their tables in one transaction that is rolled back, so its rewriting (keywords, casts, NOT IN) can't
+    differ. One statement per table and one read per side: the job may run far from the database."""
+    schema = _ident(db._schema)
+    specs = [(coll, name, sql) for coll, fields in QUERY_INDEXES.items() for name, sql in index_specs(coll, fields)]
+    pool = await db.client._pool.get()
+    async with pool.acquire() as conn:
+        found = await _definitions(conn, db._schema, [name for _, name, _ in specs])  # missing ones: not compared
+        tx = conn.transaction()
+        await tx.start()
+        try:
+            for i, coll in enumerate(dict.fromkeys(c for c, _, _ in specs)):
+                twin = f"{schema}._expected_{i}"
+                await conn.execute(";\n".join([f"CREATE TABLE {twin} (LIKE {db[coll]._tbl})"] + [
+                    sql.replace(" CONCURRENTLY", "").format(name=_ident("_e_" + name), qname=f"{schema}.{_ident('_e_' + name)}",
+                                                            tbl=twin)
+                    for c, name, sql in specs if c == coll and name in found]))
+            expected = await _definitions(conn, db._schema, ["_e_" + name for name in found])
+        finally:
+            await tx.rollback()
+    return [name for name in found if found[name] != expected.get("_e_" + name)]
+
+
 async def ensure_query_indexes(db, only: set[str] | None = None) -> list[str]:
     """Build the missing query indexes; returns the names built."""
     if db._runtime_only:

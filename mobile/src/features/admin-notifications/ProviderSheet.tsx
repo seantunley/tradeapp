@@ -1,6 +1,6 @@
 /**
- * The side panel where an admin installs a provider's settings (#866): the outgoing mail server (SMTP) or BulkSMS.
- * "Check connection and save" signs in to the provider without sending anything; only settings that pass are saved,
+ * The side panel where an admin installs a provider's settings (#866): Postmark (#1127), the outgoing mail server
+ * (SMTP) or BulkSMS. "Check connection and save" signs in to the provider without sending anything; only settings that pass are saved,
  * so a mistake leaves the working settings in place. The password or token secret is sealed on the server and never
  * comes back: left blank, the installed one is kept, but only for the same server and account.
  *
@@ -17,7 +17,7 @@ import { Button, useAdminUi } from "@/src/features/admin-shell/ui";
 import StepUpPrompt from "@/src/features/profile/StepUpPrompt";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { sastLocaleDateString } from "@/src/utils/sast";
-import { errorText, formatFrom, parseFrom, send, type Provider, type SettingsView } from "./api";
+import { PROVIDER_NAME, errorText, formatFrom, parseFrom, send, type Provider, type SettingsView } from "./api";
 import { MONO, Note } from "./parts";
 
 type Props = {
@@ -117,14 +117,18 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
   const [from, setFrom] = useState(installed ? formatFrom(p.from_name, p.from_address) : "");
   const [bounce, setBounce] = useState(installed ? p.bounce_address || "" : "");
   const [tokenId, setTokenId] = useState("");
+  const [replyTo, setReplyTo] = useState(installed ? p.reply_to || "" : "");
+  const [stream, setStream] = useState(installed ? p.message_stream || "outbound" : "outbound");
   const [busy, setBusy] = useState(false);
   // The credentials PUT is on its way: the panel can't be closed, so its answer always lands on the panel that sent it.
   const [sending, setSending] = useState(false);
   const dismiss = () => { if (!sending) onClose(); };
   const [error, setError] = useState<string | null>(notice);
   const [stepUp, setStepUp] = useState<Factors | null>(null);
-  const email = provider === "smtp";
-  const channel = email ? "Email" : "SMS";
+  const email = provider === "smtp"; // the outgoing mail server's form
+  const postmark = provider === "postmark";
+  const channel = email || postmark ? "Email" : "SMS";
+  const title = PROVIDER_NAME[provider];
   const subtitle = installed
     ? `${channel} · installed in the cockpit${p.installed_at ? ` ${sastLocaleDateString(p.installed_at, "en-ZA", { day: "numeric", month: "short", year: "numeric" })}` : ""}`
     : p.source === "environment" || (p.source === "none" && p.environment_available)
@@ -148,6 +152,16 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
         username: username.trim(), password: password || null, from_address: f.address, from_name: f.name || "TradeAPP",
         reply_to: installed ? p.reply_to || null : null, bounce_address: bounce.trim() || null,
       };
+    } else if (postmark) {
+      const f = parseFrom(from);
+      if (!f) {
+        setError("Enter the from address as an address, or as a name and <address>.");
+        return;
+      }
+      body = {
+        revision: settings.revision, server_token: password.trim() || null, from_address: f.address,
+        from_name: f.name || "TradeAPP", reply_to: replyTo.trim() || null, message_stream: stream.trim() || "outbound",
+      };
     } else {
       body = { revision: settings.revision, token_id: tokenId.trim(), token_secret: password || null };
     }
@@ -156,7 +170,7 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
     try {
       const next = (await send(`/providers/${provider}/credentials`, "PUT", body)) as SettingsView;
       setSending(false);
-      onSaved(next, email ? "Mail server checked and saved." : "BulkSMS checked and saved.");
+      onSaved(next, email ? "Mail server checked and saved." : postmark ? "Postmark checked and saved." : "BulkSMS checked and saved.");
     } catch (e) {
       setSending(false); // released before any refresh, so the panel can be closed while it reads
       if ((e as { status?: number })?.status === 409) {
@@ -186,19 +200,38 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
       <Pressable onPress={dismiss} accessibilityLabel="Close" style={{ flex: 1, backgroundColor: c.overlay,
         flexDirection: "row", justifyContent: "flex-end" }}>
         <Pressable onPress={(e) => e.stopPropagation?.()} testID="notifications-sheet" accessibilityViewIsModal
-          accessibilityLabel={email ? "Outgoing mail server" : "BulkSMS"}
+          accessibilityLabel={title}
           style={{ width: narrow ? "100%" : 480, height: "100%", backgroundColor: c.card, borderLeftWidth: 1, borderLeftColor: c.border }}>
           <ScrollView contentContainerStyle={{ paddingHorizontal: narrow ? 18 : 24, paddingVertical: 22 }} keyboardShouldPersistTaps="handled">
             <Text accessibilityRole="header" style={{ color: c.text, fontSize: 18, fontWeight: "700", marginBottom: 4 }}>
-              {email ? "Outgoing mail server" : "BulkSMS"}
+              {title}
             </Text>
             <Text style={{ color: c.textSecondary, fontSize: 14 }}>{subtitle}</Text>
             <Note style={{ marginVertical: 12 }}>
               {email
                 ? "Mail keeps going through the current settings until the new ones pass \"Check connection\". The password is encrypted and can't be shown again."
-                : "Texts keep going through the current settings until the new ones pass \"Check connection\". The token secret is encrypted and can't be shown again."}
+                : postmark
+                  ? "Mail keeps going through the current settings until the new token passes \"Check connection\", which reads your Postmark server without sending anything. The token is encrypted and can't be shown again."
+                  : "Texts keep going through the current settings until the new ones pass \"Check connection\". The token secret is encrypted and can't be shown again."}
             </Note>
-            {email ? (
+            {postmark ? (
+              <>
+                <Input editable={!outdated} testID="notifications-postmark-token" label="Server API token" mono value={password}
+                  onChangeText={setPassword} secureTextEntry
+                  placeholder={keep ? "•••••••••••••••• (leave blank to keep)" : "From your Postmark server's API Tokens tab"}
+                  hint={keep ? "Leave blank to keep the installed token." : "Use the server token, not the account token."} />
+                <Input editable={!outdated} testID="notifications-postmark-from" label="From name and address" value={from} onChangeText={setFrom}
+                  placeholder="TradeAPP <notifications@example.co.za>" />
+                <Input editable={!outdated} testID="notifications-postmark-reply-to" label="Reply-to (optional)" mono value={replyTo}
+                  onChangeText={setReplyTo} placeholder="support@example.co.za" />
+                <Input editable={!outdated} testID="notifications-postmark-stream" label="Message stream" mono value={stream}
+                  onChangeText={setStream} placeholder="outbound"
+                  hint="Postmark's transactional stream is called outbound. Change it only if you made another one." />
+                <Note style={{ marginBottom: 12 }}>
+                  {`Verify ${domain} in Postmark (its DKIM and Return-Path records) before switching email on. The connection check proves the token; only the test email proves the from address.`}
+                </Note>
+              </>
+            ) : email ? (
               <>
                 <Input editable={!outdated} testID="notifications-smtp-host" label="Server" mono value={host} onChangeText={setHost}
                   placeholder="mail.example.co.za" />
@@ -247,8 +280,8 @@ function ProviderForm({ provider, settings, onClose, onSaved, onRemove, onStale,
               )}
             </View>
             <Note tone="warn" style={{ marginBottom: 14 }}>
-              {email
-                ? "Removing these settings pauses email. Switching to the Railway settings is a separate, confirmed step."
+              {email || postmark
+                ? "Removing these settings pauses email if they are the ones sending it. Switching provider, or to the Railway settings, is a separate, confirmed step."
                 : "Removing these settings pauses SMS. Switching to the Railway settings is a separate, confirmed step."}
             </Note>
             {error ? (

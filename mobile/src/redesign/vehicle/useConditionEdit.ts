@@ -4,10 +4,14 @@ import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
 import { sendWithUploads } from "@/src/utils/photoUploads";
 import type { MarkedPanel } from "@/src/features/submit/options";
+import type { Area } from "../submit/model";
 
 type ReconLine = { body_panel?: string; category?: string | null; label?: string | null; area?: string | null; description?: string | null; amount_zar?: number | null };
-type ConditionSnapshot = {
+/** The four areas' stored 1-10 ratings, behind the overall word (#1037). */
+export type AreaRatings = Record<`${Area}_condition`, number | null>;
+type ConditionSnapshot = AreaRatings & {
   revision: number;
+  unseen: boolean;
   overall_condition: string | null;
   service_history: string | null;
   extras_fitted: string[] | null;
@@ -19,7 +23,7 @@ type ConditionSnapshot = {
   condition_edited_at: string | null;
   body_panels_edited_at: string | null;
 };
-export type ConditionPatch = Partial<Pick<ConditionSnapshot, "overall_condition" | "service_history"
+export type ConditionPatch = Partial<Pick<ConditionSnapshot, keyof AreaRatings | "overall_condition" | "service_history"
   | "extras_fitted" | "extras_other" | "marked_panels">> & {
   panel_photos?: Record<string, string>;
   reconditioning_items?: (Pick<ReconLine, "category" | "area" | "amount_zar"> & { index?: number })[];

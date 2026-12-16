@@ -239,7 +239,14 @@ def _mail(monkeypatch):
 
 
 async def _install(api, revision=0, **extra):
-    return await api.put(f"{BASE}/providers/smtp/credentials", headers=strong(), json={**INSTALL, "revision": revision, **extra})
+    """Installs the mail server settings and, the first time, makes it the email provider (Postmark is the default
+    since #1127). The returned response is the install's own."""
+    r = await api.put(f"{BASE}/providers/smtp/credentials", headers=strong(), json={**INSTALL, "revision": revision, **extra})
+    if r.status_code == 200 and r.json()["channels"]["email"]["provider"] != "smtp":
+        chosen = await api.patch(f"{BASE}/settings", headers=strong(),
+                                 json={"revision": r.json()["revision"], "email_provider": "smtp"})
+        assert chosen.status_code == 200, chosen.text
+    return r
 
 
 async def _drain():

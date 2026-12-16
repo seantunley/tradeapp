@@ -70,13 +70,15 @@ def test_process_upload_keeps_a_clean_phone_jpeg_and_bounds_the_rest():
 
 
 def test_two_concurrent_misses_of_one_photo_are_counted_once(monkeypatch):
-    """#561 review: two requests that miss the cache for the same photo at once both read it, but it is cached and
-    counted once, so the cache's byte count stays true and its bound holds."""
+    """Overlapping viewers need just one storage read and one entry in the byte budget."""
     import asyncio
     from core import photo_store
 
+    reads = []
+
     class SlowBlobs:
         async def get(self, key):
+            reads.append(key)
             await asyncio.sleep(0.01)  # both requests are waiting here at once
             return (b"x" * 1000, "image/webp")
 
@@ -88,7 +90,45 @@ def test_two_concurrent_misses_of_one_photo_are_counted_once(monkeypatch):
         return await asyncio.gather(photo_store.display_bytes("display/a"), photo_store.display_bytes("display/a"))
 
     a, b = asyncio.run(both())
+    assert reads == ["display/a"] and not photo_store._READS
     assert a == b and photo_store._CACHED == [1000] and list(photo_store._CACHE) == ["display/a"]
+
+
+def test_a_cancelled_viewer_does_not_abort_the_other_and_failures_can_retry(monkeypatch):
+    import asyncio
+    import pytest
+    from core import photo_store
+
+    async def scenario():
+        started, release = asyncio.Event(), asyncio.Event()
+        reads = []
+
+        async def read(key):
+            reads.append(key)
+            started.set()
+            await release.wait()
+            if len(reads) == 1:
+                raise OSError("storage unavailable")
+            return b"ok", "image/webp"
+
+        monkeypatch.setattr(photo_store.BLOBS, "get", read)
+        monkeypatch.setattr(photo_store, "_CACHE", photo_store.OrderedDict())
+        monkeypatch.setattr(photo_store, "_CACHED", [0])
+        key = "display/retry"
+        first = asyncio.create_task(photo_store.display_bytes(key))
+        await started.wait()
+        second = asyncio.create_task(photo_store.display_bytes(key))
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        release.set()
+        with pytest.raises(OSError):
+            await second
+        assert not photo_store._READS
+        assert await photo_store.display_bytes(key) == (b"ok", "image/webp")
+        assert reads == [key, key]
+
+    asyncio.run(scenario())
 
 
 def test_photo_and_download_grants_never_reach_the_access_log():

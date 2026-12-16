@@ -21,7 +21,9 @@ import { useCockpitColors } from "@/src/theme/cockpit";
 const EMPTY_INVITE = { first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" };
 
 /** Dealer list state and loading, creating dealerships, inviting users and confirmations. */
-export function useDealersData(dealershipId?: string, initialArchived = false, enabled = true) {
+/** `enabled` false: nothing is read; after a create or invite, `onChanged` is called instead of reloading the list
+ *  (the Accounts page, #1081, uses only the modals and re-reads its own bounded lists). */
+export function useDealersData(dealershipId?: string, initialArchived = false, enabled = true, onChanged?: () => void) {
   const _themeColors = useCockpitColors();
   // Platform-gated palette: web admin cockpit renders on charcoal; native
   // keeps the existing theme-driven palette so the native Dealers route
@@ -149,6 +151,12 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
   };
   const load = useCallback(
     async (withArchived: boolean) => {
+      onChanged?.();
+      if (!enabled) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
       try {
         const params = new URLSearchParams();
         if (withArchived) params.set("include_archived", "true");
@@ -173,7 +181,7 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
         setRefreshing(false);
       }
     },
-    [dealershipId]
+    [dealershipId, enabled, onChanged]
   );
   useFocusEffect(
     useCallback(() => {

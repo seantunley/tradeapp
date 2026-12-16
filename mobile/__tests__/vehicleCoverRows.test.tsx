@@ -39,7 +39,7 @@ const phone = (deal: any) => render(<>{covers.map((c) => (
     can={deal?.done == null && coverResult(c, deal) == null} onSell={() => {}} onDecline={() => {}} />
 ))}</>);
 
-describe.each([["desktop", desktop], ["phone", phone]])("%s cover rows on a closed deal", (_layout, show) => {
+describe.each([["desktop", desktop], ["shared phone layout", phone]])("%s cover rows on a closed deal", (_layout, show) => {
   it.each(deals)("%s: each cover says what became of it, and none is Highest", async (_name, deal, texts) => {
     await show(deal);
     for (const [id, text] of Object.entries(texts)) expect(screen.getByTestId(`cover-result-${id}`).props.children).toBe(text);

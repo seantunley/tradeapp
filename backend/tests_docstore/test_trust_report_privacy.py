@@ -87,7 +87,9 @@ CARTRUST = {
     "pdf_download_url": LINK,
 }
 TIMELINE = {"count": 3, "last_change": "2024-09-18", "timeline": [
-    {"name": f"TIMELINEOWNER {ID_1}", "kind": "current", "date_iso": "2024-09-18"},
+    {"name": f"TITLEBANK {ID_3}", "kind": "current", "role": f"title_holder {ID_2}", "date_iso": "2024-09-18"},
+    {"name": f"TITLEFINANCE {ID_3}", "kind": "previous", "role": "title_holder", "date_iso": "2024-09-18"},
+    {"name": f"TIMELINEOWNER {ID_1}", "kind": "current", "role": "owner", "date_iso": "2024-09-18"},
     {"name": f"SECONDOWNER (tel {PHONE_SPACED}, {EMAIL})", "kind": "previous", "date_iso": "2023-05-23"},
     {"name": "THIRDOWNER", "kind": f"previous {ID_2}", "date_iso": f"2021-03-05 {PASSPORT}"},
 ]}
@@ -175,7 +177,8 @@ def test_no_private_value_reaches_the_report_by_any_path(shape):
     # None of the loose fields is printed, whatever it is called.
     assert "LOOSESURNAME" not in text and "no_data" not in text and "retryable" not in text
     # What a dealer may see is still there: owners' names, initials, dates and status; the vehicle's own details.
-    for visible in ("TIMELINEOWNER", "SECONDOWNER", "THIRDOWNER", "Current", "Previous", "18 Sep 2024", "23 May 2023",
+    for visible in ("TITLEFINANCE", "Title holder",  # title holders are listed with their type (#1087)
+                    "TIMELINEOWNER", "SECONDOWNER", "THIRDOWNER", "Current", "Previous", "18 Sep 2024", "23 May 2023",
                     "VISIBLEOWNER", "LISTOWNER", "JQ", "LM", "2024-09-18", "CURRENT", "JSAGJB74V00164500", "MATCH",
                     "Jimny 2021", "Rear Left", "VISIBLEREPAIRER", "SALGS2SE5LA000001", "84089 km",
                     "Brake fluid", "VISIBLESUMMARY", "GENERICNAME", "VISIBLENOTE", "[hidden]",
@@ -218,6 +221,17 @@ def test_a_report_with_nothing_private_is_printed_in_full():
     text = _text(sub, [])
     assert "POLICE INTEREST" in text and "No thefts, vehicle OK" in text
     assert "[hidden]" not in text and "not shown" not in text
+
+
+def test_the_owner_count_never_counts_title_holders():
+    """#1087 review: the heading counts owners only; a stored zero stays zero; a missing count counts owner rows."""
+    bank = {"name": "TITLEBANK", "kind": "current", "role": "title_holder", "date_iso": "2024-09-18"}
+    owner = {"name": "ONLYOWNER", "kind": "current", "role": "owner", "date_iso": "2024-09-18"}
+    clean = {"pdf_sections": {}}
+    title_only = _text(_sub(clean, {"count": 0, "timeline": [bank, {**bank, "name": "TITLEFINANCE"}]}), [])
+    assert "0 owners on record" in title_only and "TITLEFINANCE" in title_only
+    no_count = _text(_sub(clean, {"timeline": [bank, owner, {**bank, "name": "TITLEFINANCE"}]}), [])
+    assert "1 owner on record" in no_count and "3 owners" not in no_count
 
 
 def test_long_lists_are_cut_and_the_report_says_so():

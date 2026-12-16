@@ -121,6 +121,16 @@ class _PanelMap(Flowable):
             y -= 19
 
 
+def fault_count(sub: dict):
+    """How many parts the sections below list with a fault (#1037): not an all-clear, a measurement on its own or a
+    detailing service. None when the stored marks are invalid, as those sections are then left out."""
+    try:
+        marks = clean_panels(sub.get("marked_panels"))
+    except ValueError:
+        return None
+    return sum(1 for m in marks if m["state"] not in (None, "No issues found") and m["panel"] not in DETAILING)
+
+
 def add_panels(ctx):
     if ctx.unseen or not ctx.sub.get("marked_panels"):
         return

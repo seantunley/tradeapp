@@ -7,7 +7,8 @@
  * and what to do about it (no connection, signed out, no permission, busy, a conflicting change and so on).
  */
 export type ToastKind = "success" | "error" | "warning" | "info";
-export type Toast = { id: number; kind: ToastKind; title: string; detail?: string; hint?: string };
+type SuccessMark = "deal" | "cover";
+export type Toast = { mark?: SuccessMark; id: number; kind: ToastKind; title: string; detail?: string; hint?: string };
 
 const MAX = 4;
 const listeners = new Set<(list: Toast[]) => void>();
@@ -18,9 +19,9 @@ function emit() {
   listeners.forEach((fn) => fn(list));
 }
 
-function show(kind: ToastKind, title: string, detail?: string, hint?: string): number {
+function show(kind: ToastKind, title: string, detail?: string, hint?: string, mark?: SuccessMark): number {
   const id = nextId++;
-  list = [...list, { id, kind, title, detail: detail || undefined, hint: hint || undefined }].slice(-MAX);
+  list = [...list, { id, kind, title, ...(mark ? { mark } : {}), detail: detail || undefined, hint: hint || undefined }].slice(-MAX);
   emit();
   return id;
 }
@@ -57,7 +58,7 @@ export function describeError(cause: unknown, fallback?: string): { detail?: str
 
 export const toast = {
   /** A save or action that worked. Say what changed: toast.success("Saved", "Company details updated."). */
-  success: (title: string, detail?: string) => show("success", title, detail),
+  success: (title: string, detail?: string, mark?: SuccessMark) => show("success", title, detail, undefined, mark),
   /** Something the user should know (copied, queued, nothing to do). */
   info: (title: string, detail?: string) => show("info", title, detail),
   /** Needs attention but nothing failed: a missing field, a limit reached. */

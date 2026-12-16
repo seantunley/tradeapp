@@ -3,8 +3,15 @@
  */
 import { dayMonthYear } from "./format";
 
-/** The live feed (#454): a loaded car is in Give cover for 14 days from loading; covers stay open until the outcome. */
+/** The live feed (#454): a loaded car is in Give cover for 14 days from loading, or the 1 to 30 its dealer chose
+ *  (`feed_days`, #1063); covers stay open until the outcome. */
 export const FEED_DAYS = 14;
+export const MAX_FEED_DAYS = 30;
+/** The days as typed on Submit: a whole number from 1 to 30, or null. */
+export const feedDaysOf = (typed: string) => {
+  const days = /^\d+$/.test(typed) ? Number(typed) : 0;
+  return days >= 1 && days <= MAX_FEED_DAYS ? days : null;
+};
 
 /**
  * When the car leaves the live feed, in ms. The server's `feed_until` is the answer (#455, sent with every car in the
@@ -14,7 +21,7 @@ export function feedUntil(s: Record<string, any> | null | undefined): number | n
   const sent = Date.parse(s?.feed_until ?? "");
   if (!Number.isNaN(sent)) return sent;
   const made = Date.parse(s?.created_at ?? s?.submitted_at ?? "");
-  return Number.isNaN(made) ? null : made + FEED_DAYS * 86_400_000;
+  return Number.isNaN(made) ? null : made + (s?.feed_days ?? FEED_DAYS) * 86_400_000;
 }
 
 /** "In the live feed until 12 Dec 2026" or "No longer in the live feed" (prototype `feedLine`). A server that says the

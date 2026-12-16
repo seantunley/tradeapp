@@ -1,0 +1,217 @@
+import React, { useRef, useState } from "react";
+import { ScrollView, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { km, rand } from "../format";
+import { phone as p, PhoneCard, PhoneHeader, Disclosure } from "../Phone";
+import { TrustReportButton } from "../TrustReportButton";
+import { Btn } from "../ui";
+import { conditionLabel, serviceLabel } from "../vehicle/model";
+import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
+import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
+import { timeLeft, type GiveCar } from "./filters";
+import { Gallery } from "./OpenCar";
+import type { CarDetail } from "./useCarDetail";
+import type { Give } from "./useGiveCover";
+import { reconTotal } from "./view";
+
+export type FeedOpening = {
+  listing?: GiveCar;
+  ready: (id: string) => void;
+  back: () => void;
+  go: (id: string) => void;
+  price: boolean;
+  pending: React.RefObject<(() => boolean) | null>;
+  declined: boolean;
+  saved: Give["savedCars"];
+  takes: boolean;
+  reload: () => void;
+};
+
+export function AppDetail({
+  d,
+  id,
+  title,
+  now,
+  queue,
+  go,
+  back,
+  feed,
+  onTrust,
+  onReports,
+  listings,
+  cover,
+  decline,
+}: {
+  d: CarDetail;
+  id: string;
+  title: string;
+  now: number;
+  queue: string[];
+  go: (id: string) => void;
+  back: () => void;
+  feed?: FeedOpening;
+  onTrust: () => void;
+  onReports: () => void;
+  listings: React.ReactNode;
+  cover: React.ReactNode;
+  decline?: () => void;
+}) {
+  const scroll = useRef<ScrollView>(null);
+  const [zoom, setZoom] = useState(false);
+  const priceAt = useRef<number | null>(null);
+  const bodyAt = useRef<number | null>(null);
+  const jump = useRef(feed?.price);
+  const sub = d.sub;
+  const ready = feed?.ready;
+  const index = queue.indexOf(id);
+  const following = index >= 0 ? queue[index + 1] : undefined;
+  // Give the current car the first frame. A quick Next still opens from the live feed.
+  React.useEffect(() => {
+    if (!ready || sub?.id !== id || !following) return;
+    const prepare = () => ready(id);
+    if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
+      const task = requestIdleCallback(prepare, { timeout: 250 });
+      return () => cancelIdleCallback(task);
+    }
+    const timer = setTimeout(prepare, 32);
+    return () => clearTimeout(timer);
+  }, [id, sub?.id, ready, following]);
+  const step = (i: number) => {
+    if (!d.pending() && queue[i]) go(queue[i]);
+  };
+  const total = reconTotal(sub);
+  const left = timeLeft({ id, open_until: d.feedUntil, can_place_cover: d.canPlace }, now);
+  const navigation = index >= 0 && queue.length > 1;
+  const jumpToPrice = () => {
+    if (priceAt.current == null || bodyAt.current == null) return;
+    jump.current = false;
+    scroll.current?.scrollTo({ y: Math.max(0, bodyAt.current + priceAt.current - 10), animated: false });
+  };
+  return (
+    <SafeAreaView edges={["top", "bottom"]} style={p.frame} testID="cover-car">
+      <PhoneHeader
+        title="Give cover"
+        back={() => {
+          if (!d.pending()) back();
+        }}
+        right={
+          <View style={p.row}>
+            {feed ? <Bookmark id={id} saved={feed.saved} /> : null}
+            {navigation ? (
+              <VehicleActions title={title} locked={d.busy} skip={() => step((index + 1) % queue.length)} />
+            ) : null}
+          </View>
+        }
+      />
+      <ScrollView
+        ref={scroll}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 18 }}
+        onContentSizeChange={() => {
+          if (jump.current) jumpToPrice();
+        }}
+      >
+        <Gallery
+          sub={sub}
+          title={title}
+          thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
+          warmNext
+          height={190}
+          thumbs={false}
+          flat
+          preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
+        />
+        <View
+          style={[p.page, { gap: 10 }]}
+          onLayout={(e) => {
+            bodyAt.current = e.nativeEvent.layout.y;
+            if (jump.current) jumpToPrice();
+          }}
+        >
+          <View style={p.row}>
+            <Text style={[p.meta, p.grow]}>{sub.reference}</Text>
+            <Text style={p.meta}>{left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}</Text>
+          </View>
+          <IdentityHeading car={sub} />
+          {feed?.declined && !d.mine ? <Text style={p.meta}>Previously declined by you</Text> : null}
+          <View>
+            <Disclosure
+              title="Condition & recon"
+              summary={[conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ")}
+              testID="condition-recon"
+            >
+              <ConditionService sub={sub} compact section="condition" />
+              <Recon sub={sub} />
+            </Disclosure>
+            <TrustReportButton
+              block
+              simple
+              preview
+              waiting={d.historyArriving}
+              testID="open-trust-report"
+              onPress={onTrust}
+            />
+          </View>
+          <TradeFigures car={sub} />
+          <View
+            testID="cover-panel"
+            onLayout={(e) => {
+              priceAt.current = e.nativeEvent.layout.y;
+              if (jump.current) jumpToPrice();
+            }}
+          >
+            <PhoneCard>
+              <Text style={p.label}>Your cover</Text>
+              {cover}
+            </PhoneCard>
+          </View>
+          <View>
+            <Disclosure title="Identity & mileage" summary={km(sub.mileage)}>
+              <Identity sub={sub} columns={2} />
+              <MileageIndicator sub={sub} />
+            </Disclosure>
+            <Disclosure title="Service & recalls" summary={serviceLabel(sub) ?? undefined}>
+              <ConditionService sub={sub} compact section="service" />
+              <Recalls sub={sub} />
+            </Disclosure>
+            <Disclosure title="Market & listings" summary="Compare">
+              <TuValues sub={sub} />
+              {listings}
+            </Disclosure>
+            <Btn
+              small
+              kind="link"
+              label={d.reports.length ? `VIN reports · ${d.reports.length} ordered` : "VIN reports · None ordered"}
+              onPress={onReports}
+              testID="open-reports"
+              style={{ minHeight: 48, alignSelf: "flex-start" }}
+            />
+          </View>
+          {navigation ? (
+            <Pager
+              index={index}
+              total={queue.length}
+              locked={d.busy}
+              go={step}
+              center={
+                <Btn kind="link" small label="Your cover ↑" onPress={jumpToPrice} style={{ minHeight: 44 }} />
+              }
+            />
+          ) : null}
+          {decline ? (
+            <Btn
+              kind="link"
+              small
+              label="Decline this car"
+              onPress={decline}
+              disabled={d.busy}
+              testID="cover-decline"
+              style={{ minHeight: 44 }}
+            />
+          ) : null}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

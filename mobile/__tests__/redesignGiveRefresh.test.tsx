@@ -1,7 +1,7 @@
 /** Give cover browse (#211, review #233): refresh on focus and foreground, per user and dealership, errors with Retry. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { sortGive } from "@/src/redesign/give/filters";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
@@ -78,8 +78,8 @@ describe("Give cover refresh", () => {
     await settle(["e1.cc", "e1.cc", "e1.cc"]);
   });
 
-  it("combines saved waiting and given cars on desktop, then drops them on dealership switch", async () => {
-    mockDesktop = true;
+  it.each(["desktop", "installed app"])("combines saved waiting and given cars on %s, then drops them on dealership switch", async mode => {
+    mockDesktop = mode === "desktop";
     const { result, rerender } = await renderHook(() => useGiveCover());
     await answer("first", { saved_ids: ["first-w", "first-g"] });
     expect(result.current.savedN).toBe(2);
@@ -94,11 +94,16 @@ describe("Give cover refresh", () => {
     expect(result.current.res).toEqual([]);
   });
 
-  it("keeps the phone's saved filter scoped to the current list", async () => {
-    const { result } = await renderHook(() => useGiveCover());
-    await answer("first", { saved_ids: ["first-w", "first-g"] });
-    await act(() => result.current.setSavedOnly(true));
-    expect(result.current.res.map(car => car.id)).toEqual(["first-w"]);
+  it("combines saved vehicles in the phone browser without additional list reads", async () => {
+    const original = Platform.OS;
+    Platform.OS = "web";
+    try {
+      const { result } = await renderHook(() => useGiveCover());
+      await answer("first", { saved_ids: ["first-w", "first-g"] });
+      await act(() => result.current.setSavedOnly(true));
+      expect(result.current.res.map(car => car.id).sort()).toEqual(["first-g", "first-w"]);
+      expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    } finally { Platform.OS = original; }
   });
   it("loads on focus as a visit, and again on every return to the tab", async () => {
     const { result } = await renderHook(() => useGiveCover());
