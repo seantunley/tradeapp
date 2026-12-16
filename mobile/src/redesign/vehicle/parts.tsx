@@ -65,11 +65,13 @@ export function Contact({ name, phone }: { name: string; phone?: string | null }
       <RoundLink icon="phone" label={`Call ${name} on ${phone}`} onPress={ask} testID="contact-call" />
       <RoundLink icon={<WhatsAppLogo size={18} color={C.whatsapp} />} label={`WhatsApp ${name}`} href={waHref(phone)} />
       {asking ? (
-        <Sheet open title={`Call ${name}`} titleDetail={phone} onClose={() => setAsking(false)} icon="phone" testID="call-choice"
+        <Sheet open title={`Call ${name}`} onClose={() => setAsking(false)} icon="phone" testID="call-choice"
           actions={<>
             <Btn block kind="graphite" icon="phone" label="Phone call" onPress={() => go(telHref(phone))} testID="call-choice-phone" />
             <Btn block kind="graphite" icon="chat" iconColor={C.whatsapp} label="WhatsApp" onPress={() => go(waHref(phone))} testID="call-choice-whatsapp" />
-          </>} />
+          </>}>
+          <Text style={[TYPE.textMd, { color: C.sand }]}>{phone}</Text>
+        </Sheet>
       ) : null}
     </>
   );
