@@ -186,6 +186,14 @@ ENTRIES: tuple = (
            "Independent copy of FIELD_ENCRYPTION_KEY and its historical keys.", ("account",),
            "Add the new Railway key to the verify record before its first write. Retain every key needed by stored points "
            "and confirm restore and reconciliation before retiring an old key.", provider="AWS"),
+    _entry("kit-deposit", "data", "Development kit upload credential",
+           "KIT_ACCESS_ID and KIT_ACCESS_SECRET allow new sealed objects in the dedicated deposit bucket only.",
+           ("account",), "Replace on the private scheduled Railway writer only. Verify a new point before retiring "
+           "the previous pair. Never put this credential on the application or verifier.", provider="AWS"),
+    _entry("kit-key", "data", "Development kit wrapping key",
+           "The Railway writer has only KIT_PUBLIC_DER. The private key remains in KMS for isolated verification.",
+           ("account",), "Create a new key and a matching verifier before changing the writer. Preserve the prior "
+           "key and verifier for older kits. Confirm both generations before retiring the old path.", provider="AWS"),
     _entry("archive-kms", "data", "Recovery archive encryption key",
            "KMS key in Cape Town for encrypted development points.", ("account",),
            "Rotate in KMS. Keep prior keys enabled until the last dependent point expires and verify historical replay.",

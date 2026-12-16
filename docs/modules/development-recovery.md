@@ -76,6 +76,43 @@ Each task writes structured start and outcome events with an attempt identifier.
 
 [Backup NOC implementation and activation](backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Development configuration recovery · #1197
+
+The [private Railway writer](../../infrastructure/recovery/kit/capture.mjs) uses explicit references to
+19 development app settings, including the active field key ring, MFA and token encryption keys,
+audit and document signing material, and the media and identity settings listed in the source.
+It excludes account passwords, session credentials, provider access tokens and database URLs.
+It does not capture provider settings, previous audit key variables, the database itself or an entire environment.
+Keep an independent record of the missing provider setup and offline key custody.
+
+The job has no listener. At 23:15 UTC it encrypts the selected JSON with a random AES-256-GCM key.
+The bucket, format, stage and point are authenticated. The writer wraps the random key with the
+dedicated KMS RSA-3072 public key using OAEP SHA-256. Its only cloud permission is a conditional
+new-object upload under sealed/. Encrypted kits expire after 30 days with two days for noncurrent
+versions. This is separate from database recovery and from the public web build.
+
+Run `node --test infrastructure/recovery/kit/test.mjs` then render the separate CloudFormation template
+using `node infrastructure/recovery/kit/template.cjs`. Review the generated policy and use a dedicated
+development stack with ReportBucket set to the recovery vault and ScheduleState initially DISABLED.
+The key and bucket are retained on stack deletion. Deploy capture.mjs as a scheduled Bun function.
+Use KIT_BUCKET and KIT_PUBLIC_DER (base64 SPKI), the dedicated deposit credentials in the register
+and service references for the listed settings. Never supply the full environment. On key rotation
+keep the matching historical verifier and key until dependent kits expire.
+
+At 23:45 UTC the [verifier](../../infrastructure/recovery/kit/verify.cjs) decrypts the latest kit in memory and
+validates the exact field set, stage, timing and selected formats. Only that path publishes state/kit.json.
+For an isolated replay, invoke the verifier with a JSON object containing just run and the chosen
+point from sealed/. It returns only aggregate evidence. A replay cannot refresh the receipt, write
+settings, or promote a system. A failed check leaves the previous receipt to age. Check job exits
+separately from the hourly NOC reading. Never log restored settings. A successful drill confirms
+decryption and structural validity. It does not start a new app or validate every signing key.
+A live recovery still requires operator-controlled reprovisioning and a separate application test.
+
+Enable the two schedules only after a successful capture, latest test and historical replay.
+Disable both schedules to pause. Review key custody, bucket size, Railway usage and invocation
+costs periodically. The job uses one short writer run, one verifier invocation and one encrypted
+object per day. No dashboard request triggers a provider job.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -83,6 +120,7 @@ Each task writes structured start and outcome events with an attempt identifier.
 | 2026-12-15 | 1.0 | Added opt-in development recovery, restore monitoring and read continuity for #1158. |
 | 2026-12-15 | 1.1 | Updated the format, three task roles and activation steps for #1162. In review. |
 | 2026-12-15 | 1.2 | Monitoring and isolated verification (#1168, scoped review). |
+| 2026-12-16 | 1.3 | Added a separate development configuration kit and isolated replay (#1197). |
 
 ## Review checks for #1158
 

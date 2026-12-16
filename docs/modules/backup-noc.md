@@ -41,7 +41,7 @@ flowchart TD
 | Railway | 15 min | [Read-only inventory](../../backend/core/backup_providers.py) checks two named volume instances for retained snapshots and schedules. A stateless API needs deployment configuration and source control, not a volume snapshot. |
 | Frontend | 15 min | Read the archive, verification and isolated deployment receipts separately. Compare both commit and digest before showing a test result. |
 | Legacy Vercel | 15 min | Read the assigned production target in the configured project, even when that project serves a development environment. Show the preceding READY build in 20 production results and its [rollback candidate flag](https://vercel.com/docs/rest-api/deployments/list-deployments). An absent or negative flag needs review. Verify domain history, plan eligibility, environment and API compatibility before any rollback. |
-| Recovery kit | 1 h | An optional external configuration backup writer can provide a sealed-copy receipt. Without a writer there is no configuration backup claim. |
+| Recovery kit | 1 h | The [independent verifier](../../infrastructure/recovery/kit/verify.cjs) writes a receipt after an in-memory check. The timestamp is the capture time. An older replay cannot refresh it. |
 
 ## Data model
 
@@ -138,6 +138,7 @@ The independent API cannot operate if its monitoring store is unavailable. Statu
 | 15 December 2026 | #1168 adds independent monitoring and operator evidence on the #1164 source base. Development activation remains separate. |
 | 16 December 2026 | #1176 adds frontend report checks, incident timing and isolated drill warnings. |
 | 16 December 2026 | #1185 distinguishes a disabled collector from a routing failure or an unavailable monitoring database. |
+| 16 December 2026 | #1197 documents the sealed configuration receipt and its limits. |
 | 16 December 2026 | #1190 separates Neon snapshots and offsite recovery in the coverage table, progress ring and provider filters. |
 
 ## Review and operation · #1168
