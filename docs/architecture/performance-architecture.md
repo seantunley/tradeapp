@@ -129,6 +129,34 @@ An isolated fixture with 100 cars and 1,000 active offers reduced the count resu
 
 In an isolated two-photo simulation with 128 KiB per image, 424 ms per load and 600 ms of viewing before Next, the remaining simulated network wait went from 424 ms to zero. Both paths used 256 KiB after Next. Stopping on the first photo used 128 KiB before and up to 256 KiB after. Device timing and actual image sizes vary.
 
+## One car ahead on the phone feed (#1237)
+
+The phone feed moves the next thumbnail decode and summary render earlier. Preparation makes no request and holds at most one additional preview. Its image must be an existing inline JPEG, PNG or WebP string no larger than 512 KiB. The preview needs device memory for the decoded image. Closing, losing focus or switching dealers discards the detail layer. The full detail request still starts on selection so fresh permissions determine actions and pricing.
+
+In a local React Native test renderer with phone web selected, two warmups and 11 measured openings per revision, the median initial open went from 21.26 to 28.60 ms. The median Next render went from 10.47 to 8.79 ms. The destination reused an already loaded image in 11 of 11 trials, previously zero. Both used one 65,874-byte synthetic detail response after the tap and zero detail bytes before it. These are component timings with simulated loads. They exclude device image decoding, network time and painting.
+
+The timings above describe the initial implementation at `507579f7`. The review change schedules preparation during idle time. The [phone tests](../../mobile/__tests__/nativeDealer.test.tsx) cover both a tap before preparation runs and reuse of a prepared image.
+
+### Give Cover refresh cost (#1240)
+
+The [local route test](../../backend/tests_docstore/test_give_cover_lists.py) used 24 synthetic JPEG thumbnails across Waiting, Given and Declined. One warmed run with PostgreSQL and the in-process API gave the following totals for three concurrent reads.
+
+| Read | JSON bytes | Combined Accept value bytes | Elapsed |
+| --- | ---: | ---: | ---: |
+| Original | 377,690 | 9 | 50.9 ms |
+| First with image keys | 378,914 | 81 | 55.1 ms |
+| Repeat with 24 matches | 11,442 | 2,457 | 39.7 ms |
+
+The first response adds keys. A repeat saves image transfer and parsing while retaining all database reads and image checks. Only 96 images and 4 MiB of image text fit across dealer lists. Misses still travel inline. These figures exclude compression, network transit and phone rendering.
+
+### Busy Give Cover lists (#1240 review)
+
+The 24-image measurement above used the original shared key list. Sending only each tab's keys now takes 873 bytes across those same three Accept values. The small sample fits entirely in memory.
+
+The [busy-list test](../../mobile/__tests__/nativeDealer.test.tsx) simulates 150 Waiting, 300 Given and 600 Declined cars with 32 KiB of base64 per image and the API's 96-key limit per list. The original cache retained only the last response. Waiting lost every match in four of six completion orders. With the shared 96-entry budget split between groups, all six orders retained the first 64 Waiting images and 16 each from Given and Declined when no other page was cached. Combined Accept values fell from 9,585 to 3,249 bytes. Both designs reuse 96 of 1,050 images here. The gain is predictable coverage at the top of Waiting and smaller requests.
+
+With Declined finishing last, median local mock response creation and client processing took 0.230 ms before and 0.352 ms after across 101 repeats following 30 warmups. This excludes network, JSON decoding and device rendering. [The memory test](../../mobile/__tests__/readMyVehicles.test.ts) also exercises all four groups with 256 KiB images, empty lists and session changes.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -146,3 +174,6 @@ In an isolated two-photo simulation with 128 KiB per image, 424 ms per load and 
 | 2026-12-14 | 3.6 | Read cost of per-car feed days (#1063). Only this change was reviewed. |
 | 2026-12-16 | 3.7 | Development web delivery and API reads (#1196, scoped review). |
 | 2026-12-16 | 3.8 | Phone gallery timing and transfer trade-off (#1230). |
+| 2026-12-16 | 3.9 | Phone feed preview work and measured trade-off (#1237). |
+| 2026-12-16 | 3.10 | Deferred preparation and repeat transfer on Give Cover (#1237, #1240). |
+| 2026-12-16 | 3.11 | Measured all six response orders with 1,050 cars (#1240 review). |
