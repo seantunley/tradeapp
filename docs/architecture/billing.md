@@ -175,10 +175,15 @@ No list is capped, so no payer is dropped.
 
 Source checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a) on 16 December 2026. This is the canonical billing contract for the routes that call billing capture. Supplier report routes own fulfilment and disclosure, [reporting](reporting-architecture.md#current-trust-report-editions-909) owns the edition and access rules, and billing owns the charge key, eligibility and outbox. The three owner Trust Report editions use the same `trust:<car id>` key after a successful document response is prepared. The covering dealer's route omits that capture. This check covers the repository call paths and leaves deployment evidence at its recorded date.
 
+## Ownership re-order: no second charge (#1114)
+
+The ownership report is charged once, with its first completion, as in the table above. The system's one automatic re-order of a car's report without an ownership section (`routes/cartrust_reorder.py`) adds no charge. Its callbacks, and any late callback of the first order, are matched to the same report by either order's client GUID and take the existing path for a report that is already completed, which never calls billing capture. The re-order is placed as the dealer who ordered the report, only after that dealer, their access to the car and the car's VIN are checked again, and it is counted against `KREDO_AUTO_REORDER_PER_HOUR`.
+
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
+| 2026-12-16 | #1114 | Ownership re-order: the callback matches both orders of a car; no second charge. Review limited to this change. |
 | 2026-12-16 | #909 | Verified shared report and Trust Report billing entry points. |
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |
 | 2026-12-14 | #1050 | Lago rejection classification. |

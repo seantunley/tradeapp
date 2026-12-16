@@ -269,6 +269,9 @@ Deploy the API before the UI. Check that an administrator can request a five-min
 
 If analytics are enabled later, compare one completed 15-minute UTC window for the configured script with its provider totals. Check SAST labels, no-data handling and that closing the panel stops its requests. For a provider-specific rollback, remove the analytics token and restart only the backend. For a full rollback, restore the UI then the API. Restarting drops the local comparison windows. Do not change the edge routing, MFA exception or billing as part of this release.
 
+## Regional managers open cars, view only (#1054)
+
+[server.py](../../backend/server.py) loads one more router, [regional_cars.py](../../backend/routes/regional_cars.py). There is no migration, setting, secret or new package. Deploy the API before the web app: the web app's **View the cars** button needs the two new reads. Going back to the previous release removes the button and the reads; nothing is stored apart from audit entries.
 ## NOC wall rollout (#1050)
 
 Deploy the compatible [API read options](api-architecture.md#operations-wall-read-contracts-1050) before releasing the console. Build web and both device bundles with the [Metro asset list](../../mobile/metro.config.js). The [wall](../../mobile/src/features/operations/wall/WallSurface.tsx) includes the existing logo and a local Schibsted Grotesk font with its [licence](../../mobile/assets/fonts/OFL-SchibstedGrotesk.txt). Native builds use the bundled Expo DOM view. No external font host, migration, new provider or new environment setting is required.
@@ -499,6 +502,10 @@ Verify using two successive builds. Leave a tab on the first build, publish the 
 
 [Container validation](../../.github/workflows/container.yml) initializes an isolated database in production mode, prepares it using the owner login and runs the deployment prerequisite through an actual restricted login. The test removes one required query index from the disposable schema and requires the pre-deploy check to refuse it. After preparation restores the index, it boots the container as that restricted user and waits for readiness. The development owner-job declaration, independent review and Railway pre-deploy check remain required.
 
+## Ownership re-order check job (#1114)
+
+The API server starts one more tracked background job at start-up, `cartrust_reorder`, beside the report jobs (`routes/cartrust_reorder.start`, called from `server.py`). It is shown in the operations console like the others. Each pass reads the ownership reports whose hold is open and due, and the job sleeps until the earliest is due (in economy mode the database is not read while none is open). It adds no setting beyond `KREDO_AUTO_REORDER_PER_HOUR`, no table and no migration. A restart or a redeploy leaves nothing waiting for the next one: the job's first pass picks up every due hold.
+
 ## Configuration recovery gate (#1197)
 
 The Python audit job in [CI](../../.github/workflows/ci.yml) runs the development kit tests and renders the verifier template with Node 22. It needs no provider access. A green check permits review of the artefacts. Activation still requires a private conditional-write rehearsal and isolated replay under the [development recovery procedure](../modules/development-recovery.md).
@@ -579,8 +586,10 @@ The Operations console's Controls view links to this service's deployments and s
 | 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
 | 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
-| 2026-12-16 | 3.53 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
-| 2026-12-16 | 3.54 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
+| 2026-12-16 | 3.53 | The ownership re-order check job starts with the server (#1114, review). Only this change was reviewed. |
+| 2026-12-14 | 3.54 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.55 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
+| 2026-12-16 | 3.56 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

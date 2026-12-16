@@ -259,7 +259,7 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
 
 // ---------------------------------------------------------------- tags, plate, callouts
 
-type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
+export type TagTone = "white" | "dim" | "amber" | "green" | "red" | "line" | "accent" | "neutral";
 
 /** `.tag`: a 26px solid pill (24 on desktop) at 12/600: white, amber, green, red, dim (mist) or line (outlined). */
 export function Tag({ label, tone = "white", style, large, wrap, testID }: {

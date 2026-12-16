@@ -703,6 +703,14 @@ All routes below require an administrator and responses use private, no-store ca
 
 The server remains authoritative for `POST /api/operations/incidents/acknowledge`. The client now sends the required `note` alongside `incident_id`. The existing retirement endpoints keep the separate `reason` contract.
 
+## Regional managers' car reads (#1054)
+
+| Read | Answer |
+| --- | --- |
+| `GET /api/admin/dealer-directory/cars` | `dealership_id`, `days` (30, 60 or 90), `outcome` (`all`, `deal`, `none`, `open`) and `offset`. Returns `cars` (50 at most, newest first) and `next_offset`, which is null on the last page. |
+| `GET /api/admin/dealer-directory/car` | `id`. Returns `car` (allowlisted fields, signed photo links and the outcome) and `covers` (100 at most: dealership, amount, status, time and which one bought the car). |
+
+Both are for regional managers only, answer 404 outside their assigned dealerships and are sent with `Cache-Control: private, no-store`. The list decides which cars are in the period with the regional report's own rules and date expression ([regional.py](../../backend/core/regional.py): not a draft, replaced or deleted; `created_at`, else `submitted_at`, read as an instant with its offset; from the start of the period up to now), so the numbers on the two screens agree for legacy, offset and future-dated records too. Only then are the fifty cars of the page read, and only the fields it shows; photos are links, and no supplier is called. Each cover's dealership is the one recorded with the offer (`agent_dealership_id`); only an older offer without one falls back to where its agent is now. The [tenancy reference](tenancy-architecture.md) has the access rules.
 ## Operations wall read contracts (#1050)
 
 Both options below are opt-in on existing admin GET routes. Keep the normal session and private, no-store response policy. Other consumers retain their existing response shape.
@@ -860,6 +868,18 @@ The admin-only `GET /api/operations/database` details include the migration prep
 
 `GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
 
+## VIN match warning (#1044)
+
+`POST /api/vehicles/vin-check` takes `vin`, `make`, `model`, `year_of_production` and `manual_entry` from a signed-in user and answers `{"problems": []}`, or one entry per difference with `field` (`make`, `year` or `model`), `vin_says`, `picked` and `text`. The VIN is in the body so that no access log keeps it. [vin_match.py](../../backend/core/vin_match.py) reads the catalogue and the caller's own TransUnion lookups; it never makes a lookup. The model is compared only with the caller's fresh lookup for the acting dealership that TransUnion answered from the VIN alone: a lookup asked by a vehicle code (`mm_used` set, #1120), one made before that was recorded, or an older one when a newer VIN lookup found no car, gives no model verdict. A lookup log or catalogue read that fails or takes over 3 seconds also gives none; the make and year answers stand and the route still answers 200.
+
+The check is made for the dealership the car is for: the app sends `X-Dealership-Id` as the TransUnion lookup and the submit do (sign-in already refuses a dealership the caller does not act for, and the route checks it against `dealership_scope` again). A caller viewing all dealerships names none and gets no model verdict. At the last check the body also carries the accepted quote as `tu_quote_id`, which is read through the same ownership, dealership and freshness tests as at submit, so the model the dealer is warned about is the one the server records.
+
+`POST /api/submissions` and the re-submit route accept `vin_warning_skipped`, and `vin_check_unavailable` when the app's last check couldn't answer; the mismatch record and its audit entry then say it isn't known whether a warning was shown. The server makes the comparison again itself, so a car is saved whether or not the app sent the flag, and a mismatch is recorded either way. When the request names an accepted TransUnion quote, that quote alone is read for the model.
+
+## Automatic ownership re-order (#1114)
+
+`routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a check job (in the operations console) that reads the open holds that are due; the CarTrust callback only wakes it. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. A standalone VIN order is not part of this: it keeps its 90-minute hold. The status, cover and PDF reads pass the report's `hold` to `history_arriving`.
+
 ## Operations console fixes (#96)
 
 Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
@@ -953,8 +973,14 @@ Five operator routes let an administrator fix problems from the console. `GET /a
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
 | 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
 | 2026-12-14 | 3.78 | One dealership from the directory (#1049). Only this section was checked. |
-| 2026-12-16 | 3.79 | First dealership for a legacy dealer re-seals bound ID numbers (#363). Only that paragraph was checked. |
-| 2026-12-16 | 3.80 | Operations console fix routes (#96). Only this section was checked. |
+| 2026-12-16 | 3.79 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.80 | VIN check made for the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.81 | `vin_check_unavailable` on submit and re-submit (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.82 | Automatic ownership re-order: no new endpoint; the callback matches both orders of a car, each with its own signing order (#1114, review). Only this change was reviewed. |
+| 2026-12-14 | 3.83 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.84 | Regional car list uses the report's cohort rules; covers keep their recorded dealership (#1054 review). Only this section was checked. |
+| 2026-12-16 | 3.85 | First dealership for a legacy dealer re-seals bound ID numbers (#363). Only that paragraph was checked. |
+| 2026-12-16 | 3.86 | Operations console fix routes (#96). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

@@ -12,6 +12,7 @@ Cover agents' blind read of other dealerships' submissions is a separate, narrow
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import re
 from typing import Optional
 
 from fastapi import HTTPException
@@ -71,7 +72,14 @@ REGIONAL_REQUESTS = frozenset({
     ("POST", "/api/auth/passkeys/register/options"), ("POST", "/api/auth/passkeys/register/verify"),
     ("GET", "/api/admin/dealer-directory"), ("GET", "/api/admin/dealer-directory/hierarchy"),
     ("GET", "/api/admin/dealer-directory/team"), ("GET", "/api/admin/dealer-directory/analytics"),
+    ("GET", "/api/admin/dealer-directory/cars"), ("GET", "/api/admin/dealer-directory/car"),
 })
+# A car's main photo, by a signed link from /dealer-directory/car (#1054). The photo route checks the scope again.
+_CAR_PHOTO = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")
+
+
+def is_car_photo(path: Optional[str]) -> bool:
+    return bool(path and _CAR_PHOTO.fullmatch(path))
 
 
 def check_regional_request(user: dict, method: Optional[str], path: Optional[str]) -> None:

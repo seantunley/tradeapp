@@ -16,7 +16,7 @@ from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
 
-from core import business_events, live_changes, photo_store, user_photos
+from core import business_events, live_changes, photo_store, user_photos, vin_match
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
 from core.config import logger
 from core.cover_view import without_vendor_report
@@ -24,7 +24,8 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
-from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
+from core.regional import counted
+from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
 from core.deals import _compute_deal_profit, _enrich_submissions_with_covers, compute_bucket, deal_open, feed_days, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import SAST, now_utc
@@ -85,6 +86,8 @@ async def create_submission(
     # Valued at once at its TransUnion trade value, or none: never pending, straight to cover (#331).
     valuing = time.monotonic()
     doc.update(await _valued(doc, payload.tu_quote_id, current))
+    # A car the VIN doesn't fit (#1044).
+    await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     preparing = time.monotonic()
     media = await _prepared_media(doc, current, payload.panel_photos)  # the photos live beside the record (#546, #591)
     prepared = time.monotonic()
@@ -101,6 +104,7 @@ async def create_submission(
             await photo_store.put(sub_id, media, timings=timings)
             await business_events.emit("submission.created", f"{doc.get('reference') or sub_id} submitted", "submissions", sub_id,
                                        dealership_id=dealership_id, vin_present=bool(doc.get("vin")))
+            await vin_match.log(doc)
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
             await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
@@ -396,6 +400,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     # `version` starts at 1 for the base and increments per re-submit.
     doc["version"] = (original.get("version") or 1) + 1
     doc.update(await _valued(doc, payload.tu_quote_id, current))  # as a new car (#331); no rewards point
+    await vin_match.note(doc, payload.vin_warning_skipped, current["id"], payload.vin_check_unavailable)
     media = await _prepared_media(doc, current, payload.panel_photos)
     import docstore
     from core import condition_covers
@@ -436,6 +441,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
             await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
                                        "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
                                        version=doc.get("version"))
+            await vin_match.log(doc)
             if covers:
                 await _cancel_replaced_covers(now, covers, new_id, current)
 
@@ -931,8 +937,9 @@ async def _submitter_pictures(sub: dict, sign, agent: bool) -> tuple[dict, dict]
 
 
 async def _agent_view(current: dict, sub: dict) -> bool:
-    """A cover agent from another dealership: they see the record through cover_view's allowlist."""
-    return current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub)
+    """A cover agent from another dealership, or a regional manager (#1054): cover_view's allowlist."""
+    return is_regional(current) or (
+        current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub))
 
 
 @router.get("/submissions/{sub_id}")
@@ -1075,12 +1082,15 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
     that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
     access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1})
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1,
+                                            "status": 1, "retracted": 1, "deleted_at": 1})
     if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
+        raise HTTPException(404, "Photo not found")
+    if is_regional(current) and not counted(sub):  # a link handed out before the car was replaced or deleted stops working (#1054)
         raise HTTPException(404, "Photo not found")
     agent = await _agent_view(current, sub)
     ref = await photo_store.display_ref(sub_id, digest, agent=agent)
-    if not ref and sub.get("panel_photo_ids") and await owns(current, sub):
+    if not ref and not agent and sub.get("panel_photo_ids") and await owns(current, sub):
         ref = await photo_store.display_ref(sub_id, digest, panel_photos=True)
     if not ref and not agent and photo_store.refs_on() and photo_store.off_record():
         # Read recon only for a candidate outside the main and panel slots. Recheck the owner and

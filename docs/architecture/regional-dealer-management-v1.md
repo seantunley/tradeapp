@@ -85,6 +85,8 @@ All routes below are prefixed by `/api`.
 | GET /admin/dealer-directory/hierarchy | Admin/regional: offset page of groups, dealership IDs intersected with regional scope |
 | GET /admin/dealer-directory/team | Admin/regional: required dealership_id, name, job title and status; out-of-scope = 404 |
 | GET /admin/dealer-directory/analytics | Admin/regional: aggregates, days = 30/60/90 |
+| GET /admin/dealer-directory/cars | Regional managers only: a page of an assigned dealership's cars for 30, 60 or 90 days, by outcome (#1054) |
+| GET /admin/dealer-directory/car | Regional managers only: one car of an assigned dealership, view only, with its covers; recorded in the audit trail (#1054) |
 | GET /admin/dealer-directory/applications | Admin only: new/pending/under_review application contact projection; no drafts or encrypted fields |
 | GET /admin/regional-managers | Admin only: paginated regional accounts and assignments |
 | POST /admin/regional-managers | Admin + recent step-up: create a dedicated group office account with reporting off |
@@ -113,7 +115,7 @@ Today (#1081, 15 Dec 2026) admins reach all of this from Cockpit > Accounts inst
 
 The current [Accounts view](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) groups people by their home dealership or group office. On short displays the admin menu scrolls independently of the bottom account controls.
 
-Regional users have a standalone read-only layout on mobile/web, including app deep links; the admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
+Regional users have a standalone read-only [workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) in the dealer design on mobile/web, including app deep links: Overview, Security and Sign out (#972). The admin cockpit and dealer tabs/write modals never mount. Applications, archived tab, invites, edits, toggles and management tools are absent. Team drill-down is separately projected. Push registration is skipped for the role. Account security includes password changes, authenticator and passkey settings and sign-out across sessions.
 
 ### Assign a Regional Manager
 
@@ -136,9 +138,11 @@ Adjacent UTC valuation periods of 30, 60 or 90 days. Live authorised dealerships
 | Deals done / no deal | Recorded deal.done true / false |
 | No outcome recorded | Includes unanswered valuations even when marked as expired |
 | Conversion | Completed deals divided by explicit decisions. Excludes automatic expiries. Null if nobody answered. |
-| Network activity | Current live dealership and active dealer-user counts; inactive = no current-cohort submissions; top 20 by submissions |
+| Network activity | Current live dealership and active dealer-user counts; inactive = no current-cohort submissions; dealerships ranked by submissions: the top 20 for administrators, every one with activity (200 at most, the size of a dealer group) for regional reporting |
 
 Metrics do not represent a ledger of sales during a date range. One statement uses one database snapshot for counts, cohorts and rankings. No raw vehicle/report details returned, no vendor lookups, paid reports or outcome sweeps.
+
+Regional managers can open the cars behind these numbers, view only (#1054). Dealers with reporting cannot. The access rules are in the [tenancy reference](tenancy-architecture.md).
 
 ## 10. Reliability and scalability
 
@@ -163,7 +167,8 @@ Use the checks on each current branch head for release decisions.
 | test_regional_managers.py | Union, paging, acting/role denial, masked data, read/write checks, empty scope and session revocation |
 | test_dealer_directory.py | Application projection, role denial, scoped dealership/legacy reads |
 | test_regional_workspace.py | Team scope, field minimisation, applications denial |
-| test_regional_analytics.py | Scoped cohorts, recorded outcomes, time boundaries, empty grants, 50,001 rows, top 20 ranking and dealer denial |
+| test_regional_analytics.py | Scoped cohorts, recorded outcomes, time boundaries, empty grants, 50,001 rows, the administrator's top 20, the whole group for regional reporting and dealer denial |
+| test_regional_cars.py | Cars agree with the report, allowlisted fields, photo links and their end when scope is lost, other dealerships, and every car address refused |
 
 Before activation: independent security review of authenticated and independent-auth routes, MFA test policy, assignment locks/revocation races, no-store and sensitive projections. Verify actual browser/native routes, zero scope, scope removal, factor management, failure/retry/logout and absence of admin components. Validate group-manager/admin regressions, legacy caps, p95/p99, DB load and index completion. Merge in sequence #742 → #745 → #748 → #751, retarget stacked bases after parents merge, re-run checks and deploy compatible API/frontend. Start with a dedicated test account. No production activation until review gates pass.
 
@@ -172,8 +177,10 @@ Before activation: independent security review of authenticated and independent-
 - [Primary module architecture](regional-permissions.md) and [hosted development topology](hosted-development-2026-12-04.md).
 - `backend/core/tenancy.py`, `backend/core/auth.py`: scope, allowlist, session policy and write guards.
 - `backend/routes/regional_managers.py`: assignments, directory and analytics.
+- `backend/routes/regional_cars.py`: a dealership's cars for regional managers, view only.
 - `backend/routes/dealer_groups.py`, `backend/query_indexes.py`: group cleanup and query performance.
-- `mobile/src/features/admin-dealers/`: AdminDealersScreen, RegionalManagersPanel, RegionalTeam, RegionalAnalytics.
-- `backend/tests_docstore/`: four regression files above; `API_REFERENCE.md` for API contracts.
+- `mobile/src/features/admin-dealers/`: AdminDealersScreen, RegionalManagersPanel, RegionalAnalytics (administrators).
+- `mobile/src/redesign/regional/`: the Overview for dealers with reporting and for regional managers, and the cars for regional managers.
+- `backend/tests_docstore/`: the regression files above; `API_REFERENCE.md` for API contracts.
 
 The role uses existing provinces, live group membership and dedicated accounts. Keep application decisions separate from assignment changes. Any later access to raw submissions and reports requires review of scope and sensitive fields.
