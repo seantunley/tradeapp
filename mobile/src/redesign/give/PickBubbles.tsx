@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Defs, Ellipse, Line, Path, RadialGradient, Stop } from "react-native-svg";
 import { heading } from "../fonts";
@@ -83,6 +83,28 @@ function Speedometer({ index, vote, colour, still }: { index: number; vote: numb
   </>;
 }
 
+// Capture the simulation position when the gesture starts.
+function dragResponder(ball: Ball, still: boolean, onDragStart: () => void) {
+  let x = 0, y = 0;
+  const release = () => { ball.held = false; };
+  return PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => !still && Math.hypot(g.dx, g.dy) > 9,
+    onPanResponderGrant: () => { x = ball.x; y = ball.y; ball.held = true; onDragStart(); },
+    onPanResponderMove: (_, g) => { ball.x = x + g.dx; ball.y = y + g.dy; },
+    onPanResponderRelease: release,
+    onPanResponderTerminate: release,
+  });
+}
+
+function createPressGuard() {
+  let dragged = false;
+  return {
+    reset: () => { dragged = false; },
+    markDragged: () => { dragged = true; },
+    canChoose: () => !dragged,
+  };
+}
+
 function Sphere({ a, step, index, vote, still, choose, label }: {
   label: string;
   a: Ball; step: number; index: number; vote: number; still: boolean; choose: (pass: boolean) => void;
@@ -91,24 +113,8 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
   const dark = step > 0 || darkBadge(label);
   const wordmark = step === 0 && pickKey(label) === "riddara";
   const colour = vote === 2 ? "#ffcf84" : vote === 1 ? "#78efbc" : "#b4c7da";
-  const dragged = useRef(false);
-  const pan = useMemo(() => {
-    // Capture the simulation position when the gesture starts.
-    let x = 0, y = 0;
-    const release = () => { a.held = false; };
-    return PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => !still && Math.hypot(g.dx, g.dy) > 9,
-      onPanResponderGrant: () => {
-        x = a.x;
-        y = a.y;
-        a.held = true;
-        dragged.current = true;
-      },
-      onPanResponderMove: (_, g) => { a.x = x + g.dx; a.y = y + g.dy; },
-      onPanResponderRelease: release,
-      onPanResponderTerminate: release,
-    });
-  }, [a, still]);
+  const [press] = useState(createPressGuard);
+  const pan = useMemo(() => dragResponder(a, still, press.markDragged), [a, still, press]);
   const mark = vote === 2 ? "★" : vote === 1 ? "♥" : "−";
   const desc = vote === 2 ? "Favourite" : vote === 1 ? "Liked" : vote < 0 ? "Passed" : "No preference";
   const size = a.size;
@@ -118,8 +124,8 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
     ...(Platform.OS === "web" && { touchAction: "none" as const }) }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={label + (step === 2 ? " km" : "") + ", " + desc}
       accessibilityHint="Tap to like, tap again to favourite, hold to pass" testID={"pick-" + pickKey(label)}
-      onPressIn={() => { dragged.current = false; }}
-      onPress={() => { if (!dragged.current) choose(false); }} onLongPress={() => { if (!dragged.current) choose(true); }} delayLongPress={530}
+      onPressIn={press.reset}
+      onPress={() => { if (press.canChoose()) choose(false); }} onLongPress={() => { if (press.canChoose()) choose(true); }} delayLongPress={530}
       style={[s.face, { opacity: vote < 0 ? .55 : 1, backgroundColor: dark ? "#12212d" : C.white }]}>
       {step === 2 ? <Speedometer index={index} colour={colour} vote={vote} still={still} /> :
         step === 1 ? <Image source={photos[index]} resizeMode="cover" style={s.photo} /> : <>
