@@ -534,7 +534,7 @@ flowchart TD
   E --> C
 ```
 
-Staff open a car, see its values by source, and move between tabs without reloading. Documents and History fetch their own data the first time they open and keep it while the car stays open. Closing the earlier-valuations card returns to the same car. Deleting a car and opening the dealer's account are the only actions that leave the page.
+Staff open a car, see its values by source, and move between tabs without reloading. The TransUnion lookups list says how each lookup asked (by VIN or by M&M code) only where that was recorded; for the car's own valuation it uses the way the car keeps with that value, and otherwise says nothing (#1182, #1184). Documents and History fetch their own data the first time they open and keep it while the car stays open. Closing the earlier-valuations card returns to the same car. Deleting a car and opening the dealer's account are the only actions that leave the page.
 
 ## Revision history
 
@@ -584,3 +584,4 @@ Staff open a car, see its values by source, and move between tabs without reload
 | 2026-12-15 | 3.36 | Admin looking at one car (#1126). Only this change was reviewed. |
 | 2026-12-16 | 3.37 | The deal log gives how a TransUnion value was found no line of its own (#1120, third review of PR 1122). Only this sentence was checked. |
 | 2026-12-16 | 3.38 | The deal log keeps `price_found_by` quiet too (#1182). Only this sentence was checked. |
+| 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |

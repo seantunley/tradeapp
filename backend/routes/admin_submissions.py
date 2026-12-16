@@ -616,7 +616,8 @@ async def _record_tu_lookups(sub: dict) -> list:
     and its last failure (`tu_values_failure`). Only the last lookup made from the car itself is kept, so earlier ones
     are not listed. `by` is `mm_code` or `vin` only when the row records the code it was asked by (`mm_used`, from #1122:
     null means by the VIN); a row from before that, or a failure from before #1182, has `by` null: unknown, never
-    assumed to be the VIN (#1182)."""
+    assumed to be the VIN (#1182). The valuation's own row, added when its lookup isn't otherwise listed, takes the way
+    the car records for that valuation (`tu_values_found_by`), when it records one (#1184)."""
     vin = clean_vin(sub.get("vin"))
     match = [{"vin": vin}] if vin else []
     if sub.get("tu_quote_id"):
@@ -643,11 +644,13 @@ async def _record_tu_lookups(sub: dict) -> list:
           and parse_iso(_text(sub["tu_values_fetched_at"])) not in seen):
         # A car valued before answers were kept (`tu_values_attempt`, #553), whose lookup isn't in the log, still has
         # its valuation's lookup on record.
+        way = sub.get("tu_values_found_by")  # how this valuation was found, kept with it from #1122
         rows.append({"at": _text(sub["tu_values_fetched_at"]), "known": False, "mm_used": None,
+                     "way": way if way in ("mm_code", "vin") else None,
                      "trade": sub.get("tu_values_trade"),
                      "retail": sub.get("tu_values_retail"), "mm_code": sub.get("tu_values_mm_code"),
                      "result_code": None, "who": None})
-    out = [{"at": r["at"], "by": _found_by(r["known"], r["mm_used"]), "mm_used": r["mm_used"] or None,
+    out = [{"at": r["at"], "by": r.get("way") or _found_by(r["known"], r["mm_used"]), "mm_used": r["mm_used"] or None,
             "result": _lookup_result(r), "mm_code": r["mm_code"], "trade_zar": r["trade"], "retail_zar": r["retail"],
             "who": r["who"]}
            for r in rows]
@@ -669,7 +672,7 @@ async def admin_submission_records(sub_id: str, current: dict = Depends(require_
     sub = await db.submissions.find_one({"id": sub_id}, {
         "_id": 0, "id": 1, "vin": 1, "company_name": 1, "tu_quote_id": 1, "tu_values_attempt": 1, "tu_values_failure": 1,
         "tu_values_fetched_at": 1, "tu_values_trade": 1, "tu_values_retail": 1, "tu_values_mm_code": 1,
-        "reports.kredo_cartrust.ack.client_guid": 1})
+        "tu_values_found_by": 1, "reports.kredo_cartrust.ack.client_guid": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
     return {"documents": await _record_documents(sub), "charges": await _record_charges(sub),
