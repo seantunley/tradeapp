@@ -880,6 +880,10 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 `routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a check job (in the operations console) that reads the open holds that are due; the CarTrust callback only wakes it. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. A standalone VIN order is not part of this: it keeps its 90-minute hold. The status, cover and PDF reads pass the report's `hold` to `history_arriving`.
 
+## Reading API latency (#1255)
+
+`GET /api/operations/snapshot?wall=true` adds `sign_in_timings` for security operators. Each phase carries only a fixed key, count and approximate p95 in milliseconds for this server over five minutes. A missing phase has no samples. For the last complete API minute `over_limit` estimates the affected count using the same histogram as p95. `isolated_slow` flags one or two over-limit samples among fewer than 20 calls. Older clients can ignore both fields. The sign-in request and response formats are unchanged.
+
 ## Operations console fixes (#96)
 
 Five operator routes let an administrator fix problems from the console. `GET /api/operations/remediation` (admin) lists the kill switches, the operators an incident can go to and the Railway links. `POST /api/operations/switches/{name}`, `POST /api/operations/queries/{pid}/stop` and `POST /api/operations/incidents/assign` need a security operator with a passkey or authenticator-code sign-in in the last 10 minutes (`ops_operator`), re-checked on the actor's locked row, and a reason. `POST /api/operations/security/addresses/{ip}/block` follows the Security console's operator transaction. Each writes its audit record in the same transaction. Contracts: [Operations Control Centre](operations-control-centre.md#fixing-from-the-console-96).
@@ -903,6 +907,7 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Describe aggregate sign-in phases and quiet-minute samples. |
 | 2026-12-16 | #1159 | Documented make discovery and dynamic validation. |
 | 2026-12-15 | #1159 | Documented the caller’s cover preferences and the scoped submission read. |
 | 2026-12-14 | 3.6.1 | Documented optional image reuse on two dealer reads (#586). |

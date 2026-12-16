@@ -28,6 +28,7 @@ const INVOICE = { id: "inv1", number: "TA-001", payer: "grp-g1", issuing_date: "
 
 let mockStatus: any;
 let mockStatusOff = false;
+let mockPending = false;
 let mockInvoiceExtra: Record<string, unknown> = {};
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
@@ -52,7 +53,12 @@ jest.mock("@/src/api", () => ({
       return { invoice: { ...INVOICE, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
         payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
     }
-    if (p === "/balances" || p === "/balances?fresh=true") {
+    if (p === "/balances?defer=true" && mockPending) {
+      mockPending = false;
+      return { refreshing: true, as_of: "2026-12-16", payers: [],
+        summary: { unpaid_cents: 107000, overdue_cents: 0, month_known_cents: 0, known_cents: 107000, months_unknown: 1 } };
+    }
+    if (p === "/balances?defer=true" || p === "/balances?fresh=true") {
       return { as_of: "2026-12-16", currency: "ZAR", vat_percent: "15", cache_seconds: 300, payers: [
         { payer: "grp-g1", name: "North Motors", open_invoices: 1, unpaid_cents: 100000, overdue_cents: 100000, total_cents: 127025,
           known_cents: 127025, month_known: true, complete: false, charges_waiting: 2, final_invoices_due: 0, price_change_pending: true,
@@ -124,6 +130,7 @@ describe("cockpit Billing", () => {
     mockStatus = { enabled: true, last_pass_at: "2026-12-11T08:00:00Z", last_pass_ok: true, circuit: "closed", pending: 2, sent: 10,
       rejected_now: 0, last_reconciled_at: null };
     mockStatusOff = false;
+    mockPending = false;
     mockInvoiceExtra = {};
     mockCalls.length = 0;
   });
@@ -209,10 +216,25 @@ describe("cockpit Billing", () => {
     expect(screen.queryByTestId("billing-invoice-pdf")).toBeNull();
   });
 
+  test("invoice totals remain visible until the deferred estimates arrive", async () => {
+    await open();
+    jest.useFakeTimers();
+    mockPending = true;
+    await fireEvent.press(screen.getByTestId("billing-tab-balances"));
+    await screen.findByText(/Reading monthly estimates/);
+    expect(screen.getByTestId("billing-balances-sum-Unpaid")).toHaveTextContent("R 1 070.00");
+    expect(screen.getByTestId("billing-balances-sum-Total")).toHaveTextContent("R 1 070.00 + unknown");
+    await act(async () => { jest.advanceTimersByTime(1600); });
+    await screen.findByTestId("billing-balance-row-grp-g1");
+    expect(calls("GET", "/balances?defer=true")).toHaveLength(2);
+    expect(screen.queryByText(/Reading monthly estimates/)).toBeNull();
+  });
+
   test("balances: an unknown month is never a zero; estimates are labelled; a row shows its lines; Lago read again on request", async () => {
     await open();
     await fireEvent.press(screen.getByTestId("billing-tab-balances"));
     await screen.findByTestId("billing-balance-row-grp-g1");
+    expect(calls("GET", "/balances?defer=true")).toHaveLength(1);
     expect(calls("GET", "/clients")).toHaveLength(0); // the server names the payers itself
     expect(screen.getByTestId("billing-balances-sum-Unpaid")).toHaveTextContent("R 1 070.00");
     expect(screen.getByTestId("billing-balances-sum-This month so far (estimate)")).toHaveTextContent("R 540.50 + unknown");

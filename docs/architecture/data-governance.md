@@ -253,10 +253,15 @@ Each cover agent's choices and learning switch live in a separate per-user row. 
 
 `core/business_events.RETIRED` keeps `submission.priced`, `submission.repriced` and `cover.expired`: nothing emits them any more (TradeAPP no longer prices cars, #331; covers no longer expire, #454), but entries recorded before stay findable. The audit trail's action filter lists them after the live events in their group, marked "(retired)". A test checks that no retired event is emitted or listed as live.
 
+## Billing estimate retention (#1255, in review)
+
+The [audit hook](../../backend/governance.py) excludes the disposable `entries` payload only on the `balance-estimates-v1` row of `billing_state`. Creating that cache with just its identifiers and payload or refreshing the payload creates no audit event. A change to a separate field on that row still records that field. Lease, counter and schedule rows keep their normal history. The [PostgreSQL test](../../backend/tests_docstore/test_balance_snapshot_audit.py) verifies the writes as well as the audit entries.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Limit the estimate exception to one cache payload. |
 | 2026-12-09 | 1.0–2.0 | Initial lifecycle and inventory |
 | 2026-12-09 | 3.0 | Source-level trash transaction and reference lifecycle, classification, retention, audit boundaries and privacy operation contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
