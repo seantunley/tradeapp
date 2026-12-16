@@ -429,7 +429,7 @@ ENTRIES: tuple = (
     # ---- Account sign-ins: the services themselves. No setting in the code carries these. --------------------------
     _account("acct-railway", "Railway", "Hosts the API and holds every Railway variable in this list."),
     _account("acct-neon", "Neon", "Hosts the Postgres database, its roles and its backups."),
-    _account("acct-vercel", "Vercel", "Hosts the web app and its build variables."),
+    _account("acct-vercel", "Vercel", "Legacy deployment inventory and cost reporting. GitHub Actions holds the development web build settings."),
     _account("acct-cloudflare", "Cloudflare",
              "The Worker in front of the API, private R2 storage, the Turnstile bot check and the zone."),
     _account("acct-github", "GitHub", "The code, CI, the main branch protection and Actions secrets."),

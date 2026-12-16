@@ -166,6 +166,10 @@ Backup point age and task duration have separate thresholds from web service hea
 
 ## Frontend archive incidents (#1176)
 
+Use the Cloudflare gateway probe for public availability. Use the AWS archive report and matching verification digest for frontend recovery. The retired deployment inventory no longer supplies observations or clears an incident. If the gateway works while the archive fails, investigate the archive job before considering a rollback.
+
+The recovery collector checks S3 request metrics every five minutes when a filter is configured. A successful query with no samples can occur after activation or during quiet periods. Check the filter name, last collection time and AWS reporting interval before diagnosing a failed copy. Storage samples arrive daily. The last retention scan is a separate inventory with different accounting.
+
 Every 15 minutes the development collector reads the frontend reports. Operations accepts two distinct observations up to 30 minutes apart, allowing polling delays. Longer gaps start a new count. A drill-only warning has no effect on the health of the stored release.
 
 ## Job health across replicas (#1192)
@@ -182,6 +186,7 @@ A failed migration prerequisite is reported in deploy logs. When the database an
 
 | Date | Change |
 | --- | --- |
+| 2026-12-16 | Separated frontend uptime, recovery evidence and storage telemetry (#1174). |
 | 2026-12-15 | Continuity measurement for development (#1158). |
 | 2026-12-14 | Added interpretation of optional Market measurements (#982). Only this guidance was checked. |
 | 2026-12-14 | Added interpretation of the sign-in stages (#962). Only this guidance was checked. |
