@@ -260,7 +260,8 @@ function privatePhotoPolicy(url, request, response) {
     || /^\/api\/ads\/images\/([0-9a-f]{40})$/.exec(url.pathname);
   if (!match || request.method !== "GET" || ![200, 304].includes(response.status) ||
       response.headers.has("Set-Cookie") ||
-      (response.headers.get("Vary") || "").split(",").some(v => v.trim() && v.trim().toLowerCase() !== "accept-encoding") ||
+      (response.headers.get("Vary") || "").split(",").some(v =>
+        v.trim() && !["accept-encoding", "origin"].includes(v.trim().toLowerCase())) ||
       response.headers.get("Cache-Control") !== "private, no-cache" ||
       response.headers.get("ETag") !== '"' + match[1] + '"') return "no-store";
   if (response.status === 200 && !/^image\/(?:jpeg|png|webp|gif|avif)(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return "no-store";

@@ -24,6 +24,7 @@ from typing import Optional
 # Where a value can live. The cockpit shows the label.
 PLACES = {
     "railway": "Railway variable",
+    "billing_job": "Private billing backup job on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
@@ -155,6 +156,10 @@ ENTRIES: tuple = (
            "Project tokens may delete volumes and backups. A second token is not a permission boundary.",
            ("railway", "account"), "Limit to development, issue replacements, verify inventory and revoke both compromised tokens.",
            variables=("BACKUP_RAILWAY_TOKEN", "BACKUP_RAILWAY_RETRY_TOKEN"), provider="Railway"),
+    _entry("billing-recovery-deposit", "operations", "Billing recovery deposit",
+           "The isolated billing job uses service references and a create-only archive key. The API reads receipts only.",
+           ("billing_job", "account"), "Rotate the job's deposit key in AWS and Railway. Verify both restores before revoking the previous key. Retain the wrapping key for all unexpired archives.",
+           provider="AWS"),
     _entry("backup-drill", "operations", "AWS development drill principal",
            "Invokes the isolated restore function only.",
            ("railway", "account"), "Replace the IAM key pair on Railway, verify the function policy and revoke the old pair.",
@@ -187,12 +192,12 @@ ENTRIES: tuple = (
            "Add the new Railway key to the verify record before its first write. Retain every key needed by stored points "
            "and confirm restore and reconciliation before retiring an old key.", provider="AWS"),
     _entry("kit-deposit", "data", "Development kit upload credential",
-           "KIT_ACCESS_ID and KIT_ACCESS_SECRET allow new sealed objects in the dedicated deposit bucket only.",
-           ("account",), "Replace on the private scheduled Railway writer only. Verify a new point before retiring "
+           "The Railway writer uses KIT_ACCESS_ID and KIT_ACCESS_SECRET only to add sealed objects in KIT_BUCKET.",
+           ("railway", "account"), "Replace on the private scheduled Railway writer only. Verify a new point before retiring "
            "the previous pair. Never put this credential on the application or verifier.", provider="AWS"),
     _entry("kit-key", "data", "Development kit wrapping key",
            "The Railway writer has only KIT_PUBLIC_DER. The private key remains in KMS for isolated verification.",
-           ("account",), "Create a new key and a matching verifier before changing the writer. Preserve the prior "
+           ("railway", "account"), "Create a new key and a matching verifier before changing the writer. Preserve the prior "
            "key and verifier for older kits. Confirm both generations before retiring the old path.", provider="AWS"),
     _entry("archive-kms", "data", "Recovery archive encryption key",
            "KMS key in Cape Town for encrypted development points.", ("account",),
@@ -562,7 +567,7 @@ NOT_SECRET = frozenset(_PLAIN_ADDRESSES) | frozenset((
     "BACKUP_NOC", "BACKUP_LOG_GROUP", "BACKUP_NEON_DB_PROJECT", "BACKUP_NEON_DB_BRANCH",
     "BACKUP_NEON_OPS_PROJECT", "BACKUP_NEON_OPS_BRANCH", "BACKUP_RAILWAY_BILLING_VOLUME",
     "BACKUP_RAILWAY_REDIS_VOLUME", "BACKUP_S3_FILTER_ID", "BACKUP_AWS_BILLING", "BACKUP_SPEND_LIMIT_USD",
-    "BACKUP_KIT_REPORT", "BACKUP_DRILL_FUNCTION",
+    "BACKUP_BILLING_OFFSITE", "BACKUP_KIT_REPORT", "BACKUP_DRILL_FUNCTION",
     "MEDIA_READ_FAILOVER", "TRADEAPP_SERVER_ROLE", "RAILWAY_PUBLIC_DOMAIN",
     "ADMIN_SESSION_SECONDS", "AI_LIMIT_DEALERSHIP_HOUR", "AI_LIMIT_TOTAL_HOUR", "AI_LIMIT_USER_HOUR", "APP_COMMIT_SHA",
     "APP_ECONOMY_MODE", "APP_ENV", "APP_STAGE", "APP_VERSION", "AUDIT_ALERT_EMAILS", "AUDIT_GUARD_REQUIRED",

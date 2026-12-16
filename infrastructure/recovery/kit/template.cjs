@@ -11,7 +11,10 @@ const build = (source)=> {
      OwnershipControls:{Rules:[{ObjectOwnership:"BucketOwnerEnforced"}]},
      VersioningConfiguration:{Status:"Enabled"},
      BucketEncryption:{ServerSideEncryptionConfiguration:[{ServerSideEncryptionByDefault:{SSEAlgorithm:"AES256"}}]},
-     LifecycleConfiguration:{Rules:[{Id:"Window",Prefix:"sealed/",Status:"Enabled",ExpirationInDays:30,NoncurrentVersionExpiration:{NoncurrentDays:2}}]}
+     LifecycleConfiguration:{Rules:[
+       {Id:"Window",Prefix:"sealed/",Status:"Enabled",ExpirationInDays:30,NoncurrentVersionExpiration:{NoncurrentDays:2}},
+       {Id:"Markers",Prefix:"sealed/",Status:"Enabled",ExpiredObjectDeleteMarker:true}
+     ]}
    },true),
    TLS:resource("S3::BucketPolicy",{Bucket:ref("Kits"),PolicyDocument:{Version:"2012-10-17",Statement:[
      {Effect:"Deny",Principal:"*",Action:"s3:*",Resource:[att("Kits"),sub("${Kits.Arn}/*")],Condition:{Bool:{"aws:SecureTransport":"false"}}}

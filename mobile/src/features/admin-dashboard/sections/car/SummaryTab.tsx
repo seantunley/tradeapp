@@ -1,4 +1,6 @@
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
+import { fonts } from "@/src/theme";
 import { Badge, Button, Card, formatRand, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Callout, Cols, Fact, Facts, Kv, Link, Muted, Plain, Rows, type Column } from "./parts";
 import {
@@ -23,6 +25,9 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
   const delivered = reports.filter((r) => r.delivered).length;
   const badge = mmBadge(car);
   const outcome = outcomeOf(car.deal, covers.rows);
+  const identifier = (value: string | undefined) => value
+    ? <Text selectable style={{ color: c.text, fontSize: 14, fontFamily: fonts.mono }}>{value}</Text>
+    : "Not provided";
   const chosenCode = car.mm_code && String(car.mm_code).toUpperCase() !== "FREETEXT" ? String(car.mm_code) : null;
   const outcomeText = outcome.state === "done"
     ? [outcome.buyer, outcome.price != null ? formatRand(outcome.price) : null].filter(Boolean).join(" · ") || "Deal done"
@@ -64,12 +69,12 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
         <Card title="Identity">
           <Kv
             rows={[
-              ["VIN", car.vin || "Not provided"],
-              ["Engine number", car.engine_number || "Not provided"],
-              ["Registration", car.license_number || "Not provided"],
+              ["VIN", identifier(car.vin)],
+              ["Engine number", identifier(car.engine_number)],
+              ["Registration", identifier(car.license_number)],
               ["M&M code chosen", chosenCode ? (
                 <View style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <Text selectable style={{ color: c.text, fontSize: 14 }}>{chosenCode}</Text>
+                  {identifier(chosenCode)}
                   {badge?.kind === "matches" ? <Badge label="matches TransUnion" tone="ok" testID="admin-mm-matches" /> : null}
                   {badge?.kind === "differs" ? <Badge label={`differs from TransUnion's ${badge.tuCode}`} tone="warn" testID="admin-mm-differs" /> : null}
                 </View>

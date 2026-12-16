@@ -1041,12 +1041,32 @@ async def display_bytes(key: str) -> Optional[tuple]:
 CACHE_BYTES = int(os.environ.get("PHOTO_CACHE_MB", "64")) * 1024 * 1024
 _CACHE: "OrderedDict[str, tuple]" = OrderedDict()
 _CACHED = [0]
+_READS: dict[tuple, asyncio.Task] = {}
+_MAX_READS = 128
 
 
 async def _cached(key: str) -> Optional[tuple]:
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _CACHE[key]
+    # Only immutable bytes are shared. Each route still checks the viewer and grant independently.
+    identity = (asyncio.get_running_loop(), key)
+    task = _READS.get(identity)
+    if task is None:
+        if len(_READS) >= _MAX_READS:
+            return await _read_display(key)
+        task = _READS[identity] = asyncio.create_task(_read_display(key))
+
+        def finished(done):
+            _READS.pop(identity, None)
+            if not done.cancelled():
+                done.exception()  # a disconnected sole waiter may have missed a storage failure
+
+        task.add_done_callback(finished)
+    return await asyncio.shield(task)
+
+
+async def _read_display(key: str) -> Optional[tuple]:
     got = await BLOBS.get(key)
     if key in _CACHE:  # another request read the same photo while this one waited (#561 review): counted once
         return _CACHE[key]

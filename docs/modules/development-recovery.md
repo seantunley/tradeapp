@@ -99,6 +99,8 @@ Use KIT_BUCKET and KIT_PUBLIC_DER (base64 SPKI), the dedicated deposit credentia
 and service references for the listed settings. Never supply the full environment. On key rotation
 keep the matching historical verifier and key until dependent kits expire.
 
+The writer signs a single conditional S3 PUT using built-in cryptography and fetch. It loads no packages at runtime. The signature test uses a fixed botocore reference. Before enabling either schedule, confirm all 19 references resolve on the writer. Use a disposable encrypted point and record three results privately with the deposit credential. Creation with both required headers must succeed, writing the same key again must fail, and creating another key without If-None-Match must fail. Stop on any other outcome. No remote check runs in CI.
+
 At 23:45 UTC the [verifier](../../infrastructure/recovery/kit/verify.cjs) decrypts the latest kit in memory and
 validates the exact field set, stage, timing and selected formats. Only that path publishes state/kit.json.
 For an isolated replay, invoke the verifier with a JSON object containing just run and the chosen
@@ -113,6 +115,12 @@ Disable both schedules to pause. Review key custody, bucket size, Railway usage 
 costs periodically. The job uses one short writer run, one verifier invocation and one encrypted
 object per day. No dashboard request triggers a provider job.
 
+On failure, check the verifier's private log for the last fixed stage. Check bucket access for inventory or download errors, KMS authority for unwrap errors and the capture time for freshness errors. Never paste provider messages or settings. The bucket removes expired delete markers after noncurrent versions expire.
+
+## Public chunk retention during recovery (#1201, #1202)
+
+A recovery archive contains the files in that checkout. Only the normal development publisher may additionally carry forward a previous release’s available public chunks. A restored site cannot assume those extra objects exist. Verify the restored entry script and lazy screens in a fresh tab. A previous tab with unsaved work should be kept open until the user has saved it. No API or private photo data belongs in the web archive.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -120,7 +128,8 @@ object per day. No dashboard request triggers a provider job.
 | 2026-12-15 | 1.0 | Added opt-in development recovery, restore monitoring and read continuity for #1158. |
 | 2026-12-15 | 1.1 | Updated the format, three task roles and activation steps for #1162. In review. |
 | 2026-12-15 | 1.2 | Monitoring and isolated verification (#1168, scoped review). |
-| 2026-12-16 | 1.3 | Added a separate development configuration kit and isolated replay (#1197). |
+| 2026-12-16 | 1.3 | Public chunk retention during recovery (#1201, #1202, scoped review). |
+| 2026-12-16 | 1.5 | Added a separate development configuration kit and isolated replay (#1197). |
 
 ## Review checks for #1158
 

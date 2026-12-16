@@ -3,32 +3,32 @@
 // slots. Admin picks a slot, uploads an image, selects a registered dealership
 // from a dropdown, sets duration in months, and saves. Slots aren't charged.
 // -----------------------------------------------------------------------------
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import {
   View,
-  Text,
   StyleSheet,
   ScrollView,
   Image,
   Platform,
-  Modal,
   Pressable,
   useWindowDimensions,
 } from "react-native";
+import { AdminText as Text } from "@/src/features/admin-shell/AdminText";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { spacing, radius, fonts } from "@/src/theme";
-import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
+import { CountFilters } from "@/src/features/admin-shell/CountFilters";
+import ImageIcon from "lucide-react-native/icons/image";
 import { apiFetch, listImageUri } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useCockpitColors, type CockpitPalette } from "@/src/theme/cockpit";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import { Badge, Button, Card, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
+import { BetaBadge, Badge, Button, Card, EmptyState, PageHeader, Table, sortRows, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 import { sastLocaleDateString } from "@/src/utils/sast";
 
 // -----------------------------------------------------------------------------
@@ -62,20 +62,6 @@ type AdsSpec = {
 type Dealership = { id: string; name: string; active?: boolean };
 
 // -----------------------------------------------------------------------------
-// Batch C3a — Web admin cockpit charcoal palette.
-//
-// This screen is only imported from WebAdminDashboard. No native route
-// targets it, but we still use the C2 Platform.OS === "web" ternary idiom
-// (COCKPIT_PALETTE alias) for codebase consistency. Native path remains
-// byte-identical because the ternary resolves to the theme palette on
-// anything other than web.
-//
-// COCKPIT_PALETTE extends the shared tokens with three keys this file
-// reads but the Palette type does not declare: `paperElevated`,
-// `background`, `surface`. All resolve to charcoal values on web; on
-// native they remain undefined (same as before).
-
-// Semantic status tokens for SlotCard pills on charcoal.
 const pills = (colors: CockpitPalette) => ({
   empty: { color: colors.textDisabled, bg: colors.cardElev },
   active: { color: colors.ok, bg: colors.okBg },
@@ -100,10 +86,7 @@ const bytesToMB = (b: number) => (b / (1024 * 1024)).toFixed(1);
 // Screen
 // -----------------------------------------------------------------------------
 export default function AdminAdvertisingScreen() {
-  const _themeColors = useCockpitColors();
-  // Platform-gated palette (idiom identical to Batch C2a/C2b/C2b):
-  // web admin cockpit renders on charcoal; native keeps the theme palette.
-  const colors = _themeColors;
+  const colors = useCockpitColors();
   const { width } = useWindowDimensions();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const isWide = width >= 900;
@@ -142,7 +125,10 @@ export default function AdminAdvertisingScreen() {
   const loading = refreshing || opening;
 
   const [sort, setSort] = useState<Sort | null>({ key: "slot", dir: "asc" });
-  const slotState = (s: AdSlot): { label: string; tone: Tone; rank: number } =>
+  const [guide, setGuide] = useState(false);
+  const [filter, setFilter] = useState("All slots");
+  const states = ["Live", "Free", "Ended", "Live, no image"] as const;
+  const slotState = (s: AdSlot): { label: typeof states[number]; tone: Tone; rank: number } =>
     !s.dealership_id
       ? { label: "Free", tone: "neutral", rank: 2 }
       : !s.active
@@ -150,8 +136,9 @@ export default function AdminAdvertisingScreen() {
         : s.has_image
           ? { label: "Live", tone: "ok", rank: 0 }
           : { label: "Live, no image", tone: "danger", rank: 0 };
+  const visible = filter === "All slots" ? slots : slots.filter(slot => slotState(slot).label === filter);
   const slotColumns: Column<AdSlot>[] = [
-    { key: "slot", label: "Slot", width: 70, sortValue: (s) => s.slot_number, render: (s) => <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600" }}>{s.slot_number}</Text> },
+    { key: "slot", label: "Slot", width: 70, sortValue: (s) => s.slot_number, render: (s) => <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600" }}>{String(s.slot_number).padStart(2, "0")}</Text> },
     {
       key: "advertiser",
       label: "Advertiser",
@@ -166,7 +153,7 @@ export default function AdminAdvertisingScreen() {
     { key: "status", label: "Status", flex: 1.3, sortValue: (s) => slotState(s).rank, render: (s) => <Badge label={slotState(s).label} tone={slotState(s).tone} /> },
     {
       key: "runs",
-      label: "Runs",
+      label: "Booking dates",
       flex: 2,
       sortValue: (s) => s.ends_at || "",
       render: (s) => (
@@ -175,7 +162,7 @@ export default function AdminAdvertisingScreen() {
     },
     {
       key: "months",
-      label: "Run",
+      label: "Duration", width: 100,
       align: "right",
       sortValue: (s) => s.duration_months || 0,
       render: (s) => (
@@ -187,9 +174,9 @@ export default function AdminAdvertisingScreen() {
     {
       key: "edit",
       label: "",
-      width: 110,
+      width: 126,
       align: "right",
-      render: (s) => <Button size="small" label={s.dealership_id ? "Edit" : "Book slot"} onPress={() => openEditor(s.slot_number)} />,
+      render: (s) => <Button size="small" accessibilityLabel={`${s.dealership_id ? "Edit" : "Book"} slot ${s.slot_number}`} label={s.dealership_id ? "Edit" : "Book slot"} onPress={() => openEditor(s.slot_number)} />,
     },
   ];
 
@@ -208,13 +195,23 @@ export default function AdminAdvertisingScreen() {
     <View style={styles.root}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <PageHeader
-          title="Advertising"
-          description={`${slots.length || 10} slots on the dealer home page.`}
-          actions={<Button icon={RefreshCw} accessibilityLabel="Refresh" onPress={load} />}
+          title="Advertising" beta
+          description="Manage placements on the dealer home page."
+          actions={<>
+            {spec && <Button icon={ImageIcon} label={guide ? "Hide requirements" : "Image requirements"} onPress={() => setGuide(!guide)} />}
+            <Button icon={RefreshCw} label="Refresh" disabled={loading} onPress={load} />
+          </>}
         />
-
-        {/* Image spec card — visible to admin so they know what to upload */}
-        {spec ? (
+        {!loading && slots.length > 0 && Platform.OS === "web" && (
+          <CountFilters<string> value={filter} onChange={setFilter} items={[
+            { key: "All slots", label: "All slots", count: slots.length, tone: "neutral" },
+            ...states.map((key, i) => ({
+              key, label: key, count: slots.filter(slot => slotState(slot).label === key).length,
+              tone: (["ok", "neutral", "warn", "danger"] as const)[i],
+            })),
+          ]} />
+        )}
+        {guide && spec ? (
           <View style={styles.specCard}>
             <View style={styles.specRow}>
               <Ionicons name="information-circle" size={18} color={colors.primary} />
@@ -245,15 +242,17 @@ export default function AdminAdvertisingScreen() {
           </View>
         ) : (
           Platform.OS === "web" ? (
-            <Card flush testID="ads-slot-table">
-              <Table
+            <Card title="Home page slots" flush testID="ads-slot-table" style={{ overflow: "hidden" }}>
+              {!visible.length ? (
+                <EmptyState icon={ImageIcon} title={error ? "Slots unavailable" : slots.length ? "No slots match this filter" : "No slots found"} />
+              ) : <Table
                 columns={slotColumns}
-                rows={sortRows(slots, slotColumns, sort)}
+                rows={sortRows(visible, slotColumns, sort)}
                 rowKey={(s) => String(s.slot_number)}
                 rowTestID={(s) => `ads-slot-${s.slot_number}`}
                 sort={sort}
                 onSort={setSort}
-              />
+              />}
             </Card>
           ) : (
           <View style={[styles.grid, isWide && styles.gridWide]}>
@@ -288,8 +287,7 @@ export default function AdminAdvertisingScreen() {
 // SpecItem
 // -----------------------------------------------------------------------------
 function SpecItem({ label, value }: { label: string; value: string }) {
-  const _themeColors = useCockpitColors();
-  const colors = _themeColors;
+  const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.specItem}>
@@ -378,11 +376,11 @@ function SlotEditorModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const _themeColors = useCockpitColors();
-  const colors = _themeColors;
+  const colors = useCockpitColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { width } = useWindowDimensions();
   const isWide = width >= 720;
+  const split = Platform.OS === "web" && width >= 960;
 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(slot.image_base64 || null);
   const [imageBytes, setImageBytes] = useState<number>(0);
@@ -510,18 +508,18 @@ function SlotEditorModal({
           style={[
             styles.modalCard,
             isWide && styles.modalCardWide,
-            // C3a polish fix (ties the C2b tester note): promote the
-            // modal card to colors.cardElev so it lifts above the
-            // same-tone cockpit backdrop/root. Native keeps its paper
-            // value byte-identical.
+            split && { maxWidth: 920 },
             Platform.OS === "web" && { backgroundColor: colors.cardElev },
           ]}
         >
           {/* Modal header */}
           <View style={styles.modalHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.modalEyebrow}>SLOT {slot.slot_number}</Text>
-              <Text style={styles.modalTitle}>Edit advertising placement</Text>
+              <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+                <Text style={styles.modalEyebrow}>SLOT {slot.slot_number}</Text>
+                <BetaBadge />
+              </View>
+              <Text style={styles.modalTitle}>{slot.dealership_id ? "Edit advertising placement" : "Book slot"}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.iconClose} accessibilityLabel="Close">
               <Ionicons name="close" size={22} color={colors.text} />
@@ -533,139 +531,143 @@ function SlotEditorModal({
             style={{ maxHeight: isWide ? 620 : 500 }}
             showsVerticalScrollIndicator
           >
-            {/* Image preview + upload */}
-            <View style={styles.formSection}>
-              <Text style={styles.label}>Advertising image</Text>
-              <Text style={styles.help}>
-                {spec
-                  ? `${spec.aspect_ratio} · ${spec.recommended_width}×${spec.recommended_height}px · max ${bytesToMB(spec.max_bytes)} MB · ${spec.formats.join("/")}`
-                  : ""}
-              </Text>
-              <View style={styles.imagePreviewWrap}>
-                {imageDataUrl ? (
-                  <Image source={{ uri: imageDataUrl }} style={styles.imagePreview} resizeMode="contain" />
-                ) : (
-                  <View style={styles.imagePreviewEmpty}>
-                    <Ionicons name="cloud-upload-outline" size={36} color={colors.textSecondary} />
-                    <Text style={styles.imagePreviewEmptyTxt}>No image selected</Text>
+            <View style={split && { flexDirection: "row", gap: 28 }}>
+              {/* Image preview + upload */}
+              <View style={[styles.formSection, split && { flex: 1, minWidth: 0 }]}>
+                <Text style={styles.label}>Advertising image</Text>
+                <Text style={styles.help}>
+                  {spec
+                    ? `${spec.aspect_ratio} · ${spec.recommended_width}×${spec.recommended_height}px · max ${bytesToMB(spec.max_bytes)} MB · ${spec.formats.join("/")}`
+                    : ""}
+                </Text>
+                <View style={styles.imagePreviewWrap}>
+                  {imageDataUrl ? (
+                    <Image source={{ uri: imageDataUrl }} style={styles.imagePreview} resizeMode="contain" />
+                  ) : (
+                    <View style={styles.imagePreviewEmpty}>
+                      <Ionicons name="cloud-upload-outline" size={36} color={colors.textSecondary} />
+                      <Text style={styles.imagePreviewEmptyTxt}>No image selected</Text>
+                    </View>
+                  )}
+                </View>
+                <TouchableOpacity style={styles.uploadBtn} onPress={pickImage} disabled={pickingImage}>
+                  {pickingImage ? (
+                    <TradeAppLoading size="small" color={colors.text} />
+                  ) : (
+                    <>
+                      <Ionicons name="image-outline" size={16} color={colors.text} />
+                      <Text style={styles.uploadBtnTxt}>{imageDataUrl ? "Replace image" : "Upload image"}</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+                {imageBytes > 0 ? (
+                  <Text style={styles.help}>Selected: {bytesToMB(imageBytes)} MB</Text>
+                ) : null}
+              </View>
+
+              <View style={split && { flex: 1, minWidth: 0 }}>
+                {/* Dealership dropdown */}
+                <View style={styles.formSection}>
+                  <Text style={styles.label}>Advertiser (registered dealership)</Text>
+                  <TouchableOpacity
+                    style={styles.dropdownBtn}
+                    onPress={() => setShowDealerDropdown((v) => !v)}
+                  >
+                    <Text style={[styles.dropdownTxt, !selectedDealer && { color: colors.textSecondary }]}>
+                      {selectedDealer?.name || "Select a dealership…"}
+                    </Text>
+                    <Ionicons
+                      name={showDealerDropdown ? "chevron-up" : "chevron-down"}
+                      size={16}
+                      color={colors.text}
+                    />
+                  </TouchableOpacity>
+                  {showDealerDropdown ? (
+                    <View style={styles.dropdownList}>
+                      <ScrollView style={{ maxHeight: 260 }} nestedScrollEnabled>
+                        {dealerships.length === 0 ? (
+                          <View style={styles.dropdownEmpty}>
+                            <Text style={styles.dropdownEmptyTxt}>No dealerships found.</Text>
+                          </View>
+                        ) : (
+                          dealerships.map((d) => (
+                            <TouchableOpacity
+                              key={d.id}
+                              style={[
+                                styles.dropdownItem,
+                                d.id === dealershipId && styles.dropdownItemActive,
+                              ]}
+                              onPress={() => { setDealershipId(d.id); setShowDealerDropdown(false); }}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownItemTxt,
+                                  d.id === dealershipId && styles.dropdownItemTxtActive,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {d.name}
+                              </Text>
+                              {d.active === false ? (
+                                <Text style={styles.dropdownInactive}>inactive</Text>
+                              ) : null}
+                              {d.id === dealershipId ? (
+                                <Ionicons name="checkmark" size={16} color={colors.primary} />
+                              ) : null}
+                            </TouchableOpacity>
+                          ))
+                        )}
+                      </ScrollView>
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* Duration & cost */}
+                <View style={styles.formSection}>
+                  <Text style={styles.label}>Duration (months)</Text>
+                  <View style={styles.stepperRow}>
+                    <TouchableOpacity
+                      style={styles.stepperBtn}
+                      onPress={() => setMonths((m) => Math.max(1, m - 1))}
+                     accessibilityRole="button" accessibilityLabel="Remove">
+                      <Ionicons name="remove" size={16} color={colors.text} />
+                    </TouchableOpacity>
+                    <View style={styles.stepperValueWrap}>
+                      <Text style={styles.stepperValue}>{months}</Text>
+                      <Text style={styles.stepperLabel}>{months === 1 ? "month" : "months"}</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.stepperBtn}
+                      onPress={() => setMonths((m) => Math.min(60, m + 1))}
+                     accessibilityRole="button" accessibilityLabel="Add">
+                      <Ionicons name="add" size={16} color={colors.text} />
+                    </TouchableOpacity>
                   </View>
-                )}
-              </View>
-              <TouchableOpacity style={styles.uploadBtn} onPress={pickImage} disabled={pickingImage}>
-                {pickingImage ? (
-                  <TradeAppLoading size="small" color={colors.text} />
-                ) : (
-                  <>
-                    <Ionicons name="image-outline" size={16} color={colors.text} />
-                    <Text style={styles.uploadBtnTxt}>{imageDataUrl ? "Replace image" : "Upload image"}</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-              {imageBytes > 0 ? (
-                <Text style={styles.help}>Selected: {bytesToMB(imageBytes)} MB</Text>
-              ) : null}
-            </View>
-
-            {/* Dealership dropdown */}
-            <View style={styles.formSection}>
-              <Text style={styles.label}>Advertiser (registered dealership)</Text>
-              <TouchableOpacity
-                style={styles.dropdownBtn}
-                onPress={() => setShowDealerDropdown((v) => !v)}
-              >
-                <Text style={[styles.dropdownTxt, !selectedDealer && { color: colors.textSecondary }]}>
-                  {selectedDealer?.name || "Select a dealership…"}
-                </Text>
-                <Ionicons
-                  name={showDealerDropdown ? "chevron-up" : "chevron-down"}
-                  size={16}
-                  color={colors.text}
-                />
-              </TouchableOpacity>
-              {showDealerDropdown ? (
-                <View style={styles.dropdownList}>
-                  <ScrollView style={{ maxHeight: 260 }} nestedScrollEnabled>
-                    {dealerships.length === 0 ? (
-                      <View style={styles.dropdownEmpty}>
-                        <Text style={styles.dropdownEmptyTxt}>No dealerships found.</Text>
-                      </View>
-                    ) : (
-                      dealerships.map((d) => (
-                        <TouchableOpacity
-                          key={d.id}
-                          style={[
-                            styles.dropdownItem,
-                            d.id === dealershipId && styles.dropdownItemActive,
-                          ]}
-                          onPress={() => { setDealershipId(d.id); setShowDealerDropdown(false); }}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownItemTxt,
-                              d.id === dealershipId && styles.dropdownItemTxtActive,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {d.name}
-                          </Text>
-                          {d.active === false ? (
-                            <Text style={styles.dropdownInactive}>inactive</Text>
-                          ) : null}
-                          {d.id === dealershipId ? (
-                            <Ionicons name="checkmark" size={16} color={colors.primary} />
-                          ) : null}
-                        </TouchableOpacity>
-                      ))
-                    )}
-                  </ScrollView>
                 </View>
-              ) : null}
-            </View>
 
-            {/* Duration & cost */}
-            <View style={styles.formSection}>
-              <Text style={styles.label}>Duration (months)</Text>
-              <View style={styles.stepperRow}>
-                <TouchableOpacity
-                  style={styles.stepperBtn}
-                  onPress={() => setMonths((m) => Math.max(1, m - 1))}
-                 accessibilityRole="button" accessibilityLabel="Remove">
-                  <Ionicons name="remove" size={16} color={colors.text} />
-                </TouchableOpacity>
-                <View style={styles.stepperValueWrap}>
-                  <Text style={styles.stepperValue}>{months}</Text>
-                  <Text style={styles.stepperLabel}>{months === 1 ? "month" : "months"}</Text>
+                {/* Run summary */}
+                <View style={styles.costCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.costLbl}>{isExtension ? "Extension" : "Run"}</Text>
+                    <Text style={styles.costHint}>
+                      {`${months} month${months === 1 ? "" : "s"} for ${selectedDealer?.name || "the selected dealership"}`}
+                    </Text>
+                    {isExtension ? (
+                      <Text style={styles.costHint}>
+                        Slot is currently active for this dealer — this will extend the run.
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
-                <TouchableOpacity
-                  style={styles.stepperBtn}
-                  onPress={() => setMonths((m) => Math.min(60, m + 1))}
-                 accessibilityRole="button" accessibilityLabel="Add">
-                  <Ionicons name="add" size={16} color={colors.text} />
-                </TouchableOpacity>
-              </View>
-            </View>
 
-            {/* Run summary */}
-            <View style={styles.costCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.costLbl}>{isExtension ? "Extension" : "Run"}</Text>
-                <Text style={styles.costHint}>
-                  {`${months} month${months === 1 ? "" : "s"} for ${selectedDealer?.name || "the selected dealership"}`}
-                </Text>
-                {isExtension ? (
-                  <Text style={styles.costHint}>
-                    Slot is currently active for this dealer — this will extend the run.
-                  </Text>
+                {error ? (
+                  <View style={styles.errorRow}>
+                    <Ionicons name="alert-circle" size={16} color={colors.danger} />
+                    <Text style={styles.errorTxt}>{error}</Text>
+                  </View>
                 ) : null}
               </View>
             </View>
-
-            {error ? (
-              <View style={styles.errorRow}>
-                <Ionicons name="alert-circle" size={16} color={colors.danger} />
-                <Text style={styles.errorTxt}>{error}</Text>
-              </View>
-            ) : null}
           </ScrollView>
 
           {/* Footer buttons */}
@@ -685,7 +687,8 @@ function SlotEditorModal({
                   </>
                 )}
               </TouchableOpacity>
-            ) : <View style={{ flex: 1 }} />}
+            ) : null}
+            <View style={{ flex: 1 }} />
             <TouchableOpacity style={styles.footerBtnSecondary} onPress={onClose} disabled={saving}>
               <Text style={styles.footerBtnSecondaryTxt}>Cancel</Text>
             </TouchableOpacity>
@@ -700,7 +703,7 @@ function SlotEditorModal({
                 <>
                   <Ionicons name="checkmark" size={16} color={Platform.OS === "web" ? colors.onPrimary : "#000"} />
                   <Text style={styles.footerBtnPrimaryTxt}>
-                    {isExtension ? "Extend & bill" : "Save & bill"}
+                    {isExtension ? "Extend placement" : "Save placement"}
                   </Text>
                 </>
               )}
@@ -718,31 +721,10 @@ function SlotEditorModal({
 function makeStyles(colors: CockpitPalette) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    scroll: { padding: Platform.OS === "web" ? 32 : spacing.lg, gap: spacing.lg, width: "100%" },
-
-    headerRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      gap: spacing.md,
-      marginBottom: spacing.sm,
-    },
-    eyebrow: { fontFamily: fonts.heading, color: colors.textSecondary, fontSize: 11, letterSpacing: 2 },
-    title: { fontFamily: fonts.heading, color: colors.text, fontSize: 24, marginTop: 2 },
-    sub: { color: colors.textSecondary, fontSize: 13, marginTop: 4, lineHeight: 19 },
-    subStrong: { color: colors.text, fontWeight: "700" },
-    refreshBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    refreshTxt: { color: colors.text, fontSize: 13, fontWeight: "600" },
+    scroll: { padding: Platform.OS === "web" ? 32 : spacing.lg, width: "100%" },
 
     specCard: {
+      marginBottom: 20,
       backgroundColor: colors.paper,
       borderRadius: radius.lg,
       borderWidth: 1,
@@ -758,6 +740,7 @@ function makeStyles(colors: CockpitPalette) {
     specVal: { color: colors.text, fontSize: 14, fontWeight: "600", marginTop: 2 },
 
     errorRow: {
+      marginBottom: 16,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
@@ -839,10 +822,10 @@ function makeStyles(colors: CockpitPalette) {
       padding: spacing.lg,
       gap: spacing.md,
     },
-    modalCardWide: { maxWidth: 640 },
-    modalHeader: { flexDirection: "row", alignItems: "flex-start" },
-    modalEyebrow: { color: colors.textSecondary, fontSize: 11, letterSpacing: 2, fontWeight: "800" },
-    modalTitle: { fontFamily: fonts.heading, color: colors.text, fontSize: 20, marginTop: 2 },
+    modalCardWide: { maxWidth: 640, maxHeight: "100%", borderRadius: 18 },
+    modalHeader: { flexDirection: "row", alignItems: "flex-start", paddingBottom: 14, borderBottomWidth: 1, borderColor: colors.borderLight },
+    modalEyebrow: { color: colors.primary, fontSize: 11, letterSpacing: 2, fontWeight: "800" },
+    modalTitle: { fontWeight: "700", color: colors.text, fontSize: 20, marginTop: 2 },
     iconClose: { padding: 4 },
 
     formSection: { gap: 6, marginBottom: spacing.md },
@@ -854,7 +837,7 @@ function makeStyles(colors: CockpitPalette) {
       aspectRatio: 16 / 10,
       borderRadius: radius.md,
       overflow: "hidden",
-      backgroundColor: colors.onPrimary,
+      backgroundColor: colors.inputBg,
       borderWidth: 1,
       borderColor: colors.border,
       marginTop: 4,
@@ -875,7 +858,7 @@ function makeStyles(colors: CockpitPalette) {
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.cardElev || colors.cardElev,
+      backgroundColor: colors.card,
       marginTop: 8,
     },
     uploadBtnTxt: { color: colors.text, fontSize: 13, fontWeight: "700" },
@@ -889,9 +872,9 @@ function makeStyles(colors: CockpitPalette) {
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.cardElev || colors.cardElev,
+      backgroundColor: colors.card,
     },
-    dropdownTxt: { color: colors.text, fontSize: 14, fontWeight: "600" },
+    dropdownTxt: { flexShrink: 1, color: colors.text, fontSize: 14, fontWeight: "600" },
     dropdownList: {
       borderWidth: 1, borderColor: colors.border,
       borderRadius: radius.md,
@@ -924,7 +907,7 @@ function makeStyles(colors: CockpitPalette) {
       width: 40, height: 40, borderRadius: 20,
       alignItems: "center", justifyContent: "center",
       borderWidth: 1, borderColor: colors.border,
-      backgroundColor: colors.cardElev || colors.cardElev,
+      backgroundColor: colors.card,
     },
     stepperValueWrap: { alignItems: "center", justifyContent: "center", minWidth: 80 },
     stepperValue: {

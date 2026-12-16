@@ -317,7 +317,7 @@ No new setting. `OWNERSHIP_DERIVATION_VERSION` (a code constant in `services/car
 ## Secrets register (#1163)
 
 Today, on this branch: a catalogue of every secret, credential and outside account the deployment depends on lives in
-[core/secrets_register.py](../../backend/core/secrets_register.py), and the admin cockpit shows it under Set-up,
+[core/secrets_register.py](../../backend/core/secrets_register.py), and the admin cockpit shows it under System,
 Secrets register ([admin-secrets](../../mobile/src/features/admin-secrets/SecretsRegisterScreen.tsx)). It records what
 each one is for, where its value lives (a Railway variable, a key installed in the cockpit, a Cloudflare Worker
 secret, a GitHub Actions secret, or the provider's own account) and how to change it. It never holds a value. The
@@ -424,11 +424,18 @@ The private key remains with KMS. Rotate the writer key on the isolated service,
 sealed point and a successful restore, then retire its predecessor. See the
 [recovery procedure](../modules/development-recovery.md) for verifier key changes.
 
+## Development web release inputs (#1201, #1202)
+
+The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existing development Worker token for a read of the last published module before requesting the next asset session. It records a bounded list of public script and stylesheet fingerprints in a source comment. It adds no new secret or runtime binding. A missing or unreadable index produces a warning and a current-only release.
+
+## Market read switches (#1203)
+
+The card projection requires no new setting. LIVE_LISTINGS_ENABLED still controls external searches. MARKET_LISTINGS_STORE only permits remembering a search when the existing eligibility and ownership checks also succeed. A card can overlap this write with its read. The route waits for both before returning. Turning storage off removes that branch entirely.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
-| 2026-12-16 | 2.32 | Registered the configuration kit writer and isolated verifier (#1197). |
 | 2026-12-16 | 2.27.1 | Document the two frontend archive and restore roles (#1176). |
 | 2026-12-14 | 2.4 | Media compatibility settings in review for #609. Scope limited to this change. |
 | 2026-12-09 | 2.0 | Generated inventory from baseline example and Railway names; Vercel target names; recovery and verification instructions |
@@ -465,8 +472,27 @@ sealed point and a successful restore, then retire its predecessor. See the
 | 2026-12-15 | 2.29 | The lookup limit counts the second lookup by M&M code (#1120). Only this row was checked. |
 | 2026-12-16 | 2.30 | Register the web archive bucket as a non-secret reader setting (#1176). |
 | 2026-12-16 | 2.31 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
+| 2026-12-16 | 2.32 | Updated the Secrets register path to System against the desktop navigation in PR #1195. Only that path was checked. |
+| 2026-12-16 | 2.33 | Development web release inputs (#1201, #1202, scoped review). |
+| 2026-12-16 | 2.34 | Market read switches (#1203, scoped review). |
+| 2026-12-16 | 2.35 | Registered the configuration kit writer and isolated verifier (#1197). |
 
 
 ## Private cost dashboard · #1169
 
 Server-only settings default to empty except `COST_AWS_ENABLED` which defaults to 0. `COST_OWNER_USER_ID` selects a single security operator. Treat `COST_NEON_API_KEY`, `COST_RAILWAY_TOKEN`, `COST_VERCEL_TOKEN`, `COST_AWS_SECRET_ACCESS_KEY` and `COST_AWS_SESSION_TOKEN` as secrets. Keep the access key ID and all project, workspace and organisation identifiers on the server. The [register](../../backend/core/secrets_register.py) describes ownership and rotation. Confirm the selected projects with the owner before enabling collection or opting into paid reads. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+## Billing recovery job in development (#1227)
+
+The [billing recovery workflow](../modules/backup-noc.md#independent-billing-recovery-in-development-1227) uses separate credentials from the frontend, application database and configuration archives. Keep values and account identifiers outside version control.
+
+| Scope | Setting | Purpose and rotation |
+| --- | --- | --- |
+| Development API | `BACKUP_BILLING_OFFSITE` | Set to `enabled` after both receipts exist. The existing reader needs only the two additional billing status files. |
+| Private billing job | `BILLING_DATABASE_URL`, `PG_SOURCE` | Reference the application's billing database URL and its private database host. Rotate at the source and refresh references. |
+| Private billing job | `CACHE_SOURCE`, `CACHE_PORT`, `CACHE_PASSWORD` | Reference the private Redis service. Rotate at the source. No public database proxy is required. |
+| Private billing job | `DEPOSIT_ID`, `DEPOSIT_SECRET` | Only create new encrypted billing objects. Rotate the pair together and verify both uploads before revoking the old pair. |
+| Private billing job | `BILLING_PUBLIC`, `BILLING_BUCKET`, `BILLING_SCRIPT` | Base64 DER public key, fixed stack bucket and reviewed export source. Restrict edit privileges. Preserve old keys until the corresponding objects expire. |
+| AWS identity stack | `RecoveryBucket`, `RecoveryJobLogGroup` | Use the corresponding development recovery stack outputs for the reader policy and boundary. Keep the web archive bucket separate. |
+| AWS billing stack | `PostgresDigest`, `RedisDigest` | Required approved engine digests. Passed to the verifier as `POSTGRES_DIGEST` and `REDIS_DIGEST`. Tags are rejected. |
+| AWS verifier | `BILLING_BUCKET`, `BILLING_KEY`, `REPORT_BUCKET` | Stack outputs and report destination. The project uses a service role. No static key or source database password belongs here. |

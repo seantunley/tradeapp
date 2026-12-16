@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 import docstore
-from core import backup_aws, backup_monitor as monitor, backup_providers, backup_store as db, ops_operator
+from core import backup_aws, backup_billing, backup_monitor as monitor, backup_providers, backup_store as db, ops_operator
 from core.auth import require_admin
 from core.db import db as primary
 from core.operations_store import SchemaOutdated
@@ -44,7 +44,7 @@ async def session():
 def actions():
     return {"verify": all((os.getenv("BACKUP_DRILL_FUNCTION"), os.getenv("BACKUP_DRILL_ACCESS_KEY_ID"),
                            os.getenv("BACKUP_DRILL_SECRET_ACCESS_KEY"))),
-            "retry": bool(os.getenv("BACKUP_RAILWAY_RETRY_TOKEN"))}
+            "retry": not backup_billing.enabled() and bool(os.getenv("BACKUP_RAILWAY_RETRY_TOKEN"))}
 
 
 @router.get("/pulse")
@@ -171,6 +171,8 @@ async def record_control(conn, body, actor, operation):
         else:
             if target not in ("billing", "redis") or not monitor.fresh(target, values.get(target, {}), now):
                 raise HTTPException(409, "Check the latest volume inventory.")
+            if values[target]["data"].get("offsite"):
+                raise HTTPException(409, "This route uses an independent billing archive.")
             last = values[target]["data"]["latest"]
             if last and now-last < values.get("settings", {}).get("limits", monitor.DEFAULTS)["railway"][0]*3600:
                 raise HTTPException(409, "A recent snapshot already exists.")

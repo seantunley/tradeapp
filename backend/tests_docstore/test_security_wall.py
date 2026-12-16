@@ -213,6 +213,43 @@ def test_scopes_privacy_masks_and_replay(monkeypatch):
     with_governance(monkeypatch, scenario)
 
 
+def test_live_wall_parts_have_independent_costs_and_require_admin(monkeypatch):
+    from core import security_wall
+    calls = []
+
+    async def local(*args):
+        calls.append("local")
+        return {"audit": "available"}, []
+
+    async def edge(*args):
+        calls.append("edge")
+        return {"status": "not_configured"}
+
+    async def worker(*args):
+        calls.append("worker")
+        return {"start": 1, "end": 901}
+
+    monkeypatch.setattr(security_wall, "_local", local)
+    monkeypatch.setattr(security_wall, "_edge", edge)
+    monkeypatch.setattr(security_wall, "_worker", worker)
+
+    async def scenario(api, tokens, db):
+        for part in ("local", "analytics"):
+            url = PATH + "?part=" + part
+            assert (await api.get(url)).status_code in (401, 403)
+            assert (await api.get(url, headers=as_dealer(tokens))).status_code == 403
+            assert (await api.get(url + "&replay=true", headers=strong())).status_code == 422
+        assert not calls
+        first = await api.get(PATH + "?part=local", headers=strong())
+        assert calls == ["local"] and first.json()["edge"] == {"status": "loading"}
+        assert "current" in first.json() and "no-store" in first.headers["cache-control"]
+        second = await api.get(PATH + "?part=analytics", headers=strong())
+        assert sorted(calls) == ["edge", "local", "worker"]
+        assert set(second.json()) == {"edge", "worker"} and "no-store" in second.headers["cache-control"]
+
+    with_governance(monkeypatch, scenario)
+
+
 def test_worker_only_in_development_and_live_admin_view(monkeypatch):
     from core import config, security_worker as worker
     calls = []

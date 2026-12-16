@@ -5,6 +5,7 @@
       "id": "backup-noc",
       "doc": "docs/modules/backup-noc.md",
       "globs": [
+        "infrastructure/billing-recovery/**",
         "backend/backup_schema.sql",
         "backend/core/backup_*.py",
         "backend/routes/backup_noc.py",
@@ -120,6 +121,11 @@
       "doc": "docs/architecture/billing.md",
       "globs": [
         "backend/billing/**",
+        "backend/routes/cartrust.py",
+        "backend/routes/kredo_vin_history.py",
+        "backend/routes/submission_pdfs.py",
+        "backend/routes/vehicle_reports.py",
+        "backend/routes/vin_reports.py",
         "backend/pdf_documents/tax_invoice.py",
         "mobile/src/features/admin-billing/**",
         "mobile/src/redesign/billing/**"
@@ -139,7 +145,11 @@
       "doc": "docs/architecture/bot-protection.md",
       "globs": [
         "backend/core/read_budget.py",
-        "backend/core/turnstile.py"
+        "backend/core/threat.py",
+        "backend/core/turnstile.py",
+        "backend/routes/auth.py",
+        "infrastructure/cloudflare/worker.mjs",
+        "mobile/public/robots.txt"
       ]
     },
     {
@@ -494,6 +504,8 @@
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
         "mobile/src/redesign/Phone.tsx",
+        "mobile/src/redesign/PhoneMark.tsx",
+        "mobile/src/redesign/phoneMotion.ts",
         "mobile/src/redesign/ScrollRegion.tsx",
         "mobile/src/redesign/PhotoStage.tsx",
         "mobile/src/redesign/Sheet.tsx",

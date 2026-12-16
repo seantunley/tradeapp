@@ -417,10 +417,27 @@ The frontend receipt test uses a simulated read-only S3 client to reject stale v
 
 The incident test passes real collector signals through Operations evaluation and confirmation with 16-minute gaps. It checks duplicate observations, two failures, two recoveries, a failed drill during recovery and expiry after a 32-minute gap.
 
+## Cache and read regression checks (#1196)
+
+Run [gateway tests](../../infrastructure/cloudflare/worker.test.mjs) with [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) for the bound 304 path and rule budget. [PWA tests](../../mobile/__tests__/pwa.test.tsx) block the write until after the page resolves and simulate a failed write. In an isolated database run test_login_guard.py, test_give_cover_lists.py and test_photo_display_copy.py for pending attempts, grouped counts, cancellation and retry. Confirm warm and cold timings separately after release with the same account scope and test car.
+
+## Development web cache checks (#1201, #1202)
+
+[Origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise current file precedence, exclusion of mutable files and loss of an old upload object. [Gateway tests](../../infrastructure/cloudflare/worker.test.mjs) cover private 200 and 304 responses with Origin variance and denial of mixed sensitive variants. The database-backed reconditioning fixture checks the actual image headers, missing grants, different dealerships and session revocation. Verify active gateway bindings separately from the repository test suite.
+
+## Restricted database startup in container CI (#1103)
+
+The [container smoke test](../../.github/workflows/container.yml) covers a missing required query index, owner preparation, restricted pre-deploy verification and an HTTP readiness response under the restricted login. The role and data exist only in the job's disposable database. The [database role tests](../../backend/tests_docstore/test_database_roles.py) also check that a failed prerequisite leaves the last passing timestamp intact and appears as a recorded refusal.
+
+### Development configuration kit (#1197)
+
+CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposable keys and renders the CloudFormation template. Checks cover tampering, non-development capture, empty key-ring parts, invalid encodings, conditional upload signing, rejected writes, missing checksums and private failure logging. They exercise no cloud credentials. Verify real IAM conditions separately at activation.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Describe the restricted database startup regression check. |
 | 2026-12-16 | 3.11.1 | Test stale reruns and S3 failures in the frontend archive (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
@@ -437,3 +454,6 @@ The incident test passes real collector signals through Operations evaluation an
 | 2026-12-16 | 3.10 | Documented retention, configuration checks and origin tests (#1174). Review limited to this section. |
 | 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |
 | 2026-12-16 | 3.12 | Exercise frontend incident confirmation across delayed polls (#1176). |
+| 2026-12-16 | 3.13 | Cache and read regression checks (#1196, scoped review). |
+| 2026-12-16 | 3.14 | Development web cache checks (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.15 | Added offline kit and template checks (#1197). |

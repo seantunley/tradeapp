@@ -21,6 +21,10 @@ jest.mock("@/src/api", () => ({
   grantedUrl: jest.fn(async (p: string) => p),
 }));
 let mockDesk = true;
+let mockPhoneMotion = false;
+jest.mock("@/src/redesign/phoneMotion", () => ({
+  ...jest.requireActual<object>("@/src/redesign/phoneMotion"), phoneMotion: () => mockPhoneMotion,
+}));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
@@ -92,6 +96,7 @@ async function giveCover(amount: string) {
 
 beforeEach(() => {
   mockDesk = true;
+  mockPhoneMotion = false;
   mockPending = [];
   mockUser = { id: "u1", role: "dealer", dealership_id: "DA" };
   mockParams = { id: "c1" };
@@ -249,6 +254,21 @@ describe("the covering dealer's car page (#621)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("marks only a confirmed phone web cover and never a failed or pending write", async () => {
+    mockDesk = false;
+    mockPhoneMotion = true;
+    await open();
+    await giveCover("251 000");
+    expect(mockToast.success).not.toHaveBeenCalled();
+    await act(async () => { posts()[0].reject(new Error("Offline")); });
+    expect(mockToast.success).not.toHaveBeenCalled();
+    mockPending = mockPending.filter(p => p.method !== "POST");
+    await giveCover("251 000");
+    await answer("/api/submissions/c1/covers", {}, "POST");
+    expect(mockToast.success).toHaveBeenCalledTimes(1);
+    expect(mockToast.success).toHaveBeenCalledWith(expect.stringContaining("Cover given"), undefined, "cover");
   });
 
   it("gives a cover through the existing endpoint, then shows where the car stands", async () => {

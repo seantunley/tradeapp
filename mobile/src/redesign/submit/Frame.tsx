@@ -13,6 +13,8 @@ import { useFeatures } from "@/src/utils/features";
 import { body, heading, TYPE } from "../fonts";
 import { dayMonthYear, km, rand } from "../format";
 import { NavIcon } from "../NavIcon";
+import { PhoneMark } from "../PhoneMark";
+import { phoneMotion } from "../phoneMotion";
 import { PageHead } from "../Page";
 import { C, LAYOUT, radius, useDesk } from "../tokens";
 import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows } from "../ui";
@@ -224,7 +226,12 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
       {sent.photo ? <Image source={{ uri: sent.photo }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
       <View style={[s.landedIn, { left: LAYOUT.gutter, right: LAYOUT.gutter, bottom: 28 }]}>
-        {sent.plate ? <Plate text={sent.plate} /> : null}
+        {phoneMotion() ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <PhoneMark kind="sent" size={46} />
+            {sent.plate ? <Plate text={sent.plate} /> : null}
+          </View>
+        ) : sent.plate ? <Plate text={sent.plate} /> : null}
         <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>Submitted for cover</Text>
         <Text style={[TYPE.textLg, { color: C.paper, maxWidth: 560 }]}>
           Your vehicle has been submitted for cover. You can track incoming covers in My Valuations.
