@@ -73,7 +73,7 @@ test("each web cell maps to a native badge and search keeps the right identity",
     expect(badgeIndex(name)).toBe(i);
     expect(pickLogo(name)).toBeDefined();
   });
-  for (const name of ["Birkin", "CAM", "CMC", "Everione", "Jiayuan", "Polarsun", "Soyat", "SRM", "US Truck"]) {
+  for (const name of ["Birkin", "CAM", "CMC", "Everione", "Jiayuan", "Meiya", "Polarsun", "Soyat", "SRM", "US Truck"]) {
     expect(badgeIndex(name)).toBeDefined();
   }
   expect(badgeIndex("VW")).toBe(badgeIndex("Volkswagen"));

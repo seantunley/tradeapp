@@ -83,6 +83,7 @@ const logos = new Map<string, ImageSourcePropType>([
   ["maybach", require("@/assets/pick-logos/maybach.png")],
   ["mazda", require("@/assets/make-logos/mazda.png")],
   ["mclaren", require("@/assets/make-logos/mclaren.png")],
+  ["meiya", require("@/assets/pick-logos/meiya.png")],
   ["mercedes-benz", require("@/assets/make-logos/mercedes-benz.png")],
   ["mg", require("@/assets/make-logos/mg.png")],
   ["mini", require("@/assets/make-logos/mini.png")],
