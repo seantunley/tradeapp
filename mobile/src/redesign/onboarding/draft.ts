@@ -1,4 +1,6 @@
+import { Platform } from "react-native";
 import { apiFetch } from "@/src/api";
+import { reportError } from "@/src/utils/reportError";
 import { storage } from "@/src/utils/storage";
 import { emptyForm, Form } from "./model";
 
@@ -34,12 +36,45 @@ export const DOCUMENT_KINDS: { kind: DocumentKind; title: string; note: string }
 export const MAX_DOCUMENTS = 8;
 export const MAX_DOCUMENT_MB = 10;
 
-export async function uploadDocument(token: string, kind: DocumentKind, body: Blob): Promise<UploadedDocument[]> {
-  const r = await apiFetch(`/api/access-requests/draft/documents?kind=${kind}`, {
-    method: "POST", body, headers: { "Content-Type": body.type || "application/octet-stream", "X-Draft-Token": token },
-  });
+/** Upload one file. With `onProgress` it goes by XMLHttpRequest, the only way a browser or the app reports how much of
+ *  a body has been sent (#1151): the share sent, 0 to 1. The request is the same either way: the file's own bytes, the
+ *  capability in a header, no sign-in (the draft is anonymous). A server error is reported as apiFetch would (#290). */
+export async function uploadDocument(token: string, kind: DocumentKind, body: Blob, onProgress?: (sent: number) => void): Promise<UploadedDocument[]> {
+  const path = `/api/access-requests/draft/documents?kind=${kind}`;
+  const headers: Record<string, string> = { "Content-Type": body.type || "application/octet-stream", "X-Draft-Token": token };
+  const r = onProgress && typeof XMLHttpRequest !== "undefined"
+    ? await sendWithProgress(path, body, headers, onProgress)
+    : await apiFetch(path, { method: "POST", body, headers });
   if (!r?.document?.id || !Array.isArray(r.documents)) throw new Error("The upload finished without a reference. Please try again.");
   return r.documents;  // the whole list as the server has it now, other windows' changes included
+}
+
+const UPLOAD_TIMEOUT_MS = 10 * 60_000; // a 10 MB file on a very slow connection
+
+function sendWithProgress(path: string, body: Blob, headers: Record<string, string>, onProgress: (sent: number) => void): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${process.env.EXPO_PUBLIC_BACKEND_URL ?? ""}${path}`);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    if (Platform.OS === "ios" || Platform.OS === "android") xhr.setRequestHeader("X-TradeApp-Platform", Platform.OS);
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total)); };
+    const lost = () => {
+      reportError("request", "upload got no answer", { action: "POST " + path.split("?")[0], status: 0 });
+      reject(new Error("The upload didn't finish. Check your connection, then try again."));
+    };
+    xhr.onerror = lost;
+    xhr.ontimeout = lost;
+    xhr.onload = () => {
+      let data: any = null;
+      try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch { data = null; }
+      if (xhr.status >= 200 && xhr.status < 300) { onProgress(1); resolve(data); return; }
+      if (xhr.status >= 500) reportError("request", data?.detail || `HTTP ${xhr.status}`, { action: "POST " + path.split("?")[0], status: xhr.status });
+      const detail = typeof data?.detail === "string" ? data.detail : "";
+      reject(Object.assign(new Error(detail || `HTTP ${xhr.status}`), { status: xhr.status }));
+    };
+    xhr.send(body);
+  });
 }
 export async function removeDocument(token: string, id: string): Promise<UploadedDocument[]> {
   const r = await apiFetch("/api/access-requests/draft/documents/delete", { method: "POST", body: JSON.stringify({ token, id }) });
