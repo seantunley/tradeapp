@@ -27,7 +27,7 @@ Record per report: origin, version inputs, entitlement/payment condition, permit
 | Report family | Implementation |
 | --- | --- |
 | Valuation | routes/submission_pdfs.py and pdf_valuation; owner snapshot can include pending watermark; original photos |
-| Profit | /submissions/{id}/profit-analysis.pdf; owner/admin only; missing purchase/recon/sale figures -> 400 |
+| Legacy profit | /submissions/{id}/profit-analysis.pdf remains available for records with sufficient purchase and sale inputs. Its removal is tracked in #833. |
 | Reconditioning | pdf_documents/reconditioning; route in submission_pdfs |
 | Supplier reports | routes/vehicle_reports.py, cartrust_reports.py, vin_reports.py, services/cartrust_store.py; provider order and disclosure scope |
 | Trust seal | core/pdf_seal.py; certifies no changes allowed, self-checks before return |
@@ -127,9 +127,18 @@ Footprint calculation base64 4×ceil(size/3) used in total check; not exact phys
 
 [cartrust_store.py](../../backend/services/cartrust_store.py): callback top-level SAFE_META allowlisted by shape; all other content sealed, top-level links/IDs dropped; recursively strip URL fields/text links before sealing JSON; supplier original binary PDF/certificate remain whole and sealed (printed links/IDs can remain). Only admin original/certificate reads, dealer sanitized allowlist through cover_view; no dealer ID/passport/contact/address/link disclosure. Derived ownership_summary sealed. MAX_PDF_BYTES=10MiB, sealed callback cap2MiB. Historic plain reports need migration cartrust-seal-466, lease120s, step200, page100, renew20, pass pause5s, clean pass after600s; fenced resumable including trash, invalid cases surfaced (max200 listed). Prior plaintext backups remain until expiry; do not certify retroactive encryption. Links expire after hour per source comments; do not retain signed link to retry later. Callback transport HMAC, dedupe and certificate retry in [API](api-architecture.md). Report rendering privacy test: owner vs blind agent, admin original vs sanitized PDF, sealed key missing, stale fingerprint, build timeout concurrency, cross-user download, failed store capacity, old version prune, invalid certificate and tamper. No live reports downloaded or test suite executed.
 
-## Changes since the baseline
+## Current Trust Report editions (#909)
 
-The 12 December review identifies newer Trust Report + Offer and Dealer File editions. Do not treat this historical report inventory as complete or current. Reconciliation is tracked in #909.
+Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a) on 16 December 2026. The [submission PDF routes](../../backend/routes/submission_pdfs.py) separate editions and audiences before reusing a stored copy.
+
+| Edition | Read path and scope |
+| --- | --- |
+| Trust Report | The owner requests `valuation.pdf`. The customer copy omits the owner's offer and other dealers' cover amounts. |
+| Trust Report + Offer | The owner requests `valuation-with-offer.pdf`. A saved My Offer is required. The edition includes that amount and its recorded time. |
+| Dealer File | The owner requests `valuation-dealer-file.pdf`. The selected edition can include the saved offer and the cover summary permitted to that dealership. The page carries a confidentiality mark. |
+| Covering dealer's Trust Report | An eligible cover agent requests `trust-report.pdf` under Give Cover. It uses the cover-safe view and the existing ownership cleaner when allowed. It has a distinct agent audience in storage and no owner report charge. |
+
+The owner variants reload current access and render inputs before delivery. Reusable copies can be served without fetching original photos when the photo manifest is unambiguous. Ambiguous legacy inputs use the full path. A required ownership-history result still in progress returns 409 before document delivery. Owner editions share a once-per-car [billing key](billing.md#3-charges). The cover-agent path and public shared page have their own permissions and disclosure rules. A historic profit endpoint remains in source even though the current dealer outcome editor omits buy-in.
 
 ## Owning dealer Trust Report combinations (#940, in review)
 
@@ -208,10 +217,15 @@ See [development recovery](../modules/development-recovery.md) for configuration
 
 The [display copy reader](../../backend/core/photo_store.py) coalesces concurrent display_bytes calls only. Building a report still resolves its own input manifest and content fingerprint. The original file reads, stored report audience checks and the cover report allowlist remain independent. For verification, warm the display URL, replace a photo and check that the next report uses the changed input fingerprint even when the earlier display bytes remain in memory.
 
+## No price on ordered reports (#848, in part)
+
+A report a dealer ordered never prints what it cost, as the billing rule says (reports show no prices). The car report's footer (`pdf_documents/report.py`) reads "Delivered via TradeAPP · Order ID: …" with no "Report Cost", and the VIN reports page PDF (`pdf_documents/vin_report.py`) has no COST row. `REPORT_PDF_VERSION` in `routes/vehicle_reports.py` moved to 2026-12-16, so stored car reports are rebuilt when next opened; VIN report PDFs are built on each download. Moving these builders onto the Trust Report design is the rest of #848, still open. Test: `tests_docstore/test_report_pdf_no_price.py`.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Verified current Trust Report editions, audiences and billing boundary against the cited source. |
 | 2026-12-14 | 3.5 | Recon images in exports in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Added technical implementation, settings, test and maintenance details |
@@ -232,3 +246,4 @@ The [display copy reader](../../backend/core/photo_store.py) coalesces concurren
 | 2026-12-15 | 3.14 | Ownership in the covering dealer's Trust Report (#1124, in review). Only this section was checked. |
 | 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
 | 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |
+| 2026-12-16 | 3.17 | No price on ordered car and VIN report PDFs (#848, in part). Only this section was checked. |

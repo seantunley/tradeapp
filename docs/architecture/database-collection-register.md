@@ -146,6 +146,10 @@ The operations database now has two separately managed relations. `backup.state`
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## VIN match warning (#1044)
+
+[vin_match.py](../../backend/core/vin_match.py) reads `tu_lookup_log` and `vehicle_specs` and writes neither. Its result is stored on the `submissions` record as `vin_mismatch` and in `audit_events` as `submission.vin_mismatch`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -181,3 +185,4 @@ The operations database now has two separately managed relations. `backup.state`
 | 2026-12-15 | 3.27 | notification_settings also keeps edited template rows (#1130). Only this paragraph was reviewed. |
 | 2026-12-15 | 3.28 | Query indexes: the owner job's temporary comparison objects, rolled back (#1103). Only this change was reviewed. |
 | 2026-12-15 | 3.29 | Backup records outside the document store (#1168, scoped review). |
+| 2026-12-16 | 3.30 | Added “VIN match warning (#1044)”. Only this section was checked. |

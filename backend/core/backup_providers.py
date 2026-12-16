@@ -70,6 +70,17 @@ def copies(rows, source, now):
     return {"latest": latest, "count": len(items)}, sorted(items.values(), key=lambda e: e["occurred"])[-120:]
 
 
+def source_region(regions, code):
+    # Only a recognised source location may reach the monitoring store.
+    return {"location": regions[code]} if isinstance(code, str) and code in regions else {}
+
+
+NEON_REGIONS = {"aws-eu-central-1": "Frankfurt", "aws-eu-west-2": "London",
+                "aws-us-east-1": "Virginia", "aws-us-west-2": "Oregon"}
+RAILWAY_REGIONS = {"europe-west4-drams3a": "Amsterdam", "us-east4-eqdc4a": "Virginia",
+                   "us-west2": "California", "asia-southeast1-eqsg3a": "Singapore"}
+
+
 async def neon(source, now):
     if source == "db":
         project_id, branch_id = os.getenv("BACKUP_NEON_DB_PROJECT"), os.getenv("BACKUP_NEON_DB_BRANCH")
@@ -90,18 +101,27 @@ async def neon(source, now):
             for r in listing["snapshots"] if r.get("source_branch_id") == branch]
     data, events = copies(rows, source, now)
     # A missing branch or lack of access must not be interpreted as "no schedule".
+    retention = {}
     try:
         schedule = await request("GET", base+"/branches/"+branch+"/backup_schedule", token)
         plans = len(schedule["schedule"])
+        # Point-in-time history and branch snapshot retention are different policies.
+        if plans == 1 and isinstance(schedule["schedule"][0], dict):
+            seconds = schedule["schedule"][0].get("retention_seconds")
+            if type(seconds) is int and 0 < seconds <= 366 * 86400 and seconds % 86400 == 0:
+                retention["retention_days"] = seconds // 86400
     except (httpx.HTTPStatusError, Denied, KeyError):
         plans = None
-    return {**data, "schedules": plans, "history": history}, events
+    location = source_region(NEON_REGIONS, project["project"].get("region_id"))
+    return {**data, **location, **retention, "schedules": plans, "history": history}, events
 
 
-VOLUME = """query Inventory($v:String!) {
+INVENTORY_FIELDS = """
   copies:volumeInstanceBackupList(volumeInstanceId:$v){id createdAt expiresAt}
   plans:volumeInstanceBackupScheduleList(volumeInstanceId:$v){kind}
-}"""
+"""
+VOLUME = "query Inventory($v:String!) {" + INVENTORY_FIELDS + "}"
+LOCATED_VOLUME = "query Inventory($v:String!) {volumeInstance(id:$v){region}" + INVENTORY_FIELDS + "}"
 RETRY = """mutation Capture($v:String!){ capture:volumeInstanceBackupCreate(volumeInstanceId:$v) }"""
 
 
@@ -111,8 +131,26 @@ async def railway(source, now, *, retry=False):
     volume = required(os.getenv("BACKUP_RAILWAY_BILLING_VOLUME") if source == "billing" else
                       os.getenv("BACKUP_RAILWAY_REDIS_VOLUME"), identifier=True)
     token = required(os.getenv("BACKUP_RAILWAY_RETRY_TOKEN") if retry else os.getenv("BACKUP_RAILWAY_TOKEN"))
-    obj = await request("POST", "https://backboard.railway.com/graphql/v2", token,
-                        project_token=True, json={"query": RETRY if retry else VOLUME, "variables": {"v": volume}})
+
+    async def query(document):
+        return await request("POST", "https://backboard.railway.com/graphql/v2", token,
+                             project_token=True, json={"query": document, "variables": {"v": volume}})
+
+    if retry:
+        obj = await query(RETRY)
+    else:
+        # The optional, non-null volume lookup may be unavailable to an inventory-only token.
+        # Preserve the original backup read even when GraphQL rejects that field.
+        try:
+            obj = await query(LOCATED_VOLUME)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 400:
+                raise
+            obj = None
+        except Denied:
+            obj = None
+        if not obj or obj.get("errors"):
+            obj = await query(VOLUME)
     if obj.get("errors"):
         raise ValueError()
     if retry:
@@ -120,36 +158,7 @@ async def railway(source, now, *, retry=False):
             raise ValueError()
         return
     data, events = copies(obj["data"]["copies"], source, now)
+    instance = obj["data"].get("volumeInstance")
+    if isinstance(instance, dict):
+        data.update(source_region(RAILWAY_REGIONS, instance.get("region")))
     return {**data, "schedules": len(obj["data"]["plans"])}, events
-
-
-def revision(item):
-    value = (item.get("gitSource") or {}).get("sha") or (item.get("meta") or {}).get("githubCommitSha")
-    return value[:12] if isinstance(value, str) and re.fullmatch("[0-9a-f]{7,64}", value) else None
-
-
-async def vercel(source, now):
-    token = required(os.getenv("OPS_VERCEL_TOKEN"))
-    pid = required(os.getenv("OPS_VERCEL_PROJECT_ID"), identifier=True)
-    team = os.getenv("OPS_VERCEL_TEAM_ID")
-    params = {"teamId": required(team, identifier=True)} if team else {}
-    base = "https://api.vercel.com"
-    project, listing = await asyncio.gather(
-        request("GET", base+"/v9/projects/"+pid, token, params=params),
-        request("GET", base+"/v7/deployments", token,
-                params={**params, "target": "production", "projectId": pid, "limit": 20}))
-    target = (project.get("targets") or {}).get("production") or {}
-    if not target.get("id") or (target.get("readyState") or target.get("state")) != "READY":
-        return {"latest": None}, []
-    at = timestamp(target.get("createdAt") or target.get("created"), now)
-    earlier = [r for r in listing["deployments"] if (r.get("readyState") or r.get("state")) == "READY" and
-               r.get("target") == "production" and (r.get("uid") or r.get("id")) not in (None, "", target["id"]) and
-               timestamp(r["created"], now) < at]
-    prev = max(earlier, key=lambda r: r["created"], default=None)
-    flag = (prev or {}).get("isRollbackCandidate")
-    candidate = {"true": True, "false": False}.get(str(flag).lower())
-    key = fingerprint(source, target["id"])
-    return {"latest": at, "commit": revision(target),
-            "previous": timestamp(prev["created"], now) if prev else None,
-            "previous_commit": revision(prev) if prev else None, "rollback_candidate": candidate}, [
-        event(source, "release", "observed", at=at, key=key, run=key[:16], commit=revision(target))]

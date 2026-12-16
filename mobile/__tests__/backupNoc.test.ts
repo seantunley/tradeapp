@@ -1,8 +1,8 @@
 import { expect, test } from "@jest/globals";
-import { access, coverageProgress, coverageSystems, evidence, filterQuery, sastDay, statusSystems, trail, type Summary } from "../src/features/backups/model";
+import { access, coverageProgress, coverageSystems, evidence, filterQuery, metricsAdvice, metricsMessage, sastDay, statusSystems, trail, type Summary } from "../src/features/backups/model";
 
 const now = 1799990000;
-const source = { fresh: true, code: "ok", at: now };
+const source = { data: {}, fresh: true, code: "ok", at: now };
 const sample: Summary = {
   now, enabled: true, operator: false, strong: false,
   settings: { revision: 0, limits: { age: [24, 26], railway: [25, 30], restore: [60, 120], task: [15, 20] } },
@@ -10,7 +10,6 @@ const sample: Summary = {
   sources: {
     vault: { ...source, data: { status: "healthy", recovery: { restored: now, point: now - 60 } } },
     redis: { ...source, data: { latest: now } },
-    vercel: { ...source, data: { latest: now, previous: now - 400 } },
     billing: { ...source, data: { latest: now - 98000 } },
   },
   history: [], history_limited: false, feed: [],
@@ -20,7 +19,6 @@ const sample: Summary = {
 test("only a current vault restore can show verified", () => {
   expect(evidence(sample, "media").label).toBe("Verified");
   expect(evidence(sample, "redis").label).toBe("Captured");
-  expect(evidence(sample, "vercel").label).toBe("Build listed");
   expect(evidence(sample, "billing").label).toBe("Overdue");
   expect(evidence(sample, "ops").label).toBe("Unknown");
   const stale = { ...sample, sources: { vault: { ...sample.sources.vault!, fresh: false } } };
@@ -91,5 +89,23 @@ test("the progress ring fills only when every coverage row is current", () => {
 test("Neon shows native databases and AWS retains offsite database and media coverage", () => {
   expect(statusSystems("neon").map((w) => w.id)).toEqual(["db", "ops"]);
   expect(statusSystems("aws").map((w) => w.id)).toEqual(["vault", "media", "web"]);
-  expect(statusSystems("all").some((w) => w.id === "vercel")).toBe(true);
+  expect(statusSystems("all")).toEqual(coverageSystems);
+  expect(statusSystems("vercel")).toEqual([]);
+});
+
+test("R2 names its backup destination and uses the isolated restore", () => {
+  expect(statusSystems("r2")[0].info).toBe("Cloudflare R2 → AWS S3");
+  expect(evidence(sample, "media")).toEqual(evidence(sample, "vault"));
+});
+
+test("an empty but connected metrics feed is distinct from disabled or denied", () => {
+  expect(metricsMessage(source, true)).toBe("Waiting for the daily S3 sample");
+  expect(metricsMessage(source, false)).toBe("Waiting for S3 activity");
+  expect(metricsMessage({ ...source, code: "denied" }, true)).toBe("CloudWatch access denied");
+  expect(metricsMessage({ ...source, code: "disabled" }, false)).toBe("Request metrics are off");
+  expect(metricsAdvice(source, true)).toContain("once a day");
+  expect(metricsAdvice({ ...source, code: "disabled" }, true)).toContain("reader credentials");
+  expect(metricsAdvice({ ...source, code: "denied" }, true)).toContain("permissions");
+  expect(metricsAdvice({ ...source, fresh: false }, true)).toContain("last collector run");
+  expect(metricsAdvice(undefined, true)).toContain("collector has started");
 });

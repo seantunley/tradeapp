@@ -310,11 +310,25 @@ def _scan_reading():
             "next_at": job.get("next_run"), "running": bool(job.get("in_progress")), "error": bool(job.get("last_error"))}
 
 
-async def snapshot(db, replay: bool, operator: bool):
+async def analytics():
+    """Only the live provider window. Never repeat the local queries or return finding handles."""
+    end = int(datetime.now(timezone.utc).timestamp())
+    edge, worker = await asyncio.gather(_edge(False, end), _worker(False, end))
+    data = {"edge": edge}
+    if worker and edge["status"] == "not_configured":
+        data["worker"] = worker
+    return data
+
+
+async def snapshot(db, replay: bool, operator: bool, *, local_only: bool = False):
     end = int(datetime.now(timezone.utc).timestamp())
     start = end - (86400 if replay else 900)
-    (sources, records), edge, worker = await asyncio.gather(
-        _local(db, start, end, replay, operator), _edge(replay, end), _worker(replay, end))
+    if local_only:
+        sources, records = await _local(db, start, end, replay, operator)
+        edge, worker = {"status": "loading"}, None
+    else:
+        (sources, records), edge, worker = await asyncio.gather(
+            _local(db, start, end, replay, operator), _edge(replay, end), _worker(replay, end))
     data = {"start": start, "end": end, "replay": replay, "sources": sources, "records": records, "edge": edge}
     if worker and not replay and edge["status"] == "not_configured":
         data["worker"] = worker

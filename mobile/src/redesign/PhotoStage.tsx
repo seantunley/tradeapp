@@ -1,7 +1,7 @@
 /**
  * One large photo out of a set, stepped through with arrows (#943). The photo on show stays until the next one has
- * loaded, so no empty block appears between two. `next` is fetched early: pass it only once the dealer points at or
- * presses an arrow, so opening a page still downloads one photo. Photos already seen stay ready while it is open.
+ * loaded, so no empty block appears between two. The caller selects one image to fetch ahead after an arrow
+ * interaction or the first phone photo loads. Photos already seen stay ready while it is open.
  *
  * A photo is always named for what is on screen, never for what was asked for: `onState` says "loading" while another
  * photo still stands in, so the screen's own caption can say so too. A photo that fails says so and offers Try again;

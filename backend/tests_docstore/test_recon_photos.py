@@ -97,7 +97,13 @@ def test_negotiated_links_are_owner_only_and_recheck_binding_before_304(monkeypa
         assert photo.status_code == 200 and photo.headers["cache-control"] == "private, no-cache"
         assert photo.content == base64.b64decode(legacy[0]["photo"].split(",", 1)[1])
         conditional = {"If-None-Match": photo.headers["etag"]}
-        assert (await api.get(url, headers=conditional)).status_code == 304
+        again = await api.get(url, headers=conditional)
+        assert again.status_code == 304 and again.content == b""
+        for answer in (photo, again):
+            assert answer.headers["cache-control"] == "private, no-cache"
+            assert answer.headers["etag"] == photo.headers["etag"]
+            assert "set-cookie" not in answer.headers
+            assert {v.strip().lower() for v in answer.headers.get("vary", "").split(",")} <= {"", "accept-encoding", "origin"}
         path = url.split("?")[0]
         assert (await api.get(path, headers=conditional)).status_code == 401
         assert (await api.get(path, headers={**conditional, **a})).status_code == 403
@@ -121,7 +127,8 @@ def test_negotiated_links_are_owner_only_and_recheck_binding_before_304(monkeypa
             assert (await api.get(url, headers=conditional)).status_code == 404
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {ps.RECON: BARE}})
         await db.users.update_one({"id": "ub"}, {"$inc": {"session_gen": 1}})
-        assert (await api.get(url, headers=conditional)).status_code == 401
+        revoked = await api.get(url, headers=conditional)
+        assert revoked.status_code == 401 and "no-store" in revoked.headers["cache-control"]
 
     run(monkeypatch, scenario)
 

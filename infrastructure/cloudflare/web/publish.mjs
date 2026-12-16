@@ -42,8 +42,8 @@ export async function prepare(root) {
   return { manifest, files };
 }
 
-export function config(vercel, manifest) {
-  const security = { ...vercel.routes[0].headers };
+export function config(policy, manifest) {
+  const security = { ...policy.routes[0].headers };
   if (!security["Content-Security-Policy"] || !security["Permissions-Policy"]) throw new Error("Missing web headers");
   security["Content-Security-Policy"] = security["Content-Security-Policy"].replace("connect-src 'self'",
     "connect-src 'self' https://tradeapp-test.infrastructure-040.workers.dev");
@@ -74,9 +74,53 @@ export function config(vercel, manifest) {
   };
 }
 
-export function workerModule(code, policy) {
-  return new Blob([code, "\nexport default createOrigin(" + JSON.stringify(policy) + ");\n"],
+// A tab can request a lazy chunk long after it downloaded the entry module. Remember only
+// this export's public hashed chunks, never the union, so old releases age out automatically.
+const marker = "// tradeapp-public-chunks-v1 ";
+function chunks(manifest) {
+  const out = Object.create(null);
+  for (const [path, value] of Object.entries(manifest)) {
+    if (!/^\/_expo\/static\/(?:js|css)\/web\/(?:[A-Za-z0-9_-]+-)?[a-f0-9]{32}\.(?:js|css)$/.test(path)
+        || path.length > 250 || !/^[a-f0-9]{32}$/.test(value?.hash) || typeof value.hash !== "string"
+        || !Number.isSafeInteger(value.size) || value.size <= 0 || value.size > 25 * 1024 * 1024) continue;
+    out[path] = { hash: value.hash, size: value.size };
+  }
+  return out;
+}
+
+export function previousChunks(source) {
+  const line = source.split(/\r?\n/).find(s => s.startsWith(marker));
+  if (!line || line.length > 512000) return {};
+  try { return chunks(JSON.parse(line.slice(marker.length))); }
+  catch { return {}; }
+}
+
+export async function startUpload(manifest, previous, start) {
+  const extra = Object.entries(previous).filter(([path]) => !Object.hasOwn(manifest, path));
+  if (!extra.length) return start(manifest);
+  const combined = { ...Object.fromEntries(extra), ...manifest };
+  const current = new Set(Object.values(manifest).map(item => item.hash));
+  const session = await start(combined);
+  // A provider may evict an old object. Never publish a reference to bytes we cannot supply.
+  const missing = new Set(session.buckets.flat().filter(hash => !current.has(hash)));
+  if (!missing.size) return session;
+  for (const [path, item] of extra) if (missing.has(item.hash)) delete combined[path];
+  console.warn("Some previous public chunks expired. Rechecking the upload without them.");
+  const retry = await start(combined);
+  if (retry.buckets.flat().some(hash => !current.has(hash))) throw new Error("Missing asset bytes");
+  return retry;
+}
+
+export function workerModule(code, policy, manifest = {}) {
+  return new Blob([code, "\n", marker, JSON.stringify(chunks(manifest)), "\nexport default createOrigin(" + JSON.stringify(policy) + ");\n"],
     {type:"application/javascript+module"});
+}
+
+// Every build setting baked into the bundle is part of the release's inputs: a change to any of them, with identical
+// source trees, is a new release (#71: the web sign-in transport). The same settings again match and skip.
+export function releaseTag(trees, env) {
+  return "web-" + createHash("sha256").update(JSON.stringify([trees, env.PUBLIC_KEY, env.PUBLIC_API, env.ECONOMY,
+    env.SESSION_COOKIE === "true"])).digest("hex").slice(0,32);
 }
 
 async function publish() {
@@ -100,8 +144,7 @@ async function publish() {
   // Compare the inputs of the last successful release, even after canceled or failed builds.
   const trees = execFileSync("git", ["rev-parse", "HEAD:mobile", "HEAD:infrastructure/cloudflare/web",
     "HEAD:.github/workflows/ci.yml"], { encoding:"utf8" });
-  const tag = "web-" + createHash("sha256").update(JSON.stringify([trees, process.env.PUBLIC_KEY,
-    process.env.PUBLIC_API, process.env.ECONOMY])).digest("hex").slice(0,32);
+  const tag = releaseTag(trees, process.env);
   if (process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") {
     const workers = await request("/scripts", "GET");
     const deployed = workers.find(w => w.id === worker);
@@ -111,8 +154,16 @@ async function publish() {
     }
   }
   const { manifest, files } = await prepare(resolve("mobile/dist"));
-  const settings = config(JSON.parse(await readFile("mobile/vercel.json", "utf8")), manifest);
-  const session = await request(script + "/assets-upload-session", "POST", { manifest });
+  const settings = config(JSON.parse(await readFile(new URL("./policy.json", import.meta.url), "utf8")), manifest);
+  let previous = {};
+  try {
+    const response = await fetch(endpoint + script, { headers: { Authorization: "Bearer " + token },
+      redirect: "error", signal: AbortSignal.timeout(10000) });
+    if (response.ok) previous = previousChunks(await response.text());
+  } catch { /* first release or the old manifest is unavailable */ }
+  if (!Object.keys(previous).length) console.warn("No prior public chunk index. Publishing this build only.");
+  const session = await startUpload(manifest, previous,
+    entries => request(script + "/assets-upload-session", "POST", { manifest: entries }));
   let jwt = session.jwt;
   for (const bucket of session.buckets) {
     const form = new FormData();
@@ -132,7 +183,7 @@ async function publish() {
   const code = await readFile(new URL("./origin.mjs", import.meta.url));
   const form = new FormData();
   form.set("metadata", new Blob([JSON.stringify(meta)], { type:"application/json" }), "metadata.json");
-  form.set("origin.mjs", workerModule(code, settings.policy), "origin.mjs");
+  form.set("origin.mjs", workerModule(code, settings.policy, manifest), "origin.mjs");
   const head = execFileSync("git", ["ls-remote", "https://github.com/seantunley/tradeapp.git", "refs/heads/main"], { encoding:"utf8" }).split("\t")[0];
   if (head !== sha) throw new Error("A newer main commit exists. Refusing a stale deployment.");
   await request(script, "PUT", form);

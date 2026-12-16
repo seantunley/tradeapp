@@ -36,7 +36,7 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # Late-import from `server` — safe because by the time this module is
@@ -47,6 +47,7 @@ from core.config import logger
 from core.db import db
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
+from core.list_thumbnails import reuse_thumbnails
 from core import business_events, cover_activity, cover_picks, cover_view, live_changes
 import docstore
 from docstore.query import NUL_ROWS, string_key
@@ -256,6 +257,7 @@ async def _visit_baseline(user: dict, visiting: bool) -> Optional[str]:
 @router.get("/cover/declined-submissions")
 async def list_declined_cover_submissions(
     current: dict = Depends(require_pricing_agent),
+    accept: str | None = Header(None),
 ):
     """Pricing-agent-only. Returns the full vehicle payload for every
     submission this agent has previously swiped-to-decline. Used to
@@ -310,6 +312,7 @@ async def list_declined_cover_submissions(
         ordered[s["id"]] = card
 
     out = [ordered[sid] for sid in sub_ids if sid in ordered]
+    reuse_thumbnails(out, "thumbnail", accept, current["id"])
     return {"submissions": out, "truncated": truncated, "limit": DECLINED_CAP, "change_version": version}
 
 
@@ -365,9 +368,11 @@ async def save_cover_preferences(body: cover_picks.CoverPicks, current: dict = D
 
 
 @router.get("/cover/submissions")
-async def list_cover_submissions(visit: bool = False, worklist: bool = False, personal: bool = False,
-                                 current: dict = Depends(require_pricing_agent)):
-    """List cars taking cover. With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap.
+async def list_cover_submissions(visit: bool = False, worklist: bool = False,
+                                 current: dict = Depends(require_pricing_agent), accept: str | None = Header(None),
+                                 personal: bool = False):
+    """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
+    With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap.
     `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
 
     """
@@ -391,6 +396,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False, pe
         viewed = await _viewed(current["id"], reach["$in"] if isinstance(reach, dict) else [reach], [card["id"] for card in work])
         for card in work:
             card["viewed_before"] = card["id"] in viewed
+    reuse_thumbnails(work, "thumbnail", accept, current["id"])
     return result
 
 
@@ -949,7 +955,8 @@ def _activity_cards(cars: list) -> dict:
 
 @router.get("/cover/mine")
 async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
-                                 current: dict = Depends(require_pricing_agent), activity: bool = False):
+                                 current: dict = Depends(require_pricing_agent), activity: bool = False,
+                                 accept: str | None = Header(None)):
     """List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with
     no status) on a car whose deal is still open (core.deals.deal_open: no outcome recorded, not retracted, archived
     or re-submitting). Not the 14-day feed window: a standing cover stays after day 14 (#454). A declined one is back
@@ -980,7 +987,9 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_list(GIVEN_CAP + 1)
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
-    return {"submissions": await _given_rows(my_covers, standing_only=True), "truncated": truncated,
+    given = await _given_rows(my_covers, standing_only=True)
+    reuse_thumbnails(given, "thumbnail", accept, current["id"])
+    return {"submissions": given, "truncated": truncated,
             "limit": GIVEN_CAP, "change_version": version}
 
 

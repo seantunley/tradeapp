@@ -177,7 +177,7 @@ All below under /api/operations. Admin reads require current app session, except
 | POST /incidents/retire-stopped | Recent strong operator, reason and deduplicated instance list; all still stopped or refuse |
 | POST /alerts/replay-failed | Recent strong operator, bounded replay with reason/action ID |
 | GET /operator-actions/{action_id} | Admin reconciliation of known result |
-| GET /deployments | Read-only deployment adapter |
+| GET /deployments | Legacy Operations inventory only. Independent of Backup NOC |
 
 ops_operator uses admin + security_operator and strong authentication within600s for destructive controls; confirm current locked account/session at operation. Two databases cannot commit together: actor lock in business transaction while ops action occurs, ops.operator_actions records result same action transaction, business audit separately. 10s overall retire/replay deadline, timeout504 unknown result; lookup action id before retry, 409 if server reports again/no open incident. No provider rollback/failover/maintenance execution authorized by these controls. Acknowledgement in ops actions retains actor email/note. Do not equate an admin UI affordance with server authorization. Dedicated status token does not bypass origin gate; use intended edge or approved on-call channel.
 
@@ -493,10 +493,19 @@ The endpoint table and route chart share the selected key. If a filter, refresh 
 
 Threshold selection previews the draft pair and its direction alongside the inputs. The save path still requires operator access, validation, a reason and a matching revision. Database and certificate diagnostics and revision history remain on demand. See the [desktop comparisons](../design/operations-1180/README.md) for the reference, rendered screens and limits of the checks.
 
+## Progressive security readings (#1204)
+
+[useInsight](../../mobile/src/features/operations/noc/useInsight.ts) publishes local evidence and then makes one metered follow-up read on supported servers. Both requests share cancellation and one polling cycle. Each gets its own timeout (8 seconds normally, 45 seconds in manual mode). The follow-up preserves the local receipt time. During refresh, the previous Cloudflare sample stays visible with its original timestamps. A provider failure replaces that sample with unavailable coverage and leaves local incidents visible. All views using this hook clear their reading on 401, 403 or a session conflict (409). A pause, unmount or replay change prevents an old result from overwriting the next screen.
+
+## Database migration readiness (#1103)
+
+Operations > Database shows the latest recorded preparation, last passing restricted check and any newer recorded refusal. Evidence comes from one bounded lookup on the existing database diagnostics connection. A missing record or failed read has its own display state. The panel cannot see a refusal if the deployment never reached a writable migration record. Use the deployment log for the failed prerequisite, and do not treat the last successful rollout as evidence that a later rollout passed.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Display the latest migration verification evidence. |
 | Earlier | stages 1–5 | Initial WIP reference retained in Git history |
 | 2026-12-09 | 3.0 | Replaced obsolete readiness/operator description; schema v5, telemetry, thresholds, incident lifecycle, UI, configuration and verification contracts |
 | 2026-12-09 | 3.1 | Cross-referenced dedicated module contracts |
@@ -530,6 +539,8 @@ Threshold selection previews the draft pair and its direction alongside the inpu
 | 2026-12-16 | 3.28 | Clarified route selection, partial workflow windows and status handling after review (#1181). |
 | 2026-12-16 | 3.29 | Separated job failures and confirmed scheduler recovery after a host replacement (#1192). |
 | 2026-12-16 | 3.30 | Kept acknowledgement visible during recovery and dated failures from their sample (#1192). |
+| 2026-12-16 | 3.31 | Progressive security readings (#1204, scoped review). |
+| 2026-12-16 | 3.32 | Removed the retired inventory from Backup NOC incident timing. Frontend archive signals retain a 30-minute freshness window (#1174). |
 
 
 ## Private cost dashboard · #1169

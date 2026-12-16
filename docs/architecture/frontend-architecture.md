@@ -111,7 +111,7 @@ unrecognized input and leaves the manual key and setup link available. No creden
 an image service. See the [dependency review](security-architecture.md) for the package upgrade criteria.
 TradeAPP design assets are versioned in docs/design; screenshots/prototypes are evidence, not deployed behavior. Shared primitives in src/redesign include Page, Sheet, Table, TabBar, TopBar, SkipLink, InfoTip and ToastPill. Prefer these over duplicating layouts; retain user-established visual identity and responsive desktop/mobile behavior. Test focus return, keyboard navigation, touch targets, no clipping, reduced motion, confirmation semantics and loading/error/empty. Never show private values in a toast or client error report. A `<Link asChild>` never carries its own `onPress`: on the web it would replace the router's and the browser would reload the page. Put it on the child, as TabBar does; a lint rule enforces this (#949). A menu link passes its press event to `beginNavigation`, which ignores a click that opens a new tab or window (#952).
 
-Vercel EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
+Web build settings EXPO_PUBLIC_BACKEND_URL, EXPO_PUBLIC_APP_ECONOMY_MODE, EXPO_PUBLIC_DEALER_REDESIGN and optional EXPO_PUBLIC_WEB_SESSION_COOKIE affect build/runtime behavior; actual values redacted. API app-config can toggle server features such as rewards without rebuild. Native app identifiers and updates in app.json. Tests: redesignHome, redesignLayout, redesignNav, redesignFoundation, reloadGate, redesignChangeWatch, sessionDispatch, returnAfterLogin, redesignProfileScope, errorBoundary, webTooltips. Update route diagram, scope contract, component docs and visual evidence on change.
 
 ### Market search lifetime (#921)
 
@@ -168,7 +168,7 @@ flowchart TD
 
 Native storage singleton in [index.ts](../../mobile/src/utils/storage/index.ts): AsyncStorage general values, expo-secure-store sensitive values; web Metro picks [index.web.ts](../../mobile/src/utils/storage/index.web.ts), secure* falls through AsyncStorage, NOT equivalent to native Keychain and not inaccessible to script. Optional HttpOnly cookie mode reduces bearer token exposure only when both flags enabled; actual settings withheld. General/secure methods JSON serialize supported primitive values, fallback required, get returns fallback on miss/parse error, set/remove false on failure, never throw (warn path); callers must not silently treat failed sensitive persistence as success. Same token namespace/key on write/read. Avoid raw sensitive local storage/drafts; PWA shell cache not private data cache. Device unregister can use device secret; pending release retained on failed offline logout, retried at launch. Native updateGate version logic independent of web.
 
-Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN0.86.3, Expo Router57, Node22 engines/Yarn1.22.22, TypeScript6; build:web exports dist and checks ZXing WASM. Dist not backend runtime assets except selected images copied Docker. Vercel Node26 observed vs package/CI22; verify actual build. Do not infer current UI feature availability from a folder alone; role/feature switches and deployed revision matter.
+Source [mobile/package.json](../../mobile/package.json): Expo57, React19.2.3, RN0.86.3, Expo Router57, Node22 engines/Yarn1.22.22, TypeScript6; build:web exports dist and checks ZXing WASM. Dist not backend runtime assets except selected images copied Docker. GitHub Actions publishes the validated export to Cloudflare. Do not infer current UI feature availability from a folder alone; role/feature switches and deployed revision matter.
 
 ### The Give cover vehicle page on a computer
 
@@ -264,6 +264,22 @@ New screen must declare route, auth/role and feature gating, active dealer conte
 
 Selecting a method reveals its controls and clears any previous read error. Sending an SMS, starting the camera and opening the file picker each require a separate action. The scanner receives keyboard input on focus. The [desktop tests](../../mobile/__tests__/redesignGetCover.test.tsx) cover the single selection, sending, polling and dealership changes. The phone capture routes and manual entry rules stay unchanged.
 
+## Phone feedback (#1222, in review)
+
+16 December 2026, compared with `1eacefc`. The [motion helper](../../mobile/src/redesign/phoneMotion.ts) checks the web platform, a phone user agent (iPhone, iPod or Android Mobile), the dealer breakpoint below 960 CSS pixels, a coarse primary pointer, normal motion preference and Web Animations support. Phone browser tabs and installed phone PWAs use the same gate. A narrow desktop, desktop PWA, tablet or native app retains its existing feedback. Desktop-mode phone browsers may also retain the original treatment. The check controls decoration only.
+
+| Event | What moves | When |
+| --- | --- | --- |
+| Give cover | 260 ms shield on the existing success notice | The current car's save succeeds. Declines and errors keep their own text. |
+| Record a sale | 340 ms key fob | Both the outgoing outcome and the successful response say the deal is done. Reopening, saving an offer and recording no deal are excluded. |
+| Received offers | 280 ms envelope by the open count | Open covers appear or the leading cover changes in the vehicle view. Amounts stay inside the authorised view. No background notification or additional polling. |
+| Submit, report and scan | Car on the submission receipt, folded page on the ready PDF and tick on the decoded VIN | The existing outcome, current PDF URL or checked scan controls insertion. |
+| Controls and capture | Tab and bookmark press, changed photo after load, selected panel lift | These are local interactions. The existing optimistic bookmark and rollback still own its state. Reopening the photos step leaves restored shots still. |
+
+The [inline drawings](../../mobile/src/redesign/PhoneMark.tsx) are decorative. The text, live region, dismissal and action targets remain available immediately. The topmost toast host uses the same toast object when a confirmation sheet closes. A weak set prevents replay on that handoff. Marked confirmations skip the usual JavaScript drop animation. Other toasts follow the original path. The browser runs finite transforms and releases the preference listener on cancellation or completion. A reduced-motion change cancels active transforms. There are no new remote assets, timers, data stores or dependencies.
+
+[Phone motion tests](../../mobile/__tests__/phoneMotion.test.tsx) cover gating, replay, dismissal, animation lifetime and confirmed deals. [Cover tests](../../mobile/__tests__/redesignCoverCar.test.tsx) exercise pending, failed and successful writes. In an isolated Chromium comparison the phone cover notice scheduled zero JavaScript frame callbacks versus 23 on the previous version. Desktop and reduced-motion notice captures matched. Real-device timing and the deployed bundle remain unverified. Reverting this UI change restores the previous feedback without data changes.
+
 ## Dealer cover flows on phones (#1062, #1070, #1078)
 
 The phone tab bar stays visible on the Give cover feed. The full-screen car page at `/cover/{id}` hides it in the installed apps, mobile browsers and PWAs. This replaces the browser behaviour from #621. Full-screen sheets have their own opaque background while loading.
@@ -290,7 +306,20 @@ The dealer layout follows `useDesk()` in [tokens.ts](../../mobile/src/redesign/t
 
 [VehicleMobile](../../mobile/src/redesign/vehicle/VehicleMobile.tsx) uses the shared [phone price card and disclosures](../../mobile/src/redesign/Phone.tsx). Trade and retail are separate. Missing amounts stay blank with a dash. Estimates retain their source warning and earlier prices stay labelled separately. Large text and long amounts on narrow screens can stack. The six expandable rows reset on a change of submission. Opening one leaves other rows open.
 
-On phones, [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) enables the three marketplace summaries on the first expansion of Market & listings for that car. Collapsing the section keeps the existing search alive. The search key and cancellation rules above still apply. Desktop loads those summaries immediately. Condition & recon shares the item total with its expanded list. Photos counts the same six slots and legacy fallbacks as the gallery. Offer history uses price history, and Identity & mileage retains all specifications and the VIN.
+On phones, [useVehicleScreen](../../mobile/src/redesign/vehicle/useVehicleScreen.ts) enables the three marketplace summaries on the first expansion of Market & listings for that car. Collapsing the section keeps the existing search alive. The search key and cancellation rules above still apply. Desktop loads those summaries immediately. Condition & recon shares the item total with its expanded list. Photos counts the same six slots and legacy fallbacks as the gallery. Identity & mileage retains all specifications and the VIN. The phone has no Offer history row (#1216); the desktop keeps it.
+
+### Phone car page and shared phone pieces (16 Dec 2026, #1214 to #1221)
+
+- **Opening sections.** Every phone disclosure (the shared `Disclosure` in [Phone.tsx](../../mobile/src/redesign/Phone.tsx), Give cover's folded sections, Help answers, a cover's contact row, Home's analytics, the detailing and panel lists) opens through [Reveal.tsx](../../mobile/src/redesign/Reveal.tsx). The body mounts at once, grows from nothing to its measured height and fades in over `MOTION.reveal` (0.3s) on the design ease. Closing runs the other way, then unmounts. Once open it takes its natural height, so content that loads later still fits. With reduced motion it appears and goes at once. Height can't use the native driver; the bodies are small and the run is short (#1214). Reversed mid-run, it turns back from where it is: closing while it opens keeps the body until it has shrunk, and reopening while it closes stays clipped until it has grown. "Still closing" and "settled open" are kept apart for this, and a section that starts open or closed runs nothing.
+- **Header.** The phone header names the page with the car's reference, `TA-…`, falling back to "Covers received" (#1215); the line under the photo no longer repeats it, and shows only how long the car is in the live feed (#1241). The status tag sits on the photo, bottom right. Under the title and meta line, four blocks show Condition, Mileage, Fuel and Transmission from the same `specs` as Identity & mileage. The meta line above them no longer repeats mileage and condition; it shows the province and the submitted date (#1242). The number plate is no longer shown there (#1220). The line about covers staying open after the feed is gone (#1217).
+- **TransUnion mark.** `Figures` puts TransUnion's small round mark (`TransUnionMark`, the ring and "u" from [TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx)) beside any label starting "TransUnion". Estimates are labelled "Estimated", so they never get it (#1218).
+- **Home shortcuts.** On phones, My Valuations and My Covers take the Get cover and Give cover colours (border, surface and icon) like the action cards above them (#1219).
+- **Contacts.** A cover's message button shows WhatsApp's glyph ([WhatsAppLogo.tsx](../../mobile/src/redesign/WhatsAppLogo.tsx)) in WhatsApp green. The phone button asks "Phone call" or "WhatsApp" (`Contact` in [parts.tsx](../../mobile/src/redesign/vehicle/parts.tsx)): the apps use the system dialog, and a browser opens the same two choices in a small `Sheet`. WhatsApp opens the chat through `wa.me`, where the dealer can call; there is no public link that starts a WhatsApp call (#1221).
+- **Desktop car page columns.** In the top row, the middle column (Service history, Identifiers, Valuation timeline, Deal log) is a fixed 270px and the covers column stops at 720px ([desktopStyles.ts](../../mobile/src/redesign/vehicle/desktopStyles.ts)). On a wide window the freed width goes to the photo column, so the photo grows and the middle column has no empty half. At 1440 and below the page is as before (#1228). In a narrow photo column (about 1280 wide) the My offer row wraps its button to its own line, and the trade and retail figures keep room for the full amount, with the TransUnion logo wrapping under them (#1229).
+
+No new API, request or stored data; the facts come from the vehicle already loaded. See [Reveal tests](../../mobile/__tests__/reveal.test.tsx), [phone and resize tests](../../mobile/__tests__/redesignMyCarResize.test.tsx) and [native dealer tests](../../mobile/__tests__/nativeDealer.test.tsx).
+
+**TransUnion value lookup scans the disc (#1231).** The lookup sheet on Home ([TuLookupSheet.tsx](../../mobile/src/redesign/home/TuLookupSheet.tsx)) has Scan disc, which opens the existing scan screen (camera, Capture, Upload photo) with `returnPath: "tuLookup"`. The sheet closes first, because its layer would cover the scan screen; [DealerDashboard.tsx](../../mobile/src/redesign/home/DealerDashboard.tsx) keeps the typed form and, when Home is focused again, reopens it with the disc's VIN and licence number (`takeScannedDisc(owner, "tuLookup")` in [discScan.ts](../../mobile/src/features/scan/discScan.ts)). `afterScan` keeps the typed form when nothing was scanned (cancel, Type it). A scan that read only the VIN or only the plate keeps the typed other half only when the half it read matches what was typed; otherwise that half is left empty, so a lookup never pairs one car's VIN with another car's plate. It looks only when Scan disc was pressed, so a scan left for another screen is never taken. On the scan screen ([ScanRedesign.tsx](../../mobile/src/redesign/scan/ScanRedesign.tsx)), "Use these details" goes back to the lookup; for any caller other than Submit (a VIN report, a car's disc, the lookup), Type it goes back to that caller instead of opening Submit, and the button says "Use these details" instead of "Continue · step 1 of 4". The paid lookup still runs only on Look up values. See [Home tests](../../mobile/__tests__/redesignHome.test.tsx) and [scan tests](../../mobile/__tests__/redesignScan.test.tsx).
 
 VIN reports counts available delivered rows and completed ownership history. Pending and disabled rows do not count. The separate Trust Report button remains above the figures. Opening the list does not order a report. Existing permission checks, order confirmations, delivery and ownership restrictions remain in the screen model. See [phone and resize tests](../../mobile/__tests__/redesignMyCarResize.test.tsx).
 
@@ -372,7 +401,7 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 ## TransUnion logo (#1025)
 
-[TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo.
+[TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo. `TransUnionMark` in the same file draws only the round "tu" mark, from the same paths, for small phone labels (#1218).
 
 ## TransUnion lookups by M&M code (#1120, #1121, in review)
 
@@ -418,15 +447,21 @@ The management screen retains the first-user form after creation. Empty dealersh
 
 The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) cancels superseded searches. Administrators can switch between archived dealerships and dealerships with archived users. Previous and Next preserve the current page on return from a dealership and reset when the filters change. The searchable hierarchy opens a group filter without downloading the entire group directory at startup. Legacy account lists load on demand.
 
+### Adding a dealership (#1049)
+
+**New dealer** is the main action on the Dealer management screen, for administrators only. The existing New Dealership form and then the first user's form open over the directory. Cancelling leaves the directory as it was. Once the dealership is created, the directory shows that dealership on its own, asked for by its ID because it may be pages away in the list, and reads it again when the first user's form opens and when it closes. **Show all dealerships** returns to the full list. The first user's form starts blank every time it opens, so a draft for one dealership never reaches another, and it can't be closed while it is being saved. The older Management tools page no longer creates dealerships, and adding one never reads its full account list.
+
 ## Regional invitations and account settings
 
-[Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081) opens a dealer network with group offices, branch users and external reporting readers, grouped by dealership; each dealer opens one [person page](../../mobile/src/features/admin-users/PersonPage.tsx) with every action on them. Admins and platform users have their own tab, with the signed-in admin's own password and sign-in factors. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [Car Feed reporting view](../../mobile/src/redesign/profile/DealerReporting.tsx) inside Profile. Its scoped directory, team and [performance](../../mobile/src/redesign/profile/DealerPerformance.tsx) pages use dealer navigation. The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+[Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081) opens a dealer network with group offices, branch users and external reporting readers, grouped by dealership; each dealer opens one [person page](../../mobile/src/features/admin-users/PersonPage.tsx) with every action on them. Admins and platform users have their own tab, with the signed-in admin's own password and sign-in factors. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [reporting overview](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile (`/regional`), with dealer navigation; its dealerships, team and results are on that one page (#972). The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
-The regional layout mounts the [directory](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
+[Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [regional page](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile, beside the dealer menu. Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+
+A regional manager's sign-in mounts [its own workspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx) on app routes. Assignment choices use a paginated list, load only the selected section and cancel searches on navigation. Save uses the shared authentication dialog.
 
 ## Regional network performance
 
-The [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
+The administrator's [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
 
 ## Recon photos in vehicle details (#609, in review)
 
@@ -469,9 +504,26 @@ starts a fresh price entry. [Editor tests](../../mobile/__tests__/extrasPanels.t
 
 The header reflects the highest severity across affected dealer workflows. A detail response omits workflow rows, so the header switches to a neutral service-only reading. A fresh Overview needs at least one assessed workflow before it can show a healthy result. If a client sample is unavailable, the console still shows the server checks. The original investigation stays visible independently of this status.
 
-`mobile/app/operations.tsx` mounts the console only for a focused administrator and keys it to the user. Leaving the route releases the polling hooks and local diagnostics. Backgrounded apps and hidden browser tabs defer recurring reads. The data hook requests only the active snapshot extension and supplementary history for the visible panel. Failed refreshes preserve the last known reading with a stale warning.
+[Operations](../../mobile/app/operations.tsx) and [Backups](../../mobile/app/backups.tsx) require a focused administrator and a [supported screen](../../mobile/src/features/admin-shell/nocLayout.ts). Phone browsers, installed phone PWAs and native phones return to Home before either monitoring host mounts. The web check uses phone identifiers and a screen short edge of at least 600 CSS pixels for supported displays. Native uses the window's shorter edge in logical units. The sidebar hides both destinations on phones. Operations contains the Operations, Security and Billing NOCs and Running costs. The ordinary Billing view is separate. This presentation rule leaves API authorisation unchanged.
+
+The Operations console is keyed to the user. Leaving the route releases the polling hooks and local diagnostics. Backgrounded apps and hidden browser tabs defer recurring reads. The data hook requests only the active snapshot extension and supplementary history for the visible panel. Failed refreshes preserve the last known reading with a stale warning.
 
 Overview selects a workflow. Its investigation links carry the original measurement and server into endpoint, topology, deployment and runbook views. On narrow displays, selecting a row reveals the inspector below the list. Topology offers Map, Traffic and a searchable service catalogue. Its optional Cloudflare read begins only when the Worker panel is opened. This admin route uses the existing deferred web entry point and leaves dealer navigation unchanged.
+
+## Regional reporting in the dealer design (#972)
+
+[RegionalOverview](../../mobile/src/redesign/regional/RegionalOverview.tsx) is one read-only page in the look of Home. From the top: six totals with the figure for the period before, every dealership with its own results, the chosen dealership's outcomes and team, and three short lists (no valuations, outcomes missing, best conversion). On a computer the busiest dealership is chosen first and its details stand beside the table; on the phone a dealership opens in a dialog over the list. Two people see the page:
+
+| Person | Frame | Address |
+| --- | --- | --- |
+| A dealer with regional reporting | The dealer menu stays beside it (under More on the phone) | `/regional`, opened from Profile |
+| A regional manager | [RegionalWorkspace](../../mobile/src/redesign/regional/RegionalWorkspace.tsx), a menu with Overview, Security and Sign out | Any app address |
+
+Anyone else who opens `/regional` is sent to Home. The period, search, province, order and chosen dealership live in the page, which stays mounted behind a dealership and behind Security, so they are kept.
+
+[useRegional](../../mobile/src/redesign/regional/useRegional.ts) makes three kinds of read: the dealership directory (100 at a time until it ends; a dealer group holds at most 200), one performance report for the period, and the team of the dealership on show. Search, province and every column heading therefore work on the complete list, without another request. Reads run again when the page is shown, a newer one cancels the older one, what is on screen stays until the answer arrives, and a failed read clears it in case access was taken away.
+
+The dealer app has one dark look today, so these screens are dark only. Day colours come with the dealer app's own light theme.
 
 ## Incoming traffic on the service map (#1050)
 
@@ -524,7 +576,7 @@ The [WhatsApp invitation](../../mobile/src/redesign/share/invitation.ts) names t
 
 [SharedGallery](../../mobile/src/redesign/share/SharedGallery.tsx) requests the first supplied photo first. Once it loads or fails, the remaining visible previews use the existing checked photo URLs. This can load up to five additional display copies on a phone or two on desktop, with no new derivative store. A failed hero offers retry. The expanded viewer is a portal and is removed during a focus check. The watermark and away screen cover that layer too.
 
-[IntroVideo](../../mobile/src/redesign/share/IntroVideo.tsx) uses a small public poster. Only a tap creates the browser player for the same-origin [MP4](../../mobile/public/media/tradeapp-intro.4c71da0f.mp4) and [English captions](../../mobile/public/media/tradeapp-intro.01b54476.vtt). The public demo has no share token. Each media file's name carries the first eight hex characters of its SHA-256, and Vercel serves `/media/` names of that shape with `public, max-age=31536000, immutable`, so a replaced video must get a new name (a PWA test checks every file). These static files are outside service-worker precaching. No supplier, database or application API calls are needed for playback. A player error offers retry without refetching the car. Closing or losing the valid view removes the player. Rollback restores the earlier frontend together with its static assets. No migration, new environment variable or backend deployment is needed.
+[IntroVideo](../../mobile/src/redesign/share/IntroVideo.tsx) uses a small public poster. Only a tap creates the browser player for the same-origin [MP4](../../mobile/public/media/tradeapp-intro.4c71da0f.mp4) and [English captions](../../mobile/public/media/tradeapp-intro.01b54476.vtt). The public demo has no share token. Each media file's name carries the first eight hex characters of its SHA-256, and Cloudflare serves `/media/` names of that shape with `public, max-age=31536000, immutable`, so a replaced video must get a new name (a PWA test checks every file). These static files are outside service-worker precaching. No supplier, database or application API calls are needed for playback. A player error offers retry without refetching the car. Closing or losing the valid view removes the player. Rollback restores the earlier frontend together with its static assets. No migration, new environment variable or backend deployment is needed.
 
 While open, the page asks `GET /api/share/status` every minute when visible, and ends by itself at the link's end. When the page comes back into view it takes the details out of the page (not an overlay, so nothing hidden can be reached by keyboard or screen reader) and shows "Checking the link is still live…" until a check passes, including a check that was already on its way. The page fails closed: an ended link (410) clears the car and shows "This link has expired" for good; a check that can't be answered (offline, a server error, or no answer within 10 seconds) also clears the car and offers Try again, which shows it again only after a full read succeeds. Only one check runs at a time, and the link's end wins over a pending retry.
 
@@ -606,6 +658,63 @@ flowchart TD
   S -->|Yes| B[Update badge]
   S -->|No| D[Discard response]
 ```
+
+## Market cards and explicit site links (#1203)
+
+[useMarket](../../mobile/src/redesign/vehicle/useMarket.ts) requests compact comparisons from the two readable sites. Cars.co.za remains a selectable link without a pending count. Opening its popup still asks the server for the search URL. Full responses from older servers also work. Replacing the selected vehicle or its comparison fields aborts the previous card requests. Tests cover independent sites, exact prices, missing data and catalogue corrections.
+
+## Moving between vehicles on phones (#1230)
+
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) passes the selected listing from the current dealership feed to [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx). The opening shows its thumbnail, reference and identity while waiting for detail. A missing listing leaves neutral placeholders. Back stays available. After 900 ms a short status explains the wait. A failed request removes the preview and offers the existing recovery controls. No price, report or cover action is taken from the preview.
+
+[AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) can keep the matching thumbnail until the first display photo loads. Its gallery and [ReceivedApp](../../mobile/src/redesign/vehicle/ReceivedApp.tsx) opt into a one-photo head start on phone web. Test Next with a delayed detail, a removed listing, a dealership switch and a failed request in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+
+```mermaid
+flowchart TD
+  A[Select a car] --> B{Matching feed row}
+  B -->|Yes| C[Show name and thumbnail]
+  B -->|No| D[Show placeholders]
+  C --> E{Fresh detail}
+  D --> E
+  E -->|Refused or failed| F[Remove preview and show error]
+  E -->|Allowed| G[Render current detail and eligible actions]
+```
+
+## Preparing the next Give cover car (#1237)
+
+The [thumbnail reader](../../mobile/src/redesign/submissions/listThumbnails.ts) shares a total of 96 entries and 4 MiB of encoded images. Waiting reserves half of each limit. Given, Declined and the shared paged lists each reserve a sixth. Waiting has first use of spare space. Each Give Cover response replaces its own group in feed order. Each request offers only its group's keys and keeps that snapshot until the response arrives. A late Declined response therefore cannot evict the reserved Waiting images. Larger images can exhaust the byte allowance before the entry limit.
+
+[Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) uses the same bounded in-memory image map as My Valuations for Waiting, Given and Declined (#1240). It restores confirmed images before the pager selects a preview. Only a successful detail with a following vehicle schedules preparation. The app requests an idle callback with a 250 ms timeout or uses a 32 ms timer where idle callbacks are unavailable. Leaving the detail cancels pending work. An earlier tap still opens the selected feed row.
+
+The list thumbnail is independent of originals and display copies in private R2. If [#148](https://github.com/seantunley/tradeapp/issues/148) moves thumbnails to links, revisit both preview paths before changing the feed. Remote links currently wait for selection to avoid speculative requests and access grants.
+
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps one inline image ready in Waiting. Once [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) opens successfully, the detail pager prepares the next vehicle from its original sequence of IDs. Both rows must still be in the current feed. [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) renders only the selected list fields off-screen, with no accessible controls or detail read. Next reuses that opening by step and vehicle ID. Returning to a previous vehicle creates a fresh opening.
+
+```mermaid
+flowchart TD
+  A[Detail opened] --> B{Next car still listed}
+  B -->|Yes| C[Prepare one hidden summary]
+  B -->|No| D[No preview]
+  C -->|Next| E[Show matching summary]
+  C -->|Removed or session changed| D
+  E --> F{Fresh detail allowed}
+  F -->|Yes| G[Show controls and record view]
+  F -->|No| H[Remove summary and show error]
+```
+
+The summary uses the existing list thumbnail, reference, identity, mileage, condition and specifications. No new cache holds a detail response, signed URL, report, VIN or price. External thumbnails and inline strings above 512 KiB wait for selection. Changing session or dealership remounts the feed. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+
+### Plain wording and a not-found page (16 Dec 2026, #407, #415, #417)
+
+- **Home worklist error (#407).** `LoadError` in `home/HomeRedesign.tsx` says what the dashboard says: "Couldn’t load Home." or "Couldn’t refresh Home. Showing earlier data.", with Retry. It never shows the raw error text.
+- **Not found (#415).** `mobile/app/+not-found.tsx` is a branded page ("Page not found", Go to Home, Help & support), left-aligned at the page padding, in place of Expo's "Unmatched Route" page and its Sitemap link. The sitemap route is switched off in `app.json`. `+not-found` is one of the public routes in `app/_layout.tsx`, so the sign-in routing shows it signed in or out instead of jumping to Home or sign-in.
+- **Scan camera note (#417).** On the web, refused camera access says "Camera access is off for this site. Turn it on in your browser's settings, or Capture takes a photo of the disc instead."; a page with no camera (plain http, no device) says "Your camera isn't available here. Capture takes a photo of the disc instead."
+
+Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
+
+## VIN match warning (#1044)
+
+[vinCheck.ts](../../mobile/src/redesign/submit/vinCheck.ts) asks the server at two points in Submit: at Continue on the first step and at Submit. If there is a difference it opens the dialog "The VIN doesn't match this car" with "Go back" and "Continue anyway". Both checks send the dealership the car is for (an edited car's own, else the scan link's or the one picked, as the TransUnion lookup and the submit name it) and the last one also the accepted TransUnion quote. That dealership is worked out once on the Submit screen and also names the TransUnion lookup, so a quote paid for is for the dealership the submit sends the car to (for an edited car, the one that loaded it, not the one picked for new cars). A make or year difference is asked about once for the same car and dealership; a model difference is asked about once for the same car, dealership and quote; a new one is asked about again. With no full VIN nothing is asked, and a check that fails or takes over 4 seconds is left out, so it never stops a dealer. A check that couldn't answer is not taken as "nothing to warn about": it returns `unchecked`, or `unchecked-skipped` when the dealer had already carried on past a warning about the very same evidence (the VIN, the dealership, the make and year picked, and for a model warning the model picked and the accepted quote). A warning accepted for other picks, another dealership or another quote is not carried over. The submit sends `vin_warning_skipped` and `vin_check_unavailable` from that result (`useSubmitAction`). The result is kept through the confirmation of cancelled covers when a car with covers is edited.
 
 ## Give cover personalisation (#1159, in review)
 
@@ -728,3 +837,19 @@ See [Give cover preferences and recommendations](../modules/cover-picks.md) for 
 | 2026-12-16 | 3.99 | Review of #1195. Corrected the register path, breadcrumb, typography and offer aggregate wording in the cockpit sections. |
 | 2026-12-16 | 3.100 | Web startup through the bound origin (#1196, scoped review). |
 | 2026-12-16 | 3.101 | Bounded desktop badge refresh across navigation (#1199). |
+| 2026-12-16 | 3.102 | Market cards and explicit site links (#1203, scoped review). |
+| 2026-12-16 | 3.103 | Phone vehicle opening and gallery behaviour (#1230). |
+| 2026-12-16 | 3.104 | Preparing the next phone feed car and retaining the selected image (#1237). |
+| 2026-12-16 | 3.105 | Idle preparation and session-scoped thumbnail reuse (#1237, #1240). |
+| 2026-12-16 | 3.106 | Reserved Waiting capacity and per-list image keys (#1240 review). |
+| 2026-12-16 | 3.107 | Backup overview layout (#1243) and phone navigation and direct entry to monitoring consoles (#1244). |
+| 2026-12-16 | 3.108 | Updated the web build and media origin (#1174). |
+| 2026-12-16 | 3.109 | Phone car page and shared phone pieces: opening sections animate (Reveal), the reference names the page, no Offer history on the phone, status on the photo with four vehicle facts, the TransUnion mark on figures, Home shortcut colours, and WhatsApp contacts (#1214 to #1221), the browser call choice, and the desktop car page columns (#1228); the TransUnion value lookup scans the disc (#1231); the reference is no longer repeated under the photo (#1241), nor mileage and condition in the meta line (#1242). Only those paragraphs were checked. |
+| 2026-12-16 | 3.110 | Home worklist error in plain words (#407), not-found page (#415), Scan camera wording (#417). Only that section was checked. |
+| 2026-12-16 | 3.111 | Reveal turns back smoothly when reversed (#1214); a partial disc scan never pairs two cars in the TransUnion value lookup (#1231). Only those two paragraphs were checked. |
+| 2026-12-14 | 3.112 | Adding a dealership from the directory (#1049). Only this section was checked. |
+| 2026-12-14 | 3.113 | Added “Regional reporting in the dealer design (#972)”. Only this section was checked. |
+| 2026-12-16 | 3.114 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.115 | VIN check sends the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.116 | One dealership for the lookup, the VIN check and the submit; only a model warning is per quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.117 | A VIN check that couldn't answer is told apart from one that found nothing; an accepted warning carries over only for the same evidence (#1044 review). Only this section was checked. |

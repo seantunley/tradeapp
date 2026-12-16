@@ -75,6 +75,16 @@ def test_entries_are_complete_and_hold_no_value():
             assert not register.looks_secret(text), f"{e['id']}: the catalogue's own text looks like a value"
 
 
+def test_kit_settings_are_on_the_private_writer_only():
+    entries = {e["id"]: e for e in register.ENTRIES if "kit_job" in e["lives"]}
+    assert set(entries) == {"kit-deposit", "kit-key"}
+    for entry in entries.values():
+        assert "railway" not in entry["lives"] and not register.settings_of(entry)
+    for name in ("KIT_ACCESS_ID", "KIT_ACCESS_SECRET", "KIT_BUCKET"):
+        assert name in entries["kit-deposit"]["purpose"]
+    assert "KIT_PUBLIC_DER" in entries["kit-key"]["purpose"]
+
+
 def test_every_sealed_cockpit_credential_is_registered():
     from notifications import settings
     sealed = {s for e in register.ENTRIES for s in e["sealed"]}

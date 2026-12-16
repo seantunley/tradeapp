@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from docstore import values
 from core import ops_telemetry, ops_workflows
 from core.ops_inbound import inbound
 from core.auth import require_admin
@@ -286,6 +287,7 @@ async def _database_now() -> dict:
     """Every figure within DB_DEADLINE of wall time, whatever it waits on (the pool, a connection, a lock, a query):
     at the deadline the reading is cut off, its connection released, and what arrived is returned."""
     out: dict = {"connections": None, "running": None, "waiting_locks": None, "cache_hit_ratio": None,
+                 "migration": {"status": "unknown"},
                  "deadlocks": None, "commits": None, "rollbacks": None, "temp_bytes": None, "tables": None,
                  "replication": {"status": "unknown", "replicas": []}, "instance_disk": _disk(),
                  "size": {"bytes": None, **_size_limit()}}
@@ -315,6 +317,17 @@ async def _fill(out: dict) -> None:
                     out[name] = await read()
                 except Exception:  # timed out, not permitted: unknown  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
                     pass
+
+            async def migration():
+                from core.db import db
+                from scripts.database_roles import RECORD, migration_evidence
+                row = await conn.fetchrow(
+                    f"SELECT doc->>'commit' AS commit, doc->>'environment' AS environment, "
+                    f"doc->>'prepared_at' AS prepared_at, doc->>'result' AS result, "
+                    f"doc->>'verified_at' AS verified_at, doc->>'last_failed_check' AS last_failed_check "
+                    f"FROM {db.migrations._tbl} WHERE _id = $1",
+                    values._key(RECORD), timeout=min(0.5, left()))
+                return migration_evidence(dict(row) if row else None)
 
             async def connections():
                 by_state = {r["state"] or "background": r["n"] for r in await fetch(
@@ -365,6 +378,8 @@ async def _fill(out: dict) -> None:
             await field("_stats", stats)
             await field("tables", tables)
             await field("replication", replication)
+            if left() > 0.2:
+                await field("migration", migration)
     except Exception:  # no connection within the deadline: everything stays unknown  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
         pass
 

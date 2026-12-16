@@ -76,7 +76,8 @@ jobs:
             if [ "$mode" = production ]; then
               db_url='postgresql://postgres:postgres@tradeapp-ci-db:5432/tradeapp_test?sslmode=verify-full'
             fi
-            docker run -d --name tradeapp-ci --network host --add-host tradeapp-ci-db:127.0.0.1 \
+            app_flags=(
+              --network host --add-host tradeapp-ci-db:127.0.0.1
               -v "$CI_TLS_DIR/ca.crt:/ci-ca.crt:ro" -e SSL_CERT_FILE=/ci-ca.crt \
               -e APP_ENV="$mode" -e DATABASE_URL="$db_url" \
               -e DB_NAME="tradeapp_container_${mode}" -e DB_POOL_SIZE=10 -e PORT=8000 \
@@ -93,8 +94,9 @@ jobs:
               -e CORS_ALLOWED_ORIGINS=https://app.tradeapp.example \
               -e LIVE_LISTINGS_ENABLED=false -e AI_CHATGPT_SUBSCRIPTION=off \
               -e THREAT_DETECTION_MODE=observe -e KREDO_CARTRUST_SKIP_HMAC=false \
-              --env-file "$RUNNER_TEMP/pdf-seal.env" \
-              tradeapp-api:ci
+              --env-file "$RUNNER_TEMP/pdf-seal.env"
+            )
+            docker run -d --name tradeapp-ci "${app_flags[@]}" tradeapp-api:ci
             ready=0
             for i in $(seq 1 150); do
               if curl -fsS --max-time 5 http://127.0.0.1:8000/api/operations/ready > /tmp/tradeapp-ready.json; then
@@ -209,6 +211,50 @@ jobs:
             docker logs tradeapp-ci
             docker rm -f tradeapp-ci
           done
+
+          # Reuse the disposable production-mode schema created above. The owner job is offline, and the
+          # pre-deploy and server use a direct unprivileged login. No Railway or application credentials.
+          runtime_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$runtime_password"
+          docker exec -u postgres ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -d tradeapp_test \
+            -c "CREATE ROLE tradeapp_ci_runtime LOGIN PASSWORD '$runtime_password'"
+          runtime_dsn="postgresql://tradeapp_ci_runtime:$runtime_password@tradeapp-ci-db:5432/tradeapp_test?sslmode=verify-full"
+          owner_job() {
+            docker run --rm "${app_flags[@]}" -e DB_SCHEMA_MODE=manage -e AUDIT_APP_ROLE=tradeapp_ci_runtime \
+              tradeapp-api:ci python -m scripts.database_roles prepare
+          }
+          runtime_flags=(-e "DATABASE_URL=$runtime_dsn" -e DB_SCHEMA_MODE=runtime -e AUDIT_APP_ROLE=tradeapp_ci_runtime)
+          predeploy() {
+            docker run --rm "${app_flags[@]}" "${runtime_flags[@]}" tradeapp-api:ci python -m scripts.database_roles check
+          }
+          owner_job
+
+          # Deliberately remove one required index from this CI-only database. A healthy owner record by
+          # itself cannot clear the pre-deploy check. Re-run the owner job to restore the index.
+          docker exec -u postgres ${{ job.services.postgres.id }} psql -v ON_ERROR_STOP=1 -U postgres -d tradeapp_test \
+            -c 'DROP INDEX tradeapp_container_production.users__nul'
+          if predeploy > "$RUNNER_TEMP/runtime-refusal.txt" 2>&1; then
+            echo "The runtime pre-deploy accepted a missing query index"
+            exit 1
+          fi
+          grep -Eq 'Required query indexes are missing or invalid:.*users__nul' "$RUNNER_TEMP/runtime-refusal.txt"
+          owner_job
+          predeploy
+
+          docker run -d --name tradeapp-ci "${app_flags[@]}" "${runtime_flags[@]}" tradeapp-api:ci
+          ready=0
+          for i in $(seq 1 150); do
+            if curl -fsS --max-time 5 http://127.0.0.1:8000/api/operations/ready > /tmp/tradeapp-ready.json; then
+              jq -e '.status == "ready" and .checks.database == "writable" and .checks.schema == "present"' /tmp/tradeapp-ready.json
+              ready=1
+              break
+            fi
+            test "$(docker inspect -f '{{.State.Running}}' tradeapp-ci)" = true
+            sleep 2
+          done
+          test "$ready" = 1
+          docker logs tradeapp-ci
+          docker rm -f tradeapp-ci
       - name: Scan image for fixable high and critical vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

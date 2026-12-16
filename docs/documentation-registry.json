@@ -24,6 +24,7 @@
       "id": "backup-noc",
       "doc": "docs/modules/backup-noc.md",
       "globs": [
+        "infrastructure/billing-recovery/**",
         "backend/backup_schema.sql",
         "backend/core/backup_*.py",
         "backend/routes/backup_noc.py",
@@ -44,6 +45,7 @@
       "id": "development-recovery",
       "doc": "docs/modules/development-recovery.md",
       "globs": [
+        ".github/workflows/recovery-image.yml",
         "backend/core/recovery_status.py",
         "backend/core/standby.py",
         "infrastructure/recovery/access.sql",
@@ -51,6 +53,7 @@
         "infrastructure/recovery/database.py",
         "infrastructure/recovery/Dockerfile",
         "infrastructure/recovery/Dockerfile.dockerignore",
+        "infrastructure/recovery/kit/**",
         "infrastructure/recovery/run.py",
         "infrastructure/recovery/stack.yaml",
         "infrastructure/recovery/test_recovery.py",
@@ -138,6 +141,11 @@
       "doc": "docs/architecture/billing.md",
       "globs": [
         "backend/billing/**",
+        "backend/routes/cartrust.py",
+        "backend/routes/kredo_vin_history.py",
+        "backend/routes/submission_pdfs.py",
+        "backend/routes/vehicle_reports.py",
+        "backend/routes/vin_reports.py",
         "backend/pdf_documents/tax_invoice.py",
         "mobile/src/features/admin-billing/**",
         "mobile/src/redesign/billing/**"
@@ -157,7 +165,11 @@
       "doc": "docs/architecture/bot-protection.md",
       "globs": [
         "backend/core/read_budget.py",
-        "backend/core/turnstile.py"
+        "backend/core/threat.py",
+        "backend/core/turnstile.py",
+        "backend/routes/auth.py",
+        "infrastructure/cloudflare/worker.mjs",
+        "mobile/public/robots.txt"
       ]
     },
     {
@@ -362,6 +374,7 @@
         "backend/routes/submission_condition.py",
         "backend/routes/trading_desk.py",
         "backend/services/home_analytics.py",
+        "mobile/app/+not-found.tsx",
         "mobile/app/(app)/_layout.tsx",
         "mobile/app/(app)/cover.tsx",
         "mobile/app/(app)/cover/[id].tsx",
@@ -375,6 +388,7 @@
         "mobile/app/(app)/more.tsx",
         "mobile/app/(app)/partner-api.tsx",
         "mobile/app/(app)/profile.tsx",
+        "mobile/app/(app)/regional.tsx",
         "mobile/app/(app)/rewards.tsx",
         "mobile/app/(app)/scan.tsx",
         "mobile/app/(app)/since.tsx",
@@ -512,6 +526,9 @@
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
         "mobile/src/redesign/Phone.tsx",
+        "mobile/src/redesign/PhoneMark.tsx",
+        "mobile/src/redesign/phoneMotion.ts",
+        "mobile/src/redesign/Reveal.tsx",
         "mobile/src/redesign/ScrollRegion.tsx",
         "mobile/src/redesign/PhotoStage.tsx",
         "mobile/src/redesign/Sheet.tsx",
@@ -529,6 +546,7 @@
         "mobile/src/redesign/VehicleIdentityColumns.tsx",
         "mobile/src/redesign/VehicleListName.tsx",
         "mobile/src/redesign/VehicleRowPreview.tsx",
+        "mobile/src/redesign/WhatsAppLogo.tsx",
         "mobile/src/redesign/carStatus.ts",
         "mobile/src/redesign/covers/**",
         "mobile/src/redesign/dadJokes.ts",
@@ -542,6 +560,7 @@
         "mobile/src/redesign/home/**",
         "mobile/src/redesign/nav.ts",
         "mobile/src/redesign/profile/**",
+        "mobile/src/redesign/regional/**",
         "mobile/src/redesign/reloadGate.ts",
         "mobile/src/redesign/reportDraft.ts",
         "mobile/src/redesign/rewards/**",
@@ -959,6 +978,7 @@
         "backend/core/util.py",
         "backend/core/value_estimate.py",
         "backend/core/vin.py",
+        "backend/core/vin_match.py",
         "backend/routes/admin_ai.py",
         "backend/routes/admin_rating.py",
         "backend/routes/admin_submissions.py",

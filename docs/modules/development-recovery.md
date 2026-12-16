@@ -13,6 +13,8 @@ This is the implementation for #1158 and the [deduplicated backup format](backup
 
 ## Copy and verification
 
+Build from PostgreSQL 18 Alpine with upgraded system packages. The rehearsal stage tests the disposable cluster before the final image can build. Record the source revision, image digest and package scan privately for each run. A future rebuild can resolve different packages. Rehearse and scan that new digest before replacing an approved image. Keep the previous digest available for rollback.
+
 ```mermaid
 flowchart TD
   N["Neon read role"] --> C["Snapshot task"]
@@ -76,6 +78,51 @@ Each task writes structured start and outcome events with an attempt identifier.
 
 [Backup NOC implementation and activation](backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Development configuration recovery · #1197
+
+The [private Railway writer](../../infrastructure/recovery/kit/capture.mjs) uses explicit references to
+19 development app settings, including the active field key ring, MFA and token encryption keys,
+audit and document signing material, and the media and identity settings listed in the source.
+It excludes account passwords, session credentials, provider access tokens and database URLs.
+It does not capture provider settings, previous audit key variables, the database itself or an entire environment.
+Keep an independent record of the missing provider setup and offline key custody.
+
+The job has no listener. At 23:15 UTC it encrypts the selected JSON with a random AES-256-GCM key.
+The bucket, format, stage and point are authenticated. The writer wraps the random key with the
+dedicated KMS RSA-3072 public key using OAEP SHA-256. Its only cloud permission is a conditional
+new-object upload under sealed/. Encrypted kits expire after 30 days with two days for noncurrent
+versions. This is separate from database recovery and from the public web build.
+
+Run `node --test infrastructure/recovery/kit/test.mjs` then render the separate CloudFormation template
+using `node infrastructure/recovery/kit/template.cjs`. Review the generated policy and use a dedicated
+development stack with ReportBucket set to the recovery vault and ScheduleState initially DISABLED.
+The key and bucket are retained on stack deletion. Deploy capture.mjs as a scheduled Bun function.
+Use KIT_BUCKET and KIT_PUBLIC_DER (base64 SPKI), the dedicated deposit credentials in the register
+and service references for the listed settings. Never supply the full environment. On key rotation
+keep the matching historical verifier and key until dependent kits expire.
+
+The writer signs a single conditional S3 PUT using built-in cryptography and fetch. It loads no packages at runtime. The signature test uses a fixed botocore reference. Before enabling either schedule, confirm all 19 references resolve on the writer. Use a disposable encrypted point and record three results privately with the deposit credential. Creation with both required headers must succeed, writing the same key again must fail, and creating another key without If-None-Match must fail. Stop on any other outcome. No remote check runs in CI.
+
+At 23:45 UTC the [verifier](../../infrastructure/recovery/kit/verify.cjs) decrypts the latest kit in memory and
+validates the exact field set, stage, timing and selected formats. Only that path publishes state/kit.json.
+For an isolated replay, invoke the verifier with a JSON object containing just run and the chosen
+point from sealed/. It returns only aggregate evidence. A replay cannot refresh the receipt, write
+settings, or promote a system. A failed check leaves the previous receipt to age. Check job exits
+separately from the hourly NOC reading. Never log restored settings. A successful drill confirms
+decryption and structural validity. It does not start a new app or validate every signing key.
+A live recovery still requires operator-controlled reprovisioning and a separate application test.
+
+Enable the two schedules only after a successful capture, latest test and historical replay.
+Disable both schedules to pause. Review key custody, bucket size, Railway usage and invocation
+costs periodically. The job uses one short writer run, one verifier invocation and one encrypted
+object per day. No dashboard request triggers a provider job.
+
+On failure, check the verifier's private log for the last fixed stage. Check bucket access for inventory or download errors, KMS authority for unwrap errors and the capture time for freshness errors. Never paste provider messages or settings. The bucket removes expired delete markers after noncurrent versions expire.
+
+## Public chunk retention during recovery (#1201, #1202)
+
+A recovery archive contains the files in that checkout. Only the normal development publisher may additionally carry forward a previous release’s available public chunks. A restored site cannot assume those extra objects exist. Verify the restored entry script and lazy screens in a fresh tab. A previous tab with unsaved work should be kept open until the user has saved it. No API or private photo data belongs in the web archive.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -83,8 +130,15 @@ Each task writes structured start and outcome events with an attempt identifier.
 | 2026-12-15 | 1.0 | Added opt-in development recovery, restore monitoring and read continuity for #1158. |
 | 2026-12-15 | 1.1 | Updated the format, three task roles and activation steps for #1162. In review. |
 | 2026-12-15 | 1.2 | Monitoring and isolated verification (#1168, scoped review). |
+| 2026-12-16 | 1.2.1 | Extended isolated verification to the development configuration kit (#1197). |
+| 2026-12-16 | 1.3 | Public chunk retention during recovery (#1201, #1202, scoped review). |
+| 2026-12-16 | 1.4 | PostgreSQL 18 Alpine recovery build and CI rehearsal (#1158, #1179). |
 
 ## Review checks for #1158
+
+The [image rehearsal](../../.github/workflows/recovery-image.yml) builds the final image on PRs that change its inputs. The Docker build runs the disposable PostgreSQL tests as the postgres user. A failing test blocks the final stage. Check the build log for the test count and the job summary for PostgreSQL, Alpine and Python versions. The runtime check disables networking. CI uses synthetic data and runner time, with no service credentials, image publication or hosted recovery run.
+
+The base tag and Alpine updates can change between builds. Re-scan the reviewed digest for the reported high-severity libxslt finding before promotion. Keep both recovery inputs mandatory and retain all seven status reads in the [existing reader](../../infrastructure/web-recovery/identity.yaml), including billing and Redis.
 
 A transient R2 error gets one retry before a paid mirror read. S3 clients share the botocore model loader. An unreadable verified pointer is cached as unavailable for one minute independently of status counters. A successful Worker challenge may be reused for 30 seconds only on the same isolate with unchanged host, revision and credentials. Disable routing before moving a hostname. Negative challenges never authorise a read.
 

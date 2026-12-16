@@ -334,7 +334,23 @@ for (const [path, status] of [[photo, 200], [photo, 304], ['/api/submissions/car
     assert.equal(calls.match.length + calls.put.length, 0);
   });
 }
+for (const status of [200, 304]) {
+  test('private photo revalidation keeps the API Origin variance on ' + status, async t => {
+    const vary = 'Origin, Accept-Encoding';
+    const { calls, request } = setup(t, { originHeaders: { ...photoHeaders, Vary: vary }, originStatus: status });
+    const res = await request(photo, { headers: { ...ip, Origin: base, 'If-None-Match': photoHeaders.ETag } });
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get('Vary'), vary);
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-cache');
+    assert.equal(res.headers.get('CDN-Cache-Control'), 'no-store');
+    assert.equal(res.headers.get('Cloudflare-CDN-Cache-Control'), 'no-store');
+    assert.equal(calls.fetch.length, 1);
+    assert.equal(calls.match.length + calls.put.length, 0);
+  });
+}
 for (const [name, path, headers, status] of [
+  ['mixed sensitive variance', photo, { ...photoHeaders, Vary: 'Origin, Cookie' }, 304],
+  ['wildcard variance', photo, { ...photoHeaders, Vary: '*' }, 200],
   ['license disc no-store', photo, { ...photoHeaders, 'Cache-Control': 'private, no-store, max-age=0' }, 200],
   ['wrong ETag', photo, { ...photoHeaders, ETag: '"wrong"' }, 200],
   ['weak ETag on revalidation', photo, { ...photoHeaders, ETag: 'W/' + photoHeaders.ETag }, 304],

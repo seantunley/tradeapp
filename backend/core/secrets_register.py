@@ -24,6 +24,8 @@ from typing import Optional
 # Where a value can live. The cockpit shows the label.
 PLACES = {
     "railway": "Railway variable",
+    "billing_job": "Private billing backup job on Railway",
+    "kit_job": "Private configuration recovery writer on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
@@ -155,6 +157,10 @@ ENTRIES: tuple = (
            "Project tokens may delete volumes and backups. A second token is not a permission boundary.",
            ("railway", "account"), "Limit to development, issue replacements, verify inventory and revoke both compromised tokens.",
            variables=("BACKUP_RAILWAY_TOKEN", "BACKUP_RAILWAY_RETRY_TOKEN"), provider="Railway"),
+    _entry("billing-recovery-deposit", "operations", "Billing recovery deposit",
+           "The isolated billing job uses service references and a create-only archive key. The API reads receipts only.",
+           ("billing_job", "account"), "Rotate the job's deposit key in AWS and Railway. Verify both restores before revoking the previous key. Retain the wrapping key for all unexpired archives.",
+           provider="AWS"),
     _entry("backup-drill", "operations", "AWS development drill principal",
            "Invokes the isolated restore function only.",
            ("railway", "account"), "Replace the IAM key pair on Railway, verify the function policy and revoke the old pair.",
@@ -186,6 +192,14 @@ ENTRIES: tuple = (
            "Independent copy of FIELD_ENCRYPTION_KEY and its historical keys.", ("account",),
            "Add the new Railway key to the verify record before its first write. Retain every key needed by stored points "
            "and confirm restore and reconciliation before retiring an old key.", provider="AWS"),
+    _entry("kit-deposit", "data", "Development kit upload credential",
+           "The Railway writer uses KIT_ACCESS_ID and KIT_ACCESS_SECRET only to add sealed objects in KIT_BUCKET.",
+           ("kit_job", "account"), "Replace on the private scheduled Railway writer only. Verify a new point before retiring "
+           "the previous pair. Never put this credential on the application or verifier.", provider="AWS"),
+    _entry("kit-key", "data", "Development kit wrapping key",
+           "The Railway writer has only KIT_PUBLIC_DER. The private key remains in KMS for isolated verification.",
+           ("kit_job", "account"), "Create a new key and a matching verifier before changing the writer. Preserve the prior "
+           "key and verifier for older kits. Confirm both generations before retiring the old path.", provider="AWS"),
     _entry("archive-kms", "data", "Recovery archive encryption key",
            "KMS key in Cape Town for encrypted development points.", ("account",),
            "Rotate in KMS. Keep prior keys enabled until the last dependent point expires and verify historical replay.",
@@ -215,6 +229,12 @@ ENTRIES: tuple = (
            "TRADEAPP_ORIGIN_MODE enforces it. Steps: docs/cloudflare-origin-rollout.md.",
            variables=("TRADEAPP_ORIGIN_SECRET",), also=("TRADEAPP_ORIGIN_MODE",), worker=("TRADEAPP_ORIGIN_SECRET",),
            provider="Cloudflare"),
+    _entry("recovery-origin", "edge", "Development recovery gateway credential",
+           "Authenticates the isolated, source-IP restricted CloudFront recovery API route to the development API.",
+           ("railway", "account"),
+           "Use a separate generated value in AWS Secrets Manager and Railway development. Refresh the CloudFront "
+           "origin configuration after rotation, and verify both gateways before restoring a release.",
+           variables=("TRADEAPP_RECOVERY_ORIGIN_SECRET",), provider="AWS"),
     _entry("vercel-bypass", "edge", "Vercel protection bypass",
            "Lets the Cloudflare Worker reach the protected web app on Vercel.",
            ("cloudflare", "account"),
@@ -415,7 +435,7 @@ ENTRIES: tuple = (
     # ---- Account sign-ins: the services themselves. No setting in the code carries these. --------------------------
     _account("acct-railway", "Railway", "Hosts the API and holds every Railway variable in this list."),
     _account("acct-neon", "Neon", "Hosts the Postgres database, its roles and its backups."),
-    _account("acct-vercel", "Vercel", "Hosts the web app and its build variables."),
+    _account("acct-vercel", "Vercel", "Legacy deployment inventory and cost reporting. GitHub Actions holds the development web build settings."),
     _account("acct-cloudflare", "Cloudflare",
              "The Worker in front of the API, private R2 storage, the Turnstile bot check and the zone."),
     _account("acct-github", "GitHub", "The code, CI, the main branch protection and Actions secrets."),
@@ -554,7 +574,7 @@ NOT_SECRET = frozenset(_PLAIN_ADDRESSES) | frozenset((
     "BACKUP_NOC", "BACKUP_LOG_GROUP", "BACKUP_NEON_DB_PROJECT", "BACKUP_NEON_DB_BRANCH",
     "BACKUP_NEON_OPS_PROJECT", "BACKUP_NEON_OPS_BRANCH", "BACKUP_RAILWAY_BILLING_VOLUME",
     "BACKUP_RAILWAY_REDIS_VOLUME", "BACKUP_S3_FILTER_ID", "BACKUP_AWS_BILLING", "BACKUP_SPEND_LIMIT_USD",
-    "BACKUP_KIT_REPORT", "BACKUP_DRILL_FUNCTION",
+    "BACKUP_BILLING_OFFSITE", "BACKUP_KIT_REPORT", "BACKUP_DRILL_FUNCTION",
     "MEDIA_READ_FAILOVER", "TRADEAPP_SERVER_ROLE", "RAILWAY_PUBLIC_DOMAIN",
     "ADMIN_SESSION_SECONDS", "AI_LIMIT_DEALERSHIP_HOUR", "AI_LIMIT_TOTAL_HOUR", "AI_LIMIT_USER_HOUR", "APP_COMMIT_SHA",
     "APP_ECONOMY_MODE", "APP_ENV", "APP_STAGE", "APP_VERSION", "AUDIT_ALERT_EMAILS", "AUDIT_GUARD_REQUIRED",

@@ -5,6 +5,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { body, heading, TYPE } from "./fonts";
 import { C, HOME } from "./tokens";
 import { NavIcon } from "./NavIcon";
+import { Reveal } from "./Reveal";
+import { TransUnionMark } from "./TransUnionLogo";
 
 export const phone = StyleSheet.create({
   page: { paddingHorizontal: 16, paddingTop: 14, gap: 14 },
@@ -134,7 +136,7 @@ export function Disclosure({
         {summary ? <Text style={[phone.meta, { maxWidth: "46%", textAlign: "right" }, highlightOpen && open && { color: HOME.tiles.get.light }]}>{summary}</Text> : null}
         <NavIcon name={open ? "chevUp" : "down"} size={16} color={highlightOpen && open ? HOME.tiles.get.light : HOME.muted} />
       </Pressable>
-      {open ? <View style={{ gap: 12, paddingBottom: 14 }}>{children}</View> : null}
+      <Reveal open={open} style={{ gap: 12, paddingBottom: 14 }}>{children}</Reveal>
     </View>
   );
 }
@@ -161,7 +163,13 @@ export function Figures({ items }: { items: [string, string, string?][] }) {
                   ]
             }
           >
-            <Text style={phone.meta}>{label}</Text>
+            {/* TransUnion's own figures carry its small round mark; estimates are labelled "Estimated" and don't (16 Dec 2026, #1218). */}
+            {label.startsWith("TransUnion") ? (
+              <View style={[phone.row, { gap: 5 }]} testID="figure-tu-mark">
+                <TransUnionMark size={13} color={HOME.hint} />
+                <Text style={[phone.meta, phone.grow]}>{label}</Text>
+              </View>
+            ) : <Text style={phone.meta}>{label}</Text>}
             <Text
               adjustsFontSizeToFit
               numberOfLines={stack ? undefined : 1}

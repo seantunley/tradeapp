@@ -23,11 +23,13 @@ export type NavItem = { key: AdminDestination; label: string; icon: LucideIcon; 
 
 export type NavGroup = { label: string; items: NavItem[] };
 
-export function navGroupsWith(features: { rewards: boolean }): NavGroup[] {
-  if (features.rewards) return NAV_GROUPS;
+export function navGroupsWith(features: { rewards: boolean }, showNocs = true): NavGroup[] {
+  if (features.rewards && showNocs) return NAV_GROUPS;
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => item.key !== "rewards"),
+    items: group.items.filter(({ key }) =>
+      key === "rewards" ? features.rewards : showNocs || (key !== "operations" && key !== "backups"),
+    ),
   }));
 }
 

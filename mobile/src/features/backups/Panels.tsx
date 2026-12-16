@@ -14,7 +14,8 @@ import {
   providers,
   bytes,
   systems,
-  coverageProgress,
+  metricsAdvice,
+  metricsMessage,
   coverageSystems,
   statusSystems,
   evidence,
@@ -22,6 +23,7 @@ import {
   trail,
   access,
 } from "./model";
+import { attentionFinding, type overviewProgress } from "./overview";
 
 export type Nav = {
   logs: (f?: Filters) => void;
@@ -95,8 +97,8 @@ function Spark({ values, color }: { values: number[]; color: string }) {
     </span>
   );
 }
-export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
-  const { count, total, percent } = coverageProgress(s);
+export function Metrics({ s, nav, progress }: { s: Summary; nav: Nav; progress: ReturnType<typeof overviewProgress> }) {
+  const { count, total, percent, note, color } = progress;
   const vault = s.sources.vault,
     r = vault?.data.recovery,
     eff = r?.efficiency;
@@ -118,15 +120,11 @@ export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
             <span>/ {total}</span>
           </>
         }
-        note={
-          count === total
-            ? "All current"
-            : "Check " + (total - count) + (total - count === 1 ? " workload" : " workloads")
-        }
-        color="green"
+        note={note}
+        color={color}
         onClick={() => nav.category("all")}
         visual={
-          <span className="trend ring green">
+          <span className={"trend ring " + color}>
             <svg viewBox="0 0 70 70">
               <circle cx="35" cy="35" r="29" fill="none" stroke="#333d46" strokeWidth="6" strokeDasharray="8.7 1.43" />
               <circle
@@ -297,12 +295,12 @@ export function Coverage({ s, nav }: { s: Summary; nav: Nav }) {
   );
 }
 
-export function Attention({ s, nav }: { s: Summary; nav: Nav }) {
-  const item = s.alerts.find((a) => !a.ack) ?? s.alerts[0];
+export function Attention({ s, nav, viewFindings }: { s: Summary; nav: Nav; viewFindings?: () => void }) {
+  const item = attentionFinding(s.alerts);
   if (!item)
     return (
       <section className="panel attention">
-        <h2>All monitored checks are current</h2>
+        <h2>No open findings</h2>
         <p>Check recovery evidence before a failover.</p>
         <button className="btn" onClick={nav.points}>
           Recovery points
@@ -327,7 +325,9 @@ export function Attention({ s, nav }: { s: Summary; nav: Nav }) {
         pairs={[
           ["Last check", when(row?.at)],
           ["Last successful check", when(row?.success)],
-          ["Open findings", s.alerts.length],
+          ["Open findings", viewFindings ? (
+            <button className="link" onClick={viewFindings}>View findings ({s.alerts.length})</button>
+          ) : s.alerts.length],
         ]}
       />
       <div className="callout">
@@ -380,6 +380,7 @@ const modes = ["Storage", "Transfer", "Requests"] as const;
 export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
   const [mode, set] = useState<number>(0),
     [stamp, select] = useState(0);
+  const scan = s.sources.vault?.data?.recovery?.efficiency;
   const row = s.sources[mode ? "requests" : "storage"],
     d = row?.data;
   const a: Series = (mode === 0 ? d?.BucketSizeBytes : mode === 1 ? d?.BytesUploaded : d?.AllRequests) ?? [];
@@ -492,11 +493,15 @@ export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
         </>
       ) : (
         <div className="pad stack">
-          <h3>{row?.code === "disabled" ? "Monitoring not configured" : "Waiting for samples"}</h3>
+          <h3>{metricsMessage(row, mode === 0)}</h3>
+          <p>{metricsAdvice(row, mode === 0)}</p>
+          {!mode && scan && (
+            <p>
+              Last recovery scan · {when(scan.at)} SAST · Archive {bytes(scan.physical_bytes)} · Standby {bytes(scan.mirror_bytes)}
+            </p>
+          )}
           <p>
-            {mode
-              ? "Requests and transfer need a matching S3 metrics filter. Confirm the extra cost before enabling."
-              : "Check the daily StandardStorage and AllStorageTypes metrics in af-south-1. Missing samples have no value."}
+            Last CloudWatch check · {when(row?.at)}
           </p>
           <button className="link" onClick={() => nav.inspect(mode ? "requests" : "storage")}>
             Check source
@@ -508,6 +513,7 @@ export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
 }
 export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string }) {
   const items = statusSystems(group);
+  if (group === "aws") items.push(...statusSystems("rail").filter((w) => s.sources[w.id]?.data.offsite));
   const ids = [
     ...items.map((w) => w.id),
     ...(["all", "aws"].includes(group) ? ["storage", "requests", "points", "events", "spend"] : []),
@@ -562,7 +568,7 @@ export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string 
                 </span>
                 <span>
                   <strong>{labels[id]}</strong>
-                  <small>{w?.info ?? "AWS · af-south-1"}</small>
+                  <small>{d?.offsite ? "Railway → AWS S3 · Cape Town" : w?.info ?? "AWS · af-south-1"}</small>
                 </span>
               </span>
               <span>
@@ -572,23 +578,19 @@ export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string 
               <span>
                 {d?.history != null
                   ? d.history / 3600 + " h history"
-                  : id === "vercel"
-                    ? (d?.commit ?? "Revision unknown")
-                    : d?.count != null
-                      ? d.count + (id === "web" ? " releases" : " snapshots")
-                      : id === "points"
-                        ? (d?.points?.length ?? "—") + " points"
-                        : when(row?.success)}
+                  : d?.count != null
+                    ? d.count + (id === "web" ? " releases" : " snapshots")
+                    : id === "points"
+                      ? (d?.points?.length ?? "—") + " points"
+                      : when(row?.success)}
                 <small>
                   {d?.history != null
                     ? (d.schedules ?? "Unknown") + " schedules"
                     : d?.count != null
                       ? "Retained"
-                      : id === "vercel"
-                        ? "Active commit"
-                        : id === "points"
-                          ? "Listed"
-                          : "Last successful read"}
+                      : id === "points"
+                        ? "Listed"
+                        : "Last successful read"}
                 </small>
               </span>
               <Tag
@@ -632,24 +634,13 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
       ["Deployment commit", d?.deploy_commit?.slice(0, 12)],
       ["Deployment SHA-256", d?.deploy_digest && <code style={{ overflowWrap: "anywhere" }}>{d.deploy_digest}</code>],
     );
-  if (key === "vercel")
-    facts.push(
-      ["Target build", when(d?.latest)],
-      ["Git commit", d?.commit],
-      ["Previous ready build", when(d?.previous)],
-      ["Previous commit", d?.previous_commit],
-      [
-        "Previous build flagged for rollback",
-        !row?.fresh || d?.rollback_candidate == null ? "Unconfirmed" : d.rollback_candidate ? "Yes" : "No",
-      ],
-    );
   if (r)
     facts.push(
       ["Point", when(r.point)],
       ["Proof", when(r.restored)],
       ["Tables", r.tables],
       ["Rows", r.rows?.toLocaleString()],
-      ["Files", r.objects],
+      [id === "media" ? "R2 files in archive" : "Files", r.objects],
       ["Standby files", r.mirrored],
       ["Mirror errors", r.errors],
       ["Logical size", bytes(eff?.logical_bytes)],
@@ -660,6 +651,18 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
       ["Reused blocks", r.transfer?.reused_blocks],
       ["Uploaded", bytes(r.transfer?.uploaded_bytes)],
     );
+  if (d?.offsite) {
+    facts.push(
+      ["Recovery target", "AWS S3 · Cape Town"],
+      ["Archive point", when(d.point)],
+      ["Restore test", when(d.restored)],
+      ["Stage", d.stage],
+      ["Native snapshots", d.native_count ?? "Unknown"],
+      ["Native schedules", d.native_schedules ?? "Unknown"],
+    );
+    if (d.tables != null) facts.push(["Tables compared", d.tables], ["Rows compared", d.rows?.toLocaleString()]);
+    if (d.loaded != null) facts.push(["Redis keys loaded", d.loaded], ["Expired before reload", d.expired]);
+  }
   if (d?.history != null) facts.push(["Native history", d.history / 3600 + " h"]);
   if (key !== "web" && d?.count != null) facts.push(["Retained snapshots", d.count], ["Schedules", d.schedules ?? "Unconfirmed"]);
   if (d?.latest) facts.push(["Latest", when(d.latest)]);
@@ -668,7 +671,8 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
     <>
       <h2>{labels[id] ?? id}</h2>
       <p>
-        {systems.find((w) => w.id === id)?.advice ??
+        {d?.offsite && d.stage === "prepare" ? "Check the verifier image digest and registry access, then rerun the test. The restore did not start." :
+          d?.offsite ? "Preserve the previous verified archive until a fresh isolated restore passes. Check pending jobs separately before reconnecting any workers." : systems.find((w) => w.id === id)?.advice ??
           "Check the reader policy, regional source and timestamp. Missing evidence cannot confirm a backup."}
       </p>
       <Facts pairs={facts} />

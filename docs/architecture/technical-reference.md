@@ -108,9 +108,9 @@ Do not equate a topic heading, line count, or generated inventory with completio
 | Evidence status | Code SHA, dated provider observations, unknowns and test run results; proposals labelled |
 | Maintenance | Canonical crosslinks, history, reviewer checks and affected PRs |
 
-### Reconciliation required (12 December)
+### Source reconciliation in progress (#909)
 
-The entire library is a 9 December historical source baseline, not a current certification. Main has advanced. Reconcile dealer buy-in/profit retirement, condition/recon edits and cover versions, deal log, Trust Report + Offer and Dealer File, trading desk, Lago billing and new source files. [#909](https://github.com/seantunley/tradeapp/issues/909) tracks reconciliation. Billing is current in [billing.md](billing.md) (merged in [#908](https://github.com/seantunley/tradeapp/pull/908), 12 Dec 2026). The private pack and repository have distinct roles; do not duplicate current provider settings in public docs.
+The original 9 December documents are historical. The [dealer trading contracts](workflow-architecture.md#current-dealer-trading-contracts-909), [Trust Report editions](reporting-architecture.md#current-trust-report-editions-909) and [billing capture boundaries](billing.md#source-ownership-for-billing-capture-909) now cite a 16 December source review. Other historical sections retain their stated evidence. Private provider observations and release configurations have their own evidence and review dates. Remaining work includes reviewing the rest of the baseline against current source and renewing independent review on the revised references.
 
 ## Maintenance contract
 
@@ -148,6 +148,7 @@ The independent console records backup events outside the business database. Its
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Indexed the scoped trading, PDF and billing reconciliation. |
 | 2026-12-16 | 3.9.1 | Index the frontend release archive and restore procedure (#1176). |
 | 2026-12-09 | 1.0 | Initial technical library and maintenance contract |
 | 2026-12-09 | 2.0 | Expanded all engineering references; added configuration register, collection inventory and provider snapshot |

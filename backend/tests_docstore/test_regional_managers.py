@@ -44,6 +44,9 @@ def test_regional_scope_and_default_deny(monkeypatch):
         assert "bank_account_no" not in str(rows)
         page2 = await api.get(route, headers=headers, params={"after": page.json()["next_after"]})
         assert [r["id"] for r in page2.json()["dealerships"]] == ["DC"]
+        for site, seen in (("DB", ["DB"]), ("DE", [])):  # one by ID, only inside the network
+            one = await api.get(route, headers=headers, params={"dealership_id": site})
+            assert [r["id"] for r in one.json()["dealerships"]] == seen
         assert (await api.get(route, headers={**headers, "X-Dealership-Id": "DE"})).status_code == 403
         for method, path, body in [
             ("GET", "/api/admin/dealers", None), ("GET", "/api/admin/audit", None),

@@ -1,9 +1,10 @@
 /** Dealer phone feed shared by browser tabs, the installed PWA and native apps. */
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused } from "expo-router";
 import { FlatList, Image, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { km } from "../format";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -39,14 +40,32 @@ export function swipeDirection(dx: number, dy: number, touches: number, threshol
   return dx < 0 ? 1 : -1;
 }
 
+// Only reuse the feed's inline display copy. Never request an external photo or a grant in advance.
+function inlineThumbnail(car: GiveCar) {
+  const uri = car.thumbnail;
+  return typeof uri === "string" && uri.length <= 512 * 1024 && /^data:image\/(jpeg|webp|png);base64,/.test(uri)
+    ? uri : undefined;
+}
+
+function nextPreview(car: GiveCar): GiveCar {
+  const { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
+    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
+    mechanical_condition, cosmetic_condition, interior_condition, history_condition } = car;
+  return { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
+    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
+    mechanical_condition, cosmetic_condition, interior_condition, history_condition, thumbnail: inlineThumbnail(car) };
+}
+
 function Waiting({
   car,
+  ahead,
   g,
   index,
   go,
   open,
 }: {
   car: GiveCar;
+  ahead?: GiveCar;
   g: Give;
   index: number;
   go: (i: number) => void;
@@ -68,10 +87,11 @@ function Waiting({
   const tag = rowTag(car, g.tab);
   const left = timeLeft(car, now);
   const again = car.my_cover?.status === "declined" || car.my_cover?.status === "cancelled";
+  const nextPhoto = ahead && inlineThumbnail(ahead);
   return (
     <View testID="give-feed">
       <Pager index={index} total={g.res.length} go={go} />
-      <View key={car.id} testID={`card-${car.id}`} style={swipeSurface} {...swipe.panHandlers}>
+      <View testID={`card-${car.id}`} style={swipeSurface} {...swipe.panHandlers}>
         <View style={s.hero}>
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -79,11 +99,11 @@ function Waiting({
             accessibilityLabel={"View " + carTitle(car)}
             onPress={() => open(car, "details")}
           >
-            {car.thumbnail ? (
-              <Image source={{ uri: car.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-            ) : (
-              <Hatch />
-            )}
+            {!car.thumbnail ? <Hatch /> : null}
+            {car.thumbnail ? <Image key={car.id} source={{ uri: car.thumbnail }} fadeDuration={0}
+              style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : null}
+            {ahead && nextPhoto ? <Image key={ahead.id} source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
+              style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover" testID="next-feed-photo" /> : null}
           </Pressable>
           <View pointerEvents="none" style={[p.row, s.deadline]}>
             <NavIcon name="clock" size={15} color={C.white} />
@@ -91,9 +111,9 @@ function Waiting({
               {left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}
             </Text>
           </View>
-          <Bookmark id={car.id} saved={g.savedCars} />
+          <Bookmark key={car.id} id={car.id} saved={g.savedCars} />
         </View>
-        <View style={[p.row, { justifyContent: "space-between", marginBottom: -6 }]}>
+        <View key={"report-" + car.id} style={[p.row, { justifyContent: "space-between", marginBottom: -6 }]}>
           <Text style={[p.meta, p.grow]}>{car.reference}</Text>
           {car.has_trust_report === true ? (
             <Pressable
@@ -112,13 +132,13 @@ function Waiting({
           car={car}
           actions={
             last > 0 ? (
-              <VehicleActions title={carTitle(car)} skip={() => go(index === last ? 0 : index + 1)} />
+              <VehicleActions key={car.id} title={carTitle(car)} skip={() => go(index === last ? 0 : index + 1)} />
             ) : undefined
           }
         />
         {tag ? <Text style={p.small}>{tag.label}</Text> : null}
         <TradeFigures car={car} count />
-        <View style={p.row}>
+        <View key={"buttons-" + car.id} style={p.row}>
           <Btn
             kind="graphite"
             small
@@ -164,7 +184,10 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const [filters, setFilters] = useState(false);
   const focused = useIsFocused();
   const [selected, pick] = useState<{ id: string; index: number } | null>(null);
-  const [detail, setDetail] = useState<{ id: string; target: Target; queue: string[] } | null>(null);
+  const [detail, setDetail] = useState<{ id: string; target: Target; queue: string[]; step: number; ready?: boolean } | null>(null);
+  const ready = useCallback((id: string) => {
+    setDetail(prev => prev?.id === id && !prev.ready ? { ...prev, ready: true } : prev);
+  }, []);
   // Discard open overlays on blur without resetting the dealer's place in Waiting.
   if (!focused && detail) setDetail(null);
   if (!focused && filters) setFilters(false);
@@ -190,10 +213,13 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const open: OpenCar = (c, target) => {
     pick({ id: c.id, index: ids.indexOf(c.id) });
     // Freeze only the pager order. Cover eligibility still comes from the live feed.
-    setDetail({ id: c.id, target, queue: ids });
+    setDetail({ id: c.id, target, queue: ids, step: 0 });
   };
   const close = () => setDetail(null);
   const listed = detail ? g.listedCar(detail.id) : undefined;
+  const at = detail?.queue.indexOf(detail.id) ?? -1;
+  const nextId = detail && at >= 0 ? detail.queue[at + 1] : undefined;
+  const next = detail?.ready && nextId && listed && !g.error ? g.listedCar(nextId) : undefined;
   const tabs = [...TABS, ["saved", "Saved"] as const];
   const notice = <ListStatus g={g} />;
   const apply = (next: Give["f"]) => {
@@ -284,7 +310,8 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           contentContainerStyle={{ paddingBottom: 22 }}
         >
           {notice}
-          {current ? <Waiting car={current} g={g} index={index} go={go} open={open} /> : empty}
+          {current ? <Waiting car={current} g={g} index={index} go={go} open={open}
+            ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
           {g.on || g.saved.rows.length ? (
             <View style={{ marginTop: 12, gap: 10 }}>
               <SaveSearch g={g} showChips={false} />
@@ -319,13 +346,15 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
       {focused && detail ? (
         <DetailLayer close={() => { if (!pending.current?.()) close(); }}>
           <CoverCar
-            key={detail.id}
+            key={`${detail.step}:${detail.id}`}
             opening={scope + "|" + detail.id}
             id={detail.id}
             queue={detail.queue}
             openReportsOnLoad={detail.target === "reports"}
             feed={{
               pending,
+              ready,
+              listing: listed,
               back: close,
               declined: !!listed?.declined_at || (!g.savedOnly && g.tab === "declined"),
               price: detail.target === "price",
@@ -334,11 +363,16 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
               go: (id) => {
                 const position = ids.indexOf(id);
                 if (position >= 0) pick({ id, index: position });
-                setDetail({ id, target: "details", queue: detail.queue });
+                setDetail({ id, target: "details", queue: detail.queue, step: detail.step + 1 });
               },
               takes: !!listed && takesCovers(listed),
             }}
           />
+          {/* Promote this very opening on Next. A return to a previous car always gets a new opening. */}
+          {next && next.id !== detail.id ? (
+            <CoverCar key={`${detail.step + 1}:${next.id}`} id={next.id} opening={scope + "|" + next.id}
+              queue={detail.queue} prepare={nextPreview(next)} />
+          ) : null}
         </DetailLayer>
       ) : null}
     </SafeAreaView>
@@ -347,7 +381,8 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
 
 export function GiveMobile({ g }: GiveScreenProps) {
   const scope = useScopeKey();
-  return <Browse key={scope + g.preferenceKey} g={g} scope={scope} />;
+  const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
+  return <Browse key={`${generation}|${scope}|${g.preferenceKey}`} g={g} scope={scope} />;
 }
 
 const s = StyleSheet.create({

@@ -8,9 +8,11 @@ import { Detailing } from "./Detailing";
 import { ConditionParts } from "./ConditionParts";
 import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, TREAD_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { phoneMotion, liftPanel } from "../phoneMotion";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { body, heading } from "../fonts";
 import { NavIcon } from "../NavIcon";
+import { Reveal } from "../Reveal";
 import { C } from "../tokens";
 import { useReduceMotion } from "../useReduceMotion";
 import { Btn, Field } from "../ui";
@@ -145,7 +147,9 @@ export function PanelDiagram({ marks, valet, selected = null, hovered = null, fo
               return <G key={id}>
                 <Path d={d} testID={"panel-art-" + id} fill={color} fillOpacity={selected === id ? 0.04 : index >= 0 ? 0.28 : hovered === id ? 0.17 : 0}
                   stroke={color} strokeOpacity={index >= 0 || hovered === id ? 1 : 0} strokeWidth={3} />
-                {selected === id ? <SelectionGlow d={d} color={C.green} /> : null}
+                {selected === id ? (phoneMotion()
+                  ? <path ref={liftPanel} d={d} fill={C.green} fillOpacity={0.09} stroke={C.green} strokeWidth={5} strokeLinejoin="round" />
+                  : <SelectionGlow d={d} color={C.green} />) : null}
                 {focused === id ? <Path d={d} testID="panel-focus-outline" stroke={C.white} fill="none"
                   strokeWidth={4} strokeDasharray="4 3" /> : null}
                 {index >= 0 ? <>
@@ -458,7 +462,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
             <NavIcon name={collapsed ? "down" : "chevUp"} size={17} color={C.white} />
           </Pressable> : null}
         </View>
-        {!sel ? <Text style={s.hint}>{prompt}</Text> : !stacked || !collapsed ? <>
+        {!sel ? <Text style={s.hint}>{prompt}</Text> : <Reveal open={!stacked || !collapsed} style={{ gap: 8 }}>
           <View style={s.section}>
             <Text style={s.label}>{conditionLabel}</Text>
             <Text style={s.hint}>Select all that apply</Text>
@@ -501,7 +505,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           </View>
           {name && (cur || photoPanels?.includes(sel)) ? attachment?.(sel, name) : attachment ?
             <Text style={s.hint}>Mark damage or enter a recon cost to add photos.</Text> : null}
-        </> : null}
+        </Reveal>}
         {position ? <View style={[s.section, { justifyContent: "space-between", flexWrap: "wrap" }]}>
           <Text style={s.hint}>Tyre {rand(amount("tyre"))}</Text>
           <Text style={s.hint}>Rim {rand(amount("rim"))}</Text>
