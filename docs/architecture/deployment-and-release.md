@@ -87,7 +87,7 @@ A release does not change a vehicle catalogue that is already loaded: start-up k
 
 [backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs `libatomic1` first (Playwright 1.66's own driver needs it before it can install anything, #1256), installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
 
-[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. GitHub builds the public assets separately from the Railway API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
+[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM from `barcode-detector`; since #976 that is 3.2.6, which brings zxing-wasm 3.1.9 with PDF417 and QR decoding fixes, so the copied `zxing_reader.wasm` changes with it. GitHub builds the public assets separately from the Railway API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
 
 ### Measuring initial web scripts (#989)
 
@@ -592,6 +592,7 @@ The Operations console's Controls view links to this service's deployments and s
 | 2026-12-16 | 3.56 | Production launch checklist: apply the #360 cache policy to the production gateway (#611). Only this checklist item was checked. |
 | 2026-12-16 | 3.57 | Railway links and kill switches across restarts and rollbacks (#96). Only this section was checked. |
 | 2026-12-16 | 3.58 | Server dependency updates (#977): the image installs `libatomic1` before Playwright 1.66 installs Chromium; `zxing-cpp` stays at 3.1.0 (#1256). Only the Dockerfile paragraph was checked. |
+| 2026-12-16 | 3.59 | App dependency updates (#976): `barcode-detector` 3.2.6 brings zxing-wasm 3.1.9, so the copied `zxing_reader.wasm` changes (#1256). Only the package.json paragraph was checked. |
 
 
 ## Private cost dashboard · #1169
