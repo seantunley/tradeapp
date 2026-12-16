@@ -229,6 +229,12 @@ ENTRIES: tuple = (
            "TRADEAPP_ORIGIN_MODE enforces it. Steps: docs/cloudflare-origin-rollout.md.",
            variables=("TRADEAPP_ORIGIN_SECRET",), also=("TRADEAPP_ORIGIN_MODE",), worker=("TRADEAPP_ORIGIN_SECRET",),
            provider="Cloudflare"),
+    _entry("recovery-origin", "edge", "Development recovery gateway credential",
+           "Authenticates the isolated, source-IP restricted CloudFront recovery API route to the development API.",
+           ("railway", "account"),
+           "Use a separate generated value in AWS Secrets Manager and Railway development. Refresh the CloudFront "
+           "origin configuration after rotation, and verify both gateways before restoring a release.",
+           variables=("TRADEAPP_RECOVERY_ORIGIN_SECRET",), provider="AWS"),
     _entry("vercel-bypass", "edge", "Vercel protection bypass",
            "Lets the Cloudflare Worker reach the protected web app on Vercel.",
            ("cloudflare", "account"),

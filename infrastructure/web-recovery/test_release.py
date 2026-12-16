@@ -1,12 +1,13 @@
 import io
 import json
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from bundle import ALTERNATE, PRIMARY, sha, pack, restore, verify
+from bundle import ALTERNATE, PRIMARY, sha, pack, recovery_for_site, restore, verify
 from release import archive, inventory, select, stage, activate, run
 
 REV = "c" * 40
@@ -43,6 +44,10 @@ class Vault:
 
 
 class Recovery(unittest.TestCase):
+    def test_recovery_viewer_gate(self):
+        case = Path(__file__).with_name("site-gate.test.cjs")
+        subprocess.run(["node", "--test", str(case)], check=True, timeout=15)
+
     def test_round_trip_nested_chunks_and_original(self):
         raw = pack(FILES, REV)
         self.assertEqual(raw, pack(FILES, REV))
@@ -118,29 +123,35 @@ class Recovery(unittest.TestCase):
 
     def test_first_deployment_checks_site_after_switch(self):
         s = Vault()
-        key, tree = archive(s, "vault", REV, FILES)
+        _key, archive_tree = archive(s, "vault", REV, FILES)
         session = Mock()
         kv = session.create_client.return_value
         kv.describe_key_value_store.return_value = {"ETag": "before", "ItemCount": 0}
         kv.exceptions.ResourceNotFoundException = KeyError
         kv.get_key.side_effect = KeyError
         host = "d123.cloudfront.net"
+        tree = recovery_for_site(archive_tree, "https://" + host)
+        self.assertTrue(any(("https://" + host).encode() in body for body in tree.values()))
+        self.assertTrue(all(ALTERNATE.encode() not in body and PRIMARY.encode() not in body for body in tree.values()))
 
         def fetch(url, origin=None):
-            if origin:
-                self.assertEqual(origin, "https://" + host)
-                self.assertEqual(url, ALTERNATE + "/api/app-config")
-                return b"{}", {"Access-Control-Allow-Origin": origin}
+            if url == "https://" + host + "/api/app-config":
+                kv.put_key.assert_not_called()
+                return b'{"latest_version":"1.0.7","min_app_version":"1.0.7"}', {}
             kv.put_key.assert_called_once()
             path = url.removeprefix("https://" + host + "/")
             return tree["index.html" if path == "login" else path], {
-                "X-Content-Type-Options": "nosniff", "Content-Security-Policy": ALTERNATE}
+                "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "connect-src 'self'"}
 
         with patch.dict("os.environ", RELEASE=REV, WEB_HOST=host, WEB_SITE_BUCKET="site", WEB_KVS_ARN="arn"), \
                 patch("release.fetch", side_effect=fetch):
             run("deploy", s, "vault", session)
-        kv.put_key.assert_called_once_with(KvsARN="arn", Key="active", Value=sha(s.objects[key]), IfMatch="before")
-        self.assertEqual(json.loads(s.objects["reports/deploy.json"])["status"], "passed")
+        pointer = kv.put_key.call_args.kwargs["Value"]
+        self.assertNotEqual(pointer, sha(s.objects[_key]))
+        self.assertEqual(s.objects[f"site/{pointer}/index.html"], tree["index.html"])
+        report = json.loads(s.objects["reports/deploy.json"])
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["digest"], sha(s.objects[_key]))
 
     def test_offline_restore_requires_verified_identity_and_new_directory(self):
         with TemporaryDirectory() as work:
