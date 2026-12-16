@@ -10,6 +10,7 @@ import FileText from "lucide-react-native/icons/file-text";
 import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { EstimateTag } from "../InfoTip";
+import { valueTip } from "../keyTerms";
 import { km, rand, reconRand } from "../format";
 import { body } from "../fonts";
 import { Disclosure, Figures, PhoneHeader, phone as p } from "../Phone";
@@ -36,7 +37,7 @@ function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
         <Figures items={[
           [estimate ? "Estimated trade" : "TransUnion trade", rand(trade)],
           [estimate ? "Estimated retail" : "TransUnion retail", rand(retail)],
-        ]} />
+        ]} tips={estimate ? undefined /* the estimate tag above explains the figures */ : { "TransUnion trade": valueTip("trade"), "TransUnion retail": valueTip("retail") }} />
       )}
       {!estimate && note ? <Text style={p.small} testID="covers-tu-latest">{note}</Text> : null}
       {previous ? <Text style={p.meta}>{previous}</Text> : null}

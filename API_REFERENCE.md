@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-347 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+346 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -632,7 +632,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/submissions/{sub_id}/panel-photos` | signed in | Private links to inspection photos, keyed by body panel, for the submitting dealership and admins. |
 | GET | `/api/submissions/{sub_id}/people/{user_id}/photos/{digest}` | signed in, or a download grant for this path | A person's picture shown with a car (#585): its submitter's profile picture and cover photo (to every viewer of the car, SD-7), or the profile picture of a deal |
 | GET | `/api/submissions/{sub_id}/photos/{digest}` | signed in, or a download grant for this path | One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the record, on every request; a cover agent from anot |
-| GET | `/api/submissions/{sub_id}/profit-analysis.pdf` | signed in, or a download grant for this path | Downloadable profit-analysis PDF (see _profit for who may have it). |
 | GET | `/api/submissions/{sub_id}/reconditioning.pdf` | signed in, or a download grant for this path | Dealer-facing "Reconditioning Requirement Sheet" PDF. |
 | POST | `/api/submissions/{sub_id}/reconditioning/{index}/supplier` | signed in | Attach (or detach) a supplier to a specific reconditioning line item on `sub_id`. Body: `{ "supplier_id": "..." }` to attach, or `{ "supplier_id": null }` to cl |
 | GET | `/api/submissions/{sub_id}/reports` | signed in |  |

@@ -150,7 +150,7 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     fontSize: 11,
     fontFamily: fonts.mono,
   },
-  // -------- Deal Tracking & Profit Analysis (dealer + admin only) --------
+  // -------- Deal Tracking (dealer + admin only) --------
   dealBox: {
     // Match the width of the sibling Dealer Offer card above — the
     // parent scroll's padding already provides horizontal insets, so
@@ -327,58 +327,5 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 11,
     marginTop: 2,
-  },
-  dealPnl: {
-    marginTop: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    gap: 6,
-  },
-  dealPnlOk: {
-    borderColor: "#1F7A3A" + "66",
-    backgroundColor: "#1F7A3A" + "1A",
-  },
-  dealPnlLoss: {
-    borderColor: "#B3261E" + "66",
-    backgroundColor: "#B3261E" + "1A",
-  },
-  dealPnlNeutral: {
-    borderColor: colors.border,
-    backgroundColor: colors.paper,
-  },
-  dealPnlRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  dealPnlDivider: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: 6,
-    marginTop: 2,
-  },
-  dealPnlLbl: {
-    color: colors.textSecondary,
-    fontSize: 12,
-  },
-  dealPnlVal: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-  },
-  dealPnlProfitRow: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: 8,
-    marginTop: 4,
-    alignItems: "flex-end",
-  },
-  dealPnlProfitLbl: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: "800",
-    letterSpacing: 0.2,
   },
 });

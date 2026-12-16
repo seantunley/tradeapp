@@ -11,6 +11,7 @@ import { ListSearch } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
 import { Sheet } from "../Sheet";
 import { DTable, type Col } from "../Table";
+import { FEED_TIP, RETAIL_TIP, TRADE_TIP } from "../keyTerms";
 import { C } from "../tokens";
 import { useNow } from "../useNow";
 import { Btn, Callout, Chip, Chips, Empty, Tag, TabsBar, Toggle } from "../ui";
@@ -69,7 +70,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         {g.savedCars.has(c.id) && !g.savedOnly ? <Tag label="Saved" tone="dim" /> : null}
       </CoverVehicle>
     ) },
-    { key: "left", label: "Feed deadline", minWidth: compact ? 92 : 108,
+    { key: "left", label: "Feed deadline", tip: FEED_TIP, minWidth: compact ? 92 : 108,
       render: c => <CoverDeadline until={c.open_until} ended={c.can_place_cover === false} now={now} clock /> },
     { key: "status", label: "Your status", minWidth: 96, flex: 1.23, render: c => {
       const tag = rowTag(c, g.savedOnly ? (c.declined_at ? "declined" : "waiting") : g.tab);
@@ -79,7 +80,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         {c.has_trust_report ? <Text style={[row.secondary, { color: C.green }]}>Trust Report</Text> : null}
       </View>;
     } },
-    { key: "trade", label: "Trade reference", minWidth: compact ? 89 : 118, align: "right", render: c => {
+    { key: "trade", label: "Trade reference", tip: TRADE_TIP, minWidth: compact ? 89 : 118, align: "right", render: c => {
       const values = carValues(c);
       const source = valueSource(values);
       return <View style={[row.stack, { alignItems: "flex-end" }]}>
@@ -87,7 +88,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         {source ? <Text style={row.secondary} testID="give-source">{source}</Text> : null}
       </View>;
     } },
-    { key: "retail", label: "Retail", minWidth: 86, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
+    { key: "retail", label: "Retail", tip: RETAIL_TIP, minWidth: 86, align: "right", render: c => <Money v={carValues(c)} what="retail" list /> },
     { key: "expand", label: "", width: 82, render: c => <OpenLabel expanded={c.id === openId} /> },
   ];
   const label = g.savedOnly ? "Saved cars" : `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;

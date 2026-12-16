@@ -48,7 +48,6 @@ type Row = {
   dealer_offer_zar?: number | null;
   sold?: boolean;
   sold_price_zar?: number | null;
-  profit_zar?: number | null;
   auto_expired?: boolean;
   expired_at?: string | null;
   // M&M catalogue code — stored at submit time; TU fallback.
@@ -301,11 +300,7 @@ function DealOutcomesScreen() {
                   ) : null}
                 </View>
                 <View style={{ alignItems: "flex-end" }}>
-                  {bucket === "deal_done" && row.profit_zar != null ? (
-                    <Text style={[styles.rowRight, { color: row.profit_zar >= 0 ? colors.success : "#DC2626" }]}>
-                      {row.profit_zar >= 0 ? "+" : ""}R {row.profit_zar.toLocaleString()}
-                    </Text>
-                  ) : row.price != null ? (
+                  {row.price != null ? (
                     <Text style={[styles.rowRight, { color: colors.text }]}>
                       R {row.price.toLocaleString()}
                     </Text>

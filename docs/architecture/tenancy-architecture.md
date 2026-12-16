@@ -217,7 +217,7 @@ When the browser's passkey response can't be verified, `core/passkeys.register` 
 
 ## Regional reporting in the dealer design (#972)
 
-The regional page moved to the dealer design with no change to who may read what. Its [report](../../backend/core/regional.py) now lists every dealership with activity in the person's scope (200 at most) instead of the busiest 20; administrators still get 20. A dealer needs the `dealer_directory_read` capability to see it, and the app sends anyone else to Home; the [directory](../../backend/routes/regional_managers.py) checks every read itself. A regional manager never mounts a dealer or administrator page, whatever address is opened. [AdminDealersScreen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) is now for administrators only.
+The regional page moved to the dealer design with no change to who may read what. Its [report](../../backend/core/regional.py) now lists every dealership with activity in the person's scope (200 at most) instead of the busiest 20; administrators still get 20. A dealer needs the `dealer_directory_read` capability to see it, and the app sends anyone else to Home; the [directory](../../backend/routes/regional_managers.py) checks every read itself. A regional manager never mounts a dealer or administrator page, whatever address is opened. The old dealer management screen was removed in #1081; its `/dealers` address opens [Cockpit > Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) for administrators and sends anyone else to Home.
 
 ## A regional manager's view of the cars (#1054)
 

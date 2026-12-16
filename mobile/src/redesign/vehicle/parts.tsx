@@ -105,7 +105,7 @@ export function StatusCell({ c, deal }: { c: Cover; deal: any }) {
 export function StateCallout({ x }: { x: VehicleScreen }) {
   if (x.committed) {
     const deal = x.sub?.deal ?? {};
-    const price = deal.sale_price_zar ?? deal.purchase_price_zar;
+    const price = deal.sale_price_zar;
     const when = deal.sold_at || deal.updated_at;
     if (deal.done !== true) return <Callout tone="dim" lead={x.statusBadge.label}>{[x.committed.sub, when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
     return <Callout tone="ok" lead={x.statusBadge.label}>{[x.committed.sub + (price ? ` for ${rand(price)}` : ""), when && dayMonthYear(when)].filter(Boolean).join(" · ")}</Callout>;
