@@ -484,3 +484,8 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-16 | 3.21 | Separated development gateway decisions from zone evidence (#1155). |
 | 2026-12-15 | 3.22 | Desktop workflow inspection, diagnostic thresholds, inheritance and history (#1166). Scoped to this change. |
 | 2026-12-15 | 3.23 | Recovery on the wall and in Protection for development (#1158). |
+
+
+## Private cost dashboard · #1169
+
+The owner sees **Running costs** alongside the NOC shortcuts. [CostsHost](../../mobile/src/features/operations/costs/CostsHost.tsx) reads a private snapshot every five minutes while open. The normal wall poll pauses. Review missing sources, check a service window and compare the current AI mix with production API prices. The owner can change forecast assumptions and export a CSV on web. Returning restores the prior Operations view. Billing NOC continues to track customer invoicing separately. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

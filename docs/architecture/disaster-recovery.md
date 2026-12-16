@@ -263,3 +263,8 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.20 | Reconcile Email readings with delivery records after a restart (#1141). Scoped review. |
 | 2026-12-15 | 3.21 | Added Worker monitoring recovery and isolation (#1155). |
 | 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
+
+
+## Private cost dashboard · #1169
+
+Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.

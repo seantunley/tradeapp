@@ -88,7 +88,7 @@ export type Snapshot = {
   /** Whether this server keeps incidents (the operations store) and sends alerts (a webhook). */
   alerting?: { store: boolean; webhook: boolean; preview?: boolean };
   /** Views whose backend is installed here (the Security tab needs PRs #83/#85). */
-  features?: { security: boolean };
+  features?: { security: boolean; running_costs?: boolean };
   readiness_checks?: { stage: string; mfa_exception: boolean; billing: "configured" | "incomplete" | "disabled";
     backup_reporting: boolean; external_monitor: boolean };
   controls?: { can_acknowledge?: boolean };
