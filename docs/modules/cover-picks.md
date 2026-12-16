@@ -6,6 +6,11 @@ This branch implements #1159 for cover agents on the Waiting tab. It changes dis
 flowchart TD
     UI[First Give cover visit or My picks] -->|Save| Settings[Private cover_preferences row]
     Catalogue[Dealer-visible vehicle options] --> UI
+    Art[Web badge sheet] -->|Available| UI
+    Art -->|First error until reload| Files[Individual badges]
+    Native[Native picker] --> Files
+    Files --> UI
+    UI -->|Enter make picker| Photos[Warm web body thumbnails]
     Catalogue -->|Validate selected makes| Settings
     Settings --> Ranking
     History[Distinct opened details and placed covers] -->|Enabled and within current dealership access| Ranking[Score the eligible Waiting candidates]
@@ -30,7 +35,13 @@ The body is an object such as `{"picks":{"ford":1,"bakkie":2,"km0":2,"nissan":-1
 
 Opening [setup](../../mobile/src/redesign/give/PreferenceSetup.tsx) loads `GET /api/cover/preferences/makes` once. It returns an array of display names in `makes` from [dealer vehicle options](../../backend/routes/vehicles.py), with the same cache invalidation and disabled make and model exclusions. An unfiltered feed read incurs no catalogue query. A changed catalogue can invalidate a save. The client reloads on 422, preserves still-available votes and asks the agent to check again. Reset and skip work without any make keys.
 
-[The picker](../../mobile/src/redesign/give/MakePicker.tsx) orders makes by frequency in the loaded list at opening, then alphabetically. Page through ten at a time, swipe on the pager or search. Only search ignores spacing and accents. Storage, ranking and history use lower-case trimmed names with explicit aliases for VW, Mercedes, Mercedes Benz and Citroën. A new make appears even before [artwork](../../mobile/assets/pick-logos/SOURCE.md) is available. A badge never determines the vote.
+[The picker](../../mobile/src/redesign/give/MakePicker.tsx) orders makes by frequency in the loaded list at opening, then alphabetically. Search, use the buttons or swipe horizontally across the bubbles or pager to change pages. The number of makes on each page follows the measured bubble area. The animation is capped at 32 makes. Resizing keeps the previous page’s first make in view. A swipe moves at most one page. Vertical and diagonal drags still move bubbles. Only search ignores spacing and accents. Storage, ranking and history use lower-case trimmed names with explicit aliases for VW, Mercedes, Mercedes Benz and Citroën. A new make appears even before [artwork](../../mobile/assets/pick-logos/SOURCE.md) is available. A badge never determines the vote.
+
+[Web artwork](../../mobile/src/redesign/give/PickerArt.web.tsx) starts fetching the badge sheet alongside the catalogue when setup opens. [The grid](../../mobile/assets/picker/makes.json) assigns cells by make key independently of page order. A missing cell falls back to its individual badge. A failed sheet switches all bubbles to individual badges until a browser reload, including on subsequent pages. [Native](../../mobile/src/redesign/give/PickerArt.tsx) uses individual badges directly and omits the web sheet. Riddara uses its existing vector path. Entering the make step preloads four 384 px body photos on web. Nothing waits for preload completion. The first visit spends up to 177,712 bytes for the sheet even if setup is skipped. The picker header image shrank from 175,714 to 8,719 bytes. Body photos total 119,021 bytes, down from 1,107,566. The original photos remain available elsewhere.
+
+The [builder](../../mobile/scripts/build-picker-art.cjs) sizes the square from the current number of badges and records hashes for the inputs and output. The picker tests verify these without installing the encoder. The touch hint sits outside the live region, which announces the visible range and total.
+
+For #1262, a local Chromium test used a synthetic empty feed, 123 alphabetically ordered makes and 160 ms added per asset response. At 390 px the time from More to a ready image on page two went from 231 to 128 ms. From Next to all four body photos being ready it went from 361 to 143 ms. These are single test runs. Network conditions, cache state and how fast the agent advances affect results. After preloading, later pages and the body transition required no additional image requests. The measured grids held 12, 20, 21 and 32 makes at 320 × 640, 390 × 844, 1280 × 720 and 1440 × 900. See the [phone comparison](../design/give-cover-picks/paging-390.jpg) and [desktop comparison](../design/give-cover-picks/paging-1440.jpg). Revert the picker and its generated assets together to restore the previous behaviour. No server or storage changes.
 
 A like plays a short pop. A favourite plays a brighter double pop. A pass or removal plays a lower sound. The device remembers mute locally. Three original, synthesised mono WAV clips play via [browser audio](../../mobile/src/redesign/give/useBubblePop.web.ts) or [Expo Audio](../../mobile/src/redesign/give/useBubblePop.ts). No music, recording, background playback or server audio preference is involved.
 

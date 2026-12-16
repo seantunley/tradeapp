@@ -5,14 +5,13 @@ import { heading } from "../fonts";
 import { C } from "../tokens";
 import { pickKey, type Picks } from "./picks";
 import { darkBadge, pickLogo, riddara } from "./pickLogos";
+import { Badge, photos } from "./PickerArt";
 
-const photos = [require("@/assets/images/stock/hilux-white.jpg"), require("@/assets/images/stock/x3.jpg"),
-  require("@/assets/images/stock/polo.jpg"), require("@/assets/images/stock/merc.jpg")];
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(x, high));
 
-function arrange(w: number, h: number, step: number, count: number) {
+function arrange(w: number, h: number, step: number, count: number, columns: number) {
   const wide = w > 1.42 * h;
-  const n = Math.ceil(count / (wide ? 5 : 3));
+  const n = Math.ceil(count / columns);
   const rows = step === 0 ? Array.from({ length: n }, (_, i) => Math.ceil((i + 1) * count / n) - Math.ceil(i * count / n))
     : step === 1 ? (wide ? [4] : [2, 2]) : (wide ? [3, 2] : [2, 1, 2]);
   const size = Math.min(w / (Math.max(...rows) + (step === 2 ? .58 : .32)), h / (rows.length + .15), step ? 220 : 157);
@@ -128,9 +127,9 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
       onPress={() => { if (press.canChoose()) choose(false); }} onLongPress={() => { if (press.canChoose()) choose(true); }} delayLongPress={530}
       style={[s.face, { opacity: vote < 0 ? .55 : 1, backgroundColor: dark ? "#12212d" : C.white }]}>
       {step === 2 ? <Speedometer index={index} colour={colour} vote={vote} still={still} /> :
-        step === 1 ? <Image source={photos[index]} resizeMode="cover" style={s.photo} /> : <>
+        step === 1 ? <Image source={photos[index]} resizeMode="cover" fadeDuration={0} style={s.photo} /> : <>
           {wordmark ? <Svg width="74%" height="28%" viewBox="0 0 172 16"><Path d={riddara} /></Svg>
-            : badge ? <Image source={badge} resizeMode="contain" style={s.logo} /> : null}
+            : badge ? <Badge name={label} source={badge} /> : null}
           <Text adjustsFontSizeToFit numberOfLines={badge ? 1 : 2}
             style={[s.make, { color: dark ? C.white : C.ink, fontSize: size * Math.min(badge ? .127 : .18, (badge ? 1.38 : 1.65) / label.length) }]}>{label}</Text>
         </>}
@@ -139,8 +138,8 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Svg width="100%" height="100%" viewBox="0 0 100 100">
           <Defs><RadialGradient id={"gloss" + index} cx="50%" cy="50%" fx="40%" fy="35%" r="50%">
-            <Stop offset="0" stopColor="#fff" stopOpacity={.02} /><Stop offset=".58" stopColor="#fff" stopOpacity={0} />
-            <Stop offset=".94" stopColor="#001830" stopOpacity={.34} /><Stop offset="1" stopColor="#d2eeff" stopOpacity={.28} />
+            <Stop offset="0" stopColor="#fff" stopOpacity={.02} /><Stop offset="58%" stopColor="#fff" stopOpacity={0} />
+            <Stop offset="94%" stopColor="#001830" stopOpacity={.34} /><Stop offset="1" stopColor="#d2eeff" stopOpacity={.28} />
           </RadialGradient></Defs>
           <Circle cx={50} cy={50} r={50} fill={`url(#gloss${index})`} />
           <Ellipse cx={39} cy={14} rx={26} ry={8} rotation={-16} origin="39,14" fill="white" opacity={.29} />
@@ -153,8 +152,9 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
   </Animated.View>;
 }
 
-export function PickBubbles({ names, step, picks, onPick }: {
-  names: string[]; step: number; picks: Picks; onPick: (key: string, pass: boolean) => void;
+export function PickBubbles({ names, step, columns = 3, picks, onPick, onArea }: {
+  names: string[]; step: number; columns?: number; picks: Picks; onPick: (key: string, pass: boolean) => void;
+  onArea?: (width: number, height: number) => void;
 }) {
   const [{ width, height }, measure] = useState({ width: 0, height: 0 });
   const [still, reduce] = useState(false);
@@ -163,15 +163,15 @@ export function PickBubbles({ names, step, picks, onPick }: {
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", reduce);
     return () => sub.remove();
   }, []);
-  const balls = useMemo(() => width && height && names.length ? arrange(width, height, step, names.length) : [],
-    [width, height, step, names.length]);
+  const balls = useMemo(() => width && height && names.length ? arrange(width, height, step, names.length, columns) : [],
+    [width, height, step, names.length, columns]);
   useEffect(() => {
     if (!balls.length) return;
     const targets = names.map(name => {
       const v = picks[pickKey(name)];
       return v === 2 ? (step ? 1.2 : 1.32) : v === 1 ? 1.13 : v === -1 ? .78 : 1;
     });
-    // Fit dense selections, including ten favourites on a short phone.
+    // Fit dense selections even when every bubble is a favourite.
     const demand = targets.reduce((sum, n) => sum + n * n, 0) * balls[0].size ** 2;
     const fit = Math.min(1, Math.sqrt(width * height * .84 / demand));
     const sizes = targets.map(v => v * fit);
@@ -183,7 +183,10 @@ export function PickBubbles({ names, step, picks, onPick }: {
     tick(0);
     return () => cancelAnimationFrame(frame);
   }, [balls, names, picks, step, width, height, still]);
-  return <View style={{ flex: 1, minHeight: step ? 245 : 325 }} onLayout={e => measure(e.nativeEvent.layout)}>
+  return <View testID="pick-area" style={{ flex: 1, minHeight: step ? 245 : 325 }} onLayout={({ nativeEvent: { layout } }) => {
+    measure(layout);
+    onArea?.(layout.width, layout.height);
+  }}>
     {balls.map((a, index) => {
       const key = pickKey(names[index]);
       return <Sphere key={key} label={names[index]} a={a} step={step} index={index} vote={picks[key] || 0}
@@ -196,7 +199,6 @@ const s = StyleSheet.create({
   ball: { position: "absolute", top: 0, left: 0, borderRadius: 999, boxShadow: "0 9px 12px rgba(0,0,0,.48)" },
   face: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 999, overflow: "hidden" },
   photo: { width: "100%", height: "100%" },
-  logo: { width: "68%", height: "54%", marginTop: "-4%" },
   make: { ...heading(700), textAlign: "center", maxWidth: "84%" },
   name: { ...heading(700), position: "absolute", color: C.white, textAlign: "center", textShadowColor: C.void, textShadowRadius: 5 },
   mark: { position: "absolute", top: "4%", right: "4%", textAlign: "center", width: "23%", aspectRatio: 1,
