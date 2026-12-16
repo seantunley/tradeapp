@@ -31,11 +31,15 @@ from billing.client import BATCH_MAX, Lago, LagoError, LagoRefused
 
 logger = logging.getLogger(__name__)
 STATE, JOB = "billing_state", "billing"
-INTERVAL_S = 3600  # the backstop for a lost wake-up: charges and admin changes wake the loop themselves, so an idle server (and its database) is left alone
+# Once a day (owner, 16 Dec 2026, #1253): the day's charges and admin changes stay pending and go to Lago in one pass at
+# 15:00 SAST, or at once with the admin's Sync now. Only on the month's last day (UTC, the month Lago bills) does a charge
+# or change wake the loop, so it reaches that month's invoice. In between, the server and its database are left alone.
+SYNC_HOUR_UTC = 13  # 15:00 SAST
+INTERVAL_S = 3600  # after a failed pass, the first wait before trying again
 MAX_WAIT_S = 4 * 3600  # the longest wait after failed passes (doubling from INTERVAL_S)
 GATHER_S = 5  # after a wake-up, a moment for a burst of charges to arrive
-MAX_PAGES = 20  # at most 2,000 charges a pass; the rest wait for the next one
-RECONCILE_EVERY_S = 24 * 3600
+MAX_PAGES = 20  # at most 2,000 charges a pass; the rest go in another pass straight after
+RECONCILE_EVERY_S = 20 * 3600  # daily: passes a day apart may start a few seconds early, which must not skip a day
 RESEND_DAYS = 2
 MAX_ATTEMPTS = 5  # a charge Lago refused is tried again daily this many times, then left for an admin
 LEASE_S = 600
@@ -44,7 +48,7 @@ LOG_EVERY_S = 3600
 COUNTERS = ("sent", "duplicates", "rejected", "reconciled")
 # This server's reading. last_pass_at is when the latest pass started, last_done_at when the latest one finished: a pass
 # is over once last_done_at >= last_pass_at, and only then do last_pass_ok and last_error describe it.
-STATUS = {"last_pass_at": None, "last_done_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None}
+STATUS = {"last_pass_at": None, "last_done_at": None, "last_pass_ok": None, "circuit": "closed", "last_error": None, "more": False}
 _last_log = {"at": 0.0}
 
 
@@ -177,11 +181,14 @@ async def _end(lago: Lago, rec: dict) -> None:
 
 
 async def _send(lago: Lago, payers: set[str]) -> None:
-    """The pending charges of payers Lago has a subscription for, oldest first, in batches. A payer without one waits."""
+    """The pending charges of payers Lago has a subscription for, oldest first, in batches. A payer without one waits.
+    Stopping at MAX_PAGES full batches leaves STATUS["more"] set: the loop runs another pass straight away."""
+    STATUS["more"] = True
     for _ in range(MAX_PAGES):
         rows = await db[capture.CHARGES].find({"status": "pending", "payer": {"$in": sorted(payers)}}, {"_id": 0}) \
             .sort("at", 1).to_list(BATCH_MAX)
         if not rows:
+            STATUS["more"] = False
             return
         await _hold()
         new, seen, rejected = await lago.send_events([_event(r) for r in rows])
@@ -194,6 +201,7 @@ async def _send(lago: Lago, payers: set[str]) -> None:
                                                                  "$inc": {"attempts": 1}})
         await _count(sent=new, duplicates=seen, rejected=len(bad))
         if len(rows) < BATCH_MAX:
+            STATUS["more"] = False
             return
 
 
@@ -220,7 +228,7 @@ async def _reconcile(lago: Lago, payers: set[str]) -> None:
 
 async def run_pass(lago: Lago) -> None:
     """One pass. Never raises: a failure is recorded in STATUS and logged at most once an hour."""
-    STATUS["last_pass_at"] = governance.now_iso()
+    STATUS.update(last_pass_at=governance.now_iso(), more=False)
     if not await _lease():
         STATUS.update(last_pass_ok=True, last_error=None, circuit="closed (another server ran this pass)",
                       last_done_at=governance.now_iso())
@@ -265,12 +273,39 @@ async def run_pass(lago: Lago) -> None:
         await _release()
 
 
+def month_end(now: datetime) -> bool:
+    """The last day of a UTC month: Lago (unlicensed, #1206) closes and bills the month at its end, so a charge or a
+    change made today is sent at once to reach that invoice."""
+    return (now + timedelta(days=1)).month != now.month
+
+
+def until_scheduled(now: datetime) -> float:
+    """Seconds until the next daily pass at SYNC_HOUR_UTC."""
+    at = now.replace(hour=SYNC_HOUR_UTC, minute=0, second=0, microsecond=0)
+    return ((at if at > now else at + timedelta(days=1)) - now).total_seconds()
+
+
+NOW = {"fn": None}  # set by the loop: the admin's Sync now, a pass at once (even while Lago keeps failing)
+
+
+def request_now() -> None:
+    if NOW["fn"]:
+        NOW["fn"]()
+
+
 async def loop() -> None:
-    """The one background loop: a pass, then wait for a charge or an admin's change (or the backstop). After a failed pass
-    it waits longer each time and ignores wake-ups, so a Lago that is down is not called for every charge."""
+    """The one background loop: a pass, then wait for the daily time or Sync now. A charge or an admin's change wakes it
+    only on the month's last day. After a failed pass it tries again sooner (1 hour, doubling to 4), and charges don't
+    wake it, so a Lago that is down is not called for every charge."""
     from core import economy, ops_jobs
     wake, streak = asyncio.Event(), 0
-    capture.WAKE["fn"] = wake.set
+
+    def on_change() -> None:
+        if not streak and month_end(datetime.now(timezone.utc)):
+            wake.set()
+
+    capture.WAKE["fn"] = on_change
+    NOW["fn"] = wake.set
     while True:
         wake.clear()
         ops_jobs.start(JOB)
@@ -282,13 +317,15 @@ async def loop() -> None:
             STATUS.update(last_pass_ok=False, last_error=type(e).__name__)
             logger.warning("billing: loop error (%s); tried again later", type(e).__name__)
         streak = 0 if STATUS["last_pass_ok"] else min(streak + 1, 6)
-        wait = economy.interval(min(INTERVAL_S * 2 ** streak, MAX_WAIT_S))
+        if streak:
+            wait = economy.interval(min(INTERVAL_S * 2 ** (streak - 1), MAX_WAIT_S))
+        elif STATUS.get("more"):
+            wait = GATHER_S  # the pass stopped at its limit: send the rest now, not tomorrow
+        else:
+            wait = until_scheduled(datetime.now(timezone.utc))
         ops_jobs.finish(JOB, wait, error=None if STATUS["last_pass_ok"] else STATUS["last_error"])
         try:
-            if streak:
-                await asyncio.sleep(wait)
-            else:
-                await asyncio.wait_for(wake.wait(), wait)
-                await asyncio.sleep(GATHER_S)
+            await asyncio.wait_for(wake.wait(), wait)
+            await asyncio.sleep(GATHER_S)
         except asyncio.TimeoutError:
             pass
