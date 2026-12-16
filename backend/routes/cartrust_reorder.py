@@ -454,6 +454,8 @@ async def _late_ack(sub_id: str, token: str, guid: str, *, stored_failed: bool =
                 logger.exception("cartrust auto re-order for %s: could not keep the accepted client GUID %s on the "
                                  "record; reconcile it with the supplier", sub_id, guid)
             else:
+                logger.warning("cartrust auto re-order for %s: keeping the accepted GUID failed (attempt %d); trying "
+                               "again", sub_id, attempt + 1, exc_info=True)
                 await asyncio.sleep(0.2 * (attempt + 1))
 
 

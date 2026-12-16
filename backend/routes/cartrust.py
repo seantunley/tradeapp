@@ -273,6 +273,8 @@ async def _keep_for_reconciliation(sub_id: str, sub: dict, kept: _AcceptedNotSto
                 logger.exception("cartrust_order: could not keep the accepted order for %s; it stays sent and is never "
                                  "released on its own; reconcile it with the supplier", sub_id)
             else:
+                logger.warning("cartrust_order: keeping the accepted order for %s failed (attempt %d); trying again",
+                               sub_id, attempt + 1, exc_info=True)
                 await asyncio.sleep(0.2 * (attempt + 1))
     return {"status": "pending", "report": ownership_report_view(record)}
 
