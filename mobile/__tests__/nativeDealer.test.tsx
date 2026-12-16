@@ -316,6 +316,75 @@ it.each([
   }
   expect(screen.getByTestId("card-one")).toBeTruthy();
 });
+it("reuses exactly one inline Waiting image on Next without requesting detail or marking a view", async () => {
+  const thumbnail = "data:image/jpeg;base64,AAAA";
+  mockCars.lists.waiting = [demo("one"), { ...demo("two"), thumbnail }, { ...demo("three"), thumbnail: "https://example.test/content.jpg" }];
+  await render(<Feed />);
+  const hidden = { includeHiddenElements: true };
+  const warmed = screen.getByTestId("next-feed-photo", hidden);
+  expect(warmed.props.source.uri).toBe(thumbnail);
+  expect(screen.queryByTestId("next-feed-photo")).toBeNull();
+  await fireEvent(warmed, "load");
+  await press("cover-next");
+  expect(screen.getByTestId("feed-photo") === warmed).toBe(true);
+  expect(screen.queryByTestId("next-feed-photo", hidden)).toBeNull();
+  expect(mockFetch.mock.calls.map(([path]) => path)).toEqual(["/api/cover/saved-searches"]);
+});
+
+it("keeps just one inactive car from the frozen order and evicts removed listings", async () => {
+  const thumb = "data:image/jpeg;base64,AAAA";
+  const two = { ...demo("two"), thumbnail: thumb, colour: "Lime", overall_condition: "Excellent", vin: "private-vin" };
+  const three = { ...demo("three"), thumbnail: thumb };
+  mockCars.lists.waiting = [demo("one"), two, three];
+  const view = await render(<Feed />);
+  await press("details-one");
+  await screen.findByTestId("cover-car");
+  const hidden = { includeHiddenElements: true };
+  const preview = () => within(screen.getByTestId("next-car-preview", hidden));
+  expect(screen.queryByTestId("next-car-preview")).toBeNull();
+  expect(preview().getByText("Lime", hidden)).toBeTruthy();
+  expect(preview().getByText("Condition · Excellent", hidden)).toBeTruthy();
+  expect(preview().queryByText("private-vin", hidden)).toBeNull();
+  expect(preview().queryByTestId("cover-panel", hidden)).toBeNull();
+  expect(preview().queryByTestId("open-reports", hidden)).toBeNull();
+  expect(preview().queryAllByRole("button", hidden)).toHaveLength(0);
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("one"), three, two] } };
+  await view.rerender(<Feed />);
+  expect(preview().getByText("TA-two", hidden)).toBeTruthy();
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("one"), three] } };
+  await view.rerender(<Feed />);
+  expect(screen.queryByTestId("next-car-preview", hidden)).toBeNull();
+  expect(mockFetch.mock.calls.some(([path]) => /two|three/.test(path))).toBe(false);
+});
+
+it("opens each detail afresh on phone web and never records a prepared car as viewed", async () => {
+  const os = Platform.OS;
+  try {
+    Platform.OS = "web";
+    mockFetch.mockImplementation(async path => {
+      const match = /^\/api\/cover\/submissions\/(one|two)$/.exec(path);
+      return match ? { submission: demo(match[1]), can_place_cover: true } : {};
+    });
+    const paths = () => mockFetch.mock.calls.map(([path]) => path).filter(path => /\/(one|two)$/.test(path));
+    await render(<Feed />);
+    await press("details-one");
+    const detail = () => within(screen.getByTestId("cover-car"));
+    const opened = (id: string) => ["/api/cover/submissions/" + id, "/api/cover/views/" + id];
+    expect(paths()).toEqual(opened("one"));
+    await fireEvent.press(detail().getByTestId("cover-next"));
+    expect(detail().getByText("TA-two")).toBeTruthy();
+    expect(paths()).toEqual([...opened("one"), ...opened("two")]);
+    await fireEvent.press(detail().getByTestId("cover-prev"));
+    expect(detail().getByText("TA-one")).toBeTruthy();
+    expect(paths()).toEqual([...opened("one"), ...opened("two"), ...opened("one")]);
+    await act(async () => { bumpAuthGeneration(); });
+    expect(screen.queryByTestId("cover-car")).toBeNull();
+    expect(screen.queryByTestId("next-car-preview", { includeHiddenElements: true })).toBeNull();
+  } finally {
+    Platform.OS = os;
+  }
+});
+
 it("Next shows only the selected feed card until a fresh detail arrives and drops it on denial", async () => {
   const second = { ...demo("two"), model_name: "Corolla", thumbnail: "data:image/jpeg;base64,AAAA" };
   mockCars.lists.waiting = [demo("one"), second];
@@ -331,11 +400,14 @@ it("Next shows only the selected feed card until a fresh detail arrives and drop
   await press("details-one");
   const first = within(await screen.findByTestId("cover-car"));
   expect(mockFetch.mock.calls.some(([path]) => path.endsWith("/two"))).toBe(false);
+  const warmed = screen.getByTestId("opening-thumbnail", { includeHiddenElements: true });
+  await fireEvent(warmed, "load");
   await fireEvent.press(first.getByTestId("cover-next"));
   const pending = within(screen.getByTestId("cover-car-loading"));
   expect(pending.getByText("TA-two")).toBeTruthy();
   expect(pending.getByText(/Corolla/)).toBeTruthy();
   expect(pending.getByTestId("opening-thumbnail").props.source.uri).toBe(second.thumbnail);
+  expect(pending.getByTestId("opening-thumbnail") === warmed).toBe(true);
   expect(screen.queryByText("Loading the car…")).toBeNull();
   expect(screen.queryByTestId("cover-car")).toBeNull();
   expect(screen.queryByTestId("open-reports")).toBeNull();

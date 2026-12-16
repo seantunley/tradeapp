@@ -16,6 +16,7 @@ import { reconTotal } from "./view";
 
 export type FeedOpening = {
   listing?: GiveCar;
+  ready: (id: string) => void;
   back: () => void;
   go: (id: string) => void;
   price: boolean;
@@ -61,6 +62,9 @@ export function AppDetail({
   const bodyAt = useRef<number | null>(null);
   const jump = useRef(feed?.price);
   const sub = d.sub;
+  const ready = feed?.ready;
+  // Only a successfully opened car starts preparing the following one.
+  React.useEffect(() => { if (sub?.id === id) ready?.(id); }, [id, sub?.id, ready]);
   const index = queue.indexOf(id);
   const step = (i: number) => {
     if (!d.pending() && queue[i]) go(queue[i]);
