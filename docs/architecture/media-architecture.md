@@ -167,22 +167,10 @@ See [development recovery](../modules/development-recovery.md) for configuration
 
 After individual access checks, [photo_store](../../backend/core/photo_store.py) joins reads for the same immutable display key within one event loop. At most 128 different in-flight reads are tracked. Additional distinct misses take the ordinary storage path. One cancelled viewer cannot cancel another's download. Failures leave the registry on completion so a retry can read again. Only successful bytes enter the existing memory budget. The registry contains no grants or access decisions.
 
-## Legacy Cloudinary photos (#148, in review)
-
-Records imported from the original app can name a photo by a public `res.cloudinary.com` link, kept as a `{"url": link}` entry and shown as it is (including the cover view's pass-through). [legacy_images](../../backend/core/legacy_images.py), run only by [cloudinary_import](../../backend/scripts/cloudinary_import.py), copies each into the photo store and swaps the entry in place.
-
-- **Without `--apply`** it only counts, in Postgres, the rows and top-level fields per table that still mention Cloudinary. Names and counts are printed, never a link or a record.
-- **With `--apply`** each link is downloaded once per run from Cloudinary only (https, the legacy path shape, no redirects, 25 MB at most). It is kept only if it decodes as an image, and gets the same original and WebP display copy a fresh upload gets, through `BLOBS` (sealed in R2 when `MEDIA_STORE=r2`). Each row is swapped under its row lock and then the sweep lock, only if it still holds what was read. Other keys on an entry (a panel photo's `capture`) are kept.
-- **Holders:** car manifests (every field), people's pictures, advertising slots (display copy at the ad edge) and the same manifests and ad rows inside trash entries. A car whose list thumbnail is a Cloudinary link gets a new one from its imported photos. Draft form data and records not yet moved off their rows show in the count and are left to their own moves.
-- **Failures:** a 404 or 410 is counted as gone and the link is left. Other failures are retried on the next run, and the script exits 1. Nothing is deleted here or on Cloudinary.
-- **Still to do after a run that leaves the count empty:** remove the cover view's pass-through and the image host in `media_safety`, then the privacy-policy row. Deleting the Cloudinary files is the owner's step.
-- **Cost:** one download per distinct link, one display copy each off the event loop, and one write per changed row. The count reads each table's text once. Nothing runs at start-up or on a request.
-
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
-| 2026-12-16 | 3.12 | Legacy Cloudinary photo import (#148, in review). Only this section was checked. |
 | 2026-12-15 | 3.11 | Media read fallback for development (#1158). |
 | 2026-12-14 | 3.5 | Reconditioning display images in review for #609. Scope limited to this change. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |

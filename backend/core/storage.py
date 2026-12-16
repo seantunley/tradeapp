@@ -2,10 +2,9 @@
 
 Owner decision (2 December 2026): Cloudinary is not used. Car photos (BLOBS) and stored PDFs (store_pdf/load_pdf)
 go to private Cloudflare R2 when MEDIA_STORE=r2 (#148, core/r2.py), otherwise to the database as before; every
-reader goes through this module, so no caller knows which. Drafts, dealer pictures, ad images and supplier PDFs go
-through BLOBS too (core/photo_store and its holders). Photos still named by an old Cloudinary link are copied in by
-core/legacy_images (#148). List screens read the small `thumbnail` made at submission time, never the photos
-themselves (#160).
+reader goes through this module, so no caller knows which. Other files (drafts, dealer pictures, supplier PDFs) are
+still kept in their records: later stages of #148. List screens read the small `thumbnail` made at submission time,
+never the photos themselves (#160).
 """
 from __future__ import annotations
 
