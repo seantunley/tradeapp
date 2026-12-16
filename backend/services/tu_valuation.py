@@ -54,9 +54,17 @@ _lookups: dict[str, deque] = defaultdict(deque)
 
 def mm_code_of(raw) -> Optional[str]:
     """A car's M&M code as TransUnion knows it, or None. TransUnion's codes are 8 digits; the catalogue stores some
-    without their leading zero (5020560 for 05020560), which TransUnion doesn't recognise (#1120, tested 15 Dec 2026)."""
+    without their leading zeros (5020560 for 05020560), which TransUnion doesn't recognise (#1120, tested 15 Dec 2026).
+    Six to eight digits only: every one of the catalogue's 53,999 codes is (measured 16 Dec 2026), and nothing longer is
+    a code TransUnion could have meant."""
     s = str(raw or "").strip()
-    return s.zfill(8) if s.isdigit() and 4 <= len(s) <= 12 else None
+    return s.zfill(8) if s.isascii() and s.isdigit() and 6 <= len(s) <= 8 else None
+
+
+def answers_its_code(row: dict) -> bool:
+    """A reply asked by an M&M code (`mm_used`) is for that code only when TransUnion's own returned code is the same
+    one: it values whatever it resolves, so a reply naming another code, or none, is not this car's value (#1120)."""
+    return mm_code_of(row.get("mm_code")) == row.get("mm_used")
 
 
 class QuoteRefused(Exception):
@@ -124,6 +132,8 @@ def quote_problem(q: Optional[dict], doc: dict, user_id: str, now: Optional[date
         return "the registration changed"
     if q.get("mm_used") and q["mm_used"] != mm_code_of(doc.get("mm_code")):
         return "the vehicle changed"  # valued by an M&M code (#1120): only for a car with that code
+    if q.get("mm_used") and not answers_its_code(q):
+        return "TransUnion valued a different vehicle"  # asked by a code, answered for another or none
     if (q.get("condition") or "G") != "G" or q.get("guide_year") or q.get("guide_month"):
         return "it wasn't on the current guide"
     if not _valid_trade(q.get("trade")):
@@ -186,7 +196,9 @@ def _answered(row: dict) -> bool:
     if row.get("source") != "tu-values-guide" or row.get("trade") is not None:
         return False
     code = str(row.get("result_code") or "").strip().upper()
-    return code == "MSG039" or (bool(row.get("mm_code")) and code in ("", "MSG000"))
+    # Asked by an M&M code and no price: TransUnion's last word for that code (no car, no price, or another car's
+    # figures, which are dropped: market_values), so it isn't paid for again within the quote's life (#1120).
+    return code == "MSG039" or bool(row.get("mm_used")) or (bool(row.get("mm_code")) and code in ("", "MSG000"))
 
 
 async def recent_quotes(canonical: dict) -> list[dict]:

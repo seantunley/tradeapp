@@ -139,8 +139,10 @@ field, alongside the VIN and registration. Paid tests on development (15 Decembe
 - TransUnion values the code it is sent, even when the VIN matches another car. The code is therefore sent only after
   the VIN found no car, never with every lookup. On development, 4 of 20 valued cars had a chosen derivative different
   from TransUnion's VIN match.
-- TransUnion's codes are 8 digits. The catalogue stores some without their leading zero, which TransUnion doesn't
-  recognise, so the code is padded ([`mm_code_of`](../../backend/services/tu_valuation.py)).
+- TransUnion's codes are 8 digits. The catalogue stores some without their leading zeros, which TransUnion doesn't
+  recognise, so the code is padded ([`mm_code_of`](../../backend/services/tu_valuation.py)). A code is 6 to 8
+  digits and nothing else: all 53,999 codes in the catalogue are (115 of 6 digits, 12,315 of 7 and 41,569 of 8,
+  measured on the local copy on 16 December 2026).
 
 "No car" means a confirmed MSG039 with no trade or retail price, read from either reply shape (`_vin_missed`). A priced
 reply without its code, or an empty reply, keeps what the VIN gave and is never asked again by the code.
@@ -155,7 +157,19 @@ Concurrency: the pre-submit lock is by the VIN inputs, not the code, so requests
 a code beside one without, take turns and reuse each other's answers. When the VIN missed and the code was asked, the
 quote log keeps both paid answers, so a later request without a code reuses the VIN's "no car". A car's lookup checks
 the car's code again after waiting on another lookup's claim, and saves the answer only while the car still has the
-code it was asked for; otherwise it replies "details changed" (409). See
+code it was asked for; otherwise it replies "details changed" (409).
+
+The returned code is checked. TransUnion values the vehicle it resolves, so a reply asked by a code counts only
+when its own `VehicleCode`, padded the same way, is the code asked (`answers_its_code`, `_for_its_code`). A reply
+naming another code, or none, has its prices and code dropped before anything is shown, stored or logged as a
+quote. It is kept as an answer without a price, so it is not paid for again, and the car's last good valuation is
+left alone. Only a bounded log line records it, with no figures or codes. Quote acceptance and reuse apply the
+same rule to stored rows (`quote_problem`, `_misfits`). A lookup by the VIN is unchanged.
+
+The VIN's "no car" is kept before the code is paid for: on the car, in the same conditional write that confirms
+the request still holds the claim and the car still has that code (otherwise 409 or 503, and no second call); in
+the quote log for the pre-submit form. If the second call then fails, a retry goes straight to the code and the
+VIN is not paid for twice. See
 [the regression tests](../../backend/tests_docstore/test_tu_mm_fallback.py).
 
 ## Dedicated module contracts
@@ -232,6 +246,7 @@ let go, for a fresh or a reused answer.
 | 2026-12-15 | 3.11 | The TransUnion lookup answers with the dealer estimate; no supplier call added (#1126). Only that section was checked. |
 | 2026-12-15 | 3.12 | Added “TransUnion by M&M code” (#1120). Only that section was checked. |
 | 2026-12-15 | 3.13 | “TransUnion by M&M code”: confirmed misses only, exact code fit, lock by VIN, code guard (review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.14 | “TransUnion by M&M code”: the returned code must match the code asked; the VIN's miss is kept before the second call; codes are 6 to 8 digits (second review of PR 1122). Only that section was checked. |
 
 ## Private cost dashboard · #1169
 

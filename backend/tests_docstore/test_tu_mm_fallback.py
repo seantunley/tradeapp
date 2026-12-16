@@ -7,12 +7,19 @@ from test_api_core import auth, pytestmark, run  # noqa: F401  # pyflakes: ignor
 from test_paid_lookups import MSG039, PRICED, VIN, car, lookup
 
 MM = "29035470"
-BY_CODE = {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
-    "TradePrice": "658200", "RetailPrice": "741500", "NewListPrice": "1091200", "VehicleCode": MM}}}}
+def by_code(code, **fields):
+    """TransUnion's priced reply naming `code` as the vehicle it valued (None: no code in the reply)."""
+    return {"code": 0, "data": {"VehicleValueInfo": {"VehicleValue": {
+        "TradePrice": "658200", "RetailPrice": "741500", "NewListPrice": "1091200",
+        **({"VehicleCode": code} if code is not None else {}), **fields}}}}
 
 
-def supplier(monkeypatch, vin_reply):
-    """Asked by the VIN: `vin_reply`. Asked by an M&M code: that code's values. Records the code of each call."""
+BY_CODE = by_code(MM)
+
+
+def supplier(monkeypatch, vin_reply, coded=by_code):
+    """Asked by the VIN: `vin_reply`. Asked by an M&M code: `coded(code)`, by default that same code's values (an
+    exception is raised). Records the code of each call."""
     from routes import market_values
     from services import tu_valuation
     monkeypatch.setattr(tu_valuation, "_lookups", defaultdict(deque))
@@ -21,7 +28,10 @@ def supplier(monkeypatch, vin_reply):
     class Supplier:
         async def tu_values(self, **kw):
             asked.append(kw.get("mm_code"))
-            return BY_CODE if kw.get("mm_code") else vin_reply
+            reply = coded(kw["mm_code"]) if kw.get("mm_code") else vin_reply
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
 
     monkeypatch.setattr(market_values, "get_kredo_client", Supplier)
     return asked
@@ -200,6 +210,7 @@ def test_a_code_changed_during_the_supplier_call_is_not_saved_or_shown(monkeypat
 
     class EditedMidCall:
         async def tu_values(self, **kw):
+            seen["calls"] = seen.get("calls", 0) + 1
             await seen["db"].submissions.update_one({"id": "mm8"}, {"$set": {"mm_code": "11112222"}})
             return BY_CODE if kw.get("mm_code") else MSG039
 
@@ -213,6 +224,7 @@ def test_a_code_changed_during_the_supplier_call_is_not_saved_or_shown(monkeypat
 
     reply, doc = run(monkeypatch, scenario)
     assert reply.status_code == 409
+    assert seen["calls"] == 1  # the code changed during the VIN call: the second (by code) call is never paid for
     assert "tu_values_attempt" not in doc and "tu_values_trade" not in doc and "tu_values_claim" not in doc
 
 
@@ -233,3 +245,100 @@ def test_requests_at_once_for_one_vin_share_the_vin_lookup_whatever_code_they_na
     assert sorted(r["reused"] for r in same if "reused" in r) == [True]
     # A manual request beside a coded one: still one VIN call and one code call, in either order.
     assert asked[2:] == [None, MM] and mixed[0]["trade"] is None and mixed[1]["trade"] == 658200
+
+
+# Review of a2e5e49a (#1122): a reply asked by a code counts only when TransUnion's own returned code is that code; the
+# VIN's "no car" is kept before the code is paid for; and a code is 6 to 8 digits.
+OTHER = "11112222"
+
+
+def test_a_reply_by_code_counts_only_when_transunion_names_that_code(monkeypatch):
+    from services import tu_valuation
+    outcomes = {}
+    # What TransUnion names as the vehicle it valued, for a car whose code is stored without its leading zero.
+    for name, returned in (("same", "05020560"), ("unpadded", 5020560), ("other", OTHER), ("none", None)):
+        asked = supplier(monkeypatch, MSG039, coded=lambda code, returned=returned: by_code(returned))
+
+        async def scenario(api, tokens, db, name=name):
+            await car(db, f"pv-{name}", mm_code="5020560")
+            tu = lookup(api, tokens, f"pv-{name}")
+            first, again = (await tu(auto=True)).json(), (await tu(auto=True)).json()
+            post = lambda: api.post("/api/kredo/tu-values", headers=auth(tokens["a"]),  # noqa: E731
+                                    json={**BODY, "reg": "CA999999", "mm_code": "5020560"})
+            quote, repeat = (await post()).json(), (await post()).json()
+            row = await db.tu_lookup_log.find_one({"id": quote["quote_id"]})
+            return first, again, await db.submissions.find_one({"id": f"pv-{name}"}), quote, repeat, row
+
+        outcomes[name] = (*run(monkeypatch, scenario), list(asked))
+
+    for name in ("same", "unpadded"):  # the code asked, however TransUnion writes it
+        first, again, doc, quote, repeat, row, asked = outcomes[name]
+        assert first["trade"] == 658200 and again["reused"] and doc["tu_values_trade"] == 658200
+        assert quote["trade"] == 658200 and repeat["reused"] and row["mm_used"] == "05020560"
+        assert tu_valuation.quote_problem(row, _doc(row, "5020560", "CA999999"), row["user_id"]) is None
+        assert asked == [None, "05020560", None, "05020560"]
+    for name in ("other", "none"):  # another car's figures, or unverifiable: no price anywhere, and not paid for again
+        first, again, doc, quote, repeat, row, asked = outcomes[name]
+        for reply in (first, again, quote, repeat):
+            assert reply["trade"] is None and reply["retail"] is None and reply["list_price"] is None
+            assert reply["mm_code"] is None and reply["raw"] is None and reply["make"] is None
+        assert again["reused"] and repeat["reused"] and repeat["quote_id"] == quote["quote_id"]
+        assert "tu_values_trade" not in doc and "tu_values_raw" not in doc and "tu_values_mm_code" not in doc
+        assert doc["tu_values_attempt"]["trade"] is None and doc["tu_values_attempt"]["mm_code"] is None
+        assert row["trade"] is None and row["mm_code"] is None and row["mm_used"] == "05020560"
+        assert tu_valuation.quote_problem(row, _doc(row, "5020560", "CA999999"), row["user_id"]) is not None
+        assert asked == [None, "05020560", None, "05020560"]  # one VIN call and one code call per form, then reused
+
+
+def _doc(row, mm_code, plate="CA123456"):
+    return {"dealership_id": row["dealership_id"], "vin": VIN, "license_number": plate, "mileage": 1000,
+            "year_of_production": 2020, "mm_code": mm_code}
+
+
+def test_a_stored_price_by_code_that_names_another_code_is_never_accepted_or_reused():
+    """Rows written before the check (none in production: defence in depth)."""
+    from datetime import datetime, timezone
+    from routes.market_values import _misfits
+    from services import tu_valuation
+    row = {"user_id": "ua", "dealership_id": "DA", "vin": VIN, "plate": "CA123456", "mileage": 1000,
+           "manufacture_year": 2020, "condition": "G", "timestamp": datetime.now(timezone.utc), "trade": 658200,
+           "mm_used": MM, "mm_code": MM, "source": "tu-values-guide"}
+    assert tu_valuation.quote_problem(row, _doc(row, MM), "ua") is None and not _misfits(row, MM)
+    for returned in (OTHER, None, "", "FREETEXT"):
+        bad = {**row, "mm_code": returned}
+        assert tu_valuation.quote_problem(bad, _doc(row, MM), "ua") == "TransUnion valued a different vehicle"
+        assert _misfits(bad, MM)
+    # A VIN answer (no mm_used) is untouched by the rule, whatever code it carries.
+    assert tu_valuation.quote_problem({**row, "mm_used": None, "mm_code": OTHER}, _doc(row, MM), "ua") is None
+
+
+def test_a_code_is_six_to_eight_digits():
+    from services.tu_valuation import mm_code_of
+    assert mm_code_of("125250") == "00125250" and mm_code_of(5020560) == "05020560" and mm_code_of(" 29035470 ") == MM
+    for raw in ("12345", "123456789", "050205600000", "2903547O", "٢٩٠٣٥٤٧٠", "-5020560", None, 0):
+        assert mm_code_of(raw) is None, raw
+
+
+def test_a_failed_code_lookup_never_pays_for_the_vin_again(monkeypatch):
+    replies = [RuntimeError("offline")]
+    asked = supplier(monkeypatch, MSG039, coded=lambda code: replies.pop(0) if replies else by_code(code))
+
+    async def scenario(api, tokens, db):
+        await car(db, "mm9", mm_code=MM)
+        tu = lookup(api, tokens, "mm9")
+        failed = await tu()
+        kept = await db.submissions.find_one({"id": "mm9"})
+        retry = (await tu()).json()                           # a Refresh: straight to the code
+        post = lambda: api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={**BODY, "mm_code": MM})  # noqa: E731
+        replies.append(RuntimeError("offline"))
+        direct_failed = await post()
+        direct_retry = (await post()).json()
+        return failed, kept, retry, direct_failed, direct_retry
+
+    failed, kept, retry, direct_failed, direct_retry = run(monkeypatch, scenario)
+    assert failed.status_code == 502 and "tu_values_claim" not in kept
+    # The VIN's "no car" was kept before the code was asked, as the VIN's own answer.
+    assert kept["tu_values_attempt"]["result_code"] == "MSG039" and kept["tu_values_attempt"]["mm_used"] is None
+    assert retry["trade"] == 658200
+    assert direct_failed.status_code == 502 and direct_retry["trade"] == 658200
+    assert asked == [None, MM, MM, None, MM, MM]  # per form: the VIN once, the failed code call, the code again

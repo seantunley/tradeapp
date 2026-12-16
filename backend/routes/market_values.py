@@ -278,9 +278,25 @@ def _vin_missed(answer: dict) -> bool:
 def _misfits(answer: dict, hint: Optional[str]) -> bool:
     """An earlier answer that doesn't stand for a car with this M&M code (#1120), so it is asked again, not reused: an
     answer by a code fits only a car with exactly that code (not another, and not none: the code was removed), and a
-    VIN that found no car fits a car with a code only once asked by it."""
+    VIN that found no car fits a car with a code only once asked by it. A price by a code that TransUnion's own
+    returned code doesn't confirm fits no car (such a price is never stored: _for_its_code; this guards older rows)."""
     used = answer.get("mm_used")
-    return used != hint if used else bool(hint) and _vin_missed(answer)
+    if not used:
+        return bool(hint) and _vin_missed(answer)
+    priced = any(answer.get(k) is not None for k in ("trade", "retail", "list_price"))
+    return used != hint or (priced and not tu_valuation.answers_its_code(answer))
+
+
+def _for_its_code(got: dict, code: str, ref: Optional[str]) -> tuple[dict, bool]:
+    """(the reply to keep, whether TransUnion confirmed the code) for a reply asked by `code`. TransUnion values the
+    vehicle it resolves, so the reply counts only when its own returned code, normalised, is the code asked. Another
+    code, or none, is another car's figures or unverifiable: its prices and code are dropped, so nothing is shown,
+    stored or accepted as this car's value, and the answer is kept as "no price" so it isn't paid for again (#1120)."""
+    if tu_valuation.answers_its_code({**got, "mm_used": code}):
+        return got, True
+    if got["mm_code"] or any(got[k] is not None for k in ("trade", "retail", "list_price")):
+        log_supplier_failure("tu_values_other_code", 0, ref)  # bounded: no figures, no codes
+    return {**got, "trade": None, "retail": None, "estimated": False, "list_price": None, "mm_code": None}, False
 
 
 def _read_answer(data: dict, vv: dict) -> dict:
@@ -366,6 +382,27 @@ async def _tu_failed(sub_id: Optional[str], state: dict, key: str, token: Option
             {"$set": {"tu_values_failure": {"at": now_utc(), "key": key, "count": count}},
              "$unset": {"tu_values_claim": ""}})
     return HTTPException(status_code=502, detail=TU_DOWN)
+
+
+def _attempt_fields(key: str, at: str, got: dict, mm_used: Optional[str]) -> dict:
+    """A car's fields for one TransUnion answer exactly as it came, keyed by its inputs: reused rather than paid for
+    again (#553), and never mixed with an earlier answer's prices. `mm_used`: asked by the car's M&M code (#1120)."""
+    return {
+        "tu_values_result_code": got["result_code"],
+        "tu_values_result_description": got["result_description"],
+        "tu_values_last_attempt_at": at,
+        "tu_values_attempt": {"key": key, "at": at, "mm_used": mm_used, **{k: got[k] for k in (
+            "trade", "retail", "list_price", "mm_code", "result_code", "estimated", "result_description")}},
+    }
+
+
+async def _lost_the_car(sub_id: str, car_code) -> HTTPException:
+    """Why a lookup may not go on to its second paid call: the car's M&M code changed (409), or another request took
+    over its claim (503). Nothing more is paid either way."""
+    edited = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "mm_code": 1}) or {}
+    if edited.get("mm_code") != car_code:
+        return HTTPException(409, "This car's details changed just now. Try again.")
+    return HTTPException(503, "TransUnion values are still being looked up. Try again in a moment.")
 
 
 async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token: Optional[str] = None,
@@ -505,6 +542,49 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         data = envelope.get("data") or {}
         return data, ((data.get("VehicleValueInfo") or {}).get("VehicleValue")) or {}
 
+    async def log_quote(answer: dict, used: Optional[str], names: Optional[dict] = None) -> str:
+        """Record one paid answer of a direct-form lookup in the quote log; its id. `used`: the M&M code it was asked
+        by (the quote then values that code only, #1120), None for the VIN's own answer."""
+        try:
+            dealer_info = (current.get("dealer_info") or {})
+            user_name = (
+                current.get("name")
+                or (
+                    f"{dealer_info.get('first_name','').strip()} "
+                    f"{dealer_info.get('last_name','').strip()}"
+                ).strip()
+                or current.get("email")
+                or None
+            )
+            row = {
+                "id": str(uuid.uuid4()),
+                "user_id": current.get("id"),
+                "user_email": current.get("email"),
+                "user_name": user_name,
+                "dealership_id": current.get("dealership_id"),
+                "vin": vin,
+                "plate": reg,
+                # The lookup's canonical inputs: a submission's quote must match them (services/tu_valuation.py, #331).
+                "mileage": mileage,
+                "manufacture_year": manufacture_year,
+                "condition": condition,
+                "guide_year": payload.guide_year,
+                "guide_month": payload.guide_month,
+                "fetched_at": now_utc(),
+                "timestamp": datetime.now(timezone.utc),
+                **{k: answer[k] for k in ("result_code", "result_description", "mm_code", "trade", "retail",
+                                          "list_price", "estimated")},
+                **{k: (names or {}).get(k) for k in ("make", "model", "year", "derivative")},
+                "mm_used": used,
+                "source": "tu-values-guide",
+            }
+            await db.tu_lookup_log.insert_one(row)
+            return row["id"]
+        except Exception as e:
+            # No recorded quote, no value shown: the dealer would accept a value the submission can't carry (#331).
+            logger.error("tu_lookup_log write failed (%s): the lookup is refused rather than shown", type(e).__name__)
+            raise HTTPException(503, "Couldn't record the TransUnion lookup just now. Try again in a moment.") from None
+
     # By the VIN first: TransUnion's own match. Only when it finds no car for the VIN is it asked once more by the car's
     # M&M code (#1120): sent with the VIN, the code overrides the VIN's match (tested 15 Dec 2026), so it is never sent
     # when the VIN works. A VIN already answered "no car" for these inputs goes straight to the code: one call, not two.
@@ -513,11 +593,26 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     mm_used = hint if hint and earlier and (earlier.get("mm_used") or _vin_missed(earlier)) else None
     data, vv = await ask(mm_used)
     got = _read_answer(data, vv)
-    vin_miss = None  # the VIN's own "no car" reply, when this request paid for it and then asked by the code
     if hint and not mm_used and _vin_missed(got):
-        vin_miss, mm_used = got, hint
+        # The VIN's own "no car" is kept before the code is paid for, so a failed or abandoned second call never
+        # makes a retry pay for the VIN again: the retry goes straight to the code.
+        if sub is None:
+            await log_quote(got, None)  # also what a request without a code (manual entry) reuses
+        else:
+            # The same write confirms this request still holds the car's claim and the car still has the code it is
+            # about to pay for (the VIN call took time): otherwise nothing more is paid.
+            held = await db.submissions.update_one(
+                {"id": payload.submission_id, "tu_values_claim.by": claim_token, "mm_code": car_code},
+                {"$set": _attempt_fields(key, now_utc(), got, None)})
+            if not held.matched_count:
+                raise await _lost_the_car(payload.submission_id, car_code)
+        mm_used = hint
         data, vv = await ask(hint)
         got = _read_answer(data, vv)
+    if mm_used:
+        got, confirmed = _for_its_code(got, mm_used, payload.submission_id)
+        if not confirmed:
+            data = None  # another car's figures: not handed to the screen either
     trade, retail, estimated, list_price = got["trade"], got["retail"], got["estimated"], got["list_price"]
     mm_code, result_code, result_description = got["mm_code"], got["result_code"], got["result_description"]
 
@@ -525,17 +620,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     fetched_at = now_utc()
 
     if sub is not None and payload.submission_id:
-        attempt = {
-            "tu_values_result_code": result_code,
-            "tu_values_result_description": result_description,
-            "tu_values_last_attempt_at": fetched_at,
-            # This answer exactly as it came, keyed by its inputs: reused rather than paid for again (#553), and
-            # never mixed with an earlier answer's prices.
-            "tu_values_attempt": {"key": key, "at": fetched_at, "trade": trade, "retail": retail,
-                                  "list_price": list_price, "mm_code": mm_code, "result_code": result_code,
-                                  "estimated": estimated, "mm_used": mm_used,  # asked by the car's M&M code (#1120)
-                                  "result_description": result_description},
-        }
+        attempt = _attempt_fields(key, fetched_at, got, mm_used)
         if any(v is not None for v in (trade, retail, list_price)):
             # Only a lookup that returned values replaces the stored ones; an empty or failed refresh no
             # longer wipes a good valuation (CORE-17). Every change is on the audit trail.
@@ -601,58 +686,9 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
     # skip those to keep the audit collection clean.
     quote_id: Optional[str] = None
     if sub is None:
-        try:
-            dealer_info = (current.get("dealer_info") or {})
-            user_name = (
-                current.get("name")
-                or (
-                    f"{dealer_info.get('first_name','').strip()} "
-                    f"{dealer_info.get('last_name','').strip()}"
-                ).strip()
-                or current.get("email")
-                or None
-            )
-            log_id = str(uuid.uuid4())
-            row = {
-                "user_id": current.get("id"),
-                "user_email": current.get("email"),
-                "user_name": user_name,
-                "dealership_id": current.get("dealership_id"),
-                "vin": vin,
-                "plate": reg,
-                # The lookup's canonical inputs: a submission's quote must match them (services/tu_valuation.py, #331).
-                "mileage": mileage,
-                "manufacture_year": manufacture_year,
-                "condition": condition,
-                "guide_year": payload.guide_year,
-                "guide_month": payload.guide_month,
-                "fetched_at": fetched_at,
-                "timestamp": datetime.now(timezone.utc),
-                "result_code": result_code,
-                "result_description": result_description,
-                "mm_code": mm_code,
-                "trade": trade,
-                "retail": retail,
-                "list_price": list_price,
-                "estimated": estimated,
-                "make": catalogue_make,
-                "model": catalogue_model,
-                "year": catalogue_year,
-                "derivative": catalogue_derivative,
-                "mm_used": mm_used,  # asked by the car's M&M code: the quote values that code only (#1120)
-                "source": "tu-values-guide",
-            }
-            if vin_miss:
-                # Both paid answers are kept: the VIN's own "no car" too, so a request for this car without a code
-                # (manual entry) reuses it instead of paying for the VIN again (#1120).
-                await db.tu_lookup_log.insert_one({**row, **vin_miss, "id": str(uuid.uuid4()), "mm_used": None,
-                                                   "make": None, "model": None, "year": None, "derivative": None})
-            await db.tu_lookup_log.insert_one({**row, "id": log_id})
-            quote_id = log_id  # submitting with it values the car at this trade value (#331)
-        except Exception as e:
-            # No recorded quote, no value shown: the dealer would accept a value the submission can't carry (#331).
-            logger.error("tu_lookup_log write failed (%s): the lookup is refused rather than shown", type(e).__name__)
-            raise HTTPException(503, "Couldn't record the TransUnion lookup just now. Try again in a moment.") from None
+        # Submitting with it values the car at this trade value (#331).
+        quote_id = await log_quote(got, mm_used, {"make": catalogue_make, "model": catalogue_model,
+                                                  "year": catalogue_year, "derivative": catalogue_derivative})
 
     return {
         "trade": trade,

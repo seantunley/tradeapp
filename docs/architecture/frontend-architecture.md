@@ -378,7 +378,7 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 The submit wizard's quote ([useTuQuote.ts](../../mobile/src/features/submit/useTuQuote.ts)) adds the chosen derivative's M&M code to its key and sends it as `mm_code`. Cars typed in by hand send no code. The server uses the code only when TransUnion finds no car for the VIN. A change of derivative therefore makes a new request, but the server reuses its paid answer unless that answer was by code.
 
-The admin car page's TransUnion card ([SubmissionRightRail.tsx](../../mobile/src/features/admin-dashboard/sections/SubmissionRightRail.tsx)) reads the car's TransUnion fields (`tu_values_*` and the latest answer, as the dealer screens do through [tuAnswer.ts](../../mobile/src/features/vehicle/tuAnswer.ts)). Before this change it showed the market guide's figures (`market_values`) under TransUnion's logo.
+The admin car page's TransUnion card (`tuCard` in [model.ts](../../mobile/src/features/admin-dashboard/sections/car/model.ts), from #1126) reads the car's TransUnion fields (`tu_values_*` and the latest answer, as the dealer screens do through [tuAnswer.ts](../../mobile/src/features/vehicle/tuAnswer.ts)) and says whether the value was found by the VIN or by the M&M code (`mm_used`). The earlier right rail, which showed the market guide's figures under TransUnion's logo (#1121), was removed by #1126, so this change adds no admin screen code.
 
 ## Vehicle step: a car the list can't complete (#1019)
 
@@ -670,3 +670,4 @@ A draft in the panel belongs to the register as it was when the panel opened: ev
 | 2026-12-15 | 3.91 | Cockpit secrets register screen and panel (#1163). Only this section was reviewed. |
 | 2026-12-15 | 3.92 | Secrets register panel: drafts pinned to their revision, no retry after a conflict, failed re-read shown, one request per save (review of PR 1165). Only this section was reviewed. |
 | 2026-12-15 | 3.93 | Added “TransUnion lookups by M&M code” (#1120, #1121). Only that section was checked. |
+| 2026-12-16 | 3.94 | “TransUnion lookups by M&M code”: the admin card is #1126's `tuCard`; the old right rail is gone (second review of PR 1122). Only that paragraph was checked. |
