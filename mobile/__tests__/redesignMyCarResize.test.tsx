@@ -98,6 +98,7 @@ describe("Covers received on phones", () => {
     expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
     expect(screen.queryByText("CA 123 456")).toBeNull();
     expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
+    expect(screen.queryByText(/128 400 km ·/)).toBeNull(); // mileage and condition only in the facts, not the line above (#1242)
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
     expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);

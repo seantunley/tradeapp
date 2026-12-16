@@ -3,7 +3,7 @@ import { carName } from "@/src/utils/carName";
 import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
 import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
 import { submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
-import { dayMonth, daysLeft, km, rand, randK } from "../format";
+import { dayMonth, daysLeft, rand, randK } from "../format";
 
 export type Cover = {
   id: string;
@@ -81,8 +81,9 @@ export function stripItems(specs: StripItem[], sub: any): StripItem[] {
 
 export const valuationOf = (sub: any): number | null => (sub?.status === "priced" && typeof sub?.price === "number" ? sub.price : null);
 
+/** Under the phone car page's title. Mileage and condition are in the four facts just below (#1220), so not here (#1242). */
 export const metaLine = (sub: any) =>
-  [sub?.mileage != null ? km(sub.mileage) : null, conditionLabel(sub), sub?.dealership_province,
+  [sub?.dealership_province,
     sub?.created_at ? `Submitted ${dayMonth(sub.created_at)}` : null].filter(Boolean).join(" · ");
 
 /** TransUnion gives one trade and one retail value. */
