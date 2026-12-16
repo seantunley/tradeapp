@@ -646,6 +646,8 @@ flowchart TD
 
 ## Preparing the next Give cover car (#1237)
 
+The [thumbnail reader](../../mobile/src/redesign/submissions/listThumbnails.ts) shares a total of 96 entries and 4 MiB of encoded images. Waiting reserves half of each limit. Given, Declined and the shared paged lists each reserve a sixth. Waiting has first use of spare space. Each Give Cover response replaces its own group in feed order. Each request offers only its group's keys and keeps that snapshot until the response arrives. A late Declined response therefore cannot evict the reserved Waiting images. Larger images can exhaust the byte allowance before the entry limit.
+
 [Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) uses the same bounded in-memory image map as My Valuations for Waiting, Given and Declined (#1240). It restores confirmed images before the pager selects a preview. Only a successful detail with a following vehicle schedules preparation. The app requests an idle callback with a 250 ms timeout or uses a 32 ms timer where idle callbacks are unavailable. Leaving the detail cancels pending work. An earlier tap still opens the selected feed row.
 
 The list thumbnail is independent of originals and display copies in private R2. If [#148](https://github.com/seantunley/tradeapp/issues/148) moves thumbnails to links, revisit both preview paths before changing the feed. Remote links currently wait for selection to avoid speculative requests and access grants.
@@ -781,3 +783,4 @@ The summary uses the existing list thumbnail, reference, identity, mileage, cond
 | 2026-12-16 | 3.103 | Phone vehicle opening and gallery behaviour (#1230). |
 | 2026-12-16 | 3.104 | Preparing the next phone feed car and retaining the selected image (#1237). |
 | 2026-12-16 | 3.105 | Idle preparation and session-scoped thumbnail reuse (#1237, #1240). |
+| 2026-12-16 | 3.106 | Reserved Waiting capacity and per-list image keys (#1240 review). |

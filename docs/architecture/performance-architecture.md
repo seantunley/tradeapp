@@ -149,6 +149,14 @@ The [local route test](../../backend/tests_docstore/test_give_cover_lists.py) us
 
 The first response adds keys. A repeat saves image transfer and parsing while retaining all database reads and image checks. Only 96 images and 4 MiB of image text fit across dealer lists. Misses still travel inline. These figures exclude compression, network transit and phone rendering.
 
+### Busy Give Cover lists (#1240 review)
+
+The 24-image measurement above used the original shared key list. Sending only each tab's keys now takes 873 bytes across those same three Accept values. The small sample fits entirely in memory.
+
+The [busy-list test](../../mobile/__tests__/nativeDealer.test.tsx) simulates 150 Waiting, 300 Given and 600 Declined cars with 32 KiB of base64 per image and the API's 96-key limit per list. The original cache retained only the last response. Waiting lost every match in four of six completion orders. With the shared 96-entry budget split between groups, all six orders retained the first 64 Waiting images and 16 each from Given and Declined when no other page was cached. Combined Accept values fell from 9,585 to 3,249 bytes. Both designs reuse 96 of 1,050 images here. The gain is predictable coverage at the top of Waiting and smaller requests.
+
+With Declined finishing last, median local mock response creation and client processing took 0.230 ms before and 0.352 ms after across 101 repeats following 30 warmups. This excludes network, JSON decoding and device rendering. [The memory test](../../mobile/__tests__/readMyVehicles.test.ts) also exercises all four groups with 256 KiB images, empty lists and session changes.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -168,3 +176,4 @@ The first response adds keys. A repeat saves image transfer and parsing while re
 | 2026-12-16 | 3.8 | Phone gallery timing and transfer trade-off (#1230). |
 | 2026-12-16 | 3.9 | Phone feed preview work and measured trade-off (#1237). |
 | 2026-12-16 | 3.10 | Deferred preparation and repeat transfer on Give Cover (#1237, #1240). |
+| 2026-12-16 | 3.11 | Measured all six response orders with 1,050 cars (#1240 review). |

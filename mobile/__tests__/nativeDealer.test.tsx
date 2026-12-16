@@ -316,6 +316,42 @@ it.each([
   }
   expect(screen.getByTestId("card-one")).toBeTruthy();
 });
+it.each(["012", "021", "102", "120", "201", "210"])("protects the front of Waiting across busy lists in order %s", async order => {
+  bumpAuthGeneration();
+  const signal = new AbortController().signal;
+  const counts = [150, 300, 600];
+  const image = "data:image/jpeg;base64," + "A".repeat(32768);
+  const key = (tab: number, row: number) => (1000 * tab + row).toString(16).padStart(32, "0");
+  const refresh = async () => {
+    const finish: (() => void)[] = [];
+    const hits = [0, 0, 0];
+    let headerBytes = 0;
+    counts.forEach((count, tab) => mockFetch.mockImplementationOnce((_, init) => new Promise(resolve => {
+      const accept: string = init.headers.Accept;
+      headerBytes += accept.length;
+      const offered = new Set(accept.split(".").slice(1));
+      finish.push(() => resolve({ submissions: Array.from({ length: count }, (_, i) => {
+        const id = tab + "-" + i;
+        if (i >= 96) return { id, thumbnail: image };
+        const token = key(tab, i);
+        const match = offered.has(token);
+        if (match) hits[tab]++;
+        return { id, thumbnail_key: token, thumbnail: match ? null : image };
+      }) }));
+    })));
+    const result = loadGive(signal, false);
+    for (const tab of order) finish[Number(tab)]();
+    const { lists } = await result;
+    expect(lists.waiting[0].thumbnail).toBe(image);
+    return { hits, headerBytes };
+  };
+  await refresh();
+  const repeat = await refresh();
+  expect(repeat).toEqual({ hits: [64, 16, 16], headerBytes: 3249 });
+  expect(mockFetch.mock.calls[3][1].headers.Accept.split(".").slice(1))
+    .toEqual(Array.from({ length: 64 }, (_, i) => key(0, i)));
+});
+
 it("restores confirmed thumbnails across all three fresh Give lists before preparing Next", async () => {
   bumpAuthGeneration();
   const signal = new AbortController().signal;
@@ -334,9 +370,9 @@ it("restores confirmed thumbnails across all three fresh Give lists before prepa
     expect(mockFetch.mock.calls.slice(-3).map(([path]) => path)).toEqual([
       "/api/cover/submissions?worklist=1" + (first ? "&visit=1" : ""), "/api/cover/mine", "/api/cover/declined-submissions",
     ]);
-    for (const [, init] of mockFetch.mock.calls.slice(-3)) {
-      expect(init.headers.Accept).toBe(first ? mode : [mode, ...keys].join("."));
-    }
+    mockFetch.mock.calls.slice(-3).forEach(([, init], i) => {
+      expect(init.headers.Accept).toBe(first ? mode : mode + "." + keys[i]);
+    });
     return result;
   };
   await load(true);

@@ -14,9 +14,9 @@ const TAB_LIST: Tab[] = ["waiting", "given", "declined"];
 export async function loadGive(signal: AbortSignal, visit: boolean) {
   const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
   const all = await Promise.all([
-    readDealerList(`/api/cover/submissions?worklist=1${visit ? "&visit=1" : ""}`, "thumbnail", signal),
-    readDealerList("/api/cover/mine", "thumbnail", signal),
-    readDealerList("/api/cover/declined-submissions", "thumbnail", signal),
+    readDealerList(`/api/cover/submissions?worklist=1${visit ? "&visit=1" : ""}`, "thumbnail", signal, "waiting"),
+    readDealerList("/api/cover/mine", "thumbnail", signal, "given"),
+    readDealerList("/api/cover/declined-submissions", "thumbnail", signal, "declined"),
   ]);
   const lists = {} as Record<Tab, GiveCar[]>;
   const cut = {} as Record<Tab, number | null>; // the server's row limit, when the list was cut at it
