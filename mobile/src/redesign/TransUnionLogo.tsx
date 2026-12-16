@@ -28,3 +28,12 @@ export function TransUnionLogo({ height, color }: { height: number; color: strin
     </Svg>
   );
 }
+
+/** Just the round "tu" mark from the logo above (its ring and its "u"), for small labels on phones (owner, 16 Dec 2026, #1218). */
+export function TransUnionMark({ size, color }: { size: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="797.9 463.1 9.6 9.6" fill={color} accessibilityRole="image" accessibilityLabel="TransUnion">
+      <Path d={PATHS[10]} /><Path d={PATHS[11]} />
+    </Svg>
+  );
+}

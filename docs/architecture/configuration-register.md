@@ -420,6 +420,10 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existi
 
 The card projection requires no new setting. LIVE_LISTINGS_ENABLED still controls external searches. MARKET_LISTINGS_STORE only permits remembering a search when the existing eligibility and ownership checks also succeed. A card can overlap this write with its read. The route waits for both before returning. Turning storage off removes that branch entirely.
 
+### expo-router sitemap off (#415)
+
+`mobile/app.json` loads the `expo-router` plugin with `{ "sitemap": false }`. Without it expo-router adds a `/_sitemap` route that lists every route of the app, admin pages included, and the hosted web app served it to anyone. Unknown addresses show the branded `mobile/app/+not-found.tsx` page instead of Expo's default.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -465,6 +469,7 @@ The card projection requires no new setting. LIVE_LISTINGS_ENABLED still control
 | 2026-12-16 | 2.33.1 | Removed the old hosting requirement from backup collection and the web build (#1174). |
 | 2026-12-16 | 2.34 | Market read switches (#1203, scoped review). |
 | 2026-12-16 | 2.35 | Registered the configuration kit writer and isolated verifier (#1197). |
+| 2026-12-16 | 2.36 | expo-router sitemap switched off in app.json (#415). Only this paragraph was checked. |
 
 
 ## Private cost dashboard · #1169

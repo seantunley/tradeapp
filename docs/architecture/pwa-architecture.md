@@ -235,6 +235,10 @@ The focused administrator route loads the Backup NOC separately from dealer traf
 
 Previously opened tabs can still request a lazy script from the prior indexed release, even on a cold service-worker cache. The server keeps only available hashed script and stylesheet references across that switch. The PWA still rejects missing responses. A signed image can revalidate at the browser HTTP layer only. The API stays outside Cache Storage, including during offline use.
 
+### Unknown addresses (#415)
+
+An address the app doesn't have renders `mobile/app/+not-found.tsx` ("Page not found", Go to Home, Help & support). `+not-found` is in the root layout's public routes (`mobile/app/_layout.tsx`), so the installed app and the browser show it signed in or out instead of jumping to Home or sign-in. The expo-router sitemap route is off (`app.json`), so `/_sitemap` shows the same page.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -263,3 +267,4 @@ Previously opened tabs can still request a lazy script from the prior indexed re
 | 2026-12-16 | 3.18 | Background writes, fingerprinted assets and v3 cache eligibility (#1196). |
 | 2026-12-16 | 3.19 | Open tabs during a web switch (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.20 | Pointed the PWA contract at the Cloudflare policy (#1174). |
+| 2026-12-16 | 3.21 | Unknown addresses show the branded not-found page (#415). Only this paragraph was checked. |

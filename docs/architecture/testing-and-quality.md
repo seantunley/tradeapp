@@ -431,6 +431,10 @@ The [container smoke test](../../.github/workflows/container.yml) covers a missi
 
 CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposable keys and renders the CloudFormation template. Checks cover tampering, non-development capture, empty key-ring parts, invalid encodings, conditional upload signing, rejected writes, missing checksums and private failure logging. They exercise no cloud credentials. Verify real IAM conditions separately at activation.
 
+### Web cookie sign-in switch in the web export (#71)
+
+The CI web export (the build that is published to the Cloudflare development web origin from `main`) receives only the `EXPO_PUBLIC_*` settings `ci.yml` names. `EXPO_PUBLIC_WEB_SESSION_COOKIE` is now one of them, read from the repository variable of the same name, so a pull request's export and the published build use the same sign-in transport. It must be `true` only while the API has `WEB_SESSION_COOKIE` on.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -456,3 +460,4 @@ CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposa
 | 2026-12-16 | 3.13.1 | Documented Cloudflare export checks (#1174). |
 | 2026-12-16 | 3.14 | Development web cache checks (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.15 | Added offline kit and template checks (#1197). |
+| 2026-12-16 | 3.16 | Web export receives EXPO_PUBLIC_WEB_SESSION_COOKIE (#71). Only this paragraph was checked. |
