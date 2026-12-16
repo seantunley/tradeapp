@@ -60,8 +60,15 @@ reference alone cannot prove ownership for revocation. JWT expiry and the server
 6. Roll back the web build first if needed. Allow old builds and pending logouts to finish before disabling the server
    switch. A bearer build stores a browser-readable token again. Recheck any deployment decision separately.
 
+## Development status (16 December 2026)
+
+- The development API (`tradeapp-api`, Railway development) has `WEB_SESSION_COOKIE=true` since 16 December. Probes through the development gateway confirmed that both session headers reach the API: a cookie request from another origin and a malformed reference are refused with 403. Requests without the transport header (native apps and the current web build) are unchanged.
+- The web app is served from the Cloudflare development web origin, which publishes the CI web export from `main`. The export reads `EXPO_PUBLIC_WEB_SESSION_COOKIE` from the GitHub repository variable of that name (set to `true`). The web build switches to cookies only once the `ci.yml` change that passes it is on `main`. The publisher's release tag (`releaseTag` in `infrastructure/cloudflare/web/publish.mjs`) includes the setting, so changing only the variable publishes a new build on the next `main` run, and the same setting again is skipped.
+- Still to do before #71 closes: steps 3 to 5 above on a real phone and a desktop browser, including the sign-out checks moved from #320, and confirming that the gateway keeps each Set-Cookie on sign-in and renewal.
+
 ## Revision history
 
 | Date | Scope | Change |
 | --- | --- | --- |
 | 2026-12-14 | #71 and #320 | Added per-credential cookie selection, renewal, sign-out and rollout checks. |
+| 2026-12-16 | #71 | Development: API switch on, gateway headers checked, web export wired to the repository variable. |

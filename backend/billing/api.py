@@ -64,7 +64,7 @@ async def list_invoices(response: Response, payer: Optional[str] = None, state: 
     if issued_from or issued_to:
         flt["issuing_date"] = {**({"$gte": issued_from} if issued_from else {}), **({"$lte": issued_to} if issued_to else {})}
     rows = await db[invoices.COLL].find(flt, invoices.LIST_FIELDS).sort("issuing_date", -1).to_list(limit)
-    return {"invoices": rows}
+    return {"invoices": [invoices.dated(r) for r in rows]}  # the period as Lago billed it (#1207)
 
 
 @router.get("/admin/billing/invoices/{invoice_id}")
@@ -74,7 +74,7 @@ async def get_invoice(invoice_id: str, response: Response, current: dict = Depen
     if not inv:
         raise HTTPException(404, "Invoice not found")
     pays = await db[invoices.PAYMENTS].find({"invoice_id": invoice_id}, {"_id": 0}).sort("at", 1).to_list(200)
-    return {"invoice": inv, "payments": pays, "hold": await suspension.state(inv["payer"])}
+    return {"invoice": invoices.dated(inv), "payments": pays, "hold": await suspension.state(inv["payer"])}
 
 
 def _pdf(found: tuple[bytes, str] | None) -> Response:
@@ -171,7 +171,7 @@ async def my_invoices(response: Response, current: dict = Depends(get_current_us
     _no_store(response)
     rows = await db[invoices.COLL].find({"payer": {"$in": _dealer_payers(current)}, "state": {"$ne": "void"}}, DEALER_FIELDS) \
         .sort("issuing_date", -1).to_list(120)
-    return {"invoices": rows}
+    return {"invoices": [invoices.dated(r) for r in rows]}
 
 
 @router.get("/billing/invoices/{invoice_id}")
@@ -182,7 +182,7 @@ async def my_invoice(invoice_id: str, response: Response, current: dict = Depend
     if not inv:
         raise HTTPException(404, "Invoice not found")
     inv["lines"] = [{k: line.get(k) for k in ("name", "units", "amount_cents", "vat_cents")} for line in inv.get("lines") or []]
-    return {"invoice": inv}
+    return {"invoice": invoices.dated(inv)}
 
 
 @router.get("/billing/invoices/{invoice_id}/pdf")

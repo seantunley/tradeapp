@@ -850,6 +850,10 @@ The admin-only [security wall](../../backend/routes/security_ops.py) accepts par
 
 The admin-only `GET /api/operations/database` details include the migration preparation timestamp, commit, last verification and any recorded refusal. The field is optional during a mixed-version rollout. Its state distinguishes a missing record, unknown reading, prepared, verified, incomplete and blocked. The summary form does not include migration metadata.
 
+### Report PDFs carry no price (#848, in part)
+
+`GET` of an ordered car report's PDF (`routes/vehicle_reports.py`) and of a VIN report's PDF (`routes/vin_reports.py`) return documents with no cost line. `REPORT_PDF_VERSION` is 2026-12-16, so a stored copy made before is rebuilt on its next request (one build, then reused).
+
 ## VIN match warning (#1044)
 
 `POST /api/vehicles/vin-check` takes `vin`, `make`, `model`, `year_of_production` and `manual_entry` from a signed-in user and answers `{"problems": []}`, or one entry per difference with `field` (`make`, `year` or `model`), `vin_says`, `picked` and `text`. The VIN is in the body so that no access log keeps it. [vin_match.py](../../backend/core/vin_match.py) reads the catalogue and the caller's own TransUnion lookups; it never makes a lookup. The model is compared only with the caller's fresh lookup for the acting dealership that TransUnion answered from the VIN alone: a lookup asked by a vehicle code (`mm_used` set, #1120), one made before that was recorded, or an older one when a newer VIN lookup found no car, gives no model verdict. A lookup log or catalogue read that fails or takes over 3 seconds also gives none; the make and year answers stand and the route still answers 200.
@@ -945,8 +949,9 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 | 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
 | 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
-| 2026-12-16 | 3.77 | Added “VIN match warning (#1044)”. Only this section was checked. |
-| 2026-12-16 | 3.78 | VIN check made for the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
+| 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
+| 2026-12-16 | 3.78 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.79 | VIN check made for the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

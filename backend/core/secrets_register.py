@@ -25,6 +25,7 @@ from typing import Optional
 PLACES = {
     "railway": "Railway variable",
     "billing_job": "Private billing backup job on Railway",
+    "kit_job": "Private configuration recovery writer on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
@@ -191,6 +192,14 @@ ENTRIES: tuple = (
            "Independent copy of FIELD_ENCRYPTION_KEY and its historical keys.", ("account",),
            "Add the new Railway key to the verify record before its first write. Retain every key needed by stored points "
            "and confirm restore and reconciliation before retiring an old key.", provider="AWS"),
+    _entry("kit-deposit", "data", "Development kit upload credential",
+           "The Railway writer uses KIT_ACCESS_ID and KIT_ACCESS_SECRET only to add sealed objects in KIT_BUCKET.",
+           ("kit_job", "account"), "Replace on the private scheduled Railway writer only. Verify a new point before retiring "
+           "the previous pair. Never put this credential on the application or verifier.", provider="AWS"),
+    _entry("kit-key", "data", "Development kit wrapping key",
+           "The Railway writer has only KIT_PUBLIC_DER. The private key remains in KMS for isolated verification.",
+           ("kit_job", "account"), "Create a new key and a matching verifier before changing the writer. Preserve the prior "
+           "key and verifier for older kits. Confirm both generations before retiring the old path.", provider="AWS"),
     _entry("archive-kms", "data", "Recovery archive encryption key",
            "KMS key in Cape Town for encrypted development points.", ("account",),
            "Rotate in KMS. Keep prior keys enabled until the last dependent point expires and verify historical replay.",
@@ -420,7 +429,7 @@ ENTRIES: tuple = (
     # ---- Account sign-ins: the services themselves. No setting in the code carries these. --------------------------
     _account("acct-railway", "Railway", "Hosts the API and holds every Railway variable in this list."),
     _account("acct-neon", "Neon", "Hosts the Postgres database, its roles and its backups."),
-    _account("acct-vercel", "Vercel", "Hosts the web app and its build variables."),
+    _account("acct-vercel", "Vercel", "Legacy deployment inventory and cost reporting. GitHub Actions holds the development web build settings."),
     _account("acct-cloudflare", "Cloudflare",
              "The Worker in front of the API, private R2 storage, the Turnstile bot check and the zone."),
     _account("acct-github", "GitHub", "The code, CI, the main branch protection and Actions secrets."),

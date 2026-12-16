@@ -457,7 +457,7 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
     # Footer
     story.append(Spacer(1, 16))
     story.append(Paragraph(
-        f"Delivered via TradeAPP · Report Cost: R{order.get('cost_zar', 0):.0f} · Order ID: {order.get('id')}",
+        f"Delivered via TradeAPP · Order ID: {order.get('id')}",  # no price on a report (billing rule, #848)
         small,
     ))
 

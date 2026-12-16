@@ -12,7 +12,7 @@ flowchart LR
   D[Branch and PR] --> C[CI and container checks]
   C --> R[Review and merge]
   R --> B[Provider builds]
-  B --> W[Vercel web]
+  B --> W[Cloudflare Workers Static Assets]
   B --> A[Railway API]
   A --> H[Live and readiness]
   W --> T[Smoke checks]
@@ -31,25 +31,25 @@ Release checklist: record reviewed commit and check results; identify migration 
 | API | backend/Dockerfile Python 3.11 slim-bookworm, copies backend and image assets, uvicorn server:app --workers 1 --no-proxy-headers | Railway builder RAILPACK, V3 build environment; Dockerfile path variable present but value redacted |
 | API resources | Admission default 200 and bounded DB pool | Actual sizing and region recorded privately |
 | Health | /api/operations/live and /ready | readiness path, 300 s timeout |
-| Web | mobile/vercel.json yarn build:web, Expo export dist, WASM check | Vercel Node 26.x; framework null; build overrides unavailable |
+| Web | GitHub Actions runs yarn build:web, checks WASM and measures dist | Cloudflare Workers Static Assets behind the development gateway |
 | CI | Python 3.11, Node 22, yarn frozen lockfile | Actual PR checks not run by this docs commit |
 | Release | release-please workflow | Confirm actual release/tag automation and provider Git deployment SHA |
 [hosting snapshot](hosting-configuration-2026-12-09.md) records the public-safe architecture; exact deployment settings are private. Main HEAD differs from latest successful API commit. Do not assume merge means deploy. Backend Dockerfile includes make-logos and light logo; verify watch patterns include all build inputs. CI container validation builds image, verifies non-root Chromium, verified PostgreSQL TLS, boot in dev/prod, vulnerability scan.
 
 ## 3. Environment and release procedure
-Backend variables belong to Railway and secrets are runtime. Frontend EXPO_PUBLIC_* variables belong to Vercel build target and are public in output. Set APP_ENV=production for hosted secure runtime; APP_STAGE identifies commercial vs hosted development. Check MFA_TEST_OFF, economy mode, supplier callbacks, private media and cookie switch pairs. Do not copy development bypasses to commercial release. See [register](configuration-register.md).
+Backend variables belong to Railway and secrets are runtime. Frontend EXPO_PUBLIC_* variables belong to the GitHub Actions build and are public in output. Set APP_ENV=production for hosted secure runtime; APP_STAGE identifies commercial vs hosted development. Check MFA_TEST_OFF, economy mode, supplier callbacks, private media and cookie switch pairs. Do not copy development bypasses to commercial release. See [register](configuration-register.md).
 
 ```mermaid
 sequenceDiagram
  participant G as GitHub
  participant C as CI
  participant R as Railway
- participant V as Vercel
+ participant V as Cloudflare
  participant O as Operator
  G->>C: Reviewed PR
  C-->>G: Tests and container/security gates
  G->>R: Merge and matching watch paths
- G->>V: Merge and frontend build
+ C->>V: Publish validated main export when inputs change
  R-->>O: Deployment ID, readiness
  V-->>O: Deployment ID, assets
  O->>O: Compare actual SHA and smoke checks
@@ -87,7 +87,7 @@ A release does not change a vehicle catalogue that is already loaded: start-up k
 
 [backend/Dockerfile](../../backend/Dockerfile) uses repository-root context, python:3.11-slim-bookworm, locked requirements, installs Chromium with dependencies and apt upgrades, checks installed packages, removes pip/setuptools/wheel/bootstrap wheels. UID/GID 10001, non-root; code/assets root-owned non-writable. Mutable catalogue at /var/lib/tradeapp/vehicle_specs_kredo.json.gz (directory 0750, file 0640). Includes logo-tradeapp.png and logo-tradeapp-on-light.png, make-icons and make-logos; no .cors-origins in image. Entrypoint exec python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --no-proxy-headers. One Uvicorn worker per image, not a global replica configuration. Railway builder setting observed RAILPACK; Dockerfile path variable present but effective build mode not established from build log. No mounted volume observed; catalogue mutations on ephemeral disk require explicit persistence/recovery evidence. Watch patterns omitted light logo/make-logos in observed service: ensure relevant assets trigger deployment before release.
 
-[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. Vercel observed Node26.x vs declared/CI Node22; confirm compatibility with actual build. Expo build config and Vercel deployment environment are distinct from API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
+[mobile/package.json](../../mobile/package.json) version 1.0.7, Expo ~57.0.34, React 19.2.3, RN 0.86.3, Node engines 22.x, Yarn 1.22.22; web build expo export --platform web --output-dir dist --clear then verify dist/zxing_reader.wasm. Postinstall copies WASM. GitHub builds the public assets separately from the Railway API runtime. Public EXPO variables embedded at build, not secrets; change requires rebuild.
 
 ### Measuring initial web scripts (#989)
 
@@ -158,11 +158,11 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
 2. Verify Railway environment/service, region, builder and deployment logs, readiness and live. Check actual number of replicas and database TLS/role through safe ops evidence; readiness only validates minimum writable schema.
-3. Verify Vercel environment and deployed frontend base URL; Cloudflare Worker version and 100% traffic, origin secrets names, rate bindings, routing/cache policy. Do not expose actual values. Test frontend loads, app-config JSON, direct Vercel protection and direct API denial except intended health endpoints.
+3. Verify the development Cloudflare gateway, WEB_DEV binding, static Worker release, rate limits and cache policy. Test login, app configuration and direct API denial except intended health endpoints.
 4. Synthetic test login, scoped read/write, upload/read PDF, callbacks and version compatibility. Never send vendor-billable production request as a probe. Record actual runtime evidence, not just code presence.
 5. Rollback app revision only if migration/data shape remains compatible. Revert Worker version if compatible with active secrets and origin state; never silently disable origin enforcement. Database restore only by explicit incident procedure after evaluating RPO and object consistency; do not run destructive scripts as deployment diagnostics.
 
-[Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL default Vercel, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
+[Uptime workflow](../../.github/workflows/uptime.yml) every 10min plus manual, concurrency group uptime no cancellation, 7min job. UPTIME_API_URL default Railway, UPTIME_WEB_URL defaults to the development Cloudflare gateway, optional UPTIME_EDGE_API_URL adds /api/app-config probe checking version strings in JSON. Each probe max20s ×3 attempts, 15s wait, HTTP200 required. Opens one outage issue assigned owner, comments/closes when all recover; scheduled GitHub delay possible, not sub-minute monitoring. Direct /live does not prove gated API access; actual repo variable values not inspected. Monitor separately readiness, provider errors and user-visible actions. See [hosting](hosting-configuration-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md), [DR](disaster-recovery.md).
 
 ### Backup NOC route check (#1185)
 
@@ -227,7 +227,7 @@ Deploy the [API](../../backend/routes/submissions.py) before enabling newly buil
 
 ## Styles shipped in the page shell (#1003)
 
-`mobile/public/index.html` is copied into the web export as it is, and Vercel serves it for every page address. Its
+`mobile/public/index.html` is copied into the web export as it is, and the static Worker serves it for application navigation. Its
 `web-polish` styles, which include the keyboard focus ring, therefore reach users with the next web deploy and need no
 backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
 bytes. To roll back, redeploy the previous web build.
@@ -235,7 +235,7 @@ bytes. To roll back, redeploy the previous web build.
 ## Content-hashed public media (#1109)
 
 `mobile/public/media/` holds the shared page's introduction video, captions and poster. Each name ends in the first
-eight hex characters of the file's SHA-256 (for example `tradeapp-intro.4c71da0f.mp4`), and `mobile/vercel.json` sends
+eight hex characters of the file's SHA-256 (for example `tradeapp-intro.4c71da0f.mp4`), and the [Cloudflare publisher](../../infrastructure/cloudflare/web/publish.mjs) sets
 `Cache-Control: public, max-age=31536000, immutable` for `/media/` names of exactly that shape (mp4, vtt, jpg). A browser
 therefore keeps them for a year without revalidating. To replace a file, add it under its new hash name, point
 `IntroVideo.tsx` at it and remove the old one in the same web deploy; `mobile/__tests__/pwa.test.tsx` fails if a name
@@ -385,19 +385,6 @@ After a deploy, open Cockpit, System, Secrets register on that environment. Each
 
 From this change on, a pull request that adds a secret must add its entry to [core/secrets_register.py](../../backend/core/secrets_register.py); the backend check fails otherwise. When a value is rotated on a host, record the new date on the screen: the server cannot see that a Railway variable changed.
 
-## When Vercel builds the web app (#1171, in review)
-
-**Development update, 16 December 2026.** Vercel is disconnected from GitHub. The rules below describe the fallback if reconnected. [Current release path](#cloudflare-development-web-origin-1174).
-
-[mobile/vercel.json](../../mobile/vercel.json) carries an `ignoreCommand`, which Vercel runs before each build in the `mobile/` folder: [scripts/vercel-ignore.sh](../../mobile/scripts/vercel-ignore.sh). Exit 0 skips the build; exit 1 builds.
-
-- A push to a named branch other than `main` is skipped. Branch previews are not built; testing uses the test site and the local preview.
-- The web export is proved before merge by CI instead. The required `mobile` job runs Vercel's own build command (read from `vercel.json`) on any pull request that changes a file under `mobile/`, so a broken bundle or a missing exported WASM file fails the pull request. Backend-only and documentation-only pull requests skip that step.
-- A push to `main` is skipped when nothing under `mobile/` differs from the last commit Vercel deployed for `main` (`VERCEL_GIT_PREVIOUS_SHA`).
-- Anything unknown builds: no branch name, no previous commit, or a previous commit that is not in Vercel's shallow clone. The script skips only on a known branch name, and turns every comparison failure into exit 1. [vercelIgnore.test.ts](../../mobile/__tests__/vercelIgnore.test.ts) runs each case against a real Git repository.
-
-A skipped build leaves the current deployment serving. To force a build (for example after changing only a Vercel setting or variable), choose Redeploy in the Vercel dashboard and untick "Use project's Ignore Build Step" in the dialog before confirming. Without that, redeploying the same commit compares it with itself and is skipped again. The build machine size and concurrent builds are dashboard settings, not in the repository.
-
 ## Cloudflare development web origin (#1174)
 
 Development switched on 16 December 2026 (SAST). [GitHub Actions run 2843](https://github.com/seantunley/tradeapp/actions/runs/49668328073) published 188 assets from `d95678e` to the private web Worker. Gateway v14 sends all development web traffic through WEB_DEV and preserves v13 API routing and decision counts. [Gateway release and fallback](../../infrastructure/cloudflare/README.md#development-web-switch-16-december-2026) records the exact release boundary. The gateway and static origin are separate Workers. Deploying the origin does not switch traffic. The existing development URL stays the authority for sessions, passkeys and the Turnstile widget. No production routing, DNS or database change is part of this release.
@@ -411,12 +398,12 @@ flowchart LR
   T[Installed PWA] --> W[tradeapp-test gateway]
   W -->|API| R[Railway]
   W -->|WEB_DEV bound| S
-  W -->|Binding absent| V[Vercel fallback]
+  D -->|Successful publication| B[Independent AWS archive]
 ```
 
 The original address rendered sign-in and /why. The API reported alive and ready. A temporary service binding verified 19 asset, header, error and video range checks and was removed. Real-device sign-in, passkeys, scanner, offline updates, rollback rehearsal and regional timings remain open under #1174.
 
-Vercel's Git connection for tradeapp-dev was removed after the switch. Its last ready main build (2e28090c) contained the same mobile tree at cutover. It will age independently. Retain the project and access settings until at least 23 December 2026 SAST and verify compatibility before any rollback. A later incompatible backend or frontend change requires a new fallback build.
+The [owner decision on 16 December 2026](https://github.com/seantunley/tradeapp/pull/1213) retired the development Vercel fallback immediately and superseded the proposed seven-day retention in #1174. Keep WEB_DEV attached. Earlier gateways without this binding can still select the legacy origin. This decision covers development only.
 
 ### Build and publish
 
@@ -429,7 +416,7 @@ The dependent job uses the same run's artifact and the [direct upload client](..
 1. Provision the protected environment and variables, merge after independent review and owner clearance, then verify the main export and deployment in GitHub. Test the candidate asset origin separately. Keep its direct public URL disabled and exercise the private service binding. The public API remains on the existing gateway.
 2. Verify the active gateway against the reviewed [gateway change](../../infrastructure/cloudflare/worker.mjs). Preserve telemetry, origin settings, API rate limits, secrets, routes and any intervening deployed changes. **Do not publish a stale gateway snapshot.** Run the [limiter preflight](../../infrastructure/cloudflare/README.md) and record previous gateway and web version IDs.
 3. Add a **service binding** named `WEB_DEV` on the development gateway pointing to `tradeapp-web-dev` with the reviewed gateway code. Check the same hostname, login and passkeys, deep links, scanner WASM, media seeking, offline, updates and rollback on real phones. Compare uncached load and warm navigation from Cape Town and Johannesburg. Confirm API traffic still reaches Railway and the gateway still records signals.
-4. Keep the existing Vercel deployment and its access settings usable for seven days after a successful switch. Verify its build contains the expected release before relying on it. Retirement requires a separate decision.
+4. Verify the matching S3 archive by commit and digest. Test the restored export on an isolated origin before any approved switch.
 
 ### Binding and header checks before switching testers
 
@@ -450,9 +437,9 @@ The trial introduction MP4 measured 6,337,976 bytes. Check Safari playback and l
 
 ### Rollback and cost
 
-Disable further releases with the repository switch. Roll back the static Worker to its previous **Cloudflare version** in deployment history. Do not rely on the expired Actions artifact. For a gateway or binding failure restore the recorded previous gateway version with its original bindings, or remove WEB_DEV to return web traffic to Vercel. Confirm login, SW refresh and API health again. The gateway returns 502 on a broken binding instead of silently mixing two releases.
+Disable further publication with the repository switch. Use a previous verified Cloudflare static Worker version when available. At v1 there is no previous version. Restore the matching [S3 archive](../modules/web-recovery.md) to an isolated origin, verify the commit and assets, and obtain approval before switching traffic. For a gateway or binding failure use a compatible gateway version with WEB_DEV intact. Verify login, service worker refresh, counters and API health. A broken binding returns 502.
 
-The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. The disconnected fallback receives no automatic Git builds. The Vercel build skip rules apply only if Git is reconnected. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
+The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
 
 ## Development frontend recovery (#1176)
 
@@ -510,6 +497,14 @@ Verify using two successive builds. Leave a tab on the first build, publish the 
 ## Container rehearsal for a restricted login (#1103)
 
 [Container validation](../../.github/workflows/container.yml) initializes an isolated database in production mode, prepares it using the owner login and runs the deployment prerequisite through an actual restricted login. The test removes one required query index from the disposable schema and requires the pre-deploy check to refuse it. After preparation restores the index, it boots the container as that restricted user and waits for readiness. The development owner-job declaration, independent review and Railway pre-deploy check remain required.
+
+## Configuration recovery gate (#1197)
+
+The Python audit job in [CI](../../.github/workflows/ci.yml) runs the development kit tests and renders the verifier template with Node 22. It needs no provider access. A green check permits review of the artefacts. Activation still requires a private conditional-write rehearsal and isolated replay under the [development recovery procedure](../modules/development-recovery.md).
+
+### Web build: no route list, branded not-found page (#415)
+
+From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router `sitemap: false`), and an unknown address renders `mobile/app/+not-found.tsx` ("Page not found", with Go to Home and Help & support). Vercel's catch-all route to `index.html` is unchanged; the app decides what an unknown path shows.
 
 ## Revision history
 
@@ -571,7 +566,10 @@ Verify using two successive builds. Leave a tab on the first build, publish the 
 | 2026-12-16 | 3.47 | Add a Backup NOC route check and describe the risk of false alarms after rollback (#1185). |
 | 2026-12-16 | 3.48 | Use System for the Secrets register deployment check after PR #1195. Only the menu path changed. |
 | 2026-12-16 | 3.49 | Development cache release check (#1196, scoped review). |
+| 2026-12-16 | 3.49.1 | Updated web release, monitoring and rollback for Cloudflare and the independent archive (#1174). |
 | 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
+| 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 
 
 ## Private cost dashboard · #1169

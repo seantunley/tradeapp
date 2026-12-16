@@ -564,6 +564,10 @@ When a refresh is needed, [Give Cover](../../mobile/src/redesign/give/useGiveCov
 
 The phone uses the refreshed list to prepare the following car when idle. Preparing the preview records no view. Tapping Next opens the selected car immediately from available list data and requests its current detail. A refusal removes the preview. Only the fresh detail can enable cover actions.
 
+### Flat-file upload errors (#369)
+
+`POST /api/admin/vehicle-specs/upload-flatfile` says what failed in its own words and never appends an exception's text: an unreadable file ("Could not read the file. Is it the monthly flat-file (.csv or .xlsx)?"), a bad CSV row, missing columns (named from `MissingColumns.columns` in `scripts/import_kredo_flatfile.py`), or any other conversion failure ("The flat-file couldn't be converted. Nothing was changed."). The detail is logged. Nothing is staged or changed on any of them. Tests: `test_error_text_hidden.py`, `test_catalogue_checksum.py`.
+
 ## VIN match warning (#1044)
 
 A dealer is warned when the car picked doesn't match its VIN. The warning can always be skipped, and a car is never refused because of it.
@@ -631,4 +635,5 @@ Two years was the owner's choice on 14 December 2026: a car is often built in on
 | 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
 | 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |
 | 2026-12-16 | 3.42 | Give Cover refresh, preview and selection (#1237, #1240). |
-| 2026-12-16 | 3.43 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.43 | Flat-file upload errors in plain words, exception text logged only (#369). Only this paragraph was checked. |
+| 2026-12-16 | 3.44 | Added “VIN match warning (#1044)”. Only this section was checked. |

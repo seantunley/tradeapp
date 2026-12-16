@@ -73,10 +73,10 @@ async function removeAll() {
   for (const k of [STASH_KEY, ...OLD_KEYS]) await storage.removeItem(k);
 }
 
-/** The screen a scan is handed to: a car's attach disc, a VIN report, or Submit (the default). */
+/** The screen a scan is handed to: a car's attach disc, a VIN report, the TransUnion value lookup, or Submit (the default). */
 export function scanTarget(params: { returnPath?: string; submissionId?: string }): string {
   if (params?.returnPath === "attachDisk" && params?.submissionId) return `attach:${params.submissionId}`;
-  return params?.returnPath === "vinReports" ? "vinReports" : "submit";
+  return params?.returnPath === "vinReports" || params?.returnPath === "tuLookup" ? params.returnPath : "submit";
 }
 
 /** Leave the scan for `owner` on the screen `target`. `current` is asked when the write's turn comes: a scan
@@ -115,11 +115,11 @@ export function takeScan(owner: string | null | undefined, target: string): Prom
 }
 
 /**
- * A scan left for `owner`'s VIN report (takeScan, which removes it): the VIN, make and printed plate (the licence
- * number, never the eNaTIS register number). Null when nothing was left for them.
+ * A scan left for `owner`'s VIN report or TransUnion value lookup (takeScan, which removes it): the VIN, make and
+ * printed plate (the licence number, never the eNaTIS register number). Null when nothing was left for them.
  */
-export async function takeScannedDisc(owner: string | null | undefined): Promise<{ vin: string; make: string; plate: string } | null> {
-  const scan = await takeScan(owner, "vinReports");
+export async function takeScannedDisc(owner: string | null | undefined, target: "vinReports" | "tuLookup" = "vinReports"): Promise<{ vin: string; make: string; plate: string } | null> {
+  const scan = await takeScan(owner, target);
   if (!scan) return null;
   const buf = scan.raw;
   let p: any = scan.parsed;
