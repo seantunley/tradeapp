@@ -220,10 +220,6 @@ def measured_statuses(snap: dict, flows: list[dict], th: dict, *, minutes: int =
             worst_ms = max((r["p95_ms"] or 0) for r in rows)
             measured = {"status": status, "source": f"measured in {minutes} min: {who}; worst provider's slowest 5% "
                                                     f"{worst_ms:g} ms (warning {warn_ms:g}, critical {crit_ms:g})"}
-        if service["id"] == "deployment" and not rows:
-            configured = bool(os.getenv("OPS_VERCEL_TOKEN") and os.getenv("OPS_VERCEL_PROJECT_ID"))
-            measured = ({"status": "unknown", "source": "No inventory read in this window. Open Infrastructure for releases."}
-                        if configured else {"status": "not_configured", "source": "Web release history is not configured."})
         probe = out.get(service["id"])
         if probe and probe.get("source") == "configured HTTPS probe":
             worse = probe if _RANK.get(probe["status"], 0) > _RANK.get(measured["status"], 0) else measured

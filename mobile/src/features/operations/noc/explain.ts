@@ -241,7 +241,7 @@ export function explainIssue(issue: Issue, data: Snapshot | null, nowMs: number 
               : issue.service === "certificates" ? measured(issue, label, "A security certificate is close to expiry. " +
                 "When it expires, browsers and the apps refuse to connect.", [
                 "Encryption & backups view: which host and how many days are left.",
-                "Check automatic renewal at Cloudflare or Vercel; renew it, then confirm the new date here.",
+                "Check automatic renewal at Cloudflare; renew it, then confirm the new date here.",
               ], { id: "protection", label: "Open Encryption & backups" })
                 : provider(issue, report, label);
   if (!gone) return { ...body, retirable: false };

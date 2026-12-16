@@ -38,8 +38,6 @@ CATALOGUE: tuple[dict, ...] = (
     {"id": "ai", "name": "AI analysis", "group": "providers", "depends_on": [], "measured_by": ["OpenAI", "Anthropic"]},
     {"id": "external_monitor", "name": "External uptime monitor", "group": "edge", "depends_on": ["api"],
      "enabled_by": "OPS_EXTERNAL_MONITOR_URL", "needs": "An outside monitor watching /api/operations/live"},
-    {"id": "deployment", "name": "Web deployment inventory", "group": "app", "depends_on": [],
-     "measured_by": ["Vercel"]},
 )
 
 IDS = tuple(s["id"] for s in CATALOGUE)

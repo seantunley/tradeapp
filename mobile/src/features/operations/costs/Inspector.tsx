@@ -9,7 +9,6 @@ import {
   fmt,
   usd,
   sum,
-  dailyForecast,
   issues,
   providers,
   tasks,
@@ -26,12 +25,9 @@ const titles = {
   history: "Monthly estimates",
   bills: "Shared accounts",
   trial: "Railway billing trial",
-  model: "Build savings",
   extras: "Additional services",
 };
 const guidance = {
-  vercel:
-    "Check the read-only billing token, team and project. The team fee and usage credit are allocated by project share of metered spend. Reconcile against the team invoice if credits are already reflected.",
   neon: "Check the organisation key and selected projects. Launch pricing includes compute, storage, restore history, snapshots and outbound data over 500 GB per project. Other branches and add-ons may cost extra.",
   railway:
     "Check workspace and project access. Hobby includes $5 of usage against its $5 monthly minimum. The estimate applies this once to the two selected projects. Other projects and temporary credits can change the workspace bill.",
@@ -88,21 +84,6 @@ function Facts({ r }: { r: Row }) {
       <p>{guidance[r.key]}</p>
       {r.state !== "ok" && <div className="notice">{issues[r.state]}. Automatic price excluded.</div>}
       {d.start && <Item label="Reading period" value={d.start + " – " + d.end} />}
-      {d.days && (
-        <>
-          <Item label="Project usage" value={usd(sum(d.days, (x) => x.project))} />
-          <Item
-            label="Build CPU minutes"
-            value={fmt(
-              sum(d.days, (x) => x.minutes),
-              0,
-            )}
-          />
-          <Item label="Build charges" value={usd(sum(d.days, (x) => x.build))} />
-          <Item label="Team resources" value={usd(sum(d.days, (x) => x.team))} />
-          <Item label="Reported Pro portion" value={usd(sum(d.days, (x) => x.fee))} />
-        </>
-      )}
       {d.projects?.map((x, i) => (
         <div key={i}>
           <h3>Database {i + 1}</h3>
@@ -251,7 +232,6 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
   const [edit, set] = useState(initial.preferences);
   const [error, report] = useState(""),
     [busy, pending] = useState(false);
-  const [percent, scenario] = useState(50);
   const r = b.rows.find((x) => x.key === pane);
   const view = subtotal(b, prod, trial);
   const adjustable = !!r || ["settings", "ai", "extras", "trial"].includes(pane);
@@ -261,8 +241,6 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
     d.showModal();
     return () => d.close();
   }, []);
-  const base = dailyForecast(b, 1),
-    reduced = dailyForecast(b, percent / 100);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!adjustable || busy) return;
@@ -325,22 +303,6 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
           {r && (
             <>
               <Facts r={r} />
-              {r.key === "vercel" && (
-                <>
-                  <Field
-                    label="Pro team monthly fee in USD"
-                    value={edit.pro_fee}
-                    required
-                    change={(v) => set({ ...edit, pro_fee: v ?? 0 })}
-                  />
-                  <Field
-                    label="Team usage credit in USD"
-                    value={edit.pro_credit}
-                    required
-                    change={(v) => set({ ...edit, pro_credit: v ?? 0 })}
-                  />
-                </>
-              )}
               {r.key === "neon" && (
                 <Field
                   label="USD per compute unit hour"
@@ -445,34 +407,13 @@ export default function Inspector({ pane, close, save, b, prod, trial, money, op
                 the subtotal as separate charges.
               </p>
               {b.rows
-                .filter((x) => x.key === "vercel" || x.key === "railway")
+                .filter((x) => x.key === "railway")
                 .map((x) => (
                   <div key={x.key}>
                     <h3>{names[x.key]}</h3>
                     <Facts r={x} />
                   </div>
                 ))}
-            </>
-          )}
-          {pane === "model" && (
-            <>
-              <Field
-                label="Build volume as % of measured pace"
-                min={0}
-                max={1000}
-                value={percent}
-                change={(v) => scenario(v ?? 100)}
-              />
-              <Item label="Original monthly estimate" value={money(base)} />
-              <Item label="Scenario" value={money(reduced)} />
-              <Item
-                label="Monthly difference"
-                value={base != null && reduced != null ? money(base - reduced) : "—"}
-              />
-              <p>
-                Check duplicate preview builds for the same commit. The scenario leaves the plan and manual
-                overrides unchanged.
-              </p>
             </>
           )}
           {pane === "history" && (

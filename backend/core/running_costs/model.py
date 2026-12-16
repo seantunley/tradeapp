@@ -10,10 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from core import config
 from core.running_costs import tokens
 
-Provider = Literal["vercel", "neon", "railway", "cloudflare", "aws", "postmark"]
+Provider = Literal["neon", "railway", "cloudflare", "aws", "postmark"]
 Amount = Annotated[float, Field(ge=0, le=1_000_000, allow_inf_nan=False)]
 Label = Annotated[str, Field(min_length=1, max_length=50, pattern=r"^[^\x00-\x1f\x7f]+$")]
-ORDER = ("vercel", "neon", "railway", "cloudflare", "aws", "postmark")
+ORDER = ("neon", "railway", "cloudflare", "aws", "postmark")
+RETIRED = ("vercel",)  # Vercel was retired on 16 December 2026 (#1265); settings saved before then may still name it
 
 
 class Strict(BaseModel):
@@ -32,8 +33,6 @@ class Preferences(Strict):
     overrides: dict[Provider, Amount] = Field(default_factory=dict)
     plans: dict[Literal["aws", "cloudflare", "postmark"], Label] = Field(default_factory=dict)
     extras: list[Extra] = Field(default_factory=list, max_length=20)
-    pro_fee: Amount = 20
-    pro_credit: Amount = 20
     neon_rate: Amount = .106
     trial_usd: Amount | None = None
     production_model: Literal["gpt-5.2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] = "gpt-5.2"
@@ -46,6 +45,10 @@ def commercial():
 
 
 def effective(values):
+    if isinstance(values, dict):  # stored settings: drop what only the retired Vercel row used (#1265)
+        values = {k: v for k, v in values.items() if k not in ("pro_fee", "pro_credit")}
+        if isinstance(values.get("overrides"), dict):
+            values["overrides"] = {k: v for k, v in values["overrides"].items() if k not in RETIRED}
     prefs = Preferences.model_validate(values)
     if commercial():
         prefs.subscription = None
@@ -58,13 +61,6 @@ class Change(Strict):
 
 
 def estimate(key, data, prefs, days):
-    if key == "vercel" and data["plan"] == "Pro":
-        sample = data["days"]
-        factor = days / len(sample)
-        project = sum(d["project"] for d in sample) * factor
-        team = sum(d["team"] for d in sample) * factor
-        share = project / team if team else 0
-        return (prefs.pro_fee + max(0, team - prefs.pro_credit)) * share
     if key == "railway" and data["plan"] == "Hobby":
         return max(5, data["app"] * days / 7)
     if key == "neon" and data["plan"] == "Launch":

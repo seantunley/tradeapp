@@ -34,7 +34,6 @@ Set these values on the server only. Scope credentials to the designated account
 
 | Service | Inputs | Estimation rule and first check |
 | --- | --- | --- |
-| Vercel | `COST_VERCEL_TOKEN`, `OPS_VERCEL_TEAM_ID`, `OPS_VERCEL_PROJECT_ID` | Compare the last ten available closed billing days with the team charges export. Identify Pro from daily plan charges, allocate the editable fee plus team usage over the credit by the project's share of metered charges. A missing project match cannot prove zero. Verify build minutes before relying on savings scenarios. |
 | Railway | `COST_RAILWAY_TOKEN`, `COST_RAILWAY_WORKSPACE_ID`, `COST_RAILWAY_PROJECT_ID`, optional `COST_RAILWAY_TRIAL_ID` | Check workspace plan and seven days of project usage. Hobby uses one minimum for core plus trial. The trial line only adds the difference. Other workspace projects can share the minimum in practice. Check the bill and adjust if necessary. |
 | Neon | `COST_NEON_API_KEY`, `COST_NEON_ORG_ID`, comma-separated `COST_NEON_PROJECT_IDS` | Select up to ten projects. Launch uses seven days of compute, storage, restore, snapshots and transfer where reported. Compare the editable compute price and the single transfer allowance across all selected projects with account terms. Mixed plans or absent projects need review. |
 | Cloudflare | Existing `OPS_CF_ACCOUNT_ID`, `OPS_CF_WORKER`, `OPS_CF_ANALYTICS_TOKEN`, optional `R2_BUCKET` and `AUDIT_R2_BUCKET` | Worker traffic and available R2 peaks and operations are usage evidence. Confirm the shared plan and monthly allocation manually. No DNS change is involved. |
@@ -56,3 +55,7 @@ Rate card reviewed 16 December 2026 against [OpenAI](https://developers.openai.c
 Check that a different admin and a dealer cannot open the dashboard. With the owner, save a budget and repeat an old revision. Confirm rejection, readable history and a revision-only audit event. Inspect one example per enabled provider after the daily pass and verify scoped usage against its console. Compare the current and production views after a measured call. Test a missing connection and clear any temporary override. If a job crashes after claiming a day, the next UTC date retries. Investigate key availability before attempting a restore. Never overwrite an unreadable book with an empty estimate.
 
 [Backend checks](../../backend/tests_docstore/test_running_costs.py) exercise synthetic responses, access, sealing, daily contention, token arithmetic and missing data. [Client checks](../../mobile/__tests__/runningCosts.test.ts) cover scoped totals, CSV safety and forecasts. Live credentials, real charges and deployed device behaviour require separate verification.
+
+## Vercel removed (#1265)
+
+The Vercel row, its billing reader, the build chart and the build-savings pane are removed. Settings saved earlier still load: `pro_fee`, `pro_credit` and a Vercel override are dropped when read, and a stored Vercel reading is ignored. A new save may not name Vercel.

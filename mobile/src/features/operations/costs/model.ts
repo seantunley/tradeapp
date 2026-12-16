@@ -1,5 +1,4 @@
 export const names = {
-  vercel: "Vercel",
   railway: "Railway",
   neon: "Neon",
   cloudflare: "Cloudflare",
@@ -10,8 +9,6 @@ export type Key = keyof typeof names;
 export type Preferences = {
   fx: number;
   budget: number | null;
-  pro_fee: number;
-  pro_credit: number;
   neon_rate: number;
   trial_usd: number | null;
   overrides: Partial<Record<Key, number>>;
@@ -21,11 +18,9 @@ export type Preferences = {
   volume: number;
   subscription: number | null;
 };
-export type Day = { date: string; build: number; minutes: number; project: number; team: number; fee: number };
 type Evidence = {
   start?: string;
   end?: string;
-  days?: Day[];
   app?: number;
   trial?: number | null;
   workspace?: number;
@@ -138,28 +133,10 @@ export const subtotal = (b: CostBook, prod: boolean, trial: boolean) => {
     missing: b.missing + Number(missingAI) + Number(trial && b.trial == null),
   };
 };
-export function dailyForecast(b: CostBook, fraction: number) {
-  const days = b.rows.find((r) => r.key === "vercel")?.data.days ?? [];
-  if (!days.length) return null;
-  const scale = b.days / days.length;
-  const delta = sum(days, (d) => d.build) * (1 - fraction) * scale;
-  const project = sum(days, (d) => d.project) * scale - delta;
-  const team = sum(days, (d) => d.team) * scale - delta;
-  return team > 0
-    ? ((b.preferences.pro_fee + Math.max(0, team - b.preferences.pro_credit)) * Math.max(0, project)) / team
-    : 0;
-}
 export function evidence(r: Row) {
   const d = r.data;
   if (r.state !== "ok" && r.state !== "stale") return issues[r.state];
   switch (r.key) {
-    case "vercel":
-      return (
-        fmt(
-          sum(d.days ?? [], (x) => x.minutes),
-          0,
-        ) + " build CPU min"
-      );
     case "railway":
       return usd(d.app) + " API usage · " + usd(d.trial) + " trial";
     case "neon":

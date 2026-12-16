@@ -59,7 +59,6 @@ function ops(over: Partial<OperationsData> = {}): OperationsData {
     data: snapshot(),
     receivedAt: Date.parse("2026-11-30T18:00:02+00:00"),
     history: [],
-    deployments: null,
     busy: false,
     notice: null,
     refresh: jest.fn(),

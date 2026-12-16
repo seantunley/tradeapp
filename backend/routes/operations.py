@@ -13,7 +13,6 @@ from fastapi import APIRouter, Depends, Header, Query, Response, HTTPException
 from core import ops_alerts, ops_operator, ops_telemetry, client_performance
 from core.operations_store import IDENTITY, SchemaOutdated, store
 from core.operations_registry import provider_health
-from core.operations_deployments import deployments
 from pydantic import BaseModel, Field, StringConstraints
 from core.auth import require_admin, get_current_user
 from core.db import client
@@ -202,8 +201,8 @@ async def collect(*, background: bool = False):
                           **({"note": "one slow minute, not repeated: degraded only after two in a row"}
                              if api_slow_alone else {})},
                          {"id": "database", "status": db["status"], "source": database_probe_source(db, APP_ECONOMY_MODE)}] + providers,
-            "deployment": {"version": os.getenv("VERCEL_GIT_COMMIT_SHA") or os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"),
-                           "region": os.getenv("VERCEL_REGION") or os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION")},
+            "deployment": {"version": os.getenv("APP_COMMIT_SHA") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("GIT_COMMIT"),
+                           "region": os.getenv("RAILWAY_REPLICA_REGION") or os.getenv("RAILWAY_REGION")},
             # What this server can do: alerts need the operations store (incidents) and a webhook (sending); the
             # Security tab needs threat detection's routes (PRs #83/#85).
             # preview: these alerts are not yet watched from outside or certified (#38/#39/#41/#105); the console
@@ -546,9 +545,3 @@ async def operator_action(action_id: str, response: Response, _admin: dict = Dep
     if got is None:
         raise HTTPException(404, "No such action: it didn't happen, so it is safe to try again.")
     return got
-
-
-@router.get("/deployments")
-async def deployment_history(response: Response, _admin: dict = Depends(require_admin)):
-    response.headers["Cache-Control"] = "private, no-store"
-    return await deployments()

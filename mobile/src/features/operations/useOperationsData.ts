@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { hidden, useInsight } from "./noc/useInsight";
 import type { Phase } from "./model";
-import type { Deployments, HistoryPoint, IncidentAction, Snapshot } from "./types";
+import type { HistoryPoint, IncidentAction, Snapshot } from "./types";
 
 /** An id for one operator action (#111): a retry sends the same one, and after a timeout it is looked up. */
 function newActionId(): string {
@@ -39,15 +39,12 @@ export type OperationsData = {
   setScope?: (scope: ReadingScope) => void;
   historyFailed?: boolean;
   historyAt?: number | null;
-  deploymentsFailed?: boolean;
-  deploymentsAt?: number | null;
   phase: Phase;
   data: Snapshot | null;
   /** When the reading on screen arrived (device clock). */
   receivedAt: number | null;
   wallDatabaseTrend?: (number | null)[];
   history: HistoryPoint[];
-  deployments: Deployments | null;
   busy: boolean;
   notice: Notice | null;
   refresh: () => void;
@@ -74,8 +71,6 @@ export function useOperationsData(enabled: boolean): OperationsData {
     : scope.view === "topology" ? "?topology_minutes=" + scope.minutes : "");
   const log = useInsight<{points: HistoryPoint[]}>(enabled && ["overview", "performance"].includes(scope.view)
     ? "/api/operations/history" : null, SLOW_POLL_MS, measurement);
-  const releases = useInsight<Deployments>(enabled && scope.view === "infrastructure"
-    ? "/api/operations/deployments" : null, SLOW_POLL_MS, measurement);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -153,8 +148,7 @@ export function useOperationsData(enabled: boolean): OperationsData {
   const refresh = useCallback(() => {
     setRefreshKey((k) => k + 1);
     log.reload();
-    releases.reload();
-  }, [log.reload, releases.reload]);
+  }, [log.reload]);
 
   const act = useCallback(async (kind: IncidentAction, incidentId: string, reason?: string, instance?: string) => {
     setBusy(true);
@@ -207,6 +201,5 @@ export function useOperationsData(enabled: boolean): OperationsData {
 
   const phase: Phase = data ? (failing || expired ? "stale" : "live") : failing ? "unreachable" : "loading";
   return { phase, data, receivedAt, setScope, meter, history: log.data?.points ?? [], historyAt: log.receivedAt, historyFailed: log.failing,
-    deployments: releases.data, deploymentsAt: releases.receivedAt, deploymentsFailed: releases.failing,
     wallDatabaseTrend: trend?.points, busy, notice, refresh, act, retireStopped };
 }

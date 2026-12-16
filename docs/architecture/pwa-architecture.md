@@ -242,6 +242,10 @@ An address the app doesn't have renders `mobile/app/+not-found.tsx` ("Page not f
 
 A service worker that fails to register, and web push that fails to register again at sign-in, are reported to the System log (`reportCaught`) instead of being dropped. The app still runs without them, as before. Install and push banner dismissals in private mode stay silent, with the reason in the code.
 
+## Vercel removed (#1265)
+
+The web app is served only by the static web Worker behind the gateway; `mobile/vercel.json` and the Vercel ignored-build script are removed. Its cache headers come from the web publisher, not the gateway.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -272,3 +276,4 @@ A service worker that fails to register, and web push that fails to register aga
 | 2026-12-16 | 3.20 | Pointed the PWA contract at the Cloudflare policy (#1174). |
 | 2026-12-16 | 3.21 | Unknown addresses show the branded not-found page (#415). Only this paragraph was checked. |
 | 2026-12-16 | 3.22 | Service worker and web push registration failures are reported (#323). Only this section was checked. |
+| 2026-12-16 | 3.23 | Web hosting without Vercel (#1265). Only this section was checked. |

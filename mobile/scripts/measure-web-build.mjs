@@ -51,7 +51,7 @@ const entry = linked.length && linked.length === entryScripts.size ? sizes(linke
 const otherScripts = entry ? sizes(scripts.filter(f => !entryScripts.has(f.name))) : null;
 const summary = process.argv.includes("--summary");
 const report = {
-  schema: 2, release: process.env.GITHUB_SHA || process.env.VERCEL_GIT_COMMIT_SHA || null,
+  schema: 2, release: process.env.GITHUB_SHA || null,
   note: "Exported bytes and compression estimates. Entry counts scripts linked by index.html. Browser transfer may differ.",
   entry, otherScripts, totals,
   ...(!summary && { largest: files.sort((a,b) => b.raw - a.raw || a.name.localeCompare(b.name)).slice(0, 25) }),
