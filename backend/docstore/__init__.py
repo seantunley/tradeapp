@@ -747,6 +747,47 @@ class AggCursor(Cursor):
 # connection, inside the same transaction as the change: a change can't commit without its audit entry.
 AUDIT_HOOK = None
 AUDIT_COLLECTION = "audit_events"
+# With no hook installed, a write is refused (#324): a script that opens the database and forgets
+# governance.run_script must fail, not change data with no audit entry. The only way past is to say so by name, with
+# allow_unaudited(reason) for a whole process (the test suites) or `with unaudited(reason):` for one step (the owner
+# job's schema record). Nothing in the server calls either.
+_UNAUDITED_PROCESS: Optional[str] = None
+_UNAUDITED: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("docstore_unaudited", default=None)
+
+
+class UnauditedWrite(RuntimeError):
+    """A write with no audit hook installed and no named reason to write unaudited (#324)."""
+
+
+def allow_unaudited(reason: str) -> None:
+    """Let this whole process write with no audit hook. For test suites only; `reason` says why."""
+    global _UNAUDITED_PROCESS
+    if not (reason or "").strip():
+        raise ValueError("allow_unaudited needs a reason")
+    _UNAUDITED_PROCESS = reason
+
+
+@contextlib.contextmanager
+def unaudited(reason: str):
+    """Writes in this block may go unaudited when no hook is installed. Name the reason; keep the block small."""
+    if not (reason or "").strip():
+        raise ValueError("unaudited needs a reason")
+    token = _UNAUDITED.set(reason)
+    try:
+        yield
+    finally:
+        _UNAUDITED.reset(token)
+
+
+def _refuse_unaudited(name: str, op: str) -> None:
+    # The one write the trail can't audit is its own entry: an insert into the audit table. An update, delete or drop
+    # of it is a change to the trail like any other, refused without a hook (#324 review).
+    if name == AUDIT_COLLECTION and op == "insert":
+        return
+    if AUDIT_HOOK is None and _UNAUDITED.get() is None and _UNAUDITED_PROCESS is None:
+        raise UnauditedWrite(
+            f"docstore: {op} on {name} refused: no audit hook is installed. Run the script through "
+            "governance.run_script (or start governance) so the change is on the audit trail (#324).")
 # A field a collection works out from other fields of its document (#556), registered by the app with derive():
 # {collection name: fn(document) -> {field: value}}. This layer sets it on every insert, update and replace. Other
 # writers may not (an older release during a deploy or after a rollback, plain SQL, a replica session), so a stored
@@ -1246,7 +1287,10 @@ class Collection:
             raise _to_raise(e) from None
 
     async def _record(self, conn, op: str, pairs: list) -> None:
-        """Store the audit entries for a write, on the write's own connection and transaction."""
+        """Store the audit entries for a write, on the write's own connection and transaction. With no hook installed
+        the write is refused here, inside its transaction, so it rolls back (#324)."""
+        if pairs:
+            _refuse_unaudited(self.name, op)
         if AUDIT_HOOK is None or not pairs or self.name == AUDIT_COLLECTION:
             return
         audit = self.database[AUDIT_COLLECTION]
@@ -1502,9 +1546,12 @@ class Collection:
         went, in the same transaction (#296); the governance stores themselves can't be dropped."""
         if self.database._runtime_only:
             raise RuntimeError("Runtime may not drop collections")
-        audited = AUDIT_HOOK is not None
-        if audited and self.name in PROTECTED_FROM_DROP:
+        # The governance stores can't be dropped through docstore at all, with or without a hook or an opt-out
+        # (#324 review): the check stands on its own, before anything that depends on the hook.
+        if self.name in PROTECTED_FROM_DROP:
             raise RuntimeError(f"{self.name} is a governance store and can't be dropped")
+        _refuse_unaudited(self.name, "drop")
+        audited = AUDIT_HOOK is not None
         if audited:
             await self.database[AUDIT_COLLECTION]._conn_pool()  # the audit table exists before the transaction
         pool = await self._pool.get()

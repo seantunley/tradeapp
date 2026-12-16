@@ -37,6 +37,17 @@ describe("app error reports", () => {
     expect(JSON.stringify(reports(fetchMock))).not.toContain("SECRETVIN");
   });
 
+  test("reportCaught reports a caught error with what was being done, and hands back the fallback (#323)", async () => {
+    const fetchMock = jest.fn(async () => answer(202, { ok: true }));
+    const { report } = loadApi(fetchMock);
+    await expect(Promise.reject(new Error("no handler for this link")).catch(report.reportCaught("open a listing"))).resolves.toBeUndefined();
+    await expect(Promise.reject(new Error("storage gone")).catch(report.reportCaught("read the scanned licence disc", null))).resolves.toBeNull();
+    await settle();
+    expect(reports(fetchMock).map((r: any) => [r.kind, r.action, r.message])).toEqual([
+      ["unhandled", "open a listing", "no handler for this link"],
+      ["unhandled", "read the scanned licence disc", "storage gone"]]);
+  });
+
   test("no answer at all is reported as status 0; a refusal (403) and a cancelled request are not", async () => {
     const abort = Object.assign(new Error("Aborted"), { name: "AbortError" });
     const fetchMock = jest.fn(async (url: any) => {

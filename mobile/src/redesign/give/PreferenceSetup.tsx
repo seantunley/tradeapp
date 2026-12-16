@@ -42,7 +42,7 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
   }, []);
   const toggleSound = () => {
     setMuted(!muted);
-    void AsyncStorage.setItem(muteKey, muted ? "0" : "1").catch(() => {});
+    void AsyncStorage.setItem(muteKey, muted ? "0" : "1").catch(() => {});  // silent-ok: a sound preference: the toggle already shows it, only the next start forgets it
   };
   function choose(key: string, pass: boolean) {
     const next = changePick(draft, key, pass);

@@ -620,6 +620,152 @@ def test_a_stale_recovery_cannot_undo_an_acceptance_and_a_late_acceptance_is_kep
     assert stale["hold"]["open"] and "alerted_at" not in stale["hold"]
 
 
+def test_an_accepted_reorder_that_cannot_be_stored_keeps_its_guid_and_is_never_resent(monkeypatch):
+    """#326 review 3: the supplier accepts, then storing the acceptance fails (a thrown write or commit, not a moved
+    record). The returned guid is kept on the record under this dispatch's own token and staff are told; later
+    checks, and the recovery that calls it unknown, never send it again."""
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        await db.submissions.insert_one(_car("NOSAVE", auto_reorder=_claimed()))
+        subs = db.submissions
+        real = subs.update_one
+        refused = []
+
+        async def refuse_the_acceptance(query, update, *a, **k):
+            if (update.get("$set") or {}).get(f"{P}.auto_reorder.state") == "accepted" and not refused:
+                refused.append(1)
+                raise ConnectionError("database connection lost")
+            return await real(query, update, *a, **k)
+        monkeypatch.setattr(subs, "update_one", refuse_the_acceptance)
+        await cartrust_reorder.check("NOSAVE")
+        monkeypatch.setattr(subs, "update_one", real)
+        kept = (await _report(db, "NOSAVE"))["auto_reorder"]
+        # much later: the recovery calls it unknown, and further checks send nothing
+        await subs.update_one({"id": "NOSAVE"}, {"$set": {f"{P}.auto_reorder.dispatch_at": _ago(30),
+                                                          f"{P}.hold.due_at": _ago(1)}})
+        for _ in range(3):
+            await cartrust_reorder.check("NOSAVE")
+            await cartrust_reorder.drain()
+        return refused, kept, (await _report(db, "NOSAVE"))["auto_reorder"], {e["id"] for e in await _emails(db)}, \
+            await db.audit_findings.count_documents({"rule": "ownership_reorder_late_ack"})
+
+    refused, kept, later, emails, findings = run(monkeypatch, scenario)
+    assert refused == [1] and supplier.orders == [VIN]          # one paid call, never a second
+    assert kept["state"] == "dispatching" and kept["late_ack"]["client_guid"] == "re-1"
+    assert later["state"] == "unknown" and later["late_ack"]["client_guid"] == "re-1"
+    assert "ownership-reorder-late-ack:NOSAVE" in emails and findings == 1
+
+
+def test_an_accepted_reorder_recovers_its_guid_even_when_the_first_recovery_read_fails_too(monkeypatch, caplog):
+    """#326 review 4: the accepted write fails and the same outage fails the first read of the recovery as well. The
+    guid is logged at once, the recovery tries again, and it is kept on the record; nothing is sent again."""
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        await db.submissions.insert_one(_car("OUTAGE", auto_reorder=_claimed()))
+        subs = db.submissions
+        real_update, real_read = subs.update_one, cartrust_reorder._read
+        broken = []
+
+        async def refuse_the_acceptance(query, update, *a, **k):
+            if (update.get("$set") or {}).get(f"{P}.auto_reorder.state") == "accepted" and not broken:
+                broken.append("write")
+                raise ConnectionError("database connection lost")
+            return await real_update(query, update, *a, **k)
+
+        async def read(sub_id):
+            if broken == ["write"]:  # the first read after the failed write: still down
+                broken.append("read")
+                raise ConnectionError("database connection lost")
+            return await real_read(sub_id)
+        monkeypatch.setattr(subs, "update_one", refuse_the_acceptance)
+        monkeypatch.setattr(cartrust_reorder, "_read", read)
+        await cartrust_reorder.check("OUTAGE")
+        monkeypatch.setattr(subs, "update_one", real_update)
+        monkeypatch.setattr(cartrust_reorder, "_read", real_read)
+        await cartrust_reorder.check("OUTAGE")
+        return broken, (await _report(db, "OUTAGE"))["auto_reorder"]
+
+    broken, auto = run(monkeypatch, scenario)
+    assert broken == ["write", "read"] and supplier.orders == [VIN]
+    assert auto["late_ack"]["client_guid"] == "re-1"
+    assert any("re-1" in r.getMessage() and "recovering" in r.getMessage() for r in caplog.records)
+
+
+def test_a_cancellation_after_the_acceptance_keeps_its_guid_and_still_cancels(monkeypatch):
+    """#326 review 4: the worker is cancelled while the acceptance is being stored (a shutdown). The guid is kept on
+    the record before the cancellation goes on, and later checks send nothing."""
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        await db.submissions.insert_one(_car("STOP", auto_reorder=_claimed()))
+        subs = db.submissions
+        real = subs.update_one
+        cancelled = []
+
+        async def cancel_the_acceptance(query, update, *a, **k):
+            if (update.get("$set") or {}).get(f"{P}.auto_reorder.state") == "accepted" and not cancelled:
+                cancelled.append(1)
+                raise asyncio.CancelledError()
+            return await real(query, update, *a, **k)
+        monkeypatch.setattr(subs, "update_one", cancel_the_acceptance)
+        went_on = False
+        try:
+            await cartrust_reorder.check("STOP")
+        except asyncio.CancelledError:
+            went_on = True
+        monkeypatch.setattr(subs, "update_one", real)
+        kept = (await _report(db, "STOP"))["auto_reorder"]
+        await subs.update_one({"id": "STOP"}, {"$set": {f"{P}.auto_reorder.dispatch_at": _ago(30),
+                                                        f"{P}.hold.due_at": _ago(1)}})
+        for _ in range(2):
+            await cartrust_reorder.check("STOP")
+        return went_on, kept, (await _report(db, "STOP"))["auto_reorder"]
+
+    went_on, kept, later = run(monkeypatch, scenario)
+    assert went_on and supplier.orders == [VIN]
+    assert kept["late_ack"]["client_guid"] == "re-1"
+    assert later["state"] == "unknown" and later["late_ack"]["client_guid"] == "re-1"
+
+
+def test_an_accepted_reorder_whose_commit_answer_is_lost_is_kept_as_accepted_once(monkeypatch):
+    """The acceptance and its event commit, then the answer is lost: the dispatch's own token shows it was stored, so
+    nothing more is written, no reconciliation is raised and there is one named event."""
+    from core import business_events
+    supplier, _ = _setup(monkeypatch)
+
+    async def scenario(db, callback):
+        import contextlib
+        await _dealer(db)
+        await db.submissions.insert_one(_car("LOST", auto_reorder=_claimed()))
+        real = business_events.change
+        lost = []
+
+        @contextlib.asynccontextmanager
+        async def commit_then_lose_the_answer(*cols):
+            async with real(*cols):
+                yield
+            if not lost:
+                lost.append(1)
+                raise ConnectionError("connection lost after COMMIT")
+        monkeypatch.setattr(business_events, "change", commit_then_lose_the_answer)
+        await cartrust_reorder.check("LOST")
+        monkeypatch.setattr(business_events, "change", real)
+        await cartrust_reorder.check("LOST")
+        return lost, (await _report(db, "LOST"))["auto_reorder"], \
+            await db.audit_events.count_documents({"event": "report.ordered", "entity_id": "LOST"}), \
+            await db.audit_findings.count_documents({"rule": "ownership_reorder_late_ack"})
+
+    lost, auto, events, findings = run(monkeypatch, scenario)
+    assert lost == [1] and supplier.orders == [VIN]
+    assert auto["state"] == "accepted" and auto["client_guid"] == "re-1" and "late_ack" not in auto
+    assert events == 1 and findings == 0
+
+
 def test_owners_arriving_during_an_ambiguous_dispatch_do_not_close_it_unreconciled(monkeypatch):
     supplier, _ = _setup(monkeypatch)
 

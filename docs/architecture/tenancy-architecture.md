@@ -251,6 +251,10 @@ A photo link is the only download link a regional manager can use. It is tied to
 
 The initial home dealership determines lock order only. The locked user row must still name that dealership and role or issuance fails with 409. A suspension committed before the dealership lock is visible to the eligibility check. The final profile continues to use the checked dealership projection. This path adds no shared account or dealership cache.
 
+## The write guard opens the audit table (#326)
+
+`tenancy.WRITE_COLLECTIONS` includes `audit_events`, so `write_guard` opens the trail before its transaction and the named events written inside it commit with the dealer's change. The reach check and the dealership lock are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -286,3 +290,4 @@ The initial home dealership determines lock order only. The locked user row must
 | 2026-12-16 | 3.23 | A legacy dealer's first dealership re-seals their bound identity numbers (#363). Only the record identity section was checked. |
 | 2026-12-16 | 3.24 | Route tenant filter review, runtime privileges and the row-level security evaluation (#365). Only that section was checked. |
 | 2026-12-16 | 3.25 | A first dealership is not linked when an identity value fails verification; every identity field is matched (#363 review). Only the record identity section was checked. |
+| 2026-12-16 | 3.26 | write_guard opens the audit table for named events (#326). Only this section was checked. |

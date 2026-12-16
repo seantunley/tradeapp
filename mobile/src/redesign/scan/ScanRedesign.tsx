@@ -386,7 +386,7 @@ export function ScanRedesign() {
   const onBarcode = (raw: string) => {
     if (reading.current || !raw?.trim() || Date.now() - openedAt.current < SETTLE_MS) return;
     read("live", async (current, auth) => {
-      const shot = await still().catch(() => null);
+      const shot = await still().catch(() => null);  // silent-ok: no still frame: the code read is sent without its photo
       // Re-scan, the screen hidden or left, or another session while the still was taken: nothing is sent.
       return current() ? decodeRaw(raw, dataUrl(shot ?? undefined), auth) : null;
     });

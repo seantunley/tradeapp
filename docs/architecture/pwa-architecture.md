@@ -238,6 +238,10 @@ Previously opened tabs can still request a lazy script from the prior indexed re
 
 An address the app doesn't have renders `mobile/app/+not-found.tsx` ("Page not found", Go to Home, Help & support). `+not-found` is in the root layout's public routes (`mobile/app/_layout.tsx`), so the installed app and the browser show it signed in or out instead of jumping to Home or sign-in. The expo-router sitemap route is off (`app.json`), so `/_sitemap` shows the same page.
 
+## Service worker and web push failures are reported (#323)
+
+A service worker that fails to register, and web push that fails to register again at sign-in, are reported to the System log (`reportCaught`) instead of being dropped. The app still runs without them, as before. Install and push banner dismissals in private mode stay silent, with the reason in the code.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -267,3 +271,4 @@ An address the app doesn't have renders `mobile/app/+not-found.tsx` ("Page not f
 | 2026-12-16 | 3.19 | Open tabs during a web switch (#1201, #1202, scoped review). |
 | 2026-12-16 | 3.20 | Pointed the PWA contract at the Cloudflare policy (#1174). |
 | 2026-12-16 | 3.21 | Unknown addresses show the branded not-found page (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.22 | Service worker and web push registration failures are reported (#323). Only this section was checked. |

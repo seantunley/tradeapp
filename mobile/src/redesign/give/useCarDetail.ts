@@ -90,7 +90,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     // Only opened detail screens opt in. Placing a cover, a prefetch or a late result from a switched account
     // must never be registered as a view. A failed view request doesn't block opening the car.
     void apiFetch(`/api/cover/views/${encodeURIComponent(id)}`, { method: "PUT", generation: current.generation })
-      .catch(() => {});
+      .catch(() => {});  // silent-ok: apiFetch reports a failed request; a missed view never blocks opening the car
   }, [acting, current, focused, id, recordView]);
   const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
 

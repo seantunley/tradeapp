@@ -63,7 +63,7 @@ let queue: Promise<unknown> = Promise.resolve();
 /** Run `op` after every storage operation queued before it. */
 function serial<T>(op: () => Promise<T>): Promise<T> {
   const next = queue.then(op);
-  queue = next.catch(() => null);
+  queue = next.catch(() => null);  // silent-ok: the caller gets this promise and its error; this copy only keeps the queue going
   return next;
 }
 

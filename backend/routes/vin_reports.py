@@ -279,6 +279,8 @@ async def order_vin_report(
             raise HTTPException(409, "This request was already used for a different report.")
         return {"order": _for(current, replay), "async_pending": replay.get("status") == "pending", "replayed": True}
 
+    # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
+    await business_events.prepare("vin_report_orders", *billing_capture.tables())
     # Dispatch to the appropriate vendor.
     result: Optional[dict[str, Any]] = None
     error: Optional[str] = None
@@ -437,7 +439,8 @@ async def order_vin_report(
         raise HTTPException(502 if transient else 404, failed_message({**base_row, **failed}))
 
     # Success: record the result.
-    async with billing_capture.atomic():  # the delivery and its charge commit together (billing, #863)
+    # The delivery, its charge (billing, #863) and its named event (#326) commit together.
+    async with business_events.change("vin_report_orders", *billing_capture.tables()), billing_capture.atomic():
         done = await db.vin_report_orders.update_one(
             {"id": order_id, "status": "pending"},
             {"$set": {"status": "completed", "result_data": result, "completed_at": now_utc()}},
@@ -446,12 +449,11 @@ async def order_vin_report(
             # Cancelled while the vendor was answering: a stale completion is dropped.
             raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
         await billing_capture.report(entry["id"], order_id, dealer_id, current)
+        row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
+        await business_events.emit_paid("report.ordered", f"VIN report ordered for a {make}", "vin_report_orders", order_id,
+                                        dealership_id=(row or {}).get("dealership_id"), kind="vin_report", make=make,
+                                        status=(row or {}).get("status"))
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
-
-    row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
-    await business_events.emit("report.ordered", f"VIN report ordered for a {make}", "vin_report_orders", order_id,
-                               dealership_id=(row or {}).get("dealership_id"), kind="vin_report", make=make,
-                               status=(row or {}).get("status"))
     return {"order": _for(current, row)}
 
 

@@ -227,9 +227,7 @@ export function MobileOverlays({ view }: { view: VehicleDetailView }) {
           try {
             const fresh = await apiFetch(`/api/submissions/${sub!.id}`);
             setSub(fresh.submission ?? fresh);
-          } catch {
-            /* non-fatal */
-          }
+          } catch { /* silent-ok: apiFetch reports a failed request; pull to refresh loads it again */ }
         }}
       />
     </>

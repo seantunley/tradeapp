@@ -26,6 +26,7 @@ import { HomeAnalytics } from "./HomeAnalytics";
 import { useHomeAnalytics } from "./dashboardAnalytics";
 import type { LookupForm } from "./TuLookupSheet";
 import { NO_AGENT, type Home } from "./useHome";
+import { reportCaught } from "@/src/utils/reportError";
 
 const Lookup = React.lazy(() => import("./TuLookupSheet"));
 const same = (a: string, b: string) => !!a && a.toUpperCase().replace(/[^A-Z0-9]/g, "") === b.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -151,7 +152,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     if (!form) return;
     away.current = null;
     let live = true;
-    takeScannedDisc(owner, "tuLookup").catch(() => null)
+    takeScannedDisc(owner, "tuLookup").catch(reportCaught("read the scanned licence disc", null))
       .then(d => live && showLookup(afterScan(form, d)));
     return () => { live = false; };
   }, [owner]));

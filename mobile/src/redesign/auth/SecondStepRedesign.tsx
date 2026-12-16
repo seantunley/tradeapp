@@ -16,6 +16,7 @@ import { heading, TYPE } from "../fonts";
 import { C, radius } from "../tokens";
 import { Btn, Field } from "../ui";
 import { Labelled, TextLink } from "./parts";
+import { reportCaughtWithoutDetail } from "@/src/utils/reportError";
 
 const text = [TYPE.textMd, { color: C.white }];
 const sub = [TYPE.textSm, { color: C.sand }];
@@ -43,7 +44,7 @@ function SetupBlock({ setup }: { setup: TotpSetup }) {
       <View style={{ flexDirection: "row", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
         <TextLink size={14} label="Copy key" onPress={() => Clipboard.setStringAsync(setup.secret)} />
         {Platform.OS !== "web" ? (
-          <TextLink size={14} label="Open in authenticator app" onPress={() => Linking.openURL(setup.otpauth_uri).catch(() => undefined)} />
+          <TextLink size={14} label="Open in authenticator app" onPress={() => Linking.openURL(setup.otpauth_uri).catch(reportCaughtWithoutDetail("open the authenticator app"))} />
         ) : (
           <TextLink size={14} label="Copy set-up link" onPress={() => Clipboard.setStringAsync(setup.otpauth_uri)} />
         )}

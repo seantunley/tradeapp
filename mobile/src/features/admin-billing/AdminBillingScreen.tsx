@@ -110,7 +110,7 @@ export default function AdminBillingScreen() {
           if (st.last_pass_ok === false) toast.warning("The sync failed", st.last_error || undefined);
           return;
         }
-      } catch { /* a failed read is tried again below */ }
+      } catch { /* silent-ok: a failed read is tried again below */ }
       if (closed.current) return;
       if (tries >= POLL_TRIES) {
         setSyncing(false);

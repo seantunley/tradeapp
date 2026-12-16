@@ -220,7 +220,8 @@ async def _car_stock_lock(sub_id: Optional[str], dealership_id: Optional[str], c
     never interleave: each re-reads under the locks and sees the other's committed result."""
     import docstore
     from routes.submission_edits import cover_state_lock
-    await docstore.prepare(db, ["submissions", "stock_items", trash.TRASH])  # before the transaction takes its connection
+    # Before the transaction takes its connection; the audit table too, for the named events written inside it (#326).
+    await docstore.prepare(db, ["submissions", "stock_items", trash.TRASH, "audit_events"])
     async with write_guard(dealership_id, current):
         # Every caller needs a manager. The session's flag was read when the request started; write_guard has just
         # locked the user row, so an admin removing the right meanwhile has committed or waits (#1137).
@@ -469,10 +470,10 @@ async def transfer_to_stock(
         )
         if linked.matched_count != 1:
             raise HTTPException(409, "This vehicle changed while it was being moved into stock. Try again.")
+        await business_events.emit("stock.transferred", f"Submission {sid} moved into stock as {stock_number}", "stock_items",
+                                   new_id, dealership_id=doc.get("dealership_id"), submission_id=sid,
+                                   target_sell_price_zar=doc.get("target_sell_price_zar"))
     logging.info("stock.transfer: submission %s → stock %s (%s)", sid, new_id, stock_number)
-    await business_events.emit("stock.transferred", f"Submission {sid} moved into stock as {stock_number}", "stock_items", new_id,
-                               dealership_id=doc.get("dealership_id"), submission_id=sid,
-                               target_sell_price_zar=doc.get("target_sell_price_zar"))
     return {
         "id": new_id,
         "submission_id": sid,
@@ -537,8 +538,9 @@ async def untransfer_from_stock(
         )
         if unlinked.matched_count != 1:
             raise HTTPException(409, "This vehicle changed while it was being moved out of stock. Try again.")
+        await business_events.emit("stock.returned", f"Submission {sid} moved out of stock", "stock_items", stock_id,
+                                   submission_id=sid)
     logging.info("stock.untransfer: submission %s ← stock %s", sid, stock_id)
-    await business_events.emit("stock.returned", f"Submission {sid} moved out of stock", "stock_items", stock_id, submission_id=sid)
     return {"submission_id": sid, "removed_stock_id": stock_id}
 
 
@@ -736,9 +738,9 @@ async def mark_sold(
         sold = await db.stock_items.update_one({"id": sid, "sold": {"$ne": True}}, {"$set": update})
         if sold.matched_count != 1:
             raise HTTPException(409, "This vehicle changed while it was being marked sold. Try again.")
+        await business_events.emit("stock.sold", f"Stock car {sid} sold for {business_events.rand(body.sale_price_zar)}",
+                                   "stock_items", sid, sale_price_zar=body.sale_price_zar, days_to_sell=days_to_sell)
     logging.info("stock.mark_sold: %s sold for R%s", sid, body.sale_price_zar)
-    await business_events.emit("stock.sold", f"Stock car {sid} sold for {business_events.rand(body.sale_price_zar)}", "stock_items", sid,
-                               sale_price_zar=body.sale_price_zar, days_to_sell=days_to_sell)
     return {"id": sid, **update}
 
 

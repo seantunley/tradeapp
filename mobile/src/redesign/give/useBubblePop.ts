@@ -8,6 +8,6 @@ export function useBubblePop() {
   return (vote: number | undefined) => {
     const player = vote === 2 ? star : vote === 1 ? pop : drop;
     if (!player.isLoaded) return;
-    void player.seekTo(0).then(() => player.play()).catch(() => {});
+    void player.seekTo(0).then(() => player.play()).catch(() => {});  // silent-ok: a feedback sound that will not play changes nothing on screen
   };
 }

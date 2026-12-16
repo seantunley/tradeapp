@@ -126,6 +126,10 @@ Server decode events origin server, no user/platform, result barcode/ocr/no_read
 
 Validate camera permission denial, WASM asset missing, native/web browser variants, glare/rotation/cropped/oversize synthetic disc, barcode vs OCR and wrong plate/register field, queue/timeout accounting, no OCR key, corrected attach permission, exact user/dealer scope, concurrent link create and post/take, expired link, loss of take response, SMS unavailable, telemetry field rejection, quota and purge, median/count separation. Tests: [test_scan_links.py](../../backend/tests_docstore/test_scan_links.py), [test_scan_events.py](../../backend/tests_docstore/test_scan_events.py), [redesignScan.test.tsx](../../mobile/__tests__/redesignScan.test.tsx), [redesignScanWeb.test.tsx](../../mobile/__tests__/redesignScanWeb.test.tsx), [scanMetrics.test.tsx](../../mobile/__tests__/scanMetrics.test.tsx). No execution or device/browser proof. Inspect camera/decoder error first, confirm WASM build, distinguish no_read from busy/AI unavailable, offer manual correction rather than unbounded retries. Never disclose raw disc or OCR prompts containing actual customer images in tickets. See [PWA](pwa-architecture.md), [media](media-architecture.md), [security](security-architecture.md).
 
+## Scanning failures that are reported or explained (#323)
+
+A scanned disc that can't be read back from storage on the form that asked for it is reported. Scan measurements, a frame the reader can't decode, a refused zoom and a missing still frame stay silent, each with its reason in the code (`silent-ok`): none of them stops a scan.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -136,3 +140,4 @@ Validate camera permission denial, WASM asset missing, native/web browser varian
 | 2026-12-14 | 1.3 | Documented the native handoff to Submit and Back from the newly submitted vehicle (#1064). |
 | 2026-12-14 | 1.4 | Documented the phone browser and PWA chooser, cancellation and lifetime of the selected image (#1070). |
 | 2026-12-16 | 1.5 | Entry from the TransUnion value lookup, and Type it back to the caller (#1231). Review limited to this change. |
+| 2026-12-16 | 1.6 | Scanning catches reported or explained (#323). Only this section was checked. |

@@ -151,9 +151,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
     try {
       const viewer = frame.current?.contentWindow;
       if (viewer) { viewer.print(); return; }
-    } catch {
-      // Some browsers isolate their PDF viewer. Open the same file with its print toolbar.
-    }
+    } catch { /* silent-ok: some browsers isolate their PDF viewer; the file opens with its print toolbar below */ }
     window.open(url, "_blank", "noopener,noreferrer");
   };
   return (

@@ -38,9 +38,7 @@ export class ReadMeter {
           try {
             row.bytes += new TextEncoder().encode(JSON.stringify(value)).length;
             row.sized++;
-          } catch {
-            // Byte size is optional. A platform limitation must never fail the read.
-          }
+          } catch { /* silent-ok: byte size is optional; a platform limitation must never fail the read */ }
         }
         this.totals.set(view, row);
         this.watchers.forEach((fn) => fn());

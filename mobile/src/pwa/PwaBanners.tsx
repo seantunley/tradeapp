@@ -50,7 +50,7 @@ function InstallBanner() {
   if (!user || hidden || (state !== "prompt" && state !== "ios" && state !== "android-chrome")) return null;
 
   const dismiss = () => {
-    try { window.localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* private mode */ }
+    try { window.localStorage.setItem(DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
     setHidden(true);
   };
   const install = async () => { if (await promptInstall()) setHidden(true); };
@@ -108,7 +108,7 @@ function PushBanner() {
   if (!user || hidden || state !== "default" || installShowing) return null;
 
   const dismiss = () => {
-    try { window.localStorage.setItem(PUSH_DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* private mode */ }
+    try { window.localStorage.setItem(PUSH_DISMISS_KEY, String(Date.now() + DISMISS_DAYS * 864e5)); } catch { /* silent-ok: private mode blocks storage; the banner still hides for this visit */ }
     setHidden(true);
   };
   const turnOn = async () => {

@@ -38,6 +38,7 @@ import { VinReportsRedesign } from "@/src/redesign/vin/VinReportsRedesign";
 import { withoutSource } from "@/src/utils/dataSources";
 import { isVin, typedVin, VIN_RULE } from "@/src/utils/vin";
 import { sastLocaleString } from "@/src/utils/sast";
+import { reportCaught } from "@/src/utils/reportError";
 
 type ReportEntry = {
   id: string;
@@ -172,7 +173,7 @@ function VinReportsNewScreen() {
         if (scannedPlate) {
           setCtPlate((prev) => prev || scannedPlate.toUpperCase());
         }
-      } catch { /* no-op */ }
+      } catch (caught) { reportCaught("read the scanned licence disc")(caught); }
     })();
   }, [makes, selectedMake, owner]));
 
@@ -257,7 +258,7 @@ function VinReportsNewScreen() {
     // Confirm before ordering (APP-3: one tap used to order immediately). The guard is taken before the dialog, so two
     // confirms can't each send an order (#510 review).
     orderingRef.current = true;
-    const ok = await confirmAsync(`Order ${entry.label}?`, "TradeAPP asks the provider for this report now.", "Order report").catch(() => false);
+    const ok = await confirmAsync(`Order ${entry.label}?`, "TradeAPP asks the provider for this report now.", "Order report").catch(() => false);  // silent-ok: a confirm dialog that fails to open means no order, the same as Cancel
     if (!ok) { orderingRef.current = false; return; }
     // One attempt per press: its own key and a payload that never changes, so Try again can't order twice (#244).
     await runAttempt({

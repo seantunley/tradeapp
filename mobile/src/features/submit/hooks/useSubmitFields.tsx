@@ -158,9 +158,7 @@ export function useSubmitFields() {
     try {
       const res = await apiFetch("/api/drafts");
       setDrafts(Array.isArray(res?.drafts) ? res.drafts : []);
-    } catch {
-      // Silent — drafts list is a convenience, not a blocker.
-    } finally {
+    } catch { /* silent-ok: apiFetch reports a failed request; the drafts list is a convenience, not a blocker */ } finally {
       setDraftsLoading(false);
     }
   }, []);
