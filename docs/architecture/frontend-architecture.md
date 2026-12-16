@@ -646,6 +646,30 @@ flowchart TD
   E -->|Allowed| G[Render current detail and eligible actions]
 ```
 
+## Preparing the next Give cover car (#1237)
+
+The [thumbnail reader](../../mobile/src/redesign/submissions/listThumbnails.ts) shares a total of 96 entries and 4 MiB of encoded images. Waiting reserves half of each limit. Given, Declined and the shared paged lists each reserve a sixth. Waiting has first use of spare space. Each Give Cover response replaces its own group in feed order. Each request offers only its group's keys and keeps that snapshot until the response arrives. A late Declined response therefore cannot evict the reserved Waiting images. Larger images can exhaust the byte allowance before the entry limit.
+
+[Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) uses the same bounded in-memory image map as My Valuations for Waiting, Given and Declined (#1240). It restores confirmed images before the pager selects a preview. Only a successful detail with a following vehicle schedules preparation. The app requests an idle callback with a 250 ms timeout or uses a 32 ms timer where idle callbacks are unavailable. Leaving the detail cancels pending work. An earlier tap still opens the selected feed row.
+
+The list thumbnail is independent of originals and display copies in private R2. If [#148](https://github.com/seantunley/tradeapp/issues/148) moves thumbnails to links, revisit both preview paths before changing the feed. Remote links currently wait for selection to avoid speculative requests and access grants.
+
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps one inline image ready in Waiting. Once [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) opens successfully, the detail pager prepares the next vehicle from its original sequence of IDs. Both rows must still be in the current feed. [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) renders only the selected list fields off-screen, with no accessible controls or detail read. Next reuses that opening by step and vehicle ID. Returning to a previous vehicle creates a fresh opening.
+
+```mermaid
+flowchart TD
+  A[Detail opened] --> B{Next car still listed}
+  B -->|Yes| C[Prepare one hidden summary]
+  B -->|No| D[No preview]
+  C -->|Next| E[Show matching summary]
+  C -->|Removed or session changed| D
+  E --> F{Fresh detail allowed}
+  F -->|Yes| G[Show controls and record view]
+  F -->|No| H[Remove summary and show error]
+```
+
+The summary uses the existing list thumbnail, reference, identity, mileage, condition and specifications. No new cache holds a detail response, signed URL, report, VIN or price. External thumbnails and inline strings above 512 KiB wait for selection. Changing session or dealership remounts the feed. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -759,4 +783,7 @@ flowchart TD
 | 2026-12-16 | 3.101 | Bounded desktop badge refresh across navigation (#1199). |
 | 2026-12-16 | 3.102 | Market cards and explicit site links (#1203, scoped review). |
 | 2026-12-16 | 3.103 | Phone vehicle opening and gallery behaviour (#1230). |
-| 2026-12-16 | 3.104 | Phone navigation and direct entry to monitoring consoles (#1244). |
+| 2026-12-16 | 3.104 | Preparing the next phone feed car and retaining the selected image (#1237). |
+| 2026-12-16 | 3.105 | Idle preparation and session-scoped thumbnail reuse (#1237, #1240). |
+| 2026-12-16 | 3.106 | Reserved Waiting capacity and per-list image keys (#1240 review). |
+| 2026-12-16 | 3.107 | Phone navigation and direct entry to monitoring consoles (#1244). |

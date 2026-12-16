@@ -33,6 +33,7 @@ import { Back, Btn, Callout, Row, Rows, Tag } from "../ui";
 import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
+import { conditionLabel } from "../vehicle/model";
 import { CoverCarDesktop } from "./CoverCarDesktop";
 import { TrustReportSheet } from "../TrustReportSheet";
 import { carTitle, CoverAction } from "./OpenCar";
@@ -41,16 +42,21 @@ import { useCarDetail, type CarDetail } from "./useCarDetail";
 const sand = [TYPE.textSm, { color: C.sand }];
 
 // Only the current feed card can stand in. The full response owns all prices, reports and actions.
-function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; back: () => void }) {
+function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; back?: () => void }) {
+  const ahead = !back;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
+    if (ahead) return;
     const delay = setTimeout(() => setSlow(true), 900);
     return () => clearTimeout(delay);
-  }, []);
+  }, [ahead]);
+  const specs = listing && [listing.colour, listing.fuel_type, listing.transmission].filter(Boolean).join(" · ");
+  const condition = listing && conditionLabel(listing);
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={phone.frame}>
-      <PhoneHeader title="Give cover" back={back} />
-      <View testID="cover-car-loading" accessibilityState={{ busy: true }}>
+    <SafeAreaView edges={["top", "bottom"]} style={[phone.frame, ahead && s.ahead]}
+      pointerEvents={ahead ? "none" : "auto"} aria-hidden={ahead} importantForAccessibility={ahead ? "no-hide-descendants" : "auto"}>
+      {back ? <PhoneHeader title="Give cover" back={back} /> : null}
+      <View testID={ahead ? "next-car-preview" : "cover-car-loading"} accessibilityState={{ busy: true }}>
         <View style={{ height: 190, backgroundColor: HOME.panel }}>
           {listing?.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
             fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
@@ -60,8 +66,9 @@ function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; bac
             <Text style={phone.meta}>{listing.reference}</Text>
             <IdentityHeading car={listing} />
           </> : <View style={[s.placeholder, { width: "70%" }]} />}
+          {specs ? <Text style={phone.small}>{specs}</Text> : null}
+          {condition ? <Text style={phone.label}>Condition · {condition}</Text> : null}
           <View style={s.placeholder} />
-          <View style={[s.placeholder, { width: "85%" }]} />
           {slow ? <Text accessibilityLiveRegion="polite" style={phone.meta}>Checking the latest vehicle details…</Text> : null}
         </View>
       </View>
@@ -144,16 +151,28 @@ function CoverStatus({ d }: { d: CarDetail }) {
  * is a new page: its sheets, the report on show, the cover form and every request start fresh, and anything an earlier
  * opening started answers into a page that is gone (useCarDetail's writes and this page's PDFs check that).
  */
-export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDesk = false, feed }: {
+type Opening = {
   feed?: FeedOpening;
   id: string; opening: string; queue: string[]; openReportsOnLoad?: boolean; fromDesk?: boolean;
-}) {
+};
+
+export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) {
+  const { prepare, id, opening, feed } = props;
+  // A prepared opening has no detail id, write lock, view, history check or report work.
+  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare);
+  React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]);
+  if (prepare) return <PhoneOpening listing={prepare} />;
+  if (feed && d.loading) {
+    return <PhoneOpening back={feed.back} listing={feed.listing?.id === id ? feed.listing : undefined} />;
+  }
+  return <ActiveCar {...props} d={d} />;
+}
+
+function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, feed, d }: Opening & { d: CarDetail }) {
   const desk = useDesk();
   const router = useRouter();
   const backToDesk = useDeskBack(fromDesk);
   const now = useNow();
-  const d = useCarDetail(id, `${opening}#car`, true);
-  React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]); // Android hardware Back must honour the same write lock.
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
@@ -224,7 +243,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
   );
   if (!sub) {
     if (!desk && d.loading) {
-      return <PhoneOpening back={back} listing={feed?.listing?.id === id ? feed.listing : undefined} />;
+      return <PhoneOpening back={back} />;
     }
     const body = d.error && !ownStock ? (
       <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
@@ -276,6 +295,7 @@ export function CoverCar({ id, opening, queue, openReportsOnLoad = false, fromDe
 }
 
 const s = StyleSheet.create({
+  ahead: { ...StyleSheet.absoluteFill, opacity: 0 },
   placeholder: { height: 40, backgroundColor: HOME.panel, borderRadius: 10 },
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
