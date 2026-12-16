@@ -32,7 +32,7 @@ Opening [setup](../../mobile/src/redesign/give/PreferenceSetup.tsx) loads `GET /
 
 [The picker](../../mobile/src/redesign/give/MakePicker.tsx) orders makes by frequency in the loaded list at opening, then alphabetically. Page through ten at a time, swipe on the pager or search. Only search ignores spacing and accents. Storage, ranking and history use lower-case trimmed names with explicit aliases for VW, Mercedes, Mercedes Benz and Citroën. A new make appears even before [artwork](../../mobile/assets/pick-logos/SOURCE.md) is available. A badge never determines the vote.
 
-A like plays a short pop. A favourite plays a brighter double pop. A pass or removal plays a lower sound. The device remembers mute locally. Three original, synthesised mono WAV clips play via [browser audio](../../mobile/src/redesign/give/useBubblePop.web.ts) or [Expo Audio](../../mobile/src/redesign/give/useBubblePop.ts). No music, recording, background playback or server audio preference is involved.
+A like plays a short pop. A favourite plays a brighter double pop. A pass or removal plays a lower sound. The device remembers mute locally. Three original, synthesised mono WAV clips play via [browser audio](../../mobile/src/redesign/give/useBubblePop.web.ts) or [Expo Audio](../../mobile/src/redesign/give/useBubblePop.ts). No music, recording, background playback or server audio preference is involved. A sound that won't play (a browser blocking autoplay) and a mute choice that can't be saved stay silent on purpose, with the reason beside each in the code (`silent-ok`, #323): neither changes what the screen shows.
 
 ## Order and explanations
 
