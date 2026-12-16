@@ -24,6 +24,7 @@ from typing import Optional
 # Where a value can live. The cockpit shows the label.
 PLACES = {
     "railway": "Railway variable",
+    "billing_job": "Private billing backup job on Railway",
     "cockpit": "Installed in the cockpit (sealed in the database)",
     "cloudflare": "Cloudflare Worker secret",
     "github": "GitHub Actions secret",
@@ -157,7 +158,7 @@ ENTRIES: tuple = (
            variables=("BACKUP_RAILWAY_TOKEN", "BACKUP_RAILWAY_RETRY_TOKEN"), provider="Railway"),
     _entry("billing-recovery-deposit", "operations", "Billing recovery deposit",
            "The isolated billing job uses service references and a create-only archive key. The API reads receipts only.",
-           ("railway", "account"), "Rotate the job's deposit key in AWS and Railway. Verify both restores before revoking the previous key. Retain the wrapping key for all unexpired archives.",
+           ("billing_job", "account"), "Rotate the job's deposit key in AWS and Railway. Verify both restores before revoking the previous key. Retain the wrapping key for all unexpired archives.",
            provider="AWS"),
     _entry("backup-drill", "operations", "AWS development drill principal",
            "Invokes the isolated restore function only.",
