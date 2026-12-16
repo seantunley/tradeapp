@@ -446,6 +446,10 @@ Disable further releases with the repository switch. Roll back the static Worker
 
 The export runs once in the GitHub mobile job. Uploading the result uses no Workers Builds minutes. Active staging adds a short-lived artifact and a publish job. The disconnected fallback receives no automatic Git builds. The Vercel build skip rules apply only if Git is reconnected. Script executions, including navigation and video ranges, count against Workers usage. Static files are served by the asset store. No supplier is called by the export.
 
+## Development frontend recovery (#1176)
+
+The development publisher sets its output only after Cloudflare accepts a release. On enabled main runs the archive job then downloads that exact candidate and verifies the S3 copy before rotation. The active main run finishes, but a new push may replace a pending run. The archive checks the current main ref before writing to S3. An archive failure posts an Actions warning without blocking the Railway deploy. Retry only the current tip or dispatch CI on main to publish again. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
+
 ## Recovery rollout order (#1158, in review)
 
 Publish the recovery image by reviewed digest and keep both schedules disabled. Prove a copy and an independent restore, then verify an older point without moving the pointer. Connect the Operations reader before enabling media fallback. Provision a restricted second service on the approved release and exercise the test Worker without a DNS change. On rollback, disable routing first, then media fallback and schedules. Retain encrypted data and the matching keys for the approved window. None of these steps belongs in the ordinary API pre-deploy command.
@@ -468,6 +472,7 @@ Archive failures no longer block CI. Check the archive job summary and the S3 re
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | 3.44.1 | Protect the latest release and isolate archive failures from Railway (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
 | 2026-12-09 | 3.0 | Expanded source-level contracts, exact configuration, failure and validation details |

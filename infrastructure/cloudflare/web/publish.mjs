@@ -1,5 +1,5 @@
 // Direct upload of a prebuilt Expo export. No Cloudflare build or npm dependency.
-import { readFile, readdir } from "node:fs/promises";
+import { appendFile, readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -128,6 +128,7 @@ async function publish() {
   const head = execFileSync("git", ["ls-remote", "https://github.com/seantunley/tradeapp.git", "refs/heads/main"], { encoding:"utf8" }).split("\t")[0];
   if (head !== sha) throw new Error("A newer main commit exists. Refusing a stale deployment.");
   await request(script, "PUT", form);
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, "published=true\n");
   console.log("Published", worker, sha, Object.keys(manifest).length, "assets");
 }
 
