@@ -421,6 +421,10 @@ The incident test passes real collector signals through Operations evaluation an
 
 Run [gateway tests](../../infrastructure/cloudflare/worker.test.mjs) with [origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) for the bound 304 path and rule budget. [PWA tests](../../mobile/__tests__/pwa.test.tsx) block the write until after the page resolves and simulate a failed write. In an isolated database run test_login_guard.py, test_give_cover_lists.py and test_photo_display_copy.py for pending attempts, grouped counts, cancellation and retry. Confirm warm and cold timings separately after release with the same account scope and test car.
 
+## Development web cache checks (#1201, #1202)
+
+[Origin tests](../../infrastructure/cloudflare/web/origin.test.mjs) exercise current file precedence, exclusion of mutable files and loss of an old upload object. [Gateway tests](../../infrastructure/cloudflare/worker.test.mjs) cover private 200 and 304 responses with Origin variance and denial of mixed sensitive variants. The database-backed reconditioning fixture checks the actual image headers, missing grants, different dealerships and session revocation. Verify active gateway bindings separately from the repository test suite.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -442,3 +446,4 @@ Run [gateway tests](../../infrastructure/cloudflare/worker.test.mjs) with [origi
 | 2026-12-16 | 3.11 | Added independent policy, direct-invocation and streaming regressions (#1174). |
 | 2026-12-16 | 3.12 | Exercise frontend incident confirmation across delayed polls (#1176). |
 | 2026-12-16 | 3.13 | Cache and read regression checks (#1196, scoped review). |
+| 2026-12-16 | 3.14 | Development web cache checks (#1201, #1202, scoped review). |

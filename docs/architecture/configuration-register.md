@@ -413,6 +413,10 @@ Set `BACKUP_WEB_BUCKET` to the separate Cape Town web archive name on the develo
 
 The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a non-secret companion identifier. Rotating its credentials does not require changing the bucket name.
 
+## Development web release inputs (#1201, #1202)
+
+The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existing development Worker token for a read of the last published module before requesting the next asset session. It records a bounded list of public script and stylesheet fingerprints in a source comment. It adds no new secret or runtime binding. A missing or unreadable index produces a warning and a current-only release.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -454,6 +458,7 @@ The recovery reader entry in the secrets register lists `BACKUP_WEB_BUCKET` as a
 | 2026-12-16 | 2.30 | Register the web archive bucket as a non-secret reader setting (#1176). |
 | 2026-12-16 | 2.31 | A failed lookup records how it asked; the limit is unchanged (#1182). Only this row was checked. |
 | 2026-12-16 | 2.32 | Updated the Secrets register path to System against the desktop navigation in PR #1195. Only that path was checked. |
+| 2026-12-16 | 2.33 | Development web release inputs (#1201, #1202, scoped review). |
 
 
 ## Private cost dashboard · #1169

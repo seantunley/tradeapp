@@ -480,6 +480,24 @@ Archive failures no longer block CI. Check the archive job summary and the S3 re
 
 The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves header rules for the shell, scripts, manifest and versioned media. Remaining rules go to the largest fingerprinted assets first. Inspect the generated rules before publishing. From the public host, check that a conditional navigation can return a bodyless 304 with the original policy, and that a changed release returns fresh HTML. An export only updates the web service. Review the gateway diff and bindings separately before releasing the private photo policy. A browser must still contact the API for each access decision.
 
+## Web chunk continuity (#1201, #1202)
+
+A page may load a second JavaScript file after a web release has replaced the first one. The [publisher](../../infrastructure/cloudflare/web/publish.mjs) includes the previous export's exact hashed JavaScript and CSS paths when the corresponding bytes remain available. It stores only this export's list for next time. A first release seeds the index. Missing old bytes are removed and the upload session is retried once. Unknown file paths still return 404. No active tab is forcibly reloaded.
+
+```mermaid
+flowchart TD
+  W[Last published web module] --> I[Read public chunk index]
+  I --> M[Combine with current manifest]
+  C[Checked current export] --> M
+  M --> U[Request upload session]
+  U -->|Old bytes unavailable| R[Drop missing old files and retry once]
+  U -->|Available| F[Supply new bytes]
+  R --> F
+  F --> P[Publish with current index only]
+```
+
+Verify using two successive builds. Leave a tab on the first build, publish the next and open a previously unused lazy screen without reloading. Confirm that the prior shell and source maps are absent. The archive still contains the current export only.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -539,6 +557,7 @@ The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves he
 | 2026-12-16 | 3.47 | Add a Backup NOC route check and describe the risk of false alarms after rollback (#1185). |
 | 2026-12-16 | 3.48 | Use System for the Secrets register deployment check after PR #1195. Only the menu path changed. |
 | 2026-12-16 | 3.49 | Development cache release check (#1196, scoped review). |
+| 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
 
 
 ## Private cost dashboard · #1169

@@ -231,6 +231,10 @@ The focused administrator route loads the Backup NOC separately from dealer traf
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Open tabs during a web switch (#1201, #1202)
+
+Previously opened tabs can still request a lazy script from the prior indexed release, even on a cold service-worker cache. The server keeps only available hashed script and stylesheet references across that switch. The PWA still rejects missing responses. A signed image can revalidate at the browser HTTP layer only. The API stays outside Cache Storage, including during offline use.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -257,3 +261,4 @@ The focused administrator route loads the Backup NOC separately from dealer traf
 | 2026-12-15 | 3.16 | Worker read continuity for development (#1158). |
 | 2026-12-15 | 3.17 | Private backup evidence (#1168, scoped review). |
 | 2026-12-16 | 3.18 | Background writes, fingerprinted assets and v3 cache eligibility (#1196). |
+| 2026-12-16 | 3.19 | Open tabs during a web switch (#1201, #1202, scoped review). |
