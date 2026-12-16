@@ -166,6 +166,11 @@ quote. It is kept as an answer without a price, so it is not paid for again, and
 left alone. Only a bounded log line records it, with no figures or codes. Quote acceptance and reuse apply the
 same rule to stored rows (`quote_problem`, `_misfits`). A lookup by the VIN is unchanged.
 
+How the car was found is kept with its value: `tu_values_found_by` is `mm_code` or `vin`
+([`found_by`](../../backend/services/tu_valuation.py)), written with the last good valuation by a priced lookup
+and by submission with an accepted quote. An answer without a price leaves it alone, like the figures. A quote
+logged before the code was recorded doesn't say, so the field is left unset. No supplier call is added.
+
 The VIN's "no car" is kept before the code is paid for: on the car, in the same conditional write that confirms
 the request still holds the claim and the car still has that code (otherwise 409 or 503, and no second call); in
 the quote log for the pre-submit form. If the second call then fails, a retry goes straight to the code and the
@@ -247,6 +252,7 @@ let go, for a fresh or a reused answer.
 | 2026-12-15 | 3.12 | Added “TransUnion by M&M code” (#1120). Only that section was checked. |
 | 2026-12-15 | 3.13 | “TransUnion by M&M code”: confirmed misses only, exact code fit, lock by VIN, code guard (review of PR 1122). Only that section was checked. |
 | 2026-12-16 | 3.14 | “TransUnion by M&M code”: the returned code must match the code asked; the VIN's miss is kept before the second call; codes are 6 to 8 digits (second review of PR 1122). Only that section was checked. |
+| 2026-12-16 | 3.15 | “TransUnion by M&M code”: how the car was found is kept with its value (third review of PR 1122). Only that section was checked. |
 
 ## Private cost dashboard · #1169
 

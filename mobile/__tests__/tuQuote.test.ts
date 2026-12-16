@@ -22,6 +22,9 @@ describe("TransUnion quote key", () => {
     const car = { vin: "WVWZZZ6RZEY000001", plate: "CA1", mileage: 1, year: 2020 };
     expect(quoteKey({ ...car, mm: " 29035470 " })).toBe("WVWZZZ6RZEY000001|CA1|1|2020|29035470");
     expect(quoteKey({ ...car, mm: "Typed in" })).toBe(quoteKey(car)); // not a code: left out
+    // A code is 6 to 8 digits, as the server reads it (services/tu_valuation.py mm_code_of).
+    expect(quoteKey({ ...car, mm: "125250" })).toBe("WVWZZZ6RZEY000001|CA1|1|2020|125250");
+    for (const mm of ["12345", "123456789", "050205600000"]) expect(quoteKey({ ...car, mm })).toBe(quoteKey(car));
     await lookUp(quoteKey({ ...car, mm: "29035470" }), "DA");
     await lookUp(quoteKey(car), "DA");
     expect(JSON.parse(mockApiFetch.mock.calls[0][1].body).mm_code).toBe("29035470");

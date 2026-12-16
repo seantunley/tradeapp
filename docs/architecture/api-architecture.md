@@ -638,7 +638,10 @@ The direct form also accepts an optional `mm_code`: the car's M&M code, used onl
 (#1120, in review). The car form takes the car's own code. The reply's fields are unchanged. The car form replies 409
 ("details changed") when the car's code changes while its lookup waits or runs. A reply asked by the code whose
 returned `mm_code` is another code, or none, comes back with no prices, no `mm_code` and `raw` null; a quote from
-it is refused on submission ("TransUnion valued a different vehicle").
+it is refused on submission ("TransUnion valued a different vehicle"). Every reply, fresh or reused, carries
+`mm_used`: the code the answer was asked by, or null for the VIN. A car's record keeps `tu_values_found_by`
+(`mm_code` or `vin`) with its last good valuation, set on submission from the accepted quote and on each priced
+lookup; a car valued earlier has no such field.
 
 ## Notification cockpit routes (#866, stage 1)
 
@@ -878,6 +881,7 @@ See [development recovery](../modules/development-recovery.md) for configuration
 | 2026-12-15 | 3.63 | Optional `mm_code` on the TransUnion lookup (#1120). Only this paragraph was checked. |
 | 2026-12-15 | 3.64 | The car form's 409 when the code changes during a lookup (review of PR 1122). Only this paragraph was checked. |
 | 2026-12-16 | 3.65 | A reply by code that names another code carries no prices (second review of PR 1122). Only this paragraph was checked. |
+| 2026-12-16 | 3.66 | The lookup's replies carry `mm_used`; the car keeps `tu_values_found_by` (third review of PR 1122). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

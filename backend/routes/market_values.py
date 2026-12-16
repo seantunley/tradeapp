@@ -212,7 +212,7 @@ def _stored_tu_reply(attempt: dict) -> dict:
     """A stored TransUnion answer (`tu_values_attempt`), in the lookup's reply shape, exactly as it came: its own
     prices (None when TransUnion gave none) and time, never the car's last good valuation. Reused, not paid for again."""
     return {**{k: attempt.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
-                                           "result_description")},
+                                           "result_description", "mm_used")},
             "make": None, "model": None, "derivative": None, "year": None, "raw": None, "source": "kredo-tu-values",
             "fetched_at": attempt.get("at"), "last_attempt_at": attempt.get("at"), "key": attempt.get("key"),
             "quote_id": None, "dealership_id": None, "reused": True}
@@ -493,7 +493,8 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         reused = next((q for q in quotes if not _misfits(q, hint)), None)
         if reused:
             return {**{k: reused.get(k) for k in ("trade", "retail", "list_price", "mm_code", "result_code",
-                                                   "result_description", "make", "model", "derivative", "year")},
+                                                   "result_description", "make", "model", "derivative", "year",
+                                                   "mm_used")},
                     "raw": None, "source": "kredo-tu-values", "fetched_at": reused.get("fetched_at"),
                     "quote_id": reused["id"], "dealership_id": reused.get("dealership_id"), "reused": True}
         earlier = next((q for q in quotes if q.get("mm_used") or _vin_missed(q)), None)
@@ -630,6 +631,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
                 "tu_values_estimated": estimated,  # with the figures it describes: an answer without a price keeps both
                 "tu_values_list_price": list_price,
                 "tu_values_mm_code": mm_code,
+                "tu_values_found_by": tu_valuation.found_by(mm_used),  # the admin card's "Found by" (#1120)
                 "tu_values_raw": data,
                 "tu_values_fetched_at": fetched_at,
                 "tu_values_valued_key": key,  # the inputs the last good valuation was for (#571: "Previous details")
@@ -695,6 +697,7 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         "retail": retail,
         "list_price": list_price,
         "mm_code": mm_code,
+        "mm_used": mm_used,  # the M&M code this answer was asked by, or None: by the VIN (#1120)
         "result_code": result_code,
         "result_description": result_description,
         "make": catalogue_make,

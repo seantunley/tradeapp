@@ -61,6 +61,12 @@ def mm_code_of(raw) -> Optional[str]:
     return s.zfill(8) if s.isascii() and s.isdigit() and 6 <= len(s) <= 8 else None
 
 
+def found_by(mm_used) -> str:
+    """How TransUnion found the car a value is for, kept with a car's last good valuation (`tu_values_found_by`): by
+    the car's M&M code, or by the VIN. A car valued before this was kept has no such field: unknown, never assumed."""
+    return "mm_code" if mm_used else "vin"
+
+
 def answers_its_code(row: dict) -> bool:
     """A reply asked by an M&M code (`mm_used`) is for that code only when TransUnion's own returned code is the same
     one: it values whatever it resolves, so a reply naming another code, or none, is not this car's value (#1120)."""
@@ -164,6 +170,8 @@ async def value(doc: dict, quote_id: Optional[str], user_id: str) -> dict:
                        "tu_values_list_price": q.get("list_price"), "tu_values_mm_code": q.get("mm_code"),
                        "tu_values_result_code": q.get("result_code"),
                        "tu_values_fetched_at": (_at(q.get("timestamp")) or datetime.now(timezone.utc)).isoformat()})
+        if "mm_used" in q:  # a quote from before the code was recorded (#1120) doesn't say: left unknown
+            fields["tu_values_found_by"] = found_by(q["mm_used"])
     return fields
 
 

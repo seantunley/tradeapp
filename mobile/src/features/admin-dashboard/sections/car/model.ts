@@ -61,8 +61,9 @@ const code = (v: unknown) => {
  * The TransUnion card: what dealers see, by the dealers' own rule (tuAnswer.tuFigures, on the server's
  * `value_estimate`, core/value_estimate.py). A TransUnion price that a newer no-price answer superseded is never shown
  * as the current value, only as a labelled earlier figure; the market guide's raw figures never fill the card (#1121),
- * only the server's estimate, labelled as one. `tu_values_attempt.mm_used` (from #1122; absent before it) says the
- * answer came from the M&M code; otherwise the VIN.
+ * only the server's estimate, labelled as one. `tu_values_found_by` (kept with the last good valuation, from #1122)
+ * says whether TransUnion found the car by its M&M code or by the VIN. A car valued before it was kept doesn't say, and
+ * the card then shows neither: the VIN is never assumed.
  */
 export function tuCard(s: Car, money: (n: number) => string = String): TuCard {
   const attempt = s.tu_values_attempt && typeof s.tu_values_attempt === "object" ? s.tu_values_attempt : null;
@@ -77,7 +78,7 @@ export function tuCard(s: Car, money: (n: number) => string = String): TuCard {
     retail: shown.retail,
     listPrice: state === "found" ? num(s.tu_values_list_price) : null,
     mmCode: latest ? code(latest.mmCode) ?? code(s.mm_code) : code(s.tu_values_mm_code) ?? code(s.mm_code),
-    foundBy: state !== "found" ? null : attempt?.mm_used ? "M&M code" : "VIN",
+    foundBy: state !== "found" ? null : s.tu_values_found_by === "mm_code" ? "M&M code" : s.tu_values_found_by === "vin" ? "VIN" : null,
     fetchedAt: state === "found" ? text(s.tu_values_fetched_at) : text(attempt?.at) ?? text(s.tu_values_last_attempt_at),
     noCarForVin: state !== "found" && resultCode === "MSG039",
     note: shown.note,
@@ -95,11 +96,15 @@ export function tuLookupPatch(r: Car): Car {
   const at = text(r?.last_attempt_at) ?? text(r?.fetched_at);
   const mm = code(r?.mm_code);
   return {
-    tu_values_attempt: { key: r?.key ?? null, at, trade, retail, list_price: listPrice, mm_code: mm, result_code: text(r?.result_code) },
+    tu_values_attempt: { key: r?.key ?? null, at, trade, retail, list_price: listPrice, mm_code: mm, result_code: text(r?.result_code),
+      ...(r && "mm_used" in r ? { mm_used: code(r.mm_used) } : {}) },
     tu_values_last_attempt_at: at,
     tu_values_result_code: text(r?.result_code),
     ...(trade != null || retail != null || listPrice != null
-      ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_list_price: listPrice, tu_values_mm_code: mm, tu_values_fetched_at: text(r?.fetched_at) ?? at }
+      ? { tu_values_trade: trade, tu_values_retail: retail, tu_values_list_price: listPrice, tu_values_mm_code: mm, tu_values_fetched_at: text(r?.fetched_at) ?? at,
+        // How TransUnion found the car, as the server stores it with the valuation (services/tu_valuation.py found_by).
+        // A reply that doesn't say (an older server) leaves it unknown.
+        tu_values_found_by: r && "mm_used" in r ? (code(r.mm_used) ? "mm_code" : "vin") : null }
       : {}),
     // The estimate dealers see, as the server worked it out with this answer (null: TransUnion's value stands).
     ...(r && "value_estimate" in r ? { value_estimate: r.value_estimate ?? null } : {}),
@@ -117,7 +122,7 @@ export function tuLookupOutcome(r: Car): { kind: "reused"; at: string | null } |
 /** The M&M code chosen at loading against TransUnion's: a badge only when they are the same, else what differs. */
 /** An M&M code as TransUnion knows it, for comparing only: 8 digits, as the server pads it (services/tu_valuation.py
  * mm_code_of, #1120). The catalogue stores some without their leading zero (5020560 for 05020560). */
-const mmKey = (c: string) => (/^\d{4,12}$/.test(c) ? c.padStart(8, "0") : c);
+const mmKey = (c: string) => (/^\d{6,8}$/.test(c) ? c.padStart(8, "0") : c);
 
 export function mmBadge(s: Car): { kind: "matches" } | { kind: "differs"; tuCode: string } | null {
   const chosen = code(s.mm_code);

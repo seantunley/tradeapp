@@ -42,7 +42,7 @@ export function quoteKey({ vin, plate, mileage, year, mm }: QuoteInputs): string
   const p = String(plate ?? "").replace(/\s+/g, "").toUpperCase();
   const km = parseInt(String(mileage ?? "").replace(/[^\d]/g, ""), 10);
   if (!p || !Number.isFinite(km) || km <= 0) return null;
-  const code = /^\d{4,12}$/.test(String(mm ?? "").trim()) ? String(mm).trim() : "";
+  const code = /^\d{6,8}$/.test(String(mm ?? "").trim()) ? String(mm).trim() : "";
   return [v, p, km, year ?? "", ...(code ? [code] : [])].join("|");
 }
 

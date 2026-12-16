@@ -312,6 +312,70 @@ def test_a_stored_price_by_code_that_names_another_code_is_never_accepted_or_reu
     assert tu_valuation.quote_problem({**row, "mm_used": None, "mm_code": OTHER}, _doc(row, MM), "ua") is None
 
 
+def test_how_transunion_found_the_car_stays_with_its_value(monkeypatch):
+    """Third review of PR 1122: the admin card's "Found by" reads `tu_values_found_by`, kept with the last good
+    valuation on submission and on a lookup, and every reply says the code it was asked by (`mm_used`)."""
+    from test_lifecycle import CAR
+    from services import tu_valuation
+    asked = supplier(monkeypatch, MSG039)
+
+    async def scenario(api, tokens, db):
+        a, admin = auth(tokens["a"]), auth(tokens["admin"])
+        await db.users.update_one({"id": "ua"}, {"$set": {
+            "dealer_info": {"first_name": "Ann", "last_name": "A", "phone": "0820000000"},
+            "company_info": {"company_name": "A Motors"}}})
+        body = {"vin": VIN, "reg": "CA123456", "mileage": 50000, "manufacture_year": 2020, "mm_code": MM}
+        quote = (await api.post("/api/kredo/tu-values", headers=a, json=body)).json()
+        quote_again = (await api.post("/api/kredo/tu-values", headers=a, json=body)).json()
+        # Picked from the catalogue (manual entry keeps no code), so the car's code is the catalogue's.
+        await db.vehicle_specs.insert_one({"make": CAR["make"], "model": CAR["model"], "derivative": CAR["derivative"],
+                                           "year_of_production": 2020, "mm_code": MM})
+        sent = await api.post("/api/submissions", headers=a, json={
+            **CAR, "manual_entry": False, "vin": VIN, "license_number": "CA 123456",
+            "tu_quote_id": quote["quote_id"]})
+        assert sent.status_code == 200, sent.text
+        sid = sent.json()["id"]
+        submitted = await db.submissions.find_one({"id": sid})
+        refresh = lambda: api.post("/api/kredo/tu-values", headers=admin, json={"submission_id": sid})  # noqa: E731
+        fresh, reused = (await refresh()).json(), (await refresh()).json()   # the admin's Look up again, twice
+        refreshed = await db.submissions.find_one({"id": sid})
+        # A quote from before the code was recorded doesn't say how the car was found.
+        row = await db.tu_lookup_log.find_one({"id": quote["quote_id"]}, {"_id": 0})
+        old = {k: v for k, v in row.items() if k != "mm_used"}
+        return quote, quote_again, submitted, fresh, reused, refreshed, tu_valuation.found_by(None), old
+
+    quote, quote_again, submitted, fresh, reused, refreshed, by_vin, old = run(monkeypatch, scenario)
+    assert quote["mm_used"] == MM and quote_again["reused"] and quote_again["mm_used"] == MM
+    assert submitted["tu_values_trade"] == 658200 and submitted["tu_values_found_by"] == "mm_code"
+    assert fresh["trade"] == 658200 and fresh["mm_used"] == MM and not fresh.get("reused")
+    assert reused["reused"] and reused["mm_used"] == MM
+    assert refreshed["tu_values_found_by"] == "mm_code" and refreshed["tu_values_attempt"]["mm_used"] == MM
+    assert by_vin == "vin" and "mm_used" not in old
+    assert asked == [None, MM, None, MM]  # the quote, then the admin's first lookup; both repeats reused
+
+
+def test_a_value_found_by_the_vin_says_so_and_an_old_quote_says_nothing(monkeypatch):
+    from services import tu_valuation
+    supplier(monkeypatch, PRICED)
+
+    async def scenario(api, tokens, db):
+        await car(db, "fb1", mm_code=MM)
+        reply = (await lookup(api, tokens, "fb1")()).json()
+        doc = await db.submissions.find_one({"id": "fb1"})
+        quote = (await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json=BODY)).json()
+        row = await db.tu_lookup_log.find_one({"id": quote["quote_id"]}, {"_id": 0})
+        await db.tu_lookup_log.insert_one({**{k: v for k, v in row.items() if k != "mm_used"}, "id": "old-quote"})
+        new_doc = {"dealership_id": "DA", "vin": VIN, "license_number": "CA123456", "mileage": 1000,
+                   "year_of_production": 2020}
+        return (reply, doc, await tu_valuation.value(new_doc, quote["quote_id"], "ua"),
+                await tu_valuation.value(new_doc, "old-quote", "ua"))
+
+    reply, doc, valued, valued_old = run(monkeypatch, scenario)
+    assert reply["trade"] == 250000 and reply["mm_used"] is None and doc["tu_values_found_by"] == "vin"
+    assert valued["tu_values_trade"] == 250000 and valued["tu_values_found_by"] == "vin"
+    assert valued_old["tu_values_trade"] == 250000 and "tu_values_found_by" not in valued_old  # unknown, not assumed
+
+
 def test_a_code_is_six_to_eight_digits():
     from services.tu_valuation import mm_code_of
     assert mm_code_of("125250") == "00125250" and mm_code_of(5020560) == "05020560" and mm_code_of(" 29035470 ") == MM
