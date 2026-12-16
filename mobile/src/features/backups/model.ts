@@ -129,9 +129,18 @@ export type Source = {
 };
 export const systems: Source[] = [
   {
-    id: "vault",
+    id: "db",
     title: "TradeApp database",
-    info: "Neon · PostgreSQL",
+    info: "Neon · Native snapshots",
+    icon: "Database",
+    color: "green",
+    group: "neon",
+    advice: "Confirm the selected branch, point-in-time window and native snapshot schedule.",
+  },
+  {
+    id: "vault",
+    title: "Offsite database copy",
+    info: "AWS S3 · Cape Town",
     icon: "Database",
     color: "green",
     group: "aws",
@@ -197,15 +206,6 @@ export const systems: Source[] = [
       "Check the sealed configuration package and its independent key custody. The receipt alone cannot verify a restore.",
   },
   {
-    id: "db",
-    title: "Native database history",
-    info: "Neon · TradeApp",
-    icon: "History",
-    color: "green",
-    group: "neon",
-    advice: "Confirm the selected branch, point-in-time window and native snapshot schedule.",
-  },
-  {
     id: "vercel",
     title: "Legacy deployment",
     info: "Vercel · deployment",
@@ -216,6 +216,8 @@ export const systems: Source[] = [
       "Check previous domain assignment, build configuration and API compatibility before rollback. A ready build does not prove rollback eligibility.",
   },
 ];
+export const coverageSystems = systems.filter((source) => source.id !== "vercel");
+
 export const providers: Record<string, string> = {
   all: "All systems",
   aws: "AWS",
@@ -248,7 +250,7 @@ export const kinds: Record<string, string> = {
   collect: "Retention scan",
   collection: "Collector",
   alert: "Alert",
-  snapshot: "Volume snapshot",
+  snapshot: "Snapshot",
   release: "Legacy deployment",
   web_archive: "Frontend archive",
   web_verify: "Frontend archive test",
@@ -312,6 +314,8 @@ export function evidence(s: Summary, id: string) {
   const at = key === "vault" ? (verified ? r?.point : r?.copied) : d?.latest;
   if (!row?.fresh)
     return { at, label: row?.code === "disabled" ? "Off" : row?.code === "ok" ? "Stale" : "Unknown", color: "grey" };
+  if (row.code === "ok" && !at && d?.count === 0 && ["db", "ops", "billing", "redis"].includes(key))
+    return { at, label: "No backups", color: "red" };
   const issue = s.alerts.find((a) => a.source === key);
   if (issue?.severity === "critical")
     return { at, label: issue.problem.includes("overdue") ? "Overdue" : "Check", color: "red" };

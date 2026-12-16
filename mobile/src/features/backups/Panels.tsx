@@ -14,6 +14,7 @@ import {
   providers,
   bytes,
   systems,
+  coverageSystems,
   evidence,
   sourceKey,
   trail,
@@ -93,7 +94,7 @@ function Spark({ values, color }: { values: number[]; color: string }) {
   );
 }
 export function Metrics({ s, nav }: { s: Summary; nav: Nav }) {
-  const workloads = systems.slice(0, 7);
+  const workloads = coverageSystems;
   const count = workloads.filter((w) => ["green", "blue"].includes(evidence(s, w.id).color)).length;
   const vault = s.sources.vault,
     r = vault?.data.recovery,
@@ -226,7 +227,7 @@ export function Coverage({ s, nav }: { s: Summary; nav: Nav }) {
         <span>State</span>
         <i />
       </div>
-      {systems.slice(0, 7).map((w) => {
+      {coverageSystems.map((w) => {
         const row = evidence(s, w.id);
         return (
           <div className="cover tr" key={w.id}>
@@ -241,7 +242,7 @@ export function Coverage({ s, nav }: { s: Summary; nav: Nav }) {
             </button>
             <div className="when">
               {when(row.at)}
-              <small>{age(row.at, s.now)}</small>
+              <small>{row.label === "No backups" ? "0 snapshots" : age(row.at, s.now)}</small>
             </div>
             <div className={"track " + (days === 30 ? "long" : "")}>
               {trail(s, w.id, days).map(({ color, entry, at }) => {

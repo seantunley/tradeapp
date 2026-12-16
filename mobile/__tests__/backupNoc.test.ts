@@ -1,5 +1,5 @@
 import { expect, test } from "@jest/globals";
-import { access, evidence, filterQuery, sastDay, trail, type Summary } from "../src/features/backups/model";
+import { access, coverageSystems, evidence, filterQuery, sastDay, trail, type Summary } from "../src/features/backups/model";
 
 const now = 1799990000;
 const source = { fresh: true, code: "ok", at: now };
@@ -54,4 +54,24 @@ test("frontend tests match the exact archive, never an earlier export of the sam
   expect(status({ verify_digest: "a" })).toBe("Archive tested");
   expect(status({ verify_digest: "a", verify_at: now - 9 * 86400 })).toBe("Captured");
   expect(status({ verify_digest: "a", verify_status: "failed" })).toBe("Captured");
+});
+
+test("overview keeps native database snapshots separate from the offsite database and media copy", () => {
+  expect(coverageSystems.map((w) => w.id)).toEqual(["db", "vault", "media", "ops", "billing", "redis", "web", "kit"]);
+  const data = {
+    ...sample,
+    sources: {
+      db: { ...source, data: { latest: now, count: 1, history: 21600 } },
+      vault: { ...source, fresh: false, code: "disabled", data: {} },
+      redis: { ...source, data: { count: 0 } },
+    },
+    history: [{ source: "db", occurred: now, kind: "snapshot", run: "r1", detail: {}, result: "captured" }],
+  };
+  expect(evidence(data, "db").label).toBe("Captured");
+  expect(evidence(data, "redis").label).toBe("No backups");
+  for (const key of ["vault", "media"]) {
+    expect(evidence(data, key).label).toBe("Off");
+    expect(trail(data, key, 14).every((day) => day.color === "grey")).toBe(true);
+  }
+  expect(trail(data, "db", 14)[13].color).toBe("blue");
 });
