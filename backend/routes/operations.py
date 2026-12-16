@@ -56,14 +56,20 @@ def job_health():
     return jobs
 
 
-def request_metrics(now=None):
+def request_metrics(now=None, *, limit_ms=None):
     """The API over the last complete minute: exact counts and the merged p95 (within 2%). Requests None: this server
     was not running for that whole minute (unknown, not zero)."""
     minute = int((now or time.time()) // 60) - 1
     t = ops_telemetry.endpoints.totals(minute)
     routes = ops_telemetry.endpoints.summary(1, now=minute * 60 + 30) if t else []
     slowest = max((r for r in routes if r["p95_ms"] is not None), key=lambda r: r["p95_ms"], default=None)
-    return {"requests": t and t["requests"], "errors": t and t["errors"],
+    # Below 20 samples the nearest-rank p95 is the single maximum. Count the
+    # affected requests from the same histogram, with the same rounding as p95.
+    scope = {}
+    if t and limit_ms is not None:
+        slow = sum(n for b, n in t["hist"].items() if ops_telemetry.bucket_ms(b) > limit_ms)
+        scope = {"over_limit": slow, "isolated_slow": t["requests"] < 20 and 0 < slow < 3}
+    return {**scope, "requests": t and t["requests"], "errors": t and t["errors"],
             "p95_ms": ops_telemetry._pct(t["hist"], 95) if t else None,
             "minute": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(minute * 60)),
             "scope": "this server; the last complete minute",
@@ -159,7 +165,8 @@ async def collect(*, background: bool = False):
     from core import recovery_status, backup_monitor
     if recovery_status.configured():
         providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]
-    api = request_metrics()
+    limit_ms = th["api_p95_ms"]["crit"]
+    api = request_metrics(limit_ms=limit_ms)
     jobs = job_health()
     if jobs:
         from core.ops_jobs import service_health
@@ -181,7 +188,7 @@ async def collect(*, background: bool = False):
     # two readings to open: one slow request in a quiet minute is a note on a healthy API, not a status. Every view
     # (topology, overview, NOC) takes it from here, so they can't disagree.
     api_slow_alone = "api" in raised and not ops_alerts.api_problems(
-        request_metrics(time.time() - 60), {k: v["crit"] for k, v in th.items()})
+        request_metrics(time.time() - 60, limit_ms=limit_ms), {k: v["crit"] for k, v in th.items()})
     api_degraded = "api" in raised and not api_slow_alone
     minute = time.time() - 60
     modules = {r["key"]: {"requests": r["requests"], "errors": r["server_errors"]}
@@ -327,6 +334,10 @@ async def snapshot(
                           "can_acknowledge": can_ack}
     # Attach only the visible panel to this reading. No second collect(), paid calls or extra primary probes.
     if wall:
+        if _admin.get("security_operator"):
+            from routes.auth import sign_in_timings
+            result["sign_in_timings"] = [{k: r[k] for k in ("key", "requests", "p95_ms")}
+                                         for r in sign_in_timings.summary(5)]
         topology_minutes = 5  # fixed provider window, longer aggregate API chart on this same server
         # The wall uses aggregate traffic and the topology's provider window. Leave route inventories
         # and other servers' full reports on their dedicated views.

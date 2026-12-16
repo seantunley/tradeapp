@@ -13,6 +13,28 @@ for _k in ("JWT_SECRET", "ADMIN_PASSWORD", "DB_NAME"):  # as run() sets them, so
 BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def test_ip_limit_across_accounts_and_release(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from core import login_guard
+    monkeypatch.setattr(login_guard, "MAX_PER_IP", 2)
+
+    async def scenario(api, tokens, db):
+        ip = "203.0.113.9"
+        a = await login_guard.reserve("a@example.com", ip)
+        await login_guard.reserve("b@example.com", ip)
+        with pytest.raises(HTTPException) as exc:
+            await login_guard.reserve("c@example.com", ip)
+        assert exc.value.status_code == 429
+        assert await db.login_failures.count_documents({}) == 2
+        await login_guard.reserve("c@example.com", "203.0.113.10")
+        await login_guard.done(a)
+        await login_guard.reserve("c@example.com", ip)
+        assert await db.login_failures.count_documents({}) == 3
+
+    run(monkeypatch, scenario)
+
+
 def test_a_success_keeps_other_attempts_in_flight(monkeypatch):
     from core import login_guard
 

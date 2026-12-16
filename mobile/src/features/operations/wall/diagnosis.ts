@@ -14,11 +14,13 @@ export function apiEvidence(f: Frame) {
   const ratio = failures != null ? count(failures) + " of " + count(n) + " requests failed (" + pct(failures / n) + ")."
     : count(n) + " requests. Failure count unavailable.";
   const rate = f.limits?.api_error_rate, limit = f.limits?.api_p95_ms;
-  const speed = api.p95_ms != null ? " About 95% finished within " + ms(api.p95_ms) + "." : "";
+  const speed = api.isolated_slow && limit != null
+    ? " About " + count(api.over_limit) + " of " + count(n) + " exceeded " + ms(limit) + ". With fewer than 20 calls, p95 is the slowest call."
+    : api.p95_ms != null ? " About 95% finished within " + ms(api.p95_ms) + "." : "";
   const issues: string[] = [];
   if (rate != null && failures != null && (n >= 20 || failures >= 5) && failures / n > rate)
     issues.push("Failures exceeded " + pct(rate));
-  if (limit != null && api.p95_ms != null && n >= 5 && api.p95_ms > limit)
+  if (!api.isolated_slow && limit != null && api.p95_ms != null && n >= 5 && api.p95_ms > limit)
     issues.push("Response time exceeded " + ms(limit));
   const limits = issues.length ? " " + issues.join(". ") + "." : n < 5 ? " Too little traffic to confirm recovery." : "";
   const slow = route ? " Slowest route · " + route.key + " (" + count(route.requests) +
@@ -34,6 +36,15 @@ export function diagnosis(service: string, w: Wall): Guidance {
     w.held ? "Resume monitoring and check the server and time." : "Refresh and confirm that a new server reading arrives.",
     "Use recent successful activity to confirm recovery.");
   if (service === "api") {
+    const route = f.api?.slowest_route?.key;
+    if (f.api?.isolated_slow && !f.api.errors) {
+      if (route === "POST /api/auth/login") return result(apiEvidence(f),
+        "Compare the sign-in steps below, if available. Check Turnstile for verification delays and database latency for session delays.",
+        "Compare the next few sign-ins with the response time limit.");
+      if (route === "GET /api/admin/billing/balances") return result(apiEvidence(f),
+        "Check Lago usage and plan calls. Open Balances again within five minutes without forcing a refresh.",
+        "Confirm the estimate has loaded and the repeat request is faster.");
+    }
     const affected = w.affected.slice(0, 3).map(r => names[r.key] || r.key);
     return result(apiEvidence(f), affected.length
       ? "Start with " + affected.join(", ") + ". Compare endpoint errors and the deployment time. Workflow figures cover 15 minutes."
