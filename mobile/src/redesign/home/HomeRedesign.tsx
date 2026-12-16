@@ -340,6 +340,8 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
           </View>
           {h.agent ? <NavIcon name="chevron" size={22} color={C.white} /> : null}
         </Pressable>
+        {/* The disabled card is not a dead end: ask support for access (#408). */}
+        {!h.agent ? <TextLink label="Contact support" size={14} onPress={() => router.push("/support" as never)} testID="home-no-agent-support" style={{ marginTop: 8 }} /> : null}
       </View>
       <PhoneCars h={h} />
     </Page>

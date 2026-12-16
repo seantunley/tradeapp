@@ -651,6 +651,8 @@ describe("Home dashboard", () => {
     expect(screen.queryByTestId("dashboard-action-give")).toBeNull();
     expect(screen.queryByTestId("dashboard-covered")).toBeNull();
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("home-no-agent-support"));
+    expect(mockPush).toHaveBeenLastCalledWith("/support");
     expect(mockApiFetch.mock.calls.some(([p]) => p.includes("tu-values") || p.includes("/cover/"))).toBe(false);
   });
 });
@@ -879,6 +881,8 @@ describe("Home screen", () => {
     ]);
     expect(screen.getByText(NO_AGENT)).toBeTruthy();
     expect(screen.getByTestId("home-cover")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("home-no-agent-support"));
+    expect(mockPush).toHaveBeenLastCalledWith("/support");
   });
 
   it("starts the received amount batch while independent giving requests are still pending", async () => {

@@ -200,6 +200,19 @@ def _with_state(fields: dict) -> dict:
     return {**{k: v for k, v in _STATE_EXTRA.items() if k.split(".")[0] not in fields}, **fields}
 
 
+ATTENTION_REASONS = ("no_value", "check")
+
+
+def attention_reasons(sub: dict) -> tuple[str, ...]:
+    """Why a car with no outcome needs the admin (#1126), for the Overview's rows: `no_value` (no current TransUnion
+    trade value) and `check` (declined: "Check valuation"). A car can have both. Archived and withdrawn cars are left out
+    by queue_state, which calls this only for the others."""
+    if (sub.get("deal") or {}).get("done") is not None:
+        return ()
+    no_value = sub.get("tu_values_trade") is None or latest_no_price(sub)
+    return tuple(r for r, hit in zip(ATTENTION_REASONS, (no_value, sub.get("status") == "declined")) if hit)
+
+
 def queue_state(sub: dict, bucket: str) -> tuple[Optional[str], bool]:
     """The admin queue's state for a car, and whether it needs attention (#1126). One state per car, from the dealer app's
     model (mobile/src/redesign/carStatus.ts): `archived` (the bucket), `done` / `nodeal` (the recorded outcome), `live`
@@ -214,8 +227,7 @@ def queue_state(sub: dict, bucket: str) -> tuple[Optional[str], bool]:
     if bucket == "archived":
         return "archived", False
     done = (sub.get("deal") or {}).get("done")
-    no_value = sub.get("tu_values_trade") is None or latest_no_price(sub)
-    attention = done is None and (no_value or sub.get("status") == "declined")
+    attention = bool(attention_reasons(sub))
     if done is True:
         return "done", attention
     if done is False:
@@ -237,6 +249,7 @@ async def _admin_bucket_snapshot(fields):
     fields = _with_state(fields)
     counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
     state_counts = dict.fromkeys(QUEUE_STATES, 0)
+    reasons = dict.fromkeys(ATTENTION_REASONS, 0)
     rows = await db.submissions.find({}, fields).sort(
         [("created_at", -1), ("id", 1)]).limit(ADMIN_QUEUE_CAP + 1).to_list(ADMIN_QUEUE_CAP + 1)
     truncated = len(rows) > ADMIN_QUEUE_CAP
@@ -247,7 +260,9 @@ async def _admin_bucket_snapshot(fields):
         if sub["state"]:
             state_counts[sub["state"]] += 1
         state_counts["attention"] += sub["attention"]
-    return counts, rows, truncated, state_counts
+        for reason in attention_reasons(sub) if sub["attention"] else ():
+            reasons[reason] += 1
+    return counts, rows, truncated, state_counts, reasons
 
 
 @router.get("/admin/submissions")
@@ -268,7 +283,7 @@ async def admin_list_submissions(
     is_filtered = (bucket is not None and bucket != "all") or state is not None
     use_full_snapshot = limit is None and (offset == 0 or is_filtered) and not omit_images
     fields = _with_state({k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS)
-    counts, rows, counts_truncated, state_counts = await _admin_bucket_snapshot(
+    counts, rows, counts_truncated, state_counts, reasons = await _admin_bucket_snapshot(
         _LIST_FIELDS if use_full_snapshot else _BUCKET_FIELDS)
     if is_filtered:
         rows = [row for row in rows if row.get("id") and (bucket in (None, "all") or row["bucket"] == bucket)
@@ -296,6 +311,10 @@ async def admin_list_submissions(
         sub["front_photo"] = sub.pop("thumbnail", None)
         sub["dealership_name"] = sub.get("company_name")
         sub["submitter_name"] = sub.get("submitted_by_name") or sub.get("dealer_name")
+        # The trade value that stands now (#1126 review): a newer answer without a price supersedes the older figure,
+        # by the same rule that flags the car for attention, so the queue and its CSV never show a value that no
+        # longer stands. `tu_values_trade` stays as stored.
+        sub["tu_trade_current"] = None if latest_no_price(sub) else sub.get("tu_values_trade")
         deal = sub.get("deal") or {}
         sub["outcome"] = {"done": deal.get("done"), "buyer_kind": (deal.get("buyer") or {}).get("kind"),
                           "no_deal_reason": deal.get("no_deal_reason")}
@@ -303,7 +322,8 @@ async def admin_list_submissions(
         subs = [sub for sub in subs if sub["bucket"] == bucket]
     subs = [sub for sub in subs if _in_state(sub, state)]
     await _enrich_submissions_with_covers(subs)  # one read of every cover on the page: cover_count, top_cover_zar, feed_until...
-    return {"submissions": subs, "counts": counts, "state_counts": state_counts, "counts_truncated": counts_truncated, "archive_after_days": ARCHIVE_AFTER_DAYS,
+    return {"submissions": subs, "counts": counts, "state_counts": state_counts, "attention_reasons": reasons,
+            "counts_truncated": counts_truncated, "archive_after_days": ARCHIVE_AFTER_DAYS,
             "truncated": truncated, "limit": page_size, "offset": offset,
             "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
@@ -312,8 +332,8 @@ async def admin_list_submissions(
 async def admin_submission_counts(current: dict = Depends(require_admin)):
     """Count the admin queue using the same bounded window as the list."""
     from routes.submissions import _BUCKET_FIELDS
-    counts, _, truncated, state_counts = await _admin_bucket_snapshot(_BUCKET_FIELDS)
-    return {"counts": counts, "state_counts": state_counts, "counts_truncated": truncated}
+    counts, _, truncated, state_counts, reasons = await _admin_bucket_snapshot(_BUCKET_FIELDS)
+    return {"counts": counts, "state_counts": state_counts, "attention_reasons": reasons, "counts_truncated": truncated}
 
 
 # No TradeAPP pricing (#331): a car is valued at its TransUnion trade value when it is submitted

@@ -58,7 +58,7 @@ function ReportMix({ reports }: { reports: MtdStats["reports"] }) {
 }
 
 const links = [
-  { to: "submissions", title: "Submissions", detail: "Review vehicles and prices", icon: Inbox },
+  { to: "submissions", title: "Submissions", detail: "Every car and where it stands", icon: Inbox },
   { to: "dealers", title: "Accounts", detail: "Manage dealerships and users", icon: Building2 },
   { to: "billing", title: "Billing", detail: "Check invoices and payments", icon: Receipt },
 ] as const;
@@ -69,7 +69,7 @@ export function Activity({ screen }: { screen: WebAdminDashboardVM }) {
   const data = mtdError || mtdLoading ? null : mtd;
   const period = data?.period?.start && sastLocaleDateString(data.period.start, "en-ZA", { month: "long", year: "numeric" });
   const figures = [
-    { label: "Cars priced", value: data?.evaluations?.priced_count, icon: Tags, tone: c.ok, fill: c.okBg },
+    { label: "Cars valued", value: data?.evaluations?.priced_count, icon: Tags, tone: c.ok, fill: c.okBg },
     { label: "VIN reports", value: data?.reports?.count, icon: FileSearch, tone: c.info, fill: c.infoBg },
     { label: "Cover offers", value: data?.covers?.count, icon: Handshake, tone: c.warn, fill: c.warnBg },
     { label: "Value of cover offers", value: formatRand(data?.covers?.total_zar), icon: Banknote, tone: c.ok, fill: c.okBg },

@@ -227,7 +227,7 @@ State diagram is conceptual; actual record status, computed bucket, cover eligib
 
 ARCHIVE_AFTER_DAYS=30, COVER_FEED_DAYS=14, MAX_FEED_DAYS=30 constants; archive anchor created_at then submitted_at then legacy priced_at/declined_at. Date parsed ISO, naive UTC; bad date or overflow not silently hidden. Feed uses the submission date unless a confirmed cancellation restarts the window at `cover_relisted_at`. Archiving waits until the end of the fresh window if later. Cover already given has no expiry timer; an active cover can still be chosen after car leaves feed if deal remains open. list_until stored derived field with `r3.<archive days>.<default feed days>` rule and digest of status/retracted/created_at/submitted_at/priced_at/declined_at/cover_relisted_at/feed_days. Unknown/stale derived value falls back to actual date rule, avoiding false hiding across old/new deploy; backfill200 rows per pass. See performance reference. Resubmit eligible: owner, deal still open (#1117), reference -vN family; not overwrite original. Original withdrawn/retracted and new record linked; verify exact lock/transaction rules before changing.
 
-### Admin queue states (#1126, in review)
+### Admin queue states (#1126)
 
 The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, from the dealer app's model and the rules above; a car withdrawn for an edit has none.
 
@@ -238,6 +238,8 @@ The admin queue (`GET /api/admin/submissions?state=`) gives each car one state, 
 | `live` | not archived, no outcome, and `open_for_cover` (inside its days in the live feed) |
 | `no_outcome` | not archived, no outcome, and not `open_for_cover` (out of the feed, declined, or being re-submitted) |
 | `attention` | overlaps `live` and `no_outcome`: not archived, no outcome recorded, and no TransUnion trade value or declined ("Check valuation"); a finished car never needs attention |
+
+The counts carry `attention_reasons` beside `state_counts`: `no_value` (no current TransUnion trade value) and `check` (declined), from the same snapshot; a car can count in both. Each row's `tu_trade_current` is null when that rule finds a newer answer without a price over the stored trade value. The cockpit uses them for the Overview's "Needs your attention" rows and its queue tabs, and no screen speaks of waiting for a price.
 
 Done and no-deal cars leave those states once they archive (30 days), so the five states split the queue with no overlap, and `attention` is counted on top. Covers have no timer, so a `no_outcome` car keeps its covers.
 
@@ -264,7 +266,7 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.
 
-The [admin cockpit](../../backend/routes/admin_submissions.py) requests its four latest incoming cars on Home and the selected queue bucket on the submissions screen. Its CSV export rechecks access for the matching bucket. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
+The [admin cockpit](../../backend/routes/admin_submissions.py) reads only the counts on the Overview and every other view, and the selected queue state, 40 rows at a time, on the submissions screen (#1126). Its CSV export reads the matching state without photos. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
 
 ```mermaid
 flowchart TD
@@ -651,4 +653,6 @@ Regional managers can look at a dealership's valuations; the workflow itself doe
 | 2026-12-14 | 3.47 | Added “Regional managers open cars, view only (#1054)”. Only this section was checked. |
 | 2026-12-16 | 3.48 | A regional photo link ends with its car (#1054 review). Only this section was checked. |
 | 2026-12-16 | 3.49 | The deal response and the car carry no profit block; the profit figures were removed (#833). Only this section was checked. |
-| 2026-12-16 | 3.50 | A legacy dealer's first dealership re-seals bound ID numbers (#363). Only that table row was checked. |
+| 2026-12-16 | 3.50 | Admin queue: attention reasons and counts-only reads outside the queue (#1126). Only these paragraphs were checked. |
+| 2026-12-16 | 3.51 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.52 | A legacy dealer's first dealership re-seals bound ID numbers (#363). Only that table row was checked. |
