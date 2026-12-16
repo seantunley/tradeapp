@@ -158,7 +158,9 @@ An archive or verification failure, or either job left started beyond 20 minutes
 
 ## Interactive map of development backups (#1224)
 
-16 December 2026. The [overview](../../mobile/src/features/backups/BackupMap.tsx) shows eight [routes](../../mobile/src/features/backups/routes.ts). The shared TradeApp database tile opens both options. Selecting a destination or its timestamp opens its evidence, provider details and logs. On a phone the two database routes have separate source tiles. Backup coverage opens the 14 or 30 day SAST journal. Gaps mean no recorded event in the returned history, which can be limited to 750 events. Monitoring expands to metrics, findings, CloudWatch and recent activity.
+16 December 2026. The [overview](../../mobile/src/features/backups/BackupMap.tsx) shows eight [routes](../../mobile/src/features/backups/routes.ts). The shared TradeApp database tile opens both options. Selecting a destination or its timestamp opens its evidence, provider details and logs. On a phone the two database routes have separate source tiles. Backup coverage opens the 14 or 30 day SAST journal. Gaps mean no recorded event in the returned history, which can be limited to 750 events.
+
+The [overview layout](../../mobile/src/features/backups/BackupSurface.tsx) keeps Current backups, Last verified point, Restore test and Deduplication savings above the map. At 1240 CSS pixels and wider, Needs attention sits to the right of the map. On narrower screens it follows the map. It shows the first unacknowledged finding or the first acknowledged one when all are acknowledged. The recommendation, investigation and log controls are available without expanding the CloudWatch and recent activity panel. The [map styles](../../mobile/src/features/backups/mapStyles.ts) adapt the route columns to the space available inside the map.
 
 ```mermaid
 flowchart LR

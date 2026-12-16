@@ -306,6 +306,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
           <>
             {page === "overview" && (
               <div className="stack bm-overview">
+                <Metrics s={s} nav={nav} />
                 {finding && (
                   <section className={"banner notice bm-finding " + (finding.severity === "critical" ? "red" : "amber")} role="status">
                     <Icon name="TriangleAlert" />
@@ -318,18 +319,26 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                   </section>
                 )}
                 {showingDemo && <p className="bm-sim" role="status">Simulation · Only the R2 route is simulated. Coverage and alerts still show recorded evidence.</p>}
-                <BackupMap key={String(showingDemo)} routes={routes} inspect={inspect} />
+                <div className="bm-workspace">
+                  <BackupMap key={String(showingDemo)} routes={routes} inspect={inspect} />
+                  {paused && !alertCount ? (
+                    <section className="panel attention">
+                      <h2>Backup status unconfirmed</h2>
+                      <p>Refresh the overview to check for new findings.</p>
+                    </section>
+                  ) : (
+                    <Attention s={s} nav={nav} />
+                  )}
+                </div>
                 <CoverageMenu s={snapshot ?? s} routes={live} nav={nav} />
                 <details className="panel bm-panel" onToggle={e=>expand(e.currentTarget.open)}>
-                  <summary>Monitoring, CloudWatch &amp; recent activity</summary>
-                  {monitoring && <div className="stack">
-                    <Metrics s={s} nav={nav} />
-                    <Attention s={s} nav={nav} />
+                  <summary>CloudWatch &amp; recent activity</summary>
+                  {monitoring && (
                     <div className="split">
                       <Chart s={s} nav={nav} />
                       <Feed s={s} nav={nav} open={(e) => nav.logs(e.run ? { run: e.run } : { source: e.source })} />
                     </div>
-                  </div>}
+                  )}
                 </details>
               </div>
             )}

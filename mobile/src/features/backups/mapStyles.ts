@@ -19,6 +19,14 @@ export const mapStyles = `
 .backup-noc .bm-choice{padding:14px 0;border-bottom:1px solid var(--edge);width:100%;font-weight:bold}
 .backup-noc .bm-choice small{display:block;margin-top:4px;font-weight:400}
 .backup-noc .bm-overview{gap:0}
+.backup-noc .bm-overview>.metrics{margin-bottom:14px}
+.backup-noc .bm-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.backup-noc .bm-workspace .attention{overflow-wrap:anywhere}
+.backup-noc.wall .bm-workspace .attention .callout{display:block}
+@media(min-width:1240px){
+.backup-noc .bm-workspace{grid-template-columns:minmax(0,1fr) clamp(324px,28%,560px)}
+.backup-noc .bm-workspace .attention{position:sticky;top:78px}
+}
 .backup-noc .bm-finding>div{min-width:0;overflow-wrap:anywhere}
 .backup-noc .bm-finding .link{flex-shrink:0}
 .backup-noc.wall .bm-finding p{font-size:15px}
@@ -28,7 +36,7 @@ export const mapStyles = `
 }
 .backup-noc .bm-panel{margin-top:14px}
 .backup-noc .bm-panel summary{padding:14px 20px;cursor:pointer;font-weight:700}
-.backup-noc .bm-panel>.stack{padding:12px}
+.backup-noc .bm-panel>.split{padding:12px}
 .backup-noc.map-open:not(.wall) main{padding-inline:3%}
 .backup-noc.map-open:not(.wall) header{padding-inline:3%;height:64px}
 .backup-noc.map-open:not(.wall) h1{font-size:28px}
@@ -140,11 +148,12 @@ export const mapStyles = `
 .backup-noc .bm-motion{animation:none}
 }
 @media(min-width:1500px){
-.backup-noc .bm-area{--h:78px}
+.backup-noc .bm-area{--h:clamp(66px,6.6vh,78px)}
 .backup-noc .bm-tile b,.backup-noc .bm-dest b{font-size:15px}
 .backup-noc .bm-tile small,.backup-noc .bm-dest small,.backup-noc .bm-time small,.backup-noc .bm-chip{font-size:13px}
 }
-@media(max-width:1150px){
+.backup-noc .bm-frame{container:backup-map / inline-size}
+@container backup-map (max-width:1150px){
 .backup-noc .bm-grouphead,.backup-noc .bm-route{grid-template-columns:28% 1fr 41%}
 .backup-noc .bm-route.bm-fork>.bm-tile{width:28%}
 .backup-noc .bm-map{padding:0 15px 12px}
@@ -212,6 +221,8 @@ export const mapStyles = `
 .backup-noc .bm-dest .bm-pill{right:6px}
 }
 @media(min-width:941px) and (max-height:910px){
+.backup-noc.map-open:not(.wall) .intro{min-height:50px}
+.backup-noc.map-open:not(.wall) .metric{padding-block:10px;min-height:100px;gap:5px}
 .backup-noc .bm-area{--h:63px}
 .backup-noc .bm-grouphead{height:41px}
 .backup-noc .bm-tools{padding:9px 20px}
