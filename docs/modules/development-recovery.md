@@ -13,6 +13,8 @@ This is the implementation for #1158 and the [deduplicated backup format](backup
 
 ## Copy and verification
 
+Build from PostgreSQL 18 Alpine with upgraded system packages. The rehearsal stage tests the disposable cluster before the final image can build. Record the source revision, image digest and package scan privately for each run. A future rebuild can resolve different packages. Rehearse and scan that new digest before replacing an approved image. Keep the previous digest available for rollback.
+
 ```mermaid
 flowchart TD
   N["Neon read role"] --> C["Snapshot task"]
@@ -130,8 +132,13 @@ A recovery archive contains the files in that checkout. Only the normal developm
 | 2026-12-15 | 1.2 | Monitoring and isolated verification (#1168, scoped review). |
 | 2026-12-16 | 1.2.1 | Extended isolated verification to the development configuration kit (#1197). |
 | 2026-12-16 | 1.3 | Public chunk retention during recovery (#1201, #1202, scoped review). |
+| 2026-12-16 | 1.4 | PostgreSQL 18 Alpine recovery build and CI rehearsal (#1158, #1179). |
 
 ## Review checks for #1158
+
+The [image rehearsal](../../.github/workflows/recovery-image.yml) builds the final image on PRs that change its inputs. The Docker build runs the disposable PostgreSQL tests as the postgres user. A failing test blocks the final stage. Check the build log for the test count and the job summary for PostgreSQL, Alpine and Python versions. The runtime check disables networking. CI uses synthetic data and runner time, with no service credentials, image publication or hosted recovery run.
+
+The base tag and Alpine updates can change between builds. Re-scan the reviewed digest for the reported high-severity libxslt finding before promotion. Keep both recovery inputs mandatory and retain all seven status reads in the [existing reader](../../infrastructure/web-recovery/identity.yaml), including billing and Redis.
 
 A transient R2 error gets one retry before a paid mirror read. S3 clients share the botocore model loader. An unreadable verified pointer is cached as unavailable for one minute independently of status counters. A successful Worker challenge may be reused for 30 seconds only on the same isolate with unchanged host, revision and credentials. Disable routing before moving a hostname. Negative challenges never authorise a read.
 
