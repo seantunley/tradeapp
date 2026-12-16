@@ -256,6 +256,10 @@ After replacing a container, verify that the outgoing API handed over its open i
 
 After restoring or switching object stores, start a fresh API process for the recovery drill. The in-process display cache can otherwise mask missing objects. Use an authorised, uncached full request and compare its bytes with the expected display digest. A conditional 304 checks access but never reads the restored object. Overlapping readers can share a single read, so repeat the check after clearing the drill process between independent store tests.
 
+## Verifying a restored schema with the restricted login (#1103)
+
+For the database portion of a rehearsal, verify the restored schema using the same owner prepare and restricted pre-deploy sequence as [container CI](../../.github/workflows/container.yml). The test repairs a deliberately missing index in a disposable database before checking API readiness. A successful container exercise is schema compatibility evidence and does not verify any archived backup.
+
 ## Revision history
 
 | Date | Version | Change |
