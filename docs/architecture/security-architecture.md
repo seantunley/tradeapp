@@ -112,6 +112,14 @@ Concurrent [object writes](../../backend/core/r2.py) retain object-name-bound se
 
 ## 4. Assurance and incident response
 
+### Backup console classification (#1185)
+
+[Threat detection](../../backend/core/threat.py) compares the request method and decoded path against the
+[registered console routes](../../backend/routes/backup_noc.py). Only exact pairs skip the backup decoy match.
+Query strings do not change the route. The normal block check, read budget, request accounting, admin checks
+and operator requirements still apply. Unknown paths and unexpected methods retain the decoy response.
+[Enforcement tests](../../backend/tests_docstore/test_threat.py) cover both outcomes.
+
 ### Mobile dependencies under review
 
 The 14 December 2026 [lockfile](../../mobile/yarn.lock) resolves `react-native-svg` 15.15.4 through `css-select` 5.2.2

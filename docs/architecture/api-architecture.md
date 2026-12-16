@@ -161,7 +161,8 @@ flowchart TD
   C --> S[SessionCookieMiddleware]
   S --> U[GovernanceMiddleware]
   U --> T[ThreatMiddleware]
-  T --> R[FastAPI routing and dependency validation]
+  T -->|Registered console request or other normal traffic| R[FastAPI routing and dependency validation]
+  T -->|Decoy request| D[Record finding and return 404]
   R --> H[Handler and domain services]
 ```
 
@@ -177,7 +178,7 @@ flowchart TD
 | CORSMiddleware | exact origins, allow credentials, GET/POST/PUT/PATCH/DELETE, explicitly allowed Authorization, Content-Type, Idempotency-Key, X-Dealership-Id, X-Session-Transport |
 | SessionCookieMiddleware | Optional host-only cookie to Authorization conversion; cookie-authenticated writes require trusted Origin and transport header |
 | GovernanceMiddleware | Request correlation, actor attribution, audit, logged failures |
-| ThreatMiddleware | Detection inside governance context; not managed Cloudflare WAF |
+| ThreatMiddleware | Detection inside the governance context. [Server setup](../../backend/server.py) passes the exact Backup NOC methods and paths to [the detector](../../backend/core/threat.py) at startup. These requests still pass through the normal identity and access checks (#1185). |
 | FastAPI routes | Path, query, typed body/dependency validation then business logic; explicit error mapping |
 
 Source: [server.py](../../backend/server.py), [origin guard](../../backend/core/origin_guard.py), [threat](../../backend/core/threat.py). Do not assume every response gets every header. X-Request-Id is a correlation identifier, not auth; not in explicit CORS request allowlist. Cross-origin exposure of response ID must be tested.

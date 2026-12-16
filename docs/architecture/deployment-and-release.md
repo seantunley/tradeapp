@@ -156,6 +156,14 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 ## 6. Deployment verification, rollback, monitoring
 
+### Backup NOC route check (#1185)
+
+Verify the new API revision before opening the console. With collection off, an administrator should receive
+HTTP 200 with `enabled: false` from the pulse. Check that the session remains usable and no new decoy finding
+appears. A rollback to the affected middleware can reintroduce false alarms even with the collector off.
+Pause console use on that revision and review earlier findings through the normal security process.
+See the [regression tests](../../backend/tests_docstore/test_threat.py).
+
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
 2. Verify Railway environment/service, region, builder and deployment logs, readiness and live. Check actual number of replicas and database TLS/role through safe ops evidence; readiness only validates minimum writable schema.
 3. Verify Vercel environment and deployed frontend base URL; Cloudflare Worker version and 100% traffic, origin secrets names, rate bindings, routing/cache policy. Do not expose actual values. Test frontend loads, app-config JSON, direct Vercel protection and direct API denial except intended health endpoints.
