@@ -18,6 +18,8 @@ export const emptyDealershipForm = () => ({
 });
 import { useCockpitColors } from "@/src/theme/cockpit";
 
+const EMPTY_INVITE = { first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" };
+
 /** Dealer list state and loading, creating dealerships, inviting users and confirmations. */
 /** `enabled` false: nothing is read; after a create or invite, `onChanged` is called instead of reloading the list
  *  (the Accounts page, #1081, uses only the modals and re-reads its own bounded lists). */
@@ -42,23 +44,30 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
   const [showArchived, setShowArchived] = useState(initialArchived);
   const [busyId, setBusyId] = useState<string | null>(null);
   // Add-user-to-dealership modal state
-  const [invitingDealership, setInvitingDealership] = useState<{ id: string; name: string } | null>(null);
+  const [invitingDealership, setInviting] = useState<{ id: string; name: string } | null>(null);
   // Edit-dealership-details modal — admins edit dealership address / VAT /
   // accounts contact.
   const [editingDealership, setEditingDealership] = useState<{ id: string; name: string } | null>(null);
-  const [inviteForm, setInviteForm] = useState({ first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" });
+  const [inviteForm, setInviteForm] = useState(EMPTY_INVITE);
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  /** Opens or closes the form. Either way it starts blank: a draft for one dealership never reaches another. */
+  const setInvitingDealership = useCallback((dealership: { id: string; name: string } | null) => {
+    setInviteForm(EMPTY_INVITE);
+    setInviteError(null);
+    setInviting(dealership);
+  }, []);
   // Create-new-dealership modal state (admin-only quick onboarding)
   const [creatingDealership, setCreatingDealership] = useState(false);
   const [newDealershipForm, setNewDealershipForm] = useState(emptyDealershipForm);
   const [newDealershipSubmitting, setNewDealershipSubmitting] = useState(false);
   const [newDealershipError, setNewDealershipError] = useState<string | null>(null);
+  /** The dealership once it is created (its first user's form then opens), or null. */
   const submitCreateDealership = async () => {
     const name = newDealershipForm.name.trim();
     if (!name) {
       setNewDealershipError("Dealership name is required");
-      return;
+      return null;
     }
     setNewDealershipSubmitting(true);
     setNewDealershipError(null);
@@ -76,19 +85,21 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
           accounts_contact_email: newDealershipForm.accounts_contact_email.trim() || undefined,
         }),
       });
-      const created = res?.dealership;
+      const created: { id: string; name: string } | null = res?.dealership ?? null;
       // Close the create modal and immediately open the Add-User modal for the
       // brand-new dealership so the admin can complete the onboarding in one flow.
       setCreatingDealership(false);
       setNewDealershipForm(emptyDealershipForm());
       toast.success("Dealership created", `${name} is set up. Add its first user now.`);
-      // Refresh the dealers list so the empty dealership header appears too.
-      await load(showArchived);
+      // Refresh the dealers list so the empty dealership header appears too (only where that list is on screen).
+      if (enabled) await load(showArchived);
       if (created?.id) {
         setInvitingDealership({ id: created.id, name: created.name });
       }
+      return created;
     } catch (e: any) {
       setNewDealershipError(e?.message || "Failed to create dealership");
+      return null;
     } finally {
       setNewDealershipSubmitting(false);
     }
@@ -131,8 +142,7 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
       });
       toast.success("User added", `${inviteForm.email.trim().toLowerCase()} can now sign in to ${invitingDealership.name}.`);
       setInvitingDealership(null);
-      setInviteForm({ first_name: "", last_name: "", phone: "", job_title: "", email: "", password: "", sa_id_number: "", referred_by_code: "" });
-      load(showArchived);
+      if (enabled) load(showArchived);
     } catch (e: any) {
       setInviteError(e?.message || "Failed to add user");
     } finally {
