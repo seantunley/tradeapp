@@ -9,6 +9,12 @@ import { IncidentDetails } from "./IncidentDetails";
 import { diagnosis, delivery, jobLabel } from "./diagnosis";
 import { Jump, Links, Note, Readouts, Steps, Part, type DetailProps } from "./sections";
 
+const signInSteps: Record<string, string> = {
+  turnstile: "Cloudflare verification", admission: "Attempt limits", account_read: "Account lookup",
+  password_check: "Password check", release_attempt: "Release sign-in slot", account_status: "Account eligibility",
+  issue: "Session and final checks", audit: "Record sign-in", profile: "Prepare profile",
+};
+
 function Directory({ id, w, open }: DetailProps) {
   const [query, search] = useState(""),
     [tab, setTab] = useState("All");
@@ -268,6 +274,12 @@ function details(props: DetailProps) {
           ]}
         />
         <Steps plan={diagnosis("api", w)} />
+        {f.signInTimings?.length ? (
+          <Part title="Sign-in steps · p95 over 5 min">
+            <Readouts rows={f.signInTimings.map(r => [signInSteps[r.key] ?? r.key, ms(r.p95_ms) + " · " + count(r.requests) + " calls"])} />
+            <Note>Each step covers the attempts that reached it on this server. Times can come from different sign-ins and cannot be added together.</Note>
+          </Part>
+        ) : null}
         <Note>
           {w.traffic?.inbound.complete === false ? "The five-minute window is partial. " : ""}The chart includes
           the current minute. The p95 tile covers the most recent complete minute. The critical limit is{" "}

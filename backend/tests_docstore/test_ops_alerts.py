@@ -17,6 +17,32 @@ def run(**over):
     return {i["service"]: i for i in incidents}, clear
 
 
+def test_quiet_minute_shows_outliers_without_opening_or_clearing_an_incident(monkeypatch):
+    from routes import operations
+    meter = ops_telemetry.Meter()
+    monkeypatch.setattr(ops_telemetry, "endpoints", meter)
+    meter.since = 1
+
+    def minute():
+        return operations.request_metrics(180, limit_ms=TH["api_p95_ms"]["crit"])
+
+    for _ in range(14):
+        meter.add("GET /api/x", 200, 150, now=125)
+    for n in (1, 2):
+        meter.add("POST /api/auth/login", 200, 1500, now=125)
+        api = minute()
+        assert api["isolated_slow"] and api["over_limit"] == n and api["p95_ms"] > 1400
+        assert api["slowest_route"]["key"] == "POST /api/auth/login"
+        raised, clear = run(api=api)
+        assert "api" not in raised and "api" not in clear
+        assert "api" in run(api={**api, "errors": 8})[0]
+    meter.add("POST /api/auth/login", 200, 1500, now=125)
+    assert not minute()["isolated_slow"] and "api" in run(api=minute())[0]
+    for _ in range(4):
+        meter.add("GET /api/x", 200, 150, now=125)
+    assert "api" in run(api=minute())[0]
+
+
 def test_error_rates_need_enough_requests_or_enough_failures():
     assert "api" not in run(api={"requests": 1, "errors": 1, "p95_ms": 30, "minute": "m"})[0]   # one in a quiet minute
     assert "api" in run(api={"requests": 19, "errors": 19, "p95_ms": 30, "minute": "m"})[0]     # 19 of 19 is an outage

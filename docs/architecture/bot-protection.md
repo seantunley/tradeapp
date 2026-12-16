@@ -174,9 +174,14 @@ genuine app; sign-in from a non-browser client without it is refused.
 Build it as one job **before the production app store release** of `za.co.tradeapp.app`, after #903 merges. Until
 then, rely on the read limits and the suspicious-activity watch, which stop copying whatever the client claims to be.
 
+## Sign-in verification timing (#1255)
+
+`backend/routes/auth.py` measures the existing web verification call separately from admission to the password check. The `turnstile` phase includes the local decision about whether verification applies. A near-zero duration alone cannot establish provider health or a challenge outcome. Compare it with the Turnstile provider calls over the same five minutes. Tokens and account identifiers are absent from the wall reading.
+
 ## Revision history
 
 | Date | Change |
 | --- | --- |
+| 2026-12-16 | Distinguish verification time from admission time. (#1255) |
 | 2026-12-14 | Documented the general allowance and the treatment of signed photo requests (#361). Review limited to this section. |
 | 2026-12-16 | The console kill switch for threat enforcement (#96). Review limited to the kill switch step. |
