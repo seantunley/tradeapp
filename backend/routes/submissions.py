@@ -104,7 +104,7 @@ async def create_submission(
             # The saved-search alerts for this car, queued with it so a crash can't lose them (#235).
             await notify_outbox.enqueue(f"saved-search-scan:{sub_id}", "saved_search_scan", sub_id, {})
             await tu_valuation.queue_reward(doc)  # the rewards point for a valued car, queued with it (#331)
-    except BaseException as e:
+    except BaseException as e:  # silent-ok: a duplicate with its idempotency key is a replay answered with the first submission; every other path re-raises
         await photo_store.release(media)  # nothing names the staged files: the sweep may take them
         if not isinstance(e, (DuplicateKeyError, photo_store.UploadRefused)):
             raise
