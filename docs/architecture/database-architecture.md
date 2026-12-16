@@ -558,6 +558,10 @@ A check that has a usable VIN reads at most ten `tu_lookup_log` rows (seven smal
 
 The link is one conditional `users` update: it matches the user with no dealership and each sealed identity field (`sa_id_number_enc`, `dealer_info.id_number_enc`) exactly as read, absent included, and sets `dealership_id` with the re-sealed values. A concurrent write to any of them makes it match nothing; the new `dealerships` row is then deleted. A value that fails verification stops the link before the row is inserted. No new table or index.
 
+## Transaction boundaries during sign-in (#1255, in review)
+
+In [docstore](../../backend/docstore/__init__.py), `join_transaction=True` requires an active transaction. The pending reservation and session family writes opt in because their callers propagate failures to the outer transaction. This removes a savepoint and release per write. The family cleanup, insertion and audit entries roll back together. Ordinary callers retain savepoints. A standalone audit insertion requires one atomic PostgreSQL statement because audit rows have no further audit hook. The [rollback tests](../../backend/tests_docstore/test_login_round_trips.py) cover both paths.
+
 ## Personalised Waiting query (#1159)
 
 The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined and already covered submissions before sorting. Startup prepares `cover_declines` with `submissions` and `cover_offers` for the joined query. The new `cover_preferences` collection keeps one user-keyed row outside authentication reads. The optional history read uses existing activity rows. A bounded cache holds only aggregate history and the ranked IDs, and a cache hit re-reads current eligible rows.
@@ -566,6 +570,7 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1255 | Record transaction ownership and standalone audit inserts. |
 | 2026-12-16 | #1103 | Record restricted migration refusals. |
 | 2026-12-15 | #1159 | Added the Waiting query and startup preparation for declines. |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
