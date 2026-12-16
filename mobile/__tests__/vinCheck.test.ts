@@ -40,6 +40,23 @@ describe("checkVin", () => {
     expect(await check({}, seen)).toBe("skipped");
     expect(confirm).toHaveBeenCalledTimes(2);
   });
+  it("names the dealership the car is for and the accepted quote, and what was seen belongs to them", async () => {
+    const seen = new Set<string>();
+    confirm.mockResolvedValue(true);
+    mockFetch.mockResolvedValue({ problems: [YEAR] });
+    await check({ dealership: "D1", quoteId: "q1" }, seen);
+    expect(mockFetch.mock.calls[0][1].headers).toEqual({ "X-Dealership-Id": "D1" });
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({ tu_quote_id: "q1" });
+    await check({ dealership: "D1", quoteId: "q1" }, seen);
+    expect(confirm).toHaveBeenCalledTimes(1);                          // the same branch and quote: asked once
+    await check({ dealership: "D2", quoteId: "q1" }, seen);
+    await check({ dealership: "D1", quoteId: "q2" }, seen);
+    await check({ dealership: "D1" }, seen);
+    expect(confirm).toHaveBeenCalledTimes(4);                          // another branch, quote or none: a new warning
+    await check({}, new Set());
+    expect(mockFetch.mock.calls.at(-1)![1].headers).toBeUndefined();
+    expect(JSON.parse(mockFetch.mock.calls.at(-1)![1].body)).not.toHaveProperty("tu_quote_id");
+  });
   it("never holds the dealer up: no VIN, no answer, or a slow one", async () => {
     expect(await check({ vin: "TBC" })).toBe("ok");
     expect(mockFetch).not.toHaveBeenCalled();

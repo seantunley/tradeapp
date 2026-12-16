@@ -149,6 +149,50 @@ def test_which_lookup_may_name_the_model(monkeypatch):
     assert r["no quote: the newest"] is None
 
 
+def test_the_check_is_for_the_branch_and_the_quote_the_dealer_chose(monkeypatch):
+    """The app names the dealership the car is for and, at the last check, the quote accepted (#1044 review): a group
+    manager gets the model verdict of the branch selected, not of another, and the accepted quote is not displaced by a
+    newer lookup. A dealership the caller does not act for is refused."""
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_group_id": "g1"}})
+        await db.dealer_groups.insert_one({"id": "g1", "name": "AB group", "dealership_ids": ["DA", "DB"]})
+        await db.vehicle_specs.insert_many([
+            {"id": "s1", "mm_code": "64070100", "make": "VOLKSWAGEN", "model": "GOLF VII", "derivative": "1.4 TSI", "year_of_production": 2014},
+            {"id": "s2", "mm_code": "70000001", "make": "VOLKSWAGEN", "model": "POLO", "derivative": "1.0 TSI", "year_of_production": 2014}])
+
+        async def row(id, dealership, code, ago_min, user="ua"):
+            await db.tu_lookup_log.insert_one({"id": id, "user_id": user, "dealership_id": dealership, "vin": GOLF, "mm_code": code,
+                                               "mm_used": None, "timestamp": now - timedelta(minutes=ago_min)})
+        await row("da", "DA", "64070100", 5)    # branch A: a Golf
+        await row("db", "DB", "70000001", 5)    # branch B: a Polo
+        await row("db-golf", "DB", "64070100", 9)  # branch B, older: a Golf
+
+        async def says(branch=None, quote=None, model="POLO", token="a"):
+            headers = {**auth(tokens[token]), **({"X-Dealership-Id": branch} if branch else {})}
+            r = await api.post("/api/vehicles/vin-check", headers=headers, json={
+                "vin": GOLF, "make": "VOLKSWAGEN", "model": model, "year_of_production": 2014, "manual_entry": False,
+                **({"tu_quote_id": quote} if quote else {})})
+            return r.status_code, [p["field"] for p in r.json().get("problems", [])]
+
+        return {
+            "home branch": await says(), "branch A": await says("DA"), "branch B": await says("DB"),
+            "all": await says("all"), "not one of theirs": await says("DX"),
+            # The quote the dealer accepted at B is the older Golf lookup; the newest at B is a Polo.
+            "B newest": await says("DB"), "B accepted older": await says("DB", "db-golf"),
+            "quote of another branch": await says("DA", "db-golf"), "another person's quote": await says("DB", "da", token="b"),
+            "unknown quote": await says("DB", "nope"),
+        }
+
+    r = run(monkeypatch, scenario)
+    assert r["home branch"] == r["branch A"] == (200, ["model"])      # A says Golf: a Polo is wrong
+    assert r["branch B"] == r["B newest"] == (200, [])               # B's own newest says Polo
+    assert r["all"] == (200, [])                                      # no branch named: no model verdict
+    assert r["not one of theirs"][0] == 403
+    assert r["B accepted older"] == (200, ["model"])                  # the accepted quote, not the newer lookup
+    assert r["quote of another branch"] == (200, []) and r["another person's quote"][1] == [] and r["unknown quote"] == (200, [])
+
+
 def test_a_failed_or_slow_check_never_stops_a_car(monkeypatch):
     """The warning is a diagnostic (#1044 review): a lookup log or catalogue that fails or hangs gives no model verdict, the
     make and year findings stand, and the car is saved either way."""

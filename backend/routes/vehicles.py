@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from core import vin_match
 from core.auth import _resolve_user_from_token, get_current_user, require_admin
 from core.config import KREDO_SPECS_PATH, logger
+from core.tenancy import dealership_scope
 from core.db import db
 from core.util import _read_kredo_specs, now_utc
 
@@ -224,15 +225,24 @@ class VinCheck(BaseModel):
     model: str = Field(max_length=120)
     year_of_production: int = Field(ge=1900, le=2100)
     manual_entry: bool = False
+    tu_quote_id: Optional[str] = Field(default=None, max_length=64)  # the TransUnion value the dealer accepted, at the last check
 
 
 @router.post("/vehicles/vin-check")
 async def check_vin(payload: VinCheck, current: dict = Depends(get_current_user)):
     """What the VIN says differently from the car picked (#1044, core/vin_match): empty when it fits or can't tell.
-    Reads the catalogue and the caller's own TransUnion lookups only; never makes one."""
+    Reads the catalogue and the caller's own TransUnion lookups only; never makes one. It is asked for the dealership
+    the car is for (X-Dealership-Id, as the lookup and the submit send it, already refused by sign-in unless the caller
+    acts for it) and, at the last check, for the quote the dealer accepted, so the model it compares is the one the
+    server will record when the car is saved. A group manager viewing all dealerships names none: no model verdict."""
+    dealership_id = None if current.get("view_all") else current.get("dealership_id")
+    scope = await dealership_scope(current)
+    if dealership_id and scope is not None and dealership_id not in scope:
+        raise HTTPException(403, "That dealership is not one of yours.")
     return {"problems": await vin_match.problems(vin=payload.vin, make=payload.make, model=payload.model,
                                                  year=payload.year_of_production, user_id=current["id"],
-                                                 dealership_id=current.get("dealership_id"), manual=payload.manual_entry)}
+                                                 dealership_id=dealership_id, quote_id=payload.tu_quote_id,
+                                                 manual=payload.manual_entry)}
 
 
 @router.get("/vehicles/options")

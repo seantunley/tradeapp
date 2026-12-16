@@ -854,6 +854,8 @@ The admin-only `GET /api/operations/database` details include the migration prep
 
 `POST /api/vehicles/vin-check` takes `vin`, `make`, `model`, `year_of_production` and `manual_entry` from a signed-in user and answers `{"problems": []}`, or one entry per difference with `field` (`make`, `year` or `model`), `vin_says`, `picked` and `text`. The VIN is in the body so that no access log keeps it. [vin_match.py](../../backend/core/vin_match.py) reads the catalogue and the caller's own TransUnion lookups; it never makes a lookup. The model is compared only with the caller's fresh lookup for the acting dealership that TransUnion answered from the VIN alone: a lookup asked by a vehicle code (`mm_used` set, #1120), one made before that was recorded, or an older one when a newer VIN lookup found no car, gives no model verdict. A lookup log or catalogue read that fails or takes over 3 seconds also gives none; the make and year answers stand and the route still answers 200.
 
+The check is made for the dealership the car is for: the app sends `X-Dealership-Id` as the TransUnion lookup and the submit do (sign-in already refuses a dealership the caller does not act for, and the route checks it against `dealership_scope` again). A caller viewing all dealerships names none and gets no model verdict. At the last check the body also carries the accepted quote as `tu_quote_id`, which is read through the same ownership, dealership and freshness tests as at submit, so the model the dealer is warned about is the one the server records.
+
 `POST /api/submissions` and the re-submit route accept `vin_warning_skipped`. The server makes the comparison again itself, so a car is saved whether or not the app sent the flag, and a mismatch is recorded either way. When the request names an accepted TransUnion quote, that quote alone is read for the model.
 
 ## Revision history
@@ -944,6 +946,7 @@ The admin-only `GET /api/operations/database` details include the migration prep
 | 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
 | 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
 | 2026-12-16 | 3.77 | Added “VIN match warning (#1044)”. Only this section was checked. |
+| 2026-12-16 | 3.78 | VIN check made for the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

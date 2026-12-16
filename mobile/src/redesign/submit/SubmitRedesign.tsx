@@ -89,7 +89,12 @@ export function SubmitRedesign() {
   const { feedDays: daysKept } = useFeatures();
   const pageDialog = useDialog(); // its warnings close when the page does
   const vinSeen = useRef(new Set<string>()); // the VIN warnings the dealer carried on past (#1044)
-  const vinCheck = () => checkVin({ vin: vm.vin, make: vm.make, model: vm.model, year: vm.yearOfProduction, manual: vm.manualEntry }, vinSeen.current, pageDialog);
+  // Asked for the dealership the car is for, as the submit names it (an edited car's own, else the scan link's or the
+  // one picked), and at the last check for the TransUnion value the dealer accepted, so the model compared is the one
+  // the server records.
+  const vinCheck = (quoteId: string | null = null) => checkVin({
+    vin: vm.vin, make: vm.make, model: vm.model, year: vm.yearOfProduction, manual: vm.manualEntry,
+    dealership: (vm.resubmitFromId && vm.resubmitDealershipId) || linked || forId || null, quoteId }, vinSeen.current, pageDialog);
   const next = async () => {
     if (checking) return;
     const e = stepError(step);
@@ -114,7 +119,7 @@ export function SubmitRedesign() {
       if (bad) { go(1); vm.setError(bad); return; }
       // A number other than the usual 14 goes only to a server that says now that it keeps it (#1063 review).
       if (daysKept && feedDaysOf(vm.feedDays) !== FEED_DAYS && !(await feedDaysConfirmed())) { vm.setError(FEED_DAYS_UNCONFIRMED); return; }
-      vin = await vinCheck(); // the model too, now that TransUnion has been asked
+      vin = await vinCheck(quote.id); // the model too, now that TransUnion has been asked
       if (vin === "back") { go(1); return; }
     } finally {
       setChecking(false);
