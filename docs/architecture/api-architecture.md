@@ -822,6 +822,10 @@ In the Operations snapshot, `services` continues to report overall `background_j
 
 [issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and leaves pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
 
+## Desktop finding count (#1199)
+
+GET /api/admin/findings/summary?badge=1 uses the same administrator dependency as the full [summary handler](../../backend/routes/governance.py). PostgreSQL counts the open findings and the response contains only the integer open. Omitting badge or passing false retains the detailed breakdown, scan state and coverage. This permits either release order because the previous handler also returned open. Test anonymous, dealer and administrator access with [the badge contract](../../backend/tests_docstore/test_findings_badge.py).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -905,6 +909,7 @@ In the Operations snapshot, `services` continues to report overall `background_j
 | 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
 | 2026-12-16 | 3.71 | Documented per-job keys and incident responses (#1192). |
 | 2026-12-16 | 3.72 | Sign-in and cover list reads (#1196, scoped review). |
+| 2026-12-16 | 3.73 | Administrator count-only query and compatibility (#1199). |
 
 ## Private cost dashboard · #1169
 
