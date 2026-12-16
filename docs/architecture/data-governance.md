@@ -249,6 +249,10 @@ A car saved with a mismatch carries `vin_mismatch`: the differing fields, whethe
 
 Each cover agent's choices and learning switch live in a separate per-user row. The personalised Waiting route reads that row after normal cover-agent and dealership checks. Preference values are excluded from audit entries. Reset replaces the choices with an empty selection and turns learning off on save. Account deletion moves the row to the same trash entry as the account, so restore and permanent purge cover both. Learning reads existing operational activity in the current dealership scope. Its aggregate cache expires after 45 seconds and creates no durable activity profile. See [Give cover preferences](../modules/cover-picks.md).
 
+## Retired business events (#638)
+
+`core/business_events.RETIRED` keeps `submission.priced`, `submission.repriced` and `cover.expired`: nothing emits them any more (TradeAPP no longer prices cars, #331; covers no longer expire, #454), but entries recorded before stay findable. The audit trail's action filter lists them after the live events in their group, marked "(retired)". A test checks that no retired event is emitted or listed as live.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -279,3 +283,4 @@ Each cover agent's choices and learning switch live in a separate per-user row. 
 | 2026-12-16 | 3.22 | The business data list no longer names deal profit details (#833). Only this section was checked. |
 | 2026-12-16 | 3.23 | The seal pass's waiting count reads only above its own scan floor; the hourly pass still counts everything (#926). Only this paragraph was checked. |
 | 2026-12-16 | 3.24 | Proposed retention by category, kept as a proposal: the owner chose to keep everything for now (#364). Only that section was checked. |
+| 2026-12-16 | 3.25 | Retired business events kept in the action filter (#638). Only that section was checked. |

@@ -423,6 +423,11 @@ The [development recovery route](../modules/web-recovery.md#independent-developm
 
 The Operations console adds four audited controls, all for a security operator with a passkey or authenticator-code sign-in in the last 10 minutes and a reason. Threat enforcement kill switch: `core/threat.mode()` answers observe while it is pulled, overriding `THREAT_DETECTION_MODE`; holds, locks and blocks already made stay. Address block: 1 to 24 hours for signed-out requests from one public address; private, loopback, reserved and the operator's own address are refused, so a proxy misconfiguration can't shut everyone out. Stopping a database statement checks the exact run the operator saw (connection start, statement start and statement id), again inside the signalling statement, so a reused pid or a later run of the same statement is refused, and the database itself refuses to signal another login's sessions. Assigning an incident records who it went to.
 
+## Checks repeated under the lock, 16 December 2026
+
+- Stock transfer, untransfer, mark-sold and edit check the user's manager right again under the dealership write lock (the user row is locked there), so a right removed while the request waited is seen. Transfer also checks again that the car is valued and that the stock number is free; an edit checks the new stock number again (#1137).
+- Admin permission flags accept only booleans: `"false"` no longer grants (#1089).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -486,3 +491,4 @@ The Operations console adds four audited controls, all for a security operator w
 | 2026-12-16 | 3.50 | Operator containment controls (#96). Only this section was checked. |
 | 2026-12-16 | 3.51 | Re-seal on a first dealership: abort on any unreadable value, match every identity field (#363 review). Only that paragraph was checked. |
 | 2026-12-16 | 3.52 | Stopping a statement checks the exact run, not only its statement id (#96 review). Only that sentence was checked. |
+| 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
