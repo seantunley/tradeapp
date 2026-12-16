@@ -9,7 +9,7 @@ export const worker = "tradeapp-web-dev";
 const types = {
   ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8",
   ".json":"application/json", ".webmanifest":"application/manifest+json; charset=utf-8",
-  ".wasm":"application/wasm", ".mp4":"video/mp4", ".vtt":"text/vtt", ".jpg":"image/jpeg",
+  ".wasm":"application/wasm", ".mp4":"video/mp4", ".vtt":"text/vtt", ".wav":"audio/wav", ".jpg":"image/jpeg",
   ".jpeg":"image/jpeg", ".png":"image/png", ".ico":"image/x-icon", ".svg":"image/svg+xml",
   ".webp":"image/webp", ".avif":"image/avif", ".gif":"image/gif", ".txt":"text/plain; charset=utf-8",
   ".ttf":"font/ttf", ".otf":"font/otf", ".woff":"font/woff", ".woff2":"font/woff2", ".xml":"application/xml"
@@ -59,7 +59,7 @@ export function config(policy, manifest) {
   }
   // Exact Metro fingerprints only. Reserve rules for the shell and versioned media first.
   const fingerprinted = Object.keys(manifest).filter(path =>
-    /^\/assets\/[A-Za-z0-9_@./-]+\.[a-f0-9]{32}\.(?:ttf|otf|woff2?|png|jpe?g|webp|avif|gif|svg|mp4)$/.test(path)
+    /^\/assets\/[A-Za-z0-9_@./-]+\.[a-f0-9]{32}\.(?:ttf|otf|woff2?|png|jpe?g|webp|avif|gif|svg|mp4|wav)$/.test(path)
     && path.length <= 2000);
   const remaining = 100 - 2 - Object.keys(cache).length;
   if (remaining < 0) throw new Error("Too many mandatory header rules");
