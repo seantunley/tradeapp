@@ -5,8 +5,8 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
-import { useAuth } from "@/src/context/AuthContext";
-import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
+import { useIsFocused } from "expo-router";
+import { useScopeKey } from "../useScopeKey";
 import { useDesk } from "../tokens";
 import { CarDetailView } from "./CarDetailView";
 import type { GiveCar } from "./filters";
@@ -15,14 +15,19 @@ import { GiveMobile } from "./GiveMobile";
 import { OpenCar } from "./OpenCar";
 import { PingCard, type Ping } from "./SavedSearches";
 import { useGiveCover } from "./useGiveCover";
+import { PreferenceSetup } from "./PreferenceSetup";
 
 export function GiveRedesign() {
+  const scope = useScopeKey();
+  return <GiveScreen key={scope} scope={scope} />;
+}
+
+function GiveScreen({ scope }: { scope: string }) {
+  const focused = useIsFocused();
   const g = useGiveCover();
   const wide = useDesk();
   const [ping, setPing] = useState<Ping>(null);
-  const { user } = useAuth();
-  const acting = useActingDealership();
-  const scope = `${user?.id ?? ""}|${acting ?? ""}`;
+  const [dismissed, setDismissed] = useState(false);
   // The open car by identity (review #234): a reload that reorders or drops cars never moves the selection.
   const [openCar, setOpenCar] = useState<GiveCar | null>(null);
   // The car open under its row in the desktop table.
@@ -103,6 +108,10 @@ export function GiveRedesign() {
       ) : (
         <GiveMobile g={g} open={open} />
       )}
+      {focused && g.picks !== undefined && (g.editing || (g.picks === null && !dismissed && !openCar && !sel && !g.savedOnly && g.tab === "waiting")) ? (
+        <PreferenceSetup learn={g.learning} initial={g.picks} cars={g.cars}
+          cancel={() => { setDismissed(true); g.edit(false); }} saved={g.savePicks} />
+      ) : null}
       <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => {
         setPing(null);
         const found = g.res.find((x) => x.id === c.id);

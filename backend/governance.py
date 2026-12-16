@@ -89,7 +89,8 @@ IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updat
                   "last_active_at", "reward_redeem_lease", "list_until"}  # list_until: worked out from the car (#556)
 # Fields never copied into an audit entry, per collection: a stored PDF's bytes (core/stored_documents). Its
 # metadata (who, when, which version, size) is still recorded on insert and delete.
-AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}}
+AUDIT_OMIT_FIELDS = {"stored_documents": {"stored"}, "cover_preferences": {"picks", "learning"},
+                     "users": {"cover_picks", "cover_learning"}}
 # ^disc$: a scan link's decoded licence disc (routes/scan_links.py, #238) never reaches the trail.
 # owner_?\d*_?id, idnumber, id_?no$: the vendors' names for an owner's ID number in CarTrust/Kredo reports (OwnerID,
 # PreviousOwnerID, PreviousOwner1_ID, IDNumber), DS-01 of the 5 December 2026 audit.
