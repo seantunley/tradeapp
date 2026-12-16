@@ -1,8 +1,8 @@
 /**
- * Cockpit > Dealer rating (trial), #584: the admin-only shadow scores, lowest first, with the formula shown. Backend mocked.
+ * Cockpit > Dealer rating (Beta), #584: the admin-only shadow scores, lowest first, with the formula shown. Backend mocked.
  */
 import { describe, expect, jest, test } from "@jest/globals";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 
 jest.mock("@/src/api", () => ({
   apiFetch: jest.fn(async (path: string) => {
@@ -27,17 +27,25 @@ jest.mock("@/src/api", () => ({
   }),
 }));
 
-describe("cockpit Dealer rating (trial)", () => {
+describe("cockpit Dealer rating (Beta)", () => {
   test("lists each dealership's score, tier and components, lowest score first", async () => {
     const Screen = require("@/src/features/admin-rating/AdminRatingScreen").default;
     await render(<Screen />);
     await screen.findByTestId("rating-row-DA");
     const order = screen.getAllByTestId(/^rating-score-/).map((n) => n.props.testID);
     expect(order).toEqual(["rating-score-DB", "rating-score-DA"]);
-    expect(screen.getByText("Under review")).toBeTruthy();
+    expect(within(screen.getByTestId("rating-row-DB")).getByText("Under review")).toBeTruthy();
     expect(screen.getByText("1 of 6 covers ended lower")).toBeTruthy();
-    expect(screen.getByText(/Covers: recorded from .*, 7 of the 365 days/)).toBeTruthy();
+    expect(screen.getByText(/Cover data from .*7 of 365 days/)).toBeTruthy();
     expect(screen.getByText("2 of 5 cars")).toBeTruthy();
-    expect(screen.getByText(/Covers held \(proxy\) 50%: As the covering agent/)).toBeTruthy();
+    expect(screen.getByText("Beta")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Scoring guide"));
+    expect(screen.getByText("Covers held (proxy) · 50%")).toBeTruthy();
+    expect(screen.getByText(/As the covering agent/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Tier B, 1"));
+    expect(screen.queryByTestId("rating-row-DB")).toBeNull();
+    expect(screen.getByTestId("rating-row-DA")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("All dealers, 2"));
+    expect(screen.getByTestId("rating-row-DB")).toBeTruthy();
   });
 });
