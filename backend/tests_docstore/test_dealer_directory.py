@@ -43,6 +43,9 @@ def test_directory_name_cursor_pending_dates_and_search_validation(monkeypatch):
             found.append(page["dealerships"][0]["id"])
             cursor = page["next_after"]
         assert found == ["DA", "Z", "DB", "A"] and cursor is None
+        one = (await api.get(path, headers=headers, params={"limit": 1, "dealership_id": "Z"})).json()
+        assert [d["id"] for d in one["dealerships"]] == ["Z"] and one["next_after"] is None  # DA has the same name
+        assert (await api.get(path, headers=headers, params={"dealership_id": "a\x00b"})).status_code == 422
         for suffix in ("", "/applications", "/hierarchy"):
             assert (await api.get(path + suffix, headers=headers, params={"q": "a\x00b"})).status_code == 422
         await db.access_requests.insert_many([

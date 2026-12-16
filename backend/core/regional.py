@@ -105,7 +105,7 @@ def next_cursor(rows, limit):
     return json.dumps([rows[limit - 1]["sort_key"], rows[limit - 1]["id"]], ensure_ascii=False) if len(rows) > limit else None
 
 
-async def directory_page(db, scope, q, province, group_id, status, after, limit, reporting_group=None):
+async def directory_page(db, scope, q, province, group_id, status, after, limit, reporting_group=None, dealership_id=""):
     """Count only the dealerships on this page. Never transfer individual user records."""
     if scope == frozenset():
         return {"dealerships": [], "next_after": None}
@@ -119,6 +119,8 @@ async def directory_page(db, scope, q, province, group_id, status, after, limit,
 
     if scope is not None:
         filters.append(f"""(doc->>'id') COLLATE "C" = ANY({bind(list(scope))}::text[])""")
+    if dealership_id:
+        filters.append(f"""(doc->>'id') COLLATE "C" = {bind(dealership_id)}""")
     if province:
         filters.append(f"""(doc->>'province') COLLATE "C" = {bind(province)}""")
     if q.strip():
