@@ -336,6 +336,39 @@ def test_a_commit_later_than_the_quick_pass_looks_is_sealed_by_the_hourly_pass(m
     assert result["chain_breaks"] == 0 and reconciled
 
 
+def test_the_waiting_count_reads_only_what_the_pass_could_seal(monkeypatch):
+    """#926: the quick pass counts entries still too new to seal only above its lookback floor, so it doesn't read the
+    whole trail each minute; the hourly pass counts the whole trail."""
+    async def scenario(db, governance):
+        from core import audit_integrity
+        monkeypatch.setattr(audit_integrity, "LOOKBACK", 3)
+        await db.things.insert_one({"id": "slow"})
+        slow = await db.audit_events.find_one({"entity_id": "slow"})
+        await _as_owner(db)
+        await db.audit_events.update_one({"id": slow["id"]}, {"$set": {"at": (LATER + timedelta(hours=1)).isoformat()}})
+        await _guard_back(db)
+        await db.things.insert_one({"id": "new"})
+        new = await db.audit_events.find_one({"entity_id": "new"})
+        await _as_owner(db)
+        await db.audit_events.update_one({"id": new["id"]}, {"$set": {"at": (LATER + timedelta(hours=1)).isoformat()}})
+        await _guard_back(db)
+        for i in range(10):
+            await db.things.insert_one({"id": f"t{i}"})
+        # the "new" entry sits above the newest sealed entry, "slow" far below the lookback floor
+        await _as_owner(db)
+        await _raw(db, "UPDATE AUDIT SET seq = seq + 1000 WHERE doc->>'id' = $1", new["id"])
+        await _guard_back(db)
+        sealed = await audit_integrity.seal(db, LATER)  # the first pass has no floor yet: it seals the ten
+        again = await audit_integrity.seal(db, LATER)   # this one looks only just below the newest seal
+        quick_waiting = audit_integrity.STATE["waiting_to_age"]
+        await audit_integrity.seal(db, LATER, reconcile=True)
+        return sealed, again, quick_waiting, audit_integrity.STATE["waiting_to_age"]
+
+    sealed, again, quick_waiting, hourly_waiting = run(monkeypatch, scenario)
+    assert (sealed, again) == (10, 0)
+    assert (quick_waiting, hourly_waiting) == (1, 2)
+
+
 def test_two_servers_installing_the_guard_together_both_end_up_guarded(monkeypatch):
     async def scenario(db, governance):
         from core import audit_integrity
