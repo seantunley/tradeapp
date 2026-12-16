@@ -116,5 +116,6 @@ async def timeline(conn, now):
     rows = await conn.fetch("""SELECT seq,occurred,source,kind,result,run,actor,detail FROM backup.journal
         WHERE occurred >= $1 AND kind=ANY($2::text[])
         ORDER BY occurred DESC,seq DESC LIMIT 750""", now - 30*86400,
-                            ['copy', 'restore', 'verify', 'collect', 'snapshot', 'kit', 'release'])
+                            ['copy', 'restore', 'verify', 'collect', 'snapshot', 'kit', 'release',
+                             'web_archive', 'web_verify', 'web_deploy'])
     return [public(row) for row in rows]

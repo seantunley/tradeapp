@@ -242,6 +242,12 @@ The Backup NOC offers only currently listed points from a fresh scan. An operato
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+## Backup NOC release receipts (#1176)
+
+Use the Backup NOC frontend details to compare the latest reported archive with its independent test and the last deployment attempt. A missing or older receipt requires reconciliation in GitHub Actions. A passed archive test confirms file integrity only. Validate login, media and the approved API origin before moving development users.
+
+Prioritise archive and verification failures over an isolated deployment failure. The latter warrants a warning and a separate drill retry. It cannot by itself open an Operations incident.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -278,6 +284,7 @@ The Backup NOC offers only currently listed points from a fresh scan. An operato
 | 2026-12-15 | 3.22 | Rehearsal of an encrypted recovery point for development (#1158). |
 | 2026-12-15 | 3.23 | Added shared-block dependencies and the historical verification procedure (#1162, in review). |
 | 2026-12-15 | 3.24 | Historical restore control (#1168, scoped review). |
+| 2026-12-16 | 3.25 | Separate archive recovery from drill warnings (#1176). |
 
 
 ## Private cost dashboard · #1169
