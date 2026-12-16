@@ -533,6 +533,13 @@ Anyone else who opens `/regional` is sent to Home. The period, search, province,
 
 The dealer app has one dark look today, so these screens are dark only. Day colours come with the dealer app's own light theme.
 
+## A dealership's cars for a regional manager (#1054)
+
+[RegionalCars](../../mobile/src/redesign/regional/RegionalCars.tsx) opens from **View the cars** in the chosen dealership on the regional Overview. It lists the cars loaded in the Overview's period, newest first, with a choice of outcome. On a computer the chosen car stands beside the list; on the phone it opens in a dialog. The car shows its photos, trade and retail value, outcome, covers, vehicle details, condition and reconditioning. Nothing on the page changes a car.
+
+The Overview stays mounted but hidden behind the cars, so its search, order and period are kept when the manager goes back. A dealer with regional reporting has no button and the server refuses the reads. `useCars` in [useRegional](../../mobile/src/redesign/regional/useRegional.ts) reads 50 cars at a time and asks for the next page at the end of the list; a car that moves between pages while more are loaded is shown once. `useCar` reads one car when it is chosen.
+
+The page, panel and text styles that both regional screens use are in [parts](../../mobile/src/redesign/regional/parts.tsx). The condition rows come from the same function as the Give cover page ([`conditionRows`](../../mobile/src/redesign/give/DetailSections.tsx)).
 ## Incoming traffic on the service map (#1050)
 
 [WallBoard](../../mobile/src/features/operations/wall/WallBoard.tsx) uses the attached five-minute reading for incoming line style and count. Only a positive request count produces a solid connection. Paused, stale and manual views suppress moving dots. The inspector shows [source details](../../mobile/src/features/operations/wall/InboundDetails.tsx) without a fetch. [FlowBoard](../../mobile/src/features/operations/views/FlowBoard.tsx) keeps each source selectable on narrow screens. [Native API calls](../../mobile/src/api.ts) label iOS and Android when preparing a first-party dispatch. This label has no effect on session generation or dealership scope. [NocWall](../../mobile/src/features/operations/NocWall.tsx) reuses its display input across parent renders until a reading or control changes. The display still checks freshness on its own clock. The webhook inspector includes rejected traffic in volume and excludes unverified refusals from the health calculation.
@@ -851,6 +858,7 @@ Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 | 2026-12-16 | 3.115 | VIN check sends the selected dealership and the accepted quote (#1044 review). Only this section was checked. |
 | 2026-12-16 | 3.116 | One dealership for the lookup, the VIN check and the submit; only a model warning is per quote (#1044 review). Only this section was checked. |
 | 2026-12-16 | 3.117 | A VIN check that couldn't answer is told apart from one that found nothing; an accepted warning carries over only for the same evidence (#1044 review). Only this section was checked. |
-| 2026-12-16 | 3.118 | Key-term tooltips on Trade value, Retail value, Valuation, Match, Covers and Leaves feed in (#726). Only this section was checked. |
-| 2026-12-16 | 3.119 | Dealer deal outcomes and vehicle screens no longer show or use a buy-in or profit; the Deal outcomes report shows the recorded value (#833). Only this change was checked. |
-| 2026-12-16 | 3.120 | Key-term tooltips after the on-screen check: heading tips open over the rows, a phone tap keeps an ⓘ open, no ⓘ on the phone feed card's three figures (#726). Only that section was checked. |
+| 2026-12-14 | 3.118 | Added “A dealership's cars for a regional manager (#1054)”. Only this section was checked. |
+| 2026-12-16 | 3.119 | Key-term tooltips on Trade value, Retail value, Valuation, Match, Covers and Leaves feed in (#726). Only this section was checked. |
+| 2026-12-16 | 3.120 | Dealer deal outcomes and vehicle screens no longer show or use a buy-in or profit; the Deal outcomes report shows the recorded value (#833). Only this change was checked. |
+| 2026-12-16 | 3.121 | Key-term tooltips after the on-screen check: heading tips open over the rows, a phone tap keeps an ⓘ open, no ⓘ on the phone feed card's three figures (#726). Only that section was checked. |

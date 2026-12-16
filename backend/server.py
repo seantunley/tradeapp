@@ -238,6 +238,8 @@ from routes.dealer_groups import router as dealer_groups_router  # noqa: E402
 api_router.include_router(dealer_groups_router)
 from routes.regional_managers import router as regional_managers_router  # noqa: E402
 api_router.include_router(regional_managers_router)
+from routes.regional_cars import router as regional_cars_router  # noqa: E402
+api_router.include_router(regional_cars_router)
 api_router.include_router(licence_disc_router)
 api_router.include_router(vehicles_router)
 api_router.include_router(admin_submissions_router)
@@ -612,6 +614,8 @@ async def seed_data():
     _cartrust_reports.start_report_check(_BACKGROUND_TASKS)  # registered by job_loop.start
     from routes import report_ai as _report_ai  # an ownership report's tyre estimate and recall check (#633)
     _report_ai.start(_BACKGROUND_TASKS)  # registered by job_loop.start
+    from routes import cartrust_reorder as _cartrust_reorder  # the checks of reports held without owners (#1114)
+    _cartrust_reorder.start(_BACKGROUND_TASKS)  # registered by job_loop.start
 
     _report_configuration()
 

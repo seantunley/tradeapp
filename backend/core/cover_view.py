@@ -429,7 +429,8 @@ def ownership_report_view(report: Any) -> Optional[dict]:
         return None
     from services.cartrust_ownership import history_arriving
     from services.cartrust_store import open_summary
-    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status")):
+    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
+                        hold=report.get("hold")):
         # Still arriving (#838): in progress, without the part that has come so far.
         return _OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")})
     return _OWNERSHIP_REPORT({**report, "ownership_summary": open_summary(report.get("ownership_summary"))})

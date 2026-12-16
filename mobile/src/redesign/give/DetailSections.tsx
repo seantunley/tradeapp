@@ -121,12 +121,9 @@ export function MileageIndicator({ sub }: { sub: any }) {
   );
 }
 
-export function ConditionService({ sub, compact, section }: { sub: any; compact?: boolean; section?: "condition" | "service" }) {
-  const t = useTokens();
-  const cond = conditionLabel(sub) ?? "—";
-  const idx = SCALE.indexOf(cond);
-  const rates = [["Cosmetic", sub?.cosmetic_condition], ["Interior", sub?.interior_condition],
-    ["Mechanical", sub?.mechanical_condition], ["General", sub?.history_condition]];
+/** The condition's label and answer rows; with `compact`, only the answered ones and the two always worth naming.
+ *  `section` keeps only the service rows (the first three) or only the condition rows. */
+export function conditionRows(sub: any, compact?: boolean, section?: "condition" | "service"): string[][] {
   const plans = [sub?.factory_warranty_status, sub?.maintenance_plan_status ?? sub?.service_plan_status].map((p) => PLAN[p] ?? "—");
   const details = [
     ["Service history", serviceLabel(sub) ?? "—"],
@@ -135,16 +132,26 @@ export function ConditionService({ sub, compact, section }: { sub: any; compact?
     ["Extras fitted", extrasText(sub) || "—"],
     ["Vehicle condition", panelsText(sub) || "—"],
   ];
+  const rows = section === "service" ? details.slice(0, 3) : section === "condition" ? details.slice(3) : details;
+  return compact ? rows.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans")
+    .map(([label, value]) => [label, value === "—" ? "Not supplied" : value]) : rows;
+}
+
+export function ConditionService({ sub, compact, section }: { sub: any; compact?: boolean; section?: "condition" | "service" }) {
+  const t = useTokens();
+  const cond = conditionLabel(sub) ?? "—";
+  const idx = SCALE.indexOf(cond);
+  const rates = [["Cosmetic", sub?.cosmetic_condition], ["Interior", sub?.interior_condition],
+    ["Mechanical", sub?.mechanical_condition], ["General", sub?.history_condition]];
   if (compact) {
-    const rows = section === "service" ? details.slice(0, 3) : section === "condition" ? details.slice(3) : details;
+    const summary = conditionRows(sub, true, section);
     const title = section === "service" ? "Service & plans" : section === "condition" ? "Condition" : "Condition & service";
-    const summary = rows.filter(([label, value]) => value !== "—" || label === "Service history" || label === "Warranty · plans");
     return (
       <Section title={title} compact right={section === "service" || cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
         {summary.map(([label, value]) => (
           <View key={label} style={s.summaryRow}>
             <Text style={s.summaryText}>{label}</Text>
-            <Text style={[s.summaryText, s.summaryValue]}>{value === "—" ? "Not supplied" : value}</Text>
+            <Text style={[s.summaryText, s.summaryValue]}>{value}</Text>
           </View>
         ))}
         {section !== "service" && rates.some(([, value]) => value != null) ? (
@@ -163,6 +170,7 @@ export function ConditionService({ sub, compact, section }: { sub: any; compact?
       </Section>
     );
   }
+  const details = conditionRows(sub);
   return (
     <Section title="Condition & service" defaultOpen>
       <View style={[s.overall, { borderColor: t.text }]}>

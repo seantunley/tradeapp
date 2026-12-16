@@ -221,6 +221,10 @@ The [display copy reader](../../backend/core/photo_store.py) coalesces concurren
 
 A report a dealer ordered never prints what it cost, as the billing rule says (reports show no prices). The car report's footer (`pdf_documents/report.py`) reads "Delivered via TradeAPP · Order ID: …" with no "Report Cost", and the VIN reports page PDF (`pdf_documents/vin_report.py`) has no COST row. `REPORT_PDF_VERSION` in `routes/vehicle_reports.py` moved to 2026-12-16, so stored car reports are rebuilt when next opened; VIN report PDFs are built on each download. Moving these builders onto the Trust Report design is the rest of #848, still open. Test: `tests_docstore/test_report_pdf_no_price.py`.
 
+## Ownership report without its ownership section (#1114)
+
+A car's ownership report delivered with no ownership section is held 15 minutes from its delivery, re-ordered once by the system (free to the dealer), and held 15 more minutes, never past 90 minutes from the original order. The hold is a record on the report, open until the check closes it, so the report is pending for the dealer, the cover page and the PDFs throughout and never opens and then turns pending again. If the owners are still missing at the end, the hold closes, the report opens with what arrived, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The checks are done by one job (`cartrust_reorder`, started with the server and shown in the operations console). Each pass reads the open holds that are due, in one small projected query paged by id, and in economy mode the job sleeps until the earliest is due, so an idle database stays asleep. Outside economy mode (production) the job reads every minute even when no hold is open: one small query, and it does not keep a database awake that is never asleep. Each check runs as its own task, so a cancelled or failed check ends only itself; the job's own cancellation (the server shutting down) still ends the job and its running check. The job does not depend on any one request or timer, so a hold is never left waiting for a restart. A standalone VIN order keeps its 90-minute hold. While a report is held, its PDFs are refused as before (`history_arriving`, which now reads the report's `hold`).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -247,4 +251,5 @@ A report a dealer ordered never prints what it cost, as the billing rule says (r
 | 2026-12-15 | 3.15 | Recovery of stored reports for development (#1158). |
 | 2026-12-16 | 3.16 | Report inputs and display cache isolation (#1196, scoped review). |
 | 2026-12-16 | 3.17 | No price on ordered car and VIN report PDFs (#848, in part). Only this section was checked. |
-| 2026-12-16 | 3.18 | The profit analysis PDF and its stored-document kind removed (#833). Only this section was checked. |
+| 2026-12-16 | 3.18 | Ownership report without an ownership section: a durable hold from delivery, one automatic re-order, the start-up sweep of every open hold (#1114, review). Only this change was reviewed. |
+| 2026-12-16 | 3.19 | The profit analysis PDF and its stored-document kind removed (#833). Only this section was checked. |

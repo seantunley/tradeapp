@@ -24,7 +24,8 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
-from core.tenancy import dealership_scope, owns, visible_dealerships, write_guard
+from core.regional import counted
+from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
 from core.deals import _enrich_submissions_with_covers, compute_bucket, deal_open, feed_days, listed_now
 from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import SAST, now_utc
@@ -925,8 +926,9 @@ async def _submitter_pictures(sub: dict, sign, agent: bool) -> tuple[dict, dict]
 
 
 async def _agent_view(current: dict, sub: dict) -> bool:
-    """A cover agent from another dealership: they see the record through cover_view's allowlist."""
-    return current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub)
+    """A cover agent from another dealership, or a regional manager (#1054): cover_view's allowlist."""
+    return is_regional(current) or (
+        current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub))
 
 
 @router.get("/submissions/{sub_id}")
@@ -1065,12 +1067,15 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
     that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
     access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1})
+    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1,
+                                            "status": 1, "retracted": 1, "deleted_at": 1})
     if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
+        raise HTTPException(404, "Photo not found")
+    if is_regional(current) and not counted(sub):  # a link handed out before the car was replaced or deleted stops working (#1054)
         raise HTTPException(404, "Photo not found")
     agent = await _agent_view(current, sub)
     ref = await photo_store.display_ref(sub_id, digest, agent=agent)
-    if not ref and sub.get("panel_photo_ids") and await owns(current, sub):
+    if not ref and not agent and sub.get("panel_photo_ids") and await owns(current, sub):
         ref = await photo_store.display_ref(sub_id, digest, panel_photos=True)
     if not ref and not agent and photo_store.refs_on() and photo_store.off_record():
         # Read recon only for a candidate outside the main and panel slots. Recheck the owner and
