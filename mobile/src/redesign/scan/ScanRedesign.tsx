@@ -56,6 +56,8 @@ import { NavIcon } from "../NavIcon";
 import { takeDiscPhotoRequest, wantsDiscPhoto } from "./galleryRequest";
 import { C, nativeApp, useTokens } from "../tokens";
 import { advanceCapture } from "../nav";
+import { PhoneMark } from "../PhoneMark";
+import { phoneMotion } from "../phoneMotion";
 import { Btn, Tag } from "../ui";
 import { hapticSuccess } from "@/src/utils/haptics";
 import { discCrop } from "./discCrop";
@@ -574,7 +576,12 @@ export function ScanRedesign() {
             </>
           ) : (
             <>
-              <Tag label="Disc decoded" />
+              {!checkVin && VIN_RE.test(p.vin ?? "") && phoneMotion() ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Tag label="Disc decoded" />
+                  <PhoneMark kind="vin" size={22} />
+                </View>
+              ) : <Tag label="Disc decoded" />}
               <Text style={[heading(600), s.title, { color: t.text }]}>{titleCase([p.make, p.model].filter(Boolean).join(" ")) || "Licence disc"}</Text>
               <View style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", gap: 12 }}>

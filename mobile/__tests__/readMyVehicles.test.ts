@@ -51,6 +51,28 @@ it("uses the offered images for a delayed desk page even after eviction and boun
   expect(await delayed).toEqual({ submissions: [{ id: "1", thumbnail: image }], next: null });
 });
 
+it("shares the 4 MiB limit with other pages and lends unused space back to Waiting", async () => {
+  const groups = ["waiting", "given", "declined", "shared"] as const;
+  const large = image.padEnd(256 * 1024, "A");
+  const page = async (i: number, clear = false) => {
+    const result = readDealerList("/list", "thumbnail", new AbortController().signal, groups[i]);
+    const request = mockRequests[mockRequests.length - 1];
+    request.answer({ submissions: clear ? [] : Array.from({ length: 16 }, (_, j) => ({
+      id: String(i * 16 + j), thumbnail: large, thumbnail_key: (i * 16 + j).toString(16).padStart(32, "0"),
+    })) });
+    await result;
+    return request.accept.split(".").length - 1;
+  };
+  for (const i of [0, 1, 2, 3]) await page(i);
+  expect(await Promise.all(groups.map((_, i) => page(i)))).toEqual([10, 2, 2, 2]);
+  await page(1, true);
+  await page(2, true);
+  await page(0);
+  expect(await page(0)).toBe(14);
+  bumpAuthGeneration();
+  for (const i of [0, 1, 2, 3]) expect(await page(i, true)).toBe(0);
+});
+
 it("rejects another row's key and clears images and late results on a scope switch", async () => {
   const first = read();
   mockRequests[0].answer({ submissions: [{ id: "1", front_photo: image, thumbnail_key: key }] });

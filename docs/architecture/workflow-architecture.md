@@ -338,9 +338,23 @@ flowchart LR
 
 Regression: stale quote, no quote, duplicate submit key across scope, retraction race, old list_until rule, end-of-window dates, stale cover same-price terms, concurrent cover and deal, accepted cover closure/notification, manager-only mutations, stock uniqueness, sale/untransfer race, trash restore links, projection of buyer/recon/private fields. Named events and their guarantees in [audit](audit-and-logging.md), API errors in [API](api-architecture.md). No new tests executed.
 
-## Changes since this baseline — not fully reconciled
+## Current dealer trading contracts (#909)
 
-The 12 December review identifies removal of dealer buy-in and retirement of profit, newer condition/recon edits that cancel covers, the deal log, cover versions and information trading desk. Do not implement the historical deal fields as current business rules. Current source reconciliation is tracked by #909.
+Checked against [main at `6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a) on 16 December 2026. This section supersedes the older dealer flow above for the redesigned app. The checkout does not establish which build or feature switches a hosted environment runs.
+
+### My Offer and the outcome
+
+The [dealer outcome editor](../../mobile/src/redesign/vehicle/model.ts) submits a done sale with the agreed sale amount and a buyer. The buyer can be an identified cover, a dealer outside TradeAPP, or stock. The chosen cover carries the price and version shown on the screen. Selecting No deal sends the reason. The [deal route](../../backend/routes/submission_edits.py) checks manager and dealership access, rereads under the shared cover-state lock, and commits the outcome and resulting cover changes together. A stale winning cover or a car being saved as a new version is refused. My Offer is a distinct saved amount with change history.
+
+The redesigned editor omits purchase price. The deal API still accepts historical purchase and sale fields, and the existing profit PDF route still works for records with sufficient figures. Do not treat the older purchase-based UI description as the current dealer workflow or claim that profit storage and exports have been deleted. Follow-up [#833](https://github.com/seantunley/tradeapp/issues/833) tracks removal.
+
+### Vehicle and price changes
+
+Rechecking and cancelling covers when a condition or vehicle version changes is transactional. [The confirmation helper](../../backend/core/condition_covers.py) compares the current open cover set with the confirmation received from the editor under the car lock. A stale confirmation returns 409 so the dealer can review again. A confirmed change cancels the affected covers, queues notices and records the vehicle and cover changes. Creating a replacement vehicle in [the submission route](../../backend/routes/submissions.py) retires the old record and copies only the allowed context into the new version. The old covers remain on the old record for history. Cover price revisions keep their own history, and outcome selection uses the revision the dealer last reviewed.
+
+### Deal log and Trading Desk
+
+The [Deal Log](../../backend/routes/deal_log.py) is an on-demand vehicle read for the owning dealership's managers and in-scope group managers. [Its formatter](../../backend/core/deal_log.py) combines cover history and allowlisted business events into chronological entries. It does not return raw audit documents. The [Trading Desk](../../backend/routes/trading_desk.py) is a separate read worklist protected by its access flag and dealership pilot scope. Receiving pages list scoped vehicles and cover summaries. Giving and deadline pages apply cover-agent permission and exclude the caller's own dealership group. A desk read has no authority to place or amend an offer. The usual vehicle and cover routes still enforce those actions.
 
 ## Dedicated module contracts
 
@@ -540,6 +554,16 @@ Staff open a car, see its values by source, and move between tabs without reload
 
 Open Operations → Incidents and select the job. For a current failure, compare its latest error with the affected queue. For a previous server, compare the handover and the replacement’s last successful run. An acknowledgement records who is investigating. It leaves the recovery check active. Once confirmed, the incident moves to resolved history. The operator can inspect the original reason without replaying a billing or notification action.
 
+## Home and Give cover counters (#1196)
+
+[List enrichment](../../backend/routes/cover.py) requests one standing count per visible car with offers. With no standing offers the card receives zero. Legacy offers without a status still count, declined and cancelled offers do not. A row requiring a legacy string recheck uses the previous exact projection. The queue ordering, visit tracking, saved cars and ability to submit an offer remain independent of this count.
+
+## Refreshing Give Cover and moving to the next car (#1237, #1240)
+
+When a refresh is needed, [Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) requests Waiting, Given and Declined together. The API determines the visible cars, visit status and current offers before checking whether the client already holds each thumbnail. A replaced image arrives with its new key. A removed image has no key and stays empty. Changing dealerships clears the image map.
+
+The phone uses the refreshed list to prepare the following car when idle. Preparing the preview records no view. Tapping Next opens the selected car immediately from available list data and requests its current detail. A refusal removes the preview. Only the fresh detail can enable cover actions.
+
 ### Flat-file upload errors (#369)
 
 `POST /api/admin/vehicle-specs/upload-flatfile` says what failed in its own words and never appends an exception's text: an unreadable file ("Could not read the file. Is it the monthly flat-file (.csv or .xlsx)?"), a bad CSV row, missing columns (named from `MissingColumns.columns` in `scripts/import_kredo_flatfile.py`), or any other conversion failure ("The flat-file couldn't be converted. Nothing was changed."). The detail is logged. Nothing is staged or changed on any of them. Tests: `test_error_text_hidden.py`, `test_catalogue_checksum.py`.
@@ -548,6 +572,7 @@ Open Operations → Incidents and select the job. For a current failure, compare
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Reconciled deal, condition, cover and Trading Desk behaviour against the cited source. |
 | 2026-12-14 | 3.7.1 | Documented dealer list image reuse and Receiving image checks (#586). |
 | 2026-12-14 | 3.7.2 | Added the dealer status counts, page selection and complete export flow (#586). |
 | 2026-12-14 | 3.12 | Opening photos on repair lines in review for #609. Scope limited to this change. |
@@ -594,4 +619,6 @@ Open Operations → Incidents and select the job. For a current failure, compare
 | 2026-12-16 | 3.38 | The deal log keeps `price_found_by` quiet too (#1182). Only this sentence was checked. |
 | 2026-12-16 | 3.39 | Admin car page: the lookups list says how a lookup asked only where recorded (#1184). Only this sentence was checked. |
 | 2026-12-16 | 3.40 | Added the job investigation and acknowledgement workflow (#1192). |
-| 2026-12-16 | 3.41 | Flat-file upload errors in plain words, exception text logged only (#369). Only this paragraph was checked. |
+| 2026-12-16 | 3.41 | Home and Give cover counters (#1196, scoped review). |
+| 2026-12-16 | 3.42 | Give Cover refresh, preview and selection (#1237, #1240). |
+| 2026-12-16 | 3.43 | Flat-file upload errors in plain words, exception text logged only (#369). Only this paragraph was checked. |

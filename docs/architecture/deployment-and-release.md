@@ -476,6 +476,45 @@ Apply the web archive and identity stacks, attach WebReportsPolicy only to the d
 
 Archive failures no longer block CI. Check the archive job summary and the S3 receipt together, since a credentials failure may leave a previous successful receipt in place.
 
+## Development billing backup rollout (#1227)
+
+1. Release the reviewed backup map before the billing integration. Leave `BACKUP_BILLING_OFFSITE` off for a new installation. The [collector](../../backend/core/backup_billing.py) accepts the switch only when `APP_STAGE=development`. This release needs no database migration.
+2. Provision the [Cape Town archive stack](../../infrastructure/billing-recovery/stack.py) with the verifier schedule disabled. Supply reviewed `PostgresDigest` and `RedisDigest` values for Linux amd64. Review the embedded wheel hashes. On upgrades, roll out support for unavailable test receipts to the collector first. Update the Railway capture script and verify a fresh UTC export against the new verifier. Configure the private Railway billing trial exporter with source references, the public wrapping key and a create-only deposit credential. Keep source credentials and archive access out of the dashboard. Run one export and one isolated verification. Check PostgreSQL and Redis independently before scheduling daily exports at 02:20 SAST and checks at 02:50 SAST.
+3. Pass the recovery stack bucket and log group to the [identity stack](../../infrastructure/web-recovery/identity.yaml). Confirm `WebReportsPolicy` remains the reader's attached grant and permissions boundary. The two additional readable objects are `state/billing-offsite.json` and `state/redis-offsite.json`. Verify the reader still cannot fetch an archive. Set `BACKUP_BILLING_OFFSITE=enabled` on the development API and deploy the reviewed revision. The [configuration register](configuration-register.md) separates the job credentials from this switch.
+4. After the next 15-minute collection cycle, check both routes in the Backup NOC. Match each capture to its own successful restore in Backup Logs. Confirm the point time is unchanged by a repeat test, native inventory is separate and native retry is unavailable. A missing receipt or failed restore needs investigation even if a Railway snapshot exists.
+
+To revert the dashboard, unset the switch and redeploy the development API. Wait for fresh native inventory before assessing the Railway routes. This leaves both scheduled jobs running. Preserve the encrypted objects and their wrapping key. The [billing recovery runbook](../modules/backup-noc.md) covers failed checks, schedule suspension and manual recovery.
+
+## Development cache release check (#1196)
+
+The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves header rules for the shell, scripts, manifest and versioned media. Remaining rules go to the largest fingerprinted assets first. Inspect the generated rules before publishing. From the public host, check that a conditional navigation can return a bodyless 304 with the original policy, and that a changed release returns fresh HTML. An export only updates the web service. Review the gateway diff and bindings separately before releasing the private photo policy. A browser must still contact the API for each access decision.
+
+## Web chunk continuity (#1201, #1202)
+
+A page may load a second JavaScript file after a web release has replaced the first one. The [publisher](../../infrastructure/cloudflare/web/publish.mjs) includes the previous export's exact hashed JavaScript and CSS paths when the corresponding bytes remain available. It stores only this export's list for next time. A first release seeds the index. Missing old bytes are removed and the upload session is retried once. Unknown file paths still return 404. No active tab is forcibly reloaded.
+
+```mermaid
+flowchart TD
+  W[Last published web module] --> I[Read public chunk index]
+  I --> M[Combine with current manifest]
+  C[Checked current export] --> M
+  M --> U[Request upload session]
+  U -->|Old bytes unavailable| R[Drop missing old files and retry once]
+  U -->|Available| F[Supply new bytes]
+  R --> F
+  F --> P[Publish with current index only]
+```
+
+Verify using two successive builds. Leave a tab on the first build, publish the next and open a previously unused lazy screen without reloading. Confirm that the prior shell and source maps are absent. The archive still contains the current export only.
+
+## Container rehearsal for a restricted login (#1103)
+
+[Container validation](../../.github/workflows/container.yml) initializes an isolated database in production mode, prepares it using the owner login and runs the deployment prerequisite through an actual restricted login. The test removes one required query index from the disposable schema and requires the pre-deploy check to refuse it. After preparation restores the index, it boots the container as that restricted user and waits for readiness. The development owner-job declaration, independent review and Railway pre-deploy check remain required.
+
+## Configuration recovery gate (#1197)
+
+The Python audit job in [CI](../../.github/workflows/ci.yml) runs the development kit tests and renders the verifier template with Node 22. It needs no provider access. A green check permits review of the artefacts. Activation still requires a private conditional-write rehearsal and isolated replay under the [development recovery procedure](../modules/development-recovery.md).
+
 ### Web build: no route list, branded not-found page (#415)
 
 From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router `sitemap: false`), and an unknown address renders `mobile/app/+not-found.tsx` ("Page not found", with Go to Home and Help & support). Vercel's catch-all route to `index.html` is unchanged; the app decides what an unknown path shows.
@@ -484,6 +523,7 @@ From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-16 | #1103 | Add the restricted API boot rehearsal to container CI. |
 | 2026-12-16 | 3.44.1 | Protect the latest release and isolate archive failures from Railway (#1176). |
 | 2026-12-09 | 1.0 | Initial living reference; refresh with relevant changes |
 | 2026-12-09 | 2.0 | Engineering configuration, implementation and operational verification expanded |
@@ -538,7 +578,10 @@ From #415 the web export has no `/_sitemap` page (`mobile/app.json`, expo-router
 | 2026-12-16 | 3.46 | Document the frontend report reader rollout (#1176). |
 | 2026-12-16 | 3.47 | Add a Backup NOC route check and describe the risk of false alarms after rollback (#1185). |
 | 2026-12-16 | 3.48 | Use System for the Secrets register deployment check after PR #1195. Only the menu path changed. |
-| 2026-12-16 | 3.49 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
+| 2026-12-16 | 3.49 | Development cache release check (#1196, scoped review). |
+| 2026-12-16 | 3.50 | Web chunk continuity (#1201, #1202, scoped review). |
+| 2026-12-16 | 3.51 | Development kit verification gate (#1197). |
+| 2026-12-16 | 3.52 | Web build without the route list, with a branded not-found page (#415). Only this paragraph was checked. |
 
 
 ## Private cost dashboard · #1169

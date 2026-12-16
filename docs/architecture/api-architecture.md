@@ -457,6 +457,8 @@ On `GET /api/submissions/my` and `GET /api/trading-desk/receiving`, the optional
 
 The key cannot select a vehicle, redeem a photo or establish list freshness. Session checks, private no-store responses and pagination remain in force. [Route tests](../../backend/tests_docstore/test_trading_desk.py) cover different dealerships and photo removal. [Synthetic measurements](../../backend/tests_docstore/test_list_thumbnails.py) isolate packing, JSON and gzip costs.
 
+Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/cover/mine` for standing covers and `GET /api/cover/declined-submissions` (#1240). [The handlers](../../backend/routes/cover.py) apply it to the final authorised rows after the image checks. A match suppresses only `thumbnail`. Visits, viewed flags, prices and list versions still come from each read. History (`all=1`) remains unchanged.
+
 ### Paged worklists (#586)
 
 | Read | Worklist contract |
@@ -814,9 +816,39 @@ The five administrator-only routes under `/api/backups` separate the revision ch
 
 [Backup NOC implementation and activation](../modules/backup-noc.md) covers this change against the #1164 base. This is source evidence for the development PR only.
 
+### Independent billing recovery evidence (#1227)
+
+With `APP_STAGE=development` and `BACKUP_BILLING_OFFSITE=enabled`, the [collector](../../backend/core/backup_monitor.py) checks the PostgreSQL and Redis [receipts](../../backend/core/backup_billing.py) separately every 15 minutes. The administrator's [GET /api/backups/overview](../../backend/routes/backup_noc.py) reads the stored result. Opening the map makes no calls to Railway or AWS.
+
+For `sources.billing` and `sources.redis`, `data.offsite` identifies the archive path. A captured archive has a source time (`point`), a completed upload time (`latest`) and a run identifier. A successful isolated restore adds `restored` and aggregate table and row counts or loaded and expired key counts. The original point determines age even after a retest. Optional `native_count` and `native_schedules` describe separate Railway inventory. They cannot establish that an archive restored successfully.
+
+A failed inventory check records a failed copy. A verifier image pull failure reports `stage=prepare` and `status=unavailable`. The journal preserves the capture and records the unavailable test without a restore timestamp. The warning leaves the Operations incident state unchanged. The point's age can still trigger an overdue incident. A decryption or restore failure leaves the captured copy visible alongside a failed restore in the journal. Stable event keys prevent repeat reads from duplicating these events. Missing or invalid receipts cannot establish health. The dashboard reader has no access to billing archive contents.
+
+In this mode the overview returns `actions.retry=false`. A native retry submitted to `POST /api/backups/controls` with fresh evidence fails the integration check with HTTP 403. If the flag has been turned off while the stored reading still identifies an independent archive, the retry guard returns HTTP 409. Wait for fresh native inventory before retrying. See the [recovery runbook](../modules/backup-noc.md) for the isolated restore procedure.
+
 ## Scheduler incident identifiers (#1192)
 
 In the Operations snapshot, `services` continues to report overall `background_jobs` coverage. A scheduler failure in `incidents` now uses `job:<id>`. Match it to `jobs[].id` on the reporting instance. Use the incident ID for acknowledgement and history. The previous grouped service can still appear in stored records. Per-job confirmation counters stay in the collector. The response includes job health, previous success and next run without another request.
+
+## Sign-in and cover list reads (#1196)
+
+[issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and leaves pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
+
+## Desktop finding count (#1199)
+
+GET /api/admin/findings/summary?badge=1 uses the same administrator dependency as the full [summary handler](../../backend/routes/governance.py). PostgreSQL counts the open findings and the response contains only the integer open. Omitting badge or passing false retains the detailed breakdown, scan state and coverage. This permits either release order because the previous handler also returned open. Test anonymous, dealer and administrator access with [the badge contract](../../backend/tests_docstore/test_findings_badge.py).
+
+## Market card response (#1203)
+
+The authenticated [listings route](../../backend/routes/live_listings.py) accepts card=1. It applies the same name, year and submission access checks as the full read. On success the response includes comparison metadata and rows containing year, price, match, similar and unconfirmed. Omitting the flag preserves the entire popup response. Disabled, failed and link-only results retain their status.
+
+## Staged security wall reads (#1204)
+
+The admin-only [security wall](../../backend/routes/security_ops.py) accepts part=local for masked events, current control readings and a loading status, or part=analytics for provider aggregates only. Each response remains private and no-store. The default full read keeps the existing contract. Combining replay=true with either partial mode returns 422. The live API never accepts a caller-selected timestamp for provider queries.
+
+## Admin database status (#1103)
+
+The admin-only `GET /api/operations/database` details include the migration preparation timestamp, commit, last verification and any recorded refusal. The field is optional during a mixed-version rollout. Its state distinguishes a missing record, unknown reading, prepared, verified, incomplete and blocked. The summary form does not include migration metadata.
 
 ### Report PDFs carry no price (#848, in part)
 
@@ -904,7 +936,12 @@ In the Operations snapshot, `services` continues to report overall `background_j
 | 2026-12-16 | 3.69 | Document how the five registered Backup NOC requests reach normal API access checks (#1185). |
 | 2026-12-16 | 3.70 | The valuation's own lookup row takes the car's recorded way (#1184). Only this paragraph was checked. |
 | 2026-12-16 | 3.71 | Documented per-job keys and incident responses (#1192). |
-| 2026-12-16 | 3.72 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
+| 2026-12-16 | 3.72 | Sign-in and cover list reads (#1196, scoped review). |
+| 2026-12-16 | 3.73 | Administrator count-only query and compatibility (#1199). |
+| 2026-12-16 | 3.74 | Market card response (#1203, scoped review). |
+| 2026-12-16 | 3.75 | Staged security wall reads (#1204, scoped review). |
+| 2026-12-16 | 3.76 | Give Cover thumbnail reuse on three dealer lists (#1240). |
+| 2026-12-16 | 3.77 | Report PDFs carry no price; stored car reports rebuilt once (#848, in part). Only this paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

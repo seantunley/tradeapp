@@ -171,10 +171,15 @@ No list is capped, so no payer is dropped.
   - One read of Lago runs at a time on the server, for at most 6 payers at once. A failed answer is never kept as a balance: that payer is asked again only after 30 seconds, so an outage isn't read over and over. Expired answers are cleared.
   - The database reads are small projected ones: clients (with their recorded endings), prices, open invoices, unsent charges, the subscription invoices of ended payers, and payer names.
 
+## Source ownership for billing capture (#909)
+
+Source checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a) on 16 December 2026. This is the canonical billing contract for the routes that call billing capture. Supplier report routes own fulfilment and disclosure, [reporting](reporting-architecture.md#current-trust-report-editions-909) owns the edition and access rules, and billing owns the charge key, eligibility and outbox. The three owner Trust Report editions use the same `trust:<car id>` key after a successful document response is prepared. The covering dealer's route omits that capture. This check covers the repository call paths and leaves deployment evidence at its recorded date.
+
 ## Revision history
 
 | Date | Change | Scope |
 | --- | --- | --- |
+| 2026-12-16 | #909 | Verified shared report and Trust Report billing entry points. |
 | 2026-12-14 | #1050 | Receipt and repeat counters only. |
 | 2026-12-14 | #1050 | Lago rejection classification. |
 | 2026-12-14 | #1066 | Operations view of billing. Review limited to this change. |

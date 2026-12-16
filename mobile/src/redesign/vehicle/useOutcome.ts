@@ -5,6 +5,7 @@ import { apiFetch } from "@/src/api";
 import { dialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
+import { phoneMotion } from "../phoneMotion";
 import { buyerOptions, EMPTY_DRAFT, outcomeBody, resolveDraft, type Cover, type Draft } from "./model";
 
 export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, covers: Cover[], reloadCovers?: () => void) {
@@ -26,6 +27,9 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       setSub((p: any) => (p ? { ...p, deal: data.deal, deal_profit: data.profit,
         ...("dealer_offer_zar" in body ? { dealer_offer_zar: data.deal.dealer_offer_zar } : {}) } : p));
       after?.();
+      if ("done" in body && body.done === true && data.deal?.done === true && phoneMotion()) {
+        toast.success("Deal done", undefined, "deal");
+      }
       reloadCovers?.();
       return true;
     } catch (e: any) {

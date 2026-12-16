@@ -104,6 +104,9 @@ export function investigation(title: Control, d: Dataset): Detail {
       all.filter(r => r.feed === "findings" && ["high", "critical"].includes(r.severity ?? "")));
   }
   if (title === "Cloudflare") {
+    if (d.edge.status === "loading") return detail(
+      "Cloudflare traffic and firewall figures are still loading. You can already inspect application events.",
+      "Wait for the reading before assessing traffic. If it remains unavailable, refresh the wall.");
     const missing = c?.missing_edge ?? [];
     const absent = d.edge.status === "not_configured";
     const names: Record<string, string> = { zone: "Zone ID", host: "Proxied hostname", token: "Read-only analytics token" };
