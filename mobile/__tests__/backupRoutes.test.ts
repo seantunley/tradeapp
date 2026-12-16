@@ -56,6 +56,13 @@ test("manual snapshots retain their readings after four minutes while actions ti
   expect(overviewState(sample, true, false, undefined, now).unavailable).toBe(true);
 });
 
+test("a slow display clock cannot make a healthy server pulse look stale", () => {
+  const live = overviewState(sample, false, false, now, now - 120);
+  expect(live.unavailable).toBe(false);
+  expect(live.paused).toBe(false);
+  expect(overviewState({ ...sample, heartbeat: now + 61 }, true, false, now, now).unavailable).toBe(true);
+});
+
 test("the overview surfaces unacknowledged findings even when the map has its own alerts", () => {
   const alert = { source: "vault", problem: "Archive failed", severity: "critical", action: "Check", id: null };
   const journal = { ...alert, source: "journal", ack: { at: now, actor: "operator" } };

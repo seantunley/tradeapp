@@ -100,7 +100,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
     [message, tell] = useState(""),
     [error, warn] = useState("");
   const [clock, tick] = useState(Date.now);
-  const [simulate, preview] = useState(false);
+  const [previewAt, setPreviewAt] = useState<number | null>(null);
   const [monitoring, expand] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const { data: s, disabled, failing, web, manual, beat } = input;
@@ -113,14 +113,14 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
   const live = snapshot && page === "overview" ? backupRoutes(snapshot, unavailable) : [];
   const finding = page === "overview" && s ? overviewFinding(s.alerts) : undefined;
   const canPreview = !wall && live.some((r) => r.id === "media" && r.tone === "ok");
-  const showingDemo = simulate && canPreview;
-  useEffect(() => {
-    preview(false);
-  }, [canPreview, s?.now]);
+  // A preview belongs to one eligible reading. Discard it before rendering a changed map.
+  const eligibleAt = canPreview && s ? s.now : null;
+  if (previewAt !== null && previewAt !== eligibleAt) setPreviewAt(null);
+  const showingDemo = previewAt !== null && previewAt === eligibleAt;
   const routes = snapshot && showingDemo ? backupRoutes(snapshot, unavailable, true) : live;
   const inspect = (id: RouteId | "database") => open({ type: "route", id });
   function go(p: Page) {
-    preview(false);
+    setPreviewAt(null);
     open(null);
     warn("");
     tell("");
@@ -241,7 +241,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
           <div className="row wrap">
             {s && page === "overview" && !wall && (
               <button className="bm-switch" aria-pressed={showingDemo} disabled={!canPreview}
-                onClick={() => preview(!showingDemo)}>
+                onClick={() => setPreviewAt(showingDemo ? null : eligibleAt)}>
                 {showingDemo ? "Simulated R2 delay" : "Simulate stale R2 backup"}
                 <span className="bm-track"/>
               </button>
@@ -250,7 +250,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
               className="btn"
               aria-label="Refresh"
               onClick={() => {
-                preview(false);
+                setPreviewAt(null);
                 onRefresh();
                 reset((n) => n + 1);
               }}
