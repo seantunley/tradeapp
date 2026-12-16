@@ -373,13 +373,10 @@ it.each([false, true])("phone photo two warms after photo one unless data saver 
       photos={photos.map((uri, i) => ({ uri, label: "View " + i }))}
       preview={{ open: false, setOpen: () => {}, arrowsOnPhoto: true }} />);
     expect(uris()).toEqual(photos.slice(0, 1));
-    const loaded = { nativeEvent: { target: { naturalWidth: 800, naturalHeight: 600 } } };
-    await fireEvent(layers()[0], "load", loaded);
-    expect(size).not.toHaveBeenCalled();
+    await fireEvent(layers()[0], "load");
     expect(uris()).toEqual(photos.slice(0, saveData ? 1 : 2));
     if (!saveData) {
-      await fireEvent(layers()[1], "load", loaded);
-      expect(size).not.toHaveBeenCalled();
+      await fireEvent(layers()[1], "load");
       expect(uris()).toEqual(photos.slice(0, 2));
       await fireEvent.press(screen.getByLabelText("Next photo"));
       expect(screen.queryByText(/Loading View/)).toBeNull();
@@ -392,6 +389,20 @@ it.each([false, true])("phone photo two warms after photo one unless data saver 
     if (original) Object.defineProperty(globalThis, "navigator", original);
     else Reflect.deleteProperty(globalThis, "navigator");
   }
+});
+
+it("removes the thumbnail even if the first photo loads after Next", async () => {
+  const first = "https://example.test/first.jpg", second = "https://example.test/second.jpg";
+  const images = (uri: string) => screen.container.queryAll((n: any) => n.props.source?.uri === uri);
+  await render(<Gallery title="Car" thumbnail="thumbnail" thumbs={false}
+    photos={[{ uri: first, label: "Front" }, { uri: second, label: "Rear" }]} />);
+  expect(images("thumbnail")).toHaveLength(1);
+  await fireEvent.press(screen.getByLabelText("Next photo"));
+  await fireEvent(images(first)[0], "load");
+  await fireEvent(images(second)[0], "load");
+  await fireEvent.press(screen.getByLabelText("Previous photo"));
+  expect(images("thumbnail")).toHaveLength(0);
+  expect(screen.getByLabelText("Car, Front")).toBeTruthy();
 });
 
 it("offers Back while the car loads and after a failed read", async () => {

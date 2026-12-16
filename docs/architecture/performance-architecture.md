@@ -125,7 +125,7 @@ An isolated fixture with 100 cars and 1,000 active offers reduced the count resu
 
 ## First photo change on phone web (#1230)
 
-[Gallery](../../mobile/src/redesign/give/OpenCar.tsx) waits for the visible photo before asking [PhotoStage](../../mobile/src/redesign/PhotoStage.tsx) to mount one adjacent display image. Only the phone detail galleries opt in. A browser reporting Data Saver, 2G or slow 2G keeps the previous behaviour. Hover and explicit navigation still determine direction. The decoded image supplies dimensions when available. An early tap can still wait for the transfer. There is no background vehicle detail request, new cache or change to photo grants.
+[Gallery](../../mobile/src/redesign/give/OpenCar.tsx) waits for the visible photo before asking [PhotoStage](../../mobile/src/redesign/PhotoStage.tsx) to mount one adjacent display image. Only the phone detail galleries opt in. A browser reporting Data Saver, 2G or slow 2G keeps the previous behaviour. Hover and explicit navigation still determine direction. The gallery still uses Image.getSize for dimensions. A late first photo load retires the thumbnail even after the dealer has stepped forward. An early tap can still wait for the transfer. There is no background vehicle detail request, new cache or change to photo grants.
 
 In an isolated two-photo simulation with 128 KiB per image, 424 ms per load and 600 ms of viewing before Next, the remaining simulated network wait went from 424 ms to zero. Both paths used 256 KiB after Next. Stopping on the first photo used 128 KiB before and up to 256 KiB after. Device timing and actual image sizes vary.
 

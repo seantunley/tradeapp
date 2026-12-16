@@ -36,7 +36,7 @@ export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
 export function PhotoStage({ photos, photo, next, label, resizeMode = "cover", onLoad, onState, testID }: {
   /** This vehicle's photos: one kept from before is only ever shown while it is still in this list. */
   photos: (string | null | undefined)[]; photo?: string | null; next?: string; label?: string;
-  resizeMode?: Mode | ((uri: string) => Mode); onLoad?: (uri: string, ratio?: number) => void; onState?: (state: StageState) => void; testID?: string;
+  resizeMode?: Mode | ((uri: string) => Mode); onLoad?: (uri: string) => void; onState?: (state: StageState) => void; testID?: string;
 }) {
   const [asked, setAsked] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<string[]>([]);
@@ -67,12 +67,7 @@ export function PhotoStage({ photos, photo, next, label, resizeMode = "cover", o
     {asked.filter(uri => photos.includes(uri) && !failed.includes(uri)).map(uri => (
       <Image key={`${uri}#${tries[uri] ?? 0}`} source={{ uri }} fadeDuration={0} style={[StyleSheet.absoluteFill, { opacity: uri === shown ? 1 : 0 }]}
         resizeMode={typeof resizeMode === "function" ? resizeMode(uri) : resizeMode}
-        onLoad={event => {
-          setLoaded(known => including(known, uri));
-          // React Native Web supplies the decoded image as the native load event's target.
-          const image = (event?.nativeEvent as { target?: { naturalWidth?: number; naturalHeight?: number } })?.target;
-          onLoad?.(uri, image?.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : undefined);
-        }}
+        onLoad={() => { setLoaded(known => including(known, uri)); onLoad?.(uri); }}
         onError={() => setFailed(known => including(known, uri))}
         {...(uri === shown ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
     ))}

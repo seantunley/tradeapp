@@ -68,7 +68,7 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const [frameRatio, setFrameRatio] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
   // The thumbnails load the same photos, so a photo's shape is known before it is chosen and it doesn't jump (#877).
-  // Fallback for thumbnails and renderers that omit dimensions from their load event.
+  // getSize reads the loaded copy: in a browser the load event has already lost its image when it arrives here.
   const learn = (uri: string) => {
     if (preview?.arrowsOnPhoto && !ratios[uri]) Image.getSize(uri, (width, height) => setRatios(known => ({ ...known, [uri]: width / height })), () => {});
   };
@@ -76,13 +76,12 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
-  const loaded = (uri: string, ratio?: number) => {
-    if (warmNext && ratio) setRatios(known => ({ ...known, [uri]: ratio }));
-    else learn(uri);
-    if (at !== 0 || uri !== cur.uri || firstLoaded) return;
+  const loaded = (uri: string) => {
+    learn(uri);
+    if (uri !== list[0].uri || firstLoaded) return;
     if (thumbnail) setFirstLoaded(true);
     // Touch has no hover. Start only after the visible photo and never override an arrow choice.
-    if (warmNext && list.length > 1 && canWarmPhoto()) setAhead(direction => direction || 1);
+    if (at === 0 && warmNext && list.length > 1 && canWarmPhoto()) setAhead(direction => direction || 1);
   };
   // Keep the vehicle in frame on tall phone shots and narrower laptops.
   const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
