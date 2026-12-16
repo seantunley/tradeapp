@@ -14,6 +14,8 @@ import {
   providers,
   bytes,
   systems,
+  metricsAdvice,
+  metricsMessage,
   coverageSystems,
   statusSystems,
   evidence,
@@ -378,6 +380,7 @@ const modes = ["Storage", "Transfer", "Requests"] as const;
 export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
   const [mode, set] = useState<number>(0),
     [stamp, select] = useState(0);
+  const scan = s.sources.vault?.data?.recovery?.efficiency;
   const row = s.sources[mode ? "requests" : "storage"],
     d = row?.data;
   const a: Series = (mode === 0 ? d?.BucketSizeBytes : mode === 1 ? d?.BytesUploaded : d?.AllRequests) ?? [];
@@ -490,11 +493,15 @@ export function Chart({ s, nav }: { s: Summary; nav: Nav }) {
         </>
       ) : (
         <div className="pad stack">
-          <h3>{row?.code === "disabled" ? "Monitoring not configured" : "Waiting for samples"}</h3>
+          <h3>{metricsMessage(row, mode === 0)}</h3>
+          <p>{metricsAdvice(row, mode === 0)}</p>
+          {!mode && scan && (
+            <p>
+              Last recovery scan · {when(scan.at)} SAST · Archive {bytes(scan.physical_bytes)} · Standby {bytes(scan.mirror_bytes)}
+            </p>
+          )}
           <p>
-            {mode
-              ? "Requests and transfer need a matching S3 metrics filter. Confirm the extra cost before enabling."
-              : "Check the daily StandardStorage and AllStorageTypes metrics in af-south-1. Missing samples have no value."}
+            Last CloudWatch check · {when(row?.at)}
           </p>
           <button className="link" onClick={() => nav.inspect(mode ? "requests" : "storage")}>
             Check source
@@ -571,23 +578,19 @@ export function Status({ s, nav, group }: { s: Summary; nav: Nav; group: string 
               <span>
                 {d?.history != null
                   ? d.history / 3600 + " h history"
-                  : id === "vercel"
-                    ? (d?.commit ?? "Revision unknown")
-                    : d?.count != null
-                      ? d.count + (id === "web" ? " releases" : " snapshots")
-                      : id === "points"
-                        ? (d?.points?.length ?? "—") + " points"
-                        : when(row?.success)}
+                  : d?.count != null
+                    ? d.count + (id === "web" ? " releases" : " snapshots")
+                    : id === "points"
+                      ? (d?.points?.length ?? "—") + " points"
+                      : when(row?.success)}
                 <small>
                   {d?.history != null
                     ? (d.schedules ?? "Unknown") + " schedules"
                     : d?.count != null
                       ? "Retained"
-                      : id === "vercel"
-                        ? "Active commit"
-                        : id === "points"
-                          ? "Listed"
-                          : "Last successful read"}
+                      : id === "points"
+                        ? "Listed"
+                        : "Last successful read"}
                 </small>
               </span>
               <Tag
@@ -631,24 +634,13 @@ export function Details({ s, id, nav }: { s: Summary; id: string; nav: Nav }) {
       ["Deployment commit", d?.deploy_commit?.slice(0, 12)],
       ["Deployment SHA-256", d?.deploy_digest && <code style={{ overflowWrap: "anywhere" }}>{d.deploy_digest}</code>],
     );
-  if (key === "vercel")
-    facts.push(
-      ["Target build", when(d?.latest)],
-      ["Git commit", d?.commit],
-      ["Previous ready build", when(d?.previous)],
-      ["Previous commit", d?.previous_commit],
-      [
-        "Previous build flagged for rollback",
-        !row?.fresh || d?.rollback_candidate == null ? "Unconfirmed" : d.rollback_candidate ? "Yes" : "No",
-      ],
-    );
   if (r)
     facts.push(
       ["Point", when(r.point)],
       ["Proof", when(r.restored)],
       ["Tables", r.tables],
       ["Rows", r.rows?.toLocaleString()],
-      ["Files", r.objects],
+      [id === "media" ? "R2 files in archive" : "Files", r.objects],
       ["Standby files", r.mirrored],
       ["Mirror errors", r.errors],
       ["Logical size", bytes(eff?.logical_bytes)],

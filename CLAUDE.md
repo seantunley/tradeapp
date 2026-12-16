@@ -38,7 +38,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 - This is a clone of the live TradeAPP app, moved off Emergent onto Postgres (`backend/docstore.py` maps the Mongo-style API onto Postgres). The code must hold no Emergent references or callbacks.
 - Never touch the live Emergent-hosted site.
-- Hosting: Vercel (web), Railway (FastAPI backend, always on), Neon Postgres, and a private Cloudflare R2 bucket (decided 29 Nov 2026). Data does not have to stay in South Africa; the privacy policy discloses EU hosting.
+- The hosting decision of 29 Nov 2026 covers Vercel for production web, Railway for the always-on FastAPI backend, Neon Postgres and private Cloudflare R2. Data does not have to stay in South Africa. The privacy policy discloses EU hosting.
+- On 16 Dec 2026 (#1174), development web moved to Cloudflare Workers Static Assets via GitHub Actions with an independent S3 archive. The owner retired the development Vercel fallback that day. This decision leaves production unchanged.
 - The clone ships as a new app store identity, `za.co.tradeapp.app` (iOS and Android), with EAS remote build numbers.
 
 ## Git, pull requests and merging

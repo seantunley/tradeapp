@@ -112,7 +112,7 @@ def test_unconfirmed_snapshots_stale_data_and_expired_acks():
     values = {"billing": item, "heartbeat": {"at": NOW}}
     alerts = monitor.issues(values, NOW)
     assert alerts["billing"]["problem"] == "No snapshot schedule"
-    assert alerts["vercel"]["severity"] == "gap"
+    assert "vercel" not in alerts
     values["alerts"] = {"billing": {**alerts["billing"], "ack": {"actor": "u"}, "id": "old"}}
     status = monitor.status(values, NOW+3000)
     assert not next(i for i in status if i["source"] == "billing")["ack"]
@@ -145,28 +145,12 @@ def test_neon_filters_branch_and_expiry_and_railway_lists_schedules(monkeypatch)
     assert asyncio.run(sources.railway("redis", NOW))[0] == {"latest": None, "schedules": 0, "count": 0}
 
 
-def test_vercel_tracks_active_target_excludes_preview(monkeypatch):
-    monkeypatch.setenv("OPS_VERCEL_PROJECT_ID", "unit")
-    monkeypatch.setenv("OPS_VERCEL_TOKEN", "unit")
-
-    async def request(method, url, token, **kwargs):
-        if "projects/" in url:
-            return {"targets": {"production": {"id": "current", "createdAt": NOW*1000, "readyState": "READY",
-                                                 "meta": {"githubCommitSha": "a"*40}}}}
-        assert "/v7/deployments" in url
-        return {"deployments": [{"target": target, "created": (NOW-i)*1000, "readyState": "READY", "uid": str(i),
-                                 "isRollbackCandidate": "false" if i == 2 else True}
-                                for i, target in enumerate(["production", "preview", "production"])]}
-
-    monkeypatch.setattr(sources, "request", request)
-    result, events = asyncio.run(sources.vercel("vercel", NOW))
-    assert result["previous"] == NOW-2 and result["commit"] == "a"*12
-    assert events[0]["result"] == "observed"
-    assert result["rollback_candidate"] is False
-    values = {"vercel": {"data": result, "at": NOW, "code": "ok"}}
-    assert "vercel" in monitor.issues(values, NOW)
-    result["rollback_candidate"] = True
-    assert "vercel" not in monitor.issues(values, NOW)
+def test_retired_inventory_never_becomes_a_live_source_or_incident():
+    history = {"vercel": {"data": {}, "at": NOW, "code": "denied"}}
+    assert "vercel" not in monitor.INTERVAL
+    assert "vercel" not in monitor.issues(history, NOW)
+    assert all(row["id"] != "backup_vercel" for row in monitor.signals(history, NOW))
+    assert monitor.INTERVAL["web"] == 900
 
 
 @pytest.mark.skipif(not os.getenv("BACKUP_TEST_PORT"), reason="requires local disposable PostgreSQL and backup_schema.sql")
