@@ -87,6 +87,31 @@ describe("Fixing from the console", () => {
     expect(JSON.parse(options.body)).toEqual({ mode: "terminate", execution_id: "0f1e2d3c4b5a6978", reason: "Report holding locks" });
   });
 
+  test("a later run on the same pid never inherits the open stop form", async () => {
+    const { OperationsRefresh } = require("@/src/features/operations/economy");
+    const later = { ...DATABASE, running: [{ ...DATABASE.running[0], execution: "a1b2c3d4e5f60718" }] };
+    const view = (revision: number) => (
+      <OperationsRefresh.Provider value={{ revision, refresh: () => {} }}><DatabaseView /></OperationsRefresh.Provider>);
+    const { rerender } = await render(view(0));
+    await fireEvent.press(await screen.findByTestId("db-stop-4242"));
+    await fireEvent.changeText(screen.getByTestId("db-stop-4242-reason"), "Report holding locks");
+    mockApiFetch.mockImplementation(async (path: string) =>
+      path === "/api/operations/remediation" ? REMEDIATION : path === "/api/operations/database" ? later : { ok: true });
+    await rerender(view(1));
+    await screen.findByTestId("db-stop-4242-moved");
+    expect(screen.queryByTestId("db-stop-4242-reason")).toBeNull();
+    expect(screen.queryByTestId("db-stop-4242-go-0")).toBeNull();
+    expect(screen.queryByTestId("db-stop-4242-go-1")).toBeNull();
+    expect(posts()).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("db-stop-4242"));
+    expect(screen.getByTestId("db-stop-4242-reason").props.value ?? "").toBe("");
+    await fireEvent.changeText(screen.getByTestId("db-stop-4242-reason"), "The new one is stuck too");
+    await fireEvent.press(screen.getByTestId("db-stop-4242-go-0"));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(JSON.parse(posts()[0][1].body)).toEqual(
+      { mode: "cancel", execution_id: "a1b2c3d4e5f60718", reason: "The new one is stuck too" });
+  });
+
   test("no stop button without operator access", async () => {
     mockApiFetch.mockImplementation(async (path: string) => path === "/api/operations/remediation"
       ? { ...REMEDIATION, can_act: false, act_needs: "mfa" } : DATABASE);
