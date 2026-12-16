@@ -325,6 +325,10 @@ VIN reports counts available delivered rows and completed ownership history. Pen
 
 There is no new API, supplier integration, polling loop, persistence format or schema migration. The preview count reflects **loaded** vehicles subject to existing list caps. Test phone layouts, gesture direction, draft resume, photo and repair ordering, confirmation and scope changes with the mobile tests. Compare the web layouts at narrow and desktop widths. On real devices verify the picker, camera permission, safe areas, keyboard, screen reader and report handoff.
 
+## Key-term tooltips (#726)
+
+The ⓘ (`InfoTip` in [InfoTip.tsx](../../mobile/src/redesign/InfoTip.tsx): the solid icon, the white label bubble switched off, the explanation also the button's accessibility hint) now sits beside the terms a dealer has to understand to read a car. The words live in one file, [keyTerms.ts](../../mobile/src/redesign/keyTerms.ts), as static text with a test id each, so a tip makes no request and keeps no state. **Trade value** and **Retail value** are explained as TransUnion's figures, the trade value accepted as the valuation at submission (TradeAPP gives none of its own); an estimate keeps its own explanation (`valueTip`). They show on the car page's details strip, in the Give cover table headings and the phone car Details figures, and on the cover card. The phone feed card's three figures (trade, retail, covers) carry no ⓘ: three across a phone leave no room, and the labels broke mid-word. **Valuation** is explained on the Recorded value column of History and Deal outcomes (every bucket: there is no profit column, #833). **Match** is explained beside the live listings filter (`LiveListingsResults`): Exact match, Same trim, not confirmed and Similar trims. **Covers** is explained on the car page's covers heading and the My valuations Covers column. **Leaves feed in** and the Feed deadline and Live feed headings share one explanation built from `FEED_DAYS` and `MAX_FEED_DAYS` in [carStatus.ts](../../mobile/src/redesign/carStatus.ts): the dealer who loads a car chooses 7, 14 or 21 days or any number from 1 to 30 (14 unless changed), sending it again after an edit starts the days again, and covers already given stay open until the outcome is recorded. Table headings take an optional `tip` on a column ([Table.tsx](../../mobile/src/redesign/Table.tsx)); the tooltip always opens below the heading (`below` on `InfoTip`), because the table block clips what opens above it. The heading row sits above the rows (`zIndex`), so the tooltip opens over them, and the ⓘ gives back its padding so the heading keeps its height. Phone `Figures` take a `tips` map keyed by label. In a browser a tap or click focuses (or hovers) the ⓘ before its press arrives; the focus opens the tooltip, and the press that follows a focus or hover leaves it open instead of toggling it shut, so a phone browser can open one at all. The next press closes it; leaving or blurring the ⓘ closes it too. The grid cards' small stat lines carry no tip, as the card clips what opens beyond it. There is no "Ready to sell" callout in the Car Feed to explain. See [keyTermTips.test.tsx](../../mobile/__tests__/keyTermTips.test.tsx).
+
 ## Dealer Home activity strip (#811)
 
 `mobile/src/redesign/home/PlatformActivity.tsx` sits below the dashboard on desktop and phone.
@@ -399,6 +403,10 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## Deal outcomes without a buy-in or profit (#833)
+
+Dealers record no buy-in (#819), so no screen shows a profit. The [Deal outcomes report](../../mobile/src/redesign/history/DealOutcomes.tsx) has one amount column, "Recorded value", in every outcome bucket (the valuation's recorded price); the admin copy of the screen does the same. The car's outcome line shows the agreed sale price only, and no longer falls back to a historic buy-in. The deal hook ([useVehicleDeal](../../mobile/src/features/vehicle/hooks/useVehicleDeal.ts)) keeps only My Offer and the Deal done toggle: the unused classic Deal Tracking card, its buy-in, recon and sale inputs and its profit PDF download were deleted. The deal reply is `{ok, deal}` and the Home tile's counts carry no profit total.
+
 ## TransUnion logo (#1025)
 
 [TransUnionLogo.tsx](../../mobile/src/redesign/TransUnionLogo.tsx) draws the TransUnion logo as an outline in one colour. It is the only copy in the app: Home's value lookup card, the values strip and badge in [DesktopValuation.tsx](../../mobile/src/redesign/DesktopValuation.tsx), Give cover's values panel, and the admin's values card, guide and phone tile all use it. It takes a height and a colour: white on dark, dark on light. Don't add a picture of the logo. `TransUnionMark` in the same file draws only the round "tu" mark, from the same paths, for small phone labels (#1218).
@@ -443,9 +451,9 @@ The primary button is mint when ready and subdued while waiting. The secondary p
 
 ## Dealer management centre
 
-The management screen retains the first-user form after creation. Empty dealership headers keep their edit, activation and add-user controls. Application dates use South African time. The advertising selector requests only brief records.
+Dealerships and their people are managed on [Cockpit > Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081). Creating a dealership opens its first-user form straight away. Application dates use South African time. The advertising selector requests only brief records.
 
-The [dealer management screen](../../mobile/src/features/admin-dealers/AdminDealersScreen.tsx) cancels superseded searches. Administrators can switch between archived dealerships and dealerships with archived users. Previous and Next preserve the current page on return from a dealership and reset when the filters change. The searchable hierarchy opens a group filter without downloading the entire group directory at startup. Legacy account lists load on demand.
+The old dealer management screen and its dealer cards were removed in #1081. The `/dealers` address now opens Accounts for administrators and sends anyone else to Home. Regional managers never reach it: the app layout gives them their own workspace (#1048).
 
 ### Adding a dealership (#1049)
 
@@ -853,6 +861,9 @@ Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 | 2026-12-16 | 3.116 | One dealership for the lookup, the VIN check and the submit; only a model warning is per quote (#1044 review). Only this section was checked. |
 | 2026-12-16 | 3.117 | A VIN check that couldn't answer is told apart from one that found nothing; an accepted warning carries over only for the same evidence (#1044 review). Only this section was checked. |
 | 2026-12-14 | 3.118 | Added “A dealership's cars for a regional manager (#1054)”. Only this section was checked. |
-| 2026-12-16 | 3.119 | Admin Submissions queue and Overview by the car's state; old cockpit styles removed (#1126). Contact support from the cover-agent note on Home (#408). Only those sections were checked. |
-| 2026-12-16 | 3.120 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
-| 2026-12-16 | 3.121 | Admin queue second review: empty tab or search scoped to the counted cars; old-server trade fallback uses latestNoPrice (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.119 | Key-term tooltips on Trade value, Retail value, Valuation, Match, Covers and Leaves feed in (#726). Only this section was checked. |
+| 2026-12-16 | 3.120 | Dealer deal outcomes and vehicle screens no longer show or use a buy-in or profit; the Deal outcomes report shows the recorded value (#833). Only this change was checked. |
+| 2026-12-16 | 3.121 | Key-term tooltips after the on-screen check: heading tips open over the rows, a phone tap keeps an ⓘ open, no ⓘ on the phone feed card's three figures (#726). Only that section was checked. |
+| 2026-12-16 | 3.122 | Admin Submissions queue and Overview by the car's state; old cockpit styles removed (#1126). Contact support from the cover-agent note on Home (#408). Only those sections were checked. |
+| 2026-12-16 | 3.123 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.124 | Admin queue second review: empty tab or search scoped to the counted cars; old-server trade fallback uses latestNoPrice (#1126). Only that paragraph was checked. |

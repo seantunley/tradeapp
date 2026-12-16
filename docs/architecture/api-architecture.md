@@ -391,7 +391,7 @@ The application and the isolated recovery command share the authenticated file r
 
 ### Owner PDF downloads (#925 and #439, in review)
 
-[Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off.
+[Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off. There is no profit analysis route: `/submissions/{id}/profit-analysis.pdf` was removed with the buy-in (#833) and answers 404 ([test](../../backend/tests_docstore/test_no_profit.py)). `/stats/deal-outcomes` and the admin per-dealership roll-up return counts only, with no profit total.
 
 ## 9. External API and supplier contracts
 
@@ -973,8 +973,9 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 | 2026-12-16 | 3.82 | Automatic ownership re-order: no new endpoint; the callback matches both orders of a car, each with its own signing order (#1114, review). Only this change was reviewed. |
 | 2026-12-14 | 3.83 | Added “Regional managers' car reads (#1054)”. Only this section was checked. |
 | 2026-12-16 | 3.84 | Regional car list uses the report's cohort rules; covers keep their recorded dealership (#1054 review). Only this section was checked. |
-| 2026-12-16 | 3.85 | Admin queue: `attention_reasons` beside the state counts, for the Overview (#1126). Only that paragraph was checked. |
-| 2026-12-16 | 3.86 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.85 | The profit analysis route removed; deal outcome stats carry no profit total (#833). Only this paragraph was checked. |
+| 2026-12-16 | 3.86 | Admin queue: `attention_reasons` beside the state counts, for the Overview (#1126). Only that paragraph was checked. |
+| 2026-12-16 | 3.87 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
 
 ## Private cost dashboard · #1169
 

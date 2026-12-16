@@ -13,6 +13,8 @@ import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
 import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { sastLocaleTimeString } from "@/src/utils/sast";
+import { InfoTip } from "@/src/redesign/InfoTip";
+import { MATCH_TIP } from "@/src/redesign/keyTerms";
 
 export type Listing = {
   year: number | null; variant: string; price: number | null; mileage_km: number | null; colour: string | null;
@@ -300,6 +302,7 @@ export function LiveListingsResults({
         return (
           <View key={d} style={styles.scopeRow} testID={`live-listings-filter-${d}`}>
             <Text style={styles.filterLabel}>{DIM_LABEL[d]}</Text>
+            {d === "match" ? <InfoTip {...MATCH_TIP} /> : null}
             {d === "match" ? null : <Chip label={`All (${applyFilters(all, f, d).length})`} active={f[d] === ALL}
               onPress={() => choose(d, ALL)} styles={styles} testID={`live-listings-${d}-all`} />}
             {missing || ownMissing ? (

@@ -802,9 +802,9 @@ def _hands_out_a_document(headers) -> bool:
 NOT_ON_REQUEST_TRAIL = {"/api/client-errors", "/api/operations/client-performance"}  # bounded, non-business telemetry
 
 # A request with no signed-in user that is refused (4xx) gets one row per address, method and status a minute (#311);
-# repeats in that minute are counted and said in one system log line. The security wall reads these rows, so it sees
-# each address, method and status once a minute (with the first refusal's path only), but a script hammering sign-in
-# or an open form can't grow the permanent trail without limit.
+# repeats in that minute are counted and said in one system log line. The trail keeps the first path for each recorded
+# combination; the Security NOC (core/security_wall.py) shows the area of that first path for 401 and 403 refusals.
+# A script hammering sign-in or an open form can't grow the permanent trail without limit.
 # ponytail: per process (the API runs one worker); a shared counter if it ever runs several.
 SAST = timezone(timedelta(hours=2), "SAST")  # as core.util; times people read are SAST (#671)
 ANON_REFUSAL_KEYS = 10_000  # distinct (address, method, status) a minute before every further refusal is only counted

@@ -2,6 +2,8 @@ import React, { useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { km, rand } from "../format";
+import { InfoTip } from "../InfoTip";
+import { FEED_TIP } from "../keyTerms";
 import { phone as p, PhoneCard, PhoneHeader, Disclosure } from "../Phone";
 import { TrustReportButton } from "../TrustReportButton";
 import { Btn } from "../ui";
@@ -132,6 +134,7 @@ export function AppDetail({
           <View style={p.row}>
             <Text style={[p.meta, p.grow]}>{sub.reference}</Text>
             <Text style={p.meta}>{left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}</Text>
+            {left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
           </View>
           <IdentityHeading car={sub} />
           {feed?.declined && !d.mine ? <Text style={p.meta}>Previously declined by you</Text> : null}

@@ -105,14 +105,14 @@ from models.registration import (
 # never leaks.
 
 
-# ============ Deal Tracking & Profit Analysis ============
+# ============ Deal Tracking ============
 # The submitting dealer records the outcome of the deal on the vehicle in
 # TWO stages once they've received TradeAPP's Cover + any Pricing Agent
 # covers:
 #   Stage 1 (purchase)  — Did they do the deal? If yes, at what price?
 #   Stage 2 (sale)      — Have they sold the car? If yes, recon spend +
-#                          sale price. From these we compute a live P&L
-#                          which can be downloaded as a PDF.
+#                          sale price. There is no profit figure or profit
+#                          PDF: dealers no longer record a buy-in (#819, #833).
 #
 # Visibility rules:
 #   • Dealer users in the SAME dealership as the submission can edit.
@@ -170,7 +170,7 @@ from core.report_catalog import (  # noqa: E402,F401  (re-exported for `from ser
     _mock_report_data, _RESULT_META_KEYS, REPORT_CATALOG, vendor_result_has_data,
 )
 from core.deals import (  # noqa: E402,F401  (re-exported for `from server import`)
-    _compute_deal_profit, _enrich_submissions_with_covers, _sanitise_deal_int,
+    _enrich_submissions_with_covers, _sanitise_deal_int,
     auto_expire_pending_deal_outcomes, compute_bucket,
 )
 from core.rewards import (  # noqa: E402,F401  (re-exported for `from server import`)
