@@ -190,7 +190,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: yarn
+          # GitHub's cache only on GitHub's runners: the self-hosted runner keeps its own Yarn cache between jobs, and
+          # downloading GitHub's copy (several hundred MB) each time flooded the owner's internet connection.
+          cache: ${{ runner.environment == 'github-hosted' && 'yarn' || '' }}
           cache-dependency-path: mobile/yarn.lock
       - run: yarn install --frozen-lockfile
       # Every Expo-managed package must be the version the installed SDK expects (Dependabot policy, issue #51).
