@@ -56,6 +56,27 @@ beforeEach(() => {
 });
 
 describe("Give cover refresh", () => {
+  it("limits badges to filtered Waiting results and clears them outside Waiting", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    const submissions = Array.from({ length: 20 }, (_, i) => ({
+      id: String(i), make_name: "Ford", body_type: i < 6 ? "SUV" : "Bakkie",
+    }));
+    await answer("matches", { picks: { ford: 2, suv: 1, bakkie: 1 }, submissions });
+    const initial = result.current.recommendations;
+    expect(initial?.size).toBe(3);
+    await act(() => result.current.sortBy("km"));
+    expect(result.current.recommendations).toEqual(initial);
+    await act(() => result.current.set({ body: "SUV" }));
+    expect(result.current.res).toHaveLength(6);
+    expect(result.current.recommendations?.size).toBe(0);
+    await act(() => result.current.clear());
+    expect(result.current.recommendations?.size).toBe(3);
+    await act(() => result.current.setSavedOnly(true));
+    expect(result.current.recommendations).toBeNull();
+    await act(() => { result.current.setSavedOnly(false); result.current.setTab("given"); });
+    expect(result.current.recommendations).toBeNull();
+  });
+
   it("ranks Waiting on both layouts, keeps manual sorting and leaves other lists alone", async () => {
     const { result } = await renderHook(() => useGiveCover());
     await answer("first", { picks: { ford: 2 }, learning: true, submissions: [

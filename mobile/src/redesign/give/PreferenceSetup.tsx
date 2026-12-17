@@ -7,7 +7,7 @@ import { apiFetch } from "@/src/api";
 import { body, heading } from "../fonts";
 import { C } from "../tokens";
 import type { GiveCar } from "./filters";
-import { availablePicks, bands, bodies, changePick, orderMakes, points, preferred, reason, type Picks } from "./picks";
+import { availablePicks, bands, bodies, changePick, orderMakes, points, preferred, type Picks } from "./picks";
 import { PickBubbles } from "./PickBubbles";
 import { MakePicker } from "./MakePicker";
 import { warmPickerArt } from "./PickerArt";
@@ -71,7 +71,8 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
   const votes = Object.values(draft);
   const liked = votes.filter(v => v > 0).length;
   const stars = votes.filter(v => v === 2).length;
-  const preview = useMemo(() => preferred(cars, draft, learning).slice(0, wide ? 3 : 1), [cars, draft, wide, learning]);
+  const { res, recommendations } = useMemo(() => preferred(cars, draft, learning), [cars, draft, learning]);
+  const preview = res.slice(0, wide ? 3 : 1);
   async function save(picks: Picks, enable = learning) {
     if (flight.current) return;
     const controller = new AbortController();
@@ -111,11 +112,11 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
       const score = points(c, draft);
       const title = [c.year_registered ?? c.year_of_production, c.make_name, c.model_name].filter(Boolean).join(" ");
       if (wide && i === 0 && c.thumbnail) {
-        const match = reason(c, draft, learning);
+        const match = recommendations.get(c.id);
         return <View key={c.id} style={[s.top, { height: Math.min(height * .29, 260) }]}>
           <Image source={{ uri: c.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" />
           {match ? <View style={s.caption}>
-            <Text style={[s.small, { color: match.favourite ? gold : mint }]}>{match.favourite ? "★ " : "♥ "}{match.title}</Text>
+            <Text style={[s.small, { color: match.top ? gold : mint }]}>{match.top ? "★ " : "♥ "}{match.title}</Text>
             <Text style={s.small}>{match.detail}</Text>
           </View> : <View />}
           <Text numberOfLines={2} style={[s.caption, heading(700), { color: C.white, fontSize: 24 }]}>{title || c.reference || "Vehicle"}</Text>

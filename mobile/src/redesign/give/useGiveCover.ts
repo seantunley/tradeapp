@@ -72,8 +72,8 @@ export function useGiveCover() {
   const cars = useMemo(() => savedOnly ? combined : lists?.[tab] ?? [], [savedOnly, combined, lists, tab]);
   const base = useMemo(() => {
     const result = browse(cars, f, lastVisit);
-    if (personalised && picks) result.res = preferred(result.res, picks, learning);
-    return result;
+    if (personalised && picks) return { ...result, ...preferred(result.res, picks, learning) };
+    return { ...result, recommendations: null };
   }, [cars, f, lastVisit, personalised, picks, learning]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
@@ -115,6 +115,7 @@ export function useGiveCover() {
     provinces: [...new Set((lists?.waiting ?? []).concat(lists?.given ?? [], lists?.declined ?? []).map((c) => c.dealership_province).filter(Boolean) as string[])].sort(),
     years: [...new Set(cars.map((c) => c.year_registered ?? c.year_of_production).filter(Boolean) as number[])].sort(),
     ...view,
+    recommendations: base.recommendations,
     reload,
   };
 }

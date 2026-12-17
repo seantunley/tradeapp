@@ -733,11 +733,13 @@ Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 
 [vinCheck.ts](../../mobile/src/redesign/submit/vinCheck.ts) asks the server at two points in Submit: at Continue on the first step and at Submit. If there is a difference it opens the dialog "The VIN doesn't match this car" with "Go back" and "Continue anyway". Both checks send the dealership the car is for (an edited car's own, else the scan link's or the one picked, as the TransUnion lookup and the submit name it) and the last one also the accepted TransUnion quote. That dealership is worked out once on the Submit screen and also names the TransUnion lookup, so a quote paid for is for the dealership the submit sends the car to (for an edited car, the one that loaded it, not the one picked for new cars). A make or year difference is asked about once for the same car and dealership; a model difference is asked about once for the same car, dealership and quote; a new one is asked about again. With no full VIN nothing is asked, and a check that fails or takes over 4 seconds is left out, so it never stops a dealer. A check that couldn't answer is not taken as "nothing to warn about": it returns `unchecked`, or `unchecked-skipped` when the dealer had already carried on past a warning about the very same evidence (the VIN, the dealership, the make and year picked, and for a model warning the model picked and the accepted quote). A warning accepted for other picks, another dealership or another quote is not carried over. The submit sends `vin_warning_skipped` and `vin_check_unavailable` from that result (`useSubmitAction`). The result is kept through the confirmation of cancelled covers when a car with covers is edited.
 
-## Give cover personalisation (#1159, #1262 and #1270)
+## Give cover personalisation (#1159, #1262, #1270 and #1274)
 
 [MakePicker](../../mobile/src/redesign/give/MakePicker.tsx) pages through the dealer catalogue in groups of up to twelve makes. Search finds aliases. Labels remain visible without artwork. The sound toggle persists on the device and applies to all three steps. Playback is limited to a choice changing.
 
 The shared Expo screen opens when the first focused Give cover load returns null picks. Make logos, body photos and five odometer dials support tap, second tap and hold. Dragging moves neighbouring bubbles without selecting them. Reduced motion stops drift. My picks reopens saved choices. The pager resets on preference changes and keeps the current car on routine reloads. Desktop column headers override the personalised order. Choose For you in Sort vehicles to restore it.
+
+[Client ranking](../../mobile/src/redesign/give/picks.ts) returns both the ordered cars and a map of recommendation badges by vehicle ID. [Give cover](../../mobile/src/redesign/give/useGiveCover.ts) calculates this once for filtered Waiting results. Both layouts read the map, so changing pages or sorting columns cannot award extra badges. The strongest matches occupy at most 15% of the loaded results, rounded down. Weaker matches still affect order. A pass suppresses the badge even when a favourite keeps the car near the front.
 
 [PickBubbles](../../mobile/src/redesign/give/PickBubbles.tsx) measures the available space and reflows the same page into three, four or six columns. Each make has its own rise and sway. Scaling all the makes together when many are favourites keeps room for drift. A horizontal swipe across the bubbles or pager moves one page. Vertical and diagonal drags still move individual bubbles. Search and paging buttons remain available.
 
@@ -753,6 +755,7 @@ Every `catch` in `mobile/src` and `mobile/app` that hides an error either report
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-17 | #1274 | Separated ranking from capped recommendation badges for Waiting. |
 | 2026-12-16 | #1262 | Recorded the shared Meiya badge and how to keep the web index aligned. |
 | 2026-12-16 | #1270 | Kept twelve makes per full page and reserved space for balloon movement. |
 | 2026-12-16 | #1262 | Documented bubble layout, gesture handling and image loading. |

@@ -2,7 +2,7 @@ import { afterEach, expect, jest, test } from "@jest/globals";
 import { AccessibilityInfo, Image } from "react-native";
 import { createElement } from "react";
 import { fireEvent, render } from "@testing-library/react-native";
-import { availablePicks, changePick, matchMakes, orderMakes, pickKey, points, preferred, reason, type Picks } from "@/src/redesign/give/picks";
+import { availablePicks, changePick, matchMakes, orderMakes, pickKey, points, preferred, type Picks } from "@/src/redesign/give/picks";
 import { pickLogo } from "@/src/redesign/give/pickLogos";
 import { badgeIndex, warmPickerArt } from "@/src/redesign/give/PickerArt.web";
 import grid from "@/assets/picker/makes.json";
@@ -99,7 +99,7 @@ test("every catalogue make remains reachable, including newly added makes withou
     const choice = { [pickKey(make)]: 2 } as Picks;
     const car = { id: "car", make_name: make };
     expect(points(car, choice)).toBe(36);
-    expect(reason(car, choice, false)?.detail).toEqual(make);
+    expect(preferred([car, ...neutral(6)], choice).recommendations.size).toBe(0);
   }
 });
 
@@ -121,13 +121,59 @@ test("learning reorders peers but never promotes a pass above a favourite or fab
     { id: "pass", make_name: "Nissan", preference_bonus: 400 },
     { id: "favourite", body_type: "Bakkie", mileage: 1 },
   ];
-  expect(preferred(cars, picks).map(c => c.id)).toEqual(["favourite", "history", "plain", "pass"]);
-  expect(preferred(cars, picks, false).map(c => c.id)).toEqual(["favourite", "plain", "history", "pass"]);
-  expect(reason(cars[0], picks, true)).toBeNull();
-  expect(reason(cars[1], picks, true)?.detail).toMatch(/viewed or covered/);
-  expect(reason(cars[2], picks, true)).toBeNull();
-  expect(reason(cars[3], picks, true)?.detail).toBe("Bakkie · Under 50k km");
-  expect(reason({ ...cars[3], make_name: "Nissan" }, picks, true)?.detail).toMatch(/Passed on Nissan/);
+  expect(preferred(cars, picks).res.map(c => c.id)).toEqual(["favourite", "history", "plain", "pass"]);
+  expect(preferred(cars, picks, false).res.map(c => c.id)).toEqual(["favourite", "plain", "history", "pass"]);
+  const feed = [...cars, ...neutral(16)];
+  const { recommendations } = preferred(feed, picks);
+  expect([...recommendations.keys()]).toEqual(["favourite", "history"]);
+  expect(recommendations.get("favourite")).toEqual({
+    top: true, title: "Top pick for you", detail: "Bakkie · Under 50k km",
+  });
+  expect(recommendations.get("history")?.detail).toMatch(/viewed or covered/);
+  expect(preferred(feed, picks, false).recommendations.has("history")).toBe(false);
+});
+
+function neutral(count: number) {
+  return Array.from({ length: count }, (_, i) => ({ id: "plain-" + i }));
+}
+
+test("one pick or one cover cannot badge a whole feed and passes always veto a badge", () => {
+  const broad = neutral(20).map(car => ({ ...car, body_type: "SUV", preference_bonus: 12 }));
+  expect(preferred(broad, picks).recommendations.size).toBe(0);
+  const conflict = { id: "conflict", make_name: "Nissan", body_type: "Bakkie", mileage: 1, preference_bonus: 400 };
+  const result = preferred([...broad, conflict], picks);
+  expect(result.res[0].id).toBe("conflict"); // keep the favourite's place
+  expect(result.recommendations.size).toBe(0);
+  const history = [15, 16].map(n => ({ id: String(n), preference_bonus: n }));
+  expect([...preferred([...history, ...neutral(12)], {}).recommendations.keys()]).toEqual(["16"]);
+});
+
+test("the strongest matches win the 15% allowance, independently of worklist priority", () => {
+  const cars = [
+    { id: "redo", needs_new_cover: true, make_name: "Ford", body_type: "SUV" },
+    { id: "strong", make_name: "Ford", body_type: "SUV", preference_bonus: 3 },
+    { id: "top", make_name: "VW", body_type: "SUV", mileage: 65000 },
+    ...neutral(10),
+  ];
+  const small = preferred(cars, picks);
+  expect(small.res[0].id).toBe("redo");
+  expect([...small.recommendations.keys()]).toEqual(["top"]);
+  expect(small.recommendations.get("top")?.top).toBe(true);
+  const larger = preferred([...cars, { id: "more" }], picks);
+  expect(larger.recommendations.get("strong")).toEqual({
+    top: false, title: "We think you’ll like this", detail: "Ford · SUV",
+  });
+  expect(larger.recommendations.size).toBe(2);
+});
+
+test("round down with no minimum and keep tied badge choices stable when the input order changes", () => {
+  for (const count of [0, 1, 6, 7, 13, 14, 20, 500]) {
+    const cars = neutral(count).map(car => ({ ...car, make_name: "Ford", body_type: "SUV" }));
+    const { recommendations, res } = preferred(cars, picks);
+    expect(res).toEqual(cars);
+    expect(recommendations.size).toBe(Math.floor(count * .15));
+    expect(preferred([...cars].reverse(), picks).recommendations).toEqual(recommendations);
+  }
 });
 
 test("clean favourites, conflicting favourites, likes, neutral, passes. Reordering retains every car", () => {
@@ -140,8 +186,8 @@ test("clean favourites, conflicting favourites, likes, neutral, passes. Reorderi
     { id: "double", make_name: "Volkswagen", mileage: 0 },
     { id: "tie", make_name: "VW" },
   ];
-  expect(preferred(cars, picks).map(c => c.id)).toEqual(["double", "fav", "tie", "conflict", "three likes", "neutral", "passed"]);
-  expect(preferred(cars, {})).toEqual(cars);
+  expect(preferred(cars, picks).res.map(c => c.id)).toEqual(["double", "fav", "tie", "conflict", "three likes", "neutral", "passed"]);
+  expect(preferred(cars, {}).res).toEqual(cars);
   expect(cars[0].id).toBe("passed");
 });
 

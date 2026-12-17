@@ -26,6 +26,9 @@ flowchart TD
     Check --> Visible[Allowlisted vehicle cards and optional affinity]
     Visible --> Filters[Existing search and filters]
     Filters --> ForYou[For you or manual desktop sort]
+    Filters --> Eligible[Two positive picks or strong history and no pass]
+    Eligible --> Best[Take up to 15 percent of filtered Waiting]
+    Best --> Badge[Attach a top pick or recommendation by vehicle ID]
 ```
 
 ## Contract and isolation
@@ -70,7 +73,11 @@ A like plays a short pop. A favourite plays a brighter double pop. A pass or rem
 
 The learning switch starts on in setup. Skip and Reset turn it off, and Cancel discards edits. When enabled, one query takes up to 40 existing viewed details and 40 non-cancelled offers from the past 90 days for this user in dealerships visible in this request. Older offers without dealership attribution are ignored. Reopening a vehicle uses the original view. A cover counts four and replaces the same car's view, which counts one. Only make, body and absolute mileage bands with at least two points influence the order. The result is a tie-break within an explicit score. Only a matching card's positive numeric `preference_bonus` crosses the wire. No event IDs, historical vehicles, amounts or learned profile are sent or newly retained. Switching off learning preserves the underlying operational records.
 
-[Recommendation](../../mobile/src/redesign/give/Recommendation.tsx) explains positive matches, qualifies a conflicting pass and stays silent for neutral and passed-only cars. [Setup](../../mobile/src/redesign/give/PreferenceSetup.tsx) previews loaded stock and commits on completion. A failed save keeps the draft for retry. Scope changes discard it. Filtering and manual sorting remain available.
+[The Waiting list](../../mobile/src/redesign/give/useGiveCover.ts) selects badges once per filtered result, before paging. The limit is 15% of the loaded cars after filters, rounded down. Six or fewer cars get no badges. Twenty cars can get at most three. There is no minimum. A manual sort keeps the same recipients. Saved, Given and Declined have no badges.
+
+A pass on any matching attribute rules out both badges, even for a car ranked highly by a favourite. Otherwise at least two positive choices or a learned bonus of 16 qualifies. A single covered car can contribute at most 12 points across make, body and mileage. The existing aggregate can also reach 16 through repeated matches on one attribute. With learning off, the bonus contributes nothing. Eligible cars compete by explicit score, then learned bonus, then vehicle ID for stable ties. A request for another price affects list order only.
+
+[Recommendation](../../mobile/src/redesign/give/Recommendation.tsx) shows “Top pick for you” for two or more favourites or a favourite and two likes. Other winners show “We think you’ll like this”. When history was necessary to qualify, the explanation says so. Unbadged cars stay in the feed with their existing rank. [Setup](../../mobile/src/redesign/give/PreferenceSetup.tsx) applies the same rule across loaded preview stock before taking examples and commits on completion. A failed save keeps the draft for retry. Scope changes discard it.
 
 Bounded in-process caches keep aggregate history and the ranked ID window for up to 45 seconds. The history key uses the requester, their exact currently visible dealerships and their private change counter. The order key also uses the current exclusion scope, picks, learned weights and the opaque list version. A relevant stock or cover change refreshes the order. A new view or cover by the agent refreshes their history. Warm Waiting loads with the same version read the current rows by ID and still reapply eligibility, active-offer and decline checks. A missing row triggers a fresh ranking. No cached response, photo or offer price is served.
 
