@@ -200,7 +200,7 @@ A [make ranking](../../backend/core/make_popularity.py) failure can leave Most t
 
 ## List photo and sign-in tab order (#1275, #1276)
 
-Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). It is recorded in `migrations` as `list-photo-front-quarter` when every car is done; a car that fails is logged and the next start tries again. A failure leaves that car's earlier list photo in place and is logged; nothing on the request path waits for it.
+Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A failure leaves that car's earlier list photo in place and is logged; nothing on the request path waits for it.
 
 ## Revision history
 
@@ -227,6 +227,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-16 | Operator fixes are per process; one replica (#96). |
 | 2026-12-16 | Uptime and catalogue without Vercel (#1265). Only this section was checked. |
 | 2026-12-17 | One-time list photo refresh (#1275). Only this section was checked. |
+| 2026-12-17 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

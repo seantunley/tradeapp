@@ -1303,37 +1303,51 @@ def _shown(entry) -> bool:
 
 async def refresh_list_photos(batch: int = MOVE_BATCH) -> int:
     """#1275: list photos made while Front came before Front Quarter. A car with both gets its list photo again, from
-    the Front Quarter display copy already stored (no original is read), once. Recorded when every car is done; a car
-    that fails is logged and the run isn't recorded, so the next start tries again. Returns the cars changed."""
-    if await db.migrations.find_one({"id": LIST_PHOTO_RUN}, {"_id": 0, "id": 1}):
+    the Front Quarter display copy already stored (no original is read), once. Resumable (#1277 review): after each
+    batch the row in `migrations` keeps the last car scanned (`after`) and the cars that failed (`failed`), so the next
+    start retries only those and carries on from `after`; no car that succeeded is read or encoded again. `done_at` is
+    set when no car is left failing. Returns the cars changed by this run."""
+    run = await db.migrations.find_one({"id": LIST_PHOTO_RUN}, {"_id": 0}) or {}
+    if run.get("done_at"):
         return 0
-    changed, failed, last = 0, 0, ""
-    while rows := await db[MEDIA].find({"id": {"$gt": last}}, {"_id": 0, "id": 1, "photos": 1}) \
-            .sort("id", 1).limit(batch).to_list(batch):
-        last = rows[-1]["id"]
+    fields = {"_id": 0, "id": 1, "photos": 1}
+    after, retry, failed, changed = run.get("after", ""), run.get("failed") or [], [], 0
+
+    async def refresh(row) -> None:
+        nonlocal changed
+        slots = row["photos"]["slots"] if _photos_field(row.get("photos")) else {}
+        quarter = slots.get("front_quarter")
+        if not (_shown(quarter) and _shown(slots.get("front"))):
+            return  # the old order chose the same photo
+        try:
+            if "url" in quarter:
+                small = quarter["url"]
+            else:
+                got = await BLOBS.get(quarter["display"]["key"])
+                if got is None:
+                    raise LookupError("its Front Quarter display copy is missing")
+                small = await asyncio.to_thread(storage_list_photo, got[0])
+            res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
+                                                  {"$set": {"thumbnail": small}})
+            changed += res.modified_count
+        except Exception:
+            failed.append(row["id"])
+            logger.exception("list photo: %s keeps its Front photo; the next start tries again (#1275)", row["id"])
+
+    async def checkpoint(**done) -> None:
+        await db.migrations.update_one({"id": LIST_PHOTO_RUN}, {"$set": {
+            "after": after, "failed": failed, "cars": int(run.get("cars") or 0) + changed, **done}}, upsert=True)
+
+    for start in range(0, len(retry), batch):  # earlier failures first; a car gone since is simply dropped
+        for row in await db[MEDIA].find({"id": {"$in": retry[start:start + batch]}}, fields).to_list(batch):
+            await refresh(row)
+    while rows := await db[MEDIA].find({"id": {"$gt": after}}, fields).sort("id", 1).limit(batch).to_list(batch):
         for row in rows:
-            slots = row["photos"]["slots"] if _photos_field(row.get("photos")) else {}
-            quarter = slots.get("front_quarter")
-            if not (_shown(quarter) and _shown(slots.get("front"))):
-                continue  # the old order chose the same photo
-            try:
-                if "url" in quarter:
-                    small = quarter["url"]
-                else:
-                    got = await BLOBS.get(quarter["display"]["key"])
-                    if got is None:
-                        raise LookupError("its Front Quarter display copy is missing")
-                    small = await asyncio.to_thread(storage_list_photo, got[0])
-                res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
-                                                      {"$set": {"thumbnail": small}})
-                changed += res.modified_count
-            except Exception:
-                failed += 1
-                logger.exception("list photo: %s keeps its Front photo; the next start tries again (#1275)", row["id"])
-    if not failed:
-        from core.util import now_utc
-        await db.migrations.update_one({"id": LIST_PHOTO_RUN}, {"$set": {"done_at": now_utc(), "cars": changed}},
-                                       upsert=True)
+            await refresh(row)
+        after = rows[-1]["id"]
+        await checkpoint()
+    from core.util import now_utc
+    await checkpoint(**({} if failed else {"done_at": now_utc()}))
     if changed:
         logger.info("List photo now Front Quarter on %d cars (#1275)", changed)
     return changed

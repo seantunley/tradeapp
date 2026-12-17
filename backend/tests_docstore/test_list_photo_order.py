@@ -54,6 +54,51 @@ def test_cars_made_with_the_front_first_get_the_front_quarter_once(monkeypatch):
     assert after["sub-c"] == old  # only a Front photo: already right
 
 
+def test_a_partial_run_resumes_without_reading_a_good_car_again(monkeypatch):
+    """#1277 review: one car's display copy can't be read. The next start retries only that car: the car that already
+    succeeded is neither fetched nor encoded again. Then the run is recorded."""
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from core.storage import list_photo
+        old = list_photo(base64.b64decode(RED.split(",", 1)[1]))
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": {"front": RED, "front_quarter": GREEN}}})
+        await db.submissions.insert_one({"id": "sub-c", "dealership_id": "DB", "status": "pending",  # its own copy
+                                         "photos": {"front": RED, "front_quarter": _img("#00b400")}})
+        await photo_store.move_existing()
+        await db.submissions.update_many({"id": {"$in": ["sub-b", "sub-c"]}}, {"$set": {"thumbnail": old}})
+        media = {r["id"]: r for r in await db[photo_store.MEDIA].find({}, {"_id": 0, "id": 1, "photos": 1}).to_list(None)}
+        key = {i: media[i]["photos"]["slots"]["front_quarter"]["display"]["key"] for i in ("sub-b", "sub-c")}
+        fetched, encoded, broken = [], [], {key["sub-c"]}
+        real_get, real_encode = photo_store.BLOBS.get, photo_store.storage_list_photo
+
+        async def get(k):
+            fetched.append(k)
+            return None if k in broken else await real_get(k)
+
+        def encode(raw):
+            encoded.append(1)
+            return real_encode(raw)
+        monkeypatch.setattr(photo_store.BLOBS, "get", get)
+        monkeypatch.setattr(photo_store, "storage_list_photo", encode)
+        first = await photo_store.refresh_list_photos(batch=1)
+        mid = await db.migrations.find_one({"id": photo_store.LIST_PHOTO_RUN}, {"_id": 0})
+        fetched_first, encoded_first = list(fetched), len(encoded)
+        broken.clear()  # the copy is readable again
+        second = await photo_store.refresh_list_photos(batch=1)
+        done = await db.migrations.find_one({"id": photo_store.LIST_PHOTO_RUN}, {"_id": 0})
+        thumbs = {s["id"]: s["thumbnail"] for s in await db.submissions.find(
+            {"id": {"$in": ["sub-b", "sub-c"]}}, {"_id": 0, "id": 1, "thumbnail": 1}).to_list(None)}
+        return key, first, mid, fetched_first, encoded_first, second, done, fetched, encoded, thumbs
+
+    key, first, mid, fetched_first, encoded_first, second, done, fetched, encoded, thumbs = run(monkeypatch, scenario)
+    assert first == 1 and "done_at" not in mid and mid["failed"] == ["sub-c"]
+    assert fetched_first.count(key["sub-b"]) == 1 and encoded_first == 1
+    assert second == 1 and done["done_at"] and done["failed"] == [] and done["cars"] == 2
+    assert fetched.count(key["sub-b"]) == 1  # the good car: fetched once, over both starts
+    assert fetched.count(key["sub-c"]) == 2 and len(encoded) == 2  # the failed one retried; one encode each
+    assert _colour(thumbs["sub-b"]) == "green" and _colour(thumbs["sub-c"]) == "green"
+
+
 def test_a_car_moved_after_the_run_is_recorded_gets_the_front_quarter(monkeypatch):
     """#1277 review: the move fails, so the run finds nothing to change and is recorded; the move succeeds on a later
     start. The car's list photo is made again from the photos it moves, so it isn't left on the old Front one."""

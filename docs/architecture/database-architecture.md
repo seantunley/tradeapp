@@ -582,7 +582,7 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 
 ## List photo and sign-in tab order (#1275, #1276)
 
-A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). It is recorded in `migrations` as `list-photo-front-quarter` when every car is done; a car that fails is logged and the next start tries again.
+A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing.
 
 ## Revision history
 
@@ -630,6 +630,7 @@ A car's list photo (`submissions.thumbnail`) is now made in the app's photo orde
 | 2026-12-16 | 2.35 | Writes refused with no audit hook; the owner job's named opt-out (#324). Only this section was checked. |
 | 2026-12-16 | 2.36 | Locks for needs information, the applicant's answer and the draft email commands (#724, #727). Only that paragraph was checked. |
 | 2026-12-17 | 2.37 | List photo order and its one-time refresh (#1275). Only this section was checked. |
+| 2026-12-17 | 2.39 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 
 ## Outside sale corrections (#991)
 
