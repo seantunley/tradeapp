@@ -119,6 +119,12 @@ export const STATUS_BADGE: Record<DeliveryStatus, { label: string; tone: Tone }>
   dead: { label: "Dead", tone: "danger" },
 };
 
+/** A waiting message whose last try reached the provider and failed on its settings is shown as failed, not waiting
+ *  (#1281). It still goes again on its own once the settings work. */
+export const failedTry = (d: Pick<Delivery, "status" | "attempts">) => d.status === "deferred" && d.attempts > 0;
+export const badgeOf = (d: Pick<Delivery, "status" | "attempts">) =>
+  failedTry(d) ? { label: "Failed", tone: "danger" as Tone } : STATUS_BADGE[d.status];
+
 /** Admin wording for the fixed reason codes (the server's MESSAGES, plus the delivery log's own reasons). */
 export const REASON: Record<string, string> = {
   server_unreachable: "The server could not be reached",

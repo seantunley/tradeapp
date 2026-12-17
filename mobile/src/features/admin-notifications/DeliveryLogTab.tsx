@@ -13,7 +13,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { sastDay, sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
 import {
-  BASE, CHANNEL_NAME, EVENT_NAME, PROVIDER_SHORT, STATUS_BADGE, errorText, reasonText,
+  BASE, CHANNEL_NAME, EVENT_NAME, PROVIDER_SHORT, badgeOf, errorText, failedTry, reasonText,
   type Channel, type Delivery, type DeliveryPage, type DeliveryStatus,
 } from "./api";
 import { Chip, MONO, Note } from "./parts";
@@ -50,7 +50,7 @@ function Detail({ row, loading, error }: { row: Delivery | null; loading: boolea
       </Card>
     );
   }
-  const badge = STATUS_BADGE[row.status];
+  const badge = badgeOf(row);
   const provider = PROVIDER_SHORT[row.provider];
   const history = row.history || [];
   return (
@@ -71,13 +71,15 @@ function Detail({ row, loading, error }: { row: Delivery | null; loading: boolea
       ) : null}
       <View testID="notifications-timeline" style={{ borderLeftWidth: 2, borderLeftColor: c.border, marginTop: 16, marginLeft: 6, paddingLeft: 14 }}>
         {history.map((h, i) => {
+          // Deferred straight after the hand-over: that try failed on the provider's settings (#1281).
+          const failed = h.status === "deferred" && history[i - 1]?.status === "sending";
           const dot = h.status === "accepted" || h.status === "queued" || h.status === "sending" ? c.ok
-            : h.status === "failed" || h.status === "dead" ? c.danger : c.warn;
+            : failed || h.status === "failed" || h.status === "dead" ? c.danger : c.warn;
           return (
             <View key={`${h.at}-${i}`} style={{ paddingBottom: 12 }}>
               <View style={{ position: "absolute", left: -21, top: 5, width: 10, height: 10, borderRadius: 5, backgroundColor: dot }} />
               <Text style={{ color: c.text, fontSize: 14 }}>
-                {HISTORY_TEXT[h.status]}{h.reason ? `: ${reasonText(h.reason).replace(/^./, (x) => x.toLowerCase())}` : ""}
+                {failed ? "Failed" : HISTORY_TEXT[h.status]}{h.reason ? `: ${reasonText(h.reason).replace(/^./, (x) => x.toLowerCase())}` : ""}
               </Text>
               <Text style={{ color: c.textDisabled, fontSize: 12 }}>{`${sastLocaleTimeString(h.at, "en-ZA", TIME)} SAST`}</Text>
             </View>
@@ -93,6 +95,10 @@ function Detail({ row, loading, error }: { row: Delivery | null; loading: boolea
             {"Check the provider's record using the reference above before sending anything again."}
           </Text>
         </>
+      ) : failedTry(row) ? (
+        <Note tone="warn" style={{ marginTop: 12 }} testID="notifications-detail-failed-try">
+          {`${provider === "Mail server" ? "The mail server" : provider} refused it before taking the message, so nothing was sent. Fix the settings in Channels and providers; it goes again on its own once they work.`}
+        </Note>
       ) : row.status === "dead" ? (
         <Note style={{ marginTop: 12 }} testID="notifications-detail-dead">
           {`Given up after ${row.attempts} ${row.attempts === 1 ? "attempt" : "attempts"}. Each failure came before the provider took the message, so nothing was sent.`}
@@ -102,8 +108,8 @@ function Detail({ row, loading, error }: { row: Delivery | null; loading: boolea
   );
 }
 
-function StatusBadge({ s }: { s: DeliveryStatus }) {
-  const b = STATUS_BADGE[s];
+function StatusBadge({ d }: { d: Delivery }) {
+  const b = badgeOf(d);
   return <Badge label={b.label} tone={b.tone} />;
 }
 
@@ -201,7 +207,7 @@ export function DeliveryLogTab() {
     { key: "channel", label: "Channel", flex: 0.7, render: (d) => <Text style={{ color: c.text, fontSize: 13 }}>{CHANNEL_NAME[d.channel]}</Text> },
     { key: "to", label: "To", flex: 1.3, render: (d) => <Text numberOfLines={1} style={{ color: c.text, fontSize: 12.5, fontFamily: MONO }}>{d.destination}</Text> },
     { key: "provider", label: "Provider", flex: 1, render: (d) => <Text style={{ color: c.text, fontSize: 13 }}>{providerOf(d)}</Text> },
-    { key: "status", label: "Status", flex: 1.2, render: (d) => <StatusBadge s={d.status} /> },
+    { key: "status", label: "Status", flex: 1.2, render: (d) => <StatusBadge d={d} /> },
     { key: "tries", label: "Tries", flex: 0.5, render: (d) => <Text style={{ color: c.text, fontSize: 13, fontVariant: ["tabular-nums"] }}>{d.attempts}</Text> },
   ];
 
@@ -230,7 +236,7 @@ export function DeliveryLogTab() {
             </View>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
               <Text style={{ color: c.textSecondary, fontSize: 13 }}>{CHANNEL_NAME[d.channel]}</Text>
-              <StatusBadge s={d.status} />
+              <StatusBadge d={d} />
             </View>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
               <Text numberOfLines={1} style={{ color: c.text, fontSize: 12.5, fontFamily: MONO, flex: 1 }}>{d.destination}</Text>

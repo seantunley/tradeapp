@@ -87,6 +87,11 @@ jest.mock("@/src/api", () => ({
       if (mockHeld[id]) await mockHeld[id];
       const row: any = (mockRows || [ROW]).find((r: any) => r.id === id) || ROW;
       if (row.status === "dead") return { ...row, history: [{ at: "2026-12-14T07:40:37Z", status: "dead", reason: row.reason }] };
+      if (row.status === "deferred") {
+        return { ...row, history: [{ at: "2026-12-14T07:40:37Z", status: "queued" },
+          ...(row.attempts ? [{ at: "2026-12-14T07:40:38Z", status: "sending" }] : []),
+          { at: "2026-12-14T07:40:39Z", status: "deferred", reason: row.reason }] };
+      }
       return { ...row, history: [{ at: "2026-12-14T07:40:37Z", status: "queued" }, { at: "2026-12-14T07:40:38Z", status: "sending" },
         { at: "2026-12-14T07:41:07Z", status: "uncertain", reason: "no_final_reply" }] };
     }
@@ -438,5 +443,20 @@ describe("delivery log", () => {
     await act(async () => { releaseB(); await new Promise((r) => setTimeout(r, 0)); });
     expect(await screen.findByTestId("notifications-detail-dead")).toBeTruthy();
     expect(screen.queryByTestId("notifications-detail-uncertain")).toBeNull();
+  });
+
+  test("a send that failed on the provider's settings says Failed, and one that never tried says Waiting (#1281)", async () => {
+    const tried = { ...ROW, id: "admin_test:email:3", status: "deferred", reason: "sender_refused", attempts: 1 };
+    const paused = { ...ROW, id: "admin_test:email:4", status: "deferred", reason: "paused", attempts: 0 };
+    mockRows = [tried, paused];
+    await open();
+    await fireEvent.press(screen.getByTestId("notifications-tab-log"));
+    await fireEvent.press(await screen.findByTestId(`notifications-row-${tried.id}`));
+    expect(await screen.findByText("Failed: the server refused the from address")).toBeTruthy();
+    expect(screen.getByTestId("notifications-detail-failed-try")).toBeTruthy();
+    expect(screen.queryByText("Waiting: the server refused the from address")).toBeNull();
+    await fireEvent.press(screen.getByTestId(`notifications-row-${paused.id}`));
+    expect(await screen.findByText("Waiting: sending is paused")).toBeTruthy();
+    expect(screen.queryByTestId("notifications-detail-failed-try")).toBeNull();
   });
 });
