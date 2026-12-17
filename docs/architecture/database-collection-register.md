@@ -19,8 +19,6 @@
 
 Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
 
-`notification_settings` is read for every email sent at once ([#1297](https://github.com/seantunley/tradeapp/issues/1297)), as well as for queued messages. `password_resets` tokens reach their owner through that provider.
-
 ## Give cover preferences (#1159)
 
 `cover_preferences` holds one row per user, keyed by `_id`. Only the personalised Waiting read and preference save use it in normal operation. The startup preparation and runtime allowlists include the collection. The owner migration prepares its table and grants before release. The worklist learns from existing `cover_vehicle_views`, `cover_offers` and `submissions`, and excludes the agent's `cover_declines` before the cap. Account trash and restore carry the preference row with the account. Even the [test dealer purge](../../backend/scripts/purge_test_dealers.py) removes the associated row.
@@ -84,6 +82,8 @@ The [directory](../../backend/routes/regional_managers.py) reads pending records
 ## Regional invitations and account settings
 
 [Provisioning](../../backend/routes/regional_managers.py) writes scope_version zero and invitation_pending on the new users row. The password_resets entry marks the invitation. Password setup clears the pending flag. Session revocation and audit writes use the existing collections.
+
+The invitation email reads `notification_settings` for the email provider chosen in the cockpit ([#1297](https://github.com/seantunley/tradeapp/issues/1297)); so does every other email sent at once. It writes no row of its own: the password_resets entry is the invitation's record.
 
 ## Regional reporting indexes
 
