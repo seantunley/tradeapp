@@ -232,6 +232,23 @@ def _joins(db, w, key, request, user_id, reach):
     return joins
 
 
+def _waiting_stock(table):
+    # Apply the cheap rejection before the projection fence. The two containment
+    # tests can use the existing jsonb_path_ops index. Include an extra calendar
+    # day for ISO offsets and legacy naive times. The exact feed deadline below
+    # still decides membership, including short feeds and newly relisted cars.
+    return f"""(SELECT seq, doc - ARRAY['thumbnail','photos','license_disk_photo','reports',
+                'reconditioning_items','submitter_profile_pic','submitter_cover_photo'] AS doc
+                FROM {table}
+                WHERE (doc @> '{{"status":"pending"}}'::jsonb OR doc @> '{{"status":"priced"}}'::jsonb)
+                  AND doc #>> '{{deal,done}}' IS NULL
+                  AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
+                  AND coalesce(doc->>'resubmit_in_progress','') = ''
+                  AND greatest(doc->>'cover_relisted_at', coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at'))
+                      COLLATE "C" >= to_char((now() AT TIME ZONE 'UTC')::date - {MAX_FEED_DAYS + 1}, 'YYYY-MM-DD')
+                OFFSET 0) stock"""
+
+
 async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned):
     """Apply scope, tab, filters and order before LIMIT. Keep the materialised set to scalar keys and facet values."""
     personalised = tab == "waiting" and bool(picks or learned)
@@ -279,11 +296,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     saved_ids = "ARRAY(SELECT sid FROM eligible)" if tab == "saved" else "ARRAY[]::text[]"
     # Waiting examines the full pool. Strip heavy fields once before using the scalar
     # columns repeatedly. Keep sparse tabs on their ID index.
-    source = cars._tbl
-    if tab == "waiting":
-        source = f"""(SELECT seq, doc - ARRAY['thumbnail','photos','license_disk_photo','reports',
-                    'reconditioning_items','submitter_profile_pic','submitter_cover_photo'] AS doc
-                    FROM {cars._tbl} OFFSET 0) stock"""
+    source = _waiting_stock(cars._tbl) if tab == "waiting" else cars._tbl
     sql = f"""
         WITH mine AS (
             SELECT doc->>'submission_id' AS offered,

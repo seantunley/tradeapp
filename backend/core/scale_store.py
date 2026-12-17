@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlsplit
 from anyio.lowlevel import RunVar
 
 _client = RunVar("tradeapp-redis-client", default=None)
+_wake = RunVar("tradeapp-redis-wake", default=None)
 _probe = RunVar("tradeapp-redis-probe", default=None)
 
 
@@ -43,7 +44,16 @@ def _options() -> dict:
 
 def redis_client():
     """One bounded connection pool per running event loop, with no transparent replay of Lua commands."""
-    current = _client.get()
+    return _pooled(_client, 64, 2.0)
+
+
+def wake_client():
+    """Only market consumers use this pool. Long waits never occupy API or lease connections."""
+    return _pooled(_wake, 4, 25.0)
+
+
+def _pooled(slot, limit, read_timeout):
+    current = slot.get()
     if current is None:
         from redis.asyncio import BlockingConnectionPool, Redis
         from redis.asyncio.connection import Connection, SSLConnection
@@ -53,11 +63,11 @@ def redis_client():
         opts = _options()
         connection = SSLConnection if opts.pop("ssl") else Connection
         pool = BlockingConnectionPool(
-            connection_class=connection, **opts, max_connections=64, timeout=1.0, decode_responses=True,
-            socket_connect_timeout=1.0, socket_timeout=2.0, retry=Retry(NoBackoff(), 0), protocol=2,
+            connection_class=connection, **opts, max_connections=limit, timeout=1.0, decode_responses=True,
+            socket_connect_timeout=1.0, socket_timeout=read_timeout, retry=Retry(NoBackoff(), 0), protocol=2,
         )
         current = Redis.from_pool(pool)
-        _client.set(current)
+        slot.set(current)
     return current
 
 
@@ -87,10 +97,10 @@ async def close() -> None:
     if previous and not previous[1].done():
         previous[1].cancel()
         await asyncio.gather(previous[1], return_exceptions=True)
-    current = _client.get()
-    if current is not None:
-        _client.set(None)
-        await current.aclose()
+    clients = [slot.get() for slot in (_client, _wake) if slot.get() is not None]
+    _client.set(None)
+    _wake.set(None)
+    await asyncio.gather(*(client.aclose() for client in clients))
 
 
 async def heartbeat(role: str):
