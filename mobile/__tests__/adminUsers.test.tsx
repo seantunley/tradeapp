@@ -157,6 +157,9 @@ describe("cockpit Accounts", () => {
     await open(false);
     const reads = () => mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).map(c => c.path);
     expect(reads()).toEqual([]);
+    const chooser = screen.queryByText("Choose group or dealership");
+    if (chooser) await fireEvent.press(chooser);
+    expect(reads()).toEqual([]);
     await fireEvent.press(screen.getByTestId("accounts-groups"));
     await screen.findByTestId("new-group-dealership-a");
     expect(reads()).toEqual(["/api/admin/dealers?group_choices=true"]);
