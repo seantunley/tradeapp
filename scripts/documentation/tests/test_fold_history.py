@@ -71,7 +71,7 @@ class Fold(unittest.TestCase):
         self.assertEqual((self.root / "docs/a.md").read_text(encoding="utf-8"), DOC)
         for name in names:
             self.assertTrue((self.root / PENDING / name).is_file(), name)
-        self.assertEqual(list(self.root.rglob("*.fold-tmp")), [])
+        self.assertEqual(list(self.root.rglob(".fold-*.tmp")), [])
 
     def test_two_spellings_of_one_document_keep_both_rows(self):
         self.pending("feature-a.tsv", "docs/a.md\t| 2026-12-17 | {version} | First. |\n")
@@ -121,20 +121,58 @@ class Fold(unittest.TestCase):
     def test_a_failed_write_changes_nothing(self):
         (self.root / "docs/b.md").write_text(DOC, encoding="utf-8")
         self.pending("feature-a.tsv", "docs/a.md\t| 2026-12-17 | {version} | A. |\ndocs/b.md\t| 2026-12-17 | {version} | B. |\n")
-        real_open, calls = open, []
+        real_fdopen, calls = os.fdopen, []
 
-        def failing_open(*args, **kwargs):
-            calls.append(args[0])
+        def failing_fdopen(fd, *args, **kwargs):
+            calls.append(fd)
             if len(calls) == 2:
+                os.close(fd)
                 raise OSError("disk full")
-            return real_open(*args, **kwargs)
+            return real_fdopen(fd, *args, **kwargs)
 
-        with mock.patch("fold_history.open", failing_open, create=True), self.assertRaises(OSError):
+        with mock.patch("fold_history.os.fdopen", failing_fdopen), self.assertRaises(OSError):
             fold(self.root)
         for name in ("a.md", "b.md"):
             self.assertEqual((self.root / "docs" / name).read_text(encoding="utf-8"), DOC)
         self.assertTrue((self.root / PENDING / "feature-a.tsv").is_file())
-        self.assertEqual(list(self.root.rglob("*.fold-tmp")), [])
+        self.assertEqual(list(self.root.rglob(".fold-*.tmp")), [])
+
+    def test_a_failed_swap_names_the_documents_already_updated(self):
+        (self.root / "docs/b.md").write_text(DOC, encoding="utf-8")
+        self.pending("feature-a.tsv", "docs/a.md\t| 2026-12-17 | {version} | A. |\ndocs/b.md\t| 2026-12-17 | {version} | B. |\n")
+        real_replace, calls = os.replace, []
+
+        def failing_replace(src, dst):
+            calls.append(dst)
+            if len(calls) == 2:
+                raise OSError("locked")
+            return real_replace(src, dst)
+
+        with mock.patch("fold_history.os.replace", failing_replace), self.assertRaises(OSError) as caught:
+            fold(self.root)
+        self.assertIn("already updated: docs/a.md.", str(caught.exception))
+        self.assertEqual((self.root / "docs/b.md").read_text(encoding="utf-8"), DOC)
+        self.assertTrue((self.root / PENDING / "feature-a.tsv").is_file())
+        self.assertEqual(list(self.root.rglob(".fold-*.tmp")), [])
+
+    def test_an_existing_temporary_name_is_never_followed_or_overwritten(self):
+        (self.root / "outside.md").write_text("outside\n", encoding="utf-8")
+        (self.root / "docs/a.md.fold-tmp").write_text("someone else's\n", encoding="utf-8")
+        planted = [self.root / "docs/a.md.fold-tmp"]
+        for name in ("a.md.fold-link", ".fold-planted.tmp"):
+            try:
+                os.symlink(self.root / "outside.md", self.root / "docs" / name)
+                planted.append(self.root / "docs" / name)
+            except OSError:
+                pass  # no links on this system; the plain file still checks the old fixed name
+        self.pending("feature-a.tsv", "docs/a.md\t| 2026-12-17 | {version} | A. |\n")
+        self.assertEqual(fold(self.root), ["docs/a.md"])
+        self.assertEqual((self.root / "outside.md").read_text(encoding="utf-8"), "outside\n")
+        self.assertEqual((self.root / "docs/a.md.fold-tmp").read_text(encoding="utf-8"), "someone else's\n")
+        self.assertFalse((self.root / "docs/a.md").is_symlink())
+        self.assertIn("| 3.127 | A. |", (self.root / "docs/a.md").read_text(encoding="utf-8"))
+        for path in planted:
+            self.assertTrue(path.is_symlink() or path.is_file(), path)
 
 
 if __name__ == "__main__":

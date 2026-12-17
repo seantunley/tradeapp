@@ -8,17 +8,19 @@ last row (3.57 -> 3.58, 3.126 -> 3.127). This appends every row to the table in 
 heading that mentions history, files in path order and lines in order, then deletes the folded files.
 
 Every row is checked and every document built in memory before anything is written: one bad row folds nothing. The
-new documents are then written to temporary files beside them and swapped in one by one, and the pending files are
-deleted only after every swap. A failure during the swaps (a full disk, a locked file) can leave some documents
-updated with their pending files still present: restore the documents with `git checkout -- docs` before re-running,
-or the rows are added twice. Run it from the repository root in a docs-only pull request (no tests run for those),
-and before a technical pack build.
+new documents are then written to new temporary files beside them, created by this run alone, and swapped in one by
+one; the pending files are deleted only after every swap. A failure during the swaps (a locked file) can leave some
+documents updated with their pending files still present: the error names them, and those documents must be restored
+(`git checkout -- <path>`) before re-running, or their rows are added twice. Run it from the repository root on a
+clean branch made for the fold, in a docs-only pull request (no tests run for those), and before a technical pack
+build.
 
     python scripts/documentation/fold_history.py
 """
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 PENDING = Path("docs/history/pending")
@@ -82,18 +84,28 @@ def fold(root="."):
             if "{version}" in row:
                 row = row.replace("{version}", _next_version(lines[end - 1], path))
             lines.insert(end, row.strip())
-    staged = []
+    staged = []  # only temporary files this run created itself (mkstemp: new, exclusive, never an existing link)
     try:
         for path, lines in docs.items():
-            staged.append((root / f"{path}.fold-tmp", root / path))
-            with open(staged[-1][0], "w", encoding="utf-8", newline="") as f:
+            fd, temp = tempfile.mkstemp(dir=(root / path).parent, prefix=".fold-", suffix=".tmp")
+            staged.append((Path(temp), path))
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
                 f.write("\n".join(lines))
+            os.chmod(temp, (root / path).stat().st_mode & 0o777)  # mkstemp makes 0600; keep the document's mode
     except OSError:
         for temp, _ in staged:
             temp.unlink(missing_ok=True)
         raise
-    for temp, target in staged:
-        os.replace(temp, target)
+    done = []
+    for temp, path in staged:
+        try:
+            os.replace(temp, root / path)
+        except OSError as e:
+            for left, _ in staged[len(done):]:
+                left.unlink(missing_ok=True)
+            raise OSError(f"folding stopped; already updated: {', '.join(done) or 'none'}. Restore those with "
+                          f"git checkout -- <path> before re-running, or their rows are added twice") from e
+        done.append(path)
     for file in files:
         file.unlink()
     return sorted(docs)
