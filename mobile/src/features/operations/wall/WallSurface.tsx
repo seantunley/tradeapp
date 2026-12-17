@@ -1,13 +1,14 @@
 "use dom";
 
 import { Diagnostics } from "../Diagnostics";
+import { operationEvidence } from "./evidence";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DOMProps } from "expo/dom";
 import { Asset } from "expo-asset";
 import { formatClock, formatSpan } from "../model";
 import { WallBoard } from "./WallBoard";
 import { Dot, WallTools } from "./parts";
-import { buildWall, type Inputs, type Target, type Wall } from "./readings";
+import { buildWall, ms, type Inputs, type Target, type Wall } from "./readings";
 import { Icon } from "./Icon";
 import { Inspector } from "./Inspector";
 import { styles } from "./styles";
@@ -144,6 +145,8 @@ export default function WallSurface(props: Props) {
           : banner.tone === "green"
             ? "CircleCheck"
             : "Activity";
+  const evidence = operationEvidence(w);
+  const responseTarget = evidence.target ?? banner.target;
   const stage = f.stage ? f.stage[0].toUpperCase() + f.stage.slice(1) : "Operations";
   return (
     <div ref={root} className="ops-noc">
@@ -225,13 +228,29 @@ export default function WallSurface(props: Props) {
                 </button>
               </div>
             </div>
-            <Diagnostics title="Operations · this instance" check={props.onCheck} disabled={held} links={[
-              ["Jobs", () => open("jobs")], ["Incidents", () => onExit("incidents")], ["Runbooks", () => onExit("runbooks")],
-            ]} />
             <Clock w={w} />
             <WallTools manual={manual} held={held} full={full} toggle={toggle} toggleFull={toggleFull} onExit={onExit} />
           </div>
         </header>
+        <Diagnostics key={f.instance ?? "connecting"} title="Operations · serving instance" check={props.onCheck}
+          evidence={evidence} blocked={held ? "Monitoring paused" : undefined} stale={!w.live}
+          indicators={[
+            { name: "API p95", value: ms(w.rt), warn: ["red", "amber"].includes(w.latency), open: () => open("latency") },
+            { name: "DB", value: ms(w.dbMs), warn: ["red", "amber"].includes(w.dbTone), open: () => open("database") },
+            { name: "Flows at risk", value: f.workflows?.rows.some(r => r.complete && r.requests) ? String(w.affected.length) : "—",
+              warn: !!w.affected.length, open: () => open("workflows") },
+          ]}
+          actions={[
+            ["Investigate", () => open(responseTarget)], ["Jobs", () => open("jobs")],
+            ["Incidents", () => onExit("incidents")], ["Runbooks", () => onExit("runbooks")],
+            ["Performance", () => onExit("performance")], ["Limits", () => onExit("thresholds")],
+          ]}
+          routes={[
+            [["Background jobs"], ["Inspect jobs", () => open("jobs")]],
+            [["Database"], ["Inspect database", () => open("database")]],
+            [["Errors last minute"], ["Review errors", () => open("errors")]],
+            [["API readiness", "Schema"], ["Open infrastructure", () => onExit("infrastructure")]],
+          ]} />
         <WallBoard w={w} open={open} />
       </div>
       {modal && (

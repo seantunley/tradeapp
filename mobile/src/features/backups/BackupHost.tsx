@@ -4,6 +4,7 @@ import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "../operations/economy";
 import { useInsight } from "../operations/noc/useInsight";
 import { filterQuery, type Summary, type Command, type Filters } from "./model";
+import type { Probe } from "./response";
 import BackupSurface from "./BackupSurface";
 
 type Pulse = { enabled: boolean; at?: number; revision?: string };
@@ -46,8 +47,8 @@ export default function BackupHost({ exit }: { exit: () => void }) {
           pulse.reload();
           reload();
         }}
-        onCheck={async () => {
-          await apiFetch("/api/backups/check", { method: "POST" });
+        onCheck={async (source?: Probe) => {
+          await apiFetch("/api/backups/check" + (source ? "?source=" + source : ""), { method: "POST" });
           pulse.reload();
           reload();
         }}

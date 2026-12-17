@@ -531,6 +531,11 @@ export const styles = `
 .backup-noc .daybars button:hover{background:#fff1}
 .backup-noc .archive-row{padding:15px 18px;border-top:1px solid var(--edge);text-align:left;display:grid;grid-template-columns:1.45fr 1fr 1fr auto;gap:12px;width:100%}
 .backup-noc .archive-row small{display:block}
+.backup-noc .archive-row.finding-row{grid-template-columns:1fr 1.25fr 1.5fr .76fr;align-items:start;gap:20px;line-height:1.5}
+.backup-noc .finding-row>span{display:grid;gap:5px;justify-items:start;white-space:normal}
+.backup-noc .finding-row>span:last-child strong{color:#8be6c2}
+@media(max-width:1024px){.backup-noc .archive-row.finding-row{grid-template-columns:1fr 1fr}}
+@media(max-width:630px){.backup-noc .archive-row.finding-row{grid-template-columns:1fr}}
 .backup-noc .panel .footrow{padding:14px 18px;flex-wrap:wrap}
 .backup-noc .logrow .summary{overflow-wrap:anywhere}
 .backup-noc .limit-select{max-width:100%;border:1px solid var(--edge);border-radius:6px;padding:8px}

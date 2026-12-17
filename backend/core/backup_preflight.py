@@ -78,7 +78,7 @@ async def current():
         return {"status": "unavailable"}
 
 
-def report(data):
+def report(data, *, allow_plan=False):
     status = data["status"]
     rows = [test("Database catalogue", "Unavailable" if status == "unavailable" else "Connected",
                  None if status == "unavailable" else True, "Check application database connectivity.")]
@@ -92,7 +92,18 @@ def report(data):
     if status in ("unsafe", "review"):
         rows.append(test("Reader and schema", "Owner review", False,
                          "Check login restrictions and unregistered tables. Automatic repair is blocked."))
-    return {"checks": rows, **data}
+    # Explicit response contract. Never forward arbitrary collector fields to a browser.
+    result = {"checks": rows, "status": status, "at": data.get("at")}
+    if allow_plan and status == "missing":
+        objects = data.get("missing") or []
+        known = runtime.COLLECTIONS | runtime.AUDIT
+        revision = data.get("revision")
+        if (isinstance(revision, str) and len(revision) == 64
+                and all(c in "0123456789abcdef" for c in revision)
+                and objects and all(o.get("table") in known and o.get("kind") in ("table", "sequence") for o in objects)):
+            result["missing"] = [{"table": o["table"], "kind": o["kind"]} for o in objects]
+            result["revision"] = revision
+    return result
 
 
 async def probe(actor="collector"):
