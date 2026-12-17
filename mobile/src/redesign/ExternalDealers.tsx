@@ -38,21 +38,24 @@ export function useBuyerAccess() {
   return user?.role === "dealer" && !!(user.is_manager ?? user.is_pricing_agent);
 }
 
-function useRead<T>(url: string, delay = 0) {
+function useRead<T>(url: string, delay = 0, vehicleDealershipId?: string | null) {
   const [result, setResult] = useState<{ key: string; data?: T; error?: boolean }>();
   const [counter, refresh] = useState(0);
   const scope = useScopeKey();
-  const key = JSON.stringify([scope, url, counter]);
+  // Vehicle writes already use the record's dealership. Match it for these two private reads.
+  const dealership = useActingDealership() === "all" ? vehicleDealershipId : undefined;
+  const key = JSON.stringify([scope, dealership, url, counter]);
   useEffect(() => {
     const controller = new AbortController();
     const generation = authGeneration();
     const timer = setTimeout(() => {
-      apiFetch(url, { signal: controller.signal, generation }).then(value => {
+      const headers = dealership ? { "X-Dealership-Id": dealership } : undefined;
+      apiFetch(url, { signal: controller.signal, generation, headers }).then(value => {
         if (!controller.signal.aborted) setResult({ key, data: value });
       }).catch(() => { if (!controller.signal.aborted) setResult({ key, error: true }); });
     }, delay);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [url, key, delay]);
+  }, [url, key, delay, dealership]);
   return { data: result?.key === key ? result.data : undefined, error: result?.key === key && result.error, reload: () => refresh(n => n + 1) };
 }
 
@@ -101,13 +104,16 @@ function Edit({ buyer, close, saved }: { buyer?: Buyer; close: () => void; saved
   </Sheet>;
 }
 
-export function DirectoryList({ pick }: { pick?: (buyer: Buyer, enabled: boolean) => void }) {
+export function DirectoryList({ pick, vehicleDealershipId }: {
+  pick?: (buyer: Buyer, enabled: boolean) => void; vehicleDealershipId?: string | null;
+}) {
   const [q, search] = useState("");
   const [offset, page] = useState(0);
   const [archived, archive] = useState(false);
   const [profile, show] = useState<Buyer>();
   const [editor, edit] = useState<Buyer | "new" | null>(null);
-  const { data, reload, error } = useRead<Directory>(endpoint + "?archived=" + archived + "&offset=" + offset + "&q=" + encodeURIComponent(q.trim()), q ? 250 : 0);
+  const { data, reload, error } = useRead<Directory>(endpoint + "?archived=" + archived + "&offset=" + offset +
+    "&q=" + encodeURIComponent(q.trim()), q ? 250 : 0, vehicleDealershipId);
   return <View style={s.stack}>
     <View style={s.row}>
       <Text style={[s.heading, s.grow]}>{pick ? "Buying dealership" : archived ? "Archived dealers" : "Saved dealers"}</Text>
@@ -270,11 +276,12 @@ export function ExternalDealers() {
 
 type Status = { phase?: string; sale_reason?: string; buyer?: Buyer; state: string; enabled: boolean; revision?: string; request_id?: string;
   reason?: string; delivery?: string; expires?: string };
-export function BuyerStatus({ id, choose, reopen }: {
+export function BuyerStatus({ id, vehicleDealershipId, choose, reopen }: {
+  vehicleDealershipId: string | null | undefined;
   id: string; choose: (revision?: string, reason?: string) => void; reopen: (revision?: string) => Promise<boolean>;
 }) {
   const url = "/api/submissions/" + id + "/outside-confirmation";
-  const { data, error, reload } = useRead<Status>(url);
+  const { data, error, reload } = useRead<Status>(url, 0, vehicleDealershipId);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   if (!data) return error ? <Btn small label="Retry buyer status" onPress={reload} /> : null;

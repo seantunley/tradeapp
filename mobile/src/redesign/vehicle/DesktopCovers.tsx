@@ -68,7 +68,8 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
       </>}
     </View>
     {x.committed && x.canEdit && x.outcome.outsideSale ?
-      <BuyerStatus id={x.sub.id} key={x.sub.id + x.sub.deal.updated_at} reopen={x.outcome.reopenOutside}
+      <BuyerStatus id={x.sub.id} vehicleDealershipId={x.sub.dealership_id}
+        key={x.sub.id + x.sub.deal.updated_at} reopen={x.outcome.reopenOutside}
         choose={(revision, reason) => x.sheet.reviewBuyer(x.sub.deal.sale_price_zar, revision, reason)} /> : null}
     {x.committed && x.canEdit && !x.outcome.outsideSale ? <Btn small label="Change outcome" onPress={x.outcome.reopen} disabled={x.outcome.saving} testID="change-outcome" /> : null}
     {canRecord ? <View style={s.outcomes}>

@@ -186,4 +186,6 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 
 The outside_purchase outbox channel carries a submission ID and a random request ID. The worker rechecks the active sale and destination before deriving the link signature. It supplies the same provider idempotency key across retries and only records acceptance on a successful provider response. SMS runs after a user gesture and a committed quota claim, outside the database lock.
 
+The daily access_request_retention job also deletes outside_limits rows whose newest attempt has left the rolling 24-hour window. This runs after the access request transaction and leaves email suppressions intact.
+
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

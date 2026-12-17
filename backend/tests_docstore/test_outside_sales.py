@@ -2,6 +2,7 @@
 import asyncio
 import re
 import secrets
+from datetime import timedelta
 
 import pytest
 
@@ -86,6 +87,70 @@ async def invite(api, db, monkeypatch):
     assert "485000" not in r.text and "Polo" not in r.text
     h["x-outside-flow"] = r.json()["flow"]
     return h, token
+
+
+def test_group_manager_outside_sale_in_all_dealerships(monkeypatch):
+    async def scenario(api, tokens, db):
+        _, buyer, _ = await setup(api, tokens, db, monkeypatch)
+        await db.dealer_groups.insert_one({"id": "group", "name": "Group", "dealership_ids": ["DA", "DB"]})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealer_group_id": "group"}})
+        group = {**auth(tokens["a"]), "X-Dealership-Id": "all"}
+        car = {**group, "X-Dealership-Id": "DB"}
+        for url in (BASE, STATUS):
+            assert (await api.get(url, headers=group)).status_code == 400
+        assert (await api.get(BASE, headers=car)).json()["items"] == [buyer]
+        status = (await api.get(STATUS, headers=car)).json()
+        assert status["buyer"]["email"] == buyer["email"]
+        change = {"done": None, "expected_outside_revision": status["revision"]}
+        assert (await api.patch(SALE, headers=car, json=change)).status_code == 200
+        await db.dealer_groups.update_one({"id": "group"}, {"$set": {"dealership_ids": ["DA"]}})
+        for url in (BASE, STATUS):
+            assert (await api.get(url, headers=car)).status_code == 403
+    run(monkeypatch, scenario)
+
+
+def test_daily_retention_preserves_active_quotas(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import outside_sales as sales
+        from routes.access_requests import purge_expired
+        stamp = sales.now()
+        old = (stamp - timedelta(hours=25)).isoformat()
+        recent = (stamp - timedelta(hours=23)).isoformat()
+        await db.outside_limits.insert_many([{"_id": "old", "times": [old]},
+                                             {"_id": "active", "times": [old, recent]}])
+        await db.outside_blocks.insert_one({"_id": "blocked", "since": old})
+        await purge_expired()
+        assert not await db.outside_limits.find_one({"_id": "old"})
+        assert (await db.outside_limits.find_one({"_id": "active"}))["times"] == [old, recent]
+        assert await db.outside_blocks.find_one({"_id": "blocked"})
+    run(monkeypatch, scenario)
+
+
+def test_failed_sms_shows_remaining_attempts(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import outside_sales as sales
+        from routes import outside_guest
+        await setup(api, tokens, db, monkeypatch)
+        h, _ = await invite(api, db, monkeypatch)
+        calls = []
+
+        async def refuse(phone, body):
+            calls.append(True)
+            return False
+
+        stamp = sales.now()
+        monkeypatch.setattr(sales, "now", lambda: stamp)
+        monkeypatch.setattr(outside_guest, "_sms", refuse)
+        for message in ("2 attempts left", "1 attempt left", "No attempts left"):
+            r = await api.post(GUEST + "sms", headers=h, json={})
+            assert r.status_code == 503 and message in r.text, r.text
+            assert (await api.post(GUEST + "sms", headers=h, json={})).status_code == 429
+            stamp += timedelta(seconds=61)
+        r = await api.post(GUEST + "sms", headers=h, json={})
+        assert r.status_code == 429 and "new link" in r.text
+        assert len(calls) == 3
+        assert (await db.outside_sales.find_one({}))["access"]["count"] == 3
+    run(monkeypatch, scenario)
 
 
 @pytest.mark.parametrize("match", [True, False])

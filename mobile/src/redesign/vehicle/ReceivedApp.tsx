@@ -180,7 +180,8 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
           </View>
         ) : null}
         {x.committed && x.canEdit && x.outcome.outsideSale ?
-          <BuyerStatus id={x.sub.id} key={x.sub.id + x.sub.deal.updated_at} reopen={x.outcome.reopenOutside}
+          <BuyerStatus id={x.sub.id} vehicleDealershipId={x.sub.dealership_id}
+            key={x.sub.id + x.sub.deal.updated_at} reopen={x.outcome.reopenOutside}
             choose={(revision, reason) => x.sheet.reviewBuyer(x.sub.deal.sale_price_zar, revision, reason)} /> : null}
         {x.committed && x.canEdit && !x.outcome.outsideSale ? (
           <Btn

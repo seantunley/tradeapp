@@ -891,4 +891,6 @@ Every `catch` in `mobile/src` and `mobile/app` that hides an error either report
 
 Dealer managers reach External dealers through Settings on desktop and More on phones. Both screens use the shared directory and editor in ExternalDealers.tsx, keyed to the signed-in user and current dealership. The outside selection and review live in useOutcome so changing viewport preserves the chosen buyer. The guest page uses a small independent HTML document with no account context.
 
+Under All dealerships the vehicle passes its own dealership to the buyer status card and sale sheet. The directory discards results from a previous dealership on a switch. The standalone directory and report still require a single dealership. [Vehicle scope tests](../../mobile/__tests__/outsideDealership.test.tsx) cover the two reads, sale actions and switching.
+
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

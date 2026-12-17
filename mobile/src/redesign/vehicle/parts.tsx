@@ -180,7 +180,7 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
 }
 
 /** Deal done (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
-export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title">; which: "sale" | "nodeal" | null; onClose: () => void }) {
+export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title" | "sub">; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;
   // Not returned to the press: the dialog closes when the save answers, whichever layout is showing by then.
@@ -238,7 +238,7 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
             <View style={{ flex: 1 }}><Text style={[TYPE.textMd, { color: C.white }]}>{buyer.name}</Text>
               <Text style={sand}>{buyer.person} · {buyer.email}</Text></View>
             <Btn small label="Change buyer" onPress={() => o.select(null)} />
-          </View> : <DirectoryList pick={(b, enabled) => o.select({ buyer: b, enabled })} />}
+          </View> : <DirectoryList vehicleDealershipId={x.sub?.dealership_id} pick={(b, enabled) => o.select({ buyer: b, enabled })} />}
         </View> : <View role="radiogroup" aria-labelledby="buyer-label" style={{ gap: 8 }}>
           {o.options.map((b) => {
             const on = b.key === o.chosen?.key;

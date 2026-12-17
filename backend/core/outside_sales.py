@@ -113,6 +113,12 @@ async def quota(limits):
         await db.outside_limits.update_one({"_id": identity}, {"$set": {"times": recent + [stamp.isoformat()]}}, upsert=True)
 
 
+async def purge_limits():
+    """Remove dormant keys only when every attempt has left the rolling window."""
+    cutoff = (now() - timedelta(days=1)).isoformat()
+    await db.outside_limits.delete_many({"times": {"$not": {"$gt": cutoff}}})
+
+
 def suppression_key(address, secret):
     return hmac.new(secret, ("outside-stop:" + address).encode(), hashlib.sha256).hexdigest()
 

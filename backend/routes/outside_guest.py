@@ -23,6 +23,8 @@ router = APIRouter(prefix="/outside-guest")
 COOKIE = "__Host-outside"
 PAGE = Path(__file__).with_name("outside_guest.html").read_text(encoding="utf-8")
 GONE = "This request is unavailable. Ask the seller for a new link."
+SMS_LIMIT = 3
+SMS_EXHAUSTED = "No attempts left. Ask the seller for a new link."
 
 
 @router.get("/fonts/antonio-latin.woff2", include_in_schema=False)
@@ -135,8 +137,10 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
             change = {"state": "withdrawn", "access": {}, "delivery": "stopped", "reason": "unexpected"}
             response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
         elif step == "sms":
-            if access.get("count", 0) >= 3 or access.get("next", "") > stamp.isoformat():
-                raise HTTPException(429, "Please wait before requesting another code. Maximum three codes.")
+            if access.get("count", 0) >= SMS_LIMIT:
+                raise HTTPException(429, SMS_EXHAUSTED)
+            if access.get("next", "") > stamp.isoformat():
+                raise HTTPException(429, "Please wait a minute before requesting another code.")
             await sales.quota([("sms/" + person["mobile"], 9), ("sms-ip/" + governance.request_ip(request), 40),
                                ("sms-seller/" + row["tenant"], 100), ("sms-global", 1000)])
             code = f"{secrets.randbelow(1_000_000):06d}"
@@ -190,7 +194,10 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
     if step == "sms":
         if not await _sms(person["mobile"], f"TradeApp purchase confirmation code {code}. "
                           "Expires in 5 minutes. Never share this code. Ignore if unexpected."):
-            raise HTTPException(503, "We couldn’t send the code. Please wait a minute and try again.")
+            left = SMS_LIMIT - access["count"]
+            retry = (f"{left} attempt{'s' if left != 1 else ''} left. Wait a minute and try again."
+                     if left else SMS_EXHAUSTED)
+            raise HTTPException(503, f"We couldn’t send the code. {retry}")
     if step == "verify" and not result:
         raise HTTPException(400, "Incorrect code. After five incorrect attempts the request closes.")
     return result

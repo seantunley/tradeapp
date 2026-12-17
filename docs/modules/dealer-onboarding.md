@@ -134,6 +134,8 @@ A revision conflict stops editing and automatic retries. Reload fetches the curr
 
 Track rate-limit responses, conflict rates, submission failures and outbox retries separately. Check address attribution when unrelated applicants hit the same quota. Inspect retention job outcomes without logging form contents. Do not resend an application to repair an email failure.
 
+The daily retention job also clears inactive [outside sale](outside-sales.md) quota keys after application cleanup. Its returned request count excludes these keys.
+
 ## Deployment and recovery
 
 See the [deployment checklist](../architecture/deployment-and-release.md). Keep the API compatible with existing short registrations and existing drafts during a rollback.
