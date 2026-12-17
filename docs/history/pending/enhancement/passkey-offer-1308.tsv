@@ -1,1 +1,5 @@
 docs/architecture/security-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in, and a hint when no passkey is found (#1308). |
+docs/architecture/api-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |
+docs/architecture/frontend-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |
+docs/architecture/pwa-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |
+docs/architecture/tenancy-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |

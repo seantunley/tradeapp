@@ -250,6 +250,10 @@ The web app is served only by the static web Worker behind the gateway; `mobile/
 
 When a push arrives, the [service worker](../../mobile/public/sw.js) shows the generic notice as before and also posts `{type: "tradeapp-push"}` to every open window. The message carries nothing from the push. The app then reads its unread alert count (one small request). The notice still opens through `push/events/{id}`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
+## Passkey offer after sign-in (#1308)
+
+Passkeys stay web-only. The offer appears only where `PublicKeyCredential` reports a user-verifying platform authenticator (Face ID, a fingerprint or a screen lock), in the installed PWA and in a browser tab alike. The answer is kept per account in the device's local storage, so it is asked once per device and survives reloads. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
+
 ## Revision history
 
 | Date | Version | Change |
