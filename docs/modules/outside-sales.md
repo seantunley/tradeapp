@@ -1,0 +1,78 @@
+# External dealers and outside purchase confirmation
+
+## Scope and evidence
+
+Issue #991 builds on the outside outcome in #645. Source baseline cdb9b451adc12af5d51003ecf72320217d14aa0d. Code and local tests describe the proposed release. Nothing here certifies deployment, provider delivery, proof of ownership or authority to act for a business.
+
+## User journey
+
+The selling dealership’s manager opens **Settings → External dealers** or **More → External dealers** on mobile. Search, add, edit, archive and restore share one private directory. Each entry represents one contact at a business. Adding a contact never creates a user, sends an invitation or gives access. Choose one acting dealership before editing.
+
+Under **Deal done → A dealer outside TradeAPP**, enter the actual sale price in whole rand, choose a reason, optionally link a dealer, then review the details and choose whether to send. Include applicable VAT and exclude separate fees. An outside sale without a contact remains supported. The existing submission stays authoritative. Closing covers, saving a selected buyer snapshot and queuing delivery share one transaction.
+
+Use the completed vehicle to check the request, select a corrected buyer, withdraw or replace a link. A mismatch needs manual reconciliation. A fresh request after a response requires a correction. The guest cannot modify a sale. The optional application link starts normal dealer onboarding with no automatic access or transfer of guest credentials.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  Directory[Private external dealer directory] --> Review[Manager reviews outside sale]
+  Review --> Sale[Save sale and close covers]
+  Sale --> History[Outside sales by sale month]
+  Sale --> Send{Send requested}
+  Send -->|Yes| Queue[Transactional outbox]
+  Send -->|No| Saved[Sale recorded without invitation]
+  Queue --> Email[Private email link]
+  Email --> SMS[Buyer requests SMS]
+  SMS --> Confirm[One verified guest response]
+  Confirm -->|Amounts match| Match[Buyer confirmed]
+  Confirm -->|Different or disputed| Check[Needs review]
+  Match --> History
+  Check --> History
+  Match --> Apply[Optional dealer application]
+```
+
+## Interfaces and storage
+
+- [Directory and reporting](../../backend/routes/outside_dealers.py) require a dealer manager and one acting tenant. The server rechecks active reach and manager permission under write guard. GET /api/external-dealers accepts q, archived and offset. A page has 20 records. POST adds a contact. PUT /api/external-dealers/{contact_id} requires its current version. The server validates email and a South African mobile and deduplicates the normalised email/mobile pair within the tenant. The trading name is searchable. Representative, email and mobile are inside authenticated field encryption.
+- [Outcome update](../../backend/routes/submission_edits.py) accepts an optional `outside` object on PATCH /api/submissions/{id}/deal. The new form sends a fixed reason, send flag, expected_version of the deal and expected_revision of any current evidence. Selecting a dealer adds contact_id and contact_version. A recipient is required to send. Older unlinked sales remain readable. Changing financial details or reopening an outcome with evidence requires expected_outside_revision when using the generic PATCH. A stale write returns 409. Reopen or correction retains the earlier decision, amount, reason, dealer reference, manager and timestamps in private history.
+- [Sale evidence](../../backend/core/outside_sales.py) stores one current outside_sales record per submission. Its snapshot is sealed separately. The binding covers vehicle identity, dealership, agreed amount, original sale and purchase timestamps and outside outcome. The best eligible cover is captured before closing the covers. GET and POST /api/submissions/{id}/outside-confirmation support inspection and explicit send or withdrawal with revision and request_id. No guest secret appears in a manager response.
+- [Guest endpoints](../../backend/routes/outside_guest.py) accept JSON under /api/outside-guest/ with the exact configured Origin. GET renders an inert [guest page](../../backend/routes/outside_guest.html). The page strips the URL fragment before POST exchange. A provider retry regenerates the same signature from the secret, revision and random 256-bit request ID. No usable link goes into the generic outbox.
+- [Shared dealer controls](../../mobile/src/redesign/ExternalDealers.tsx) read GET /api/outside-sales for one selected SAST month. The drill-down combines the seller’s current sales with confirmations and shows the difference to the best open cover where known. Sales without a matching current snapshot are unconfirmed. Neither confirmation date nor delivery attempts add a sale. Corrections and reopens supersede old evidence. The report reads one dealership-month on demand. It never polls.
+
+## Access and failure handling
+
+The pre-session has no purchase read permission. POST sms claims the rolling quotas and sends one code on demand. The keyed digest binds it to the request and browser. POST verify blocks another exchange for ten minutes, rotates the secure HttpOnly SameSite Strict cookie and reveals only the two businesses, vehicle description, last four VIN characters and sale date. POST answer compares a whole-rand amount independently with authority acknowledgement or takes a fixed reason. The verified session can answer once. After timeout the buyer can reopen the original unexpired invitation and repeat verification. SMS limits and failed attempts survive this step. The seller receives a generic push. POST stop before verification suppresses further invitations to that email. It cannot be used to suppress an unrelated phone.
+
+| Boundary | Enforcement |
+| --- | --- |
+| Email and browser | 48-hour link, ten-minute browser sessions, new link supersedes prior credentials, five-minute code |
+| Guess and send limits | Five failed verifications, three SMS sends, one minute between sends, daily limits per IP, destination, dealership and overall SMS volume |
+| Invitation limits | Rolling 24 hours, two per sale, six per destination, 30 per manager and 60 per dealership |
+| Delivery | Provider acceptance is distinct from confirmation. Failed attempts use the existing leased outbox and retry policy. Invalidated requests stop before dispatch. A message already in transit may arrive with an unusable link. |
+| Audit | Contact ciphertext, access fields and binding material are omitted. Deal log exposes outcome labels. Alternative prices are discarded immediately. |
+
+## Manager follow-up and reporting
+
+Open the outside list under Deals done to reach the monthly report. The month uses the original sale date in South Africa. A sale into stock and a no-deal outcome never enter the denominator. The outside share uses all recorded sales to a cover dealer or outside dealer. The confirmed percentage uses all outside sales. Only sales with a known closing cover enter the average difference. The [calculations](../../mobile/src/redesign/outsideMetrics.ts) group repeat contacts by directory ID and keep disputed and failed transactions in Follow up. Provider acceptance, link opening, SMS verification and a confirmed price are distinct. Opening a link alone may also reflect a mail scanner.
+
+From the directory choose History for one dealer. The report requests contact_id in place of a month. It validates the directory entry in the active dealership, reads the associated evidence, then checks the current vehicle outcome and binding in bulk. The UI shows 20 rows at a time. The API returns the full filtered history. Review response sizes as dealership histories grow.
+
+## Optional dealer application
+
+A price match can offer a ten-minute handoff to [dealer onboarding](dealer-onboarding.md). The buyer chooses the link and confirms prefill when starting a new draft. The random fragment is cleared on arrival. Only its keyed digest is stored. The draft transaction consumes it once after the normal quota and browser checks. The draft receives the dealership name, work email and mobile. No vehicle information, price, login, verified email or automatic account is transferred. A saved draft is never silently replaced. The report counts distinct linked buyers for the sale month only after an admin accepts the linked application with the same email. This figure follows current evidence, so a replacement can change a prior month's count.
+
+## Activation and rollback
+
+Before merging, run the development owner preparation and restricted check for the four [outside collections](../architecture/database-collection-register.md). Record the checked shape in the PR. This source change makes no hosted database change.
+
+1. Configure a dedicated HTTPS origin on the API proxy serving only /api/outside-guest/ and its POST routes. Preserve the browser Origin. Bypass page caching, service workers, third-party scripts, redirects and link rewriting. Redact cookies, POST bodies and fragments in operational tooling. Keep email click tracking off.
+2. Provision OUTSIDE_CONFIRMATION_ORIGIN as that bare origin and OUTSIDE_CONFIRMATION_SECRET as a separate high-entropy secret of at least 32 random bytes in the service secret store. Protect and retain previous FIELD_ENCRYPTION_KEY keys during rotation. Verify the existing email sender and SMS credentials. Use a test sink and synthetic contacts before any real invitations.
+3. After Information Officer review of third-party collection, contractual processing, opt-out and retention, set OUTSIDE_CONFIRMATION_ENABLED=true in the approved environment. The optional OUTSIDE_REGISTRATION_ENABLED=true additionally needs a trusted HTTPS APP_BASE_URL. No account, rewards or marketing subscription are created by a response.
+4. To pause, disable confirmation and restart the service. Existing requests are denied while off. Rotate the dedicated signing secret to invalidate outstanding credentials permanently. Retain seller records and contact history according to the approved evidence schedule. Provide operational disposal for stale contacts before live use.
+
+Quota checks discard attempts outside the rolling 24 hours when a key is used. The daily [retention job](../../backend/routes/access_requests.py) also removes keys with no attempts in that window, even when invitations are disabled. Email opt-outs remain in force. A failed SMS counts towards the three attempts on a link. The buyer sees how many attempts remain or when to ask the seller for another link.
+
+## Verification
+
+[Postgres integration tests](../../backend/tests_docstore/test_outside_sales.py) exercise isolation, mismatches, simultaneous responses, replay, sender configuration, changed price, archiving, expiry, replacement, opt-out, lockout, stale corrections, re-verification and an accepted application using simulated providers. [Navigation tests](../../mobile/__tests__/redesignNav.test.tsx) check the manager-only tools. The previous and revised monthly reports use the same synthetic fixtures at [390](../design/outside-sales/compare-390.jpg), [1280](../design/outside-sales/compare-1280.jpg) and [1440](../design/outside-sales/compare-1440.jpg). The product uses native dealer sheets and an isolated browser document for guests. A hosted test must still verify proxy rules, real inbox handling, sender acceptance and the registration destination.

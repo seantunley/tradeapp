@@ -42,6 +42,8 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
     (`send_code`, `verify_email`) (#727)."""
     response.headers["Cache-Control"] = "no-store"
     if body.action == "start":
+        if body.grant:
+            await docstore.prepare(db, ("outside_sales", "outside_contacts", "submissions", "dealerships", "outside_blocks"))
         if body.token is not None:
             raise HTTPException(400, "Start a new application without a previous token.")
         # Network verification must never hold the shared database lock.
@@ -70,6 +72,12 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
             token = secrets.token_hex(32)
             row_id = str(uuid.uuid4())
             data = body.data or DraftFields()
+            if body.grant:
+                from core import outside_sales
+                details = await outside_sales.prefill(body.grant, row_id)
+                if not details:
+                    raise HTTPException(410, "These details expired. Start again to enter them manually.")
+                data = DraftFields(**{**data.model_dump(), **details})
             await db.access_requests.insert_one({
                 "id": row_id, "status": "draft", "draft_token_hash": token_hash(token),
                 "draft_ip": ip, "draft_created_at": now.isoformat(),
@@ -637,7 +645,7 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
     welcome = await notifications.ready("email") and setup_origin().startswith("https://")
     password = secrets.token_urlsafe(12)  # 16 characters, 96 random bits, as an admin password reset makes
     hashed = await asyncio.to_thread(hash_password, password)  # before the transaction: slow on purpose
-    await docstore.prepare(db, ("access_requests", "users", "dealerships", *notifications.TABLES))
+    await docstore.prepare(db, ("access_requests", "users", "dealerships", "outside_sales", *notifications.TABLES))
     async with business_events.change():  # every record and its named event commit together, or none do (#282)
         row = await _open_application(application_id)
         if body.dealership_id:
@@ -732,6 +740,8 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
             await db.access_requests.update_one({"id": row["id"]}, {"$unset": {"documents": ""}})
         await _mark_decided(row, {"status": "accepted", "decided_by_admin_id": current["id"],
                                   "dealership_id": site["id"], "user_id": user_id})
+        from core import outside_sales
+        await outside_sales.record_conversion(row)
         await business_events.emit("application.accepted", "Dealer application accepted", "access_requests", row["id"],
                                    dealership_id=site["id"], user_id=user_id, new_dealership=not body.dealership_id)
         if welcome:  # commits with the account, or not at all

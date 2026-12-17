@@ -302,3 +302,9 @@ The web app's host is Cloudflare. The privacy policy (app, prototype copy and `d
 | 2026-12-16 | 3.26 | Every change event commits with its change; the rest are listed with reasons (#326). Only this section was checked. |
 | 2026-12-16 | 3.27 | Vercel removed from the processors and cost store (#1265). Only this section was checked. |
 | 2026-12-16 | 3.28 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |
+
+## External dealer confirmations (#991)
+
+The outside_contacts and outside_sales audit projections omit encrypted personal details, destination fingerprints, access material and binding hashes. The sales row retains the seller amount and current response state. An unmatched buyer amount never enters a document. Outside limits contain keyed identifiers and timestamps. An email suppression is stored separately from the contact so editing the directory cannot bypass it.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

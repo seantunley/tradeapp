@@ -512,3 +512,9 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 | 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
 | 2026-12-16 | 3.54 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |
 | 2026-12-16 | 3.55 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |
+
+## External dealer confirmations (#991)
+
+Outside purchase access uses a signed fragment link, a separate SMS challenge and a ten-minute host-only cookie scoped by a server-side request and browser flow. The verified guest sees a limited vehicle description. Access is single-response and does not inherit dealership privileges. Control of seller-provided contact channels is insufficient to establish the legal identity of a dealership.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

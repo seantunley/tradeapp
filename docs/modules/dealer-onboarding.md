@@ -134,6 +134,8 @@ A revision conflict stops editing and automatic retries. Reload fetches the curr
 
 Track rate-limit responses, conflict rates, submission failures and outbox retries separately. Check address attribution when unrelated applicants hit the same quota. Inspect retention job outcomes without logging form contents. Do not resend an application to repair an email failure.
 
+The daily retention job also clears inactive [outside sale](outside-sales.md) quota keys after application cleanup. Its returned request count excludes these keys.
+
 ## Deployment and recovery
 
 See the [deployment checklist](../architecture/deployment-and-release.md). Keep the API compatible with existing short registrations and existing drafts during a rollback.
@@ -157,7 +159,13 @@ Navigation saves the target step and current values before moving. Save and exit
 
 No infrastructure changes. Admin workflow enhancements came in #724; cross-device email resume, verified email and the applicant receipt in #727 (above), secure upload in #728. Live-device accessibility and performance tests remain a separate launch gate. The marketing website link is outside this PR.
 
+## Purchase confirmation handoff (#991)
+
+An optional purchase fragment opens the ordinary application. [DealerOnboarding](../../mobile/src/redesign/onboarding/DealerOnboarding.tsx) clears the fragment and offers to prefill a new draft or enter details manually. The buyer must choose to start. Existing drafts keep their original data. The [draft handler](../../backend/routes/onboarding.py) accepts a one-use grant with start after the usual checks. Only dealership, email and mobile transfer. The email remains unverified and every normal submission and acceptance check still applies. The same application ID and email must reach acceptance for [outside sales](outside-sales.md) to count an approved buyer.
+
 ## Revision history
+
+16 December 2026 — #991. Added optional purchase prefill and attribution after admin acceptance.
 
 13 December 2026 — #968 / PR #701. Registered the module, documented quota and retention decisions, and added first-step verification and stale autosave recovery. This describes the branch implementation.
 

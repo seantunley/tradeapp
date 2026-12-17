@@ -58,6 +58,7 @@ function Wizard() {
   const [receipt, setReceipt] = useState(false);
   const inFlight = useRef(false);
   const initialised = useRef(false);
+  const [purchase, setPurchase] = useState(() => readGrant("purchase"));
   const scroll = useRef<ScrollView>(null);
   const current = JSON.stringify({ form, step });
   const dirty = !!token && snapshot !== current;
@@ -132,8 +133,9 @@ function Wizard() {
     if (busy || inFlight.current || !check.ready) return;
     inFlight.current = true; setBusy(true); setError("");
     try {
-      const d = await draftCommand({ action: "start", data: initialForm(referral) }, check.headers);
+      const d = await draftCommand({ action: "start", data: initialForm(referral), grant: purchase || undefined }, check.headers);
       if (!d.token) throw new Error("A draft could not be created.");
+      setPurchase("");
       setEditing(false); setConflict(false);
       setToken(d.token); setRevision(d.revision); setForm(d.data); setStep(d.step);
       setDocuments(d.documents || []); setDocumentsAvailable(!!d.documents_available);
@@ -277,7 +279,11 @@ function Wizard() {
             {error ? alert(error) : null}
             {loaded && loadBlocked && <Btn label="Retry loading saved draft" disabled={busy} onPress={() => { void load(true); }} />}
             {loaded && !loadBlocked && check.widget}
-            <ContinueButton label={busy || !loaded ? "Loading…" : "Start application"} disabled={busy || !loaded || loadBlocked || !check.ready} onPress={start} />
+            {purchase ? <>
+              {paragraph("Start with the dealership, work email and mobile from your purchase confirmation. You can edit all three.")}
+              <Btn label="Enter my details manually" disabled={busy} onPress={() => setPurchase("")} />
+            </> : null}
+            <ContinueButton label={busy || !loaded ? "Loading…" : purchase ? "Use my details and start" : "Start application"} disabled={busy || !loaded || loadBlocked || !check.ready} onPress={start} />
           </> : <>
             <Progress wide={wide} step={step} failed={!!saveError || conflict} saved={!saving && !saveError && !dirty && !conflict}
               status={conflict ? "Draft changed" : saving ? "Saving…" : saveError ? "Save failed" : dirty ? "Changes pending" : "Draft saved"} />

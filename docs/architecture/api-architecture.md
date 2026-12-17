@@ -1032,3 +1032,11 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 ## Private cost dashboard · #1169
 
 [Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+## External dealer confirmations (#991)
+
+The manager directory uses GET and POST on /api/external-dealers and versioned PUT by contact ID. POST on /api/submissions/{sub_id}/outside-confirmation requires the current revision and request ID, even for withdrawal. The public /api/outside-guest/ page has its own restricted POST operations. No guest action accepts a buyer-supplied submission ID or returns a normal session.
+
+The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

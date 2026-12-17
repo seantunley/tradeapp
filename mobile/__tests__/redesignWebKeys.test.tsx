@@ -30,6 +30,9 @@ import { Field, Labelled, TabsBar } from "@/src/redesign/ui";
 /* eslint-enable import/first */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// Jest reads window.fetch during teardown, when Expo's lazy native module can no longer load.
+// These DOM interactions must stay offline. Replace the getter only in this jsdom suite.
+globalThis.fetch = async () => { throw new Error("Unexpected fetch in keyboard and focus tests"); };
 
 let root: Root;
 let host: HTMLElement;

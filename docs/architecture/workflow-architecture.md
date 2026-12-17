@@ -676,3 +676,9 @@ Placing, re-pricing and declining a cover, recording an outcome (and the accepte
 | 2026-12-16 | 3.52 | A legacy dealer's first dealership re-seals bound ID numbers (#363). Only that table row was checked. |
 | 2026-12-16 | 3.53 | Stock transfer and edit recheck under the lock (#1137). Only that section was checked. |
 | 2026-12-16 | 3.54 | Workflow steps and their named events commit together (#326). Only this section was checked. |
+
+## External dealer confirmations (#991)
+
+The seller can record a sale immediately, then request purchase confirmation separately. A response updates only the buyer evidence and deal log. It cannot change cover settlement, move a sale into another month or change the seller’s price. Selecting a different buyer replaces the request. Editing an address book contact invalidates pending requests without rerouting them.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

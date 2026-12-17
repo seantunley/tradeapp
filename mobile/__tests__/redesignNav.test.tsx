@@ -1,6 +1,6 @@
 /** Dealer portal redesign (#211): which menu item and phone tab each page lights up. */
 import { describe, expect, it } from "@jest/globals";
-import { activeKey, activeTab, hidesTabBar, MENU, MORE_LIST, shownWith, TABS } from "@/src/redesign/nav";
+import { dealerTools, activeKey, activeTab, hidesTabBar, MENU, MORE_LIST, shownWith, TABS } from "@/src/redesign/nav";
 
 describe("redesign navigation", () => {
   it("has the design's desktop menu and five phone tabs, in order", () => {
@@ -11,6 +11,15 @@ describe("redesign navigation", () => {
   it("hides tabs for focused capture and detail pages, but keeps them for the queues", () => {
     for (const path of ["/(app)/submit", "/scan", "/cover/id", "/covers/id", "/vehicle/id"]) expect(hidesTabBar(path)).toBe(true);
     for (const path of ["/get-cover", "/saved-drafts", "/cover", "/submissions", "/history"]) expect(hidesTabBar(path)).toBe(false);
+  });
+
+  it("adds the private directory for a dealer manager only, without changing the shared menu", () => {
+    const link = "/external-dealers";
+    const links = (role: string, is_manager: boolean) => dealerTools(MORE_LIST, { role, is_manager }).map(i => i.to);
+    expect(links("dealer", true)).toContain(link);
+    expect(links("dealer", false)).not.toContain(link);
+    expect(links("admin", true)).not.toContain(link);
+    expect(MORE_LIST.map(i => i.to)).not.toContain(link);
   });
 
   it("marks the section a page belongs to", () => {

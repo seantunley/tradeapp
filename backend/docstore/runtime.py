@@ -6,6 +6,7 @@ import os
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
+    "outside_contacts", "outside_sales", "outside_limits", "outside_blocks",
     "access_requests", "ai_result_claims", "ai_usage", "audit_events", "audit_seal_checkpoint", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
     "catalogue_previews", "catalogue_versions", "cover_declines", "cover_offers", "cover_preferences", "cover_vehicle_views", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
     "market_estimate_history", "market_listings",

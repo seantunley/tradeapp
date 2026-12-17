@@ -211,6 +211,9 @@ async def purge_expired() -> int:
             f"access requests: personal details deleted after {RETENTION_DAYS} days (#241)")
         if ids:
             await governance.record("access_requests.purged", f"{len(ids)} access requests deleted after {RETENTION_DAYS} days")
+        # The same daily wake-up also expires idle outside-sale quotas, even if sending is off.
+        from core import outside_sales
+        await outside_sales.purge_limits()
     return len(ids)
 
 

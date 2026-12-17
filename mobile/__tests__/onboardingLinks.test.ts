@@ -10,6 +10,8 @@ const secret = "a1".repeat(32);
 
 test("a link's secret is read only from its own fragment name and only in the expected shape", () => {
   const { grantFromHash } = require("@/src/redesign/onboarding/draft");
+  expect(grantFromHash("#purchase=" + secret, "purchase")).toBe(secret);
+  expect(grantFromHash("#purchase=" + secret, "resume")).toBe("");
   expect(grantFromHash("#resume=" + secret, "resume")).toBe(secret);
   expect(grantFromHash("#token=" + secret, "token")).toBe(secret);
   expect(grantFromHash("#x=1&token=" + secret, "token")).toBe(secret);
