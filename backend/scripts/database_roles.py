@@ -157,7 +157,7 @@ _BACKUP_READER = "tradeapp_backup"
 
 def _development_backup(db):
     # Hosted development uses production app safety settings. APP_STAGE takes precedence.
-    stage = os.getenv("APP_STAGE") or os.getenv("APP_ENV")
+    stage = (os.getenv("APP_STAGE") or os.getenv("APP_ENV") or "").strip().lower()
     return stage == "development" and db._schema == _BACKUP_SCHEMA
 
 
@@ -199,7 +199,8 @@ async def _backup_access(conn, schema, *, repair=False):
     missing = [r for r in rows if not r["readable"]]
     registered = runtime.COLLECTIONS | runtime.AUDIT
     if missing and not repair:
-        raise runtime.MigrationNeeded(f"Backup SELECT missing on {len(missing)} objects. Run owner preparation.")
+        raise runtime.MigrationNeeded(f"Backup SELECT missing on {len(missing)} objects. Run owner preparation, "
+                                      "or review any unregistered object.")
     for row in missing:
         if not row["owned"] or row["nspname"] != schema or row["collection"] not in registered:
             raise runtime.MigrationNeeded("Unregistered or externally owned backup object needs owner review.")
