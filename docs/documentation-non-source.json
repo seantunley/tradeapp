@@ -2,8 +2,7 @@
   "globs": [
     "backend/tests_docstore/**",
     "mobile/__tests__/**",
-    "infrastructure/cloudflare/worker.test.mjs",
-    "infrastructure/cloudflare/outside-guest/worker.test.mjs"
+    "infrastructure/cloudflare/worker.test.mjs"
   ],
   "paths": [
     "data/kredo_flatfile_202607.xlsx",

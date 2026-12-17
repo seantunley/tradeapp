@@ -14,7 +14,8 @@
         "mobile/src/redesign/outsideMetrics.ts",
         "mobile/app/(app)/external-dealers.tsx",
         "infrastructure/cloudflare/outside-guest/worker.mjs",
-        "infrastructure/cloudflare/outside-guest/wrangler.toml"
+        "infrastructure/cloudflare/outside-guest/wrangler.toml",
+        "infrastructure/cloudflare/outside-guest/worker.test.mjs"
       ]
     },
     {
