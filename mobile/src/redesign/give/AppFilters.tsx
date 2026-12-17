@@ -84,13 +84,14 @@ export function AppliedFilters({ g, apply }: FilterProps) {
 export function AppFilters({ g, apply, close }: FilterProps & { close: () => void }) {
   const [f, edit] = useState(g.f);
   const set = (patch: Partial<Filters>) => edit((old) => ({ ...old, ...patch }));
-  const n = g.cars.reduce(
+  // A draft hasn't been applied to the full list. Never advertise a page-only count as the total.
+  const n = g.remote ? (f === g.f ? g.total : null) : g.cars.reduce(
     (total, c) => total + Number((!g.savedOnly || g.savedCars.has(c.id)) && matches(c, f, g.lastVisit)),
     0,
   );
   const makes = useMemo(
-    () => [...new Set(g.cars.map((c) => c.make_name).filter((m): m is string => !!m))].sort(),
-    [g.cars],
+    () => g.remote ? g.makes.map(item => item.make) : [...new Set(g.cars.map((c) => c.make_name).filter((m): m is string => !!m))].sort(),
+    [g.remote, g.makes, g.cars],
   );
   const choice = (key: "prov" | "body" | "trans" | "fuel" | "cond", title: string, values: string[]) => (
     <Disclosure title={title} summary={f[key] || "Any"}>
@@ -118,7 +119,7 @@ export function AppFilters({ g, apply, close }: FilterProps & { close: () => voi
             style={{ minHeight: 48 }}
           />
           <Btn
-            label={g.hasData ? `Show ${n} car${n === 1 ? "" : "s"}` : "Apply filters"}
+            label={g.hasData && n !== null ? `Show ${n} car${n === 1 ? "" : "s"}` : "Apply filters"}
             kind="primary"
             style={[p.grow, p.btn, p.primary]}
             onPress={() => {

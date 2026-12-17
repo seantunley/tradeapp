@@ -185,7 +185,7 @@ async def ranked_window(db, flt, fields, picks, learned, need, user_id, *, scope
     return projected
 
 
-def _rank_order(w, picks, learned):
+def rank_scores(w, picks, learned):
     explicit = {f"{category(key)}:{key}": vote for key, vote in picks.items()}
     votes = w.arg(json.dumps({**explicit, **{"0:" + k: picks.get(v, 0) for k, v in ALIASES.items()}}))
     scores = w.arg(SCORES)
@@ -196,10 +196,17 @@ def _rank_order(w, picks, learned):
     keys = ["lower(btrim(doc->>'make_name'))", "lower(btrim(doc->>'body_type'))", band]
     values = ", ".join(f"coalesce({votes}::jsonb ->> ('{i}:' || {key}), '0')" for i, key in enumerate(keys))
     points = f"({scores}::jsonb ->> concat_ws(',', {values}))::int"
-    order = f"{points} DESC NULLS LAST, "
+    bonus = None
     if learned:
         weights = w.arg(json.dumps({**learned, **{"0:" + k: learned.get("0:" + v, 0) for k, v in ALIASES.items()}}))
         bonus = " + ".join(f"coalesce(({weights}::jsonb ->> ('{i}:' || {key}))::int, 0)" for i, key in enumerate(keys))
+    return points, bonus
+
+
+def _rank_order(w, picks, learned):
+    points, bonus = rank_scores(w, picks, learned)
+    order = f"{points} DESC NULLS LAST, "
+    if bonus:
         order += f"({bonus}) DESC, "
     order += """(doc->>'created_at') COLLATE "C" DESC NULLS LAST"""
     return order

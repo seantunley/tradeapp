@@ -774,7 +774,7 @@ History builds its search fields once per dataset. The trading desk shares the n
 
 ## Loading cards and market results (#1304)
 
-Give Cover and Home ask for 40 cards per list. Mounted cards request authorised images in groups of up to twelve with two active batches. More extends the loaded list. Local filtering and sorting apply to loaded cards. A pending market tile or dialog polls only in the foreground, retains a validated site link and cancels on a session change.
+Give Cover and Home ask for 40 cards per list. Mounted cards request authorised images in groups of up to twelve with two active batches. More extends the loaded list. The updated Give Cover API filters and sorts across all eligible cars, including Saved. Text input waits 280 ms. Changing tabs, session or query cancels obsolete reads. Earlier servers retain the loaded-card fallback. A pending market tile or dialog polls only in the foreground, retains a validated site link and cancels on a session change.
 
 ## Revision history
 

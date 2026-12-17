@@ -37,6 +37,7 @@ from core.db import db
 logger = logging.getLogger(__name__)
 COLL = "notify_outbox"
 BATCH, LEASE_S, SEND_TIMEOUT_S, MAX_ATTEMPTS, EVERY_S = 20, 120, 30, 10, 15
+_PUSH_CHANNELS = frozenset({"push", "search_push", "weekly_push"})
 Sender = Callable[[object, dict], Awaitable[bool]]
 SENDERS: dict[str, Sender] = {}
 # Told once when a row of that channel is given up on (marked dead), so a channel that keeps its own record of the
@@ -203,13 +204,8 @@ async def _tell_support(key: str, error: str) -> None:
         logger.error("notify_outbox: support could not be told that %s is dead", key)
 
 
-async def drain(limit: int = BATCH, *, stop: Optional[asyncio.Event] = None) -> int:
-    """Send what is due; returns how many were sent."""
-    now = _now().isoformat()
-    due = await db[COLL].find(
-        {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
-        {"_id": 0},
-    ).sort("next_at", 1).limit(limit).to_list(limit)
+async def _send_rows(due: list[dict], stop: Optional[asyncio.Event]) -> int:
+    """Claim only when ready to send, in the order the due query returned."""
     sent = 0
     for row in due:
         if stop is not None and stop.is_set():
@@ -221,6 +217,30 @@ async def drain(limit: int = BATCH, *, stop: Optional[asyncio.Event] = None) -> 
              "$inc": {"attempts": 1}})
         if claim.modified_count and await _deliver(row, token):
             sent += 1
+    return sent
+
+
+async def drain(limit: int = BATCH, *, stop: Optional[asyncio.Event] = None) -> int:
+    """Send what is due; returns how many were sent."""
+    now = _now().isoformat()
+    due = await db[COLL].find(
+        {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
+        {"_id": 0},
+    ).sort("next_at", 1).limit(limit).to_list(limit)
+    # A slow email must not hold a push in the same batch. Split only the registered
+    # worker's pass, never the fallback kicks or reads sharing a transaction.
+    pushes, others = [], []
+    for row in due:
+        (pushes if row.get("channel") in _PUSH_CHANNELS else others).append(row)
+    if pushes and others and _wake is not None and docstore._TX_CONN.get() is None:
+        # A storage failure must not abandon a sibling already delivering under lease.
+        results = await asyncio.gather(_send_rows(pushes, stop), _send_rows(others, stop), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        sent = sum(results)
+    else:
+        sent = await _send_rows(due, stop)
     if limit > 0 and len(due) == limit:
         # A full batch may have a backlog. Ask the worker to check again without its idle wait.
         _nudge()

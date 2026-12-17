@@ -143,6 +143,9 @@ def test_redis_different_searches_complete_with_two_site_slots(monkeypatch):
         admitted = time.monotonic() - start
         assert responses == [("pending", None)] * 200
         assert await read(201) == ("busy", None)
+        wake = queue._key("wake:" + SITE)
+        assert await r.zcard(wake) == net.PER_SITE_CONCURRENCY
+        assert 0 < await r.pttl(wake) <= queue.WAIT_MS
         tasks = [asyncio.create_task(queue._consume(SITE)) for _ in range(2)]
         try:
             async with asyncio.timeout(queue.WAIT_MS / 1000 + 1):
@@ -158,6 +161,122 @@ def test_redis_different_searches_complete_with_two_site_slots(monkeypatch):
         assert await r.zcard(queue._key("hops")) == 200
         print(f"200 unique searches, peak {peak}, hop {delay}s, admitted {admitted:.3f}s, "
               f"all results {time.monotonic() - start:.3f}s")
+
+    _redis(monkeypatch, scenario)
+
+
+def test_redis_idle_consumer_wakes_without_popping_the_job(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    provider = AsyncMock(return_value=([], 0, True))
+    monkeypatch.setitem(ll._FETCH, SITE, provider)
+
+    async def scenario(r):
+        waiting = asyncio.Event()
+        pop = r.bzpopmin
+
+        async def block(keys, timeout):
+            waiting.set()
+            return await pop(keys, timeout=timeout)
+
+        monkeypatch.setattr(r, "bzpopmin", block)
+        claims = AsyncMock(wraps=queue.process_one)
+        monkeypatch.setattr(queue, "process_one", claims)
+        task = asyncio.create_task(queue._consume(SITE))
+        try:
+            await asyncio.wait_for(waiting.wait(), 2)
+            waiting.clear()
+            assert claims.await_count == 1
+            await queue.dispatch(SITE, "Toyota", "Corolla", CAR, "a", "b", defer=True)
+            await asyncio.wait_for(waiting.wait(), 2)
+            provider.assert_awaited_once()
+            assert await r.zcard(queue._key("wake:" + SITE)) == 0
+            assert await r.zcard(queue._key("ready:" + SITE)) == 0
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    _redis(monkeypatch, scenario)
+
+
+def test_redis_lost_wake_and_unsupported_blocking_still_check_ready_queue(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from redis.exceptions import ResponseError
+
+    async def scenario(r):
+        # Delete the hint exactly as a second consumer could, then model four
+        # blocking timeouts followed by a server that disables the command.
+        assert await queue.dispatch(SITE, "Toyota", "Corolla", CAR, "a", "b", defer=True) == ("pending", None)
+        await r.delete(queue._key("wake:" + SITE))
+        pop = AsyncMock(side_effect=[None] * 4 + [ResponseError("command unavailable")])
+        monkeypatch.setattr(r, "bzpopmin", pop)
+        provider = AsyncMock(return_value=([], 0, True))
+        monkeypatch.setitem(ll._FETCH, SITE, provider)
+        process = queue.process_one
+        checks = 0
+
+        async def check(site):
+            nonlocal checks
+            checks += 1
+            if checks == 1:
+                return False  # a job arrived just after the initial empty read
+            if checks == 5:
+                raise asyncio.CancelledError
+            return await process(site)
+
+        monkeypatch.setattr(queue, "process_one", check)
+        with pytest.raises(asyncio.CancelledError):
+            await queue._consume(SITE)
+        assert checks == 5 and pop.await_count == 5
+        provider.assert_awaited_once()
+        assert not await r.zcard(queue._key("pending"))
+
+    _redis(monkeypatch, scenario)
+
+
+def test_redis_partial_observation_does_not_mark_missing_adverts_gone(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from services import market_listings
+
+    valid = {"year": 2020, "price": 120000, "url": "https://www.autotrader.co.za/car-for-sale/toyota/corolla/1"}
+    bad = {"year": 2020, "url": "https://unapproved.invalid/private"}
+
+    def observation(rows):
+        return {"listings": rows, "read": len(rows), "total_on_site": len(rows), "fetched_at": time.time(),
+                "left_out": {"year": 0, "other_vehicle": 0, "duplicate": 0, "fuel_or_gearbox": 0},
+                "_complete": True}
+
+    monkeypatch.setattr(ll, "_fetch", AsyncMock(side_effect=[
+        observation([valid, bad]), observation([bad]), observation([]),
+    ]))
+    store = Mock()
+    monkeypatch.setattr(market_listings, "store_soon", store)
+
+    async def scenario(r):
+        monkeypatch.setenv("MARKET_LISTINGS_STORE", "1")
+
+        async def lookup(model):
+            args = (SITE, "Toyota", model, CAR, "a", "b")
+            assert await queue.dispatch(*args, defer=True) == ("pending", None)
+            assert await queue.process_one(SITE)
+            return await queue.dispatch(*args, defer=True, poll=True)
+
+        status, mixed = await lookup("Corolla")
+        assert status == "ok" and mixed["read"] == mixed["total_on_site"] == 2
+        assert mixed["left_out"]["invalid_url"] == 1
+        assert [row["url"] for row in mixed["listings"]] == [valid["url"]]
+        assert "private" not in str(mixed)
+        assert store.call_args.kwargs["complete"] is False
+        assert store.call_args.args[4] == mixed["listings"]
+        assert await lookup("Hilux") == ("unavailable", None)
+        state = queue._key("state:" + queue._digest(SITE, "Toyota", "Hilux", CAR))
+        assert await r.get(state) == "F" and 0 < await r.pttl(state) <= ll.FAILED_TTL_S * 1000
+        store.assert_called_once()
+        status, empty = await lookup("Yaris")
+        assert status == "ok" and empty["listings"] == []
+        assert store.call_count == 2 and store.call_args.kwargs["complete"] is True
 
     _redis(monkeypatch, scenario)
 

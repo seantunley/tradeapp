@@ -21,7 +21,29 @@ flowchart TD
 
 The API resolves dealership reach, checks the session, and performs private matching. Shared keys have an environment prefix and version. Home retains private aggregates only in process memory. Source searches use a digest of site, make, model, years, fuel and transmission. The shared result drops tracking parameters, photos, seller and free-text notes. The worker can archive permitted observations, without attaching the requester or vehicle ID. Per-car recheck scheduling stays with authorised API calls.
 
+## List freshness and measured costs
+
+Shared versions stay stable across minute boundaries. Failed publishes retry with fresh tokens after one to thirty seconds. More than 5,000 pending scopes trigger a single broad invalidation. The retry set is local to the process. If it dies during an outage, refresh affected clients after recovery. Version keys expire after 24 hours. Workers wait on a Redis sorted set signal with periodic reconciliation. A failed signal cannot lose the leased queue item.
+
+Warm loopback comparisons with PostgreSQL 16.2 and Redis 6.2.14. Synthetic authenticated requests used the actual handlers in a small ASGI harness with gzip, excluding unrelated middleware, public network and devices. Medians over five runs with 180 cars, 60 per tab, generated 160×120 JPEGs and three parallel list requests. Poll medians use 20 samples. Bytes are encoded response bodies.
+
+| Path | ms | Bytes | SQL reads | Redis MGET |
+| --- | ---: | ---: | ---: | ---: |
+| Local change poll | 0.42 | 131 | 0 | 0 |
+| Shared change poll | 2.29 | 131 | 3 | 1 |
+| Three inline lists | 203.55 | 1,986,921 | 35 | 3 |
+| First 40 per tab | 99.65 | 3,410 | 34 | 3 |
+| First pages plus 12 Waiting photos | 123.73 | 135,795 | 40 | 3 |
+| 12 photos, cold → reuse | 30.91 → 16.93 | 132,385 → 369 | 6 → 6 | 0 |
+| Home direct → warm summary | 21.25 → 3.63 | 463 → 463 | 6 → 3 | 1 → 2 |
+
+Photo reuse grows the Accept value from 27 to 423 bytes. Shared polling verifies the user, home dealership and session family on each request to preserve cross-node revocation. With 200 foreground clients polling every five seconds, budget about 40 requests, 120 SQL reads and 40 MGETs per second. This can prevent Neon suspension. Hidden screens stop polling. Local mode may answer a warm poll from memory.
+
+A separate single-request check used 20,001 synthetic cars and a stubbed billing hold. The standard page took 499 ms, a plate match 511 ms and a model search 517 ms. The full eligible set still costs database time for exact ordering and counts. Measure concurrent p95, query plans, CPU and pool waits on representative data before expanding. These samples do not establish hosted capacity.
+
 ## Startup and process layout
+
+Hosted development uses `APP_ENV=production` for safeguards, `APP_STAGE=development` for stage, `DB_SCHEMA_MODE=runtime` and `AUDIT_GUARD_REQUIRED=true`. Confirm these on each worker before enabling shared dispatch. Verify PostgreSQL 16 or later for input validation and Redis support for BZPOPMIN.
 
 1. Deploy the compatible API and web application first. Verify the installed phone app can show pending results and keep its safe site link available. Confirm current schema, audit enforcement, runtime role and security settings on each service. Retain the existing development authentication controls.
 2. Choose a dedicated, persistent, **noeviction** Redis service near the application. Use one writable primary supporting transactions, Lua scripts, TIME, expiry, sorted sets, hashes and multi-key reads. Cluster cross-slot operation is unsupported. Require authenticated TLS outside loopback. Limit credentials and network reach to this environment. Monitor memory and denied writes. The service stores rate windows and cooldowns too. Never routinely flush it.

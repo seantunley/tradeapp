@@ -84,9 +84,12 @@ record(KEYS[5],now,nonce,tonumber(ARGV[5]))
 if ARGV[8] == 'yes' then record(KEYS[6],now,nonce,tonumber(ARGV[7])) end
 record(KEYS[3],now+ttl,digest,ttl)
 record(KEYS[4],now+ttl,nonce,ttl)
-count(KEYS[7],now)
+local waiting = count(KEYS[7],now)
 record(KEYS[7],now+wait,digest,wait)
 redis.call('SET',KEYS[1],'Q'..ARGV[13],'PX',wait)
+-- Expiring wake hints, one per available slot at most. Never pop the actual jobs:
+-- a consumer can disconnect at any time before its fenced claim.
+record(KEYS[8],now,math.min(waiting+1,tonumber(ARGV[14])),wait)
 return 'pending'
 """
 
@@ -148,12 +151,13 @@ async def dispatch(source, make, model, criteria, user_id, dealership_id, *, pol
     nonce = secrets.token_hex(16)
     job = json.dumps([source, make, model, criteria, owner, nonce], separators=(",", ":"))
     names = [state_key, "pause:" + source, "pending", "owned:" + owner, "user:" + owner,
-             "dealer:" + _hash(["dealer", dealership_id]), "ready:" + source]
+             "dealer:" + _hash(["dealer", dealership_id]), "ready:" + source, "wake:" + source]
     state = await _eval(_ADMIT, names, ll.MAX_SEARCHES_IN_FLIGHT + ll.MAX_SEARCHES_WAITING,
                         ll.MAX_SEARCHES_IN_FLIGHT, ll.MAX_PENDING_PER_USER,
                         net.USER_SEARCHES[0], net.USER_SEARCHES[1] * 1000,
                         net.DEALERSHIP_SEARCHES[0], net.DEALERSHIP_SEARCHES[1] * 1000,
-                        "yes" if dealership_id else "no", WAIT_MS, LEASE_MS, digest, nonce, job)
+                        "yes" if dealership_id else "no", WAIT_MS, LEASE_MS, digest, nonce, job,
+                        net.PER_SITE_CONCURRENCY)
     joined = state and (state == "pending" or state[0] in ("Q", "R"))
     end = asyncio.get_running_loop().time() + ll.DEADLINE_S
     while state and (state == "pending" or state[0] in ("Q", "R")):
@@ -207,14 +211,20 @@ _FIELDS = ("year", "variant", "price", "mileage_km", "colour", "location", "tran
 
 def _public(data, source):
     rows = []
+    invalid = data["left_out"].get("invalid_url", 0)
     for row in data["listings"][:ll.MAX_ROWS]:
-        url = net.safe_url(row.get("url"), source, "page")
+        url = net.safe_url(row.get("url"), source, "page") if isinstance(row, dict) else None
         if not url:
-            raise ValueError("Invalid advert")
+            invalid += 1
+            continue
         link = urlsplit(url)._replace(query="", fragment="").geturl()
         rows.append({**{k: row.get(k) for k in _FIELDS}, "url": link})
     answer = {k: data[k] for k in ("total_on_site", "read", "fetched_at")}
     answer["left_out"] = {k: data["left_out"][k] for k in ("duplicate", "other_vehicle", "year", "fuel_or_gearbox")}
+    if invalid:
+        if not rows:
+            raise ValueError("No safe advert links")
+        answer["left_out"]["invalid_url"] = invalid
     return {**answer, "listings": rows}
 
 
@@ -252,6 +262,8 @@ async def process_one(site):
         async with asyncio.timeout(ll.DEADLINE_S):
             data = await ll._fetch(source, make, model, criteria, archive=False)
         public = _public(data, site)
+        # A partial observation can update the adverts we saw, never mark missing ones gone.
+        complete = data["_complete"] and not public["left_out"].get("invalid_url")
         body = json.dumps(public, separators=(",", ":"), allow_nan=False)
         if len(body) > MAX_RESULT:
             raise ValueError("Oversized market result")
@@ -268,15 +280,35 @@ async def process_one(site):
         from services import market_listings
         if market_listings.storing():
             market_listings.store_soon(site, make, model, criteria, public["listings"],
-                                       complete=data["_complete"], observed_at=data["fetched_at"])
+                                       complete=complete, observed_at=data["fetched_at"])
     return True
 
 
 async def _consume(site):
-    while True:
+    from redis.exceptions import ResponseError
+
+    blocking = True
+    # A dependency can finish at the same time as cancellation. Never start new
+    # work or enter another blocking wait once the worker has been asked to stop.
+    worker = asyncio.current_task()
+    while not worker.cancelling():
         try:
-            if not await process_one(site):
+            if await process_one(site) or worker.cancelling():
+                continue
+            if not blocking:
                 await asyncio.sleep(0.5)
+                continue
+            try:
+                # Each wait stays below the pool's two-second socket timeout. Check the
+                # authoritative queue periodically even when a wake hint was lost.
+                for _ in range(4):
+                    if await redis_client().bzpopmin([_key("wake:" + site)], timeout=1.25):
+                        break
+            except ResponseError:
+                # Some Redis services disable blocking commands. Keep the bounded poll
+                # there without repeatedly sending an unsupported command.
+                blocking = False
+                logger.warning("Market wake hints unavailable, using timed checks")
         except Exception as exc:
             logger.warning("Market worker coordination unavailable (%s)", type(exc).__name__)
             await asyncio.sleep(2)

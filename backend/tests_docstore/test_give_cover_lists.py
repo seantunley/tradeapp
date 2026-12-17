@@ -82,6 +82,99 @@ def test_give_cover_reuses_only_matching_authorised_thumbnails(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_cover_filters_sort_and_facets_precede_the_page(monkeypatch):
+    """Rare matches beyond the first two pages, including all tabs and sparse Saved."""
+    async def scenario(api, tokens, db):
+        h = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Western Cape"}})
+        now = datetime.now(timezone.utc)
+        before = (now - timedelta(hours=3)).isoformat()
+        yesterday = (now - timedelta(days=2)).isoformat()
+        await db.submissions.insert_many([{
+            "id": f"test-{i}", "dealership_id": "DB", "status": "pending", "make_name": "Ford",
+            "model_name": "Focus", "year_registered": 2021, "created_at": RECENT, "reference": f"TA-{i}",
+            "mileage": 100000 + i, "tu_values_trade": 10000 + i, "license_number": f"CA{i}",
+        } for i in range(90)])
+        rare = {"id": "rare", "dealership_id": "DB", "status": "pending", "make_name": "Abarth",
+                "model_name": "500", "body_type": "Hatchback", "transmission": "DSG", "year_registered": 2024,
+                "fuel_type": "Petrol-Electric Hybrid", "mechanical_condition": 8, "history_condition": 9,
+                "created_at": yesterday, "reference": "XYZ-11", "mileage": 1234, "vin": "ABC123456789",
+                "license_number": "CB 124-32", "tu_values_trade": 900000,
+                "tu_values_attempt": {"at": RECENT}, "mm_code": "12345678", "year_of_production": 2023,
+                "market_values": {"status": "ok", "mm_code": "12345678", "resolved_year": 2023,
+                                  "input_mileage": 1234, "trade_price_zar": 100, "retail_price_zar": 200}}
+        await db.submissions.insert_many([rare, {**rare, "id": "own", "dealership_id": "DA", "make_name": "Private"},
+                                          {**rare, "id": "done", "deal": {"done": False}},
+                                          {**rare, "id": "closed", "resubmit_in_progress": "next"},
+                                          {**rare, "id": "bad", "created_at": "not-a-date"}])
+        await db.stored_documents.insert_one({"submission_id": "rare", "kind": "valuation", "audience": "owner"})
+        await db.cover_offers.insert_one({"id": "theirs", "submission_id": "rare", "agent_user_id": "someone",
+                                          "created_at": RECENT, "status": "active", "price_zar": 123})
+        await db.cover_vehicle_views.insert_one({"submission_id": "rare", "user_id": "ua", "dealership_id": "DA",
+                                                 "viewed_at": RECENT})
+        await db.saved_cars.insert_many([{"submission_id": sid, "user_id": "ua", "saved_at": RECENT}
+                                         for sid in ("test-2", "rare", "done")])
+        path = "submissions"
+        async def query(filters=None, *, endpoint=path, **extra):
+            params = {"window": 40, "worklist": 1, "month": "2026-01", "filters": json.dumps(filters or {}), **extra}
+            response = await api.get("/api/cover/" + endpoint, params=params, headers=h)
+            response.raise_for_status()
+            return response.json()
+
+        def ids(page):
+            return [r["id"] for r in page["submissions"]]
+
+        first = await query(sort_key="km")
+        assert ids(first)[0] == "rare"
+        assert first["unfiltered_total"] == first["total"] == 92 and len(ids(first)) == 40
+        assert first["years"] == [2021, 2024] and first["provinces"] == ["Western Cape"]
+        assert first["next_start"] == 40
+        assert "rare" not in ids(await query())
+        assert ids(await query(sort_key="created", sort_dir=1, window=1)) == ["rare"]
+        await db.cover_preferences.insert_one({"_id": "ua", "picks": {"ford": 2}})
+        ranked = await query(personal=1, auto_sort=1, sort_key="left", window=1)
+        assert ranked["personalised"] and ids(ranked) == ["test-0"]
+        assert ids(await query(personal=1, sort_key="left", window=1)) == ["rare"]
+        ford = await query({"make": ["Ford"]}, start=80, sort_key="ref")
+        assert ids(ford) == [f"test-{i}" for i in range(80, 90)]
+        assert not ford["has_more"] and ford["total"] == 90
+        assert {m["make"]: m["n"] for m in ford["makes"]} == {"Abarth": 1, "Ford": 90, "VW": 1}
+        filters = {"make": ["Abarth"], "body": "Hatchback", "trans": "Automatic", "fuel": "Hybrid",
+                   "cond": "Excellent", "mil": [0], "prov": "Western Cape", "y0": 2024, "y1": 2024,
+                   "reports": "with"}
+        for search in ("cb12432", "2024 abarth 500", "XYZ-11", "abc123456789"):
+            page = await query({**filters, "q": search})
+            assert ids(page) == ["rare"] and page["total"] == 1
+        await db.submissions.update_one({"id": "rare"}, {"$set": {
+            "license_number": "ABC123X", "license_disk_data": "%MVL1CC%1%2%3%DISC1%GP 123-456%ABC123X%SEDAN%VW%JETTA%WHITE%WVWZZZ1KZAW000001%E%2026-01-31%"}})
+        assert ids(await query({"q": "gp123456"})) == ["rare"]
+        assert not ids(await query({"q": "ABC123X"}))  # private registration token
+        assert (await query({"reports": "without"}))["total"] == 91
+        assert (await query({"newOnly": True}, since=before))["total"] == 0
+        assert (await query(since=(now - timedelta(hours=36)).isoformat()))["fresh_total"] == 91
+        for key in ("trade", "retail", "source", "left", "status"):
+            assert ids(await query(sort_key=key, window=1)) == ["rare"], key
+        for key in ("covers", "plate"):
+            assert ids(await query(sort_key=key, sort_dir=-1, window=1)) == ["rare"], key
+        for key in ("prov", "car"):
+            assert (await query(sort_key=key, window=1))["total"] == 92
+        saved = await query(filters, saved_only=1)
+        assert saved["saved_total"] == 2 and saved["unavailable_saved_ids"] == ["done"] and ids(saved) == ["rare"]
+        await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "rare", "declined_at": RECENT})
+        assert ids(await query(filters, endpoint="declined-submissions")) == ["rare"]
+        assert (await query(filters))["total"] == 0
+        await db.cover_offers.insert_one({"id": "ours", "submission_id": "rare", "agent_user_id": "ua",
+                                          "created_at": RECENT, "status": "active", "price_zar": 321})
+        assert ids(await query(filters, endpoint="mine")) == ["rare"]
+        assert (await query(filters, endpoint="declined-submissions"))["total"] == 0
+        for invalid in ({"sort_key": "unknown"}, {"sort_dir": 3}, {"filters": '{"mil":[12]}'}, {"month": "2026-99"}):
+            r = await api.get("/api/cover/submissions", params={"window": 40, **invalid}, headers=h)
+            assert r.status_code == 422
+
+    run(monkeypatch, scenario)
+
+
 def test_received_covers_home_batch(monkeypatch):
     """Compare identical offers through both real routes; only Home's display fields may cross the wire."""
     async def scenario(api, tokens, db):

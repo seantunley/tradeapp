@@ -163,7 +163,7 @@ A failed client performance batch is dropped with no retry and no error report, 
 
 ## Where a dealer waits (#1302)
 
-The gateway exposes two Server-Timing intervals. Compare admission and upstream time to the API response times in Operations. On web, use the sampled report milestones to distinguish response headers, receipt of the complete file and the browser viewer's load event. These intervals start together. Do not sum them or interpret the last one as proof of page paint.
+The gateway exposes two Server-Timing intervals on allowlisted dealer GETs returning 200. Sign-in, public routes, errors and writes omit them. Compare admission and upstream time to the API response times in Operations. On web, use the sampled report milestones to distinguish response headers, receipt of the complete file and the browser viewer's load event. These intervals start together. Do not sum them or interpret the last one as proof of page paint.
 
 ```mermaid
 flowchart TD
@@ -199,7 +199,7 @@ Use 100 dealerships with 200 cars each and two offers per car as a planning case
 | --- | --- |
 | Home, 200 visits in one warm interval | The simulated store records 601 logical reads, including one shared make aggregate. The fixture checks dealership isolation. Above 5,000 matching cars or 25,000 placements the response can be partial. |
 | Waiting | The normal window holds 500 candidates plus one lookahead. Declined covers can return separately. Measure ranking cost and image bytes before enlarging any window. |
-| External listings | Same criteria share one in-flight read. Each process can hold 200 distinct searches, including 12 active, with two outbound requests per site at once and 600 outbound hops per hour. Measure completed, refused and abandoned work alongside queue and source time. |
+| External listings | Same criteria share one in-flight read. The local path allows 50 simultaneous callers by default, including joiners, and 12 active searches, with two outbound requests per site at once and 600 outbound hops per hour. Measure completed, refused and abandoned work alongside queue and source time. |
 | Sign-in | Exercise password and second-factor peaks separately. Record hash queue refusals, pool wait, lock time and login p95. Preserve the hash cost and admission policy. |
 | Background work | Compare notification backlog age and throughput during commits. Check audit growth, scheduled copies and photo cache churn during a busy hour. |
 
@@ -207,7 +207,7 @@ The capacity tests use simulated providers. The separate PostgreSQL fixture crea
 
 ## Measuring admission and completion (#1304)
 
-Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
+Shared foreground change checks trade three SQL reads and one Redis MGET for live revocation checks across instances. A stable minute boundary causes no reload. See the capacity guide for measured card, thumbnail and Home costs. Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
 
 ## Revision history
 

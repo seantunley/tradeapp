@@ -24,6 +24,7 @@ def test_market_burst_shares_public_work_and_sheds_unique_misses(monkeypatch):
         monkeypatch.setattr(market, field, {})
     monkeypatch.setattr(market, "_cache", OrderedDict())
     monkeypatch.setattr(market.net, "_budgets", {})
+    monkeypatch.setenv("MAX_CONCURRENT_REQUESTS", "200")
     monkeypatch.setattr(market, "enabled", lambda: True)
     monkeypatch.setattr(market, "_fetch", fetch)
 
@@ -33,17 +34,24 @@ def test_market_burst_shares_public_work_and_sheds_unique_misses(monkeypatch):
             user_id=f"dealer-{index}", card=True, card_year=2020) for index in range(count)))
 
     async def scenario():
-        assert all(item["status"] == "ok" for item in await burst(False))
+        assert market.MAX_SEARCHES_IN_FLIGHT + market.MAX_SEARCHES_WAITING == 200
+        limit = market.local_wait_limit()
+        assert limit == 200 // 4
+        same = await burst(False)
+        assert sum(item["status"] == "ok" for item in same) == limit
+        assert sum(item.get("reason") == "busy" for item in same) == 200 - limit
         assert all(item["cached"] for item in await burst(False))
         assert reads == ["Shared"]
-        limit = market.MAX_SEARCHES_IN_FLIGHT + market.MAX_SEARCHES_WAITING
-        assert limit == 200
+        monkeypatch.setenv("MAX_CONCURRENT_REQUESTS", "80")
+        limit = market.local_wait_limit()
+        assert limit == 80 // 4
         results = await burst(True, limit + 1)
         assert peak == market.MAX_SEARCHES_IN_FLIGHT
         assert sum(item["status"] == "ok" for item in results) == limit
         assert sum(item.get("reason") == "busy" for item in results) == 1
         assert len(reads) == limit + 1
         assert not market._waiters and not market._inflight and not market._pending_by_user
+        assert not market.net._reserved
 
     asyncio.run(scenario())
 
@@ -93,6 +101,7 @@ def test_market_queue_timeout_and_cancellation_do_not_spend_a_search(monkeypatch
         assert (await ask("three"))["status"] == "ok"
         assert charged == ["one", "three"]
         assert not market._inflight and not market._waiters
+        assert not market.net._reserved
 
     asyncio.run(scenario())
 

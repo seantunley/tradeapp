@@ -5,6 +5,9 @@
       "id": "capacity",
       "doc": "docs/modules/capacity.md",
       "globs": [
+        "backend/core/cover_browse.py",
+        "backend/tests_docstore/test_capacity_costs.py",
+        "mobile/src/redesign/give/useGiveWindow.ts",
         "backend/core/capacity.py",
         "backend/core/media_execution.py",
         "backend/core/scale_store.py",
@@ -820,6 +823,7 @@
         "backend/core/scale_store.py",
         "backend/services/market_queue.py",
         "backend/services/home_rollups.py",
+        "backend/core/request_admission.py",
         "backend/core/client_performance.py",
         "mobile/scripts/measure-web-build.mjs",
         "mobile/src/components/MeasuredImage.tsx",

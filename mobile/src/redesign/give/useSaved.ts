@@ -17,7 +17,7 @@ export const autoName = (f: Filters) =>
     f.y0 != null ? `from ${f.y0}` : null, f.q.trim() ? `“${f.q.trim()}”` : null]
     .filter(Boolean).join(" · ") || "My search";
 
-export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string | null) {
+export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string | null, partial = false) {
   const [rows, setRows] = useState<Saved[]>([]);
   useEffect(() => {
     let live = true;
@@ -26,6 +26,7 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
   }, []);
   const cur = key(current);
   const meta = (s: Saved) => {
+    if (partial) return alertsLabel(s.alerts, s.channels ?? []);
     const f = { ...NO_FILTERS, ...s.filters };
     const hits = waiting.filter((c) => matches(c, f, lastVisit));
     const fresh = hits.filter((c) => isNew(c, lastVisit)).length;

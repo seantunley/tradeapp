@@ -1,7 +1,8 @@
 /**
  * A list's automatic reloads (on focus, when the app comes back, on a timer) are skipped while nothing it shows has
  * changed (#556). A list can return the session's change version from before its first read. Otherwise the client
- * asks GET /api/changes first (answered from memory, no database read). An
+ * asks GET /api/changes first. Shared deployments verify the session in PostgreSQL on each poll.
+ * Single-instance deployments answer this check from memory. An
  * automatic reload is skipped when the version is the one the list's last good load started with, for the same key
  * (user, acting dealership), less than FRESH_MS ago. No version (none yet, or the check failed) never skips, and a
  * reload the person asks for always loads.
