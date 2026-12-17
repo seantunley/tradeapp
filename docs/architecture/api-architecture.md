@@ -920,6 +920,18 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 
 `GET /api/operations/deployments` (the Vercel release list) is removed and answers 404. The Operations snapshot's `deployment.version` and `region` come from `APP_COMMIT_SHA`, Railway's variables or `GIT_COMMIT` only. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
 
+## Desktop diagnostic endpoints (#1286)
+
+All routes require an administrator and return private, non-cacheable responses. POST /api/operations/diagnostics/{area} accepts only operations, security or billing. The response carries a Unix timestamp and a list of label, value, state and advice fields. Each state is ok, bad or unknown. The server shares concurrent checks per area and reuses the result for ten seconds. Provider messages never enter the response.
+
+POST /api/backups/check runs the development reader check and refreshes offsite evidence. A second request within 15 seconds returns 429. GET /api/backups/overview includes the latest diagnostic and available actions. POST /api/backups/controls accepts repair with the reviewed plan digest or copy with the passing check timestamp as target. Both require incident reason, explicit confirmation, fresh operator authentication and server-side revalidation. Requested, submitted, blocked and unconfirmed are control outcomes. Only worker receipts establish recovery. See the [backup route](../../backend/routes/backup_noc.py).
+
+### Backup source checks (#1289)
+
+The existing admin-only POST /api/backups/check accepts an optional source query. Omit it or use vault for the reader and offsite receipts. Only web, storage, requests, db, ops, billing, redis and kit can be read individually. Each uses a separate shared one-minute claim before provider I/O. A busy claim returns 429. Invalid source names return 422. This uses the [collector](../../backend/core/backup_monitor.py) without changing its heartbeat or schedule. A source response identifies the completed poll. Fetch the overview for its outcome, including denied or unavailable. No provider response body, URL, query text or recovery command is accepted from the caller.
+
+The [reader report](../../backend/core/backup_preflight.py) projects counts into fixed checks. Its POST result omits the repair plan. Only an overview requested by a security operator with recent strong authentication can include registered object labels and the plan revision. The control endpoint checks authority again. Test both the allowlist and the denied cases in [diagnostic tests](../../backend/tests_docstore/test_noc_diagnostics.py).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1028,7 +1040,8 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 | 2026-12-16 | 3.91 | Small fixes: permission flags, the billing feature flag, retired audit events, the unused alert (#1089, #924, #638, #1075). |
 | 2026-12-16 | 3.92 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
 | 2026-12-16 | 3.93 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
-| 2026-12-17 | 3.94 | External dealer confirmations: `enabled` in the directory and status replies means both Notifications channels can send now (#991). Only that section was checked. |
+| 2026-12-17 | 3.94 | Documented per-source recheck limits and restricted repair-plan responses (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
+| 2026-12-17 | 3.95 | External dealer confirmations: `enabled` in the directory and status replies means both Notifications channels can send now (#991). Only that section was checked. |
 
 ## Private cost dashboard · #1169
 
@@ -1043,9 +1056,3 @@ The buyer directory and confirmation status require one dealership. A group mana
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
-
-## Desktop diagnostic endpoints (#1286)
-
-All routes require an administrator and return private, non-cacheable responses. POST /api/operations/diagnostics/{area} accepts only operations, security or billing. The response carries a Unix timestamp and a list of label, value, state and advice fields. Each state is ok, bad or unknown. The server shares concurrent checks per area and reuses the result for ten seconds. Provider messages never enter the response.
-
-POST /api/backups/check runs the development reader check and refreshes offsite evidence. A second request within 15 seconds returns 429. GET /api/backups/overview includes the latest diagnostic and available actions. POST /api/backups/controls accepts repair with the reviewed plan digest or copy with the passing check timestamp as target. Both require incident reason, explicit confirmation, fresh operator authentication and server-side revalidation. Requested, submitted, blocked and unconfirmed are control outcomes. Only worker receipts establish recovery. See the [backup route](../../backend/routes/backup_noc.py).
