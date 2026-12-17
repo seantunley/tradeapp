@@ -909,7 +909,10 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         drive_code = await drive_lookup
     car = describe(derivative, make, model, car_model, drive_code)
     features = fetched.get("_features")
-    listings = [with_trim(x, make, model, car, c, prepared=features[i] if features else None)
+    # One car, one result set. Reuse only the wording comparison, never the
+    # vehicle attributes or a dealer's final match on an individual advert.
+    trim_cache = {}
+    listings = [with_trim(x, make, model, car, c, prepared=features[i] if features else None, trim_cache=trim_cache)
                 for i, x in enumerate(fetched["listings"])]
     freshness = {"local_observation": True, "older_observation": fetched["_older"]} if fetched.get("_local") else {}
     if card:
@@ -921,11 +924,17 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         return {"status": "ok", "car": car, "cached": cached, "fetched_at": fetched["fetched_at"],
                 **freshness, "listings": [{field: row.get(field) for field in fields} for row in listings]}
     rank = {"exact": 0, "wider": 1}
+    # Exact is a subset of wider, which is a subset of all. Each preserves
+    # source order, so equal lengths mean identical rows, even for tied prices.
+    exact = [x for x in listings if x["exact"]]
+    wider = [x for x in listings if x["match"]]
+    summary = summarise(listings)
+    wider_summary = summary if len(wider) == len(listings) else summarise(wider)
+    exact_summary = wider_summary if len(exact) == len(wider) else summarise(exact)
     return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
             **freshness, "total_on_site": fetched["total_on_site"], "read": fetched.get("read"),
             "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"], "car": car, "cached": cached,
-            "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
-            "wider_summary": summarise([x for x in listings if x["match"]]),
+            "summary": summary, "derivative_summary": exact_summary, "wider_summary": wider_summary,
             "similar_summary": summarise([x for x in listings if x["similar"]]),
             "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2 if x["similar"] else 3), x["price"] or 0))}
 
@@ -976,7 +985,7 @@ def advert_features(x, make, model):
     return label, key, got
 
 
-def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria, *, prepared=None) -> dict:
+def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria, *, prepared=None, trim_cache=None) -> dict:
     """An advert with its trim, attributes (from its variant, its body and its link) and how it compares with our
     car (`match`):
     - None: another trim (same_trim; or we have none), or a stated generation, drive, body, load or doors that differ
@@ -991,17 +1000,25 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria, *, prepare
     `exact` (match == "exact") is kept for older app builds."""
     label, key, got = prepared or advert_features(x, make, model)
     match, unconfirmed = None, []
-    akey, okey = folded_keys(label, car["trim"])  # "M Sport" and "M-SPORT" are one trim word (#712)
-    unsized = not same_trim(akey, okey) and same_trim_unsized(akey, okey)
+    pair = (label, car["trim"])
+    comparison = trim_cache.get(pair) if trim_cache is not None else None
+    if comparison is None:
+        akey, okey = folded_keys(*pair)
+        sized = same_trim(akey, okey)
+        unsized = not sized and same_trim_unsized(akey, okey)
+        if trim_cache is not None:
+            trim_cache[pair] = (akey, okey, sized, unsized)
+    else:
+        akey, okey, sized, unsized = comparison
     # A fuel or gearbox the advert states and that differs from ours is another car, never "not stated" (#663 review).
     fuel, box = normalise_fuel(x.get("fuel")), normalise_transmission(x.get("transmission"))
     contradicts = bool((c.fuel and fuel and fuel != c.fuel) or (c.transmission and box and box != c.transmission))
-    if ((same_trim(akey, okey) or unsized) and not contradicts
+    if ((sized or unsized) and not contradicts
             and not any(car[a] and got[a] and car[a] != got[a] for a in got)):
         unconfirmed = [name for name, ok in (
             ("engine", not unsized),
-            ("fuel", c.fuel and normalise_fuel(x.get("fuel")) == c.fuel),
-            ("gearbox", c.transmission and normalise_transmission(x.get("transmission")) == c.transmission),
+            ("fuel", c.fuel and fuel == c.fuel),
+            ("gearbox", c.transmission and box == c.transmission),
             *((a, car[a] and got[a]) for a in _REQUIRED)) if not ok]
         match = "wider" if {"engine", "fuel", "gearbox"} & set(unconfirmed) else "exact"
     similar = match is None and similar_trim(akey, okey, x, c, car, got)

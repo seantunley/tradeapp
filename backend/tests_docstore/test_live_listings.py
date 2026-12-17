@@ -198,6 +198,45 @@ def row(**kw):
     return ll._listing(**{**base, **kw})
 
 
+@pytest.mark.parametrize("indexed", [False, True])
+def test_repeated_trim_work_stays_within_one_search(monkeypatch, indexed):
+    from unittest.mock import Mock
+
+    variants = [
+        {}, {"fuel": None}, {"transmission": None}, {"fuel": "Diesel"},
+        {"transmission": "Automatic"}, {"body": "Hatchback"}, {"variant": "1.8 Esteem"},
+    ]
+    adverts = [row(**{"fuel": "Petrol", "transmission": "Manual", "body": "Sedan", "price": 100000 + i,
+                      "url": f"https://www.cars.co.za/for-sale/used/2019-toyota-corolla/{i}", **extra})
+               for i, extra in enumerate(variants)]
+    data = {"listings": adverts, "total_on_site": len(adverts), "left_out": {}, "fetched_at": 123}
+    if indexed:
+        data["_features"] = [ll.advert_features(x, "Toyota", "Corolla") for x in adverts]
+    monkeypatch.setattr(net, "queued", lambda: False)
+    monkeypatch.setattr(ll, "_cached", lambda key: data)
+    compare = Mock(wraps=ll.folded_keys)
+    monkeypatch.setattr(ll, "folded_keys", compare)
+    criteria = ll.Criteria(2019, 2019, "Petrol", "Manual")
+
+    def search(trim):
+        return asyncio.run(ll.search("carscoza", "Toyota", "Corolla", criteria, trim, car_model="Corolla Sedan"))
+
+    result = search("1.8 Prestige")
+    assert compare.call_count == 2
+    rows = sorted(result["listings"], key=lambda x: x["price"])
+    assert [x["match"] for x in rows] == ["exact", "wider", "wider", None, None, None, None]
+    assert result["summary"] == ll.summarise(rows)
+    assert result["derivative_summary"] == ll.summarise(rows[:1])
+    assert result["wider_summary"] == ll.summarise(rows[:3])
+    assert search("1.8 Esteem")["derivative_summary"]["cheapest"]["price"] == 100006
+    assert compare.call_count == 4
+    data["listings"] = adverts[:1]
+    single = search("1.8 Prestige")
+    assert compare.call_count == 5
+    assert single["summary"] == single["derivative_summary"] == single["wider_summary"] == ll.summarise(rows[:1])
+    assert all("match" not in advert for advert in adverts)
+
+
 def test_webuycars_is_asked_for_our_fuel_and_gearbox(monkeypatch):
     """#600: WeBuyCars answers 24 adverts a request, so its own filters decide which 24: the gearbox is sent too."""
     sent = []
