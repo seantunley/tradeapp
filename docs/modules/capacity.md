@@ -25,15 +25,19 @@ flowchart TD
   Match --> Screen[Show prices and observation time]
 ```
 
-The scheduler runs a full pass at startup and daily, including advert history cleanup. With local reads off, economy mode aligns the daily pass with a shared wake-up. Enabling local reads adds five-minute refreshes, even in economy mode. These can keep the database awake. Each indexed pass processes at most six distinct saved searches, starting with the least recently checked eligible searches and dropping closed cars.
+With local reads off, the original daily job checks up to 18 searches and cleans up historical adverts. It keeps its shared economy wake-up and never touches the snapshot table.
 
-An observation older than 30 minutes can be shown with a warning while an asynchronous refresh is requested. A source pause, failed refresh or exhausted budget can leave that observation unchanged. Never use a saved empty response after 30 minutes. The six-hour limit applies at read time. Each pass removes up to 500 observations older than 24 hours, including the daily pass when local reads are off. Stopped workers or a backlog can delay physical deletion.
+With local reads on, the scheduler runs at 05:00, 07:00, 09:00, 11:00, 13:00, 15:00, 17:00 and 19:00 SAST every day. At most two distinct searches per slot means 16 scheduled searches per day across all sites. A search can involve multiple requests. Only still-open cars whose owning dealership opened the search in the last 24 hours qualify. The least recently checked searches go first. Two hours is the schedule, not a guarantee for each car. Redis claims each slot once across restarts. Missed slots are skipped. The scheduler sleeps overnight, including after a restart.
+
+In economy mode a short-lived Redis activity marker lets the scheduler skip database reads on idle slots. The first claimed slot of the day still runs history retention. The snapshot sweep runs separately after a check, removing at most 500 rows older than 24 hours. A cleanup failure increments the failure counter and logs a warning. Disabling the feature pauses snapshot cleanup. Clear outstanding rows under the retention policy before decommissioning it.
+
+A saved nonempty observation shows a warning from 30 minutes and expires after six hours. Opening it before two hours or between 20:00 and 05:00 SAST cannot trigger a background refresh. Empty results expire at 30 minutes. A dealer can still request a missing comparison at any time. On-demand activity, including reopening an older comparison during the day, has its own limits and can wake the database.
 
 The initial deployment still needs the owner migration in development. Keep `MARKET_LOCAL_READS=0` until the approved sources, retention permission, restricted role, Redis, queue and worker are verified. Enable `MARKET_LOCAL_READS=1` on the API and market worker with `MARKET_QUEUE_ENABLED=1`, `MARKET_LISTINGS_STORE=1` and live searches allowed. Missing source permission prevents active indexing. Use the operator's capacity response to distinguish the configured flag from the active state. Disable local reads on all roles to revert to ordinary shared dispatch. Leave the table in place through rollback.
 
 ### Performance checks
 
-CI runs `test_market_snapshots.py` and `test_dealer_latency.py` in the serial backend group. The market burst fixture contains 200 populated responses of 25 synthetic adverts each, plus 19,800 padding rows. It checks all prices, rejects provider work and measures time from common release to each result. The API test separately uses the authenticated application fixture. It checks status and meaningful results before timing 20 successful reads per operation following warm-up. A missing series or p95 at the limit fails. Route latency excludes browser, network and device rendering. Benchmark a real installed phone app separately.
+CI runs `test_market_snapshots.py` and `test_dealer_latency.py` in the serial backend group. The market burst fixture contains 200 populated responses of 25 synthetic adverts each, plus 19,800 padding rows. It checks all prices, rejects provider work and measures time from common release to each result. The API test separately uses the authenticated application fixture. It checks status and meaningful results before timing 20 successful reads per operation following warm-up. Missing data or a bad response fails immediately. A timing miss gets one repeat sample on the shared runner. A second miss fails. Route latency excludes browser, network and device rendering. Benchmark a real installed phone app separately.
 
 ```mermaid
 flowchart TD
@@ -52,7 +56,29 @@ flowchart TD
 
 The API resolves dealership reach, checks the session, and performs private matching. Shared keys have an environment prefix and version. Home retains private aggregates only in process memory. Source searches use a digest of site, make, model, years, fuel and transmission. The shared result drops tracking parameters, photos, seller and free-text notes. The worker can archive permitted observations, without attaching the requester or vehicle ID. Per-car recheck scheduling stays with authorised API calls.
 
+## List freshness and measured costs
+
+Shared versions stay stable across minute boundaries. Failed publishes retry with fresh tokens after one to thirty seconds. More than 5,000 pending scopes trigger a single broad invalidation. The retry set is local to the process. If it dies during an outage, refresh affected clients after recovery. Version keys expire after 24 hours. Workers wait on a Redis sorted set signal with periodic reconciliation. A failed signal cannot lose the leased queue item.
+
+Warm loopback comparisons with PostgreSQL 16.2 and Redis 6.2.14. Synthetic authenticated requests used the actual handlers in a small ASGI harness with gzip, excluding unrelated middleware, public network and devices. Medians over five runs with 180 cars, 60 per tab, generated 160×120 JPEGs and three parallel list requests. Poll medians use 20 samples. Bytes are encoded response bodies.
+
+| Path | ms | Bytes | SQL reads | Redis MGET |
+| --- | ---: | ---: | ---: | ---: |
+| Local change poll | 0.42 | 131 | 0 | 0 |
+| Shared change poll | 2.29 | 131 | 3 | 1 |
+| Three inline lists | 203.55 | 1,986,921 | 35 | 3 |
+| First 40 per tab | 99.65 | 3,410 | 34 | 3 |
+| First pages plus 12 Waiting photos | 123.73 | 135,795 | 40 | 3 |
+| 12 photos, cold → reuse | 30.91 → 16.93 | 132,385 → 369 | 6 → 6 | 0 |
+| Home direct → warm summary | 21.25 → 3.63 | 463 → 463 | 6 → 3 | 1 → 2 |
+
+Photo reuse grows the Accept value from 27 to 423 bytes. Shared polling verifies the user, home dealership and session family on each request to preserve cross-node revocation. With 200 foreground clients polling every five seconds, budget about 40 requests, 120 SQL reads and 40 MGETs per second. This can prevent Neon suspension. Hidden screens stop polling. Local mode may answer a warm poll from memory.
+
+A separate single-request check used 20,001 synthetic cars and a stubbed billing hold. The standard page took 499 ms, a plate match 511 ms and a model search 517 ms. The full eligible set still costs database time for exact ordering and counts. Measure concurrent p95, query plans, CPU and pool waits on representative data before expanding. These samples do not establish hosted capacity.
+
 ## Startup and process layout
+
+Hosted development uses `APP_ENV=production` for safeguards, `APP_STAGE=development` for stage, `DB_SCHEMA_MODE=runtime` and `AUDIT_GUARD_REQUIRED=true`. Confirm these on each worker before enabling shared dispatch. Verify PostgreSQL 16 or later for input validation and Redis support for BZPOPMIN.
 
 1. Deploy the compatible API and web application first. Verify the installed phone app can show pending results and keep its safe site link available. Confirm current schema, audit enforcement, runtime role and security settings on each service. Retain the existing development authentication controls.
 2. Choose a dedicated, persistent, **noeviction** Redis service near the application. Use one writable primary supporting transactions, Lua scripts, TIME, expiry, sorted sets, hashes and multi-key reads. Cluster cross-slot operation is unsupported. Require authenticated TLS outside loopback. Limit credentials and network reach to this environment. Monitor memory and denied writes. The service stores rate windows and cooldowns too. Never routinely flush it.

@@ -46,7 +46,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const [filterOpen, setFilterOpen] = useState(false);
   const [deadlines, setDeadlines] = useState(false);
   const vehicleLayout = useVehicleLayout("give");
-  const rows = g.forYou ? g.res : sortGive(g.res, g.sort, carTitle);
+  const rows = g.remote || g.forYou ? g.res : sortGive(g.res, g.sort, carTitle);
   const showSearch = (search: Saved) => {
     g.setAll({ ...NO_FILTERS, ...search.filters, newOnly: false });
     g.setTab("waiting");
@@ -63,7 +63,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       <Btn small label="Run search" onPress={() => showSearch(search)} />
     ) },
   ];
-  const newN = g.f.newOnly ? g.res.length : g.fresh.length;
+  const newN = g.remote ? g.freshTotal ?? "–" : g.f.newOnly ? g.res.length : g.fresh.length;
   const panelFilterCount = [g.f.prov, g.f.body, g.f.mil.length, g.f.reports, g.f.newOnly].filter(Boolean).length;
   const clearPanelFilters = () => g.set({ prov: null, body: null, mil: [], reports: null, newOnly: false });
   const columns: Col<GiveCar>[] = [
@@ -96,7 +96,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   ];
   const label = g.savedOnly ? "Saved cars" : `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
   const sortLabel = g.sort.key === "left" ? g.sort.dir === 1 ? "Soonest first" : "Latest first" : `${sorts[g.sort.key]} ${g.sort.dir === 1 ? "↑" : "↓"}`;
-  const empty = g.loading ? null : (
+  const empty = g.loading || (!g.hasData && g.error) ? null : (
     <Empty text={g.more ? "No matches in the cars loaded so far." : g.savedOnly && !g.savedN ? "No saved cars. Open a vehicle to save it for later." : g.savedOnly || g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
       : g.tab === "declined" ? "No declined cars. Cars you decline leave Waiting and show here." : "You're through the queue. New cars appear here as dealers submit them."}>
       {(g.savedOnly || g.counts[g.tab]) ? <Btn small label="Clear filters" onPress={g.clear} /> : null}

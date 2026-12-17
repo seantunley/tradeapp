@@ -956,7 +956,7 @@ The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its rev
 
 ## Bounded lists and status reads (#1304)
 
-Give Cover accepts `window` from 1 through 60 and nonnegative `start`. Use the returned `next_start` even if a stale candidate produced an empty page. `GET /api/cover/thumbnails` accepts up to twelve repeated `ids` and checks eligibility again. A pending live listing includes `retry_after_ms`. Repeat the same request with `poll=1` to check status without starting another search. Access to a referenced vehicle is checked on each call.
+Give Cover accepts `window` from 1 through 60 and nonnegative `start`. For paged Give Cover requests, pass URL-encoded JSON `filters`, `sort_key`, `sort_dir` (1 or -1), `auto_sort`, `month` (YYYY-MM) and the original `last_visit_at` as `since` when relevant. The server selects across all eligible cars and reports `total`, `unfiltered_total`, `fresh_total`, `years`, `makes` and `provinces`. Use the returned `next_start` even if a stale candidate produced an empty page. `GET /api/cover/thumbnails` accepts up to twelve repeated `ids` and checks eligibility again. A pending live listing includes `retry_after_ms`. Repeat the same request with `poll=1` to check status without starting another search. Access to a referenced vehicle is checked on each call.
 
 ## Market result age and status (#1306)
 

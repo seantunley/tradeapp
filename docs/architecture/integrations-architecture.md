@@ -279,9 +279,9 @@ A request waiting for an active local pricing claim can resume when its owner co
 
 ## Live listing admission during bursts (#1302)
 
-Authorise the vehicle before starting market work. Two callers can share public search criteria, but each still applies its own vehicle comparison. A warm match needs no new site read. On a miss, one process holds at most 200 distinct outstanding searches. Up to 12 run and the remainder wait. Once the process is saturated an account with four outstanding searches cannot add more distinct searches. Duplicate callers can still join an existing search.
+Authorise the vehicle before starting market work. Two callers can share public search criteria, but each still applies its own vehicle comparison. A warm match needs no new site read. Synchronous searches and joiners together can occupy a quarter of API capacity (50 of 200 by default). The market gate precedes the general gate and shares its five-second admission deadline. Up to 12 searches run at once. Once the process is saturated an account with four outstanding searches cannot add more distinct searches. Duplicate callers can still join an existing search.
 
-The initiating request sets the shared job's queue deadline. A direct search can wait two seconds for admission. Independently loading market tiles can wait up to 20 seconds. Both share a 25-second budget for queue and source work. Once admitted the job rechecks the switch and charges the caller's search budget. Timeouts before admission spend no outbound request. Cancellation of the last waiter releases the work. A site refusal, pause, exhausted allowance or full queue can still prevent a result.
+The initiating request sets the shared job's queue deadline. A direct search can wait two seconds for admission. Independently loading market tiles can wait up to 20 seconds. Both share a 25-second budget for queue and source work. Check and reserve both budgets before sharing a task. Once admitted the job rechecks the switch and converts the reservations to charges. An expired shortened deadline reports local congestion without caching a site failure. Timeouts before admission spend no outbound request. Cancellation of the last waiter releases the work. A site refusal, pause, exhausted allowance or full queue can still prevent a result.
 
 The security operator can compare queue_wait and queue_full with source_read in market timings. The 429 measurement denotes refused work inside the service. The route may still return HTTP 200 with an unavailable result. Count both. These limits are local to one API process. Larger deployments need shared admission and source allowances before increasing replica count.
 
@@ -291,7 +291,7 @@ Shared market workers recheck the database switch and the lease before each auth
 
 ## Refreshing saved market searches (#1306)
 
-The scheduler reuses saved searches for still-open cars, prioritising the oldest checks and grouping identical criteria within a pass. Six distinct refreshes per five minutes share the existing site, global and job-user budgets. A lease winner publishes to Redis before persisting the approved public projection. An audience-specific match is never reused across requests. No new source access is enabled.
+The scheduler reuses searches an owning dealer opened in the past day for still-open cars, prioritising the oldest checks and grouping identical criteria within a pass. It runs every two hours from 05:00 to 19:00 SAST. Up to two distinct searches per pass share the existing site, global and job-user budgets, for a maximum of 16 scheduled searches per day. Dealer requests remain available overnight. A lease winner publishes to Redis before persisting the approved public projection. An audience-specific match is never reused across requests. No new source access is enabled.
 
 ## Revision history
 

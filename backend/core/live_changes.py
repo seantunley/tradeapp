@@ -19,12 +19,16 @@ Local mode uses the profile above, with one random epoch per process.
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import hashlib
 import json
 import logging
 import secrets
 import time
 from collections import OrderedDict
+
+from anyio.lowlevel import RunVar
 
 from core import scale_store
 
@@ -97,46 +101,99 @@ def _key(scope):
     return scale_store.key("change:" + hashlib.sha256(scope.encode()).hexdigest())
 
 
+_RECOVERY = "missed-publications"
+_RETRY_LIMIT = 5000
+_retries = RunVar("list-publication-retries", default=None)
+
+
+async def _write_scopes(scopes):
+    # A retry always generates NEW tokens. A timed-out commit may have landed and
+    # another writer may have published in between. Never restore an old baseline.
+    async with scale_store.redis_client().pipeline(transaction=True) as pipe:
+        for scope in scopes:
+            pipe.set(_key(scope), secrets.token_hex(16), ex=86400)
+        await pipe.execute()
+
+
+class _Retries:
+    """One bounded set per event loop, and no timer while the store is healthy."""
+    def __init__(self):
+        self.pending = {}
+        self.task = None
+
+    def add(self, scopes):
+        marker = object()
+        for scope in scopes:
+            if _RECOVERY in self.pending or (scope not in self.pending and len(self.pending) >= _RETRY_LIMIT):
+                # A prolonged outage with too many distinct scopes needs one broad
+                # refresh on recovery, never an unbounded queue or dropped scopes.
+                self.pending = {_RECOVERY: marker}
+                break
+            self.pending[scope] = marker
+        if not self.task or self.task.done():
+            # No request, authentication or transaction context in the retry task.
+            self.task = asyncio.create_task(self.run(), context=contextvars.Context())
+
+    async def run(self):
+        delay = 1
+        while self.pending:
+            await asyncio.sleep(delay)
+            batch = self.pending.copy()
+            try:
+                await _write_scopes(batch)
+            except Exception:  # silent-ok: initial failure logged, retain and retry every unresolved scope
+                delay = min(30, delay * 2)
+                continue
+            for scope, marker in batch.items():
+                if self.pending.get(scope) is marker:  # preserve failures during this await
+                    del self.pending[scope]
+            delay = 1
+
+
 async def _publish(scopes):
     if not scopes:
         return
     try:
-        async with scale_store.redis_client().pipeline(transaction=True) as pipe:
-            for scope in scopes:
-                pipe.set(_key(scope), secrets.token_hex(16), ex=86400)
-            await pipe.execute()
-    except Exception:
-        # Never fail an already committed mutation. Readers force a refresh within one minute.
-        logging.getLogger(__name__).warning("Could not publish list changes")
+        await _write_scopes(scopes)
+    except (Exception, asyncio.CancelledError) as exc:  # silent-ok: log once per outage and retry all pending scopes
+        retries = _retries.get()
+        if retries is None:
+            retries = _Retries()
+            _retries.set(retries)
+        if not retries.pending:
+            logging.getLogger(__name__).warning("List change publication delayed, retrying")
+        retries.add(scopes)
+        if isinstance(exc, asyncio.CancelledError):
+            raise
 
 
 async def _versions(*groups):
-    """A single snapshot per poll. Missing signals get fresh random tokens to avoid
-    reusing old baselines after eviction. A staggered minute boundary bounds lost publishes."""
+    """One snapshot per poll. Unchanged scopes keep their version across polls.
+    Missing or expired tokens get fresh randomness to avoid reusing old baselines."""
     scopes = sorted(set().union(*groups))
+    retries = _retries.get()
+    if retries and retries.pending and (_RECOVERY in retries.pending or not retries.pending.keys().isdisjoint(scopes)):
+        return [None] * len(groups)  # this instance knows the affected signal is stale
     try:
-        async with scale_store.redis_client().pipeline(transaction=True) as pipe:
-            pipe.time()
-            if scopes:
-                pipe.mget([_key(s) for s in scopes])
-            result = await pipe.execute()
-        values = dict(zip(scopes, result[1] if scopes else ()))
+        keys = [_key(s) for s in scopes] + [_key(_RECOVERY)]
+        client = scale_store.redis_client()
+        snapshot = await client.mget(keys)
+        values = dict(zip(scopes, snapshot))
         if None in values.values():
             # Only on first use, expiry or eviction. NX protects a simultaneous publish.
-            async with scale_store.redis_client().pipeline(transaction=True) as pipe:
+            async with client.pipeline(transaction=True) as pipe:
                 for scope, value in values.items():
                     if value is None:
                         pipe.set(_key(scope), secrets.token_hex(16), nx=True, ex=86400)
-                pipe.mget([_key(s) for s in scopes])
-                values = dict(zip(scopes, (await pipe.execute())[-1]))
+                pipe.mget(keys)
+                snapshot = (await pipe.execute())[-1]
+                values = dict(zip(scopes, snapshot))
             if None in values.values():
                 return [None] * len(groups)
         versions = []
         for group in groups:
-            state = json.dumps([(s, values[s]) for s in sorted(group)]).encode()
-            digest = hashlib.sha256(state).hexdigest()
-            minute = (int(result[0][0]) + int(digest[:2], 16) % 60) // 60
-            versions.append("00000000." + hashlib.sha256(f"{digest}:{minute}".encode()).hexdigest()[:16])
+            state = json.dumps([snapshot[-1], [(s, values[s]) for s in sorted(group)]]).encode()
+            versions.append("00000000." + hashlib.sha256(state).hexdigest()[:16])
         return versions
     except Exception:
         logging.getLogger(__name__).warning("Could not read list changes")

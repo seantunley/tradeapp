@@ -447,31 +447,16 @@ class _BodyLimit:
         await send({"type": "http.response.body", "body": body})
 
 
-_ADMISSION: dict = {}  # per event loop: the semaphore below
+from core.request_admission import admit  # noqa: E402
+
+_ADMISSION: dict = {}  # per event loop: the API and synchronous market gates
 MAX_CONCURRENT_REQUESTS = int(os.environ.get("MAX_CONCURRENT_REQUESTS", "200"))
 ADMISSION_WAIT = 5  # seconds
 
 
 @app.middleware("http")
 async def _admission(request, call_next):
-    """At most MAX_CONCURRENT_REQUESTS API requests at once per server (#105): a burst beyond that waits up to 5 s,
-    then gets a 503 to retry, instead of queueing without limit. Liveness and readiness are never held back."""
-    path = request.url.path
-    if not path.startswith("/api/") or path in ("/api/operations/live", "/api/operations/ready"):
-        return await call_next(request)
-    loop = asyncio.get_running_loop()
-    sem = _ADMISSION.get(loop) or _ADMISSION.setdefault(loop, asyncio.Semaphore(MAX_CONCURRENT_REQUESTS))
-    try:
-        await asyncio.wait_for(sem.acquire(), ADMISSION_WAIT)
-    except asyncio.TimeoutError:
-        # NOT_ADMITTED: turned away before any handler ran, so nothing was stored (the app may send it again, #1023)
-        return JSONResponse(status_code=503, headers={"Retry-After": "5"},
-                            content={"detail": "The system is busy right now. Please try again in a moment.",
-                                     "code": "NOT_ADMITTED"})
-    try:
-        return await call_next(request)
-    finally:
-        sem.release()
+    return await admit(request, call_next, _ADMISSION, MAX_CONCURRENT_REQUESTS, ADMISSION_WAIT)
 
 
 @app.middleware("http")

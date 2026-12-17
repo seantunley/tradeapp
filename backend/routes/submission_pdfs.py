@@ -221,6 +221,11 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
                                      recheck=lambda u: prepare(sub_id, u), check_when_disabled=aud == "owner")
     except HTTPException:
         raise
+    except photo_store.Incomplete:
+        # Use the authorised record's internal key, never the request URL or a photo grant.
+        record = sub_id if re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", sub_id) else "unknown"
+        logger.exception("Trust Report media incomplete for submission %s", record)
+        raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     except Exception:
         logger.exception("PDF generation failed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None

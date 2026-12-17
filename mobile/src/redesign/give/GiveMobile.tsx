@@ -34,7 +34,7 @@ type Target = "details" | "price" | "reports";
 type OpenCar = (c: GiveCar, target: Target) => void;
 
 // Let browsers keep vertical scrolling and pinch zoom while the card handles sideways movement.
-const swipeSurface = { gap: 9, ...Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never } }) };
+const swipeSurface = { gap: 6, ...Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never } }) };
 
 // The card claims only deliberate, single-finger sideways drags. Pills, vertical
 // scrolling, modal controls and photo browsing in the detail have their own space.
@@ -92,7 +92,7 @@ function Waiting({
   const again = car.my_cover?.status === "declined" || car.my_cover?.status === "cancelled";
   return (
     <View testID="give-feed">
-      <Pager index={index} total={g.res.length} go={go} />
+      <Pager index={index} total={g.total} go={go} />
       <View testID={`card-${car.id}`} style={swipeSurface} {...swipe.panHandlers}>
         <View style={s.hero}>
           <Pressable
@@ -142,7 +142,7 @@ function Waiting({
           car={car}
           actions={
             last > 0 ? (
-              <VehicleActions key={car.id} title={carTitle(car)} skip={() => go(index === last ? 0 : index + 1)} />
+              <VehicleActions key={car.id} title={carTitle(car)} skip={() => go(index === last && !(g.remote && g.more) ? 0 : index + 1)} />
             ) : undefined
           }
         />
@@ -214,11 +214,21 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   if (waiting && current && (current.id !== selected?.id || index !== selected?.index)) pick({ id: current.id, index });
   const go = useCallback(
     (i: number) => {
+      if (i === ids.length && g.remote && g.more) {
+        // A changed tab, filter, visit or dealership cancels the read before it returns a next car.
+        void g.loadMore().then(car => {
+          if (car) {
+            pick({ id: car.id, index: i });
+            scroll.current?.scrollTo({ y: 0, animated: false });
+          }
+        });
+        return;
+      }
       if (!ids[i]) return;
       pick({ id: ids[i], index: i });
       scroll.current?.scrollTo({ y: 0, animated: false });
     },
-    [ids],
+    [ids, g.remote, g.more, g.loadMore],
   );
   const open: OpenCar = (c, target) => {
     pick({ id: c.id, index: ids.indexOf(c.id) });
@@ -322,7 +332,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           {notice}
           {current ? <Waiting car={current} g={g} index={index} go={go} open={open}
             ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
-          {g.more && current && index === ids.length - 1 ?
+          {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
           {g.on || g.saved.rows.length ? (
             <View style={{ marginTop: 12, gap: 10 }}>

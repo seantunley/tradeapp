@@ -6,19 +6,26 @@ import math
 import os
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from anyio.lowlevel import RunVar
 
 import docstore
+from core import economy, scale_store
 from core.db import db
+from core.util import SAST
 from services import live_listings as ll, live_listings_net as net, market_listings as history, market_queue as queue
 
 logger = logging.getLogger(__name__)
 MAX_AGE = 6 * 3600
 RETENTION = 24 * 3600
-REFRESH_INTERVAL = 300
-PASS_LIMIT = 6
+# Bump this whenever advert_features or its trim/attribute rules change.
+FEATURE_VERSION = 1
+REFRESH_INTERVAL = 2 * 3600
+PASS_LIMIT = 2
+OPEN_HOUR = 5
+CLOSE_HOUR = 20
+RECENT_SECONDS = 24 * 3600
 stats = Counter()
 _batches = RunVar("market-snapshot-batches")
 _reads = set()
@@ -81,6 +88,44 @@ def enabled():
     return os.getenv("MARKET_LOCAL_READS") == "1" and net.queued() and history.storing()
 
 
+def schedule(now):
+    """Current launch slot (if any) and next wake-up. Never replay missed slots on restart."""
+    local = now.astimezone(SAST)
+    opening = local.replace(hour=OPEN_HOUR, minute=0, second=0, microsecond=0)
+    if local < opening:
+        return None, opening
+    every = timedelta(seconds=REFRESH_INTERVAL)
+    slot = opening + ((local - opening) // every) * every
+    following = slot + every
+    if following.date() != local.date() or following.hour >= CLOSE_HOUR:
+        following = opening + timedelta(days=1)
+    # A short grace covers scheduler jitter. A late start waits for the next slot.
+    return (slot if local.hour < CLOSE_HOUR and local - slot < timedelta(minutes=1) else None), following
+
+
+async def note_activity():
+    """A single, anonymous hint lets an idle economy deployment skip database reads."""
+    if not economy.enabled() or not enabled():
+        return
+    try:
+        async with asyncio.timeout(0.1):
+            await scale_store.redis_client().set(scale_store.key("market:recent"), "1", ex=RECENT_SECONDS)
+    except Exception as exc:
+        from core.util import warn_once
+        warn_once(logger, "snapshot.activity", "Market refresh hint unavailable (%s)", type(exc).__name__)
+
+
+async def claim_slot(slot):
+    """One owner across restarts. A failed claim cannot cause uncoordinated work."""
+    client = scale_store.redis_client()
+    key = scale_store.key("market:slot:" + slot.strftime("%Y%m%d%H"))
+    if not await client.set(key, "1", nx=True, ex=86400):
+        return False, False
+    daily = await client.set(scale_store.key("market:daily:" + slot.strftime("%Y%m%d")), "1", nx=True, ex=86400)
+    active = not economy.enabled() or await client.exists(scale_store.key("market:recent"))
+    return bool(daily), bool(active)
+
+
 def _stamp(epoch):
     return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="microseconds")
 
@@ -106,7 +151,7 @@ async def save(site, make, model, criteria, data):
         if previous and previous["observed_at"] >= stamp:
             return
         await db.market_snapshots.update_one({"_id": digest}, {"$set": {
-            "observed_at": stamp, "source": site, "version": 1, "payload": payload}}, upsert=True)
+            "observed_at": stamp, "source": site, "version": FEATURE_VERSION, "payload": payload}}, upsert=True)
     stats["stored"] += 1
 
 
@@ -117,7 +162,7 @@ async def lookup(site, make, model, criteria):
         digest = queue._digest(site, make, model, criteria)
         async with asyncio.timeout(1):
             row = await _point(digest)
-        if not row or row.get("_id") != digest or row.get("version") != 1 or row.get("source") != site:
+        if not row or row.get("_id") != digest or row.get("version") != FEATURE_VERSION or row.get("source") != site:
             stats["miss"] += 1
             return None
         if len(row["payload"]) > queue.MAX_RESULT:
@@ -166,7 +211,10 @@ async def read_or_enqueue(source, make, model, criteria, user_id, dealership_id)
     except ReadUnavailable:
         # Read an existing Redis result or join current work. No fresh admission on an uncertain miss.
         return await queue.dispatch(source, make, model, criteria, user_id, dealership_id, poll=True)
-    if local and not local["_older"]:
+    # Keep the 30-minute age disclosure. Viewing a saved result never starts
+    # an automatic refresh before two hours or outside working hours.
+    if local and (time.time() - local["fetched_at"] < REFRESH_INTERVAL
+                  or not OPEN_HOUR <= datetime.now(SAST).hour < CLOSE_HOUR):
         return "ok", local
     try:
         async with asyncio.timeout(0.15 if local else 2.5):

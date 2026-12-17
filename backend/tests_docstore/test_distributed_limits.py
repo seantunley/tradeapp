@@ -138,14 +138,89 @@ class SharedLimits(unittest.IsolatedAsyncioTestCase):
         user = {**_dealer("a"), "is_cover_agent": True, "dealership_ids": ["other", "branch"]}
         first = await live_changes.read_poll(user)
         self.assertIsNotNone(first["version"])
-        await live_changes.bump({"queue", "d:hidden"})
         await scale_store.close()
+        self.assertEqual(first, await live_changes.read_poll(user))
+        await live_changes.bump({"d:hidden", "u:another"})
+        self.assertEqual(first, await live_changes.read_poll(user))
+        await live_changes.bump({"queue"})
         second = await live_changes.read_poll(user)
         self.assertNotEqual(first["version"], second["version"])
-        # Read stored tokens directly to avoid a flaky comparison at a staggered minute boundary.
-        private = live_changes._key("d:branch")
-        token = await scale_store.redis_client().get(private)
-        self.assertTrue(token)
+        self.assertEqual(first["dealer_version"], second["dealer_version"])
+        self.assertEqual(first["activity_version"], second["activity_version"])
         await live_changes.bump({"d:other", "all"})
-        self.assertEqual(token, await scale_store.redis_client().get(private))
         self.assertNotEqual(second["dealer_version"], (await live_changes.read_poll(user))["dealer_version"])
+
+    async def test_unchanged_minute_boundary_uses_one_read_per_warm_poll(self):
+        client = scale_store.redis_client()
+        user = {**_dealer("a"), "is_cover_agent": True}
+        with patch.object(docstore, "AUDIT_HOOK", object()):
+            first = await live_changes.read_poll(user)
+            home = await live_changes.rollup_version()
+            self.assertIsNotNone(first["version"])
+            self.assertIsNotNone(home)
+            with patch.object(client, "mget", wraps=client.mget) as reads, \
+                    patch.object(client, "pipeline", side_effect=AssertionError("warm poll issued a transaction")):
+                for stamp in (59, 60, 121, 3599, 3600):
+                    with patch.object(live_changes, "time", SimpleNamespace(time=lambda: stamp)), \
+                            patch.object(client, "time", AsyncMock(return_value=(stamp, 0))):
+                        self.assertEqual(await live_changes.read_poll(user), first)
+                        self.assertEqual(await live_changes.rollup_version(), home)
+                self.assertEqual(reads.call_count, 10)
+        await client.delete(live_changes._key("d:branch"))
+        recovered = await live_changes.read_poll(user)
+        self.assertNotEqual(first["dealer_version"], recovered["dealer_version"])
+        self.assertEqual(first["activity_version"], recovered["activity_version"])
+
+    async def test_retry_without_more_writes_and_failure_during_retry(self):
+        affected, other = _dealer("a"), _dealer("b", "other")
+        first = await live_changes.read_poll(affected)
+        unrelated = await live_changes.read_poll(other)
+        real_write = live_changes._write_scopes
+        delays = []
+        attempts = []
+
+        async def pause(delay):
+            delays.append(delay)
+
+        async def write(scopes):
+            attempts.append(set(scopes))
+            if len(attempts) <= 2:
+                raise TimeoutError
+            await real_write(scopes)
+            if len(attempts) == 3:
+                # A new commit for this same scope misses its publish while
+                # the previous retry is awaiting its acknowledgement.
+                with patch.object(live_changes, "_write_scopes", AsyncMock(side_effect=TimeoutError)):
+                    await live_changes.bump({"d:branch", "activity"})
+
+        schedule = SimpleNamespace(create_task=asyncio.create_task, sleep=pause, CancelledError=asyncio.CancelledError)
+        with patch.object(live_changes, "_write_scopes", write), patch.object(live_changes, "asyncio", schedule):
+            await live_changes.bump({"d:branch"})
+            self.assertEqual(await live_changes.read_poll(affected), {"version": None})
+            await live_changes._retries.get().task
+        self.assertEqual(delays, [1, 2, 1])
+        self.assertEqual(attempts[-1], {"d:branch", "activity"})
+        await scale_store.close()
+        updated = await live_changes.read_poll(affected)
+        self.assertIsNotNone(updated["version"])
+        self.assertNotEqual(first["version"], updated["version"])
+        self.assertNotEqual(first["activity_version"], updated["activity_version"])
+        self.assertEqual(unrelated["version"], (await live_changes.read_poll(other))["version"])
+        self.assertEqual(updated, await live_changes.read_poll(affected))
+
+    async def test_excess_pending_scopes_coalesce_to_one_refresh(self):
+        user = _dealer("a")
+        first = await live_changes.read_poll(user)
+        with patch.object(live_changes, "_RETRY_LIMIT", 2), \
+                patch.object(scale_store, "redis_client", side_effect=TimeoutError):
+            await live_changes.bump({"d:other", "d:branch"})
+            retries = live_changes._retries.get()
+            await live_changes.bump({"d:branch"})
+            self.assertEqual(len(retries.pending), 2)
+            await live_changes.bump({"d:third"})
+            self.assertEqual(len(retries.pending), 1)
+        await retries.task
+        recovered = await live_changes.read_poll(user)
+        self.assertIsNotNone(recovered["version"])
+        self.assertNotEqual(first["version"], recovered["version"])
+        self.assertEqual(recovered, await live_changes.read_poll(user))
