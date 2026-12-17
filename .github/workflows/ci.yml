@@ -182,14 +182,12 @@ jobs:
           fi
           exit $rc
 
-  mobile:
-    # On a draft this job is skipped under another name, so the required check of this name is missing (waiting),
-    # never a skipped job that counts as passing; marking the PR ready runs it under its real name (#1310 review).
-    name: ${{ github.event.pull_request.draft == true && 'mobile (runs when ready)' || 'mobile' }}
+  mobile-build:
+    name: mobile build
+    # The app build; the required "mobile" check is the job below, which reads this one's result (#1310 review).
     # Runs even when the changes job failed (not cancelled): the web export then runs, because only an explicit "false"
-    # from a successful changes job skips it. The one skip is a docs-only change, again only on an explicit "false" from
-    # a successful changes job; GitHub counts a job skipped by its condition as passing this required check. A cancelled
-    # run releases its runner instead of finishing the app build.
+    # from a successful changes job skips it. The skips: a docs-only change (again only on an explicit "false" from a
+    # successful changes job) and a draft (#1310). A cancelled run releases its runner instead of finishing the build.
     needs: changes
     if: ${{ !cancelled() && github.event.pull_request.draft != true && !(needs.changes.result == 'success' && needs.changes.outputs.app == 'false') }}
     # Only pull requests use the self-hosted runner: main pushes and dispatches build the web release that the
@@ -282,6 +280,26 @@ jobs:
           overwrite: true
           retention-days: 1
           compression-level: 6
+
+  mobile:
+    # The one stable "mobile" check, like "backend" (#1310 review): green when the changes job succeeded and said
+    # docs-only, else only when the app build succeeded; a failed, cancelled or skipped build fails it. It always runs on
+    # a ready PR, so its name is always worked out. On a draft it is skipped, and GitHub leaves a skipped job's name
+    # unworked, so no check called "mobile" exists on a draft's commit: the ruleset waits, it never counts a skip as a pass.
+    name: ${{ github.event.pull_request.draft == true && 'mobile (runs when ready)' || 'mobile' }}
+    needs: [changes, mobile-build]
+    if: ${{ always() && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          NEEDED: ${{ needs.changes.outputs.app }}
+          BUILD: ${{ needs.mobile-build.result }}
+        run: |
+          echo "changes: $CHANGES (app build needed: $NEEDED); build: $BUILD"
+          if [ "$CHANGES" = success ] && [ "$NEEDED" = false ]; then echo "docs-only change: app build skipped"; exit 0; fi
+          test "$BUILD" = success
 
   cloudflare-web-dev:
     # Only trusted main can deploy. PR jobs never receive this environment or token.
