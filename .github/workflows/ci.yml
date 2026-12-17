@@ -213,7 +213,9 @@ jobs:
           if [ "$n" -gt "$max" ]; then echo "$out"; fi
           test "$n" -le "$max"
       - name: Screen smoke tests
-        run: npx jest --ci
+        # 3 workers, as Jest picks on GitHub's 4-core runners; on the 8-thread self-hosted runner its default (7) beside a
+        # backend shard starved slow tests past the 30 s timeout.
+        run: npx jest --ci --maxWorkers=3
       - name: SAST on a device in another zone (#672)
         # The same SAST tests on a device set to New York: dates, months and request bounds must not follow the device.
         run: TZ=America/New_York npx jest --ci __tests__/sast.test.ts __tests__/sastBoundaries.test.ts
