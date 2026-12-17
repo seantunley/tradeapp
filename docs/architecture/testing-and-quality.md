@@ -474,6 +474,12 @@ On pull requests, the four backend shards and the app job run on the self-hosted
 - **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
 
+## No checks on a draft pull request (#1310)
+
+A batch PR collects many small fixes, and each push used to run every check. While a pull request is a draft, the CI, documentation, container, schema-migration and recovery-image workflows skip their jobs; only the secrets scan runs, so a leaked key is still caught as soon as it is pushed. Each of those workflows also runs on `ready_for_review`, so marking the PR ready runs the full set once on its head, and every push after that runs them as before. Pushes to `main`, manual runs and the merge queue are unchanged.
+
+A job skipped by its condition counts as a passing required check, so a draft can look green. That grants nothing: GitHub does not merge a draft, and a merge still needs a full green run on the reviewed head, with the backend shards and the app job actually run. If the `ready_for_review` event is lost (GitHub sometimes drops pull request events), dispatch `ci.yml` and `container.yml` on the branch as for any dropped event.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -47,6 +47,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Work on a feature branch and open a pull request. Never push to `main` (or any default branch) directly; that needs the owner's explicit approval for that specific push.
 - Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).
 - **Bank small changes into one PR** (owner, 14 Dec 2026). Don't open a PR for each tiny change. Before opening one, look for an open PR that is banking small changes and add to it; if there is none, start one.
+- **A batch PR stays a draft** (owner, 17 Dec 2026, #1310). While fixes are added, keep pushing each one, but leave the PR as a draft: drafts run no checks except the secrets scan. When the owner ends the batch, mark it ready for review; that runs the full checks once, then it goes to the reviewer. Merging still needs a full green run on the reviewed head.
   - Small means low risk and quick to review: wording, spacing and styling, a small bug fix, a test, documentation or a rule in this file.
   - Give each change its own commit, and list each one in the PR description with its issue ("Closes #N").
   - Stop adding once the external review has started, because the reviewed commit must not move; only review fixes go in after that. Later small changes start the next banked PR.
