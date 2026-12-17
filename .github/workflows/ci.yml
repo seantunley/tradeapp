@@ -50,6 +50,9 @@ jobs:
           sh .github/scripts/ci-changes.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
 
   backend:
+    # On a draft this job is skipped under another name, so the required check of this name is missing (waiting),
+    # never a skipped job that counts as passing; marking the PR ready runs it under its real name (#1310 review).
+    name: ${{ github.event.pull_request.draft == true && 'backend (runs when ready)' || 'backend' }}
     # The one stable "backend" check (#666 review): green when the changes job succeeded and said app-only (#667), else
     # only when every shard succeeded; a failed, cancelled or skipped shard fails it.
     needs: [changes, backend-shards]
@@ -180,6 +183,9 @@ jobs:
           exit $rc
 
   mobile:
+    # On a draft this job is skipped under another name, so the required check of this name is missing (waiting),
+    # never a skipped job that counts as passing; marking the PR ready runs it under its real name (#1310 review).
+    name: ${{ github.event.pull_request.draft == true && 'mobile (runs when ready)' || 'mobile' }}
     # Runs even when the changes job failed (not cancelled): the web export then runs, because only an explicit "false"
     # from a successful changes job skips it. The one skip is a docs-only change, again only on an explicit "false" from
     # a successful changes job; GitHub counts a job skipped by its condition as passing this required check. A cancelled

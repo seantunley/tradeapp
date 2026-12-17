@@ -28,46 +28,63 @@ export function PasskeyOffer() {
   const [message, setMessage] = useState<string | null>(null);
   const flight = useRef(false);
   const userId = user?.id;
+  // The offer belongs to one account and one session (#1308 review): `shown` is that pair. A sign-out, an account
+  // switch or a new sign-in replaces it, and nothing still running for the old one (the capability check, the device
+  // prompt, the server's answer) may open, toast, close or record anything afterwards.
+  type Fence = { userId: string; gen: number };
+  const shown = useRef<Fence | null>(null);
+  const latestUser = useRef(userId);
+  latestUser.current = userId;
+  const still = (f: Fence) => shown.current === f && latestUser.current === f.userId && f.gen === authGeneration();
 
   useEffect(() => {
-    if (!passkeyOffer || !userId) { setOpen(false); return; }
-    let live = true;
+    shown.current = null;
+    flight.current = false;
+    setOpen(false);
+    setBusy(false);
+    setMessage(null);
+    if (!passkeyOffer || !userId) return;
+    const f: Fence = { userId, gen: authGeneration() };
+    shown.current = f;
     (async () => {
       const show = (await platformPasskeys()) && !(await offerAnswered(userId).catch(() => true));
-      if (!live) return;
-      if (show) setOpen(true); else endPasskeyOffer();
+      if (!still(f)) return;
+      if (show) setOpen(true);
+      else { shown.current = null; endPasskeyOffer(); }
     })();
-    return () => { live = false; };
+    return () => { if (shown.current === f) shown.current = null; };
   }, [passkeyOffer, userId, endPasskeyOffer]);
 
-  const close = (answer?: "added" | "declined") => {
-    if (answer && userId) void answerOffer(userId, answer).catch(() => undefined);  // silent-ok: at worst asked once more
+  const close = (f: Fence, answer: "added" | "declined") => {
+    void answerOffer(f.userId, answer).catch(() => undefined);  // silent-ok: at worst asked once more
+    shown.current = null;
     setOpen(false);
     setMessage(null);
     endPasskeyOffer();
   };
 
   const setUp = async () => {
-    if (flight.current || !userId) return;
+    const f = shown.current;
+    if (!f || flight.current || !still(f)) return;
     flight.current = true;
     setBusy(true);
     setMessage(null);
-    const asked = authGeneration();
     try {
-      const { challenge_id, options } = await apiFetch("/api/auth/passkeys/register/options", { method: "POST", generation: asked });
-      if (asked !== authGeneration()) return; // signed out meanwhile: no prompt for a session that is gone
+      const { challenge_id, options } = await apiFetch("/api/auth/passkeys/register/options", { method: "POST", generation: f.gen });
+      if (!still(f)) return; // signed out or switched meanwhile: no prompt for a session that is gone
       const credential = await createPasskey(options);
-      if (asked !== authGeneration()) return; // the device prompt can stay open for minutes
+      if (!still(f)) return; // the device prompt can stay open for minutes
       await apiFetch("/api/auth/passkeys/register/verify", {
-        method: "POST", generation: asked, body: JSON.stringify({ challenge_id, credential, name: deviceName() }),
+        method: "POST", generation: f.gen, body: JSON.stringify({ challenge_id, credential, name: deviceName() }),
       });
+      if (!still(f)) return; // nothing to show for a session that has gone
       toast.success("Passkey added", "Next time, tap Use Face ID / passkey to sign in.");
-      close("added");
+      close(f, "added");
     } catch (e: any) {
-      if (asked !== authGeneration()) return;
+      if (!still(f)) return;
       if (passkeyAlreadyHere(e)) {
         toast.success("Already set up", "This device already has a passkey for your account.");
-        close("added");
+        close(f, "added");
       } else if (passkeyCancelled(e)) {
         setMessage("Not set up. Try again, or choose Not now.");
       } else if (e?.status === 428) {
@@ -76,13 +93,13 @@ export function PasskeyOffer() {
         setMessage(e?.message || "Couldn't set up the passkey. Try again, or add one later from Profile.");
       }
     } finally {
-      flight.current = false;
-      setBusy(false);
+      if (still(f)) { flight.current = false; setBusy(false); } // a newer offer has its own state
     }
   };
+  const later = () => { const f = shown.current; if (f && !flight.current) close(f, "declined"); };
 
   return (
-    <PopupModal visible={open} transparent animationType="fade" onRequestClose={() => { if (!flight.current) close("declined"); }}>
+    <PopupModal visible={open} transparent animationType="fade" onRequestClose={later}>
       <View style={popupBackdrop}>
         {/* The sign-in panel's look (SignInRedesign): metal rim, dark card, display heading, mint and dark buttons. */}
         <LinearGradient colors={["#eef6fb", "#788790", "#343b40", "#69777e"]} locations={[0, 0.18, 0.55, 1]}
@@ -100,7 +117,7 @@ export function PasskeyOffer() {
             {message ? <Text role="status" style={[s.note, { color: C.white }]} testID="passkey-offer-message">{message}</Text> : null}
             <SignInAction label={busy ? "Setting up…" : "Set up now"} onPress={() => { void setUp(); }} disabled={busy}
               testID="passkey-offer-setup" />
-            <SignInAction passkey icon={false} label="Not now" onPress={() => close("declined")} disabled={busy}
+            <SignInAction passkey icon={false} label="Not now" onPress={later} disabled={busy}
               testID="passkey-offer-later" />
           </LinearGradient>
         </LinearGradient>

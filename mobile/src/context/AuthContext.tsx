@@ -39,6 +39,8 @@ export type User = {
 
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */
 export type SecondStep = { method: "totp" | "enrol"; ticket: string };
+/** A finished sign-in from the server. `passkey_offer`: this sign-in may be offered a passkey (#1308). */
+export type SignedIn = { token: string | null; user: User; passkey_offer?: boolean };
 
 type AuthContextType = {
   user: User | null;
@@ -50,8 +52,8 @@ type AuthContextType = {
   login: (email: string, password: string, headers?: Record<string, string>) => Promise<SecondStep | null>;
   passkeyLogin: () => Promise<void>;
   /** Store a session the server issued (after the code step) and enter the app. */
-  finishSignIn: (data: { token: string; user: User }, withPasskey?: boolean) => Promise<void>;
-  /** Signed in just now with a password (and code), not a passkey: the app may offer to set one up (#1308). */
+  finishSignIn: (data: SignedIn, withPasskey?: boolean) => Promise<void>;
+  /** The server said this sign-in may be offered a passkey (`passkey_offer`, #1308): the app may offer to set one up. */
   passkeyOffer: boolean;
   endPasskeyOffer: () => void;
   register: (payload: any) => Promise<void>;
@@ -168,15 +170,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  // `withPasskey`: this device signed in with a passkey, so it has one and is never offered another (#1308). Any other
-  // sign-in (password, then the code step if the account has one) may be offered one by PasskeyOffer.
-  const finishSignIn = useCallback(async (data: { token: string | null; user: User }, withPasskey = false) => {
+  // The server says whether this sign-in may be offered a passkey (#1308): one completed the account's full way (a
+  // dealer's password; an admin's or manager's password and code), never a test account that skipped its code, never a
+  // passkey sign-in. A passkey sign-in also means this device has one, so it is never offered another.
+  const finishSignIn = useCallback(async (data: SignedIn, withPasskey = false) => {
     await keepSession(data.token);
     dropUnfinished(data.user.id);
     setNotice(null);
     if (data.user?.role === "regional_manager") setActingDealership(null);
     if (withPasskey) await answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
-    setPasskeyOffer(!withPasskey);
+    setPasskeyOffer(!withPasskey && data.passkey_offer === true);
     setUser(data.user);
     if (data.user?.role !== "regional_manager") registerForPush();
   }, [registerForPush]);

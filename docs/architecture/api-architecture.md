@@ -946,7 +946,7 @@ The admin notification preview returns HTML with the TradeApp logo embedded as P
 
 ## Passkey offer after sign-in (#1308)
 
-No new route. The offer after a full sign-in uses the existing `POST /api/auth/passkeys/register/options` and `/register/verify`, which still need a sign-in in the last 10 minutes (428 otherwise) and still list the account's passkeys in `excludeCredentials`. The passkey is named for the device (for example "iPhone"), within the 60-character limit. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
+No new route. Every sign-in answer (`/api/auth/login`, the code and set-up steps, `/api/auth/passkey/verify`) carries `passkey_offer`: true after the account's full sign-in, false after a test account skipped its code or after a passkey sign-in. The offer after a full sign-in uses the existing `POST /api/auth/passkeys/register/options` and `/register/verify`, which still need a sign-in in the last 10 minutes (428 otherwise) and still list the account's passkeys in `excludeCredentials`. The passkey is named for the device (for example "iPhone"), within the 60-character limit. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
 ## Smaller responses for repeat reads (#1302)
 

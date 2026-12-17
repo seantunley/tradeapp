@@ -96,7 +96,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   documentation-governance:
-    name: documentation-governance
+    # On a draft this job is skipped under another name, so the required check of this name is missing (waiting),
+    # never a skipped job that counts as passing; marking the PR ready runs it under its real name (#1310 review).
+    name: ${{ github.event.pull_request.draft == true && 'documentation-governance (runs when ready)' || 'documentation-governance' }}
     needs: [validate]
     if: ${{ always() && github.event.pull_request.draft != true }}  # not on a draft (#1310)
     runs-on: ubuntu-24.04

@@ -1,7 +1,8 @@
 /**
  * The passkey offer after a password sign-in (#1308): shown once per account on a device that can hold a passkey,
  * Set up now registers straight away under the fresh session, Not now stops the question, and a device that already
- * has one says so instead of failing.
+ * has one says so instead of failing. Review: the offer belongs to one account and session; a sign-out or another
+ * account's sign-in during the device check, the device prompt or the server's answer leaves nothing behind.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -16,9 +17,27 @@ const mockStorage: Record<string, string> = {};
 jest.mock("@/src/api", () => ({ apiFetch: (p: string, i?: unknown) => mockApi(p, i) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: (...a: unknown[]) => mockToast(...a) } }));
 jest.mock("@/src/components/PopupModal", () => ({ PopupModal: ({ visible, children }: any) => (visible ? children : null) }));
+const mockAuth = { user: { id: "u1" } as { id: string } | null, passkeyOffer: true };
 jest.mock("@/src/context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "u1" }, passkeyOffer: true, endPasskeyOffer: mockEnd }),
+  useAuth: () => ({ ...mockAuth, endPasskeyOffer: mockEnd }),
 }));
+const { bumpAuthGeneration } = require("@/src/context/authGeneration");
+
+/** Sign out, or sign in as someone else (a new session), as AuthContext does: a new generation, a new user. */
+async function switchTo(user: { id: string } | null, view: { rerender: (el: any) => unknown }) {
+  bumpAuthGeneration();
+  mockAuth.user = user;
+  mockAuth.passkeyOffer = !!user;
+  await act(async () => { view.rerender(<PasskeyOffer />); });
+}
+
+/** A promise the test settles later. */
+function later<T>() {
+  let settle!: (v: T) => void;
+  let fail!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { settle = res; fail = rej; });
+  return { promise, settle, fail };
+}
 jest.mock("@/src/utils/storage", () => ({
   storage: {
     getItem: async (k: string, d: string) => mockStorage[k] ?? d,
@@ -39,6 +58,8 @@ describe("passkey offer after sign-in", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     for (const k of Object.keys(mockStorage)) delete mockStorage[k];
+    mockAuth.user = { id: "u1" };
+    mockAuth.passkeyOffer = true;
     mockPlatform.mockResolvedValue(true);
     mockApi.mockImplementation(async (path: string) =>
       path.endsWith("/options") ? { challenge_id: "c1", options: { challenge: "x" } } : { ok: true });
@@ -88,5 +109,46 @@ describe("passkey offer after sign-in", () => {
     await act(async () => { fireEvent.press(screen.getByTestId("passkey-offer-setup")); });
     await waitFor(() => expect(mockStorage["passkey.offer.u1"]).toBe("added"));
     expect(mockToast).toHaveBeenCalledWith("Already set up", expect.any(String));
+  });
+
+  test("signed out while the device check runs: the offer never opens", async () => {
+    const check = later<boolean>();
+    mockPlatform.mockReturnValue(check.promise);
+    const view = await render(<PasskeyOffer />);
+    await switchTo(null, view);
+    await act(async () => { check.settle(true); });
+    expect(screen.queryByTestId("passkey-offer")).toBeNull();
+  });
+
+  test("another account signs in during the device prompt: nothing is registered, recorded or shown for the first", async () => {
+    const prompt = later<unknown>();
+    mockCreate.mockReturnValue(prompt.promise);
+    const view = await render(<PasskeyOffer />);
+    await fireEvent.press(await screen.findByTestId("passkey-offer-setup"));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    await switchTo({ id: "u2" }, view);
+    await act(async () => { prompt.settle({ id: "cred" }); });
+    expect(mockApi.mock.calls.some(([p]) => p === "/api/auth/passkeys/register/verify")).toBe(false);
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(mockStorage["passkey.offer.u1"]).toBeUndefined();
+    // The second account gets its own offer, with nothing carried over from the first.
+    const setup = await screen.findByTestId("passkey-offer-setup");
+    expect(setup.props.accessibilityState?.disabled).toBe(false);
+    expect(screen.queryByTestId("passkey-offer-message")).toBeNull();
+  });
+
+  test("signed out while the server confirms: no toast, nothing recorded", async () => {
+    mockCreate.mockResolvedValue({ id: "cred" });
+    const verify = later<unknown>();
+    mockApi.mockImplementation((path: string) =>
+      path.endsWith("/options") ? Promise.resolve({ challenge_id: "c1", options: {} }) : verify.promise);
+    const view = await render(<PasskeyOffer />);
+    await fireEvent.press(await screen.findByTestId("passkey-offer-setup"));
+    await waitFor(() => expect(mockApi.mock.calls.some(([p]) => p === "/api/auth/passkeys/register/verify")).toBe(true));
+    await switchTo(null, view);
+    await act(async () => { verify.settle({ ok: true }); });
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(mockStorage["passkey.offer.u1"]).toBeUndefined();
+    expect(screen.queryByTestId("passkey-offer")).toBeNull();
   });
 });
