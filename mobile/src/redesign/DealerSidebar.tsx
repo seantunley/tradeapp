@@ -162,9 +162,9 @@ function AlertsLink({ onProfile }: { onProfile: () => void }) {
     <>
       <Pressable role="button" aria-haspopup="dialog" aria-expanded={open} testID="web-nav-alerts"
         accessibilityLabel={unread ? `Alerts, ${unread} unread` : "Alerts"} onPress={() => setOpen(o => !o)}
-        style={({ hovered }) => [sidebar.link, open ? sidebar.selected : hovered && sidebar.hover]}>
-        <Bell size={19} color={open ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
-        <Text style={[sidebar.label, open && sidebar.labelActive, { flex: 1 }]}>Alerts</Text>
+        style={({ hovered }) => [sidebar.link, (open || hovered) && sidebar.hover]}>
+        <Bell size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+        <Text style={[sidebar.label, { flex: 1 }]}>Alerts</Text>
         {unread ? <Text style={sidebar.count} testID="web-nav-alerts-count">{unread > 99 ? "99+" : unread}</Text> : null}
       </Pressable>
       {open ? <AlertsPanel desk left={DEALER_SIDEBAR_WIDTH} onClose={close} onProfile={onProfile} /> : null}

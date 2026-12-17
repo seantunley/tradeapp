@@ -196,7 +196,7 @@ const s = StyleSheet.create({
   panelPhone: { left: 0, right: 0 },
   head: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderBottomWidth: 1, borderColor: C.mist },
   headPhone: { paddingVertical: 16, paddingHorizontal: 20 },
-  h: { ...heading(600), flex: 1, lineHeight: 28, color: C.white, letterSpacing: 0.2 },
+  h: { ...heading(600), textTransform: "none", flex: 1, lineHeight: 28, color: C.white, letterSpacing: 0.2 },
   link: { ...body(600), fontSize: 13, lineHeight: 18, color: C.sand, textDecorationLine: "underline" },
   close: { width: 44, height: 44, borderWidth: 1.5, borderColor: C.mist, borderRadius: 999, alignItems: "center", justifyContent: "center" },
   scroll: { flex: 1 },
