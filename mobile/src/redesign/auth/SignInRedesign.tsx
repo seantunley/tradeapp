@@ -156,15 +156,17 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
           <View style={s.inputIcon} pointerEvents="none"><Mail size={20} color={silver} /></View>
         </View>
       </Labelled>
+      {/* The field comes first in the page (column-reverse draws it under its label), so Tab goes Email, Password,
+          then Forgot password (#1276). */}
       <View style={s.password}>
-        <View style={s.row}>
-          <Text style={s.label}>Password</Text>
-          <SignInLink label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
-        </View>
         <View style={s.field}>
           <PasswordField ref={passwordInput} value={x.password} onChangeText={x.setPassword} onSubmitEditing={x.signIn}
             accessibilityLabel="Password" autoComplete="current-password" returnKeyType="go" testID="login-password-input" style={s.input} />
           <View style={s.inputIcon} pointerEvents="none"><LockKeyhole size={19} color={silver} /></View>
+        </View>
+        <View style={s.row}>
+          <Text style={s.label}>Password</Text>
+          <SignInLink label="Forgot password?" onPress={() => x.router.push("/(auth)/forgot-password")} testID="login-forgot-password-link" />
         </View>
       </View>
       {x.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="login-error">{x.error}</Text> : null}
@@ -255,7 +257,7 @@ const s = StyleSheet.create({
   noticeText: { ...TYPE.textSm, fontSize: 15, color: "#f2ede6", flex: 1, maxWidth: 324 },
   label: { ...TYPE.textMd, ...body(700), color: C.white },
   field: { justifyContent: "center" },
-  password: { marginTop: -8 },
+  password: { marginTop: -8, flexDirection: "column-reverse" },
   input: { minHeight: 46, borderRadius: 9, borderWidth: 1, paddingLeft: 44, backgroundColor: "#0d1012" },
   inputIcon: { position: "absolute", left: 14 },
   button: { borderWidth: 1, borderRadius: 10, overflow: "hidden" },

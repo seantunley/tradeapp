@@ -37,7 +37,7 @@ from PIL import Image, ImageOps
 from core.db import db
 from core.media_refs import (HOLD_PREFIX, MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, is_hold,
                              keys as _keys)
-from core.storage import BLOBS, thumbnail
+from core.storage import BLOBS, list_photo as storage_list_photo, thumbnail
 from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
@@ -1287,6 +1287,51 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
     return moved
+
+
+LIST_PHOTO_RUN = "list-photo-front-quarter"  # #1275: in `migrations` once every car's list photo is right
+
+
+def _shown(entry) -> bool:
+    return isinstance(entry, dict) and ("display" in entry or "url" in entry)
+
+
+async def refresh_list_photos(batch: int = MOVE_BATCH) -> int:
+    """#1275: list photos made while Front came before Front Quarter. A car with both gets its list photo again, from
+    the Front Quarter display copy already stored (no original is read), once. Recorded when every car is done; a car
+    that fails is logged and the run isn't recorded, so the next start tries again. Returns the cars changed."""
+    if await db.migrations.find_one({"id": LIST_PHOTO_RUN}, {"_id": 0, "id": 1}):
+        return 0
+    changed, failed, last = 0, 0, ""
+    while rows := await db[MEDIA].find({"id": {"$gt": last}}, {"_id": 0, "id": 1, "photos": 1}) \
+            .sort("id", 1).limit(batch).to_list(batch):
+        last = rows[-1]["id"]
+        for row in rows:
+            slots = row["photos"]["slots"] if _photos_field(row.get("photos")) else {}
+            quarter = slots.get("front_quarter")
+            if not (_shown(quarter) and _shown(slots.get("front"))):
+                continue  # the old order chose the same photo
+            try:
+                if "url" in quarter:
+                    small = quarter["url"]
+                else:
+                    got = await BLOBS.get(quarter["display"]["key"])
+                    if got is None:
+                        raise LookupError("its Front Quarter display copy is missing")
+                    small = await asyncio.to_thread(storage_list_photo, got[0])
+                res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
+                                                      {"$set": {"thumbnail": small}})
+                changed += res.modified_count
+            except Exception:
+                failed += 1
+                logger.exception("list photo: %s keeps its Front photo; the next start tries again (#1275)", row["id"])
+    if not failed:
+        from core.util import now_utc
+        await db.migrations.update_one({"id": LIST_PHOTO_RUN}, {"$set": {"done_at": now_utc(), "cars": changed}},
+                                       upsert=True)
+    if changed:
+        logger.info("List photo now Front Quarter on %d cars (#1275)", changed)
+    return changed
 
 
 # ----------------------------------------------------------------------------- the way back (rollback)
