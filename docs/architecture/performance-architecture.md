@@ -199,7 +199,7 @@ Use 100 dealerships with 200 cars each and two offers per car as a planning case
 | --- | --- |
 | Home, 200 visits in one warm interval | The simulated store records 601 logical reads, including one shared make aggregate. The fixture checks dealership isolation. Above 5,000 matching cars or 25,000 placements the response can be partial. |
 | Waiting | The normal window holds 500 candidates plus one lookahead. Declined covers can return separately. Measure ranking cost and image bytes before enlarging any window. |
-| External listings | Same criteria share one in-flight read. A single process admits 12 distinct new searches, with two outbound requests per site at once and 600 outbound hops per hour. Record busy outcomes alongside latency. A fast refusal can otherwise look healthy. |
+| External listings | Same criteria share one in-flight read. Each process can hold 200 distinct searches, including 12 active, with two outbound requests per site at once and 600 outbound hops per hour. Measure completed, refused and abandoned work alongside queue and source time. |
 | Sign-in | Exercise password and second-factor peaks separately. Record hash queue refusals, pool wait, lock time and login p95. Preserve the hash cost and admission policy. |
 | Background work | Compare notification backlog age and throughput during commits. Check audit growth, scheduled copies and photo cache churn during a busy hour. |
 

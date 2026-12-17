@@ -277,6 +277,14 @@ After vehicle authorisation, the service overlaps catalogue drive lookup with th
 
 A request waiting for an active local pricing claim can resume when its owner completes. It rereads persisted state, including the claim, before deciding whether a result can be reused. A claim on another process still uses bounded polling. Reference reads join only while outstanding. Check separate years and conditions, cancellations and retries. Direct quote coordination remains process-local.
 
+## Live listing admission during bursts (#1302)
+
+Authorise the vehicle before starting market work. Two callers can share public search criteria, but each still applies its own vehicle comparison. A warm match needs no new site read. On a miss, one process holds at most 200 distinct outstanding searches. Up to 12 run and the remainder wait. Once the process is saturated an account with four outstanding searches cannot add more distinct searches. Duplicate callers can still join an existing search.
+
+The initiating request sets the shared job's queue deadline. A direct search can wait two seconds for admission. Independently loading market tiles can wait up to 20 seconds. Both share a 25-second budget for queue and source work. Once admitted the job rechecks the switch and charges the caller's search budget. Timeouts before admission spend no outbound request. Cancellation of the last waiter releases the work. A site refusal, pause, exhausted allowance or full queue can still prevent a result.
+
+The security operator can compare queue_wait and queue_full with source_read in market timings. The 429 measurement denotes refused work inside the service. The route may still return HTTP 200 with an unavailable result. Count both. These limits are local to one API process. Larger deployments need shared admission and source allowances before increasing replica count.
+
 ## Revision history
 
 | Date | Version | Change |
