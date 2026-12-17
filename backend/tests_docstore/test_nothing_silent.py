@@ -78,10 +78,10 @@ def test_records_logged_before_start_and_by_uvicorn_reach_the_system_log(monkeyp
 
 def test_the_console_masks_what_the_system_log_masks():
     import governance
-    record = logging.LogRecord("x", logging.WARNING, __file__, 1, "Resend send to %s failed for user %s",
+    record = logging.LogRecord("x", logging.WARNING, __file__, 1, "Email send to %s failed for user %s",
                                ("dealer@example.com", "3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90"), None)
     assert governance.ConsoleRedaction().filter(record) is True
-    assert record.getMessage() == "Resend send to d***@example.com failed for user 3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90"
+    assert record.getMessage() == "Email send to d***@example.com failed for user 3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90"
 
 
 def _console(logger_name="t.console"):

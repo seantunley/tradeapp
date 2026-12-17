@@ -24,19 +24,24 @@ def test_team_scope_and_projection(monkeypatch):
 def test_manager_invitation_and_access_preview(monkeypatch):
     async def scenario(api, tokens, db):
         await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DA", "DB"]})
-        import email_direct
         import governance
         import secrets
+        from core import util
+        from notifications import dispatch
         monkeypatch.setattr(governance, "_db", db)
         monkeypatch.setenv("APP_BASE_URL", "https://example.invalid")
-        monkeypatch.setattr(email_direct, "resend_configured", lambda: True)
+
+        async def ready():
+            return True
+
+        monkeypatch.setattr(dispatch, "email_ready", ready)
         mail = []
 
         async def send(**kwargs):
             mail.append(kwargs)
             return True
 
-        monkeypatch.setattr(email_direct, "send_via_resend", send)
+        monkeypatch.setattr(util, "send_email", send)
         path = "/api/admin/regional-managers"
         admin = auth(tokens["admin"])
         details = {"group_id": "G", "email": "manager@example.com", "first_name": "Regional", "last_name": "Test"}
@@ -59,7 +64,7 @@ def test_manager_invitation_and_access_preview(monkeypatch):
         async def fail_delivery(**kwargs):
             return False
 
-        monkeypatch.setattr(email_direct, "send_via_resend", fail_delivery)
+        monkeypatch.setattr(util, "send_email", fail_delivery)
         failed = await api.post(path, headers=admin, json={**details, "email": "undelivered@example.com"})
         assert failed.status_code == 201 and not failed.json()["invitation_sent"]
         pending = await db.users.find_one({"id": failed.json()["id"]})

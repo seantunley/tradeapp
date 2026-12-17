@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import re
 import logging
+import uuid
 from datetime import datetime, timezone
 
 from core import notify_outbox
@@ -108,6 +109,45 @@ async def _link(row: dict, kind: str, to: dict, dest: str, data: dict) -> str:
         await deliveries.move(row, "skipped", reason="setup_not_pending")
         raise Failed("skipped: setup_not_pending")
     return f"{base}/reset-password?token={token}"
+
+
+async def _email_provider():
+    """(provider, settings) for an email sent now, or None while email is paused, switched off, suspended or not set
+    up: the same checks a queued message passes, so the cockpit's switches cover every email."""
+    from notifications import enabled  # the package imports this module: read at send time, not import time
+    if not enabled():
+        return None
+    doc = await settings.load()
+    provider = settings.provider_for("email", doc)
+    if doc.get("dispatch_paused") or not ((doc.get("channels") or {}).get("email") or {}).get("enabled") \
+            or settings.suspended(provider, doc):
+        return None
+    cfg, _ = settings.active(provider, doc)
+    return (provider, cfg) if cfg else None
+
+
+async def email_ready() -> bool:
+    return await _email_provider() is not None
+
+
+async def send_email_now(*, to: str, subject: str, html: str) -> bool:
+    """One email outside the queue (a password reset, an invitation, the older outbox's email) through the provider
+    chosen in the cockpit. False when it can't go or the provider didn't take it; never raises. Not in the delivery
+    log: its caller keeps its own record (the outbox row, the response)."""
+    chosen = await _email_provider()
+    if chosen is None:
+        logger.warning("notifications: an email was not sent (email is paused, switched off or not set up)")
+        return False
+    provider, cfg = chosen
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+    try:
+        await ADAPTERS[provider].send(cfg, Message(delivery_id="direct-" + uuid.uuid4().hex, to=to, text=text,
+                                                   subject=subject, html=html))
+        return True
+    except Exception as e:  # noqa: BLE001 - a typed failure's fixed code, never the provider's text  # silent-ok: logged here; the caller gets False
+        logger.warning("notifications: an email via %s was not sent (%s)", provider,
+                       getattr(e, "code", type(e).__name__))
+        return False
 
 
 async def alert(provider: str, code: str) -> None:

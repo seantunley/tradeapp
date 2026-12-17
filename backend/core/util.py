@@ -2,7 +2,6 @@
 Kredo catalogue and the live ticker model."""
 import json
 import logging
-import os
 from threading import Lock
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
@@ -12,26 +11,11 @@ from pydantic import BaseModel
 from core.config import KREDO_SPECS_PATH
 
 
-async def send_email(
-    *,
-    to: str,
-    subject: str,
-    html: str,
-    from_name: Optional[str] = None,
-) -> bool:
-    """Fire-and-forget email dispatch via Resend (your own account; see
-    email_direct.py). Attachments are not supported — pass a PDF link in the
-    HTML body instead. Returns True on 2xx, False otherwise.
-    """
-    # Name kept for its call sites; it now sends through your own Resend account (email_direct.py).
-    from email_direct import resend_configured, send_via_resend
-    if not resend_configured():
-        logging.getLogger(__name__).warning("RESEND_API_KEY / EMAIL_FROM_ADDRESS not set — skipping an email")
-        return False
-    return await send_via_resend(
-        to=to, subject=subject, html=html,
-        from_name=(from_name or os.environ.get("EMAIL_FROM_NAME") or "TradeAPP").strip(),
-    )
+async def send_email(*, to: str, subject: str, html: str) -> bool:
+    """Send one email now through the email provider chosen in the cockpit (notifications.dispatch.send_email_now).
+    No attachments: link a PDF in the HTML instead. True when the provider took it; never raises."""
+    from notifications.dispatch import send_email_now
+    return await send_email_now(to=to, subject=subject, html=html)
 
 
 def now_utc() -> str:

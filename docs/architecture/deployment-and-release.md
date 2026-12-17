@@ -376,7 +376,7 @@ No migration: the email provider choice and the sealed server token are fields i
 
 Steps: deploy the API, then in Cockpit, Notifications install the Postmark server token with "Check connection and save" (it reads the Postmark server and proves only the token), send a test email through Postmark (the only proof of the sender domain and stream), then switch to Postmark with "Use for email" if the mail server was in use, and switch email on. `NOTIFICATIONS_ENABLED` stays false until producers move over, so only test messages are sent. The `POSTMARK_*` Railway variables in [`.env.example`](../../backend/.env.example) are optional and used only when an admin switches to them.
 
-Scope: only the notification layer (`notify.v1`) uses Postmark. The legacy `send_email` path (outbox email, password resets, support and other producers) still sends through Resend until stage 4 of #866 moves them, so keep the Resend key until then.
+Scope: every email uses the provider chosen in the cockpit: queued messages through `notify.v1`, and emails sent at once (outbox email, password resets, support and other producers) through `send_email_now` (#1297). Resend is removed.
 
 Pausing and draining: switching email off holds optional messages only; required ones (today the cockpit test) still go. To stop every send, use "Pause all sending" (`dispatch_paused`). Test messages queued by an older build carry the old pin format (without the provider name) and are skipped as `settings_changed` after the deploy; send a new test.
 

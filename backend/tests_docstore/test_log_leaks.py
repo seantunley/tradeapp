@@ -97,18 +97,25 @@ def test_mercedes_failures_log_no_provider_reply_or_key(monkeypatch, caplog):
 
 
 def test_a_failed_email_logs_neither_the_recipient_nor_the_body(monkeypatch, caplog):
-    import email_direct
-    real = httpx.AsyncClient
+    from types import SimpleNamespace
+    from notifications import dispatch
+    from notifications.channels.base import Refused
 
-    def refusing(**kwargs):
-        body = {"name": "validation_error", "message": "Invalid `to` field: canary.person@example.com"}
-        return real(transport=httpx.MockTransport(lambda req: httpx.Response(422, json=body)), **kwargs)
+    async def chosen():
+        return "postmark", object()
 
-    monkeypatch.setattr(email_direct.httpx, "AsyncClient", refusing)
-    monkeypatch.setenv("RESEND_API_KEY", "re_test")
-    monkeypatch.setenv("EMAIL_FROM_ADDRESS", "noreply@example.com")
-    with caplog.at_level(logging.WARNING):
-        sent = asyncio.run(email_direct.send_via_resend(to="canary.person@example.com", subject="s", html="h",
-                                                         from_name="TradeAPP"))
-    assert sent is False and "422" in caplog.text
-    assert "canary" not in caplog.text and "validation_error" not in caplog.text
+    async def refusing(cfg, msg):
+        raise ValueError("validation_error: Invalid `to` field: canary.person@example.com")
+
+    async def refused(cfg, msg):
+        raise Refused("recipient_refused")
+
+    monkeypatch.setattr(dispatch, "_email_provider", chosen)
+    for send, code in ((refusing, "ValueError"), (refused, "recipient_refused")):
+        monkeypatch.setitem(dispatch.ADAPTERS, "postmark", SimpleNamespace(send=send))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            sent = asyncio.run(dispatch.send_email_now(to="canary.person@example.com", subject="s",
+                                                       html="<p>canary body</p>"))
+        assert sent is False and code in caplog.text
+        assert "canary" not in caplog.text and "validation_error" not in caplog.text

@@ -29,7 +29,6 @@ def _report_configuration() -> None:
         logger.error("APP_BASE_URL is not set: password-reset e-mails will not be sent (the link is never built "
                      "from the request in production).")
     groups = {
-        "Email (Resend)": ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS"),
         "AI market analysis (OpenAI)": ("OPENAI_API_KEY",),
         "AI vision / OCR (Gemini)": ("GEMINI_API_KEY",),
         "Kredo market values and reports": ("KREDO_API_KEY",),
