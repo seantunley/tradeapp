@@ -44,7 +44,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `APP_BASE_URL` | Review classification | Private | Blank | Public URLs Required in production: password-reset links point here and nowhere else (never taken from the request). |
 | `PUBLIC_BASE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `CORS_ALLOWED_ORIGINS` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `TRADEAPP_ORIGIN_SECRET` | Yes / protect | Private | Secret / withheld | Cloudflare-to-Railway gate. Staged rollout: off until every API client and callback uses the Worker. Only GET/HEAD /api/operations/live and /ready stay directly open. A separate random secret (32+ printable ASCII chars, no spaces); never EXPO_PUBLIC_*. |
+| `TRADEAPP_ORIGIN_SECRET` | Yes / protect | Private | Secret / withheld | Cloudflare-to-Railway gate. Staged rollout: off until every API client and callback uses the Worker. Only GET/HEAD /api/operations/live and /ready stay directly open. A separate random secret (32+ printable ASCII chars, no spaces); never EXPO_PUBLIC_*. The gateway and the buyer-confirmation Worker (`tradeapp-outside-dev`, #991) both hold it, so a rotation updates both. |
 | `TRADEAPP_ORIGIN_MODE` | Review classification | Private | off | See source and feature-specific reference. |
 | `WEB_SESSION_COOKIE` | Review classification | Private | Blank | Enables per-credential HttpOnly web sessions for marked requests. Requires same-site HTTPS, the exact allowed app origin and forwarding of both session headers and every Set-Cookie response. Enable the API first. |
 | `EXPO_PUBLIC_WEB_SESSION_COOKIE` | Web build | Public | Blank | Only literal true selects cookies. A disabled API replies 409 to the cookie build. Use the [pairing and rollback checks](../deployment/web-session-cookie.md) before changing the build. |
@@ -491,6 +491,7 @@ Removed settings: `VERCEL_GIT_COMMIT_SHA`, `VERCEL_REGION`, `OPS_VERCEL_TOKEN`, 
 | 2026-12-16 | 2.38 | Kill switches over two settings and the Railway ids (#96). Only this section was checked. |
 | 2026-12-16 | 2.39 | `features.billing` reported to the app (#924). Only that section was checked. |
 | 2026-12-16 | 2.40 | Vercel settings removed (#1265). Only this section was checked. |
+| 2026-12-17 | 2.41 | The buyer-confirmation Worker holds the gate secret too; the confirmation origin and secret are set in development (#991). Only those two entries were checked. |
 
 
 ## Private cost dashboard · #1169
@@ -514,7 +515,7 @@ The [billing recovery workflow](../modules/backup-noc.md#independent-billing-rec
 
 ## External purchase settings (#991)
 
-The [outside sale feature](../modules/outside-sales.md) defaults to record-only operation. The API reads OUTSIDE_CONFIRMATION_ENABLED and OUTSIDE_REGISTRATION_ENABLED as independent opt-ins. A trusted bare HTTPS OUTSIDE_CONFIRMATION_ORIGIN isolates the guest page. Provision OUTSIDE_CONFIRMATION_SECRET privately as a dedicated random signing key of at least 32 bytes. Rotation invalidates open links, application grants and sessions. The optional application needs the ordinary APP_BASE_URL. No setting here confirms provider activation.
+The [outside sale feature](../modules/outside-sales.md) defaults to record-only operation. The API reads OUTSIDE_CONFIRMATION_ENABLED and OUTSIDE_REGISTRATION_ENABLED as independent opt-ins. A trusted bare HTTPS OUTSIDE_CONFIRMATION_ORIGIN isolates the guest page. Provision OUTSIDE_CONFIRMATION_SECRET privately as a dedicated random signing key of at least 32 bytes. Rotation invalidates open links, application grants and sessions. The optional application needs the ordinary APP_BASE_URL. No setting here confirms provider activation. In development (17 Dec 2026) OUTSIDE_CONFIRMATION_ORIGIN is https://tradeapp-outside-dev.infrastructure-040.workers.dev, served by the [buyer-confirmation Worker](../../infrastructure/cloudflare/outside-guest/worker.mjs), and OUTSIDE_CONFIRMATION_SECRET is set; OUTSIDE_CONFIRMATION_ENABLED is not set yet.
 
 ## Optional development backup controls (#1286)
 

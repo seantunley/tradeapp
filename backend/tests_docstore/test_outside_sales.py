@@ -20,22 +20,24 @@ PERSON = dict(name="Bayview Auto", person="Test Buyer", email="buyer@example.com
 
 async def setup(api, tokens, db, monkeypatch):
     from core import notify_outbox
-    from routes import outside_guest
-    for name in ("RESEND_API_KEY", "EMAIL_FROM_ADDRESS", "BULKSMS_TOKEN_ID", "BULKSMS_TOKEN_SECRET",
-                 "OUTSIDE_CONFIRMATION_SECRET"):
-        monkeypatch.setenv(name, secrets.token_hex(24))
+    from core import outside_sales as sales
+    monkeypatch.setenv("OUTSIDE_CONFIRMATION_SECRET", secrets.token_hex(24))
     monkeypatch.setenv("OUTSIDE_CONFIRMATION_ORIGIN", "https://guest.example.org")
     monkeypatch.setenv("OUTSIDE_CONFIRMATION_ENABLED", "true")
     monkeypatch.setattr(notify_outbox, "_nudge", lambda: None)
     monkeypatch.setattr(notify_outbox, "kick", lambda: None)
     messages = []
 
-    async def sms(phone, body):
-        assert phone == "+27821234567"
-        messages.append(re.search(r"\d{6}", body).group())
-        return True
+    async def channels():  # both channels set up in Notifications; the real read is tested on its own
+        return ("fake", "cfg") if sales.enabled() else None
 
-    monkeypatch.setattr(outside_guest, "_sms", sms)
+    async def sms(channel, to, text, **kwargs):
+        assert channel == "sms" and to == "+27821234567"
+        messages.append(re.search(r"\d{6}", text).group())
+        return "accepted"
+
+    monkeypatch.setattr(sales, "channels", channels)
+    monkeypatch.setattr(sales, "send", sms)
     h = auth(tokens["b"])
     assert (await api.get(BASE, headers=h)).status_code == 403
     await db.users.update_many({"role": "dealer"}, {"$set": {"is_manager": True}})
@@ -65,12 +67,16 @@ async def setup(api, tokens, db, monkeypatch):
 async def invite(api, db, monkeypatch):
     from core import outside_sales as sales
     emails = []
+    sms = sales.send
 
-    async def send(**kwargs):
-        emails.append(kwargs["html"])
-        return True
+    async def send(channel, to, text, **kwargs):
+        if channel == "sms":
+            return await sms(channel, to, text, **kwargs)
+        assert to == PERSON["email"] and kwargs["ref"] and kwargs["html_body"].count("#") == 1
+        emails.append(kwargs["html_body"])
+        return "accepted"
 
-    monkeypatch.setattr(sales.email_direct, "send_via_resend", send)
+    monkeypatch.setattr(sales, "send", send)
     job = await db.notify_outbox.find_one({"channel": sales.CHANNEL})
     assert PERSON["email"] not in str(job)
     assert await sales.deliver(job["to"], job["payload"])
@@ -129,18 +135,17 @@ def test_daily_retention_preserves_active_quotas(monkeypatch):
 def test_failed_sms_shows_remaining_attempts(monkeypatch):
     async def scenario(api, tokens, db):
         from core import outside_sales as sales
-        from routes import outside_guest
         await setup(api, tokens, db, monkeypatch)
         h, _ = await invite(api, db, monkeypatch)
         calls = []
 
-        async def refuse(phone, body):
-            calls.append(True)
-            return False
+        async def refuse(channel, to, text, **kwargs):
+            calls.append(channel)
+            return "retry" if len(calls) % 2 else "refused"
 
         stamp = sales.now()
         monkeypatch.setattr(sales, "now", lambda: stamp)
-        monkeypatch.setattr(outside_guest, "_sms", refuse)
+        monkeypatch.setattr(sales, "send", refuse)
         for message in ("2 attempts left", "1 attempt left", "No attempts left"):
             r = await api.post(GUEST + "sms", headers=h, json={})
             assert r.status_code == 503 and message in r.text, r.text
@@ -148,9 +153,172 @@ def test_failed_sms_shows_remaining_attempts(monkeypatch):
             stamp += timedelta(seconds=61)
         r = await api.post(GUEST + "sms", headers=h, json={})
         assert r.status_code == 429 and "new link" in r.text
-        assert len(calls) == 3
+        assert calls == ["sms"] * 3
         assert (await db.outside_sales.find_one({}))["access"]["count"] == 3
     run(monkeypatch, scenario)
+
+
+def test_send_uses_the_notification_providers(monkeypatch):
+    """send() goes through the admin's provider for the channel and keeps the dispatcher's failure rules."""
+    import notifications
+    from core import outside_sales as sales
+    from notifications import dispatch, settings
+    from notifications.channels.base import ConfigError, NotSubmitted, Refused, Uncertain
+    sent, alerts, state = [], [], {"ready": False, "fail": None, "paused": False, "suspended": False}
+
+    class Adapter:
+        @staticmethod
+        async def send(cfg, message):
+            sent.append((cfg, message))
+            if state["fail"]:
+                raise state["fail"]
+
+    async def load():  # one settings read; the provider's own settings stay valid throughout ("cfg")
+        on = {"enabled": state["ready"]}
+        return {"channels": {"email": on, "sms": on}, "dispatch_paused": state["paused"],
+                "health": {"fake": {"state": "needs_attention"}} if state["suspended"] else {}}
+
+    async def health(provider, status, code=None):
+        return True
+
+    async def alert(provider, code):
+        alerts.append((provider, code))
+
+    monkeypatch.setattr(notifications, "enabled", lambda: True)
+    monkeypatch.setattr(settings, "load", load)
+    monkeypatch.setattr(settings, "provider_for", lambda channel, doc: "fake")
+    monkeypatch.setattr(settings, "active", lambda provider, doc: ("cfg", ""))
+    monkeypatch.setattr(settings, "record_health", health)
+    monkeypatch.setattr(dispatch, "alert", alert)
+    monkeypatch.setitem(dispatch.ADAPTERS, "fake", Adapter)
+    monkeypatch.setenv("OUTSIDE_CONFIRMATION_SECRET", "k" * 32)
+    monkeypatch.setenv("OUTSIDE_CONFIRMATION_ORIGIN", "https://guest.example.org")
+    monkeypatch.setenv("OUTSIDE_CONFIRMATION_ENABLED", "true")
+
+    async def scenario():
+        assert not await sales.ready() and await sales.send("sms", "+27821234567", "code") == "retry" and not sent
+        state["ready"] = True
+        assert await sales.ready()
+        assert await sales.send("email", "b@example.com", "t", subject="s", html_body="<p>t</p>", ref="r") == "accepted"
+        assert sent[0][0] == "cfg" and sent[0][1].to == "b@example.com" and sent[0][1].html == "<p>t</p>"
+        outcomes = {}
+        for failure in (NotSubmitted("x"), ConfigError("bad_key"), Refused("x"), Uncertain("x"), RuntimeError()):
+            state["fail"] = failure
+            outcomes[type(failure).__name__] = await sales.send("sms", "+27821234567", "code")
+        assert outcomes == {"NotSubmitted": "retry", "ConfigError": "retry", "Refused": "refused",
+                            "Uncertain": "uncertain", "RuntimeError": "uncertain"}
+        assert alerts == [("fake", "bad_key")]
+        # #1277 review: paused or suspended with valid settings: not ready, and nothing reaches the provider.
+        state["fail"], before = None, len(sent)
+        for flag in ("paused", "suspended"):
+            state[flag] = True
+            assert not await sales.ready()
+            assert await sales.send("email", "b@example.com", "t", ref="r") == "retry"
+            state[flag] = False
+        assert len(sent) == before and await sales.ready()
+        monkeypatch.setenv("OUTSIDE_CONFIRMATION_ENABLED", "false")
+        assert not await sales.ready()
+
+    asyncio.run(scenario())
+
+
+def test_an_interrupted_invitation_is_never_sent_twice(monkeypatch):
+    """#1277 review: the provider took the email, then the status write failed. The next try finds the claim and
+    counts the email as sent: one provider call. A send the provider proved it never took is tried again."""
+    async def scenario(api, tokens, db):
+        from core import outside_sales as sales
+        await setup(api, tokens, db, monkeypatch)
+        calls, outcomes, fail = [], ["accepted"], {"on": True}
+
+        async def send(channel, to, text, **kwargs):
+            calls.append(channel)
+            return outcomes.pop(0)
+
+        real = sales.db
+
+        class Sales:
+            def __getattr__(self, name):
+                return getattr(real.outside_sales, name)
+
+            async def update_one(self, query, change, **kw):
+                if fail["on"] and "delivery" in change.get("$set", {}):
+                    fail["on"] = False
+                    raise RuntimeError("the database went away")
+                return await real.outside_sales.update_one(query, change, **kw)
+
+        class Db:
+            outside_sales = Sales()
+
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+        monkeypatch.setattr(sales, "send", send)
+        monkeypatch.setattr(sales, "db", Db())
+        job = await db.notify_outbox.find_one({"channel": sales.CHANNEL})
+        with pytest.raises(RuntimeError):
+            await sales.deliver(job["to"], job["payload"])
+        assert await sales.deliver(job["to"], job["payload"])  # the outbox's next try
+        assert calls == ["email"] and (await db.outside_sales.find_one({}))["delivery"] == "accepted"
+
+        # Proven not submitted: the claim is released, so the next try sends.
+        row = await db.outside_sales.find_one({})
+        await db.outside_sales.update_one({"_id": row["_id"]}, {"$set": {"delivery": "queued", "sending_at": None}})
+        outcomes[:] = ["retry", "accepted"]
+        assert not await sales.deliver(job["to"], job["payload"])
+        row = await db.outside_sales.find_one({})
+        assert row["delivery"] == "retrying" and row.get("sending_at") is None
+        assert await sales.deliver(job["to"], job["payload"])
+        assert calls == ["email"] * 3 and (await db.outside_sales.find_one({}))["delivery"] == "accepted"
+    run(monkeypatch, scenario)
+
+
+def test_a_refusal_stays_failed_and_nothing_is_claimed_before_it_can_send(monkeypatch):
+    """#1277 review. A refused invitation stays Failed when the outbox runs it again. A settings read that fails, or
+    SMS switched off after the request was made, takes no claim and sends nothing; once both work it sends once."""
+    async def scenario(api, tokens, db):
+        import notifications
+        from core import outside_sales as sales
+        from notifications import settings
+        real_channels = sales.channels
+        await setup(api, tokens, db, monkeypatch)
+        calls, outcomes, state = [], [], {"fail": 0, "sms": True}
+
+        async def send(channel, to, text, **kwargs):
+            calls.append(kwargs.get("use"))
+            return outcomes.pop(0)
+
+        async def load():
+            if state["fail"]:
+                state["fail"] -= 1
+                raise RuntimeError("settings unreadable for a moment")
+            return {"channels": {"email": {"enabled": True}, "sms": {"enabled": state["sms"]}}}
+
+        monkeypatch.setattr(sales, "send", send)
+        monkeypatch.setattr(sales, "channels", real_channels)  # the real single read, over fake settings
+        monkeypatch.setattr(notifications, "enabled", lambda: True)
+        monkeypatch.setattr(settings, "load", load)
+        monkeypatch.setattr(settings, "provider_for", lambda channel, doc: "fake")
+        monkeypatch.setattr(settings, "active", lambda provider, doc: ("cfg", ""))
+        job = await db.notify_outbox.find_one({"channel": sales.CHANNEL})
+        to, payload = job["to"], job["payload"]
+        sale = lambda: db.outside_sales.find_one({}, {"_id": 0, "delivery": 1, "sending_at": 1})  # noqa: E731
+
+        state["fail"] = 1  # the settings read fails: no claim, nothing sent
+        with pytest.raises(RuntimeError):
+            await sales.deliver(to, payload)
+        unread = await sale()
+        state["sms"] = False  # SMS switched off after the request was made: held, nothing sent
+        assert not await sales.deliver(to, payload)
+        held = await sale()
+        state["sms"], outcomes[:] = True, ["refused"]
+        assert await sales.deliver(to, payload)  # both work again: one send, refused
+        assert await sales.deliver(to, payload)  # the outbox runs it again before its acknowledgement
+        return calls, unread, held, await sale()
+
+    calls, unread, held, final = run(monkeypatch, scenario)
+    assert unread.get("sending_at") is None and held.get("sending_at") is None and held["delivery"] == "retrying"
+    assert calls == [("fake", "cfg")]  # one provider call, with the settings resolved before the claim
+    assert final["delivery"] == "failed"  # never turned into Sent
 
 
 @pytest.mark.parametrize("match", [True, False])

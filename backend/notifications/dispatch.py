@@ -151,6 +151,11 @@ async def handle(to, payload: dict) -> bool:
     if not spec.get("required") and not ((doc.get("channels") or {}).get(row["channel"]) or {}).get("enabled"):
         await _wait(row, "channel_off")
     if settings.suspended(provider, doc):
+        # This message's own try suspended the provider: it keeps that real failure while the same provider stays
+        # suspended for it, so the log doesn't turn a failed send back into plain Waiting (#1277 review).
+        code = ((doc.get("health") or {}).get(provider) or {}).get("code")
+        if row["status"] == "deferred" and row.get("provider") == provider and code and row.get("reason") == code:
+            raise Defer(code, WAIT_S)
         await _wait(row, "needs_attention")
     cfg, state = settings.active(provider, doc)
     if cfg is None:

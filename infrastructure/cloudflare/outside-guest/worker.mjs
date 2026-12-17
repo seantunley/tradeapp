@@ -1,0 +1,56 @@
+// The buyer's purchase-confirmation address (#991): its own origin, serving only the guest page, its two fonts and
+// its five POST steps. Nothing else of the API is reachable here, and nothing is cached. Steps:
+// docs/modules/outside-sales.md, "Activation and rollback".
+export const BACKEND = "https://tradeapp-api-development.up.railway.app";
+const PAGE = /^\/api\/outside-guest\/(?:fonts\/(?:antonio|schibsted-grotesk)-latin\.woff2)?$/;
+const STEP = /^\/api\/outside-guest\/(?:exchange|sms|verify|answer|stop)$/;
+// Origin goes through unchanged: the API accepts a step only from the configured confirmation origin.
+const KEEP = ["accept", "accept-language", "content-type", "origin", "user-agent"];
+const COOKIE = "__Host-outside";
+
+const plain = (status, text) => new Response(text, {
+  status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+});
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const read = request.method === "GET" || request.method === "HEAD";
+    if (!(read && PAGE.test(url.pathname)) && !(request.method === "POST" && STEP.test(url.pathname))) {
+      return plain(404, "Not found");
+    }
+    const ip = request.headers.get("CF-Connecting-IP");
+    if (!env.TRADEAPP_ORIGIN_SECRET || !ip || !env.GUEST_LIMITER) return plain(503, "Unavailable");
+    let allowed = false;
+    try {
+      allowed = (await env.GUEST_LIMITER.limit({ key: ip })).success;
+    } catch {
+      return plain(503, "Unavailable");
+    }
+    if (!allowed) return plain(429, "Too many requests. Wait a minute and try again.");
+
+    const headers = new Headers();
+    for (const name of KEEP) if (request.headers.has(name)) headers.set(name, request.headers.get(name));
+    // Only this page's own cookie reaches the API.
+    const own = (request.headers.get("cookie") || "").split(/;\s*/).find((c) => c.startsWith(COOKIE + "="));
+    if (own) headers.set("cookie", own);
+    headers.set("X-TradeApp-Origin-Secret", env.TRADEAPP_ORIGIN_SECRET);
+    headers.set("X-TradeApp-Client-IP", ip);
+
+    let response;
+    try {
+      // The query string is dropped: the invitation travels in the fragment, which never leaves the browser.
+      response = await fetch(BACKEND + url.pathname, {
+        method: request.method, headers, body: read ? undefined : request.body, redirect: "manual",
+      });
+    } catch {
+      return plain(502, "Unavailable");
+    }
+    if (response.status >= 300 && response.status < 400) return plain(502, "Unavailable");
+    const out = new Headers(response.headers);
+    out.set("Cache-Control", "no-store");
+    out.set("CDN-Cache-Control", "no-store");
+    out.set("Cloudflare-CDN-Cache-Control", "no-store");
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: out });
+  },
+};
