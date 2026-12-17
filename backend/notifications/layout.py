@@ -102,10 +102,12 @@ class _Plain(HTMLParser):
         super().__init__()
         self.parts = []
         self.href = ""
+        self.start = 0
 
     def handle_starttag(self, tag, attrs):
         if tag == "a":
             self.href = dict(attrs).get("href") or ""
+            self.start = len(self.parts)
         elif tag in ("br", "li", "tr", "p"):
             self.parts.append("\n")
         elif tag in ("td", "th"):
@@ -113,7 +115,8 @@ class _Plain(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == "a" and self.href:
-            self.parts.append(f" ({self.href})")
+            if "".join(self.parts[self.start:]).strip() != self.href:  # a bare address isn't repeated
+                self.parts.append(f" ({self.href})")
             self.href = ""
         elif tag in ("p", "tr"):
             self.parts.append("\n")

@@ -19,6 +19,7 @@ import re
 import logging
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 
 from core import notify_outbox
 from core.db import db
@@ -111,43 +112,110 @@ async def _link(row: dict, kind: str, to: dict, dest: str, data: dict) -> str:
     return f"{base}/reset-password?token={token}"
 
 
-async def _email_provider():
-    """(provider, settings) for an email sent now, or None while email is paused, switched off, suspended or not set
-    up: the same checks a queued message passes, so the cockpit's switches cover every email."""
+class _Unavailable(Exception):
+    """Email can't go now: the layer is off, sending is paused, email is switched off, or the provider is suspended
+    or not set up."""
+
+
+async def _prepare(to: str, subject: str, html: str, text: Optional[str]):
+    """(provider, its settings, the settings row, the message). Raises _Unavailable, or whatever reading the
+    settings raised. The same checks a queued message passes, so the cockpit's switches cover every email."""
     from notifications import enabled  # the package imports this module: read at send time, not import time
     if not enabled():
-        return None
+        raise _Unavailable()
     doc = await settings.load()
     provider = settings.provider_for("email", doc)
     if doc.get("dispatch_paused") or not ((doc.get("channels") or {}).get("email") or {}).get("enabled") \
             or settings.suspended(provider, doc):
-        return None
+        raise _Unavailable()
     cfg, _ = settings.active(provider, doc)
-    return (provider, cfg) if cfg else None
+    if cfg is None:
+        raise _Unavailable()
+    # The branded page and its signed text part (#1298); a caller's own text part is signed the same way.
+    plain, page = layout.direct(subject, html)
+    message = Message(delivery_id="direct-" + uuid.uuid4().hex, to=to, text=layout.signed(text) if text else plain,
+                      subject=subject, html=page)
+    return provider, cfg, doc, message
+
+
+async def _submit(provider: str, cfg, doc: dict, message: Message) -> None:
+    """The adapter's send, with its typed failure raised as is. A configuration error suspends the provider and
+    alerts once, as for a queued message. From here on the provider may have the message (notify_outbox.may_have_sent)."""
+    notify_outbox.may_have_sent()
+    try:
+        await ADAPTERS[provider].send(cfg, message)
+    except ConfigError as e:
+        try:
+            if await settings.record_health(provider, "needs_attention", e.code):
+                await alert(provider, e.code)
+        except Exception:  # noqa: BLE001 - the send already failed; that is what the caller hears  # silent-ok: logged here
+            logger.exception("notifications: %s could not be marked as needing attention", provider)
+        raise
+    if ((doc.get("health") or {}).get(provider) or {}).get("state") != "ok":
+        try:
+            await settings.record_health(provider, "ok")
+        except Exception:  # noqa: BLE001 - the email went; only the health mark is late  # silent-ok: logged here
+            logger.warning("notifications: %s's health could not be marked ok", provider)
 
 
 async def email_ready() -> bool:
-    return await _email_provider() is not None
-
-
-async def send_email_now(*, to: str, subject: str, html: str) -> bool:
-    """One email outside the queue (a password reset, an invitation, the older outbox's email) through the provider
-    chosen in the cockpit. False when it can't go or the provider didn't take it; never raises. Not in the delivery
-    log: its caller keeps its own record (the outbox row, the response)."""
-    chosen = await _email_provider()
-    if chosen is None:
-        logger.warning("notifications: an email was not sent (email is paused, switched off or not set up)")
-        return False
-    provider, cfg = chosen
+    """For a caller that must know before it commits (a regional invitation). False when email can't go or its
+    settings can't be read."""
     try:
-        text, html = layout.direct(subject, html)
-        await ADAPTERS[provider].send(cfg, Message(delivery_id="direct-" + uuid.uuid4().hex, to=to, text=text,
-                                                   subject=subject, html=html))
+        await _prepare("", "", "", "")
+        return True
+    except _Unavailable:
+        return False
+    except Exception as e:  # noqa: BLE001 - the caller answers 503  # silent-ok: logged here
+        logger.warning("notifications: the email settings could not be read (%s)", type(e).__name__)
+        return False
+
+
+async def send_email_now(*, to: str, subject: str, html: str, text: Optional[str] = None) -> bool:
+    """One email outside the queue (a password reset, an invitation, a notice to support) through the provider chosen
+    in the cockpit. True when the provider took it. False when it can't go, its settings can't be read or the
+    provider didn't take it; never raises. Logs only a fixed reason, never the recipient or the provider's text. Not
+    in the delivery log: its caller keeps its own record."""
+    try:
+        provider, cfg, doc, message = await _prepare(to, subject, html, text)
+    except _Unavailable:
+        logger.warning("notifications: an email was not sent (email is off, paused, suspended or not set up)")
+        return False
+    except Exception as e:  # noqa: BLE001 - the caller gets False  # silent-ok: logged here
+        logger.warning("notifications: an email was not sent; its settings could not be read (%s)", type(e).__name__)
+        return False
+    try:
+        await _submit(provider, cfg, doc, message)
         return True
     except Exception as e:  # noqa: BLE001 - a typed failure's fixed code, never the provider's text  # silent-ok: logged here; the caller gets False
         logger.warning("notifications: an email via %s was not sent (%s)", provider,
                        getattr(e, "code", type(e).__name__))
         return False
+
+
+async def send_email_queued(*, to: str, subject: str, html: str, text: Optional[str] = None) -> bool:
+    """For the older outbox's email senders (outbox email, saved-search matches, weekly summaries): the provider's
+    outcome in the outbox's terms.
+    - Not sent (email unavailable, settings unreadable, NotSubmitted, or a configuration error, which also suspends
+      the provider): Retry. The row gives up after its attempts (about three hours) rather than going out days late.
+    - Refused for good: Failed.
+    - Maybe taken (Uncertain; and, through may_have_sent, the worker deadline or any unexpected error once the adapter
+      has started): held as failed, never sent again."""
+    try:
+        provider, cfg, doc, message = await _prepare(to, subject, html, text)
+    except _Unavailable:
+        raise Retry("email_unavailable") from None
+    except Exception as e:  # noqa: BLE001 - nothing was submitted: safe to try again
+        raise Retry(f"email_settings_unreadable: {type(e).__name__}") from None
+    try:
+        await _submit(provider, cfg, doc, message)
+    except (NotSubmitted, ConfigError) as e:
+        raise Retry(e.code) from None
+    except Refused as e:
+        raise Failed(e.code) from None
+    except Uncertain as e:
+        raise Failed(f"held: {e.code}") from None
+    return True
 
 
 async def alert(provider: str, code: str) -> None:

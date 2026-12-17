@@ -99,10 +99,10 @@ def test_mercedes_failures_log_no_provider_reply_or_key(monkeypatch, caplog):
 def test_a_failed_email_logs_neither_the_recipient_nor_the_body(monkeypatch, caplog):
     from types import SimpleNamespace
     from notifications import dispatch
-    from notifications.channels.base import Refused
+    from notifications.channels.base import Message, Refused
 
-    async def chosen():
-        return "postmark", object()
+    async def chosen(to, subject, html, text):
+        return "postmark", object(), {"health": {"postmark": {"state": "ok"}}}, Message("d", to, "t", subject, html)
 
     async def refusing(cfg, msg):
         raise ValueError("validation_error: Invalid `to` field: canary.person@example.com")
@@ -110,7 +110,7 @@ def test_a_failed_email_logs_neither_the_recipient_nor_the_body(monkeypatch, cap
     async def refused(cfg, msg):
         raise Refused("recipient_refused")
 
-    monkeypatch.setattr(dispatch, "_email_provider", chosen)
+    monkeypatch.setattr(dispatch, "_prepare", chosen)
     for send, code in ((refusing, "ValueError"), (refused, "recipient_refused")):
         monkeypatch.setitem(dispatch.ADAPTERS, "postmark", SimpleNamespace(send=send))
         caplog.clear()
