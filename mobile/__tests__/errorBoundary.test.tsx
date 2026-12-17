@@ -7,7 +7,7 @@ import { Text } from "react-native";
 import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
-import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
+import { ErrorBoundary, isStaleCode, reloadAllowed } from "@/src/components/feedback/ErrorBoundary";
 import * as report from "@/src/utils/reportError";
 
 function Screen({ broken }: { broken: () => boolean }) {
@@ -56,5 +56,31 @@ describe("the crash screen", () => {
     expect(screen.getByTestId("app-crashed-message")).toHaveTextContent(/Close the app completely/);
     expect(screen.queryByTestId("app-crashed-restart")).toBeNull();
     expect(reported).toHaveBeenCalledWith("unhandled", expect.anything(), { action: "restart after a crash" });
+  });
+});
+
+describe("screen code from an older web version (#1284)", () => {
+  test("only code-loading failures count, never an ordinary screen error", () => {
+    expect(isStaleCode(Object.assign(new Error("Loading module https://x/_expo/static/js/web/a.js failed."), { name: "AsyncRequireError" }))).toBe(true);
+    expect(isStaleCode(new Error("Loading module https://x/_expo/static/js/web/a.js failed.\n(error: …)"))).toBe(true);
+    expect(isStaleCode(new Error('Requiring unknown module "2302".'))).toBe(true);
+    expect(isStaleCode(new Error("Cannot read properties of undefined (reading 'filter')"))).toBe(false);
+    expect(isStaleCode(null)).toBe(false);
+  });
+
+  test("the reload happens at most once a minute, and never without storage", () => {
+    const store: Record<string, string> = {};
+    const g = globalThis as any;
+    const had = g.window;
+    g.window = { sessionStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } } };
+    try {
+      expect(reloadAllowed(1_000_000)).toBe(true);
+      expect(reloadAllowed(1_030_000)).toBe(false);  // a second failure right after the reload: show the error
+      expect(reloadAllowed(1_061_000)).toBe(true);
+      g.window = { sessionStorage: { getItem: () => { throw new Error("blocked"); }, setItem: () => {} } };
+      expect(reloadAllowed(2_000_000)).toBe(false);
+    } finally {
+      g.window = had;
+    }
   });
 });

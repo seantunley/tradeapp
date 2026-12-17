@@ -141,9 +141,15 @@ def require_main_tip(revision):
     # Check before writing even a started receipt, so a retry cannot mask a newer result.
     require(RELEASE.fullmatch(revision), "Invalid archive revision")
     ref = "refs/heads/main"
+    # The repository is private (owner, 17 Dec 2026): the job's own token, through git's environment config so it is
+    # never on a command line.
+    token = os.environ.get("GITHUB_TOKEN", "")
+    auth = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+            "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()
+            } if token else {}
     line = subprocess.check_output(
         ["git", "ls-remote", "--exit-code", "https://github.com/seantunley/tradeapp.git", ref],
-        text=True, timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        text=True, timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **auth})
     require(line.split() == [revision, ref], "Archive revision is no longer the tip of main")
 
 
