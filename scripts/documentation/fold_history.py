@@ -1,32 +1,41 @@
 """Fold pending revision-history rows into their documents.
 
-A pull request writes its history rows to its own file, docs/history/pending/<branch>.tsv, instead of the end of each
-document's history table, so two open pull requests never collide on the same table tail. Each line is
-`<document path><TAB><table row>`. A `{version}` in the row becomes the next version after the table's last row
-(3.57 -> 3.58, 3.126 -> 3.127). This appends every row to the table under the document's last heading that mentions
-history, files in name order and lines in order, then deletes the folded files. Nothing is written if any row can't be
-placed. Run it from the repository root in a docs-only pull request (no tests run for those), and before a technical
-pack build.
+A pull request writes its history rows to its own file, docs/history/pending/<branch>.tsv (a slash in the branch name
+makes a folder: ci/fewer-runs -> pending/ci/fewer-runs.tsv), instead of the end of each document's history table, so
+two open pull requests never collide on the same table tail. Each line is `<document path><TAB><table row>`, the path
+relative to the repository root and inside docs/. A `{version}` in the row becomes the next version after the table's
+last row (3.57 -> 3.58, 3.126 -> 3.127). This appends every row to the table in the section under the document's last
+heading that mentions history, files in path order and lines in order, then deletes the folded files.
+
+Every row is checked and every document built in memory before anything is written: one bad row folds nothing. The
+new documents are then written to temporary files beside them and swapped in one by one, and the pending files are
+deleted only after every swap. A failure during the swaps (a full disk, a locked file) can leave some documents
+updated with their pending files still present: restore the documents with `git checkout -- docs` before re-running,
+or the rows are added twice. Run it from the repository root in a docs-only pull request (no tests run for those),
+and before a technical pack build.
 
     python scripts/documentation/fold_history.py
 """
+import os
 import re
 import sys
 from pathlib import Path
 
 PENDING = Path("docs/history/pending")
+_HEADING = re.compile(r"#+ ")
 
 
 def _table_end(lines, path):
-    """Index after the last row of the table under the last heading that mentions history."""
+    """Index after the last row of the table in the section under the last heading that mentions history."""
     heads = [i for i, line in enumerate(lines) if re.match(r"#+ .*history", line, re.I)]
     if not heads:
         raise ValueError(f"{path}: no history heading")
-    rows = [i for i in range(heads[-1] + 1, len(lines)) if lines[i].startswith("|")]
+    stop = next((i for i in range(heads[-1] + 1, len(lines)) if _HEADING.match(lines[i])), len(lines))
+    rows = [i for i in range(heads[-1] + 1, stop) if lines[i].startswith("|")]
     if not rows:
-        raise ValueError(f"{path}: no history table")
+        raise ValueError(f"{path}: its history section has no table (a prose history can't take rows)")
     end = rows[0]
-    while end < len(lines) and lines[end].startswith("|"):
+    while end < stop and lines[end].startswith("|"):
         end += 1
     return end
 
@@ -39,29 +48,52 @@ def _next_version(last_row, path):
     return f"{match[1]}.{int(match[2]) + 1}"
 
 
+def _document(root, docs_dir, raw, where):
+    """The document's canonical path relative to the root; refuses anything that isn't a Markdown file in docs/."""
+    if not raw or Path(raw).is_absolute():
+        raise ValueError(f"{where}: {raw!r} must be a path relative to the repository root")
+    target = (root / raw).resolve()
+    if docs_dir not in target.parents or target.suffix != ".md" or not target.is_file():
+        raise ValueError(f"{where}: {raw!r} is not a Markdown file inside docs/")
+    return target.relative_to(root).as_posix()
+
+
 def fold(root="."):
-    root = Path(root)
-    files = sorted((root / PENDING).glob("*.tsv"))
+    root = Path(root).resolve()
+    docs_dir = root / "docs"
+    pending = root / PENDING
+    files = sorted(pending.rglob("*.tsv"), key=lambda f: f.relative_to(pending).as_posix())
     docs = {}
     for file in files:
+        name = file.relative_to(pending).as_posix()
+        if file.is_symlink() or pending not in file.resolve().parents:
+            raise ValueError(f"{name}: a pending file must be a plain file inside {PENDING.as_posix()}")
         for n, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
                 continue
-            path, sep, row = line.partition("\t")
+            raw, sep, row = line.partition("\t")
             if not sep or not row.strip().startswith("|"):
-                raise ValueError(f"{file.name}:{n}: expected <document path><TAB><table row>")
-            if path not in docs:
-                if not (root / path).is_file():
-                    raise ValueError(f"{file.name}:{n}: {path} does not exist")
+                raise ValueError(f"{name}:{n}: expected <document path><TAB><table row>")
+            path = _document(root, docs_dir, raw, f"{name}:{n}")
+            if path not in docs:  # one copy per document, however the path was spelled
                 docs[path] = (root / path).read_text(encoding="utf-8").split("\n")
             lines = docs[path]
             end = _table_end(lines, path)
             if "{version}" in row:
                 row = row.replace("{version}", _next_version(lines[end - 1], path))
             lines.insert(end, row.strip())
-    for path, lines in docs.items():
-        with open(root / path, "w", encoding="utf-8", newline="") as f:
-            f.write("\n".join(lines))
+    staged = []
+    try:
+        for path, lines in docs.items():
+            staged.append((root / f"{path}.fold-tmp", root / path))
+            with open(staged[-1][0], "w", encoding="utf-8", newline="") as f:
+                f.write("\n".join(lines))
+    except OSError:
+        for temp, _ in staged:
+            temp.unlink(missing_ok=True)
+        raise
+    for temp, target in staged:
+        os.replace(temp, target)
     for file in files:
         file.unlink()
     return sorted(docs)

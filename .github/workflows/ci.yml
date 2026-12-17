@@ -36,29 +36,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Web export rule tests (a move out of mobile/ or a failed comparison must never skip the export)
-        run: node --test .github/scripts/web-export-needed.test.mjs
+      - name: Change rule tests (a move out of code, a deletion or a failed comparison must never skip a job)
+        run: node --test .github/scripts/web-export-needed.test.mjs .github/scripts/ci-changes.test.mjs
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          backend=true; app=true; web=true; files=""
-          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only "$BASE...$HEAD") && [ -n "$files" ]; then
-            if ! printf '%s\n' "$files" | grep -qvE '^mobile/' && ! printf '%s\n' "$files" | grep -qE '^mobile/assets/'; then
-              backend=false
-            fi
-            # The web export (#1171) is skipped only on a proven empty diff under mobile/. A path-scoped diff, not
-            # the name list above: a file moved out of mobile/ is listed there under its new folder only.
-            web=$(sh .github/scripts/web-export-needed.sh "$BASE" "$HEAD")
-            if ! git diff --quiet "$BASE...$HEAD" -- infrastructure/cloudflare/web/ .github/workflows/ci.yml; then web=true; fi
-            if ! printf '%s\n' "$files" | grep -qvE '^docs/'; then backend=false; app=false; web=false; fi
-          fi
-          echo "backend=$backend" >> "$GITHUB_OUTPUT"
-          echo "app=$app" >> "$GITHUB_OUTPUT"
-          echo "web=$web" >> "$GITHUB_OUTPUT"
-          echo "backend tests needed: $backend; app tests needed: $app; web export needed: $web"; printf '%s\n' "$files"
+          if [ "$EVENT" != pull_request ]; then BASE=""; HEAD=""; fi
+          sh .github/scripts/ci-changes.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
 
   backend:
     # The one stable "backend" check (#666 review): green when the changes job succeeded and said app-only (#667), else
