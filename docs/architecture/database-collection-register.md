@@ -168,6 +168,10 @@ Every collection in this register is written only with the audit hook installed,
 
 [The startup worker](../../backend/core/make_popularity.py) reads the existing submissions, cover_offers and cover_vehicle_views collections. Its result is held in memory. Single-make edits write the existing cover_preferences row under the users lock. There is no new collection or expansion of the audit payload.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+`submissions.thumbnail`: the Front Quarter photo when there is one (#1275), then Front and the rest in the app's photo order. `migrations` gains the row `list-photo-front-quarter`, a checkpoint: `after` (the last car scanned), `failed` (car IDs to retry, normally empty), `cars` (cars changed so far) and `done_at` once none is left failing (#1277 review).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -208,6 +212,8 @@ Every collection in this register is written only with the audit hook installed,
 | 2026-12-16 | 3.31 | Legacy dealer link writes (#363 review). Only this section was checked. |
 | 2026-12-16 | 3.32 | Writes to registered collections need the audit hook or a named opt-out (#324). Only this section was checked. |
 | 2026-12-16 | 3.33 | Dealer application records: `needs_info`, questions and answers, the draft's one-time link and code fields (#724, #727). Only that section was checked. |
+| 2026-12-17 | 3.34 | `submissions.thumbnail` order and the `list-photo-front-quarter` row (#1275). Only this section was checked. |
+| 2026-12-17 | 3.35 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.36 | `outside_sales.sending_at`, the invitation's send claim (#991, #1277 review). Only the outside sales paragraph was checked. |
 
 ## Outside purchase records (#991)

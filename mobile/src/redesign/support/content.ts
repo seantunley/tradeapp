@@ -23,12 +23,35 @@ export const GUIDES: readonly Guide[] = [
     "Work through the steps: vehicle, service history and plans, condition and photos, then recon.",
     "Choose how long the vehicle stays in the live feed (14 days unless you change it), check the details and submit.",
   ] },
+  { topic: "Getting started", title: "Change a vehicle you loaded", icon: "edit", summary: "Correct the details of a vehicle still in progress.", steps: [
+    "Open My Valuations and select Edit beside Open on the vehicle.",
+    "Change the details and select Save changes.",
+    "Saving loads the vehicle again as a new version with a new TransUnion value. Its active covers are cancelled, and it goes back into the live feed for its days.",
+  ] },
   { topic: "Covers", title: "Compare covers and record the outcome", icon: "submissions", summary: "Choose any cover, or record what happened instead.", steps: [
     "Open the vehicle in My Valuations.",
     "Compare the covers. Each one shows the dealer and dealership. On a computer, select Contact to call or WhatsApp them; on a phone, the Call and WhatsApp buttons are on the cover.",
     "Choose Deal Done and pick the buyer: any covering dealer, a dealer outside TradeAPP, or Kept for my stock.",
     "If nothing came of it, choose No Deal Done and give the reason.",
     "Made a mistake? Select Change outcome to open it again.",
+  ] },
+  { topic: "Covers", title: "Record a sale outside TradeAPP", icon: "user", summary: "Managers: record the price, the reason and the buyer.", steps: [
+    "Open the vehicle and choose Deal Done, then A dealer outside TradeAPP.",
+    "Enter the agreed price in whole rand, including VAT where it applies, and choose why it sold outside TradeAPP.",
+    "Select the buying dealer from your External dealers, or add them. This is optional, but it builds their purchase history.",
+    "Select Review sale, check the details and save.",
+    "Details wrong? On the vehicle, select Correct sale, or Change outcome to open it again.",
+  ] },
+  { topic: "Covers", title: "Keep your external dealers", icon: "user", summary: "Managers: a private list of the dealers you sell to outside TradeAPP.", steps: [
+    "On a computer, open Settings in the menu, then External dealers. On a phone, open More, then External dealers.",
+    "Select + Add dealer. Enter the dealership, the contact person, their work email and mobile, confirm you may share them, and select Save dealer.",
+    "Select a dealer to see what they bought from you. Use Edit to change their details, or to archive or restore them.",
+    "Choose Outside sales to see each month's outside sales, their value, the reasons, and how the price compared with the best cover.",
+  ] },
+  { topic: "Covers", title: "Share a vehicle with another dealer", icon: "share", summary: "Send a read-only link to the vehicle's valuation details.", steps: [
+    "Open your vehicle while it is open for covers and select Share.",
+    "Choose WhatsApp or Email, or select Copy link.",
+    "The link shows the vehicle's valuation details, read only. It works for 24 hours, or until the vehicle leaves the live feed.",
   ] },
   { topic: "Reports & values", title: "Record My Offer", icon: "key", summary: "Save your purchase offer to the customer.", steps: [
     "Open the vehicle.",
@@ -46,6 +69,7 @@ export const GUIDES: readonly Guide[] = [
     "Open a vehicle to see its details, photos and Trust Report.",
     "Enter your price to place a cover. You can change it while the vehicle is in the live feed.",
     "Save a search and switch on alerts to hear about new matches by push, email or WhatsApp.",
+    "To change which vehicles come first, select My picks on Waiting.",
   ] },
   { topic: "Covers", title: "Follow covers on the Trading desk", icon: "tradingDesk", summary: "Watch covers move as they happen, if your dealership has it.", steps: [
     "Open Trading desk from the menu (More on a phone).",
@@ -56,13 +80,19 @@ export const GUIDES: readonly Guide[] = [
 
 export const FAQ: readonly Faq[] = [
   ["Getting started", "How do I submit a vehicle?", "Open Get cover. Scan or upload the licence disc, or enter the plate and VIN. Work through the steps and check the details before you submit."],
-  ["Getting started", "How do I resume a saved draft?", "On Get cover, select Resume draft to continue your latest draft. Use Saved drafts to pick another vehicle."],
-  ["Getting started", "Where do I find my vehicles?", "Open My Valuations. Finished vehicles move to Valuation History (History on a phone)."],
+  ["Getting started", "How do I resume a saved draft?", "On Get cover, select Resume draft to continue your latest draft. Use Saved drafts to pick another vehicle, or select Delete to remove one."],
+  ["Getting started", "Where do I find my vehicles?", "Open My Valuations. It opens on In Progress, the vehicles still waiting for an outcome. Finished vehicles move to Valuation History (History on a phone)."],
+  ["Getting started", "Can I change a vehicle after I load it?", "Yes, while it is in progress. Open My Valuations and select Edit beside Open. Saving loads it again as a new version: its active covers are cancelled and it goes back into the live feed for its days."],
   ["Covers", "How do covers work?", "Other dealers give you a price, called a cover, for your vehicle. Open the vehicle to compare the covers and see who gave each one."],
   ["Covers", "Does TradeAPP buy my vehicle?", "No. The buyers are other dealers. TradeAPP lets you submit your vehicle, compare covers and record the deal outcome."],
   ["Covers", "How long do covers stay open?", "The vehicle stays in the live feed for 14 days, or the number of days you choose when you load it (1 to 30). The days start when you send it for cover, and start again if you send it again after an edit. After that it gets no new covers, but the covers you received stay open until you record the outcome."],
   ["Covers", "Do I have to sell to the highest cover?", "No. Choose Deal Done and pick any covering dealer. You can also record a sale to a dealer outside TradeAPP, or keep the vehicle for your stock."],
   ["Covers", "Can I contact the dealer who covered my car?", "Yes. Each cover on your vehicle shows the dealer's name and dealership. On a computer, select Contact on the cover to call or WhatsApp them; on a phone, the Call and WhatsApp buttons are on the cover. A dealer with no phone number on file shows no contact buttons."],
+  ["Covers", "How do I record a sale to a dealer outside TradeAPP?", "Choose Deal Done, then A dealer outside TradeAPP. Enter the agreed price and the reason, and select the buyer from your External dealers if you like. Your dealership's managers record outcomes."],
+  ["Covers", "What if the customer sold the vehicle elsewhere?", "Choose No Deal Done, then Customer sold elsewhere. If your dealership bought the vehicle, choose Deal Done instead, to record it for your stock or as a sale outside TradeAPP."],
+  ["Covers", "What are External dealers?", "A private list of the dealers your dealership sells to outside TradeAPP, for managers. Only your dealership sees it, and saving a dealer sends them nothing. Find it under Settings on a computer, or More on a phone."],
+  ["Covers", "How do I share a vehicle with another dealer?", "Open your vehicle while it is open for covers and select Share. Send the link by WhatsApp or email, or copy it. It shows the valuation details, read only, for 24 hours or until the vehicle leaves the live feed."],
+  ["Covers", "How does Give cover order the vehicles?", "The first time you open Waiting, you can pick the vehicles you like to trade. Favourites come first, then vehicles you like, and passing moves vehicles down the list. Select My picks to change them."],
   ["Covers", "Who can give cover?", "Dealers with Give cover permission can place covers. If you need access, check with your dealership manager."],
   ["Covers", "Where can I see new covers?", "Use Recent activity on Home, or the Trading desk if your dealership has it. Open the vehicle to review its covers."],
   ["Covers", "How do I hear about new vehicles to cover?", "In Give cover, save a search and switch on its alerts. Choose push, email or WhatsApp."],
@@ -75,6 +105,7 @@ export const FAQ: readonly Faq[] = [
   ["Reports & values", "Where are VIN reports?", "On a computer, open Settings in the menu, then VIN reports. On a phone, open More, then VIN reports."],
   ["Account", "How do I change my password?", "Open Profile, then Security, and select Change password. Enter your current password first. Afterwards every session ends, and you sign in again with the new password."],
   ["Account", "I forgot my password. What now?", "Select Forgot password on the sign-in screen and follow the instructions sent to your email address."],
+  ["Account", "How do I choose my notifications?", "Open Profile, then Notifications. Each notification has a Push and an Email switch. Push goes to your signed-in devices; email goes to your account address."],
   ["Account", "Where do I manage my profile?", "On a computer, select your name at the top of the menu. On a phone, open More, then Profile."],
   ["Account", "How does a colleague get an account?", "They select Request access on the sign-in screen. TradeAPP checks the request and sets up the account."],
 ];

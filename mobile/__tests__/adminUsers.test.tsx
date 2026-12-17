@@ -97,6 +97,13 @@ jest.mock("@/src/components/feedback/dialog", () => {
 jest.mock("@/src/features/admin-users/YourSignIn", () => ({
   YourSignIn: () => { const { Text } = require("react-native"); return <Text>Your sign-in</Text>; },
 }));
+// Applications and Performance (#1290) are tabs here; their own screens are tested on their own.
+jest.mock("@/src/features/admin-users/Applications", () => ({
+  Applications: () => { const { Text } = require("react-native"); return <Text>Applications list</Text>; },
+}));
+jest.mock("@/src/features/admin-dealers/RegionalAnalytics", () => ({
+  RegionalAnalytics: () => { const { Text } = require("react-native"); return <Text>Performance report</Text>; },
+}));
 jest.mock("@/src/features/profile/StepUpPrompt", () => {
   const { Pressable, Text } = require("react-native");
   function MockStepUpPrompt({ onDone }: { onDone: () => void }) {
@@ -127,6 +134,20 @@ describe("cockpit Accounts", () => {
     mockSummary = "ok";
     mockGate = null;
     mockCalls.length = 0;
+  });
+
+  test("Applications and Performance are tabs beside the dealer network (#1290)", async () => {
+    await open(false);
+    expect(screen.getByTestId("accounts-find-person")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("accounts-tab-applications"));
+    expect(await screen.findByText("Applications list")).toBeTruthy();
+    expect(screen.queryByText("Dealer User")).toBeNull();
+    expect(screen.queryByTestId("accounts-find-person")).toBeNull();  // Find a person belongs to the network tab
+    await fireEvent.press(screen.getByTestId("accounts-tab-performance"));
+    expect(await screen.findByText("Performance report")).toBeTruthy();
+    expect(screen.queryByText("Applications list")).toBeNull();
+    await fireEvent.press(screen.getByTestId("accounts-tab-network"));
+    expect(await screen.findByText("Dealer User")).toBeTruthy();
   });
 
   test("lists the admins, who can act, and warns when there is only one operator", async () => {

@@ -233,6 +233,7 @@ def _start_photo_move() -> None:
             from core import user_photos
             await user_photos.move_existing()  # people's pictures first (#585); the car move then sweeps
             await photo_store.move_existing()
+            await photo_store.refresh_list_photos()  # #1275: once, cars whose list photo was made from Front
         except Exception:
             logger.exception("Photo move stopped; it resumes on the next start (#546)")
     task = asyncio.create_task(run(), name="photo-move")

@@ -37,7 +37,7 @@ from PIL import Image, ImageOps
 from core.db import db
 from core.media_refs import (HOLD_PREFIX, MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, is_hold,
                              keys as _keys)
-from core.storage import BLOBS, thumbnail
+from core.storage import BLOBS, list_photo as storage_list_photo, thumbnail
 from services.cartrust_store import HOLDERS as CARTRUST_HOLDERS
 
 logger = logging.getLogger(__name__)
@@ -1154,14 +1154,19 @@ MOVE_BATCH = 20
 async def _move_one(sub_id: str) -> bool:
     """Move one record's photos here: copy, verify, then remove them from the record, in one transaction on the
     locked row (a failure anywhere leaves the record as it was). Also gives the record a list thumbnail if it has
-    none (what #160's backfill did) and re-stamps AI results whose only changed input is the disc photo leaving."""
+    none (what #160's backfill did), or makes it again when the car has both Front and Front Quarter photos, the one
+    case the old order chose differently: a car whose move failed until after the #1275 list photo run was recorded
+    would otherwise keep its Front photo (#1277 review). Any other list thumbnail stays exactly as it was, so the way
+    back restores the record exactly. Re-stamps AI results whose only changed input is the disc photo leaving."""
     import docstore
     rec = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "thumbnail": 1, **{f: 1 for f in FIELDS}})
     media = {f: rec[f] for f in FIELDS if rec and f in rec}
     if not media:
         return False
     prepared = await prepare(media)
-    thumb = None if "thumbnail" in rec else await asyncio.to_thread(thumbnail, media.get("photos"))
+    photos = media.get("photos") if isinstance(media.get("photos"), dict) else {}
+    remake = "thumbnail" not in rec or bool(photos.get("front") and photos.get("front_quarter"))
+    thumb = await asyncio.to_thread(thumbnail, media.get("photos")) if remake else None  # None: the old one stays
     await tables()
     await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
     async with docstore.transaction(db):
@@ -1287,6 +1292,65 @@ async def move_existing(batch: int = MOVE_BATCH) -> int:
     if moved or swept:
         logger.info("Photos moved off %d submission records, %d unused photo blobs deleted (#546)", moved, swept)
     return moved
+
+
+LIST_PHOTO_RUN = "list-photo-front-quarter"  # #1275: in `migrations` once every car's list photo is right
+
+
+def _shown(entry) -> bool:
+    return isinstance(entry, dict) and ("display" in entry or "url" in entry)
+
+
+async def refresh_list_photos(batch: int = MOVE_BATCH) -> int:
+    """#1275: list photos made while Front came before Front Quarter. A car with both gets its list photo again, from
+    the Front Quarter display copy already stored (no original is read), once. Resumable (#1277 review): after each
+    batch the row in `migrations` keeps the last car scanned (`after`) and the cars that failed (`failed`), so the next
+    start retries only those and carries on from `after`; no car that succeeded is read or encoded again. `done_at` is
+    set when no car is left failing. Returns the cars changed by this run."""
+    run = await db.migrations.find_one({"id": LIST_PHOTO_RUN}, {"_id": 0}) or {}
+    if run.get("done_at"):
+        return 0
+    fields = {"_id": 0, "id": 1, "photos": 1}
+    after, retry, failed, changed = run.get("after", ""), run.get("failed") or [], [], 0
+
+    async def refresh(row) -> None:
+        nonlocal changed
+        slots = row["photos"]["slots"] if _photos_field(row.get("photos")) else {}
+        quarter = slots.get("front_quarter")
+        if not (_shown(quarter) and _shown(slots.get("front"))):
+            return  # the old order chose the same photo
+        try:
+            if "url" in quarter:
+                small = quarter["url"]
+            else:
+                got = await BLOBS.get(quarter["display"]["key"])
+                if got is None:
+                    raise LookupError("its Front Quarter display copy is missing")
+                small = await asyncio.to_thread(storage_list_photo, got[0])
+            res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
+                                                  {"$set": {"thumbnail": small}})
+            changed += res.modified_count
+        except Exception:
+            failed.append(row["id"])
+            logger.exception("list photo: %s keeps its Front photo; the next start tries again (#1275)", row["id"])
+
+    async def checkpoint(**done) -> None:
+        await db.migrations.update_one({"id": LIST_PHOTO_RUN}, {"$set": {
+            "after": after, "failed": failed, "cars": int(run.get("cars") or 0) + changed, **done}}, upsert=True)
+
+    for start in range(0, len(retry), batch):  # earlier failures first; a car gone since is simply dropped
+        for row in await db[MEDIA].find({"id": {"$in": retry[start:start + batch]}}, fields).to_list(batch):
+            await refresh(row)
+    while rows := await db[MEDIA].find({"id": {"$gt": after}}, fields).sort("id", 1).limit(batch).to_list(batch):
+        for row in rows:
+            await refresh(row)
+        after = rows[-1]["id"]
+        await checkpoint()
+    from core.util import now_utc
+    await checkpoint(**({} if failed else {"done_at": now_utc()}))
+    if changed:
+        logger.info("List photo now Front Quarter on %d cars (#1275)", changed)
+    return changed
 
 
 # ----------------------------------------------------------------------------- the way back (rollback)
