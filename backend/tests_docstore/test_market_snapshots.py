@@ -113,7 +113,7 @@ def test_scheduled_recheck_populates_index_without_viewers(monkeypatch):
         await history.remember_search("car", SITE, "Toyota", "Corolla", CAR)
         provider = AsyncMock(return_value=(observation(time.time())["listings"], 1, True))
         monkeypatch.setitem(ll._FETCH, SITE, provider)
-        assert (await history.recheck_pass())["searched"] == 1
+        assert (await history.run_pass())["searched"] == 1
         assert (await history.recheck_pass())["searched"] == 0
         assert await queue.process_one(SITE)
         assert provider.await_count == 1

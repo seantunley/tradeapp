@@ -301,19 +301,27 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
     return {"searched": searched, "dropped": dropped}
 
 
+async def _refresh(now: Optional[datetime] = None) -> dict:
+    """Expire short-lived observations even after the storage switch is turned off."""
+    from services import market_snapshots
+    await market_snapshots.expire()
+    return await recheck_pass(now)
+
+
 async def run_pass(now: Optional[datetime] = None) -> dict:
-    """One pass of the job: the re-check (only while storing() is on), then retention (always)."""
-    return {**await recheck_pass(now), "expired": await expire_old(now)}
+    """Daily pass, including the longer-lived advert history."""
+    expired = await expire_old(now)
+    return {**await _refresh(now), "expired": expired}
 
 
 def start(background: set) -> asyncio.Task:
     """At start-up: fresh reads are handed to storage from now on (stored only while storing() is on), and the
-    re-check runs now and then every RECHECK_EVERY_S."""
+    daily pass runs now. Indexed searches have additional refreshes between daily passes."""
     ll.on_fresh_read = store_soon
 
     async def run():
         from services import market_snapshots
-        next_retention = 0
+        next_retention = None
         loop = asyncio.get_running_loop()
         while True:
             local = market_snapshots.enabled()
@@ -321,14 +329,13 @@ def start(background: set) -> asyncio.Task:
             ops_jobs.start(JOB, interval)
             error = None
             try:
-                if loop.time() >= next_retention:
-                    expired = await expire_old()
+                # Shared economy wake-ups can arrive just before a full day has elapsed.
+                # Only the extra indexed refreshes should skip the daily work.
+                if not local or next_retention is None or loop.time() >= next_retention:
+                    done = await run_pass()
                     next_retention = loop.time() + RECHECK_EVERY_S
                 else:
-                    expired = 0
-                # Time-based cleanup keeps working if storage or searches are switched off.
-                await market_snapshots.expire()
-                done = {**await recheck_pass(), "expired": expired}
+                    done = await _refresh()
                 if any(done.values()):
                     logger.info("Market listings re-check: %s", done)
             except Exception as exc:
