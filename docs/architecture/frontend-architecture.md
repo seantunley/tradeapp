@@ -752,10 +752,15 @@ The [make registry](../../mobile/src/redesign/give/pickLogos.ts) supplies both p
 
 Every `catch` in `mobile/src` and `mobile/app` that hides an error either reports it with `reportCaught(action, fallback)` (`src/utils/reportError.ts`), shows it, or carries `// silent-ok: <reason>`. Reported: links and the phone's settings that would not open, a scanned licence disc that could not be read, the notification tap, the push nudge and the required-update check. Explained: failed requests already reported by `apiFetch`, display preferences, a closed share sheet, and queue tails whose caller gets the error. `__tests__/silentCatches.test.ts` fails on a new one.
 
+## A screen whose code belongs to an older web version (#1284)
+
+The web app loads some screens' code only when they open. When a newer web version is published while a tab is open, that tab can ask for a file of its own version. The publisher keeps earlier versions' files for 14 days, so the file is normally still there. If it is missing or comes from another build, the [error screen](../../mobile/src/components/feedback/ErrorBoundary.tsx) recognises the loading error (`isStaleCode`) and reloads the page once onto the current version instead of showing "Something went wrong". The reload is noted in the tab's session storage and happens at most once a minute, so it can't loop; without session storage it never reloads and shows the error as before. Each such reload is reported as an unhandled error with its action named. Any other error shows the error screen as before. Cost: none until it happens; then one page load.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-17 | #1284 | A screen whose code belongs to an older web version reloads once onto the current one. |
 | 2026-12-17 | #1290 | Made Applications and Performance tabs of Accounts beside Dealer network. |
 | 2026-12-17 | #1280 | Added make collections, profile feedback and the Waiting make menu. |
 | 2026-12-17 | #1274 | Separated ranking from capped recommendation badges for Waiting. |
