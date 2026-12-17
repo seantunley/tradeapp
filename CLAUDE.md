@@ -43,6 +43,8 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - The clone ships as a new app store identity, `za.co.tradeapp.app` (iOS and Android), with EAS remote build numbers.
 
 ## Git, pull requests and merging
+- **Every agent opens every new PR as a draft** (owner, 17 Dec 2026, #1315). This includes standalone changes, each PR in a stack and small-change batches. Use `gh pr create --draft`, set `draft: true` in the GitHub API or choose **Create draft pull request** on GitHub. Verify the draft status after creation.
+- Keep the PR in draft until the owner explicitly asks to mark that PR ready for review. Finishing a batch, pushing review fixes, passing CI or receiving a review does not change this rule. Marking a PR ready does not grant merge clearance.
 
 - Work on a feature branch and open a pull request. Never push to `main` (or any default branch) directly; that needs the owner's explicit approval for that specific push.
 - Feature branches are pushed as part of the work (including straight after each review fix); only `main` needs the owner's approval for a push (owner, 8 Dec 2026).

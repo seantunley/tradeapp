@@ -3,6 +3,11 @@
 Read [CLAUDE.md](CLAUDE.md) for the owner's standing repository rules, including
 issue/label discipline, external review, no unapproved merges and no production changes.
 
+**Create every new pull request as a draft**, including individual changes, stacked PRs and batches.
+Use `gh pr create --draft` or set `draft: true` when creating it through the GitHub API.
+Verify the draft status and keep it until the owner explicitly asks to mark that PR ready for review.
+Merge approval remains separate.
+
 Proposed governance policy (pending explicit owner adoption): documentation is part of every material change. Follow
 [DOCUMENTATION_STANDARD.md](DOCUMENTATION_STANDARD.md) and the
 [maintainer runbook](docs/documentation-runbook.md). Update affected source references,
