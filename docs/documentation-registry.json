@@ -795,6 +795,7 @@
       "id": "performance-architecture",
       "doc": "docs/architecture/performance-architecture.md",
       "globs": [
+        "backend/core/request_admission.py",
         "backend/core/client_performance.py",
         "mobile/scripts/measure-web-build.mjs",
         "mobile/src/components/MeasuredImage.tsx",
