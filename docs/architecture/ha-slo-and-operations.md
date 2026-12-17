@@ -230,6 +230,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-16 | Uptime and catalogue without Vercel (#1265). Only this section was checked. |
 | 2026-12-17 | One-time list photo refresh (#1275). Only this section was checked. |
 | 2026-12-17 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
+| 2026-12-17 | Frontend copy and restore test incidents are tracked separately (#1294). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

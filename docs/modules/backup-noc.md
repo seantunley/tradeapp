@@ -164,6 +164,7 @@ If Operations shows an earlier failure, compare **Last observed** with the archi
 | 16 December 2026 | #1197 documents the sealed configuration receipt and its limits. |
 | 16 December 2026 | #1190 separates Neon snapshots and offsite recovery in the coverage table, progress ring and provider filters. |
 | 17 December 2026 | Separated monitoring gaps from recovery risks and documented source rechecks and timing targets (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
+| 17 December 2026 | A recovered archive clears its incident while a restore test for the new build stays visible (#1294, [PR #1295](https://github.com/seantunley/tradeapp/pull/1295)). |
 
 ## Review and operation · #1168
 

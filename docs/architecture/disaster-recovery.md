@@ -328,6 +328,7 @@ A database restored from before #1275 has no `list-photo-front-quarter` row, so 
 | 2026-12-16 | 3.31 | Containment from the Operations console (#96). Only this section was checked. |
 | 2026-12-16 | 3.32 | Web recovery without the Vercel route (#1265). Only this section was checked. |
 | 2026-12-17 | 3.33 | List photo refresh after a restore (#1275). Only this section was checked. |
+| 2026-12-17 | 3.34 | A recovered frontend archive clears separately from a pending restore test (#1294). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

@@ -614,6 +614,7 @@ flowchart TD
 | 2026-12-16 | 3.36 | Telemetry catches explained (#323). Only this section was checked. |
 | 2026-12-16 | 3.37 | Vercel release list and cost row removed (#1265). Only this section was checked. |
 | 2026-12-17 | 3.38 | Added the desktop NOC response standard, diagnostic strip and recovery verification flow (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
+| 2026-12-17 | 3.39 | `backup_web` reports archive health and `backup_web_verify` restore evidence; handed-over web incidents show their last observation (#1294, [PR #1295](https://github.com/seantunley/tradeapp/pull/1295)). |
 
 
 ## Private cost dashboard · #1169
