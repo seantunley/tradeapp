@@ -54,7 +54,8 @@ def test_a_direct_email_uses_the_chosen_provider_and_obeys_the_switches(monkeypa
     assert _now() is True and asyncio.run(dispatch.email_ready()) is True
     cfg, msg = sent[0]
     assert cfg == "postmark-settings" and msg.to == "a@example.com" and msg.subject == "Hi"
-    assert msg.text == "Hello you" and msg.html == "<p>Hello <b>you</b></p>"
+    assert msg.text == "Hello you\n\nKind regards,\nThe TradeApp Team"
+    assert "Hello <b>you</b>" in msg.html and 'alt="TradeApp"' in msg.html and "The TradeApp Team" in msg.html
 
     for off in ({"dispatch_paused": True}, {"channels": {"email": {"enabled": False, "provider": "postmark"}}}):
         doc.update(off)
@@ -66,6 +67,16 @@ def test_a_direct_email_uses_the_chosen_provider_and_obeys_the_switches(monkeypa
     monkeypatch.setattr(settings, "active", lambda provider, d: (None, "not_configured"))
     assert _now() is False and asyncio.run(dispatch.email_ready()) is False
     assert len(sent) == 1
+
+
+def test_direct_links_survive_plain_text_and_billing_gets_one_signature():
+    from notifications import layout
+
+    text, page = layout.direct("A & B <demo>", '<p><a href="https://app.example/?a=1&amp;b=2">Review</a></p>'
+                              '<table><tr><td>A</td><td>B</td></tr></table><p>TradeAPP</p>')
+    assert "A &amp; B &lt;demo&gt;" in page and "A  B" in text
+    assert "Review (https://app.example/?a=1&b=2)" in text and "TradeAPP" not in text
+    assert text.count("The TradeApp Team") == page.count("The TradeApp Team") == 1
 
 
 def test_unreadable_settings_never_escape(monkeypatch, email):
@@ -109,10 +120,19 @@ def test_email_off_retries_rather_than_waiting(monkeypatch, email):
         asyncio.run(dispatch.send_email_queued(to="a@example.com", subject="s", html="h"))
 
 
-def test_the_text_part_keeps_links_and_decodes_entities():
+def test_the_text_part_keeps_links_and_decodes_entities(email):
+    from notifications import layout
+
     body = '<p>Hi &amp; welcome.</p><p><a href="https://x.example/r?token=T1&amp;a=1">Set your password</a></p>'
-    assert dispatch.plain_text(body) == "Hi & welcome. Set your password (https://x.example/r?token=T1&a=1)"
-    assert dispatch.plain_text('<a href="https://x.example/">https://x.example/</a>') == "https://x.example/"
+    text, _ = layout.direct("Hi", body)
+    assert "Hi & welcome." in text and "Set your password (https://x.example/r?token=T1&a=1)" in text
+    text, _ = layout.direct("Hi", '<p><a href="https://x.example/">https://x.example/</a></p>')
+    assert text.startswith("https://x.example/\n") and "(https://x.example/)" not in text
+    # A caller's own text part is kept, and signed once like the generated one; the page is still branded.
+    assert _now(text="Use this link: https://x.example/") is True
+    msg = email[1][-1][1]
+    assert msg.text == "Use this link: https://x.example/\n\nKind regards,\nThe TradeApp Team"
+    assert 'alt="TradeApp"' in msg.html
 
 
 @pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL not set")

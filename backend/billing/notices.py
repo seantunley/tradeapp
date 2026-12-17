@@ -72,12 +72,12 @@ def _key(kind: str, ref: str, to: str) -> str:
 
 
 def _page(*paras: str) -> str:
-    return "".join(f"<p>{p}</p>" for p in paras) + "<p>TradeAPP</p>"
+    return "".join(f"<p>{p}</p>" for p in paras)
 
 
 def _how_to_pay() -> str:
     details = config.payment_details()
-    return f"How to pay: {html.escape(details)}" if details else "Please contact TradeAPP for how to pay."
+    return f"How to pay: {html.escape(details)}" if details else "Contact TradeApp for payment instructions."
 
 
 async def to_client(kind: str, payer: str, inv: dict | None, ref: str) -> int:

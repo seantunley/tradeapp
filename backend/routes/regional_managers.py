@@ -519,14 +519,16 @@ async def create_regional_manager(payload: RegionalAccount, request: Request,
     link = html.escape(url, quote=True)
     # The text part carries the same link: a client that shows only text must still be able to set the password.
     sent = await send_email(to=email, subject="Your TradeAPP regional manager invitation",
-                            html=f'<p>You have been invited to TradeAPP as a regional manager.</p>'
-                                 f'<p><a href="{link}">Set your password</a> within 30 minutes. '
-                                 'The link works once. Set up two-factor authentication when you sign in.</p>'
-                                 '<p>If you did not expect this invitation, ignore it.</p>',
-                            text="You have been invited to TradeAPP as a regional manager.\n\n"
-                                 f"Set your password within 30 minutes: {url}\n"
-                                 "The link works once. Set up two-factor authentication when you sign in.\n\n"
-                                 "If you did not expect this invitation, ignore it.")
+                            html=('<p>You’ve been invited to join TradeApp as a regional manager.</p>'
+                                  '<p>Choose a password within 30 minutes. This link works once. '
+                                  'Set up two-factor authentication when you sign in.</p>'
+                                  f'<p><a href="{link}">Set your password</a></p>'
+                                  '<p>If you didn’t expect this invitation, ignore this email.</p>'),
+                            text="You’ve been invited to join TradeApp as a regional manager.\n\n"
+                                 "Choose a password within 30 minutes. This link works once. "
+                                 "Set up two-factor authentication when you sign in.\n\n"
+                                 f"Set your password: {url}\n\n"
+                                 "If you didn’t expect this invitation, ignore this email.")
     return {"id": uid, "email": email, "scope_version": 0, "invitation_sent": sent}
 
 

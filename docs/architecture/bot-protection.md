@@ -192,6 +192,10 @@ The reset email goes through the email provider chosen in the cockpit ([#1297](h
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Screening, rate limits and decision labels are unchanged; a web request with no web origin bound records `proxy_missing`.
 
+## Reset email presentation
+
+After the existing reset request checks succeed, the email explains the 30-minute window, one use and what to do with an unexpected request. The inline logo needs no public image route or challenge exception. The request limits and uniform response stay in force.
+
 ## Revision history
 
 | Date | Change |

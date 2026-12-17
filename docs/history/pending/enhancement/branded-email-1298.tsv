@@ -1,0 +1,6 @@
+docs/architecture/api-architecture.md	| 2026-12-17 | {version} | Template preview and email delivery (#1298). |
+docs/architecture/billing.md	| 2026-12-17 | Shared email signature | Billing notices (#1298) |
+docs/architecture/bot-protection.md	| 2026-12-17 | Password reset message presentation (#1298). |
+docs/architecture/notifications-architecture.md	| 2026-12-17 | Shared email layout, inline image and plain text alternatives; immediate and queued email both branded, a caller's own text part signed. | #1298 |
+docs/architecture/security-architecture.md	| 2026-12-17 | {version} | Email rendering and recovery links (#1298). |
+docs/architecture/tenancy-architecture.md	| 2026-12-17 | {version} | Regional manager invitation and scoped cover emails (#1298). |

@@ -1,57 +1,139 @@
-"""The one branded layout every notification email uses (#1130). Admins change wording, never this frame.
-
-Email clients ignore most CSS, so it is a fixed table with inline styles, about 2 KB. Colours come from the Car Feed
-design system (docs/design/prototype-car-feed/DESIGN.md): an ink header band with the TradeAPP wordmark, a white card
-on paper, ink for the one action (white is the action colour on night screens; on a light page that is ink). No
-images: nothing to host, nothing a mail client blocks, nothing that tracks opens.
-
-Everything that comes from a template or from data arrives here already escaped; this module adds only markup.
-"""
+"""Shared TradeApp email frame. Only the app can supply markup and the embedded image."""
 from __future__ import annotations
 
+import base64
 import html
-from typing import Optional
+from functools import lru_cache
+from html.parser import HTMLParser
+from io import BytesIO
+from pathlib import Path
 
-INK, PAPER, FOG, MIST, WHITE = "#121316", "#E9E4DC", "#5A6472", "#D9D3C9", "#FFFFFF"
-FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+from PIL import Image
+
+INK, PAPER, FOG, MIST = "#101719", "#eff3f3", "#526266", "#dce5e4"
+FONT = "Arial,Helvetica,sans-serif"
+LOGO_ID = "tradeapp-logo@tradeapp.co.za"
+LOGO_SRC = f"cid:{LOGO_ID}"
+SIGNATURE = "The TradeApp Team"
+TABLE = 'role="presentation" border="0" cellpadding="0" cellspacing="0"'
+LINK = ("display:inline-block;padding:14px 22px;background:#10644e;color:#ffffff;border-radius:8px;"
+        "font-size:15px;line-height:20px;font-weight:bold;text-decoration:none;")
 
 
-def paragraphs(text: str) -> str:
-    """Escaped plain text to paragraphs: a blank line starts a new one, a single line break stays a break."""
-    blocks = [b.strip() for b in text.replace("\r\n", "\n").split("\n\n") if b.strip()]
-    return "".join(
-        f'<p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:{INK};">'
-        f'{html.escape(b).replace(chr(10), "<br>")}</p>' for b in blocks)
+@lru_cache(maxsize=1)
+def logo() -> bytes:
+    """The same asset as the app and reports, already in the server image. Resize once per process."""
+    path = Path(__file__).resolve().parents[2] / "mobile/assets/images/logo-tradeapp.png"
+    with Image.open(path) as image, BytesIO() as out:
+        image.thumbnail((336, 90), Image.Resampling.LANCZOS)
+        image.save(out, "PNG")
+        return out.getvalue()
 
 
-def wrap(*, heading: str, body_html: str, button: Optional[tuple[str, str]] = None, footer: str = "") -> str:
-    """The whole email. `heading` and `footer` are plain text; `body_html` comes from paragraphs(); `button` is
-    (label, https URL)."""
+def encoded_logo() -> str:
+    return base64.b64encode(logo()).decode("ascii")
+
+
+def preview(page: str) -> str:
+    """A sandboxed browser preview has no access to the MIME parts."""
+    return page.replace(f'src="{LOGO_SRC}"', f'src="data:image/png;base64,{encoded_logo()}"', 1)
+
+
+def paragraphs(text: str, *, highlight: str = "") -> str:
+    blocks = text.replace("\r\n", "\n").split("\n\n")
+    result = []
+    for block in blocks:
+        if not block.strip():
+            continue
+        style = "margin:0 0 16px;"
+        if block == highlight:
+            style += (f"background:#eff8f5;border-left:3px solid #24bf91;padding:13px 16px;"
+                      f"font-size:17px;font-weight:bold;line-height:26px;color:{INK};")
+        result.append(f'<p style="{style}">{html.escape(block.strip()).replace(chr(10), "<br>")}</p>')
+    return "".join(result)
+
+
+def wrap(*, heading: str, body_html: str, category: str = "", button: tuple[str, str] | None = None,
+         notice: str = "", footer: str = "", fallback: bool = True) -> str:
+    """Only body_html is trusted markup. Never put recipient data in the logo or an image URL."""
     action = ""
+    notes = []
     if button:
-        label, url = button
-        action = (f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;"><tr>'
-                  f'<td style="background:{INK};border-radius:8px;">'
-                  f'<a href="{html.escape(url, quote=True)}" style="display:inline-block;padding:13px 22px;'
-                  f'font-family:{FONT};font-size:15px;font-weight:700;color:{WHITE};text-decoration:none;">'
-                  f'{html.escape(label)}</a></td></tr></table>'
-                  f'<p style="margin:0 0 16px;font-size:12px;line-height:1.5;color:{FOG};">If the button does not work, '
-                  f'copy this link into your browser:<br><span style="word-break:break-all;">{html.escape(url)}</span></p>')
-    note = (f'<p style="margin:0;font-size:12px;line-height:1.5;color:{FOG};">{html.escape(footer)}</p>'
-            if footer else "")
+        label, url = map(html.escape, button)
+        action = (f'<table {TABLE} style="margin:4px 0 20px;"><tr><td bgcolor="#10644e" style="border-radius:8px;">'
+                  f'<a href="{url}" style="{LINK}">{label}</a></td></tr></table>')
+        if fallback:
+            notes.append(f'If the button doesn’t work, copy this link into your browser.<br>'
+                         f'<span style="word-break:break-all;">{url}</span>')
+    if footer:
+        notes.append(html.escape(footer))
+    foot = (f'<tr><td style="border-top:1px solid {MIST};background:#f8fafa;padding:18px 5%;'
+            f'color:{FOG};font-size:13px;line-height:20px;">{"<br><br>".join(notes)}</td></tr>' if notes else "")
+    advice = (f'<p style="margin:0 0 20px;font-size:14px;line-height:21px;color:{FOG};">{html.escape(notice)}</p>'
+              if notice else "")
     return (
-        f'<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-        f'<meta name="color-scheme" content="light"></head>'
-        f'<body style="margin:0;padding:0;background:{PAPER};">'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{PAPER};">'
-        f'<tr><td align="center" style="padding:24px 12px;">'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
-        f'style="max-width:560px;background:{WHITE};border-radius:12px;overflow:hidden;font-family:{FONT};">'
-        f'<tr><td style="background:{INK};padding:18px 28px;font-size:19px;font-weight:800;letter-spacing:.2px;'
-        f'color:{WHITE};">TradeAPP</td></tr>'
-        f'<tr><td style="padding:28px 28px 8px;">'
-        f'<h1 style="margin:0 0 16px;font-size:21px;line-height:1.3;font-weight:700;color:{INK};">'
-        f'{html.escape(heading)}</h1>{body_html}{action}</td></tr>'
-        f'<tr><td style="padding:16px 28px 24px;border-top:1px solid {MIST};">{note}'
-        f'<p style="margin:8px 0 0;font-size:12px;color:{FOG};">TradeAPP</p></td></tr>'
+        f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
+        f'content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>'
+        f'<body style="margin:0;background:{PAPER};"><table {TABLE} width="100%" bgcolor="{PAPER}">'
+        f'<tr><td align="center" style="padding:20px 10px;"><table {TABLE} width="100%" bgcolor="#ffffff" '
+        f'style="max-width:560px;table-layout:fixed;border:1px solid {MIST};border-radius:14px;overflow:hidden;'
+        f'font-family:{FONT};overflow-wrap:anywhere;word-wrap:break-word;">'
+        f'<tr><td bgcolor="{INK}" style="padding:20px 5%;border-bottom:3px solid #28c796;">'
+        f'<table {TABLE} width="100%"><tr><td><img src="{LOGO_SRC}" width="156" alt="TradeApp" '
+        f'style="display:block;border:0;color:#ffffff;font-size:20px;font-weight:bold;"></td>'
+        f'<td align="right" style="font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;'
+        f'color:#99ead1;">{html.escape(category)}</td></tr></table></td></tr>'
+        f'<tr><td style="padding:26px 5%;color:#273739;font-size:16px;line-height:25px;">'
+        f'<h1 style="margin:0 0 20px;font-size:24px;line-height:30px;letter-spacing:-.5px;color:{INK};">'
+        f'{html.escape(heading)}</h1>{body_html}{advice}{action}'
+        f'<p style="margin:24px 0 0;font-size:15px;line-height:22px;">Kind regards,<br>'
+        f'<strong style="color:{INK};">{SIGNATURE}</strong></p></td></tr>{foot}'
         f'</table></td></tr></table></body></html>')
+
+
+def signed(text: str, *, button: tuple[str, str] | None = None, footer: str = "") -> str:
+    return "\n\n".join(filter(None, (text, f"{button[0]}: {button[1]}" if button else "",
+                                     f"Kind regards,\n{SIGNATURE}", footer)))
+
+
+class _Plain(HTMLParser):
+    """Keep the action URL and table rows in the plain alternative of app-authored fragments."""
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.href = ""
+        self.start = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.href = dict(attrs).get("href") or ""
+            self.start = len(self.parts)
+        elif tag in ("br", "li", "tr", "p"):
+            self.parts.append("\n")
+        elif tag in ("td", "th"):
+            self.parts.append("  ")
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.href:
+            if "".join(self.parts[self.start:]).strip() != self.href:  # a bare address isn't repeated
+                self.parts.append(f" ({self.href})")
+            self.href = ""
+        elif tag in ("p", "tr"):
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def direct(subject: str, fragment: str) -> tuple[str, str]:
+    """Direct mail and queued reports supply escaped HTML fragments rather than catalogue events."""
+    fragment = fragment.removesuffix("<p>TradeAPP</p>")  # older billing notices in the queue
+    plain = _Plain()
+    plain.feed(fragment)
+    plain.close()
+    body = (fragment.replace("<p>", '<p style="margin:0 0 16px;">')
+            .replace("<a href=", f'<a style="{LINK}" href=')
+            .replace("<table", '<table style="margin:0 0 18px;width:100%;border-collapse:collapse;font-size:14px;"')
+            .replace("<td>", f'<td style="padding:8px;border-bottom:1px solid {MIST};">')
+            .replace("<li>", '<li style="margin-bottom:8px;">'))
+    return signed("".join(plain.parts).strip()), wrap(heading=subject, body_html=body)

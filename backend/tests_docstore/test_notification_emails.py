@@ -23,14 +23,14 @@ def test_welcome_email_is_branded_and_escapes_data():
         "name": "<b>Ann</b>", "dealership": "A & B Motors", "link": 'https://app.example/reset-password?token=x"y'})
     assert out["subject"] == "Welcome to TradeAPP"
     page = out["html"]
-    assert page.startswith("<!DOCTYPE html>") and "TradeAPP</td>" in page and "Welcome to TradeAPP</h1>" in page
+    assert page.startswith("<!DOCTYPE html>") and 'alt="TradeApp"' in page and "Welcome to TradeApp</h1>" in page
     assert "&lt;b&gt;Ann&lt;/b&gt;" in page and "<b>Ann</b>" not in page and "A &amp; B Motors" in page
     assert 'href="https://app.example/reset-password?token=x&quot;y"' in page and "Choose your password</a>" in page
-    assert "You are receiving this because you applied to join TradeAPP." in page
+    assert "You are receiving this because you applied to join TradeApp." in page
     assert "{name}" not in page and "{dealership}" not in page
     text = out["text"]
     assert text.startswith("Hello <b>Ann</b>,") and "Choose your password: https://app.example/" in text
-    assert text.endswith("You are receiving this because you applied to join TradeAPP.")
+    assert text.endswith("You are receiving this because you applied to join TradeApp.")
 
 
 def test_no_link_means_no_button():
@@ -42,6 +42,64 @@ def test_no_link_means_no_button():
 def test_test_email_uses_the_layout_too():
     out = catalogue.render("admin_test", "email", {"name": "Sean"})
     assert "Test email</h1>" in out["html"] and "Hello Sean," in out["html"] and out["subject"] == "TradeAPP test email"
+
+
+@pytest.mark.parametrize("event", [k for k, v in catalogue.EVENTS.items() if "email" in v])
+def test_all_email_defaults_have_one_local_logo_and_sign_off(event):
+    from notifications import layout
+
+    data = dict(catalogue.META.get(event, {}).get("sample", {"name": "Ann", "code": "105357"}))
+    data["link"] = "https://app.example/car"
+    out = catalogue.render(event, "email", data)
+    page = out["html"]
+    assert page.count("<img ") == page.count(layout.LOGO_SRC) == 1
+    assert "data:image" not in page and 'alt="TradeApp"' in page
+    assert page.count("The TradeApp Team") == out["text"].count("The TradeApp Team") == 1
+    assert page.count("<a ") == int(bool(catalogue.EVENTS[event].get("link")))
+    assert "{" not in out["text"]
+    if event == "application_email_code":
+        assert "105357" in page and "15 minutes" in page and "Never share" in page
+
+
+def test_cover_summary_and_custom_preview():
+    from notifications.admin import _sample
+
+    event = "cover_cancelled_condition"
+    data = {**catalogue.META[event]["sample"], "change": "details", "car": "A & B <test>"}
+    out = catalogue.render(event, "email", data)
+    assert "details" in out["html"] and "A &amp; B &lt;test&gt;" in out["html"]
+    assert "Cancelled cover · R185,000" in out["text"]
+    preview = _sample(event, "email", {"text": "Hi {name}, <img> {car}"})
+    assert "Hi Ann, &lt;img&gt; 2020 VW Polo" in preview["html"]
+    assert "Cancelled cover ·" not in preview["html"]
+    assert 'src="data:image/png;base64,' in preview["html"] and "cid:" not in preview["html"]
+
+
+def test_inline_png_matches_the_email_in_both_transports():
+    import base64
+    from email import policy
+    from email.parser import BytesParser
+
+    from notifications import layout
+    from notifications.channels.base import Message
+    from notifications.channels.email import postmark, smtp
+
+    out = catalogue.render("admin_test", "email", {"name": "Ann"})
+    msg = Message(delivery_id="test", to="ann@example.com", **out)
+    cfg = postmark.PostmarkSettings(server_token="test", from_address="app@example.com")
+    payload = postmark.body(cfg, msg)
+    image, = payload["Attachments"]
+    assert image["ContentID"] == layout.LOGO_SRC and image["ContentType"] == "image/png"
+    assert payload["TrackOpens"] is False and payload["TrackLinks"] == "None"
+    png = base64.b64decode(image["Content"])
+    assert png.startswith(b"\x89PNG") and len(png) < 40000
+    server = smtp.SmtpSettings("mail.example.com", 465, "tls", "test", "test", "app@example.com")
+    mail = BytesParser(policy=policy.default).parsebytes(smtp.build(server, msg))
+    plain, related = mail.iter_parts()
+    assert "The TradeApp Team" in plain.get_content() and related.get_content_type() == "multipart/related"
+    page, pic = related.iter_parts()
+    assert layout.LOGO_SRC in page.get_content() and pic["Content-ID"] == f"<{layout.LOGO_ID}>"
+    assert pic.get_content_disposition() == "inline" and pic.get_payload(decode=True) == png
 
 
 # ---------------------------------------------------------------- through the app and the outbox (Postgres)
