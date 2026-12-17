@@ -760,6 +760,10 @@ Desktop: Alerts sits under Valuation History in the [sidebar](../../mobile/src/r
 
 The web app loads some screens' code only when they open. When a newer web version is published while a tab is open, that tab can ask for a file of its own version. The publisher keeps earlier versions' files for 14 days, so the file is normally still there. If it is missing or comes from another build, the [error screen](../../mobile/src/components/feedback/ErrorBoundary.tsx) recognises the loading error (`isStaleCode`) and reloads the page once onto the current version instead of showing "Something went wrong". The reload is noted in the tab's session storage and happens at most once a minute, so it can't loop; without session storage it never reloads and shows the error as before. Each such reload is reported as an unhandled error with its action named. Any other error shows the error screen as before. Cost: none until it happens; then one page load.
 
+## Passkey offer after sign-in (#1308)
+
+`AuthContext` exposes `passkeyOffer` and `endPasskeyOffer`. `finishSignIn(data, withPasskey)` raises the flag for a sign-in without a passkey and clears it on sign-out, expiry or a rejected session. The root layout mounts [PasskeyOffer](../../mobile/src/redesign/auth/PasskeyOffer.tsx) beside `DialogHost`: it uses the sign-in panel's look (metal rim, dark card, display heading) and its buttons from the shared [SignInAction](../../mobile/src/redesign/auth/SignInAction.tsx): mint Set up now, dark Not now. Like the sign-in screen, it is dark in Night and Day. The sign-in screen shows a status hint under Use Face ID / passkey when the browser prompt ends without a passkey. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
+
 ## Shared screen and gallery reads (#1302)
 
 Concurrent panels can use the same change response in one synchronous turn. Each channel still checks its own version, key and age. A later visit starts a new check. The request layer shares the credential read in a burst and a small allowlist of identical GETs with independent cancellation and results. Explicit headers, visits and writes keep their own requests.

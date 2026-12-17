@@ -944,6 +944,10 @@ The [reader report](../../backend/core/backup_preflight.py) projects counts into
 
 The admin notification preview returns HTML with the TradeApp logo embedded as PNG data. The sandbox can display it without calling a public endpoint. Test sends use the same renderer with an inline image attachment. No recipient data is included in the image.
 
+## Passkey offer after sign-in (#1308)
+
+No new route. Every sign-in answer (`/api/auth/login`, the code and set-up steps, `/api/auth/passkey/verify`) carries `passkey_offer`: true after the account's full sign-in, false after a test account skipped its code or after a passkey sign-in. The offer after a full sign-in uses the existing `POST /api/auth/passkeys/register/options` and `/register/verify`, which still need a sign-in in the last 10 minutes (428 otherwise) and still list the account's passkeys in `excludeCredentials`. The passkey is named for the device (for example "iPhone"), within the 60-character limit. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
+
 ## Smaller responses for repeat reads (#1302)
 
 GET /api/vin-reports/mine and POST /api/vin-reports/order accept `Accept: application/json; view=summary`. The report type, order identity, make, VIN, status, date and available failure message suffice for the order form and lists. The server reads the ownership state for pending checks. Report payloads stay on the detail path. Other clients retain the original response.

@@ -231,7 +231,10 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     if not startup or user["role"] != "dealer":
         view.setdefault("profile_pic", None)  # legacy sign-in returns nulls for missing pictures
         view.setdefault("cover_photo", None)
-    return {"token": token, "user": view}
+    # The app may offer a passkey only after the account's full sign-in (#1308): a dealer's password, or a password and
+    # code. Never after a test account skipped its code (password_test) or a passkey sign-in. Adding one still needs
+    # the recent-sign-in check on registration.
+    return {"token": token, "user": view, "passkey_offer": method not in ("password_test", "passkey")}
 
 
 # ==================================================================

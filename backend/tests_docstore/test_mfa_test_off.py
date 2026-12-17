@@ -48,6 +48,8 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
         tok = signed.get("token")
         claims = pyjwt.decode(tok, options={"verify_signature": False})
         r["amr"], r["ttl"] = sorted(claims["amr"]), round(claims["exp"] - claims["iat"])
+        # #1308: no passkey offer after a test account skipped its code; a dealer's password sign-in is offered.
+        r["offers"] = (signed.get("passkey_offer"), (await login(api, "a@example.com")).json().get("passkey_offer"))
         r["me"] = (await api.get("/api/auth/me", headers=auth(tok))).status_code
         r["strong"], r["ops_strong"] = core_auth.recent_strong_auth(tok), ops_operator.strong(claims)
         r["dealer_untagged"] = "tst" not in pyjwt.decode((await login(api, "a@example.com")).json()["token"],
@@ -81,6 +83,7 @@ def test_a_listed_admin_signs_in_with_a_password_until_the_switch_is_turned_off(
         return r, ADMIN_SESSION_SECONDS
 
     r, admin_ttl = run(monkeypatch, scenario)
+    assert r["offers"] == (False, True)
     assert r["amr"] == ["pwd", "tst"] and abs(r["ttl"] - admin_ttl) <= 1  # tagged, the admin idle length (exp is whole seconds)
     assert r["me"] == 200 and r["strong"] and r["ops_strong"] and r["dealer_untagged"]
     assert r["delisted"] == 401 and not r["delisted_login"]

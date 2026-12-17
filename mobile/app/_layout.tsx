@@ -22,6 +22,7 @@ import { PwaBanners } from "@/src/pwa/PwaBanners";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
 import { WebTooltips } from "@/src/components/feedback/WebTooltips";
 import { DialogHost } from "@/src/components/feedback/DialogHost";
+import { PasskeyOffer } from "@/src/redesign/auth/PasskeyOffer";
 import { webAlert } from "@/src/components/feedback/dialog";
 import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
 import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src/utils/reportError";
@@ -290,6 +291,7 @@ export default function RootLayout() {
               </SessionKeeper>
               <PwaBanners />
               <DialogHost />
+              <PasskeyOffer />
             </AuthProvider>
             <ToastHost />
             <WebTooltips />

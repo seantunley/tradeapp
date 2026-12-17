@@ -269,6 +269,10 @@ The header selects a dealership within the manager's current reach. The server r
 
 The regional manager invitation asks the recipient to set a password within 30 minutes and configure two-factor authentication. Formatting the invitation gives no access to dealerships. Cover messages show only the supplied vehicle and amount after the existing recipient and dealership checks. The shared logo is independent of the dealer.
 
+## Passkey offer after sign-in (#1308)
+
+The offer adds no access and changes no dealership scope. A passkey belongs to the signed-in account only, registered under that account's fresh session; the device answer is stored per user id, so a shared device asks each account separately. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
+
 ## Acting dealerships and sign-in reads (#1302)
 
 The session path still locks the home dealership and user before issuing a credential. It reads only the active flag from the locked dealership. The account response can reuse the already checked home details. Acting on behalf of another dealership still requires its own lookup. The administrator’s group chooser requests only current IDs and emails.
