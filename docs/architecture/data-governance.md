@@ -273,6 +273,10 @@ The web app's host is Cloudflare. The privacy policy (app, prototype copy and `d
 
 `alerts` keeps, for each dealer, the title, message and app link of every push they were sent, for 90 days (expiry on `created_at`, run in process as for `push_events`). It holds only what the push already showed that dealer, such as car names and cover amounts; no contact details or identifiers. Only the recipient reads or changes their rows, and only while they reach the dealership the alert is about (`dealership_id`). A dealer's switch stops the push and the email, not the alert (owner, 17 Dec 2026). The condition-change notice ([condition covers](../../backend/core/condition_covers.py)) is unchanged apart from carrying the `cover_lost` switch. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
+## Short-lived public market observations (#1306)
+
+The worker writes only the public projection after winning publication. It removes query strings, photos, notes and seller fields. Match decisions, dealership, requester, private derivative and submission references stay outside the reusable observation. As with existing market observations, routine cache writes are excluded from business change auditing. Permission and access checks remain mandatory. Rows older than a day enter bounded deletion.
+
 ## Revision history
 
 | Date | Version | Change |

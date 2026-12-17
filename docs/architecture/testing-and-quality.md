@@ -480,6 +480,10 @@ A batch PR collects many small fixes, and each push used to run every check. Whi
 
 A job skipped by its condition would count as a passing required check, so the required checks never skip under their own names. On a draft, `backend`, `mobile` and `documentation-governance` are skipped as "backend (runs when ready)" and so on: the commit has no check of the required name, so the ruleset shows it as expected and waiting, never passed, and nothing turns red or sends a failure notice. `secrets` runs as usual. Marking the PR ready runs the jobs under their real names, and only a real pass satisfies the ruleset. A cancelled or failed ready run leaves them failed or missing. If the `ready_for_review` event is lost (GitHub sometimes drops pull request events), the checks stay missing, which blocks the merge; dispatch `ci.yml` and `container.yml` on the branch as for any dropped event. Converting a ready PR back to draft starts nothing, so checks that really passed on that commit stay as they were.
 
+## Dealer API latency checks (#1306)
+
+CI serialises the market burst and authenticated journey tests to reduce interference from concurrent integration tests. The nearest-rank p95 uses at least twenty successful samples. The gate rejects missing measurements, failures and results at or above the threshold. The negative fixture proves a deliberately slow market sample fails. Device timing remains a separate release exercise.
+
 ## Revision history
 
 | Date | Version | Change |

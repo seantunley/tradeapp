@@ -825,8 +825,12 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         try:
             from services import market_queue
             with timed("market_dispatch"):
-                state, fetched = await market_queue.dispatch(source, make, model, c, user_id, dealership_id,
-                                                              poll=poll, defer=defer)
+                if defer and not poll and os.getenv("MARKET_LOCAL_READS") == "1":
+                    from services import market_snapshots
+                    state, fetched = await market_snapshots.read_or_enqueue(source, make, model, c, user_id, dealership_id)
+                else:
+                    state, fetched = await market_queue.dispatch(source, make, model, c, user_id, dealership_id,
+                                                                poll=poll, defer=defer)
         except Exception as exc:
             logger.warning("Shared listings unavailable (%s)", type(exc).__name__)
             state, fetched = "unavailable", None
@@ -904,18 +908,21 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
     elif drive_lookup is not None:
         drive_code = await drive_lookup
     car = describe(derivative, make, model, car_model, drive_code)
-    listings = [with_trim(x, make, model, car, c) for x in fetched["listings"]]
+    features = fetched.get("_features")
+    listings = [with_trim(x, make, model, car, c, prepared=features[i] if features else None)
+                for i, x in enumerate(fetched["listings"])]
+    freshness = {"local_observation": True, "older_observation": fetched["_older"]} if fetched.get("_local") else {}
     if card:
         # Narrow only this caller's response, keeping common observations intact.
         if card_year:
             return {"status": "ok", "cached": cached, "fetched_at": fetched["fetched_at"],
-                    "figures": _card_figures(listings, card_year)}
+                    **freshness, "figures": _card_figures(listings, card_year)}
         fields = ("year", "price", "match", "similar", "unconfirmed")
         return {"status": "ok", "car": car, "cached": cached, "fetched_at": fetched["fetched_at"],
-                "listings": [{field: row.get(field) for field in fields} for row in listings]}
+                **freshness, "listings": [{field: row.get(field) for field in fields} for row in listings]}
     rank = {"exact": 0, "wider": 1}
     return {"source": source, "site": SITE_NAMES[source], "status": "ok", "search_url": url, "criteria": c._asdict(),
-            "total_on_site": fetched["total_on_site"], "read": fetched.get("read"),
+            **freshness, "total_on_site": fetched["total_on_site"], "read": fetched.get("read"),
             "left_out": fetched.get("left_out"), "fetched_at": fetched["fetched_at"], "car": car, "cached": cached,
             "summary": summarise(listings), "derivative_summary": summarise([x for x in listings if x["exact"]]),
             "wider_summary": summarise([x for x in listings if x["match"]]),
@@ -962,7 +969,14 @@ def describe(derivative: str, make: str = "", model: str = "", car_model: str = 
     return {"trim": label, "trim_key": key, **got, "drive": said if not known else (known if said in (None, known) else None)}
 
 
-def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
+def advert_features(x, make, model):
+    """Site-only features. The private derivative and catalogue drive never enter this structure."""
+    label, key = trim(x.get("variant") or "", make, model)
+    got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
+    return label, key, got
+
+
+def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria, *, prepared=None) -> dict:
     """An advert with its trim, attributes (from its variant, its body and its link) and how it compares with our
     car (`match`):
     - None: another trim (same_trim; or we have none), or a stated generation, drive, body, load or doors that differ
@@ -975,8 +989,7 @@ def with_trim(x: dict, make: str, model: str, car: dict, c: Criteria) -> dict:
       no engine size (same_trim_unsized; `unconfirmed` then names "engine"): a close match, never part of the default
       figures, only counted and shown as close, labelled as such.
     `exact` (match == "exact") is kept for older app builds."""
-    label, key = trim(x.get("variant") or "", make, model)
-    got = attributes(x.get("variant") or "", x.get("body") or "", urlsplit(x.get("url") or "").path)
+    label, key, got = prepared or advert_features(x, make, model)
     match, unconfirmed = None, []
     akey, okey = folded_keys(label, car["trim"])  # "M Sport" and "M-SPORT" are one trim word (#712)
     unsized = not same_trim(akey, okey) and same_trim_unsized(akey, okey)

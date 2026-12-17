@@ -962,6 +962,10 @@ The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its rev
 
 Give Cover accepts `window` from 1 through 60 and nonnegative `start`. For paged Give Cover requests, pass URL-encoded JSON `filters`, `sort_key`, `sort_dir` (1 or -1), `auto_sort`, `month` (YYYY-MM) and the original `last_visit_at` as `since` when relevant. The server selects across all eligible cars and reports `total`, `unfiltered_total`, `fresh_total`, `years`, `makes` and `provinces`. Use the returned `next_start` even if a stale candidate produced an empty page. `GET /api/cover/thumbnails` accepts up to twelve repeated `ids` and checks eligibility again. A pending live listing includes `retry_after_ms`. Repeat the same request with `poll=1` to check status without starting another search. Access to a referenced vehicle is checked on each call.
 
+## Market result age and status (#1306)
+
+A signed-in comparison can return `local_observation` and `older_observation` with the original `fetched_at` timestamp. A local hit still runs private matching. Missing results use shared dispatch. A failed database read can only consult existing shared status. Status polling never initiates a new request. An operator may inspect process counts and the active index state through endpoint timings.
+
 ## Revision history
 
 | Date | Version | Change |

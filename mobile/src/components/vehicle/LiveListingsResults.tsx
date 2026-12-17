@@ -13,7 +13,7 @@ import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
 import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
-import { sastLocaleTimeString } from "@/src/utils/sast";
+import { sastLocaleString } from "@/src/utils/sast";
 import { InfoTip } from "@/src/redesign/InfoTip";
 import { MATCH_TIP } from "@/src/redesign/keyTerms";
 
@@ -44,6 +44,7 @@ type Result = {
   /** This car's own trim and generation, read the same way as each advert's. */
   car?: { trim: string; trim_key: string; generation: string | null };
   fetched_at?: number;
+  older_observation?: boolean;
 };
 
 // ---- Filters (#377): match, year, trim and generation, each "all" or one value; every figure is worked out on the
@@ -182,7 +183,7 @@ const openSafe = (url: unknown, site: ListingsSite) => {
   const safe = safeListingUrl(url, site);  // never open a link that isn't the site's own HTTPS page
   if (safe) (Platform.OS === "web" ? Linking.openURL(safe) : WebBrowser.openBrowserAsync(safe));
 };
-const asAt = (t?: number) => (t ? sastLocaleTimeString(t * 1000, "en-ZA", { hour: "2-digit", minute: "2-digit" }) : null);
+const asAt = (t?: number) => (t ? sastLocaleString(t * 1000, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null);
 
 export function LiveListingsResults({
   site, make, model, derivative, year, yearTo, fuel, transmission, carYear, submissionId, colors, wide, skin,
@@ -300,6 +301,9 @@ export function LiveListingsResults({
 
   return (
     <View style={styles.block} testID="live-listings-results">
+      {r.older_observation && <Text style={styles.note} testID="market-observation-age">
+        Saved prices from {asAt(r.fetched_at)} SAST. Availability and asking prices may have changed.
+      </Text>}
       {header([`${r.total_on_site ?? 0} listed on ${meta.label}`, r.criteria?.fuel, r.criteria?.transmission,
         site === "autotrader" ? "dealers rated 3+" : null, "asking prices"].filter(Boolean).join(" · "))}
       <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} />{/* the site itself, in-app (#341) */}
@@ -396,7 +400,7 @@ export function LiveListingsResults({
       ) : null}
       <Text style={styles.note}>
         Read {all.length} of {r.total_on_site ?? 0} listings on {meta.label}
-        {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} (refreshed every 30 minutes)` : ""}. These are asking prices on
+        {asAt(r.fetched_at) ? ` as at ${asAt(r.fetched_at)} SAST` : ""}. These are asking prices on
         public adverts, not sold prices or a valuation. The figures cover only the adverts shown
         {similar.length ? " above them, never the similar listings below." : "."}
         {" The trim, generation, drive and body are read from each advert's wording. An exact match has the same trim with its fuel and gearbox stated and nothing stated that differs; a detail an advert leaves out is labelled on it. Check the adverts themselves."}

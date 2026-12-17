@@ -597,6 +597,10 @@ A sorted projection that requests a thumbnail starts with the requested window, 
 
 The SQL builder still receives the original filter. Each result batch reuses a prepared set for string-only `$in` or `$nin` lists of at least 32 entries. This removes repeated linear searches without changing mixed, array or missing-value rules. The capacity test analyses 40,000 offers, verifies the existing submission ID index and checks two bounded pages of cars. Deep offsets and personalised scoring still require measurement.
 
+## Indexing current market observations (#1306)
+
+`market_snapshots` uses the digest of source, case-normalised make and model, year bounds, fuel and gearbox as its string primary key. Reads group up to 16 distinct keys per event-loop turn via the existing `_id` index. The worker locks that digest in a transaction, compares observation time and discards late writes. `observed_at` has the standard query index for bounded retention sweeps.
+
 ## Revision history
 
 | Date | Version | Change |

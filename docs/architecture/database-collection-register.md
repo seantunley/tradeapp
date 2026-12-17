@@ -185,6 +185,10 @@ The submissions list reads smaller sorted batches for views that include thumbna
 
 No new collection is needed. `notify_outbox` owns pending deliveries and leases. `operations_settings` owns source switches. `submissions`, `cover_offers` and `cover_declines` supply the paged worklist. Shared rate counters, change signals, market leases and public observations expire outside PostgreSQL. Rebuilding a cache cannot replace a committed delivery or a stored report.
 
+## Market observation table (#1306)
+
+`market_snapshots` holds one replaceable observation per public query digest. It stores the source, UTC `observed_at`, payload version and a bounded allowlisted response with precomputed public variant features. No submission ID, user or dealer is part of this document. The table joins the transaction allowlist for restricted runtime access. Archive and cache retention policies remain separate.
+
 ## Revision history
 
 | Date | Version | Change |

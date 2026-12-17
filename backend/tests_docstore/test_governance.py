@@ -158,13 +158,30 @@ def test_requests_get_an_id_and_unhandled_errors_are_logged(monkeypatch):
     assert audit and audit[0]["details"]["status"] == 500 and audit[0]["request_id"] == rid
 
 
-def test_anonymous_refusals_get_one_row_a_minute(monkeypatch):
+@pytest.fixture
+def refusal_minute(monkeypatch):
+    # Each scenario owns a different temporary database and event loop.
+    import governance
+    monkeypatch.setattr(governance, "_anon", {"minute": -1, "seen": set(), "repeats": 0, "overflow": 0, "timer": None})
+
+
+def test_anonymous_refusals_get_one_row_a_minute(monkeypatch, refusal_minute):
     """#311: a refused request with no signed-in user is recorded once per address, method and status a minute; the
     repeats are counted and said in one system log line, so an open endpoint can't grow the permanent trail."""
     async def scenario(db, governance):
         import server
+        import time as real_time
         from fastapi import APIRouter, HTTPException
 
+        # All six requests model one minute, even on a slow CI runner. Only
+        # freeze this module's wall clock. Its timer still uses the real loop.
+        fixed = (real_time.time() // 60) * 60 + 10
+
+        class Clock:
+            time = staticmethod(lambda: fixed)
+            monotonic = staticmethod(real_time.monotonic)
+
+        monkeypatch.setattr(governance, "time", Clock)
         r = APIRouter()
 
         @r.post("/api/_test_refuse/{code}")
@@ -190,7 +207,7 @@ def test_anonymous_refusals_get_one_row_a_minute(monkeypatch):
     assert "3 repeat(s)" in said[0] and "0 over the limit" in said[0] and "SAST" in said[0]
 
 
-def test_anonymous_refusal_count_is_said_when_the_minute_goes_quiet(monkeypatch):
+def test_anonymous_refusal_count_is_said_when_the_minute_goes_quiet(monkeypatch, refusal_minute):
     """#311 review: a burst followed by silence is still said at the minute's end, without another request; addresses
     over the per-minute limit are counted apart from repeats."""
     import time as real_time

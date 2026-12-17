@@ -4,6 +4,41 @@ This is the implementation contract for #1304. All new distributed services are 
 
 ## Request flow
 
+### Local market comparisons (#1306)
+
+The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request.
+
+```mermaid
+flowchart TD
+  Request[Dealer opens comparisons] --> Access[Check vehicle access and source permissions]
+  Access --> Index[Read exact public search key]
+  Index --> Fresh[Under 30 minutes]
+  Index --> Older[Nonempty and under six hours]
+  Index --> Miss[No usable result]
+  Fresh --> Match[Apply private match]
+  Older --> Match
+  Older --> Queue[Check shared queue and budgets]
+  Miss --> Queue
+  Saved[Scheduled open car checks] --> Queue
+  Queue --> Worker[Approved source worker]
+  Worker --> IndexWrite[Update public observation]
+  Match --> Screen[Show prices and observation time]
+```
+
+With local reads off, the original daily job checks up to 18 searches and cleans up historical adverts. It keeps its shared economy wake-up and never touches the snapshot table.
+
+With local reads on, the scheduler runs at 05:00, 07:00, 09:00, 11:00, 13:00, 15:00, 17:00 and 19:00 SAST every day. At most two distinct searches per slot means 16 scheduled searches per day across all sites. A search can involve multiple requests. Only still-open cars whose owning dealership opened the search in the last 24 hours qualify. The least recently checked searches go first. Two hours is the schedule, not a guarantee for each car. Redis claims each slot once across restarts. Missed slots are skipped. The scheduler sleeps overnight, including after a restart.
+
+In economy mode a short-lived Redis activity marker lets the scheduler skip database reads on idle slots. The first claimed slot of the day still runs history retention. The snapshot sweep runs separately after a check, removing at most 500 rows older than 24 hours. A cleanup failure increments the failure counter and logs a warning. Disabling the feature pauses snapshot cleanup. Clear outstanding rows under the retention policy before decommissioning it.
+
+A saved nonempty observation shows a warning from 30 minutes and expires after six hours. Opening it before two hours or between 20:00 and 05:00 SAST cannot trigger a background refresh. Empty results expire at 30 minutes. A dealer can still request a missing comparison at any time. On-demand activity, including reopening an older comparison during the day, has its own limits and can wake the database.
+
+The initial deployment still needs the owner migration in development. Keep `MARKET_LOCAL_READS=0` until the approved sources, retention permission, restricted role, Redis, queue and worker are verified. Enable `MARKET_LOCAL_READS=1` on the API and market worker with `MARKET_QUEUE_ENABLED=1`, `MARKET_LISTINGS_STORE=1` and live searches allowed. Missing source permission prevents active indexing. Use the operator's capacity response to distinguish the configured flag from the active state. Disable local reads on all roles to revert to ordinary shared dispatch. Leave the table in place through rollback.
+
+### Performance checks
+
+CI runs `test_market_snapshots.py` and `test_dealer_latency.py` in the serial backend group. The market burst fixture contains 200 populated responses of 25 synthetic adverts each, plus 19,800 padding rows. It checks all prices, rejects provider work and measures time from common release to each result. The API test separately uses the authenticated application fixture. It checks status and meaningful results before timing 20 successful reads per operation following warm-up. Missing data or a bad response fails immediately. A timing miss gets one repeat sample on the shared runner. A second miss fails. Route latency excludes browser, network and device rendering. Benchmark a real installed phone app separately.
+
 ```mermaid
 flowchart TD
   Phone[Phone or desktop] --> API[Authenticated API]

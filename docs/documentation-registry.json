@@ -5,6 +5,9 @@
       "id": "capacity",
       "doc": "docs/modules/capacity.md",
       "globs": [
+        "backend/services/market_snapshots.py",
+        "backend/tests_docstore/test_market_snapshots.py",
+        "backend/tests_docstore/test_dealer_latency.py",
         "backend/core/cover_browse.py",
         "backend/tests_docstore/test_capacity_costs.py",
         "mobile/src/redesign/give/useGiveWindow.ts",
