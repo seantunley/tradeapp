@@ -342,6 +342,10 @@ Not every route uses write_guard; inspect multi-step paths rather than implying 
 
 ### Separating schema ownership from runtime access
 
+For development recovery (#1283), the [owner job](../../backend/scripts/database_roles.py) also checks the existing backup reader separately from the API login. On the development tradeapp schema it repairs missing SELECT grants on registered, owner-held tables and their owned sequences. It checks again inside the grants transaction. It creates no login and sets no default privileges. The reader must already have schema usage, a read-only login default and no privileged role or membership.
+
+The restricted check inspects the table and sequence inventory across tradeapp and docstore_internal before recording verification. An unreadable object outside the registry requires owner review. An unsafe reader also stops verification. [Role tests](../../backend/tests_docstore/test_database_roles.py) cover revoked reads, repeat preparation and refusal to grant access to an unrelated table.
+
 In review for #365, #325 and #642. This is an opt-in migration for a dedicated, already initialised application schema. The [owner job](../../backend/scripts/database_roles.py) creates and checks objects without starting the API or running existing data cleanup. Keep the original owner as the migration principal and issue a separate restricted application login. No credentials are passed as command-line arguments.
 
 1. Rehearse on an isolated copy after the normal initialisation has finished. Confirm the schema and table owner, unique constraints, restore evidence and absence of concurrent migrations. Resolve duplicates separately. Have the owner create a dedicated login with SQL. Check for inherited provider administration roles. Require no role memberships, elevated attributes, schema ownership or creation rights, including rights from public grants. Review provider administrators and their MFA independently.
