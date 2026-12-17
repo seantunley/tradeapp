@@ -474,11 +474,21 @@ On pull requests, the four backend shards and the app job run on the self-hosted
 - **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
 
-## No checks on a draft pull request (#1310)
+## Only the cheap gates on a draft pull request (#1310)
 
-A batch PR collects many small fixes, and each push used to run every check. While a pull request is a draft, the CI, documentation, container, schema-migration and recovery-image workflows skip their jobs; only the secrets scan runs, so a leaked key is still caught as soon as it is pushed. Each of those workflows also runs on `ready_for_review`, so marking the PR ready runs the full set once on its head, and every push after that runs them as before. Pushes to `main`, manual runs and the merge queue are unchanged.
+A batch PR collects many small fixes, and each push used to run every check. While a pull request is a draft, the CI, documentation, container, schema-migration and recovery-image workflows skip their test, build and audit jobs. Each of those workflows also runs on `ready_for_review`, so marking the PR ready runs the full set once on its head, and every push after that runs them as before. Pushes to `main`, manual runs and the merge queue are unchanged.
 
-A job skipped by its condition would count as a passing required check, so the required checks never skip under their own names. Each is a small summary job that always runs on a ready PR (`mobile` now reads the `mobile-build` job's result, as `backend` reads the shards), so its name is always worked out there, including on a docs-only PR. Their names are expressions that give "backend" and so on only when the PR is not a draft. GitHub does not work out the name of a skipped job, so on a draft they appear under the expression's text: the commit has no check of the required name, the ruleset shows it as expected and waiting (the PR is BLOCKED, never passed), and nothing turns red or sends a failure notice. Checked on #1309's draft head 547930ae. `secrets` runs as usual. Marking the PR ready runs the jobs under their real names, and only a real pass satisfies the ruleset. A cancelled or failed ready run leaves them failed or missing. If the `ready_for_review` event is lost (GitHub sometimes drops pull request events), the checks stay missing, which blocks the merge; dispatch `ci.yml` and `container.yml` on the branch as for any dropped event. Converting a ready PR back to draft starts nothing, so checks that really passed on that commit stay as they were.
+What does run on a draft:
+
+- **`secrets`**, as usual, so a leaked key is still caught as soon as it is pushed.
+- **The three required summary jobs: `backend`, `mobile` and `documentation-governance`.** They run under their real names on every pull request event and, on a draft, fail at once with "Draft pull request: the full checks run when it is marked ready". A job skipped by its condition would count as a passing required check, so they never skip. A draft's commit therefore never carries a passing required check: the PR shows these three as failed until it is marked ready.
+- **On `converted_to_draft` too.** Converting a ready PR back to a draft runs them again on the same commit, so an earlier pass there is replaced by the failure at once. Only a run on a ready PR, after the real jobs it reads have passed, turns them green again.
+
+On a ready PR each summary job reads the real results: `backend` reads the shards, `mobile` reads the `mobile-build` job (a docs-only change passes both without the heavy work), and `documentation-governance` reads `validate`. A cancelled or failed ready run leaves them failed. If the `ready_for_review` event is lost (GitHub sometimes drops pull request events), the draft failures stay, which blocks the merge; dispatch `ci.yml` and `container.yml` on the branch as for any dropped event.
+
+The other checks (`audit-python`, `audit-mobile`, schema migration, container, recovery image) are not required by the ruleset. On a draft they show as skipped, and marking the PR ready runs them again on its head, so the merge rule's "green CI on the reviewed head" reads their fresh results.
+
+A draft push costs `secrets` plus three one-minute summary jobs on GitHub's runners.
 
 ## Dealer API latency checks (#1306)
 

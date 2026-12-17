@@ -416,9 +416,10 @@ class Utilities(unittest.TestCase):
     def test_DG20_aggregate_rejects_skipped(self):
         workflow = Path(__file__).resolve().parents[3] / '.github/workflows/documentation.yml'
         text = workflow.read_text()
-        # Runs even when validate fails or is skipped; only a draft PR skips it, and then under another name (#1310).
-        self.assertIn('if: ${{ always() && github.event.pull_request.draft != true }}', text)
-        self.assertIn("'documentation-governance (runs when ready)' || 'documentation-governance'", text)
+        self.assertIn('if: ${{ always() }}', text)
+        # On a draft it runs and fails, so a draft's commit never carries a passing check of this name (#1310).
+        self.assertIn('if [ "$DRAFT" = true ]; then echo "::error::Draft pull request', text)
+        self.assertIn('converted_to_draft', text)
         self.assertIn('test "$RESULT" = success', text)
         self.assertNotIn('continue-on-error', text)
         self.assertNotIn('pull_request_target:', text)

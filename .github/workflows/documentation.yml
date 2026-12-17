@@ -1,7 +1,7 @@
 name: Documentation governance
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs no checks until it is ready (#1310)
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]  # a draft runs only the cheap gates (#1310)
   push:
     branches: [main]
   merge_group:
@@ -96,14 +96,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
   documentation-governance:
-    # On a draft this job is skipped under another name, so the required check of this name is missing (waiting),
-    # never a skipped job that counts as passing; marking the PR ready runs it under its real name (#1310 review).
-    name: ${{ github.event.pull_request.draft == true && 'documentation-governance (runs when ready)' || 'documentation-governance' }}
+    # Runs on every PR event and fails on a draft (#1310 review), like "backend" and "mobile" in ci.yml.
     needs: [validate]
-    if: ${{ always() && github.event.pull_request.draft != true }}  # not on a draft (#1310)
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
           RESULT: ${{ needs.validate.result }}
-        run: test "$RESULT" = success
+        run: |
+          if [ "$DRAFT" = true ]; then echo "::error::Draft pull request: the full checks run when it is marked ready (#1310)"; exit 1; fi
+          test "$RESULT" = success

@@ -13,7 +13,7 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { PopupModal } from "@/src/components/PopupModal";
 import { useAuth } from "@/src/context/AuthContext";
-import { authGeneration } from "@/src/context/authGeneration";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { answerOffer, offerAnswered } from "@/src/features/auth/passkeyOffer";
 import { popupBackdrop } from "@/src/theme/popup";
 import { createPasskey, deviceName, passkeyAlreadyHere, passkeyCancelled, platformPasskeys } from "@/src/utils/webauthn";
@@ -36,6 +36,10 @@ export function PasskeyOffer() {
   const latestUser = useRef(userId);
   latestUser.current = userId;
   const still = (f: Fence) => shown.current === f && latestUser.current === f.userId && f.gen === authGeneration();
+  // A new session generation with the same user and offer (a group manager switching dealership) also starts over:
+  // the effect below resets the pop-up and asks again under the new generation, so it is never left stuck or busy.
+  const [gen, setGen] = useState(authGeneration);
+  useEffect(() => subscribeAuthGeneration(() => setGen(authGeneration())), []);
 
   useEffect(() => {
     shown.current = null;
@@ -53,7 +57,7 @@ export function PasskeyOffer() {
       else { shown.current = null; endPasskeyOffer(); }
     })();
     return () => { if (shown.current === f) shown.current = null; };
-  }, [passkeyOffer, userId, endPasskeyOffer]);
+  }, [passkeyOffer, userId, endPasskeyOffer, gen]);
 
   const close = (f: Fence, answer: "added" | "declined") => {
     void answerOffer(f.userId, answer).catch(() => undefined);  // silent-ok: at worst asked once more
@@ -96,7 +100,7 @@ export function PasskeyOffer() {
       if (still(f)) { flight.current = false; setBusy(false); } // a newer offer has its own state
     }
   };
-  const later = () => { const f = shown.current; if (f && !flight.current) close(f, "declined"); };
+  const later = () => { const f = shown.current; if (f && still(f) && !flight.current) close(f, "declined"); };
 
   return (
     <PopupModal visible={open} transparent animationType="fade" onRequestClose={later}>

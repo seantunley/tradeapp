@@ -6,7 +6,7 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs no checks until it is ready (#1310)
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]  # a draft runs only the cheap gates (#1310)
   push:
     branches: [main]
   workflow_dispatch:
@@ -50,21 +50,22 @@ jobs:
           sh .github/scripts/ci-changes.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
 
   backend:
-    # On a draft this job is skipped under another name, so the required check of this name is missing (waiting),
-    # never a skipped job that counts as passing; marking the PR ready runs it under its real name (#1310 review).
-    name: ${{ github.event.pull_request.draft == true && 'backend (runs when ready)' || 'backend' }}
     # The one stable "backend" check (#666 review): green when the changes job succeeded and said app-only (#667), else
-    # only when every shard succeeded; a failed, cancelled or skipped shard fails it.
+    # only when every shard succeeded; a failed, cancelled or skipped shard fails it. It runs on every PR event, a draft
+    # included, and fails on a draft (#1310 review): a draft's commit never carries a passing required check, and
+    # converting a PR to a draft replaces an earlier pass on the same commit with this failure.
     needs: [changes, backend-shards]
-    if: ${{ always() && github.event.pull_request.draft != true }}  # not on a draft (#1310)
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
           CHANGES: ${{ needs.changes.result }}
           NEEDED: ${{ needs.changes.outputs.backend }}
           SHARDS: ${{ needs.backend-shards.result }}
         run: |
+          if [ "$DRAFT" = true ]; then echo "::error::Draft pull request: the full checks run when it is marked ready (#1310)"; exit 1; fi
           echo "changes: $CHANGES (backend tests needed: $NEEDED); shards: $SHARDS"
           if [ "$CHANGES" = success ] && [ "$NEEDED" = false ]; then echo "app-only or docs-only change: backend tests skipped"; exit 0; fi
           test "$SHARDS" = success
@@ -283,20 +284,20 @@ jobs:
 
   mobile:
     # The one stable "mobile" check, like "backend" (#1310 review): green when the changes job succeeded and said
-    # docs-only, else only when the app build succeeded; a failed, cancelled or skipped build fails it. It always runs on
-    # a ready PR, so its name is always worked out. On a draft it is skipped, and GitHub leaves a skipped job's name
-    # unworked, so no check called "mobile" exists on a draft's commit: the ruleset waits, it never counts a skip as a pass.
-    name: ${{ github.event.pull_request.draft == true && 'mobile (runs when ready)' || 'mobile' }}
+    # docs-only, else only when the app build succeeded; a failed, cancelled or skipped build fails it. Like "backend",
+    # it runs on every PR event and fails on a draft (#1310 review).
     needs: [changes, mobile-build]
-    if: ${{ always() && github.event.pull_request.draft != true }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
+          DRAFT: ${{ github.event.pull_request.draft == true }}
           CHANGES: ${{ needs.changes.result }}
           NEEDED: ${{ needs.changes.outputs.app }}
           BUILD: ${{ needs.mobile-build.result }}
         run: |
+          if [ "$DRAFT" = true ]; then echo "::error::Draft pull request: the full checks run when it is marked ready (#1310)"; exit 1; fi
           echo "changes: $CHANGES (app build needed: $NEEDED); build: $BUILD"
           if [ "$CHANGES" = success ] && [ "$NEEDED" = false ]; then echo "docs-only change: app build skipped"; exit 0; fi
           test "$BUILD" = success

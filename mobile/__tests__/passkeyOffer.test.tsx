@@ -151,4 +151,34 @@ describe("passkey offer after sign-in", () => {
     expect(mockStorage["passkey.offer.u1"]).toBeUndefined();
     expect(screen.queryByTestId("passkey-offer")).toBeNull();
   });
+
+  // A group manager switching dealership: a new generation, same user, offer still on (#1309 review).
+  test("same user, new session generation while open: the offer starts over and Not now still works", async () => {
+    await render(<PasskeyOffer />);
+    await screen.findByTestId("passkey-offer-setup");
+    await act(async () => { bumpAuthGeneration(); });
+    await fireEvent.press(await screen.findByTestId("passkey-offer-later"));
+    await waitFor(() => expect(mockEnd).toHaveBeenCalled());
+    expect(mockStorage["passkey.offer.u1"]).toBe("declined");
+  });
+
+  test("same user, new session generation during the device prompt: no stale verify, and the offer is usable again", async () => {
+    const prompt = later<unknown>();
+    mockCreate.mockReturnValueOnce(prompt.promise);
+    await render(<PasskeyOffer />);
+    await fireEvent.press(await screen.findByTestId("passkey-offer-setup"));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    await act(async () => { bumpAuthGeneration(); });
+    await act(async () => { prompt.settle({ id: "old" }); });
+    expect(mockApi.mock.calls.some(([p]) => p === "/api/auth/passkeys/register/verify")).toBe(false);
+    expect(mockToast).not.toHaveBeenCalled();
+    // Not stuck busy: Set up now works under the new generation.
+    mockCreate.mockResolvedValueOnce({ id: "new" });
+    const setup = await screen.findByTestId("passkey-offer-setup");
+    expect(setup.props.accessibilityState?.disabled).toBe(false);
+    await fireEvent.press(setup);
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith("Passkey added", expect.any(String)));
+    const verify = mockApi.mock.calls.find(([p]) => p === "/api/auth/passkeys/register/verify") as any[];
+    expect(JSON.parse(verify[1].body).credential).toEqual({ id: "new" });
+  });
 });
