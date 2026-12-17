@@ -272,6 +272,10 @@ During an incident an operator can contain without a deploy: pull a kill switch 
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. A web restore therefore means restoring the static web Worker (an earlier verified release or the archive), never re-pointing the gateway at another host.
 
+## Give cover make discovery (#1280)
+
+The [daily make order](../../backend/core/make_popularity.py) is disposable. A restart uses the familiar opening list until the background query succeeds. Restore the existing cover_preferences collection with the account data to preserve deliberate choices. A missing popularity result does not prevent search, setup or a saved preference from being used.
+
 ## Revision history
 
 | Date | Version | Change |

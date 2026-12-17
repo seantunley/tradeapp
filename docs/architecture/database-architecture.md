@@ -576,6 +576,10 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 
 `docstore` refuses an insert, update, replace, delete or drop that would change something while no audit hook is installed (`UnauditedWrite`), inside the write's own transaction, so nothing lands. A write that changes nothing writes nothing and is not refused. The opt-out is named in the call: `allow_unaudited(reason)` for a whole process (the test suites) or `with unaudited(reason):` for one step. The owner job (`scripts/database_roles.py`) uses the second for its own record in `migrations`, because it never loads the server. Cost: one comparison in memory per write.
 
+## Give cover make discovery (#1280)
+
+[The make popularity query](../../backend/core/make_popularity.py) groups non-draft, non-retracted submissions created in the last 90 days. It joins distinct recently viewed and non-cancelled covered submission IDs and reads the deal completion flag on each submission. The query applies the shared [make aliases](../../backend/core/cover_picks.py) before grouping. VW and Volkswagen therefore contribute to one vehicle count, one distinct dealership count and one popularity score. Counts stay in SQL. A minimum of ten submissions across three dealerships limits sparse results. The query returns at most 100 names for catalogue filtering. No new table or index is needed.
+
 ## Revision history
 
 | Date | Version | Change |

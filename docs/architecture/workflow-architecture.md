@@ -591,7 +591,7 @@ A car's ownership report whose delivered document has no ownership section at al
 
 ## Give cover personalisation (#1159, in review)
 
-Setup orders the entire eligible catalogue by frequency in the loaded list at opening, then by name. The user can search or swipe the pager without losing earlier picks. Reopening setup refreshes available makes. A catalogue change during editing returns the user to the makes step to check the remaining draft.
+Setup offers a familiar opening twelve, themed collections and a searchable catalogue. A pass can replace a bubble. Undo restores the previous vote. The agent sees how many loaded Waiting cars match before saving. The make menu on Waiting can change just one make while preserving the other preferences. Reopening setup refreshes available makes. A catalogue change during editing returns the user to the makes step to check the remaining draft.
 
 Waiting applies explicit preferences before its discovery limit. Cars that can take another price after a declined or cancelled cover stay at the top. Inside each group, favourites outrank liked stock, including favourites that conflict with a pass. When enabled, distinct vehicle views and non-cancelled covers within the signed-in agent’s current reach break ties. A cover replaces that vehicle’s view. Open, decline and give-cover eligibility are rechecked independently. Reset removes the saved choices and disables learning on save. Existing operational records remain intact.
 

@@ -15,6 +15,7 @@ import { GiveMobile } from "./GiveMobile";
 import { OpenCar } from "./OpenCar";
 import { PingCard, type Ping } from "./SavedSearches";
 import { useGiveCover } from "./useGiveCover";
+import { MakeMenu } from "./MakeMenu";
 import { PreferenceSetup } from "./PreferenceSetup";
 
 export function GiveRedesign() {
@@ -108,8 +109,9 @@ function GiveScreen({ scope }: { scope: string }) {
       ) : (
         <GiveMobile g={g} open={open} />
       )}
+      {focused && g.tuning ? <MakeMenu key={g.tuning} name={g.tuning} g={g} /> : null}
       {focused && g.picks !== undefined && (g.editing || (g.picks === null && !dismissed && !openCar && !sel && !g.savedOnly && g.tab === "waiting")) ? (
-        <PreferenceSetup learn={g.learning} initial={g.picks} cars={g.cars}
+        <PreferenceSetup learn={g.learning} initial={g.picks} cars={g.waitingCars}
           cancel={() => { setDismissed(true); g.edit(false); }} saved={g.savePicks} />
       ) : null}
       <PingCard ping={ping} onClose={() => setPing(null)} onView={(c) => {
