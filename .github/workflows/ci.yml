@@ -296,6 +296,7 @@ jobs:
           SESSION_COOKIE: ${{ vars.EXPO_PUBLIC_WEB_SESSION_COOKIE }}  # part of the release tag, as the export bakes it
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_WEB_DEV_TOKEN: ${{ secrets.CLOUDFLARE_WEB_DEV_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}  # the repository is private: main's tip is read with the job's token
         run: node infrastructure/cloudflare/web/publish.mjs
 
   archive-web-dev:
@@ -331,6 +332,7 @@ jobs:
       - name: Archive and read back the published release
         env:
           WEB_ARCHIVE_BUCKET: ${{ vars.WEB_ARCHIVE_BUCKET }}
+          GITHUB_TOKEN: ${{ github.token }}  # the repository is private: main's tip is read with the job's token
         run: python infrastructure/web-recovery/release.py archive
       - name: Flag missing archive even if AWS credentials or report delivery failed
         if: failure()

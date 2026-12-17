@@ -6,7 +6,7 @@
 
 ## Implementation and storage
 
-[CI](../../.github/workflows/ci.yml) downloads the successful main candidate again only when the [publisher](../../infrastructure/cloudflare/web/publish.mjs) reports a completed PUT. A skipped publication creates no release. Only the archive job uses `continue-on-error`. An AWS, credentials or upload failure leaves the published worker in place and does not block Railway through the CI conclusion. Inspect the Actions warning and job summary even if CI is green. If AWS access failed before a report could be written, the prior S3 report can still look healthy.
+[CI](../../.github/workflows/ci.yml) downloads the successful main candidate again only when the [publisher](../../infrastructure/cloudflare/web/publish.mjs) reports a completed PUT. A skipped publication creates no release. Before writing anything, the archive checks that its revision is still the tip of `main`. The repository is private (#1279), so that check reads GitHub with the job's `GITHUB_TOKEN`, passed to git through its environment config and never on a command line. Only the archive job uses `continue-on-error`. An AWS, credentials or upload failure leaves the published worker in place and does not block Railway through the CI conclusion. Inspect the Actions warning and job summary even if CI is green. If AWS access failed before a report could be written, the prior S3 report can still look healthy.
 
 Before writing any receipt or release, the archive job resolves the current main ref from GitHub. An inaccessible ref or a different commit stops the attempt without touching S3. Retry the archive only for the current tip while its one-day candidate exists. For a superseded commit, missing artifact or uncertain result, dispatch CI on current main to force publication and capture a fresh export. Confirm its commit and digest in the new receipt. A newer push can replace a pending run while a main run is active. Finish each merge run before starting the next.
 
@@ -67,6 +67,8 @@ The jobs replace `reports/archive.json`, `reports/verify.json` or `reports/deplo
 Run `python -m unittest discover -s infrastructure/web-recovery -v` for offline test coverage. Tests use fake AWS clients. A real S3 round trip and offline extraction are separate acceptance checks. The system incurs storage, request, build, transfer and edge usage charges without an always-running recovery server.
 
 ## Revision history
+
+17 December 2026. The repository is private, so the archive's main tip check reads it with the job's `GITHUB_TOKEN`, through git's environment config and never on a command line (#1279).
 
 16 December 2026. Allowed WAV sounds in the archive and served them as `audio/wav` on the recovery site (#1267). The Give Cover sounds from #1161 had stopped every archive since b98f4f56.
 

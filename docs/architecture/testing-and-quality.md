@@ -417,7 +417,7 @@ The export and measurement commands run directly in CI. Validate the [shared hea
 
 ## Development frontend recovery (#1176)
 
-The Python audit job runs the [release tests](../../infrastructure/web-recovery/test_release.py) without AWS authority. They exercise tampering, offline extraction, nested Expo references, 30-release rotation, idempotent retries, refusal of stale or unresolved main revisions before any S3 write, failed S3 readback reporting, API rejection, first activation and conditional rollback. A weekly S3 check covers archived bytes. Only a separate approved development deployment can exercise the real alternate site.
+The Python audit job runs the [release tests](../../infrastructure/web-recovery/test_release.py) without AWS authority. They exercise tampering, offline extraction, nested Expo references, 30-release rotation, idempotent retries, refusal of stale or unresolved main revisions before any S3 write, the job token kept off the command line when that check reads the private repository (#1279), failed S3 readback reporting, API rejection, first activation and conditional rollback. A weekly S3 check covers archived bytes. Only a separate approved development deployment can exercise the real alternate site.
 
 ## Development web release checks (#1174)
 
@@ -487,4 +487,5 @@ For [Give cover preferences](../modules/cover-picks.md), exercise a missing badg
 | 2026-12-16 | 3.17 | test_no_profit added to the inventory (#833). Only this change was checked. |
 | 2026-12-16 | 3.18 | Server dependency updates (#977): `zxing-cpp` held at 3.1.0 because 3.2.2 fails a licence-disc rescue test (#1256). Only the new section was checked. |
 | 2026-12-16 | 3.19 | App dependency updates (#976): what covers them, and one real disc scan after deployment (#1256). Only the new section was checked. |
+| 2026-12-17 | 3.20 | Release tests cover the job token on the private repository's main tip check (#1279). Only that paragraph was checked. |
 | 2026-12-17 | 3.21 | CI runs the buyer-confirmation Worker tests (#991). Only the Cloudflare Worker paragraph was checked. |
