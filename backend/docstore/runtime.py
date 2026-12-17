@@ -14,6 +14,7 @@ TX_COLLECTIONS = [
     "scan_events", "scan_links", "security_approvals", "security_events", "session_families", "stored_documents", "submission_media", "submissions", "support_feedback_quota", "system_logs", "trash", "user_media", "user_mfa", "users", "vehicle_specs", "vin_report_orders",
     "billing_webhook_deliveries", "billing_invoice_pdfs",  # Lago notices, in the same transaction as the invoice they change (#872)
     "advertising_slots", "submission_drafts",  # stage 2 of the photo store (#590, #592): their rows name photo bytes
+    "alerts",  # #449: kept with the push notice it records, in the same transaction
     "notification_deliveries", "notification_settings",  # #866: written with their outbox row and their audit event
     "stock_items",  # #1117: a stock sale, transfer or untransfer and an edit that trashes the row hold the car's lock
 ]

@@ -752,6 +752,10 @@ The [make registry](../../mobile/src/redesign/give/pickLogos.ts) supplies both p
 
 Every `catch` in `mobile/src` and `mobile/app` that hides an error either reports it with `reportCaught(action, fallback)` (`src/utils/reportError.ts`), shows it, or carries `// silent-ok: <reason>`. Reported: links and the phone's settings that would not open, a scanned licence disc that could not be read, the notification tap, the push nudge and the required-update check. Explained: failed requests already reported by `apiFetch`, display preferences, a closed share sheet, and queue tails whose caller gets the error. `__tests__/silentCatches.test.ts` fails on a new one.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+Desktop: Alerts sits under Valuation History in the [sidebar](../../mobile/src/redesign/DealerSidebar.tsx), with an amber unread count; it opens the [panel](../../mobile/src/redesign/AlertsPanel.tsx), 440 px wide at the sidebar's edge over a veil on the page. Phones: a bell beside Help in the logo bar ([HeaderActions](../../mobile/src/redesign/TopBar.tsx)) opens the same list full screen. The count ([alerts](../../mobile/src/features/alerts/alerts.ts), `useUnreadAlerts`) is one request at start, on returning to the front, on a push (the service worker's `tradeapp-push` message) and when the panel opens; never on a timer. Rows are grouped by SAST day, 30 at a time; opening one marks it read and opens its app path. Profile shows the new switches from the server's catalogue with no app change. The owner approved the mockup on 17 Dec 2026. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## A screen whose code belongs to an older web version (#1284)
 
 The web app loads some screens' code only when they open. When a newer web version is published while a tab is open, that tab can ask for a file of its own version. The publisher keeps earlier versions' files for 14 days, so the file is normally still there. If it is missing or comes from another build, the [error screen](../../mobile/src/components/feedback/ErrorBoundary.tsx) recognises the loading error (`isStaleCode`) and reloads the page once onto the current version instead of showing "Something went wrong". The reload is noted in the tab's session storage and happens at most once a minute, so it can't loop; without session storage it never reloads and shows the error as before. Each such reload is reported as an unhandled error with its action named. Any other error shows the error screen as before. Cost: none until it happens; then one page load.
@@ -901,6 +905,7 @@ The web app loads some screens' code only when they open. When a newer web versi
 | 2026-12-16 | 3.124 | Admin queue second review: empty tab or search scoped to the counted cars; old-server trade fallback uses latestNoPrice (#1126). Only that paragraph was checked. |
 | 2026-12-16 | 3.125 | Caught errors in the app are reported or explained, with a test (#323). Only this section was checked. |
 | 2026-12-17 | 3.126 | Help content row: the help centre covers the features added since 14 Dec (#1278). Only that row was checked. |
+| 2026-12-17 | 3.127 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

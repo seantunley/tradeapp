@@ -576,6 +576,9 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 
 `docstore` refuses an insert, update, replace, delete or drop that would change something while no audit hook is installed (`UnauditedWrite`), inside the write's own transaction, so nothing lands. A write that changes nothing writes nothing and is not refused. The opt-out is named in the call: `allow_unaudited(reason)` for a whole process (the test suites) or `with unaudited(reason):` for one step. The owner job (`scripts/database_roles.py`) uses the second for its own record in `migrations`, because it never loads the server. Cost: one comparison in memory per write.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+`alerts` is in [TX_COLLECTIONS](../../backend/docstore/runtime.py): it is written in the savepoint of the push notice it records. One row per dealer per notice; `_id` `<user>:<key>` is its only uniqueness. Each row also holds `dealership_id` (the dealership its news is about) and `k`, its UTC time as fixed-width ISO text then its id. Reads filter on `user_id` and the caller's dealerships (GIN equality), and on `k` for the 90-day cutoff and the page cursor; they sort by `k`. All of that runs in Postgres: the unread count (`read: false`) is a SQL count, and a page is one sorted read of docstore's batch with only the shown fields. Measured with 5,000 alerts for one dealer: count 1.3 MiB and 222 ms before, one row and 17 ms after; first page 1.6 MiB and 487 ms before, 75 KiB and 34 ms after (review of #1288). Rows expire after 90 days through the in-process expiry list. The owner job must create the table before a restricted server serves this build. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 ## Give cover make discovery (#1280)
 
 [The make popularity query](../../backend/core/make_popularity.py) groups non-draft, non-retracted submissions created in the last 90 days. It joins distinct recently viewed and non-cancelled covered submission IDs and reads the deal completion flag on each submission. The query applies the shared [make aliases](../../backend/core/cover_picks.py) before grouping. VW and Volkswagen therefore contribute to one vehicle count, one distinct dealership count and one popularity score. Counts stay in SQL. A minimum of ten submissions across three dealerships limits sparse results. The query returns at most 100 names for catalogue filtering. No new table or index is needed.
@@ -631,6 +634,7 @@ A car's list photo (`submissions.thumbnail`) is now made in the app's photo orde
 | 2026-12-16 | 2.36 | Locks for needs information, the applicant's answer and the draft email commands (#724, #727). Only that paragraph was checked. |
 | 2026-12-17 | 2.37 | List photo order and its one-time refresh (#1275). Only this section was checked. |
 | 2026-12-17 | 2.39 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
+| 2026-12-17 | 2.40 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## Outside sale corrections (#991)
 

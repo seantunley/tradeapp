@@ -196,6 +196,9 @@ Kill switches and manual address blocks take effect in the process that receives
 
 The uptime workflow probes `UPTIME_WEB_URL` as set (the development gateway); its guard for the retired Vercel address is gone. The Operations catalogue no longer has the Vercel "Web deployment inventory" service.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+Alert reads are signed-in GETs on `alerts` (at most 30 rows, or one count). They run once per app start, return to the front, push or panel open; nothing polls them. Every push notice writes one small row in its own transaction, so a missing `alerts` table would fail those writes: the pre-deploy migration check refuses a build until the owner job has made it. [Start-up](../../backend/core/startup.py) runs two small `update_many` calls for the old `cover_outcome` choice. The outbox ([notify_outbox](../../backend/core/notify_outbox.py)) and its retry rules are unchanged. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 ## Give cover make discovery (#1280)
 
 A [make ranking](../../backend/core/make_popularity.py) failure can leave Most traded absent or stale. Inspect `make_popularity` in Operations for the last attempt, last success, error and scheduled next pass. Check database latency if the query times out. Each active process retains its previous ranking until a successful refresh. Replicas can have different refresh times. Both the catalogue and the saved choices remain usable.
@@ -231,6 +234,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-17 | One-time list photo refresh (#1275). Only this section was checked. |
 | 2026-12-17 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | Frontend copy and restore test incidents are tracked separately (#1294). Only this section was checked. |
+| 2026-12-17 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

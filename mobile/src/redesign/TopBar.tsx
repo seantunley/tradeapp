@@ -3,9 +3,13 @@
  * 14px label in dusk; white on hover; the current page white with a 2px white underline), then Help and the profile
  * button. It spans the window, in the 40px gutter.
  */
-import React, { useContext, useState } from "react";
+import React, { useCallback, useContext, useState } from "react";
 import { Pressable, StyleSheet, Text, View, type AccessibilityState, type StyleProp, type ViewStyle } from "react-native";
-import { Link, usePathname } from "expo-router";
+import { Link, usePathname, useRouter } from "expo-router";
+import Bell from "lucide-react-native/icons/bell";
+
+import { useUnreadAlerts } from "@/src/features/alerts/alerts";
+import { AlertsPanel } from "./AlertsPanel";
 
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth, type User } from "@/src/context/AuthContext";
@@ -50,6 +54,7 @@ export function HeaderActions() {
   const h = desk ? 36 : 44;
   return (
     <View style={s.actions}>
+      {desk ? null : <AlertsBell />}
       {showDialog || vehicleHelp ? (
         <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help and FAQs" onPress={() => showDialog ? showDialog("help") : vehicleHelp?.()}
           style={({ hovered }) => [s.pill, { height: h, paddingHorizontal: 12 }, hovered && { borderColor: C.sand }]}>
@@ -75,6 +80,24 @@ export function HeaderActions() {
         </HoverLink>
       )}
     </View>
+  );
+}
+
+/** #449 on a phone: a bell beside Help, with the unread count; it opens the alerts full screen. */
+function AlertsBell() {
+  const unread = useUnreadAlerts();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <Pressable role="button" aria-haspopup="dialog" testID="phone-alerts" onPress={() => setOpen(true)}
+        accessibilityLabel={unread ? `Alerts, ${unread} unread` : "Alerts"} style={[s.round, { width: 44, height: 44 }]}>
+        <Bell size={22} color={C.white} strokeWidth={2} aria-hidden />
+        {unread ? <Text style={s.count} testID="phone-alerts-count">{unread > 99 ? "99+" : unread}</Text> : null}
+      </Pressable>
+      {open ? <AlertsPanel desk={false} left={0} onClose={close} onProfile={() => router.push("/profile")} /> : null}
+    </>
   );
 }
 
@@ -138,4 +161,7 @@ const s = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: 8 },
   pill: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1.5, borderColor: C.mist, borderRadius: 999 },
   round: { borderWidth: 1.5, borderColor: C.mist, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  count: { ...body(700), position: "absolute", top: -4, right: -5, minWidth: 18, height: 18, paddingHorizontal: 5,
+    borderRadius: 999, overflow: "hidden", borderWidth: 2, borderColor: C.void, backgroundColor: C.amber, color: C.void,
+    fontSize: 11, lineHeight: 14, textAlign: "center" },
 });

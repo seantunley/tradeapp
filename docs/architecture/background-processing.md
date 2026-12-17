@@ -163,6 +163,9 @@ A background photo upload refused with 429 or 503 and a `Retry-After` (or apiFet
 
 The running-cost refresh no longer reads Vercel's billing export: one less supplier call per daily refresh. The Operations console no longer polls a release list on the Infrastructure view.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+A push notice queued with [notify_outbox](../../backend/core/notify_outbox.py) `enqueue(..., "push", ...)` also writes the dealer's alert ([alerts](../../backend/core/alerts.py)) in the same savepoint, keyed by the outbox key, so a duplicate enqueue adds neither. [send_push and send_push_gated](../../backend/core/notifications.py) record the alert before reading the switch; the [saved-search](../../backend/core/saved_searches.py) scan records once per car (`search:<car>`), whatever the dealer's switch says, and the sender records nothing, so its retries add nothing. Every push names the dealership its news is about (`dealership_id`) for the alert. The `_push` sender is unchanged: it filters by `payload.pref`, now set on every push but the rewards notices. [Start-up](../../backend/core/startup.py) copies a dealer's old `cover_outcome` email choice (off) to `cover_accepted` and `cover_lost` with two `update_many` calls that only fill unset switches, so later starts change nothing. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 ## Give cover make discovery (#1280)
 
 [The make popularity worker](../../backend/core/make_popularity.py) registers as `make_popularity` through the [tracked job loop](../../backend/core/job_loop.py). Each active API process starts its first pass immediately in the background. After each attempt the loop waits 24 hours in normal mode or uses the shared daily wake in economy mode. The aggregate query has a 15-second timeout. A failed pass keeps the previous order and reports the failure to Operations. Login and catalogue requests never wait for the aggregate.
@@ -193,6 +196,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-17 | 3.13 | The photo move makes the list photo again for a car moved after the run (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.14 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.15 | Outside-sale invitations are claimed before their send and never sent twice (#991, #1277 review). Only the external dealer section was checked. |
+| 2026-12-17 | 3.16 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

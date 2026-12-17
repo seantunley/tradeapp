@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-369 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+372 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -323,6 +323,14 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/ads/active` | signed in | Currently-active ads for the Home advertising tile. Any logged-in user can call this. `light=1` (the current app): each ad names its image by link (`image_url`) |
 | GET | `/api/ads/images/{image_hash}` | signed in, or a download grant for this path | One advertising image's display copy (WebP), by its content hash: only an image a slot names (never any other photo store bytes, nor one a slot names only by a  |
+
+## alerts
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/alerts` | signed in | The caller's alerts about the dealerships they reach now, newest first, 30 at a time, and the unread count. `next` is the cursor for the following page (`before |
+| POST | `/api/alerts/read` | signed in | Mark the given alerts read (at most 100), or every unread one; only the caller's own. Returns the unread count. |
+| GET | `/api/alerts/unread` | signed in | One count, for the badge: read when the app opens, comes back to the front, or receives a push. |
 
 ## app-config
 

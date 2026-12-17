@@ -385,3 +385,42 @@ def test_weekly_summary_for_a_group_manager(monkeypatch):
     mail, push = with_group(monkeypatch, scenario)
     assert push == "Your group: 2 dealerships · 2 cars submitted · 0 covers received · 0 deals done · 0 covers given"
     assert "your group, <b>North</b> (2 dealerships)" in mail and "<li>2 cars submitted</li>" in mail
+
+
+def test_a_delivered_manager_summary_opens_only_while_the_manager_keeps_that_view(monkeypatch):
+    """Review of #1288: a weekly summary push holds totals. A group manager who loses a branch, or a manager who is
+    demoted, can no longer open the totals they were sent; a dealer's own summary still opens after a move."""
+    import push_direct
+    sent = {}
+
+    async def fake_fcm(client, token, title, body, extra):
+        sent[token] = extra["event_id"]
+        return True
+    monkeypatch.setattr(push_direct, "_send_fcm", fake_fcm)
+
+    async def scenario(api, tokens, db, g):
+        import server
+        from core import weekly_summary
+        on = {"notification_preferences": {"weekly_summary": True}}
+        await db.users.update_one({"id": "ua"}, {"$set": on})
+        await db.users.update_one({"id": "ub"}, {"$set": {**on, "is_manager": True}})
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC",
+                                   "active": True, **on})
+        heads = {"ua": auth(tokens["a"]), "ub": auth(tokens["b"]),
+                 "uc": auth(server.sign_token("uc", "c@example.com", "dealer", amr=("pwd", "otp")))}
+        await db.push_tokens.insert_many([{"device_token": f"phone-{u}", "user_id": u, "platform": "android",
+                                           "updated_at": "2099-01-01T00:00:00+00:00"} for u in heads])
+        for u in heads:
+            await weekly_summary._send("push", u, {"week": "2026-11-23"})
+        url = {u: f"/api/push/events/{sent[f'phone-{u}']}" for u in heads}
+        opened = lambda u: api.get(url[u], headers=heads[u])  # noqa: E731
+        out = {"before": [(await opened(u)).status_code for u in heads]}
+        await db.dealer_groups.update_one({"id": g["id"]}, {"$set": {"dealership_ids": ["DA"]}})  # DB leaves the group
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": False}})                  # demoted
+        await db.users.update_one({"id": "uc"}, {"$set": {"dealership_id": "DA"}})                 # moved
+        out["after"] = [(await opened(u)).status_code for u in heads]
+        return out
+
+    out = with_group(monkeypatch, scenario)
+    assert out["before"] == [200, 200, 200]
+    assert out["after"] == [404, 404, 200]  # group totals, dealership totals, own figures

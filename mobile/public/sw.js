@@ -107,7 +107,10 @@ if (typeof self !== "undefined" && typeof self.addEventListener === "function" &
     let data = {};
     try { data = event.data ? event.data.json() : {}; } catch { /* not JSON: show the generic message */ }
     const { title, options } = pushNotice(data);
-    event.waitUntil(self.registration.showNotification(title, options));
+    // An open app reads its alert count again (#449); the message carries nothing from the push.
+    const tell = self.clients.matchAll({ type: "window", includeUncontrolled: true })
+      .then((ws) => ws.forEach((w) => w.postMessage({ type: "tradeapp-push" })));
+    event.waitUntil(Promise.all([self.registration.showNotification(title, options), tell]));
   });
   self.addEventListener("notificationclick", (event) => event.waitUntil(openFromNotification(event.notification)));
   self.addEventListener("install", (event) => {

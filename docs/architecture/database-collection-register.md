@@ -164,6 +164,9 @@ The login optimisation reuses the existing `login_failures`, `session_families` 
 
 Every collection in this register is written only with the audit hook installed, except through a named opt-out: `migrations` by the owner job, and throwaway schemas by the local benchmark and the test suites. The collections the hook itself does not record (`NOT_AUDITED`) are unchanged.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+`alerts` is prepared at start-up ([TX_COLLECTIONS](../../backend/docstore/runtime.py)) and belongs with "Notifications and scan". Fields: `_id` and `id` (`<user>:<key>`), `user_id`, `kind`, `title`, `message`, `action_url`, `dealership_id` (the dealership the news is about), `created_at` (UTC datetime, 90-day expiry), `k` (UTC time as fixed-width ISO text, then the id: cutoff, order and page cursor) and `read`. Written by [alerts](../../backend/core/alerts.py) from the push senders; read and marked by the three `/api/alerts` routes. [Start-up](../../backend/core/startup.py) also fills `notification_email.cover_accepted` and `.cover_lost` on `users` from an old `cover_outcome` off. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 ## Give cover make discovery (#1280)
 
 [The startup worker](../../backend/core/make_popularity.py) reads the existing submissions, cover_offers and cover_vehicle_views collections. Its result is held in memory. Single-make edits write the existing cover_preferences row under the users lock. There is no new collection or expansion of the audit payload.
@@ -215,6 +218,7 @@ Every collection in this register is written only with the audit hook installed,
 | 2026-12-17 | 3.34 | `submissions.thumbnail` order and the `list-photo-front-quarter` row (#1275). Only this section was checked. |
 | 2026-12-17 | 3.35 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.36 | `outside_sales.sending_at`, the invitation's send claim (#991, #1277 review). Only the outside sales paragraph was checked. |
+| 2026-12-17 | 3.37 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## Outside purchase records (#991)
 

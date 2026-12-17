@@ -16,7 +16,7 @@ from core.car_fields import car_fields
 from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
-from core.notifications import send_push
+from core.notifications import send_push_gated
 from core.rewards import points_already_spent
 from core.util import now_utc, parse_iso
 from core.value_estimate import latest_no_price
@@ -373,14 +373,11 @@ async def admin_decline(
         await business_events.emit("submission.declined", f"{sub.get('reference') or sub_id} declined: no offer will be made",
                                    "submissions", sub_id, dealership_id=sub.get("dealership_id"))
     try:
-        await send_push(
-            recipients=[sub["dealer_id"]],
-            data={
-                "title": "Valuation Update",
-                "message": f"We're unable to make an offer on your {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}.",
-                "action_url": f"/vehicle/{sub_id}",
-            },
-        )
+        await send_push_gated([sub["dealer_id"]], "valuation_declined", data={
+            "title": "Valuation Update",
+            "message": f"We're unable to make an offer on your {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}.",
+            "action_url": f"/vehicle/{sub_id}", "kind": "valuation", "dealership_id": sub.get("dealership_id"),
+        })
     except Exception as e:
         logger.warning(f"Push failed (non-blocking): {e}")
     return {"status": "declined"}

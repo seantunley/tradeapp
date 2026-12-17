@@ -5,7 +5,7 @@ import asyncio
 import json
 from typing import Dict, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from models.registration import DealershipUpdate
 from pydantic import BaseModel, Field
@@ -35,13 +35,19 @@ NOTIFICATION_PREF_KEYS = {
         "roles": ["dealer"],
         "channels": ["push", "email"],
     },
-    "cover_outcome": {
-        "label": "My covers: accepted, declined or cancelled",
-        "description": "When a dealer sells you a car you covered, declines your cover, or cancels it after a "
-                       "condition change.",
+    # Every push has its own switch (owner, 17 Dec 2026, #1282). The two cover outcomes replace `cover_outcome`, an
+    # email-only switch: a dealer who had turned it off keeps those emails off (carry_over_cover_outcome).
+    "cover_accepted": {
+        "label": "My cover was accepted",
+        "description": "When a dealer sells you a car you covered.",
         "roles": ["dealer"],
-        "channels": ["email"],
-        "always": ["push"],
+        "channels": ["push", "email"],
+    },
+    "cover_lost": {
+        "label": "My cover was declined or cancelled",
+        "description": "When a dealer declines your cover, or it is cancelled because the car changed.",
+        "roles": ["dealer"],
+        "channels": ["push", "email"],
     },
     "cover_wanted": {
         "label": "Vehicles waiting for my cover",
@@ -65,7 +71,28 @@ NOTIFICATION_PREF_KEYS = {
         "channels": ["push", "email"],
         "linked": True,
     },
+    "valuation_declined": {
+        "label": "Valuation declined",
+        "description": "When TradeAPP can't make an offer on one of your cars.",
+        "roles": ["dealer"],
+        "channels": ["push"],
+    },
+    "outside_reply": {
+        "label": "Outside buyer responded",
+        "description": "When a buyer answers your request to confirm a sale outside TradeAPP.",
+        "roles": ["dealer"],
+        "channels": ["push"],
+    },
 }
+
+
+async def carry_over_cover_outcome() -> None:
+    """Once a dealer's choice is copied it is theirs, so this is safe at every start: it only fills email switches
+    that aren't set, for dealers who had turned the old `cover_outcome` email off."""
+    for key in ("cover_accepted", "cover_lost"):
+        await db.users.update_many({"notification_preferences.cover_outcome": False,
+                                    f"notification_email.{key}": {"$exists": False}},
+                                   {"$set": {f"notification_email.{key}": False}})
 
 
 def _own_email(key: str) -> bool:
@@ -135,12 +162,24 @@ async def release_push(body: ReleasePushBody):
 @router.get("/push/events/{event_id}")
 async def push_event(event_id: str, current: dict = Depends(get_current_user)):
     """The details behind a notification, for its recipient only: a notification delivered late, or to a phone now
-    signed in as someone else, shows nothing (#37 RR-7)."""
+    signed in as someone else, shows nothing (#37 RR-7). Anything not marked `personal` is trading news: it shows only
+    while the recipient still reaches its dealership, as in the alert centre, and nothing when the dealership is
+    missing, as in an event stored before the field existed (review of #1288)."""
     import push_direct
+    from core.tenancy import dealership_scope
     ev = await db[push_direct.EVENTS].find_one({"id": event_id}, {"_id": 0})
     if not ev or current["id"] not in (ev.get("user_ids") or []):
         raise HTTPException(404, "Notification not found")
     data = ev.get("data") or {}
+    audience = data.get("audience")
+    if audience:  # a manager's weekly totals: only while they still have that same view (review of #1288)
+        from core.weekly_summary import scope_of
+        if scope_of(current) != (audience.get("kind"), audience.get("ids")):
+            raise HTTPException(404, "Notification not found")
+    elif data.get("personal") is not True:
+        scope, about = await dealership_scope(current), data.get("dealership_id")
+        if not about or (scope is not None and about not in scope):
+            raise HTTPException(404, "Notification not found")
     return {"title": data.get("title"), "message": data.get("message") or data.get("body"),
             "action_url": data.get("action_url") or data.get("deeplink")}
 
@@ -195,6 +234,40 @@ async def update_notification_preferences(
     fresh = await db.users.find_one({"id": current["id"]}, {"_id": 0, "notification_preferences": 1,
                                                             "notification_email": 1}) or {}
     return _view(fresh)
+
+
+# ============ The alert centre (#449) ============
+@router.get("/alerts")
+async def list_alerts(before: Optional[str] = Query(None, max_length=200), current: dict = Depends(get_current_user)):
+    """The caller's alerts about the dealerships they reach now, newest first, 30 at a time, and the unread count.
+    `next` is the cursor for the following page (`before`), or null on the last one."""
+    from core import alerts
+    from core.tenancy import dealership_scope
+    scope = await dealership_scope(current)  # one lookup for the request
+    items, nxt = await alerts.page(current["id"], scope, before)
+    return {"items": items, "unread": await alerts.unread(current["id"], scope), "next": nxt}
+
+
+@router.get("/alerts/unread")
+async def unread_alerts(current: dict = Depends(get_current_user)):
+    """One count, for the badge: read when the app opens, comes back to the front, or receives a push."""
+    from core import alerts
+    from core.tenancy import dealership_scope
+    return {"unread": await alerts.unread(current["id"], await dealership_scope(current))}
+
+
+class AlertsRead(BaseModel):
+    ids: Optional[list[str]] = Field(None, max_length=100)  # none: every unread alert
+
+
+@router.post("/alerts/read")
+async def read_alerts(body: AlertsRead, current: dict = Depends(get_current_user)):
+    """Mark the given alerts read (at most 100), or every unread one; only the caller's own. Returns the unread count."""
+    from core import alerts
+    from core.tenancy import dealership_scope
+    scope = await dealership_scope(current)
+    await alerts.mark_read(current["id"], scope, body.ids)
+    return {"unread": await alerts.unread(current["id"], scope)}
 
 
 # ============ The dealer's dealership ============

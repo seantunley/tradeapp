@@ -121,9 +121,14 @@ Operational diagnostic order: check feature flag/app-config, account scope, valu
 
 When a redemption's answer was lost and the lookup for it also fails, the attempt stays unconfirmed and is sent again with the same key, so no second redemption is made. The failed lookup is already reported by `apiFetch`; the code says so (`silent-ok`).
 
+## Reward pushes are personal (#449)
+
+The three reward pushes mark themselves `personal: true`: the admins' new voucher request, the dealer's voucher issued, and the request rejected. They are about the recipient's own points, not a dealership's trading. They go to the recipient wherever they work now, their details open, and the dealer's copy is kept in the alert centre under their home dealership. Every push without this marker must name a dealership the recipient still reaches, or it is not sent (review of #1288; see [notifications](notifications-architecture.md#alert-centre-built-449)).
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
 | 2026-12-09 | 1.0 | Initial source-depth module reference and acceptance criteria |
 | 2026-12-16 | 1.1 | Unconfirmed redemption lookups explained (#323). Only this section was checked. |
+| 2026-12-17 | 1.2 | Reward pushes marked personal for the alert centre's dealership rule (#449, review of #1288). Only this section was checked. |

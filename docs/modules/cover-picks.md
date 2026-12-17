@@ -105,3 +105,7 @@ Bounded in-process caches keep aggregate history and the ranked ID window for up
 ## Shared route file
 
 [`routes/cover.py`](../../backend/routes/cover.py) also holds the admin permissions endpoint. Since 16 December 2026 it accepts only JSON `true` or `false` for `is_manager` and `is_cover_agent` and refuses anything else with 400 (#1089). Cover picks are unchanged by that.
+
+## Alert centre and a switch for every push (#449, #1282)
+
+[cover.py](../../backend/routes/cover.py) marks each cover push with its alert kind (`cover` for a new cover, `up`, `down`, `lost` for a decline) and the decline push with the `cover_lost` switch. Picks and recommendations are unchanged. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).

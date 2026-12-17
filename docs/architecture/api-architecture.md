@@ -920,6 +920,12 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 
 `GET /api/operations/deployments` (the Vercel release list) is removed and answers 404. The Operations snapshot's `deployment.version` and `region` come from `APP_COMMIT_SHA`, Railway's variables or `GIT_COMMIT` only. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+Three signed-in routes in [account](../../backend/routes/account.py): `GET /api/alerts` (the caller's 30 newest, with `unread` and `next`, the cursor to pass as `before` for the next page, or null on the last), `GET /api/alerts/unread` (one count) and `POST /api/alerts/read` (`ids`, at most 100, or `{}` for every unread one). All three cover only the caller's own alerts about dealerships they reach now (`tenancy.dealership_scope`, one lookup per request; review of #1288). The preferences catalogue replaces `cover_outcome` with `cover_accepted` and `cover_lost` (push and email) and adds `valuation_declined` and `outside_reply` (push only); PUT ignores keys outside the catalogue, `cover_outcome` included. The decline in [admin submissions](../../backend/routes/admin_submissions.py) now uses `send_push_gated` with `valuation_declined`; the accepted ([deal](../../backend/routes/submission_edits.py)), declined ([cover](../../backend/routes/cover.py)), condition-cancelled ([condition covers](../../backend/core/condition_covers.py)) and outside-reply ([guest](../../backend/routes/outside_guest.py)) pushes carry their switch as `pref`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
+`GET /api/push/events/{id}` (the details behind a phone notification) applies the same rule. Only an event its sender marked `personal` opens without a dealership check. Any other event returns 404 unless the recipient still reaches the dealership it names. It also returns 404 when that dealership is missing, as in events stored before the field existed (review of #1288).
+
 ## Desktop diagnostic endpoints (#1286)
 
 All routes require an administrator and return private, non-cacheable responses. POST /api/operations/diagnostics/{area} accepts only operations, security or billing. The response carries a Unix timestamp and a list of label, value, state and advice fields. Each state is ok, bad or unknown. The server shares concurrent checks per area and reuses the result for ten seconds. Provider messages never enter the response.
@@ -1042,6 +1048,7 @@ The [reader report](../../backend/core/backup_preflight.py) projects counts into
 | 2026-12-16 | 3.93 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
 | 2026-12-17 | 3.94 | Documented per-source recheck limits and restricted repair-plan responses (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
 | 2026-12-17 | 3.95 | External dealer confirmations: `enabled` in the directory and status replies means both Notifications channels can send now (#991). Only that section was checked. |
+| 2026-12-17 | 3.96 | Alert centre and a switch for every push (#449, #1282); a push's details follow the dealership rule (review of #1288). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

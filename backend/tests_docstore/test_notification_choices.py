@@ -33,8 +33,9 @@ def test_push_and_email_are_chosen_separately(monkeypatch):
         # The owner keeps cover pushes but stops cover emails; unknown and linked email keys are ignored.
         out["put"] = (await api.put(URL, headers=b, json={"email": {"cover_offer_received": False, "vehicle_priced": False,
                                                                     "weekly_summary": True, "nonsense": False}})).json()
-        # The covering dealer stops the emails about their covers' outcomes (an older app's shape: preferences only).
-        await api.put(URL, headers=a, json={"preferences": {"cover_outcome": False}})
+        # The covering dealer switches off news of lost covers (an older app's shape: preferences only). Its email
+        # follows: neither the push nor the email goes (#1282).
+        await api.put(URL, headers=a, json={"preferences": {"cover_lost": False}})
         placed = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 100000})).json()["cover"]
         await api.post(f"/api/submissions/sub-b/covers/{placed['id']}/decline", headers=b,
                        json={"expected_version": placed["updated_at"]})
@@ -44,18 +45,23 @@ def test_push_and_email_are_chosen_separately(monkeypatch):
 
     out = with_governance(monkeypatch, scenario)
     first = out["first"]
-    assert first["email"] == {"cover_offer_received": True}  # follows the push switch until chosen
-    assert first["email_follows"] == {"cover_offer_received": True}
-    assert out["put"]["email_follows"] == {"cover_offer_received": False}  # set now: no longer follows
+    both = {"cover_accepted": True, "cover_lost": True}  # #1282: the two cover outcomes have their own email switch
+    assert first["email"] == {"cover_offer_received": True, **both}  # follows the push switch until chosen
+    assert first["email_follows"] == {"cover_offer_received": True, **both}
+    assert out["put"]["email_follows"] == {"cover_offer_received": False, **both}  # set now: no longer follows
     assert first["catalog"]["cover_wanted"]["linked"] is True  # one switch for every saved-search alert
     assert first["catalog"]["cover_offer_received"]["channels"] == ["push", "email"]
-    assert first["catalog"]["cover_outcome"] == {**first["catalog"]["cover_outcome"], "channels": ["email"], "always": ["push"]}
+    # Every push has its own switch (#1282): nothing is sent "always".
+    assert not any(meta.get("always") for meta in first["catalog"].values())
+    assert first["catalog"]["cover_lost"]["channels"] == first["catalog"]["cover_accepted"]["channels"] == ["push", "email"]
+    assert first["catalog"]["valuation_declined"]["channels"] == first["catalog"]["outside_reply"]["channels"] == ["push"]
     assert first["catalog"]["weekly_summary"]["linked"] is True
-    assert out["put"]["email"] == {"cover_offer_received": False}
+    assert out["put"]["email"] == {"cover_offer_received": False, **both}
     assert out["put"]["preferences"]["cover_offer_received"] is True
     assert out["stored"] == {"notification_email": {"cover_offer_received": False}}
     assert cap.messages == [], [m.subject for m in cap.messages]  # neither email went
     assert any(t == "New Cover Offer" for _, t in pushes)  # the owner's push still went
+    assert not any(t == "Your cover was declined" for _, t in pushes)  # the agent's switch stopped theirs
 
 
 @db_only

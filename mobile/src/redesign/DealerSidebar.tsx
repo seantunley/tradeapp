@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, useGlobalSearchParams, usePathname, useRouter, type Href } from "expo-router";
 import House from "lucide-react-native/icons/house";
@@ -14,6 +14,9 @@ import Ellipsis from "lucide-react-native/icons/ellipsis";
 import LogOut from "lucide-react-native/icons/log-out";
 import Settings from "lucide-react-native/icons/settings";
 import Columns2 from "lucide-react-native/icons/columns-2";
+import Bell from "lucide-react-native/icons/bell";
+import { useUnreadAlerts } from "@/src/features/alerts/alerts";
+import { AlertsPanel } from "./AlertsPanel";
 import { Wordmark } from "@/src/components/brand/Wordmark";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership, useRestoreActing } from "@/src/features/groups/DealershipSwitcher";
@@ -117,6 +120,7 @@ export function DealerSidebar() {
               <SidebarLink href={{ pathname: "/", params: { view: "covers" } }} label="My Covers"
                 icon={ShieldCheck} active={coversActive} testID="web-nav-my-covers" />
             )}
+            {item.key === "history" && <AlertsLink onProfile={() => showDialog ? showDialog("profile") : router.push("/profile")} />}
           </React.Fragment>
         ))}
         <View style={sidebar.spacer} />
@@ -146,6 +150,25 @@ export function DealerSidebar() {
         )}
       </ScrollView>
     </View>
+  );
+}
+
+/** #449: Alerts, under Valuation History, with the unread count; it opens the panel at the sidebar's edge. */
+function AlertsLink({ onProfile }: { onProfile: () => void }) {
+  const unread = useUnreadAlerts();
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <>
+      <Pressable role="button" aria-haspopup="dialog" aria-expanded={open} testID="web-nav-alerts"
+        accessibilityLabel={unread ? `Alerts, ${unread} unread` : "Alerts"} onPress={() => setOpen(o => !o)}
+        style={({ hovered }) => [sidebar.link, (open || hovered) && sidebar.hover]}>
+        <Bell size={19} color={C.paper} strokeWidth={1.6} aria-hidden />
+        <Text style={[sidebar.label, { flex: 1 }]}>Alerts</Text>
+        {unread ? <Text style={sidebar.count} testID="web-nav-alerts-count">{unread > 99 ? "99+" : unread}</Text> : null}
+      </Pressable>
+      {open ? <AlertsPanel desk left={DEALER_SIDEBAR_WIDTH} onClose={close} onProfile={onProfile} /> : null}
+    </>
   );
 }
 
@@ -195,4 +218,6 @@ export const sidebar = StyleSheet.create({
   joke: { marginBottom: 6, marginHorizontal: 3, padding: 10, gap: 3, borderRadius: radius.nav, backgroundColor: C.slate },
   jokeSetup: { ...body(500), fontSize: 12, lineHeight: 17, color: C.paper },
   jokePunchline: { ...body(700), fontSize: 12, lineHeight: 17, color: C.white },
+  count: { ...body(700), minWidth: 22, height: 20, paddingHorizontal: 7, borderRadius: 999, overflow: "hidden",
+    backgroundColor: C.amber, color: C.void, fontSize: 12, lineHeight: 20, textAlign: "center" },
 });

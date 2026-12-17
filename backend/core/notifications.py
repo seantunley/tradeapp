@@ -3,13 +3,27 @@ from __future__ import annotations
 
 from typing import List
 
+from core import alerts
 from core.config import logger
 from core.db import db
 
 
 async def send_push(recipients: List[str], data: dict) -> None:
+    """Keep it in the recipients' alert centre (#449), then push it."""
     if not recipients:
         return
+    await _record(recipients, data)
+    await _send(recipients, data)
+
+
+async def _record(recipients: List[str], data: dict) -> None:
+    try:
+        await alerts.record(recipients, data)
+    except Exception as e:
+        logger.warning(f"Alert record error: {e}")
+
+
+async def _send(recipients: List[str], data: dict) -> None:
     try:
         import push_direct  # Firebase (Android) / Apple (iOS)
         await push_direct.send(db, recipients, data)
@@ -41,14 +55,15 @@ async def filter_recipients_by_pref(user_ids: List[str], pref_key: str) -> List[
 
 
 async def send_push_gated(user_ids: List[str], pref_key: str, data: dict) -> None:
-    """Convenience wrapper: filter by preference, then send. Non-blocking
-    on preference-lookup errors — if the filter query fails we fall back
-    to the raw send so a DB hiccup never silently kills notifications."""
+    """Record the alert for everyone, switch on or off (#449), then push only to those whose switch is on. If the
+    switches can't be read, nobody is pushed: a dealer who turned this off is never pushed by mistake, and the alert
+    is already in their alert centre (review of #1288)."""
+    await _record(user_ids, data)
     try:
         allowed = await filter_recipients_by_pref(user_ids, pref_key)
     except Exception as e:
-        logger.warning(f"Push preference lookup failed for '{pref_key}': {e}")
-        allowed = user_ids
+        logger.warning(f"Push preference lookup failed for '{pref_key}'; push skipped: {e}")
+        return
     if not allowed:
         return
-    await send_push(allowed, data)
+    await _send(allowed, data)

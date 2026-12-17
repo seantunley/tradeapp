@@ -128,9 +128,15 @@ def _car_title(sub: dict) -> str:
 
 
 async def may_receive(user: Optional[dict], sub: dict) -> bool:
-    """May this dealer be told about this car right now?"""
-    from core.auth import is_cover_agent
+    """May this dealer be sent a message about this car right now? Allowed to see it, and their switch is on."""
     from core.notifications import filter_recipients_by_pref
+    return await may_see(user, sub) and bool(await filter_recipients_by_pref([user["id"]], PREF))
+
+
+async def may_see(user: Optional[dict], sub: dict) -> bool:
+    """May this dealer hear about this car at all, switch aside? This decides the alert centre (#449): the switch stops
+    the push, the email and the WhatsApp, never the alert (review of #1288)."""
+    from core.auth import is_cover_agent
     from core.tenancy import attach_group, dealership_scope, live
     if not user or user.get("role") != "dealer" or not live(user) or user.get("security_locked_at"):
         return False
@@ -140,15 +146,15 @@ async def may_receive(user: Optional[dict], sub: dict) -> bool:
         return False
     if user.get("dealer_group_id"):
         await attach_group(user, None)  # the group's live dealerships, as for a request
-    if sub.get("dealership_id") in set(await dealership_scope(user) or []):
-        return False
-    return bool(await filter_recipients_by_pref([user["id"]], PREF))
+    return sub.get("dealership_id") not in set(await dealership_scope(user) or [])
 
 
 async def queue_alerts(sub_id: str) -> int:
-    """The scan: queue an alert for each dealer whose saved search (alerts on) matches this car. Returns how many."""
-    from core import notify_outbox
+    """The scan: for each dealer whose saved search (alerts on) matches this car, keep an alert in their alert centre
+    and queue a message per channel if their switch is on. Returns how many messages."""
+    from core import alerts, notify_outbox
     from core.deals import open_for_cover
+    from core.notifications import filter_recipients_by_pref
     from core.stored_documents import submissions_with_trust_report
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "photos": 0})
     if not sub or not open_for_cover(sub):
@@ -163,12 +169,19 @@ async def queue_alerts(sub_id: str) -> int:
         if not matches(sub, filters, dship.get("province"), bool(with_report)):
             continue
         user = await db.users.find_one({"id": s["user_id"]}, WITHOUT_PHOTOS)
-        if not await may_receive(user, sub):
+        if not await may_see(user, sub):
             continue
+        # Opens the matching car itself, not the whole feed (review of #1288). The news is the dealer's own (their
+        # search), so it is filed under their home dealership: moving away from it ends the alert too.
+        await alerts.record([user["id"]], {"title": f"New match · {s['name']}", "message": _car_title(sub),
+                                           "action_url": f"/cover/{sub_id}", "kind": "match",
+                                           "dealership_id": user.get("dealership_id")}, key="search:" + sub_id)
+        if not await filter_recipients_by_pref([user["id"]], PREF):
+            continue  # switched off: the alert stays, no message
         for channel in dict.fromkeys(channels_of(s)):
             if channel in CHANNELS and await notify_outbox.enqueue(
                     f"saved-search:{sub_id}:{user['id']}:{channel}", f"search_{channel.lower()}", user["id"],
-                    {"sub_id": sub_id, "search": s["name"]}):
+                    {"sub_id": sub_id, "search": s["name"], "dealership_id": user.get("dealership_id")}):
                 queued += 1
     return queued
 
@@ -205,8 +218,11 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
     if channel == "push":
         from core import notify_outbox
         import push_direct
-        result = await push_direct.send(db, [user["id"]], {"title": f"New match · {name}", "message": car, "action_url": "/cover"},
-                                        tokens=payload.get("tokens"))
+        data = {"title": f"New match · {name}", "message": car, "action_url": f"/cover/{sub['id']}",
+                "kind": "match",  # the alert was kept at the scan
+                # Filed, like the alert, under the home dealership at the scan; a row queued without it sends nothing.
+                "dealership_id": payload.get("dealership_id")}
+        result = await push_direct.send(db, [user["id"]], data, tokens=payload.get("tokens"))
         if result and result.get("retry"):
             raise notify_outbox.Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})
         return True

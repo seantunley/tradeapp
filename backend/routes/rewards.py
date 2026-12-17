@@ -253,6 +253,7 @@ async def _tell_admins(doc: dict, current: dict) -> None:
                     "title": "New Voucher Request",
                     "message": f"{doc['user_name'] or current.get('email')} redeemed for a R{REWARD_VOUCHER_VALUE_ZAR} {REWARD_VOUCHER_PROVIDER} voucher.",
                     "action_url": "/admin/rewards",
+                    "personal": True,  # staff news, not a dealership's trading (push_direct.send)
                 },
             )
     except Exception as e:
@@ -340,7 +341,7 @@ async def admin_fulfill_redemption(
         await notify_outbox.enqueue(f"reward-voucher:{redemption_id}", "push", [r["user_id"]], {
             "title": "Voucher issued",
             "message": f"Your R{r.get('voucher_value_zar')} {r.get('voucher_provider')} voucher has been issued. Open Rewards to see it.",
-            "action_url": "/rewards",
+            "action_url": "/rewards", "personal": True,  # the dealer's own voucher
         })
         voucher = f"R{r.get('voucher_value_zar')} {r.get('voucher_provider')} voucher"
         await notify_outbox.enqueue(f"reward-voucher-email:{redemption_id}", "email",
@@ -386,7 +387,7 @@ async def admin_reject_redemption(
         await notify_outbox.enqueue(f"reward-rejected:{redemption_id}", "push", [r["user_id"]], {
             "title": "Voucher Request Rejected",
             "message": f"Your points have been refunded. Reason: {reason}",
-            "action_url": "/rewards",
+            "action_url": "/rewards", "personal": True,  # the dealer's own points
         })
         await business_events.emit("rewards.rejected", "Redemption rejected; points refunded", "reward_redemptions", redemption_id)
     notify_outbox.kick()

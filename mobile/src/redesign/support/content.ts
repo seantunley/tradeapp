@@ -105,8 +105,9 @@ export const FAQ: readonly Faq[] = [
   ["Reports & values", "Where are VIN reports?", "On a computer, open Settings in the menu, then VIN reports. On a phone, open More, then VIN reports."],
   ["Account", "How do I change my password?", "Open Profile, then Security, and select Change password. Enter your current password first. Afterwards every session ends, and you sign in again with the new password."],
   ["Account", "I forgot my password. What now?", "Select Forgot password on the sign-in screen and follow the instructions sent to your email address."],
-  ["Account", "How do I choose my notifications?", "Open Profile, then Notifications. Each notification has a Push and an Email switch. Push goes to your signed-in devices; email goes to your account address."],
+  ["Account", "How do I choose my notifications?", "Open Profile, then Notifications. Every notification has its own switch, including covers accepted, declined or cancelled, a declined valuation and an outside buyer's reply. Where a notification also has an Email switch, that one controls the email on its own. Push goes to your signed-in devices; email goes to your account address. A notification you switch off still shows in Alerts."],
   ["Account", "Where do I manage my profile?", "On a computer, select your name at the top of the menu. On a phone, open More, then Profile."],
+  ["Account", "Where do I see my alerts?", "On a computer, select Alerts in the menu, under Valuation History. On a phone, tap the bell beside Help. Every notification you were sent is kept there for 90 days, even one you switched off for your phone or email. The number shows how many you haven't opened. Open one to go to its car, or select Mark all read."],
   ["Account", "How does a colleague get an account?", "They select Request access on the sign-in screen. TradeAPP checks the request and sets up the account."],
 ];
 

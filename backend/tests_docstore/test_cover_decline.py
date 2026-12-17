@@ -64,7 +64,7 @@ def test_the_owner_declines_a_cover_and_its_dealer_can_price_again(monkeypatch):
     assert r["declined"] == (200, "declined") and r["declined again"] == 409
     assert r["highest"] is None and r["sold to declined"] == 409
     assert r["priced again"] == ("active", 120000, [("declined", "ub")])  # the declined price kept, with who declined
-    assert r["told"] == [("ua", "Your cover was declined", "/cover/sub-b", None),
+    assert r["told"] == [("ua", "Your cover was declined", "/cover/sub-b", "cover_lost"),  # its own switch (#1282)
                          ("ub", "New price on a cover you declined", "/vehicle/sub-b", "cover_offer_received")]
     assert r["drained twice"][1] == 0                                       # each notice sent once
     assert r["highest after"] == 120000 and r["sold"] == 200
