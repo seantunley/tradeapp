@@ -609,6 +609,10 @@ Inside `_car_stock_lock` every stock write first checks the user is still a mana
 
 Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin declining or deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+Give cover: a car opened from the feed starts on the photo its card shows (#1275). Sign-in: Tab goes Email, Password, then "Forgot password?" (#1276).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -676,6 +680,7 @@ Placing, re-pricing and declining a cover, recording an outcome (and the accepte
 | 2026-12-16 | 3.52 | A legacy dealer's first dealership re-seals bound ID numbers (#363). Only that table row was checked. |
 | 2026-12-16 | 3.53 | Stock transfer and edit recheck under the lock (#1137). Only that section was checked. |
 | 2026-12-16 | 3.54 | Workflow steps and their named events commit together (#326). Only this section was checked. |
+| 2026-12-17 | 3.55 | Give cover photo and sign-in tab order (#1275, #1276). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

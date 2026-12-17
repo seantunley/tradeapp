@@ -444,6 +444,10 @@ Two gaps in the audit evidence are closed. A process with no audit hook can't ch
 
 The secrets register drops the Vercel bypass secret, billing reader, read-only token and account. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+Sign-in (#1276): the password field now comes before "Forgot password?" in the page, so Tab goes Email, Password, then the link. The screen looks the same; no sign-in check changed. The list photo change (#1275) changes no access rule: the cover card still checks the photo with the allowed-image rules.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -512,6 +516,7 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 | 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
 | 2026-12-16 | 3.54 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |
 | 2026-12-16 | 3.55 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |
+| 2026-12-17 | 3.56 | Sign-in tab order; list photo order (#1276, #1275). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

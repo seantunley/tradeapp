@@ -167,6 +167,10 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 
 [The make popularity worker](../../backend/core/make_popularity.py) registers as `make_popularity` through the [tracked job loop](../../backend/core/job_loop.py). Each active API process starts its first pass immediately in the background. After each attempt the loop waits 24 hours in normal mode or uses the shared daily wake in economy mode. The aggregate query has a 15-second timeout. A failed pass keeps the previous order and reports the failure to Operations. Login and catalogue requests never wait for the aggregate.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A car whose photo move failed until after the run was recorded gets its list photo made again by the move itself, on the start where the move succeeds (#1277 review). It runs in the existing start-up photo task, 20 cars a batch, off the request path.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -185,6 +189,9 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 | 2026-12-16 | 3.9 | Legacy dealer link at startup skips a dealer whose stored ID number fails verification (#363 review). |
 | 2026-12-16 | 3.10 | Background photo uploads retry after a definite refusal (#1023). Only that section was checked. |
 | 2026-12-16 | 3.11 | Vercel cost and release reads removed (#1265). Only this section was checked. |
+| 2026-12-17 | 3.12 | One-time list photo refresh at start-up (#1275). Only this section was checked. |
+| 2026-12-17 | 3.13 | The photo move makes the list photo again for a car moved after the run (#1277 review). Only this section was checked. |
+| 2026-12-17 | 3.14 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

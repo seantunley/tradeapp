@@ -7,7 +7,7 @@ import { Text, View } from "react-native";
 import { useDialog, type Dialog } from "@/src/components/feedback/dialog";
 import { sastLocaleString } from "@/src/utils/sast";
 import { LABELS } from "@/src/redesign/onboarding/model";
-import { AdminPage, Badge, Button, PageHeader, Tabs, useAdminUi } from "../admin-shell/ui";
+import { Badge, Button, PageHeader, Tabs, useAdminUi } from "../admin-shell/ui";
 import { useRead, useSearch } from "./access";
 import { openAcceptApplication, openDeclineApplication, openRequestInfo, type Applicant } from "./ApplicationDecision";
 import { SearchBox } from "./SearchBox";
@@ -77,7 +77,7 @@ function ApplicationDetail({ dlg, row, back, decided, changed }:
   const entries = Object.entries(data?.application || {}).filter(([key]) => key !== "id");
   const badge = statusBadge(data?.status || row.status, (data?.history || []).some((h) => h.replied_at) && data?.status !== "needs_info");
   const asked = () => { setRevision((n) => n + 1); changed(); };
-  return <AdminPage scroll testID="accounts-application-detail">
+  return <View testID="accounts-application-detail">
     <View style={{ alignItems: "flex-start", marginBottom: 12 }}><Button label="←  Back to applications" variant="ghost" onPress={back} /></View>
     <PageHeader title={data ? String(data.application.dealership || "Dealer application") : row.dealership || "Dealer application"}
       description="Check the dealership's details, then accept it to create the dealership and their dealer account from them, decline it, or ask the applicant for more information."
@@ -102,11 +102,12 @@ function ApplicationDetail({ dlg, row, back, decided, changed }:
     {data && <DocumentList title="Supporting documents" documents={data.documents || []}
       path={(id) => `/api/admin/onboarding/${encodeURIComponent(row.id)}/documents/${id}`}
       empty="No documents were uploaded with this application." />}
-  </AdminPage>;
+  </View>;
 }
 
 
-export function Applications({ back }: { back: () => void }) {
+/** The Applications tab of Accounts (owner, 17 Dec 2026, #1290): the list, or one application opened from it. */
+export function Applications() {
   const { c } = useAdminUi();
   const [term, setTerm] = useState("");
   const [after, setAfter] = useState<(string | null)[]>([null]);
@@ -124,9 +125,8 @@ export function Applications({ back }: { back: () => void }) {
   const decided = () => { setOpen(undefined); setRevision((n) => n + 1); };
   if (open) return <ApplicationDetail dlg={dlg} row={open} back={() => setOpen(undefined)} decided={decided}
     changed={() => setRevision((n) => n + 1)} />;
-  return <AdminPage scroll testID="accounts-applications">
-    <View style={{ alignItems: "flex-start", marginBottom: 12 }}><Button label="←  Back to accounts" variant="ghost" onPress={back} /></View>
-    <PageHeader title="Applications" description="People who asked for access. Accept one to create its dealership and their dealer account, decline it, or ask the applicant for more information." />
+  return <View testID="accounts-applications" style={{ gap: 12 }}>
+    <Text style={{ color: c.textSecondary }}>People who asked for access. Accept one to create its dealership and their dealer account, decline it, or ask the applicant for more information.</Text>
     <Tabs label="Application status" value={status} onChange={(v) => { setStatus(v); setAfter([null]); }} options={[
       { value: "", label: "All open", testID: "applications-all" },
       { value: "new", label: "New and answered", testID: "applications-new" },
@@ -158,5 +158,5 @@ export function Applications({ back }: { back: () => void }) {
       {after.length > 1 && <Button label="Previous" onPress={() => setAfter(after.slice(0, -1))} />}
       {data?.next_after ? <Button label="Next" onPress={() => setAfter([...after, data.next_after])} /> : null}
     </View>
-  </AdminPage>;
+  </View>;
 }

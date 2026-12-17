@@ -1,17 +1,22 @@
 import React from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
 import { format, metrics, useRegionalPerformance } from "@/src/features/dealers/useRegionalPerformance";
-import { AdminPage, Tabs, Button, Card, PageHeader, useAdminUi } from "@/src/features/admin-shell/ui";
+import { Tabs, Button, Card, useAdminUi } from "@/src/features/admin-shell/ui";
 
-export function RegionalAnalytics({ onClose }: { onClose: () => void }) {
+/** The Performance tab of Accounts (owner, 17 Dec 2026, #1290): valuations and deal outcomes across the network. */
+export function RegionalAnalytics() {
   const { c } = useAdminUi();
   const { days, setDays, data, loading, error, load } = useRegionalPerformance();
-  return <AdminPage><PageHeader title="Network performance" description="See valuations and deal outcomes across your dealerships." actions={<><Button label="Back to directory" onPress={onClose} /><Button label="Refresh" disabled={loading} loading={loading} onPress={() => { void load(); }} /></>} />
+  return <View testID="accounts-performance" style={{ gap: 14 }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+      <Text style={{ color: c.textSecondary, flexGrow: 1 }}>See valuations and deal outcomes across your dealerships.</Text>
+      <Button label="Refresh" disabled={loading} loading={loading} onPress={() => { void load(); }} />
+    </View>
     <Tabs label="Report period" options={([30, 60, 90] as const).map(n => ({ value: String(n), label: n + " days" }))}
       value={String(days)} onChange={v => setDays(Number(v) as 30 | 60 | 90)} />
     {error ? <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text> : null}
     {loading ? <ActivityIndicator color={c.primary} /> : null}
-    {data && <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 48 }}>
+    {data && <View style={{ gap: 14, paddingBottom: 48 }}>
       <Text style={{ color: c.textSecondary }}>Last {data.days} days compared with the {data.days} days before.</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
         {[["Active dealerships", data.active_dealerships], ["Enabled dealer accounts", data.active_users], ["No valuations in this period", data.inactive_dealerships]].map(([label, v]) =>
@@ -28,6 +33,6 @@ export function RegionalAnalytics({ onClose }: { onClose: () => void }) {
         {!data.dealerships.length && <Text style={{ color: c.textSecondary }}>No activity in this period.</Text>}
       </Card>
       <Text style={{ color: c.textSecondary, lineHeight: 19 }}>Conversion is the share of recorded decisions that resulted in a deal. Unanswered valuations stay out of this calculation, even after they expire. Each period uses the date of the valuation and its latest recorded outcome.</Text>
-    </ScrollView>}
-  </AdminPage>;
+    </View>}
+  </View>;
 }

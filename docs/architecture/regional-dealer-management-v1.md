@@ -179,7 +179,7 @@ Before activation: independent security review of authenticated and independent-
 - `backend/routes/regional_managers.py`: assignments, directory and analytics.
 - `backend/routes/regional_cars.py`: a dealership's cars for regional managers, view only.
 - `backend/routes/dealer_groups.py`, `backend/query_indexes.py`: group cleanup and query performance.
-- `mobile/src/features/admin-dealers/`: RegionalManagersPanel and RegionalAnalytics, opened from Cockpit > Accounts (administrators). The old dealer management screen was removed in #1081.
+- `mobile/src/features/admin-dealers/`: RegionalManagersPanel, opened from Cockpit > Accounts (administrators), and RegionalAnalytics, the Accounts Performance tab (#1290). The old dealer management screen was removed in #1081.
 - `mobile/src/redesign/regional/`: the Overview for dealers with reporting and for regional managers, and the cars for regional managers.
 - `backend/tests_docstore/`: the regression files above; `API_REFERENCE.md` for API contracts.
 
