@@ -233,6 +233,8 @@ notices link to the new version and carry no other personal data than the condit
 
 An accepted dealer's account carries `password_setup` (a pending flag and a fingerprint of the unknown first password) until the dealer chooses a password, an admin resets it, or a reset link is used. Set-up grants sit in `password_resets` with the other grants and their retention. Using one records `auth.password_setup` in the same transaction as the password change. A decline note reads the address from the declined application only while that application is inside its 180-day retention. The delivery log keeps only the masked address, under its existing 180-day purge.
 
+Reset, sign-in lock and invitation emails are sent at once through the cockpit's email provider ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). They leave no delivery-log row; the provider receives the address and the message, as for every other email.
+
 Cover and feed emails (#1130 part C) carry what the matching push already shows the same dealer: the car's year, make and model, the cover amount and, for the car's owner, the covering dealer's first name and dealership (covers are not blind to the owner). They never carry a VIN, registration, identity number, a customer's details or a report link. The queued row holds those display values until it is sent, and the delivery log keeps only the event, masked address and status. Each email names the dealership it is about and goes only to a dealer who still reaches it, checked when queued and again when sent, so a dealer who moved to another dealership gets none. The dealer's own switches in `notification_preferences` (including the new `feed_ending`) stop the email at queueing and again at sending.
 
 ## Open findings indicator (#1199)
@@ -307,6 +309,7 @@ The web app's host is Cloudflare. The privacy policy (app, prototype copy and `d
 | 2026-12-16 | 3.27 | Vercel removed from the processors and cost store (#1265). Only this section was checked. |
 | 2026-12-16 | 3.28 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |
 | 2026-12-17 | 3.29 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.30 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## External dealer confirmations (#991)
 

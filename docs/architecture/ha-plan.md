@@ -221,7 +221,7 @@ for PR #38, from HA-R2:
 | `backend/services/kredo_client.py` | The token moves to a `vendor_tokens` document, refreshed under a lease, so only one instance re-authenticates. |
 | tests (new) | Run as **separate OS processes** against one database. Two lease holders: one runs. A paused holder's commit is rejected after expiry. **A transaction stalled past the TTL is rejected at its final check. A worker waiting on a row lock across expiry is rejected.** A process killed after recording `sending` leaves an attempt the next holder marks `ambiguous`. Ambiguous attempts are resolved by the vendor rule, with no double charge. Two Kredo clients produce one authentication. |
 
-**[CLIENT]** Kredo's token policy (single active token?) and Resend's idempotency-key support on the plan.
+**[CLIENT]** Kredo's token policy (single active token?).
 
 ### HA-05b: adoption in billing, CarTrust, the vehicle picker and push
 

@@ -147,6 +147,8 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 
 [Startup](../../backend/core/startup.py) prepares password_resets before the service accepts invitation transactions. The request commits the new account and a one-time setup token together. Email dispatch follows commit and adds no recurring worker.
 
+The outbox's older email rows (saved-search matches, weekly summaries, billing notices, the dead-notice alert to support) send through `send_email_now` and the provider chosen in the cockpit ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). They get the provider's outcome in the outbox's terms (`send_email_queued`). Not sent (email off, paused or not set up, settings unreadable, a known non-submission, or a configuration error, which also suspends the provider and alerts once): retried, and dead after the tenth attempt. The nine waits before it add up to 11,010 s, about three hours, so an email never goes out days late. Refused: failed. An unknown outcome, the 30 s worker deadline or an unexpected error once the provider call has started: held as failed ("held: ..."), never sent again.
+
 ## Independent scheduler observations (#1192)
 
 The Operations collector samples the existing job registry. Two distinct failing readings open an incident for the job. Two healthy readings and a later successful pass allow it to close. A gap in a job’s results resets its count. Other jobs keep their own counts. This changes neither the worker schedule nor its retry behaviour. For example, an overdue scan remains visible even when billing recovers.
@@ -197,6 +199,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-17 | 3.14 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.15 | Outside-sale invitations are claimed before their send and never sent twice (#991, #1277 review). Only the external dealer section was checked. |
 | 2026-12-17 | 3.16 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.17 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## External dealer confirmations (#991)
 

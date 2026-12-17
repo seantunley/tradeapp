@@ -271,10 +271,6 @@ ENTRIES: tuple = (
     _entry("outside-confirmation", "messages", "Outside purchase confirmation key",
            "Signs buyer links and temporary sessions. Rotation ends outstanding links and sessions.",
            ("railway",), _NEW_KEY, variables=("OUTSIDE_CONFIRMATION_SECRET",)),
-    _entry("resend", "messages", "Resend API key",
-           "Sends the older emails that have not moved to the notification layer yet (#866 stage 4). Keep it until "
-           "then.",
-           ("railway",), _NEW_KEY, variables=("RESEND_API_KEY",), provider="Resend"),
     _entry("whatsapp", "messages", "WhatsApp Cloud API token",
            "Sends WhatsApp alerts for saved Give cover searches.",
            ("railway", "account"),
@@ -435,7 +431,6 @@ ENTRIES: tuple = (
     _account("acct-postmark", "Postmark", "The email account behind the Postmark server token."),
     _account("acct-bulksms", "BulkSMS", "The SMS account and its credit."),
     _account("acct-meta", "Meta Business (WhatsApp)", "The WhatsApp Cloud API number, template and tokens."),
-    _account("acct-resend", "Resend", "The email account behind the older emails, until they move."),
     _account("acct-kredo", "Kredo", "The supplier agreement for values, history and ownership reports.",
              rotate="Kredo issues the credentials: ask them for a change and record who the contact is in the notes."),
     _account("acct-outvin", "OutVIN", "The supplier account for factory options."),

@@ -299,7 +299,6 @@ def test_a_queued_welcome_waits_if_the_address_goes_and_is_skipped_once_set_up_e
         # The admin's recovery: Reset password on the person's page (the real route, with no email service at all).
         # The queued welcome then never goes.
         monkeypatch.setenv("APP_BASE_URL", "https://app.tradeapp.example")
-        monkeypatch.delenv("RESEND_API_KEY", raising=False)
         reset = await api.post(f"/api/admin/dealers/{uid}/password", headers=strong(), json={})
         assert reset.status_code == 200 and len(reset.json()["password"]) == 16, reset.text
         login = await api.post("/api/auth/login", json={"email": "jacques@platwheels.co.za",

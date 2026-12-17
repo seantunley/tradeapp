@@ -157,7 +157,8 @@ async def _send(channel: str, user_id, payload: dict) -> bool:
         to=user["email"], subject=f"Your week on TradeAPP · {span}",
         html=(f"<p>Hi {html.escape(first) or 'there'},</p><p>Here is last week ({span}) {whose}:</p>"
               "<ul>" + "".join(f"<li>{i}</li>" for i in items) + "</ul>"
-              "<p>You get this every Monday. Switch it off in TradeAPP under Profile → Notifications.</p>"))
+              "<p>You get this every Monday. Switch it off in TradeAPP under Profile → Notifications.</p>"),
+        queued=True)
 
 
 def _register() -> None:

@@ -39,7 +39,7 @@ PROVIDERS = {
     "osh.landrover.com": "Land Rover OSH", "mbtools.com": "MB Tools", "vinrequest.xyz": "VIN Request",
     "challenges.cloudflare.com": "Cloudflare Turnstile", "pwnedpasswords.com": "HIBP",
     "api.openai.com": "OpenAI", "api.anthropic.com": "Anthropic", "googleapis.com": "Google (FCM)",
-    "push.apple.com": "Apple Push", "resend.com": "E-mail", "amazonaws.com": "Storage",
+    "push.apple.com": "Apple Push", "amazonaws.com": "Storage",
     "api.postmarkapp.com": POSTMARK,
     "r2.cloudflarestorage.com": "Storage", "railway.app": "Railway",
 }

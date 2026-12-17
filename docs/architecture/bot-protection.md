@@ -186,6 +186,8 @@ The web check still runs before reservation and bcrypt. On a direct password log
 
 `POST /api/auth/forgot-password` writes the reset link and its `auth.password_reset_requested` event in one transaction. The rate limit, the generic answer and the email step are unchanged.
 
+The reset email goes through the email provider chosen in the cockpit ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). A send that fails, or that the cockpit's switches hold back, is logged; the answer to the caller doesn't change.
+
 ## Vercel removed (#1265)
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Screening, rate limits and decision labels are unchanged; a web request with no web origin bound records `proxy_missing`.
@@ -200,3 +202,4 @@ The Cloudflare gateway source sends a web request only to the bound static web W
 | 2026-12-16 | The console kill switch for threat enforcement (#96). Review limited to the kill switch step. |
 | 2026-12-16 | The password reset link and its named event commit together (#326). Only this section was checked. |
 | 2026-12-16 | The gateway's web path without Vercel (#1265). Only this section was checked. |
+| 2026-12-17 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |

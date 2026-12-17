@@ -17,7 +17,7 @@ Issue #862. Built in seven PRs, all merged to `main` on 12 December 2026:
 - **Checked that day against the live Lago (v1.57.0), with a throwaway client that was removed afterwards:** prices, starting a client, one charged report, a price change, stopping the client, the final invoice (pro-rata subscription and 15% VAT), its sealed PDF, and a payment marked in Lago. The same run was made from a developer's machine with a test database, not through the hosted screens.
 - **Checked on the hosted server:** the billing routes answer, an unsigned delivery is refused (401), TradeAPP's webhook is registered in Lago, and a real signed delivery from Lago through Cloudflare was accepted (200).
 - **Test details on invoices:** the seller is "TradeAPP TEST, not a real invoice", with made-up VAT, registration and bank numbers. The real details are needed before production.
-- **Emails are not sent yet:** the development server has no email sender settings (`RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`). A queued billing email is tried 10 times, then given up on.
+- **Emails:** billing emails go through the notification layer's email provider, Postmark on development (live from 17 December 2026). A queued billing email is tried 10 times, then given up on.
 - **What starts a charge:** nothing is charged before an admin starts a client. Starting a client activates its subscription at the configured monthly price, even if all report items are off. Usage charges apply only to enabled billable items. For a zero-cost test, check the effective subscription price, including client overrides, before starting. To get an invoice without waiting for the 1st, stop the client: Lago invoices the days used at once.
 
 ## 1. What the owner decided (11 December 2026)
@@ -250,3 +250,4 @@ For VIN reports, vehicle reports and the accident and claim history lookup, the 
 | 2026-12-16 | #326 | Report delivery, charge and named event commit together (#326). Only this section was checked. |
 | 2026-12-16 | #326 review | A delivery and its charge are kept when only their event fails; the event is owed through the outbox. Only this section was checked. |
 | 2026-12-16 | #326 review 3 | Billing tables are opened before the paid-report transaction and before the supplier call. Only this section was checked. |
+| 2026-12-17 | #1297: billing emails go through the notification layer's email provider (Postmark) | The Emails bullet |

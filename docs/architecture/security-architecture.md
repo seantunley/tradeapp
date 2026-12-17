@@ -80,6 +80,8 @@ The locked account used to mint a session can contain credentials. The response 
 
 In `backend/routes/auth.py`, the optional startup flag only removes the dealer picture lookup after authentication. The caller cannot request a different identity. In `backend/core/live_changes.py`, `list_version` uses the authenticated user ID, session generation and issue time to consult the same expiring profile as the watcher. The digest carries no row data. Every list request still resolves access independently.
 
+Reset, sign-in lock and regional invitation emails go through `notifications.dispatch.send_email_now` ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). A provider's refusal is logged by its fixed code or the error type only, never with the recipient or the provider's text; a test checks this.
+
 In `backend/routes/cover.py`, monthly activity selects the caller's offer ID, submission ID, amount and creation time. The car passes through the cover-agent allowlist. Only the checked plate leaves the plate extractor. Raw disc data, thumbnails, notes and report content stay out of this response. A missing session copy prevents reuse. Versioned watchers request recovery once on an initial null so an invalidated profile cannot silently disable updates for the visit.
 
 ## 3. Encryption
@@ -523,6 +525,7 @@ The alert routes in [account](../../backend/routes/account.py) read and change o
 | 2026-12-17 | 3.56 | Sign-in tab order; list photo order (#1276, #1275). Only this section was checked. |
 | 2026-12-17 | 3.57 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 | 2026-12-17 | 3.58 | A push's details and delivery follow the alert centre's dealership rule; unknown dealership fails closed; only an explicit `personal` marker skips the check (review of #1288). Only this section was checked. |
+| 2026-12-17 | 3.59 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## External dealer confirmations (#991)
 
