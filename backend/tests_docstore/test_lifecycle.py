@@ -598,7 +598,8 @@ def test_push_carries_nothing_and_devices_release_without_a_session(monkeypatch)
         await db.push_tokens.insert_one({"device_token": "stale", "user_id": "ua", "platform": "android",
                                          "updated_at": "2020-01-01T00:00:00+00:00"})
         await push_direct.send(db, ["ua"], {"title": "Price Offer Received", "action_url": "/submission/s1",
-                                            "message": "Your 2019 Toyota Corolla has been priced at R185,000"})
+                                            "message": "Your 2019 Toyota Corolla has been priced at R185,000",
+                                            "dealership_id": "DA"})
         event_id = sent[0][3]["event_id"]
         mine = (await api.get(f"/api/push/events/{event_id}", headers=a)).json()
         other = (await api.get(f"/api/push/events/{event_id}", headers=b)).status_code    # phone now signed in as B
@@ -606,7 +607,7 @@ def test_push_carries_nothing_and_devices_release_without_a_session(monkeypatch)
         right = (await api.post("/api/push/release", json={"device_token": "phone-a",            # no session at all
                                                             "device_secret": reg["device_secret"]})).json()
         sent.clear()
-        await push_direct.send(db, ["ua"], {"title": "Another", "message": "R1"})
+        await push_direct.send(db, ["ua"], {"title": "Another", "message": "R1", "dealership_id": "DA"})
         return reg, mine, other, wrong, right, list(sent)
 
     reg, mine, other, wrong, right, after = run(monkeypatch, scenario)
@@ -656,7 +657,7 @@ def test_push_payload_holds_no_account_data(monkeypatch):
         await db.push_tokens.insert_one({"device_token": "t", "user_id": "ua", "platform": "android",
                                          "updated_at": "2099-01-01T00:00:00+00:00"})
         await push_direct.send(db, ["ua"], {"title": "Cover placed on TA-000123", "action_url": "/submission/s1",
-                                            "message": "R92,000 cover on your BMW"})
+                                            "message": "R92,000 cover on your BMW", "dealership_id": "DA"})
 
     run(monkeypatch, scenario)
     title, body, extra = sent[0]

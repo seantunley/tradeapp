@@ -208,11 +208,13 @@ async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = N
     {"devices", "delivered", "refused": refused for good, "retry": [device tokens worth trying again],
      "skipped": [platforms not configured]}.
     No devices, or none configured, is not a failure: there is nothing to retry.
-    Trading news (`data` names a `dealership_id`) goes only to those who still reach that dealership when it is sent,
-    and to nobody when it is unknown (recipients.reaches; review of #1288). The detail endpoint checks it again."""
-    if "dealership_id" in data:
+    Only a message its sender marks `personal: True` (rewards, the weekly summary) goes as it is. Anything else is
+    trading news: it goes only to those who still reach its `dealership_id` when it is sent, and to nobody when that is
+    missing, as in a payload queued before the field existed (recipients.reaches; review of #1288). The detail endpoint
+    checks it again."""
+    if data.get("personal") is not True:
         from notifications.recipients import reaches
-        user_ids = [u for u in user_ids if await reaches(u, data["dealership_id"])]
+        user_ids = [u for u in user_ids if await reaches(u, data.get("dealership_id"))]
     fresh_since = (datetime.now(timezone.utc) - timedelta(days=PUSH_BINDING_DAYS)).isoformat()
     query = {"user_id": {"$in": list(user_ids)}, "updated_at": {"$gte": fresh_since}}
     if tokens is not None:

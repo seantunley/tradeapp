@@ -128,7 +128,8 @@ async def _send(channel: str, user_id, payload: dict) -> bool:
     if channel == "push":
         import push_direct
         result = await push_direct.send(db, [user["id"]], {"title": "Your week on TradeAPP", "message": " · ".join(items),
-                                                           "action_url": "/history"}, tokens=payload.get("tokens"))
+                                                           "action_url": "/history", "personal": True},  # built now, from today's reach
+                                         tokens=payload.get("tokens"))
         if result and result.get("retry"):
             raise notify_outbox.Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})
         if result and result.get("refused") and not result.get("delivered"):

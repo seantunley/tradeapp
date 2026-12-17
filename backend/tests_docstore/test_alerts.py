@@ -31,8 +31,9 @@ def test_alerts_keep_every_push_and_only_the_owner_reads_them(monkeypatch):
                                           json={"expected_version": placed["updated_at"]})).text
         await _drain()
         # The same notice queued twice (a retried request): one alert.
-        await notify_outbox.enqueue("again:1", "push", ["ua"], {"title": "Twice", "message": "m", "kind": "up"})
-        await notify_outbox.enqueue("again:1", "push", ["ua"], {"title": "Twice", "message": "m", "kind": "up"})
+        twice = {"title": "Twice", "message": "m", "kind": "up", "personal": True}
+        await notify_outbox.enqueue("again:1", "push", ["ua"], twice)
+        await notify_outbox.enqueue("again:1", "push", ["ua"], twice)
         out["a"] = (await api.get("/api/alerts", headers=a)).json()
         out["b"] = (await api.get("/api/alerts", headers=b)).json()
         out["about"] = {d["title"]: d["dealership_id"] for d in await db[alerts.COLL].find({}).to_list(None)}
@@ -96,7 +97,7 @@ def test_a_switched_off_match_or_an_unreadable_switch_keeps_the_alert_and_sends_
         async def broken(*_a):
             raise RuntimeError("database away")
         monkeypatch.setattr(notifications, "filter_recipients_by_pref", broken)
-        await notifications.send_push_gated(["ua"], "cover_lost", {"title": "Lost one", "kind": "lost"})
+        await notifications.send_push_gated(["ua"], "cover_lost", {"title": "Lost one", "kind": "lost", "dealership_id": "DA"})
         out["unreadable"] = await db[alerts.COLL].count_documents({"user_id": "ua", "title": "Lost one"})
         return out
 
@@ -214,12 +215,23 @@ def test_a_phone_notification_follows_the_same_dealership_rules_as_the_alert(mon
         events = await db[push_direct.EVENTS].count_documents({})
         await _drain()
         out["moved before send"] = (len(sent), await db[push_direct.EVENTS].count_documents({}) - events)
-        # No dealership on the news: no alert, no push. A personal alert: filed under the home dealership.
+        # No dealership on the news, null or (as queued before the field existed) absent: no alert, no push.
         await notify_outbox.enqueue("won:3", "push", ["ua"], {**news, "title": "Unknown", "dealership_id": None})
+        await notify_outbox.enqueue("won:4", "push", ["ua"], {**news, "title": "Pre-upgrade"})
         await _drain()
-        await alerts.record(["ua"], {"title": "Your voucher is ready", "kind": "reward"})
-        out["unknown"] = (len(sent), await db[alerts.COLL].count_documents({"title": "Unknown"}))
-        out["personal"] = (await db[alerts.COLL].find_one({"title": "Your voucher is ready"}))["dealership_id"]
+        out["unknown"] = (len(sent), await db[alerts.COLL].count_documents({"title": {"$in": ["Unknown", "Pre-upgrade"]}}))
+        # An event stored before the field existed: its details don't open, wherever the dealer is.
+        await db[push_direct.EVENTS].insert_one({"id": "old-1", "user_ids": ["ua"], "data": news})
+        out["old event"] = (await api.get("/api/push/events/old-1", headers=a)).status_code
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DA"}})
+        out["old event at DA"] = (await api.get("/api/push/events/old-1", headers=a)).status_code
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DC"}})
+        # A message its sender marks personal (a reward): pushed, opens, and filed under the home dealership.
+        await notify_outbox.enqueue("reward:1", "push", ["ua"], {"title": "Voucher issued", "message": "R500",
+                                                                 "action_url": "/rewards", "personal": True})
+        await _drain()
+        out["personal"] = (len(sent), (await api.get(f"/api/push/events/{sent[-1]}", headers=a)).json()["title"],
+                           (await db[alerts.COLL].find_one({"title": "Voucher issued"}))["dealership_id"])
         return out
 
     out = with_governance(monkeypatch, scenario)
@@ -228,7 +240,55 @@ def test_a_phone_notification_follows_the_same_dealership_rules_as_the_alert(mon
     assert out["after move"] == 404
     assert out["moved before send"] == (1, 0)
     assert out["unknown"] == (1, 0)
-    assert out["personal"] == "DC"
+    assert out["old event"] == 404 and out["old event at DA"] == 404
+    assert out["personal"] == (2, "Voucher issued", "DC")
+
+
+@db_only
+def test_a_saved_search_push_keeps_the_dealership_of_its_alert(monkeypatch):
+    """Review of #1288: the match push carries the home dealership its alert was filed under, through the queue and
+    its retries. A dealer who moves before it goes gets no push; one who moves after it arrives can't open it."""
+    from test_api_core import RECENT
+    sent = []
+
+    async def scenario(api, tokens, db):
+        import push_direct
+        from core import alerts, notify_outbox, saved_searches
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+
+        async def fake_fcm(client, token, title, body, extra):
+            sent.append(extra["event_id"])
+            return True
+        monkeypatch.setattr(push_direct, "_send_fcm", fake_fcm)
+        a = auth(tokens["a"])
+        await api.post("/api/register-push", headers=a, json={"platform": "android", "device_token": "phone-a"})
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.saved_searches.insert_one({"id": "s1", "user_id": "ua", "name": "Polos", "filters": {"q": "polo"},
+                                            "channels": ["Push"], "alerts": True})
+        car = {"dealership_id": "DB", "model_name": "Polo", "created_at": RECENT}
+        await db.submissions.insert_many([{**car, "id": "m1"}, {**car, "id": "m2"}])
+        out = {"queued": await saved_searches.queue_alerts("m1")}
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DC"}})  # moved between queue and send
+        await _drain()
+        out["moved before send"] = len(sent)
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DA"}})
+        out["queued again"] = await saved_searches.queue_alerts("m2")
+        await _drain()
+        out["sent"] = len(sent)
+        url = f"/api/push/events/{sent[-1]}" if sent else "/api/push/events/none"
+        out["opens at DA"] = (await api.get(url, headers=a)).json().get("action_url")
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DC"}})  # moved between send and open
+        out["after move"] = (await api.get(url, headers=a)).status_code
+        out["filed"] = sorted(r["dealership_id"] for r in await db[alerts.COLL].find({"user_id": "ua"}).to_list(None))
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert out["queued"] == 1 and out["queued again"] == 1
+    assert out["moved before send"] == 0
+    assert out["sent"] == 1 and out["opens at DA"] == "/cover/m2"
+    assert out["after move"] == 404
+    assert out["filed"] == ["DA", "DA"]
 
 
 @db_only

@@ -56,13 +56,14 @@ def _mine(user_id: str, scope: Scope, before: Optional[str] = None) -> Optional[
 
 async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None) -> None:
     """Keep one alert per dealer. Inside a caller's transaction it is a savepoint: it commits with the change.
-    `data["dealership_id"]` names the dealership trading news is about. A personal alert (a reward) has no such key and
-    is filed under each dealer's home dealership. Trading news whose dealership is unknown (an old cover without its
-    agent's dealership) is not kept: it can't be checked against what the dealer reaches, so it fails closed, as the
-    trading email does (review of #1288)."""
+    `data["dealership_id"]` names the dealership trading news is about. A personal alert (a reward) is marked
+    `personal: True` by its sender and filed under each dealer's home dealership. Anything else without a dealership
+    (an old cover without its agent's dealership, a payload from before the field existed) is not kept: it can't be
+    checked against what the dealer reaches, so it fails closed, as the trading email does (review of #1288). The
+    marker, never a missing field, is what makes a message personal."""
     title = data.get("title")
     ids = sorted({u for u in user_ids if u})
-    scoped, about = "dealership_id" in data, data.get("dealership_id")
+    scoped, about = data.get("personal") is not True, data.get("dealership_id")
     if not title or not ids or (scoped and not about):
         return
     key = key or secrets.token_urlsafe(12)  # a direct send has no key of its own, and is never retried

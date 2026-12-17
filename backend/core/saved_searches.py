@@ -181,7 +181,7 @@ async def queue_alerts(sub_id: str) -> int:
         for channel in dict.fromkeys(channels_of(s)):
             if channel in CHANNELS and await notify_outbox.enqueue(
                     f"saved-search:{sub_id}:{user['id']}:{channel}", f"search_{channel.lower()}", user["id"],
-                    {"sub_id": sub_id, "search": s["name"]}):
+                    {"sub_id": sub_id, "search": s["name"], "dealership_id": user.get("dealership_id")}):
                 queued += 1
     return queued
 
@@ -219,7 +219,9 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
         from core import notify_outbox
         import push_direct
         data = {"title": f"New match · {name}", "message": car, "action_url": f"/cover/{sub['id']}",
-                "kind": "match"}  # the alert was kept at the scan
+                "kind": "match",  # the alert was kept at the scan
+                # Filed, like the alert, under the home dealership at the scan; a row queued without it sends nothing.
+                "dealership_id": payload.get("dealership_id")}
         result = await push_direct.send(db, [user["id"]], data, tokens=payload.get("tokens"))
         if result and result.get("retry"):
             raise notify_outbox.Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})
