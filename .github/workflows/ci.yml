@@ -68,7 +68,9 @@ jobs:
     name: backend shard ${{ matrix.shard }}
     needs: changes
     if: ${{ needs.changes.outputs.backend == 'true' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}  # CI_RUNNER=tradeapp-pc: the self-hosted runner; unset: GitHub
+    # Only pull requests use the self-hosted runner (CI_RUNNER=tradeapp-pc): main pushes and dispatches gate the deploys,
+    # so their results always come from a clean GitHub runner, never from the machine that runs pull request code.
+    runs-on: ${{ github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
     # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one.
     # The checks before the tests are cheap and run on each.
