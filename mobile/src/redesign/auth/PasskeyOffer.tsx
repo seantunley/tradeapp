@@ -51,7 +51,7 @@ export function PasskeyOffer() {
     const f: Fence = { userId, gen: authGeneration() };
     shown.current = f;
     (async () => {
-      const show = (await platformPasskeys()) && !(await offerAnswered(userId).catch(() => true));
+      const show = (await platformPasskeys()) && !(await offerAnswered(userId).catch(() => true));  // silent-ok: unreadable answer means don't ask
       if (!still(f)) return;
       if (show) setOpen(true);
       else { shown.current = null; endPasskeyOffer(); }
