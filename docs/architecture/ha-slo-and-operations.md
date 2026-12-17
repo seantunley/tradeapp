@@ -83,6 +83,8 @@ All four are **provisional** until two consecutive drills meet them.
 
 [Startup](../../backend/core/startup.py) prepares password_resets alongside the other tables used by transactions. This keeps an invitation request from borrowing another database connection for table creation while it already holds a transaction connection. Check startup logs and pool wait metrics if invitation traffic stalls.
 
+Invitation and reset emails depend on the notification layer's email provider ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). The regional invitation answers 503 while email can't be sent; a failed password-reset email is logged and not retried.
+
 ## 5. Cost and budget
 
 Each infrastructure phase states its monthly cost before approval: replicas, the standby provider, backups,
@@ -235,6 +237,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-17 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | Frontend copy and restore test incidents are tracked separately (#1294). Only this section was checked. |
 | 2026-12-17 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
 ## Private cost dashboard · #1169

@@ -19,6 +19,8 @@
 
 Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
 
+`notification_settings` is read for every email sent at once ([#1297](https://github.com/seantunley/tradeapp/issues/1297)), as well as for queued messages. `password_resets` tokens reach their owner through that provider.
+
 ## Give cover preferences (#1159)
 
 `cover_preferences` holds one row per user, keyed by `_id`. Only the personalised Waiting read and preference save use it in normal operation. The startup preparation and runtime allowlists include the collection. The owner migration prepares its table and grants before release. The worklist learns from existing `cover_vehicle_views`, `cover_offers` and `submissions`, and excludes the agent's `cover_declines` before the cap. Account trash and restore carry the preference row with the account. Even the [test dealer purge](../../backend/scripts/purge_test_dealers.py) removes the associated row.
@@ -219,6 +221,7 @@ Every collection in this register is written only with the audit hook installed,
 | 2026-12-17 | 3.35 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.36 | `outside_sales.sending_at`, the invitation's send claim (#991, #1277 review). Only the outside sales paragraph was checked. |
 | 2026-12-17 | 3.37 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.38 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## Outside purchase records (#991)
 

@@ -93,6 +93,8 @@ sequenceDiagram
 
 Transaction-scoped advisory locks coordinate competing writes. Keep slow supplier calls outside held transactions. Unique indexes enforce business invariants; query indexes and statistics support common sorting/filtering. Startup prepares transactional collections. DB_POOL_SIZE defaults to 10 in code; actual capacity depends on processes, provider limits and pooler settings. Before schema changes, check duplicates, migration idempotency, query plans, lock waits and rollback. Audit atomicity differs from best-effort named events; see [audit and logging](audit-and-logging.md).
 
+An email sent at once ([#1297](https://github.com/seantunley/tradeapp/issues/1297)) writes no row of its own: `send_email_now` reads the `notification_settings` row and calls the provider. The caller keeps its own record (the outbox row, the reset token).
+
 ## 4. Recovery and evidence
 Neon PostgreSQL 18 Frankfurt is recorded in [hosted development](hosted-development-2026-12-04.md), not independently checked today. Large media is separated into manifests and content-addressed blobs; R2 depends on configuration. Restore database, object store and encryption keys together; PITR alone is insufficient. Reconcile manifests, decrypt synthetic samples, check indexes and tenant isolation before cutover. Live collection counts, field inventory, backup coverage and restore timings are outstanding.
 
@@ -635,6 +637,7 @@ A car's list photo (`submissions.thumbnail`) is now made in the app's photo orde
 | 2026-12-17 | 2.37 | List photo order and its one-time refresh (#1275). Only this section was checked. |
 | 2026-12-17 | 2.39 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | 2.40 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 2.41 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## Outside sale corrections (#991)
 

@@ -301,6 +301,7 @@ The ownership report order, its automatic re-order and the accident and claim hi
 | 2026-12-16 | 3.21 | Supplier orders record their named event with the stored order (#326). Only this section was checked. |
 | 2026-12-16 | 3.22 | The automatic re-order keeps an accepted guid when storing it fails, and treats a lost commit answer as stored (#326 review 3). Only this paragraph was checked. |
 | 2026-12-16 | 3.23 | The re-order logs an accepted guid at once, retries the whole recovery, keeps the guid on cancellation, and opens its tables before dispatch (#326 review 4). Only this paragraph was checked. |
+| 2026-12-17 | 3.24 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## Private cost dashboard · #1169
 

@@ -250,3 +250,4 @@ For VIN reports, vehicle reports and the accident and claim history lookup, the 
 | 2026-12-16 | #326 | Report delivery, charge and named event commit together (#326). Only this section was checked. |
 | 2026-12-16 | #326 review | A delivery and its charge are kept when only their event fails; the event is owed through the outbox. Only this section was checked. |
 | 2026-12-16 | #326 review 3 | Billing tables are opened before the paid-report transaction and before the supplier call. Only this section was checked. |
+| 2026-12-17 | #1297: billing emails go through the notification layer's email provider (Postmark) | The Emails bullet |

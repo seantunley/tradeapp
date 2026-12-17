@@ -623,6 +623,7 @@ No setting and no migration. The server installs the hook at start-up as before.
 | 2026-12-17 | 3.63 | The web publisher reads main's tip with the job token now the repository is private (#1279). Only that paragraph was checked. |
 | 2026-12-17 | 3.64 | Web chunk continuity keeps earlier screen files for 14 days and the app reloads once on a stale-code error (#1284). Only that section was checked. |
 | 2026-12-17 | 3.65 | The buyer-confirmation Worker in development, deployed by hand, tested in CI (#991). Only the external dealer section was checked. |
+| 2026-12-17 | 3.66 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
 ## Private cost dashboard · #1169

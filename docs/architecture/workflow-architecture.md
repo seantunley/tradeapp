@@ -457,6 +457,8 @@ In **Edit condition & recon** the dealer picks the overall word, and the four ar
 
 The [regional invitation](../../backend/routes/regional_managers.py) writes a dedicated account and password setup token together. [Startup](../../backend/core/startup.py) prepares the token table in advance. The recipient chooses a password using the emailed link and completes MFA during sign-in.
 
+The invitation email goes through the provider chosen in the cockpit ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). While email is off, paused or not set up, the request answers 503 before creating the account. A send that fails after the account exists returns `invitation_sent: false`, and the account stays pending.
+
 ## Car names in messages (#1020)
 
 Cover messages, saved-search alerts and reports name a car with [car_name.py](../../backend/core/car_name.py). The stored make, model and derivative stay exactly as the catalogue has them, because lookups need them; only the name shown is shortened. `model_label`, which the listing searches use, is unchanged.
@@ -686,6 +688,7 @@ No step or outcome changes. Before its push, a declined valuation ([admin submis
 | 2026-12-16 | 3.54 | Workflow steps and their named events commit together (#326). Only this section was checked. |
 | 2026-12-17 | 3.55 | Give cover photo and sign-in tab order (#1275, #1276). Only this section was checked. |
 | 2026-12-17 | 3.56 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.57 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## External dealer confirmations (#991)
 

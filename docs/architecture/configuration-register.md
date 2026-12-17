@@ -491,6 +491,7 @@ Removed settings: `VERCEL_GIT_COMMIT_SHA`, `VERCEL_REGION`, `OPS_VERCEL_TOKEN`, 
 | 2026-12-16 | 2.39 | `features.billing` reported to the app (#924). Only that section was checked. |
 | 2026-12-16 | 2.40 | Vercel settings removed (#1265). Only this section was checked. |
 | 2026-12-17 | 2.41 | The buyer-confirmation Worker holds the gate secret too; the confirmation origin and secret are set in development (#991). Only those two entries were checked. |
+| 2026-12-17 | 2.42 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
 ## Private cost dashboard · #1169
