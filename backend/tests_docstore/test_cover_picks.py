@@ -44,6 +44,39 @@ def test_full_catalogue_and_aliases(monkeypatch):
     run(monkeypatch, scenario)
 
 
+@pytest.mark.skipif(not URL, reason="Needs throwaway Postgres")
+def test_make_discovery_and_single_make_edits(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import make_popularity
+        await catalogue(monkeypatch, db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        path = "/api/cover/preferences"
+        h = auth(tokens["a"])
+        cars = [{"id": f"{name}-{i}", "make_name": name, "dealership_id": f"D{i % 3}",
+                 "status": "priced", "created_at": RECENT, "deal": {"done": name == "BMW"}}
+                for name in ("BMW", "Ford", "Hidden", "Rare") for i in range(9 if name == "Rare" else 10)]
+        await db.submissions.insert_many(cars)
+        await db.cover_offers.insert_many([{"id": str(i), "submission_id": f"Ford-{i}", "created_at": RECENT}
+                                           for i in range(5)])
+        await db.cover_vehicle_views.insert_one({"submission_id": "BMW-1", "viewed_at": RECENT})
+        order = await make_popularity.measure(db)
+        assert order[:3] == ("ford", "bmw", "hidden") and "rare" not in order
+        monkeypatch.setattr(make_popularity, "_order", order)
+        assert (await api.get(path + "/makes", headers=h)).json()["popular"] == ["Ford", "BMW"]
+        initial = {"picks": {"ford": 1, "km0": -1}, "learning": True}
+        assert (await api.put(path, headers=h, json=initial)).status_code == 200
+        edit = path + "/make"
+        vote = {"make": "VW", "vote": 2}
+        assert (await api.patch(edit, headers=auth(tokens["b"]), json=vote)).status_code == 403
+        for invalid in [dict(vote, user_id="ub"), dict(vote, vote=True), dict(vote, make="Hidden"),
+                        dict(vote, make="km0"), dict(vote, vote=3)]:
+            assert (await api.patch(edit, headers=h, json=invalid)).status_code == 422
+        assert (await api.patch(edit, headers=h, json=vote)).json() == {
+            "picks": {**initial["picks"], "volkswagen": 2}, "learning": True}
+        assert (await api.patch(edit, headers=h, json=dict(vote, vote=0))).json() == initial
+    run(monkeypatch, scenario)
+
+
 def test_mileage_edges_and_conflicts():
     votes = {"km0": 2, "km1": 1, "km2": -1, "km3": 1, "km4": 2}
     assert [rank({"mileage": n}, votes) for n in

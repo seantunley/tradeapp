@@ -111,5 +111,6 @@ export function preferred(cars: GiveCar[], picks: Picks, learning = true) {
   }
   const res = rated.sort((a, b) => redoPriority(b.car) - redoPriority(a.car) || byPreference(a, b))
     .map(item => item.car);
-  return { res, recommendations };
+  const matches = rated.filter(item => item.score > 0 && !item.passes).length;
+  return { res, recommendations, matches };
 }

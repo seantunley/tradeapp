@@ -7,7 +7,7 @@ import { apiFetch } from "@/src/api";
 import { body, heading } from "../fonts";
 import { C } from "../tokens";
 import type { GiveCar } from "./filters";
-import { availablePicks, bands, bodies, changePick, orderMakes, points, preferred, type Picks } from "./picks";
+import { availablePicks, bands, bodies, changePick, orderMakes, makeKey, points, preferred, type Picks } from "./picks";
 import { PickBubbles } from "./PickBubbles";
 import { MakePicker } from "./MakePicker";
 import { warmPickerArt } from "./PickerArt";
@@ -44,11 +44,14 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
     setMuted(!muted);
     void AsyncStorage.setItem(muteKey, muted ? "0" : "1").catch(() => {});  // silent-ok: a sound preference: the toggle already shows it, only the next start forgets it
   };
-  function choose(key: string, pass: boolean) {
+  function choose(key: string, pass: boolean, restore?: number) {
     const next = changePick(draft, key, pass);
+    if (restore === 1 || restore === 2) next[key] = restore;
     setDraft(next);
     if (muted === false) pop(next[key]);
   }
+  const [popular, setPopular] = useState<string[]>([]);
+  const [reset, setReset] = useState(0);
   const [openingCars] = useState(cars);
   const [makes, setMakes] = useState<string[] | null>(null);
   const [attempt, retry] = useState(0);
@@ -59,6 +62,7 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
     void apiFetch("/api/cover/preferences/makes", { signal: controller.signal }).then(data => {
       if (controller.signal.aborted) return;
       const choices = orderMakes(data.makes, openingCars);
+      setPopular(data.popular ?? []);
       setMakes(choices);
       setDraft(previous => availablePicks(previous, choices));
     }).catch(() => { if (!controller.signal.aborted) setUnavailable(true); });
@@ -71,8 +75,8 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
   const votes = Object.values(draft);
   const liked = votes.filter(v => v > 0).length;
   const stars = votes.filter(v => v === 2).length;
-  const { res, recommendations } = useMemo(() => preferred(cars, draft, learning), [cars, draft, learning]);
-  const preview = res.slice(0, wide ? 3 : 1);
+  const { res, recommendations, matches } = useMemo(() => preferred(cars, draft, learning), [cars, draft, learning]);
+  const preview = res.slice(0, 3);
   async function save(picks: Picks, enable = learning) {
     if (flight.current) return;
     const controller = new AbortController();
@@ -106,9 +110,16 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
     else void save(draft);
   };
   const welcome = step === -1;
+  const selected = (makes ?? []).filter(n => draft[makeKey(n)] > 0)
+    .sort((a, b) => draft[makeKey(b)] - draft[makeKey(a)]);
+  const summary = selected.slice(0, 3).map(n => (draft[makeKey(n)] === 2 ? "★ " : "♥ ") + n).join("  ");
   const examples = <View style={wide ? s.side : undefined}>
-    {wide ? <Text style={s.head}>First in your feed</Text> : null}
-    {preview.map((c, i) => {
+    {wide ? <Text style={s.head}>Your trading profile</Text> : null}
+    {summary ? <Text numberOfLines={2} style={[s.text, { color: gold }]}>{summary}{selected.length > 3 ? "  +" + (selected.length - 3) : ""}</Text> : null}
+    {liked ? <Text accessibilityLiveRegion="polite" style={[s.text, { color: mint }]}>
+      {matches} of {cars.length} loaded cars match your picks
+    </Text> : null}
+    {wide && preview.map((c, i) => {
       const score = points(c, draft);
       const title = [c.year_registered ?? c.year_of_production, c.make_name, c.model_name].filter(Boolean).join(" ");
       if (wide && i === 0 && c.thumbnail) {
@@ -130,7 +141,7 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
         </View>
       </View>;
     })}
-    {wide || !preview.length ? <Text style={s.text}>Favourites come first, then cars you like. Passing moves cars down the list.</Text> : null}
+    {wide || !liked ? <Text style={s.text}>Favourites come first, then cars you like. Passing moves cars down the list.</Text> : null}
   </View>;
   return <Modal visible animationType="fade" onRequestClose={close}>
     <SafeAreaView style={s.frame}>
@@ -162,14 +173,14 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
             </View>
             {changed ? <Text accessibilityRole="alert" style={s.text}>The catalogue changed. Check your makes before saving.</Text> : null}
             {step > 0 ? <PickBubbles names={step === 1 ? bodies : bands} step={step} picks={draft} onPick={choose} />
-              : makes ? <MakePicker makes={makes} picks={draft} onPick={choose} />
+              : makes ? <MakePicker key={reset} popular={popular} makes={makes} picks={draft} onPick={choose} />
               : unavailable ? <>
                 <Text style={s.text}>Couldn’t load makes.</Text>
                 <Action label="Try again" onPress={() => { setUnavailable(false); retry(n => n + 1); }} />
               </> : <Text style={s.text}>Loading makes…</Text>}
             <View style={s.bar}>
               <Text style={s.small}>{votes.length ? `${liked} picked · ${stars} favourite${stars === 1 ? "" : "s"} · ${votes.length - liked} passed` : "Pick as many as you like"}</Text>
-              <Action label="Reset" disabled={!votes.length && !learning} onPress={() => { setDraft({}); setLearning(false); }} />
+              <Action label="Reset" disabled={!votes.length && !learning} onPress={() => { setDraft({}); setLearning(false); setReset(n => n + 1); }} />
             </View>
           </View>
           {examples}
@@ -181,7 +192,7 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
         {error ? <Text accessibilityRole="alert" style={s.text}>Couldn’t save your picks. Try again.</Text> : null}
         <View style={{ flexDirection: "row", gap: 10, maxWidth: wide ? 530 : undefined }}>
           {step > 0 ? <Action disabled={busy} label="Back" onPress={() => setStep(step - 1)} /> : null}
-          <Action primary disabled={busy || (step === 0 && !makes)} label={busy ? "Saving…" : ["Let’s go  →", "Next · Body type  →", "Next · Mileage  →", "Show my feed  →"][step + 1]} onPress={next} />
+          <Action primary disabled={busy || (step === 0 && !makes)} label={busy ? "Saving…" : ["Let’s go  →", "Happy with my picks  →", "Next · Mileage  →", "Show my feed  →"][step + 1]} onPress={next} />
         </View>
       </ScrollView>
     </SafeAreaView>

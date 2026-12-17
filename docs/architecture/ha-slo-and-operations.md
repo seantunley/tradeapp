@@ -194,6 +194,10 @@ Kill switches and manual address blocks take effect in the process that receives
 
 The uptime workflow probes `UPTIME_WEB_URL` as set (the development gateway); its guard for the retired Vercel address is gone. The Operations catalogue no longer has the Vercel "Web deployment inventory" service.
 
+## Give cover make discovery (#1280)
+
+A [make ranking](../../backend/core/make_popularity.py) failure can leave Most traded absent or stale. Check the Make popularity unavailable log and database latency before the hourly retry. API replicas may have different refresh times. This ordering is advisory. Both the catalogue and the saved choices remain usable without it.
+
 ## Revision history
 
 | Date | Change |

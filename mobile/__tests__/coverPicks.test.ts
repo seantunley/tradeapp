@@ -6,6 +6,7 @@ import { availablePicks, changePick, matchMakes, orderMakes, pickKey, points, pr
 import { pickLogo } from "@/src/redesign/give/pickLogos";
 import { badgeIndex, warmPickerArt } from "@/src/redesign/give/PickerArt.web";
 import grid from "@/assets/picker/makes.json";
+import { collections, nextMake } from "@/src/redesign/give/makeDiscovery";
 import { MakePicker, swipePage } from "@/src/redesign/give/MakePicker";
 
 afterEach(() => { jest.restoreAllMocks(); });
@@ -29,35 +30,43 @@ test("a rejected web sheet preload stops retries without disabling the body phot
   }
 });
 
-test("twelve makes stay on the same page across phone and desktop layouts", async () => {
+test("familiar makes start the picker, popular slots respect visibility and related picks guide replacements", () => {
+  const brands = ["AC", "BMW", "Abarth", "Volkswagen", "Mercedes-Benz", "Audi", "Toyota", "Ford",
+    "Suzuki", "Hyundai", "Kia", "Nissan", "Renault", "Isuzu", "Volvo", "Chery"];
+  const groups = collections(brands, ["Invisible", "VW", "Chery", "Chery"]);
+  const opening = groups[0].names.slice(0, 12);
+  expect(opening.slice(0, 7)).toEqual(["BMW", "Volkswagen", "Mercedes-Benz", "Audi", "Toyota", "Ford", "Chery"]);
+  expect(groups[1].names).toEqual(["Volkswagen", "Chery"]);
+  expect(groups.every(g => g.names.every(n => brands.includes(n)))).toBe(true);
+  expect(nextMake(groups, opening, { bmw: 2 })).toBe("Volvo");
+  expect(nextMake(groups, opening, { bmw: 2, volvo: -1 })).not.toBe("Volvo");
+  expect(collections(["Meiya"], [])[0].names).toEqual(["Meiya"]);
+});
+
+test("twelve makes stay in place on resize, pass replaces just one and search reaches the whole catalogue", async () => {
   jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockResolvedValueOnce(true);
   const makes = Array.from({ length: 40 }, (_, i) => "Make " + i);
-  const screen = await render(createElement(MakePicker, { makes, picks: {}, onPick: () => {} }));
+  const onPick = jest.fn();
+  const screen = await render(createElement(MakePicker, { makes, picks: {}, onPick }));
   const resize = (width: number, height: number) =>
     fireEvent(screen.getByTestId("pick-area"), "layout", { nativeEvent: { layout: { width, height } } });
   const visible = () => screen.getAllByTestId(/^pick-make /).map(item => item.props.testID);
   const ids = makes.map(name => "pick-" + pickKey(name));
   await resize(339, 325);
   expect(visible()).toEqual(ids.slice(0, 12));
-  await fireEvent.press(screen.getByText(/More/));
-  expect(screen.getByText("13–24 of 40").props.accessibilityLiveRegion).toBe("polite");
-  for (const [w, h] of [[284, 325], [354, 415], [809, 332], [915, 512]]) {
-    await resize(w, h);
-    expect(visible()).toEqual(ids.slice(12, 24));
-  }
-  await fireEvent.press(screen.getByText(/More/));
-  expect(visible()).toEqual(ids.slice(24, 36));
-  await fireEvent.press(screen.getByText(/More/));
-  expect(visible()).toEqual(ids.slice(36));
-  await fireEvent.press(screen.getByText(/Prev/));
-  expect(visible()).toEqual(ids.slice(24, 36));
-  await fireEvent.changeText(screen.getByLabelText("Search makes"), "Make 17");
-  expect(visible()).toEqual([ids[17]]);
-  await fireEvent.press(screen.getByText("Clear"));
+  await resize(915, 512);
   expect(visible()).toEqual(ids.slice(0, 12));
+  await fireEvent(screen.getByTestId(ids[1]), "longPress");
+  expect(visible()).toEqual([ids[0], ids[12], ...ids.slice(2, 12)]);
+  await fireEvent.press(screen.getByText(/Undo pass/));
+  expect(visible()).toEqual(ids.slice(0, 12));
+  await fireEvent.press(screen.getByText("Search all 40"));
+  await fireEvent.changeText(screen.getByLabelText("Search makes"), "Make 39");
+  await fireEvent.press(screen.getByTestId("make-row-make 39"));
+  expect(onPick).toHaveBeenLastCalledWith("make 39", false);
 });
 
-test("swiping crosses a single page and ignores short and vertical gestures", () => {
+test("swiping crosses a single collection and ignores short and vertical gestures", () => {
   expect(swipePage(0, 12, -120, 14)).toBe(1);
   expect(swipePage(2, 12, 90, -15)).toBe(1);
   expect(swipePage(2, 12, -22, 0)).toBe(2);
@@ -142,6 +151,7 @@ test("one pick or one cover cannot badge a whole feed and passes always veto a b
   expect(preferred(broad, picks).recommendations.size).toBe(0);
   const conflict = { id: "conflict", make_name: "Nissan", body_type: "Bakkie", mileage: 1, preference_bonus: 400 };
   const result = preferred([...broad, conflict], picks);
+  expect(result.matches).toBe(20);
   expect(result.res[0].id).toBe("conflict"); // keep the favourite's place
   expect(result.recommendations.size).toBe(0);
   const history = [15, 16].map(n => ({ id: String(n), preference_bonus: n }));

@@ -735,13 +735,13 @@ Tests: `redesignHome`, `redesignPublicPages`, `redesignScanWeb`.
 
 ## Give cover personalisation (#1159, #1262, #1270 and #1274)
 
-[MakePicker](../../mobile/src/redesign/give/MakePicker.tsx) pages through the dealer catalogue in groups of up to twelve makes. Search finds aliases. Labels remain visible without artwork. The sound toggle persists on the device and applies to all three steps. Playback is limited to a choice changing.
+[MakePicker](../../mobile/src/redesign/give/MakePicker.tsx) opens with up to twelve familiar makes. [Explore](../../mobile/src/redesign/give/makeDiscovery.ts) groups the available makes into themed collections, while Search all opens a virtualised A–Z list. A single draft survives collection changes and updates the match count against loaded Waiting stock. Search finds aliases. Labels remain visible without artwork. The sound toggle persists on the device and applies to all three steps. Playback is limited to a choice changing.
 
 The shared Expo screen opens when the first focused Give cover load returns null picks. Make logos, body photos and five odometer dials support tap, second tap and hold. Dragging moves neighbouring bubbles without selecting them. Reduced motion stops drift. My picks reopens saved choices. The pager resets on preference changes and keeps the current car on routine reloads. Desktop column headers override the personalised order. Choose For you in Sort vehicles to restore it.
 
 [Client ranking](../../mobile/src/redesign/give/picks.ts) returns both the ordered cars and a map of recommendation badges by vehicle ID. [Give cover](../../mobile/src/redesign/give/useGiveCover.ts) calculates this once for filtered Waiting results. Both layouts read the map, so changing pages or sorting columns cannot award extra badges. The strongest matches occupy at most 15% of the loaded results, rounded down. Weaker matches still affect order. A pass suppresses the badge even when a favourite keeps the car near the front.
 
-[PickBubbles](../../mobile/src/redesign/give/PickBubbles.tsx) measures the available space and reflows the same page into three, four or six columns. Each make has its own rise and sway. Scaling all the makes together when many are favourites keeps room for drift. A horizontal swipe across the bubbles or pager moves one page. Vertical and diagonal drags still move individual bubbles. Search and paging buttons remain available.
+[PickBubbles](../../mobile/src/redesign/give/PickBubbles.tsx) measures the available space and reflows the same page into three, four or six columns. Each make has its own rise and sway. Scaling all the makes together when many are favourites keeps room for drift. Swipe horizontally for the next collection or drag vertically to move a bubble. On the opening set a pass can replace one make. Undo restores the previous choice. [The Waiting menu](../../mobile/src/redesign/give/MakeMenu.tsx) applies the server response after a successful single-make edit and refreshes the window without cancelling manual sorting.
 
 [Web artwork](../../mobile/src/redesign/give/PickerArt.web.tsx) loads a single local sheet when setup opens. Each bubble clips the cell for its exact key in the generated grid. The first load error switches all current and future pages to individual badges until the browser reloads. The separate [native entry](../../mobile/src/redesign/give/PickerArt.tsx) uses [bundled images](../../mobile/src/redesign/give/PickerImages.tsx) without importing the sheet or web markup. The four small body photos warm during make selection on web. The swipe hint is visual on touch devices and only the page range is announced. See [Give cover preferences and recommendations](../modules/cover-picks.md) for the contract, ordering, measurements and rollback.
 
@@ -755,6 +755,7 @@ Every `catch` in `mobile/src` and `mobile/app` that hides an error either report
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-17 | #1280 | Added make collections, profile feedback and the Waiting make menu. |
 | 2026-12-17 | #1274 | Separated ranking from capped recommendation badges for Waiting. |
 | 2026-12-16 | #1262 | Recorded the shared Meiya badge and how to keep the web index aligned. |
 | 2026-12-16 | #1270 | Kept twelve makes per full page and reserved space for balloon movement. |

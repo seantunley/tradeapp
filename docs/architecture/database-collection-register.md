@@ -164,6 +164,10 @@ The login optimisation reuses the existing `login_failures`, `session_families` 
 
 Every collection in this register is written only with the audit hook installed, except through a named opt-out: `migrations` by the owner job, and throwaway schemas by the local benchmark and the test suites. The collections the hook itself does not record (`NOT_AUDITED`) are unchanged.
 
+## Give cover make discovery (#1280)
+
+[The startup worker](../../backend/core/make_popularity.py) reads the existing submissions, cover_offers and cover_vehicle_views collections. Its result is held in memory. Single-make edits write the existing cover_preferences row under the users lock. There is no new collection or expansion of the audit payload.
+
 ## Revision history
 
 | Date | Version | Change |

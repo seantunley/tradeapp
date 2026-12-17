@@ -163,6 +163,10 @@ A background photo upload refused with 429 or 503 and a `Retry-After` (or apiFet
 
 The running-cost refresh no longer reads Vercel's billing export: one less supplier call per daily refresh. The Operations console no longer polls a release list on the Infrastructure view.
 
+## Give cover make discovery (#1280)
+
+[The make popularity worker](../../backend/core/make_popularity.py) starts with the API background tasks and waits 30 seconds. It updates a process-local ordering once per 24 hours. Each worker process runs independently. The query has a 15-second timeout. A failure logs the error and retains the previous ordering for an hourly retry. No login or catalogue request waits for this task.
+
 ## Revision history
 
 | Date | Version | Change |
