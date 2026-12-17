@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useFocusEffect } from "expo-router";
+import { Platform } from "react-native";
+import type { PhotoNetwork } from "../photoPlan";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { readDealerList } from "../submissions/listThumbnails";
 import { useDesk } from "../tokens";
@@ -22,12 +24,21 @@ const pathFor = (tab: Tab | "saved", visit = false, start = 0) => {
   return path + "window=40" + (start ? "&start=" + start : "");
 };
 
+function phonePreview() {
+  if (Platform.OS !== "web" || typeof navigator === "undefined") return false;
+  const network = (navigator as Navigator & { connection?: PhotoNetwork }).connection;
+  return !network?.saveData && network?.effectiveType !== "2g" && network?.effectiveType !== "slow-2g";
+}
+
 /** The three lists. A load the person did not start (focus, foreground) is a visit, for "New since your last visit". */
 export async function loadGive(signal: AbortSignal, visit: boolean, desktop = false) {
   const generation = authGeneration();
   const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
-  const all = await Promise.all(TAB_LIST.map(tab =>
-    readDealerList(pathFor(tab, tab === "waiting" && visit) + orderFor(tab, desktop), "thumbnail", signal, tab)));
+  const all = await Promise.all(TAB_LIST.map(tab => {
+    const visiting = tab === "waiting" && visit;
+    const picture = visiting && !desktop && phonePreview() ? "&first_picture=1" : "";
+    return readDealerList(pathFor(tab, visiting) + picture + orderFor(tab, desktop), "thumbnail", signal, tab);
+  }));
   const windows: Partial<Record<Tab, GiveWindow>> = {};
   const lists = {} as Record<Tab, GiveCar[]>;
   const next = {} as Record<Tab | "saved", number | null>;

@@ -1,5 +1,5 @@
 /** Mounted cards request pictures together. Never cache a grant or use one scope's response in another. */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { authGeneration } from "@/src/context/authGeneration";
 import { readDealerList } from "../submissions/listThumbnails";
 type GiveCar = Record<string, any>;
@@ -57,7 +57,15 @@ export function useCoverPicture(car?: GiveCar) {
   return car?.front_photo ?? car?.thumbnail ?? (picture && picture.car === car && picture.generation === generation ? picture.uri : null);
 }
 
-export function CoverPicture({ car, children }: { car: GiveCar; children: (uri: string | null) => React.ReactNode }) {
+export function CoverPicture({ car, previews, children }: {
+  car: GiveCar; previews?: WeakMap<object, string>; children: (uri: string | null) => React.ReactNode;
+}) {
   const uri = useCoverPicture(car);
+  // Only mounted rows can hand a lazy picture to their own detail on press.
+  useLayoutEffect(() => {
+    if (!previews || typeof uri !== "string" || !car.thumbnail_pending || !uri.startsWith("data:image/")) return;
+    previews.set(car, uri);
+    return () => { previews.delete(car); };
+  }, [previews, car, uri]);
   return <>{children(uri)}</>;
 }

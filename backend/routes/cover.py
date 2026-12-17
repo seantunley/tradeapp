@@ -276,7 +276,7 @@ _THUMB_FIELDS = {"_id": 0, **dict.fromkeys((
     "submitted_at", "created_at", "priced_at", "cover_relisted_at", "feed_days"), 1)}
 
 
-async def _window_members(current, ids, tab, scope, *, pictures=False):
+async def _window_members(current, ids, tab, scope, *, pictures=False, first_picture=False):
     """Authorise requested IDs again. A cursor, a saved ID or a cache key never grants access."""
     ids = list(dict.fromkeys(i for i in ids if isinstance(i, str) and i and "\x00" not in i))
     if not ids:
@@ -290,7 +290,17 @@ async def _window_members(current, ids, tab, scope, *, pictures=False):
     fields = _THUMB_FIELDS if pictures else _WINDOW_FIELDS
     # The indexed unique-ID reader rejects duplicate/ambiguous legacy records.
     async with docstore._acquire(await db.submissions._conn_pool()) as conn:
-        cars = await _history_cars(conn, [{"submission_id": i} for i in ids], fields)
+        requests = [{"submission_id": i} for i in ids]
+        # Keep the ordinary projection for the other 39. Run both indexed reads on
+        # the same connection and apply the same visibility checks below.
+        if first_picture:
+            cars = await _history_cars(conn, requests[:1], _LIST_FIELDS)
+            for car in cars:
+                if not _small_preview(car.get("thumbnail")):
+                    car.pop("thumbnail", None)
+            cars.extend(await _history_cars(conn, requests[1:], fields))
+        else:
+            cars = await _history_cars(conn, requests, fields)
     by_id = {s["id"]: s for s in cars}
     visible, extras = [], {}
     for sid in ids:
@@ -319,7 +329,12 @@ async def _window_members(current, ids, tab, scope, *, pictures=False):
     return visible, extras
 
 
-async def _window(current, tab, size, start, *, visit=False, picks=None, learned=None, saved_only=False, browse=None):
+def _small_preview(value):
+    return isinstance(value, str) and 0 < len(value) <= 128 * 1024
+
+
+async def _window(current, tab, size, start, *, visit=False, picks=None, learned=None, saved_only=False, browse=None,
+                  first_picture=False):
     scope = list(await dealership_scope(current) or [])
     request = browse or cover_browse.Browse()
     visiting = visit and not start and not saved_only
@@ -337,12 +352,17 @@ async def _window(current, tab, size, start, *, visit=False, picks=None, learned
     ids, counts = await cover_browse.page(
         db, current, tab, start, size, scope, request, since=since, saved=saved,
         reach=reach["$in"] if isinstance(reach, dict) else [reach] if reach else [], picks=picks, learned=learned)
-    cars, extras = await _window_members(current, ids, tab, scope)
+    cars, extras = await _window_members(current, ids, tab, scope, first_picture=first_picture and visiting)
     cards = await _list_cards(cars)
     rows = []
     for car in cars:
         sid = car["id"]
-        row = {**cards[sid], **extras[sid], "thumbnail_pending": True}
+        row = {**cards[sid], **extras[sid]}
+        # Sanitisation may change the size. Always fall back to the lazy batch
+        # when no safe preview fits, including a stale first candidate.
+        row["thumbnail_pending"] = not _small_preview(row.get("thumbnail"))
+        if row["thumbnail_pending"]:
+            row["thumbnail"] = None
         if learned and (bonus := cover_picks.affinity(car, learned)):
             row["preference_bonus"] = bonus
         rows.append(row)
@@ -524,7 +544,8 @@ async def _write_picks(user_id, *, settings=None, change=None):
 async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                  current: dict = Depends(require_pricing_agent), accept: str | None = Header(None),
                                  personal: bool = False, window: WindowSize = None,
-                                 start: WindowStart = 0, saved_only: bool = False, browse: BrowseOptions = None):
+                                 start: WindowStart = 0, saved_only: bool = False, browse: BrowseOptions = None,
+                                 first_picture: bool = False):
     """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
     With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap.
     `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
@@ -545,7 +566,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
             learned = await cover_picks.learn(db, user_id, dealers, revision)
         if window:
             result = await _window(current, "waiting", window, start, visit=visit, picks=picks, learned=learned,
-                                   saved_only=saved_only, browse=browse)
+                                   saved_only=saved_only, browse=browse, first_picture=first_picture)
         else:
             result = await cover_queue(current, visit=visit, picks=(picks or {}) if picks or learned else None,
                                        learned=learned, mark_redo=True, version=version)
