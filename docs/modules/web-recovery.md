@@ -68,6 +68,8 @@ Run `python -m unittest discover -s infrastructure/web-recovery -v` for offline 
 
 ## Revision history
 
+17 December 2026. The repository is private, so the archive's main tip check reads it with the job's `GITHUB_TOKEN`, through git's environment config and never on a command line (#1279).
+
 16 December 2026. Allowed WAV sounds in the archive and served them as `audio/wav` on the recovery site (#1267). The Give Cover sounds from #1161 had stopped every archive since b98f4f56.
 
 16 December 2026. Added the independent, tester-restricted development API behaviour and same-origin deployment derivation. Hosted activation and the authenticated rollback drill require review and verification.
