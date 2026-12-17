@@ -220,3 +220,9 @@ Under Blocked addresses, **Block an address** refuses signed-out requests from o
 The desktop wall offers **Check now** while live and unpaused. It inspects audit triggers and effective protection of the evidence tables, then reads the latest rule coverage, delivery failures and notice routing. The response contains aggregate results and guidance. Trigger bodies, rule errors, finding identifiers and recipient addresses stay on the server. An unavailable check cannot clear an incident.
 
 **Audit integrity** opens the protected audit view. **Findings** opens the review queue with its established permissions. Recheck after remediation. This action does not rerun detection rules, close a finding, release an address or alter audit protections. Replay remains historical. See the [diagnostic contract](../architecture/api-architecture.md).
+
+## Separate findings from monitoring failures (#1289)
+
+The [wall evidence](../../mobile/src/features/operations/securityWall/evidence.ts) separates audit risk, possible threats, rule coverage and notification problems. Scan windows and notices owed link directly to the existing evidence views. A missing comparison is unknown. Preserve both histories for an actual mismatch. A password spray finding alone does not prove account compromise. Review related sign-ins and the affected accounts before containment.
+
+The timeline distinguishes the first signal, latest scan pass and last confirmed independent audit comparison. Opening details reads the existing snapshot. The manual result reflects the serving instance. Check recipient eligibility and delivery separately and confirm the next pass clears outstanding work. Existing audit and finding permissions govern response actions. Replay remains historical and cannot run live checks.

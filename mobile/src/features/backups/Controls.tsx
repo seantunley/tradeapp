@@ -11,6 +11,7 @@ import {
   type Rule,
   type Limits,
 } from "./model";
+import { probeFor, responsePlan, type Probe } from "./response";
 import { Tag } from "./Panels";
 
 type Apply = (command: Command) => Promise<void>;
@@ -24,20 +25,23 @@ export function Alerts({ s, inspect, limits }: { s: Summary; inspect: (alert: Al
         </button>
       </div>
       {s.alerts.length === 0 && <p className="pad">No active backup findings.</p>}
-      {s.alerts.map((a) => (
-        <button key={a.source} className="archive-row tr" onClick={() => inspect(a)}>
+      {s.alerts.map((a) => {
+        const plan = responsePlan(s, a);
+        return <button key={a.source} className="archive-row tr finding-row" onClick={() => inspect(a)}>
           <span>
+            <Tag text={plan.category} color={plan.color} />
             <strong>{labels[a.source] ?? a.source}</strong>
             <small>{a.problem}</small>
           </span>
-          <span>{a.action}</span>
+          <span><small>What is affected</small>{plan.impact}</span>
+          <span><small>First action</small>{plan.next}</span>
           <span>
-            {a.ack ? "Acknowledged · " + when(a.ack.at) : "Investigate"}
-            <small>Last checked · {age(s.sources[a.source]?.at, s.now)}</small>
+            <strong>Investigate →</strong>
+            <small>{a.ack ? "Acknowledged · " + when(a.ack.at) : "Open"}</small>
+            <small>Last check · {age(s.sources[a.source]?.at, s.now)}</small>
           </span>
-          <Tag text={a.severity} color={colors[a.severity]} />
-        </button>
-      ))}
+        </button>;
+      })}
     </section>
   );
 }
@@ -47,13 +51,34 @@ export function Investigate({
   apply,
   retry,
   logs,
+  check,
+  overview,
 }: {
   s: Summary;
   a: Alert;
   apply: Apply;
   retry: () => void;
   logs: () => void;
+  check?: (source?: Probe) => Promise<void>;
+  overview: () => void;
 }) {
+  const [checking, setChecking] = useState(false);
+  const [message, setMessage] = useState("");
+  const plan = responsePlan(s, a);
+  const probe = probeFor(a.source);
+  async function recheck() {
+    if (!check || !probe || checking) return;
+    setChecking(true);
+    setMessage("");
+    try {
+      await check(probe);
+      setMessage("Check completed. Review the updated reading before acting.");
+    } catch {
+      setMessage("Check unavailable. Confirm access and retry after one minute.");
+    } finally {
+      setChecking(false);
+    }
+  }
   const reason = access(s);
   const canRetry =
     ["billing", "redis"].includes(a.source) && ["No retained snapshot listed", "Snapshot overdue"].includes(a.problem);
@@ -62,11 +87,20 @@ export function Investigate({
       <h2>
         {labels[a.source]} · {a.problem}
       </h2>
-      <p>{a.action}</p>
-      <div className="callout">
-        <b>Confirm recovery</b>Inspect the next provider reading. Acknowledgement records ownership and keeps the finding
-        open until evidence changes.
-      </div>
+      <Tag text={plan.category} color={plan.color} />
+      <div><b>What is affected</b><p>{plan.impact}</p></div>
+      <div><b>Evidence · SAST</b><p>{plan.evidence}</p></div>
+      <div className="callout"><b>First action</b><p>{plan.next}</p></div>
+      <div><b>Confirm recovery</b><p>{plan.verify}</p></div>
+      {a.source === "web" && <a className="btn" target="_blank" rel="noopener noreferrer"
+        href="https://github.com/seantunley/tradeapp/actions/workflows/web-recovery.yml">Open GitHub recovery workflow ↗</a>}
+      {["vault", "preflight", "copy", "restore", "verify"].includes(a.source) &&
+        <button className="btn" onClick={overview}>Open offsite diagnostics</button>}
+      {check && probe && <button className="btn primary" disabled={checking} onClick={() => void recheck()}>
+        {checking ? "Checking…" : "Recheck " + (labels[a.source] ?? "source")}
+      </button>}
+      {message && <p role="status">{message}</p>}
+      <small>Acknowledging records ownership. The finding stays open until the evidence changes.</small>
       {reason && <p>{reason}</p>}
       <button
         className="btn"

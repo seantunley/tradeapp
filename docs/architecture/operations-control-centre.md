@@ -590,4 +590,35 @@ For [purchase requests](../modules/outside-sales.md), distinguish email delivery
 
 **Check now** runs a bounded diagnostic on the serving instance. The Operations report covers readiness, database mode, required schema, enabled job health and errors during the last complete minute. Missing samples remain unknown. Use **Jobs**, **Incidents** or **Runbooks** to reach the existing evidence and response actions. Backup incidents link directly to the desktop Backup NOC. Refresh the wall to compare subsequent observations.
 
-The [shared dialog](../../mobile/src/features/operations/Diagnostics.tsx) shows SAST timestamps and follow-up steps. Security uses live audit checks and recent scan evidence. Billing uses the current cycle and local job state. Both retain their existing action permissions. The [server](../../backend/core/noc_diagnostics.py) bounds each check to eight seconds, coalesces concurrent requests and suppresses internal exception details. A failing check cannot trigger an automatic operational change.
+The [shared diagnostic panel](../../mobile/src/features/operations/Diagnostics.tsx) shows SAST timestamps and follow-up steps. Security uses live audit checks and recent scan evidence. Billing uses the current cycle and local job state. Both retain their existing action permissions. The [server](../../backend/core/noc_diagnostics.py) bounds each check to eight seconds, coalesces concurrent requests and suppresses internal exception details. A failing check cannot trigger an automatic operational change.
+
+## Desktop NOC response standard (#1289)
+
+Apply this standard to Backup, Billing, Operations, Security and future consoles. Keep the affected service and next decision visible. Expand the evidence inline. Preserve the dashboard and identify the observation time and scope. A manual diagnostic and a wall snapshot may come from different instances or windows. Neither supersedes the other.
+
+| Evidence | Operator response | Proof |
+|---|---|---|
+| Measured failures or a confirmed hold | Identify affected workflows or dealerships and inspect the original event | Successful requests or restored intended access in a newer observation |
+| Performance pressure or recovery risk | Compare measured latency, queue age or recovery margin with its target. Inspect dependencies first | Newer readings within limits, cleared work or an isolated restore of the intended point |
+| Monitoring gap | Identify the missing series, stale read or permission failure. Consult independent evidence | A new successful sample for the affected source |
+| Check due | Name the check, its scope and the safe action that runs it | Matching verification evidence for the current release or point |
+| Security signal | Review attribution and coverage before containment | Review the original finding and confirm legitimate access after intervention |
+
+The [shared strip](../../mobile/src/features/operations/Diagnostics.tsx) uses existing wall snapshots. Opening details does no I/O. Explicit checks can wake a database. Keep only four distinct recent results and the last passing timestamp in component memory. Repeated cached samples add no confirmation. The timeline is context for this visit, not an incident journal. Preserve the last evidence on transport failure. Acknowledge ownership separately from verifying recovery. Use only fixed action destinations and existing authorisation. Never embed repair scripts, provider credentials, unfiltered error text or customer records in diagnostic history.
+
+Operations compares API and database times against configured warning and critical limits, distinguishes isolated slow calls, and links to affected workflows, workers, database evidence and response controls. [Job guidance](../../mobile/src/features/operations/wall/evidence.ts) uses safe classifications and same-instance timestamps. Review the backlog and a later success before closing. Verify the [response cases](../../mobile/__tests__/nocResponse.test.ts) when adding new signals.
+
+```mermaid
+flowchart TD
+  A[Existing reading] --> B{Evidence}
+  B -->|Gap| C[Inspect source coverage]
+  B -->|Measured impact| D[Investigate affected work]
+  B -->|Risk or due| E[Check target or receipt]
+  C --> F[Check again]
+  D --> G[Authorised response]
+  E --> G
+  G --> F
+  F --> H{New proof}
+  H -->|Missing| B
+  H -->|Confirmed| I[Review recovery]
+```

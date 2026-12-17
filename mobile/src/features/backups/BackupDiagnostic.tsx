@@ -55,7 +55,10 @@ export function BackupDiagnostic({ s, nav, check, apply, disabled, now }: {
       <small>Reader check · {d ? when(d.at) + " SAST" : "Pending"}</small>
       {d && <CheckRows checks={[...d.checks, { label: "Vault report", value: !live ? "Unavailable" : failed ? "Failed" : vault.data.status === "healthy" ? "Healthy" : "Review", state: !live ? "unknown" : failed ? "bad" : vault.data.status === "healthy" ? "ok" : "unknown", advice: "" }]} />}
     </div>
-    <div className="callout"><b>Next action</b><p>{next}</p></div>
+    <div className="callout"><b>Next action</b><p>{next}</p>
+      {(blocked || failed || repair) && <p>Confirm recovery with a newer copy and a successful isolated restore for the same point.</p>}
+    </div>
+    {repair && !target && <small>{access(s) || "Refresh the reader check before reviewing the repair."}</small>}
     {target && (review === target ? <div className="stack">
       <strong>{repair ? "Grant SELECT only" : "Create and test a new development copy?"}</strong>
       {repair ? <>

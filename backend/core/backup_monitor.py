@@ -48,6 +48,10 @@ def issues(values, now, *, include_drills=True):
         if not fresh(key, item, now):
             if item.get("code") in ("disabled", None):
                 add(key, "No collector configured", "Check the provider mapping and read permissions.", "gap")
+            elif key in ("storage", "requests"):
+                denied = item.get("code") == "denied"
+                add(key, "CloudWatch access denied" if denied else "CloudWatch reading unavailable",
+                    "Check the monitoring reader and region. Check copy and restore receipts separately.", "warning")
             elif item.get("code") == "denied":
                 add(key, "Access denied", "Check the assigned read scope and its expiry. Retry at the next collection.")
             else:
@@ -105,7 +109,7 @@ def issues(values, now, *, include_drills=True):
             elif data.get("verify_status") != "passed" or now-data["verify_at"] > 8*86400:
                 add(key, "Frontend restore test overdue", "Run Development frontend recovery with verify and latest.", "warning")
             elif data["verify_digest"] != data["archive_digest"] or data["verify_commit"] != data["archive_commit"]:
-                add(key, "Latest build awaits a restore test", "Verify latest in GitHub Actions before relying on it.", "warning")
+                add(key, "Latest build awaits a restore test", "Run Development frontend recovery with verify and latest. No site deployment is required.", "warning")
             elif include_drills and data.get("deploy_status") == "failed":
                 add(key, "Frontend drill deploy failed", "Check the isolated site and API origin before retrying.", "warning")
             elif include_drills and data.get("deploy_status") == "started" and now-data["deploy_at"] > 1200:
@@ -118,10 +122,15 @@ def issues(values, now, *, include_drills=True):
             elif (limit := spend_limit()) is not None and data["usd"] >= limit:
                 add(key, "Estimated AWS charges reached the configured limit", "Reconcile account-wide costs and credits in AWS Billing.")
         elif key in ("storage", "requests"):
-            age = 72*3600 if key == "storage" else 1800
-            if any(not points or now-points[-1][0] > age for points in data.values()):
-                add(key, "CloudWatch samples missing or delayed",
-                    "Confirm bucket dimensions and reporting delay. Request metrics require a matching filter.", "warning")
+            # Upload/download and error series can be sparse. Only the total measures request coverage.
+            if key == "storage":
+                if any(not data.get(name) or now-data[name][-1][0] > 72*3600
+                       for name in ("BucketSizeBytes", "NumberOfObjects")):
+                    add(key, "Daily storage chart incomplete",
+                        "Check daily size and object samples in the bucket region. Copy status is separate.", "warning")
+            elif not data.get("AllRequests") or now-data["AllRequests"][-1][0] > 1800:
+                add(key, "No recent S3 request count",
+                    "Check for recent activity and confirm the existing filter matches. Idle periods can be blank.", "warning")
     # Each condition owns its own incident and acknowledgement. A failed probe is not vault evidence.
     check = values.get("preflight")
     if check and (check["status"] != "ok" or not 0 <= now-check["at"] <= 21900):

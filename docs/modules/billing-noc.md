@@ -139,3 +139,9 @@ The existing queue query also calculates the minimum capture timestamp for refus
 The desktop **Check now** action reads the current local ledger summary and worker evidence. It checks sync and account workers, circuit state, seller and webhook configuration, rejected and exhausted charges, conflicts and failed outbound mail. Historical cycles and paused readings cannot initiate a live check. A disabled service or absent worker reading remains unconfirmed.
 
 Open **Exceptions** for affected records, **Sync queue** for the last success and retry counts or **Mail** for delivery status. Resolve the underlying configuration or incident through the established operator process and recheck. This action cannot submit a charge, deliver an invoice or establish that an external provider is reachable. See the [diagnostics service](../../backend/core/noc_diagnostics.py).
+
+## Distinguish access impact from invoice risk (#1289)
+
+The [performance strip](../../mobile/src/features/operations/billingWall/BillingSurface.tsx) shows waiting captures, held sites and payers approaching a hold. Select a measure to inspect its scope. Use the last successful worker times, oldest queued or refused capture and last webhook to see whether work is progressing. The refusal backlog spans months. A worker success cannot prove acceptance by Lago.
+
+The [response plan](../../mobile/src/features/operations/billingWall/evidence.ts) directs operators to the relevant queue, job, configuration evidence or outbox. Check linked dealership access after payment and confirm each refused charge was accepted once before considering the issue resolved. History, disabled billing and paused walls cannot start a current check. Navigation preserves existing register permissions. The strip adds no provider polling, retry or payment action.
