@@ -897,7 +897,9 @@ The direct password path in [routes/auth.py](../../backend/routes/auth.py) times
 
 ## Give cover personalisation (#1159, in review)
 
-The same permission protects `GET /api/cover/preferences/makes`. It returns only the dealer-visible make names from cached vehicle options. The write endpoint checks canonical make keys against this same list and rejects unavailable selections with HTTP 422. An empty reset or skip bypasses the catalogue read.
+The same permission protects `GET /api/cover/preferences/makes`. It returns dealer-visible names in `makes` and up to twelve of those names in `popular` from the cached daily order. No trade volumes, identities or prices are returned. The write endpoint checks canonical make keys against this same list and rejects unavailable selections with HTTP 422. An empty reset or skip bypasses the catalogue read.
+
+[The make action](../../backend/routes/cover.py) uses `PATCH /api/cover/preferences/make` with a current catalogue make and a strict integer vote. Values −1, 1 and 2 set pass, like and favourite. Zero removes only that make. The cover-agent permission is required. Unknown keys, unavailable makes and extra fields return 422. The server locks the signed-in user, reads their current settings, changes one key and returns the complete picks and unchanged learning switch. It accepts no target user or dealership.
 
 `PUT /api/cover/preferences` accepts only the known make, body and mileage keys with integer votes plus an optional Boolean learning setting. Its cover-agent dependency also protects `GET /api/cover/submissions?worklist=1&personal=1`. The server derives the account and dealership scope and reads preferences from a separate row for that user. The response distinguishes null picks from an empty object and marks cars that can take another price with `needs_new_cover: true`. The card's optional `preference_bonus` is a positive aggregate activity score. Home and older callers keep their current contract.
 

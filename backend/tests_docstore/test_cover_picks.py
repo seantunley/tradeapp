@@ -1,7 +1,9 @@
 """Give cover personal order, including matches outside the original read window."""
-import pytest
+import asyncio
 from time import perf_counter
 from unittest.mock import AsyncMock
+
+import pytest
 from test_api_core import RECENT, URL, auth, run
 from core.cover_picks import rank, score
 
@@ -42,6 +44,79 @@ def test_full_catalogue_and_aliases(monkeypatch):
         assert [rank(c, picks) for c in rows][:2] == [36, 4]
         assert rank(rows[-1], picks) == -1
     run(monkeypatch, scenario)
+
+
+@pytest.mark.skipif(not URL, reason="Needs throwaway Postgres")
+def test_make_discovery_and_single_make_edits(monkeypatch):
+    async def scenario(api, tokens, db):
+        from core import make_popularity
+        await catalogue(monkeypatch, db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        path = "/api/cover/preferences"
+        h = auth(tokens["a"])
+        cars = [{"id": f"{name}-{i}", "make_name": name, "dealership_id": f"D{i % 3}",
+                 "status": "priced", "created_at": RECENT, "deal": {"done": name == "BMW"}}
+                for name in ("BMW", "Ford", "Hidden", "Rare") for i in range(9 if name == "Rare" else 10)]
+        # These nine plus the fixture's VW at DB reach both thresholds only as one make.
+        cars.extend({"id": f"vw-{i}", "make_name": " VW " if i < 4 else "Volkswagen",
+                     "dealership_id": f"D{i % 2}", "status": "priced", "created_at": RECENT}
+                    for i in range(9))
+        await db.submissions.insert_many(cars)
+        await db.cover_offers.insert_many([{"id": str(i), "submission_id": f"Ford-{i}", "created_at": RECENT}
+                                           for i in range(5)])
+        await db.cover_vehicle_views.insert_one({"submission_id": "BMW-1", "viewed_at": RECENT})
+        order = await make_popularity.measure(db)
+        assert order == ("ford", "bmw", "hidden", "volkswagen")
+        monkeypatch.setattr(make_popularity, "_order", order)
+        assert (await api.get(path + "/makes", headers=h)).json()["popular"] == ["Ford", "BMW", "Volkswagen"]
+        initial = {"picks": {"ford": 1, "km0": -1}, "learning": True}
+        assert (await api.put(path, headers=h, json=initial)).status_code == 200
+        edit = path + "/make"
+        vote = {"make": "VW", "vote": 2}
+        assert (await api.patch(edit, headers=auth(tokens["b"]), json=vote)).status_code == 403
+        for invalid in [dict(vote, user_id="ub"), dict(vote, vote=True), dict(vote, make="Hidden"),
+                        dict(vote, make="km0"), dict(vote, vote=3)]:
+            assert (await api.patch(edit, headers=h, json=invalid)).status_code == 422
+        assert (await api.patch(edit, headers=h, json=vote)).json() == {
+            "picks": {**initial["picks"], "volkswagen": 2}, "learning": True}
+        assert (await api.patch(edit, headers=h, json=dict(vote, vote=0))).json() == initial
+    run(monkeypatch, scenario)
+
+
+def test_make_popularity_is_tracked_and_keeps_the_last_order_on_failure(monkeypatch):
+    from core import economy, job_loop, make_popularity, ops_jobs
+    from routes import operations
+
+    monkeypatch.setattr(operations, "_jobs", {})
+    monkeypatch.setattr(ops_jobs, "_readings", {})
+    monkeypatch.setattr(make_popularity, "_order", ())
+    measure = AsyncMock(side_effect=[("ford",), TimeoutError(), ("bmw",)])
+    monkeypatch.setattr(make_popularity, "measure", measure)
+    monkeypatch.setattr(economy, "enabled", lambda: True)
+    monkeypatch.setattr(economy, "interval", lambda seconds: seconds - 60)
+    observations = []
+
+    async def wait(seconds, *_):
+        job, = operations.job_health()
+        observations.append((job["id"], job["health"], seconds, make_popularity._order))
+        if len(observations) == 3:
+            raise asyncio.CancelledError
+        return False
+
+    async def scenario():
+        background = set()
+        monkeypatch.setattr(job_loop, "_wait", wait)
+        make_popularity.start(object(), background)
+        task, = background
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=2)
+
+    asyncio.run(scenario())
+    assert observations == [
+        ("make_popularity", "healthy", 86340, ("ford",)),
+        ("make_popularity", "failed", 86340, ("ford",)),
+        ("make_popularity", "healthy", 86340, ("bmw",)),
+    ]
 
 
 def test_mileage_edges_and_conflicts():

@@ -275,6 +275,9 @@ The Cloudflare gateway source sends a web request only to the bound static web W
 ## Alert centre and a switch for every push (#449, #1282)
 
 A restored database needs the `alerts` table from the owner job before the API serves (it is in the runtime list). Losing `alerts` loses only the list in the app: pushes and emails do not depend on it, and nothing is replayed. Rows older than 90 days are removed in process once the API runs. The [start-up](../../backend/core/startup.py) copy of `cover_outcome` only fills unset switches, so it is safe on a restored database. [notify_outbox](../../backend/core/notify_outbox.py) rows restored as pending write no second alert when sent, because the alert was written with the row. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+## Give cover make discovery (#1280)
+
+The [daily make order](../../backend/core/make_popularity.py) is disposable. A restart uses the familiar opening list until the background query succeeds. Restore the existing cover_preferences collection with the account data to preserve deliberate choices. A missing popularity result does not prevent search, setup or a saved preference from being used.
 
 ## Revision history
 

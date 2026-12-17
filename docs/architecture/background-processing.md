@@ -166,6 +166,9 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 ## Alert centre and a switch for every push (#449, #1282)
 
 A push notice queued with [notify_outbox](../../backend/core/notify_outbox.py) `enqueue(..., "push", ...)` also writes the dealer's alert ([alerts](../../backend/core/alerts.py)) in the same savepoint, keyed by the outbox key, so a duplicate enqueue adds neither. [send_push and send_push_gated](../../backend/core/notifications.py) record the alert before reading the switch; the [saved-search](../../backend/core/saved_searches.py) push sender records once per car (`search:<car>`), so its retries add nothing. The `_push` sender is unchanged: it filters by `payload.pref`, now set on every push but the rewards notices. [Start-up](../../backend/core/startup.py) copies a dealer's old `cover_outcome` email choice (off) to `cover_accepted` and `cover_lost` with two `update_many` calls that only fill unset switches, so later starts change nothing. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+## Give cover make discovery (#1280)
+
+[The make popularity worker](../../backend/core/make_popularity.py) registers as `make_popularity` through the [tracked job loop](../../backend/core/job_loop.py). Each active API process starts its first pass immediately in the background. After each attempt the loop waits 24 hours in normal mode or uses the shared daily wake in economy mode. The aggregate query has a 15-second timeout. A failed pass keeps the previous order and reports the failure to Operations. Login and catalogue requests never wait for the aggregate.
 
 ## Revision history
 

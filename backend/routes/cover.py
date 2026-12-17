@@ -353,7 +353,24 @@ async def _pick_makes():
 @router.get("/cover/preferences/makes")
 async def cover_preference_makes(current: dict = Depends(require_pricing_agent)):
     """Dealer-visible makes for setup, without the models or other vehicle picker fields."""
-    return {"makes": list((await _pick_makes()).values())}
+    from core.make_popularity import popular
+    choices = await _pick_makes()
+    return {"makes": list(choices.values()), "popular": popular(choices)}
+
+
+class MakeChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    make: str = Field(min_length=1, max_length=128)
+    vote: StrictInt = Field(ge=-1, le=2)
+
+
+@router.patch("/cover/preferences/make")
+async def change_cover_make(body: MakeChoice, current: dict = Depends(require_pricing_agent)):
+    """A feed action changes just one make. Never overwrite other choices with a stale client snapshot."""
+    key = cover_picks.make_key(body.make)
+    if key not in await _pick_makes():
+        raise HTTPException(422, "That make is no longer available.")
+    return await _write_picks(current["id"], change=(key, body.vote))
 
 
 @router.put("/cover/preferences")
@@ -362,17 +379,32 @@ async def save_cover_preferences(body: cover_picks.CoverPicks, current: dict = D
     makes = set(body.picks) - cover_picks.BODIES - cover_picks.BANDS
     if makes and not makes.issubset(await _pick_makes()):
         raise HTTPException(422, "The available makes have changed. Refresh your picks.")
-    user_id = current["id"]
+    return await _write_picks(current["id"], settings=body)
+
+
+async def _write_picks(user_id, *, settings=None, change=None):
     await docstore.prepare(db, ("users", "cover_preferences"))
     async with docstore.transaction(db):
         # Take the same user-row lock as account deletion before changing a related record.
         users = await db.users.find_locked({"id": user_id}, {"_id": 0, "id": 1, "cover_picks": 1, "cover_learning": 1})
         if not users:
             raise HTTPException(403, "Please sign in again.")
-        await db.cover_preferences.update_one({"_id": user_id}, {"$set": body.model_dump()}, upsert=True)
+        if change is not None:
+            existing = await db.cover_preferences.find_one({"_id": user_id}, {"_id": 0, "picks": 1, "learning": 1})
+            picks = dict((existing["picks"] if existing else users[0].get("cover_picks")) or {})
+            learning = (existing.get("learning") if existing else users[0].get("cover_learning")) is True
+            key, vote = change
+            if vote:
+                picks[key] = vote
+            else:
+                picks.pop(key, None)
+            if len(picks) > 1024:
+                raise HTTPException(422, "Review your picks before adding another make.")
+            settings = cover_picks.CoverPicks(picks=picks, learning=learning)
+        await db.cover_preferences.update_one({"_id": user_id}, {"$set": settings.model_dump()}, upsert=True)
         if "cover_picks" in users[0] or "cover_learning" in users[0]:
             await db.users.update_one({"id": user_id}, {"$unset": {"cover_picks": "", "cover_learning": ""}})
-    return body.model_dump()
+    return settings.model_dump()
 
 
 @router.get("/cover/submissions")

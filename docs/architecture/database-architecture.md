@@ -362,6 +362,10 @@ Runtime startup reads catalogues and checks required unique keys and predicates.
 - **Not evidence:** the runtime login can write this table, so the record is operational metadata, not evidence.
 - **The CI check:** the `schema-migration` check compares the shape of a PR with its base. It requires the body to declare the owner job for this head's fingerprint; that is a declaration, which the reviewer confirms from the `check` output.
 
+**Development backup reader (#1283).** On the development tradeapp schema the [owner job](../../backend/scripts/database_roles.py) also checks the existing backup reader separately from the API login. It repairs missing SELECT grants on registered, owner-held tables and their owned sequences. It checks again inside the grants transaction. It creates no login and sets no default privileges. The reader must already have schema usage, a read-only login default and no privileged role or membership.
+
+The restricted check inspects the table and sequence inventory across tradeapp and docstore_internal before recording verification. An unreadable object outside the registry requires owner review. An unsafe reader also stops verification. [Role tests](../../backend/tests_docstore/test_database_roles.py) cover revoked reads, repeat preparation and refusal to grant access to an unrelated table.
+
 The release steps are in [deployment and release](deployment-and-release.md#schema-changes-and-the-owner-job-1103).
 
 ## 9. Configuration and resource limits
@@ -575,6 +579,9 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 ## Alert centre and a switch for every push (#449, #1282)
 
 `alerts` is in [TX_COLLECTIONS](../../backend/docstore/runtime.py): it is written in the savepoint of the push notice it records. One row per dealer per notice; `_id` `<user>:<key>` is its only uniqueness. Reads filter on `user_id` (GIN equality) and sort by `created_at`, 30 rows at a time; the unread count filters `read: false`. Rows expire after 90 days through the in-process expiry list. The owner job must create the table before a restricted server serves this build. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+## Give cover make discovery (#1280)
+
+[The make popularity query](../../backend/core/make_popularity.py) groups non-draft, non-retracted submissions created in the last 90 days. It joins distinct recently viewed and non-cancelled covered submission IDs and reads the deal completion flag on each submission. The query applies the shared [make aliases](../../backend/core/cover_picks.py) before grouping. VW and Volkswagen therefore contribute to one vehicle count, one distinct dealership count and one popularity score. Counts stay in SQL. A minimum of ten submissions across three dealerships limits sparse results. The query returns at most 100 names for catalogue filtering. No new table or index is needed.
 
 ## Revision history
 

@@ -303,6 +303,8 @@ async def _seed_and_migrate():
     scan_links.start(_BACKGROUND)  # #238: expired scan links (and their discs) deleted every few minutes
     from routes import scan_events
     scan_events.start(_BACKGROUND)  # #261: scan events past their keeping time deleted hourly
+    from core import make_popularity
+    make_popularity.start(db, _BACKGROUND)
     from notifications import deliveries as notification_deliveries
     notification_deliveries.start(_BACKGROUND)  # #866: the delivery log past its 180 days, daily
 

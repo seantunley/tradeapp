@@ -6,7 +6,7 @@ The SEAT, LDV and Maybach PNGs are downscaled to a maximum edge of 256 pixels fo
 
 ## Picker assets for #1262
 
-The [offline builder](../../scripts/build-picker-art.cjs) reads the static mapping, the four stock photos and the header mark. With sharp 0.34.5 available to Node, run `node scripts/build-picker-art.cjs` from `mobile` after changing the badges. Commit the resulting `assets/picker` files together. The sheet uses the same light and dark backgrounds as the individual bubbles. The grid records the exact badge order. Store only confirmed artwork. The remaining names in the checked catalogue are AIM, Asia Wing, Brandt BRV, Dmc, Dtv, Haise, Hajadu, Meiya and Nanfeng.
+The [offline builder](../../scripts/build-picker-art.cjs) reads the static mapping, the four stock photos and the header mark. With sharp 0.34.5 available to Node, run `node scripts/build-picker-art.cjs` from `mobile` after changing the badges. Commit the resulting `assets/picker` files together. The sheet uses the same light and dark backgrounds as the individual bubbles. The grid records the exact badge order. Store only confirmed artwork. The remaining names in the checked catalogue are AIM, Asia Wing, Brandt BRV, Dmc, Dtv, Haise, Hajadu and Nanfeng.
 
 The grid expands to the smallest square that fits all badges. [The picker tests](../../__tests__/coverPicks.test.ts) verify SHA-256 fingerprints for the source artwork, mapping and background choices, and for the encoded sheet. Run the builder again after replacing an image even when its filename stays the same.
 
@@ -47,6 +47,7 @@ The ten additional files from [car-logos-dataset v2.8.0](https://github.com/fili
 | ldv.png | [ldvsouthafrica.co.za](https://ldvsouthafrica.co.za/wp-content/uploads/2024/05/cropped-Ldv-Logo-copy.png) |
 | lepas.png | [www.lepasinternational.com](https://www.lepasinternational.com/data/tms/website/html/images/logo.png) |
 | maybach.png | [car-logos-dataset](https://raw.githubusercontent.com/filippofilip95/car-logos-dataset/e3abce1356030bda9f4a611f632d96127ae1a93a/logos/optimized/maybach.png) |
+| meiya.png | Red Meiya emblem traced from the reference supplied by the TradeAPP owner on 16 December 2026. Transparent 256 px PNG for the picker. |
 | noble.png | [car-logos-dataset](https://raw.githubusercontent.com/filippofilip95/car-logos-dataset/e3abce1356030bda9f4a611f632d96127ae1a93a/logos/optimized/noble.png) |
 | saab.png | [car-logos-dataset](https://raw.githubusercontent.com/filippofilip95/car-logos-dataset/e3abce1356030bda9f4a611f632d96127ae1a93a/logos/optimized/saab.png) |
 | seat.png | [car-logos-dataset](https://raw.githubusercontent.com/filippofilip95/car-logos-dataset/e3abce1356030bda9f4a611f632d96127ae1a93a/logos/optimized/seat.png) |
