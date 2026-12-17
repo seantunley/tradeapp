@@ -112,7 +112,7 @@ export function PasskeyOffer() {
             </View>
             <Text style={s.note}>
               Set up a passkey on this device. Next time, sign in with Face ID, your fingerprint or your screen lock instead
-              of your password and code.
+              of your password.
             </Text>
             {message ? <Text role="status" style={[s.note, { color: C.white }]} testID="passkey-offer-message">{message}</Text> : null}
             <SignInAction label={busy ? "Setting up…" : "Set up now"} onPress={() => { void setUp(); }} disabled={busy}
