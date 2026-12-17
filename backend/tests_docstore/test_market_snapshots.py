@@ -1,0 +1,196 @@
+"""Real PostgreSQL snapshot reads and shared dispatch, using synthetic observations only."""
+import asyncio
+import os
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
+
+import pytest
+
+import docstore
+from core import scale_store
+from services import live_listings as ll, market_listings as history, market_queue as queue
+from services import market_snapshots as index
+
+pytestmark = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Requires disposable PostgreSQL")
+SITE = "autotrader"
+CAR = ll.Criteria(2019, 2021, "Petrol", "Manual")
+
+
+def observation(at, price=150000):
+    return {"listings": [{"url": "https://www.autotrader.co.za/car-for-sale/toyota/corolla/123?private=yes",
+                          "seller": "private", "note": "private", "photo": "private", "year": 2020,
+                          "price": price, "variant": "Corolla 1.8", "fuel": "Petrol", "transmission": "Manual",
+                          "verified": True, "mileage_km": 85000}], "total_on_site": 1, "read": 1,
+            "left_out": {"duplicate": 0, "other_vehicle": 0, "year": 0, "fuel_or_gearbox": 0}, "fetched_at": at}
+
+
+def configure(monkeypatch):
+    for setting in ("MARKET_QUEUE_ENABLED", "MARKET_LOCAL_READS", "MARKET_LISTINGS_STORE", "LIVE_LISTINGS_ENABLED"):
+        monkeypatch.setenv(setting, "1")
+    monkeypatch.setenv("TRADEAPP_SCALE_NAMESPACE", "test-market-" + uuid.uuid4().hex)
+    if os.getenv("TEST_SCALE_REDIS_URL"):
+        monkeypatch.setenv("TRADEAPP_SCALE_REDIS_URL", os.environ["TEST_SCALE_REDIS_URL"])
+
+
+def exercise(monkeypatch, scenario):
+    configure(monkeypatch)
+
+    async def run():
+        client = docstore.AsyncIOMotorClient(os.environ["DATABASE_URL"])
+        db = client["t_" + uuid.uuid4().hex[:12]]
+        monkeypatch.setattr(index, "db", db)
+        monkeypatch.setattr(history, "db", db)
+        pool = await client._pool.get()
+        try:
+            await scenario(db)
+        finally:
+            await history.drain()
+            await scale_store.close()
+            async with pool.acquire() as conn:
+                await conn.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')
+            await client._pool.close()
+    asyncio.run(run())
+
+
+def test_exact_results_late_writes_expiry_and_switches(monkeypatch):
+    async def scenario(db):
+        now = time.time()
+        args = (SITE, "Toyota", "Corolla", CAR)
+        await index.save(*args, observation(now))
+        await index.save(*args, observation(now - 20, 100000))
+        row = await db.market_snapshots.find_one({})
+        assert "private" not in str(row)
+        assert (await index.lookup(SITE, "TOYOTA", "corolla", CAR))["listings"][0]["price"] == 150000
+        assert not await index.lookup(*args[:-1], CAR._replace(fuel=None))
+        assert not await index.lookup("carscoza", *args[1:])
+        assert not await index.lookup("webuycars", *args[1:])
+        for setting in ("MARKET_LOCAL_READS", "MARKET_LISTINGS_STORE", "LIVE_LISTINGS_ENABLED", "MARKET_QUEUE_ENABLED"):
+            monkeypatch.setenv(setting, "0")
+            assert not await index.lookup(*args)
+            monkeypatch.setenv(setting, "1")
+        monkeypatch.setattr(index, "time", type("Clock", (), {"time": lambda: now + index.MAX_AGE}))
+        assert await index.lookup(*args) is None
+        monkeypatch.setattr(index, "time", type("Clock", (), {"time": lambda: now + index.RETENTION + 1}))
+        await index.expire()
+        assert not await db.market_snapshots.find_one({})
+
+    exercise(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("hour,age,refreshes", [(4, 7300, 0), (5, 7300, 1), (10, 1900, 0),
+                                               (19, 7300, 1), (20, 7300, 0)])
+def test_old_nonempty_answer_survives_refresh_failure_but_empty_does_not(monkeypatch, hour, age, refreshes):
+    async def scenario(db):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz):
+                return datetime(2026, 12, 17, hour - 2, tzinfo=timezone.utc).astimezone(tz)
+        monkeypatch.setattr(index, "datetime", Clock)
+        old = observation(time.time() - age)
+        await index.save(SITE, "Toyota", "Corolla", CAR, old)
+        await index.save(SITE, "Toyota", "Auris", CAR, {**old, "listings": []})
+        assert not await index.lookup(SITE, "Toyota", "Auris", CAR)
+        dispatch = AsyncMock(side_effect=TimeoutError)
+        monkeypatch.setattr(queue, "dispatch", dispatch)
+        result = await ll.search(SITE, "Toyota", "Corolla", CAR, defer=True)
+        assert result["older_observation"] and result["fetched_at"] == old["fetched_at"]
+        assert dispatch.await_count == refreshes
+        assert (await ll.search(SITE, "Toyota", "Corolla", CAR, poll=True))["status"] == "unavailable"
+
+    exercise(monkeypatch, scenario)
+
+
+@pytest.mark.skipif(not os.getenv("TEST_SCALE_REDIS_URL"), reason="Requires disposable Redis")
+def test_refresh_slot_budget_restart_and_idle_economy(monkeypatch):
+    async def scenario(db):
+        monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+        start = datetime.now(timezone.utc).replace(hour=3, minute=0, second=0, microsecond=0)
+        slot, following = index.schedule(start)
+        assert slot.hour == 5 and following.hour == 7
+        assert index.schedule(start + timedelta(minutes=40)) == (None, following)
+        assert await index.claim_slot(slot) == (True, False)
+        assert await index.claim_slot(slot) == (False, False)
+        assert await index.claim_slot(following) == (False, False)
+        dispatch = AsyncMock(return_value=("pending", None))
+        monkeypatch.setattr(queue, "dispatch", dispatch)
+        for i in range(20):
+            await db.submissions.insert_one({"id": str(i), "status": "pending"})
+            await history.remember_search(str(i), SITE, "Toyota", f"Model {i}", CAR)
+        await db.market_searches.update_one({"submission_id": "0"}, {"$set": {"opened_at": "2000-01-01"}})
+        current = following + timedelta(hours=2)
+        assert (await history._indexed_pass(current))["searched"] == 2
+        assert await history._indexed_pass(current) == {}
+        assert dispatch.await_count == 2
+        assert all(call.args[2] != "Model 0" for call in dispatch.await_args_list)
+        assert 8 * index.PASS_LIMIT == 16
+
+    exercise(monkeypatch, scenario)
+
+
+def test_storage_pressure_does_not_start_provider_work(monkeypatch):
+    async def scenario(db):
+        monkeypatch.setattr(index, "_point", AsyncMock(side_effect=TimeoutError))
+        dispatch = AsyncMock(return_value=("unavailable", None))
+        monkeypatch.setattr(queue, "dispatch", dispatch)
+        result = await ll.search(SITE, "Toyota", "Corolla", CAR, user_id="a", defer=True)
+        assert result["status"] == "unavailable"
+        dispatch.assert_awaited_once_with(SITE, "Toyota", "Corolla", CAR, "a", None, poll=True)
+
+    exercise(monkeypatch, scenario)
+
+
+@pytest.mark.skipif(not os.getenv("TEST_SCALE_REDIS_URL"), reason="Requires disposable Redis")
+def test_scheduled_recheck_populates_index_without_viewers(monkeypatch):
+    async def scenario(db):
+        await db.submissions.insert_one({"id": "car", "status": "pending"})
+        await history.remember_search("car", SITE, "Toyota", "Corolla", CAR)
+        provider = AsyncMock(return_value=(observation(time.time())["listings"], 1, True))
+        monkeypatch.setitem(ll._FETCH, SITE, provider)
+        assert (await history.run_pass())["searched"] == 1
+        assert (await history.recheck_pass())["searched"] == 0
+        assert await queue.process_one(SITE)
+        assert provider.await_count == 1
+        assert (await index.lookup(SITE, "Toyota", "Corolla", CAR))["listings"]
+        assert not await queue.process_one(SITE)
+
+    exercise(monkeypatch, scenario)
+
+
+def test_200_independent_indexed_market_reads(monkeypatch):
+    async def scenario(db):
+        dispatch = AsyncMock(side_effect=AssertionError("A warm comparison attempted an upstream read"))
+        monkeypatch.setattr(queue, "dispatch", dispatch)
+        for i in range(200):
+            data = observation(time.time())
+            data["listings"] = [{**data["listings"][0], "price": 150000 + i + j,
+                                 "url": f"https://www.autotrader.co.za/car-for-sale/toyota/corolla/{1000 + i * 25 + j}"}
+                                for j in range(25)]
+            data.update(read=25, total_on_site=25)
+            await index.save(SITE, "Toyota", f"Model {i}", CAR, data)
+        # Keep the table large enough to exercise indexed lookups. Padding keys are never served.
+        coll = db.market_snapshots
+        async with docstore._acquire(await coll._conn_pool()) as conn:
+            await conn.execute(f"""INSERT INTO {coll._tbl} (_id, raw, doc)
+                SELECT 's:'||i, rec::text, rec FROM generate_series(1,19800) i
+                CROSS JOIN LATERAL (SELECT jsonb_build_object('_id', i::text, 'version', 0) AS rec) a""")
+            await conn.execute(f"ANALYZE {coll._tbl}")
+
+        async def read(i, start):
+            data = await ll.search(SITE, "Toyota", f"Model {i}", CAR, derivative="Corolla 1.8",
+                                   defer=True, user_id=f"account-{i}")
+            assert data["status"] == "ok" and data["local_observation"] and not data["older_observation"]
+            assert len(data["listings"]) == 25 and data["listings"][0]["price"] == 150000 + i
+            return (time.perf_counter() - start) * 1000
+
+        for _ in range(2):
+            start = time.perf_counter()
+            times = sorted(await asyncio.gather(*(read(i, start) for i in range(200))))
+            assert not dispatch.await_count
+            print(f"200 local results, p50={times[99]:.1f} ms, p95={times[189]:.1f} ms, last={times[-1]:.1f} ms")
+            if times[189] < 300:
+                break
+        assert times[189] < 300
+
+    exercise(monkeypatch, scenario)

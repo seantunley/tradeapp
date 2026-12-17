@@ -227,6 +227,10 @@ Treat one API process as the current boundary for admission, change signals and 
 
 Readiness checks an expiring shared write when configured. The result is shared for two seconds within an event loop. Worker heartbeats use a separate thirty-second expiry. A healthy API can coexist with a dead outbox consumer. Alert on missing expected workers, retained reservations, aged deliveries and sustained pool waits. Only one scheduling owner is supported. Failover requires explicit fencing.
 
+## Separating index pressure from source waits (#1306)
+
+Track the proportion of fresh hits, older answers, expired observations, misses and read errors. A timeout in the local store is an uncertain miss. Consult existing shared status only so database saturation cannot trigger an outbound surge. Reconcile worker health with new observation timestamps.
+
 ## Revision history
 
 | Date | Change |

@@ -1,0 +1,13 @@
+docs/architecture/deployment-and-release.md	| 2026-12-17 | {version} | Rolling out stored market comparisons (#1306). |
+docs/architecture/testing-and-quality.md	| 2026-12-17 | {version} | Dealer API latency checks (#1306). |
+docs/architecture/configuration-register.md	| 2026-12-17 | {version} | Local market read setting (#1306). |
+docs/architecture/performance-architecture.md	| 2026-12-17 | {version} | Warm comparison and dealer budgets (#1306). |
+docs/architecture/database-architecture.md	| 2026-12-17 | {version} | Indexing current market observations (#1306). |
+docs/architecture/database-collection-register.md	| 2026-12-17 | {version} | Market observation table (#1306). |
+docs/architecture/data-governance.md	| 2026-12-17 | {version} | Short-lived public market observations (#1306). |
+docs/architecture/api-architecture.md	| 2026-12-17 | {version} | Market result age and status (#1306). |
+docs/architecture/disaster-recovery.md	| 2026-12-17 | {version} | Restoring comparison availability (#1306). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-17 | Separating index pressure from source waits (#1306). |
+docs/architecture/operations-control-centre.md	| 2026-12-17 | {version} | Reviewing market index counters (#1306). |
+docs/architecture/integrations-architecture.md	| 2026-12-17 | {version} | Refreshing saved market searches (#1306). |
+docs/architecture/frontend-architecture.md	| 2026-12-17 | {version} | Showing market observation age (#1306). |

@@ -21,6 +21,9 @@ def validate_capacity() -> dict:
     budget = _number("TRADEAPP_DB_BUDGET", allocation) if allocation else None
     mode = os.getenv("TRADEAPP_NOTIFY_MODE", "embedded")
     market = os.getenv("MARKET_QUEUE_ENABLED", "0")
+    snapshots = os.getenv("MARKET_LOCAL_READS", "0")
+    if snapshots not in ("0", "1") or (snapshots == "1" and market != "1"):
+        raise RuntimeError("MARKET_LOCAL_READS must be 0 or 1 and requires shared market dispatch when enabled")
     if market not in ("0", "1") or mode not in ("embedded", "external"):
         raise RuntimeError("Check MARKET_QUEUE_ENABLED (0 or 1) and TRADEAPP_NOTIFY_MODE (embedded or external)")
     if processes > 1 or market == "1" or scale_store.enabled() or os.getenv("TRADEAPP_SCALE_NAMESPACE"):
@@ -46,4 +49,4 @@ def validate_capacity() -> dict:
     return {"api_processes": processes, "worker_processes": workers, "pool_size": pool, "reserved": reserve,
             "schedules": schedules,
             "planned": total, "budget": budget, "shared": scale_store.enabled(), "notifications": mode,
-            "market_queue": market == "1"}
+            "market_queue": market == "1", "market_local_reads": snapshots == "1"}

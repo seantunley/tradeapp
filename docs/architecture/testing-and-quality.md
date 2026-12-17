@@ -474,6 +474,10 @@ On pull requests, the four backend shards and the app job run on the self-hosted
 - **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
 
+## Dealer API latency checks (#1306)
+
+CI serialises the market burst and authenticated journey tests to reduce interference from concurrent integration tests. The nearest-rank p95 uses at least twenty successful samples. The gate rejects missing measurements, failures and results at or above the threshold. The negative fixture proves a deliberately slow market sample fails. Device timing remains a separate release exercise.
+
 ## Revision history
 
 | Date | Version | Change |

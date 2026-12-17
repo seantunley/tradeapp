@@ -295,6 +295,10 @@ After a restore, open one saved dealer copy and one changed vehicle. The rebuild
 
 Keep outbound reads paused after lost admission state until all outstanding provider restrictions have been honoured. Restore the authoritative database and private files first. Fence old schedulers and senders, reconcile leased and uncertain deliveries, then restore coordination before adding replicas. Discard untrusted result caches. Verify a protected report and a changed list after restoring service.
 
+## Restoring comparison availability (#1306)
+
+Treat stored comparisons as disposable public observations. Keep local reads disabled while restoring and verifying database permissions. Recovered rows must still match the exact source and criteria and satisfy the original observation-age rules. Access checks and provider budgets remain in force. Avoid a bulk cache refill after an outage.
+
 ## Revision history
 
 | Date | Version | Change |

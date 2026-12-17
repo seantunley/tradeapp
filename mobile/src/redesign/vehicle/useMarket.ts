@@ -5,6 +5,7 @@ import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { authGeneration } from "@/src/context/authGeneration";
 import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
 import { siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { sastLocaleString } from "@/src/utils/sast";
 
 export const SITES: { site: ListingsSite; label: string }[] = [
   { site: "autotrader", label: "AutoTrader" },
@@ -18,15 +19,16 @@ export const SITES: { site: ListingsSite; label: string }[] = [
 export type SiteSummary = {
   site: ListingsSite; label: string; price: number | null; count: number | null; unstated?: number | null;
   close?: number | null; similar?: number | null; other?: { n: number; from: number; to: number } | null; year?: number | null;
-  loading: boolean;
+  loading: boolean; savedAt?: string;
 };
-type Found = { price: number | null; count: number | null; unstated: number | null; close: number | null; similar: number | null;
+type Found = { savedAt?: string; price: number | null; count: number | null; unstated: number | null; close: number | null; similar: number | null;
   other: { n: number; from: number; to: number } | null; year: number | null };
 
 /** A site's count as a car card says it: "3 exact matches", or "0 exact · 16 close" when none is exact but some
  *  are close (#662, owner's choice), with "· 40 similar" for other trims of this model with the same engine, fuel and
  *  gearbox (#712): never a bare 0 while adverts to compare with exist. */
 export function countText(x: SiteSummary): string {
+  if (x.savedAt) return `Saved ${x.savedAt} SAST · ${countText({ ...x, savedAt: undefined })}`;
   const n = x.count ?? 0;
   const similar = x.similar ? `${x.similar} similar` : "";
   // none for this car's year, but exact ones from other years: "0 exact for 2025 · 8 exact in 2022–2024" (#718)
@@ -110,8 +112,10 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
       readCard(`/api/live-listings?${qs}&card=1${compact}`, key, generation, signal)
         .then((r: any) => {
           if (signal.aborted || generation !== authGeneration()) return;
+          const age = r?.older_observation && Number.isFinite(r.fetched_at)
+            ? { savedAt: sastLocaleString(r.fetched_at * 1000, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) } : {};
           if (r?.status === "ok" && r.figures?.year === Number(carYear) && compact) {
-            put(site, r.figures);
+            put(site, { ...r.figures, ...age });
             return;
           }
           // Compatibility during rolling deployments and for cars with a range but no own year.
@@ -129,7 +133,7 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
           const similar = all ? applyFilters(all, { ...year, match: "similar" }).length - wider : null;
           // Exact adverts of other years (#718): said when this car's own year has none.
           const other = all ? otherYears(all, carYear) : null;
-          put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar, other, year: carYear });
+          put(site, { ...age, price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar, other, year: carYear });
         })
         .catch(() => unavailable(site));
     }

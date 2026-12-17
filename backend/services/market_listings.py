@@ -216,9 +216,12 @@ async def remember_search(submission_id: str, source: str, make: str, model: str
     await db[SEARCHES].update_one(
         {"id": f"{submission_id}:{source}"},
         {"$set": {"submission_id": submission_id, "source": source, "make": make, "model": model,
-                  "criteria": c._asdict(), "derivative": derivative[:120]},
+                  "criteria": c._asdict(), "derivative": derivative[:120], "opened_at": _ts()},
          "$setOnInsert": {"created_at": _ts(), "checked_at": ""}},  # "" sorts first: a new search is checked soonest
         upsert=True)
+    if os.getenv("MARKET_LOCAL_READS") == "1":
+        from services import market_snapshots
+        await market_snapshots.note_activity()
 
 
 def _retain_cutoff(now: Optional[datetime] = None) -> str:
@@ -253,15 +256,24 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
     stores are awaited. Nothing at all while storing() is off."""
     if not storing():
         return {"searched": 0, "dropped": 0}
-    started = _ts(now)
+    from services import market_snapshots
+    local = market_snapshots.enabled()
+    started = now or datetime.now(timezone.utc)
+    query = {"checked_at": {"$lt": _ts(started)}}
+    if local:
+        # Slot timestamps avoid losing a whole cycle to millisecond scheduling jitter.
+        query = {"checked_at": {"$lte": _ts(started - timedelta(seconds=market_snapshots.REFRESH_INTERVAL))},
+                 "opened_at": {"$gt": _ts(started - timedelta(seconds=market_snapshots.RECENT_SECONDS))}}
+    limit = market_snapshots.PASS_LIMIT if local else SEARCHES_PER_PASS
+    attempted = set()
     searched = dropped = examined = 0
-    while searched < SEARCHES_PER_PASS and examined < EXAMINE_PER_PASS:
-        page = await db[SEARCHES].find({"checked_at": {"$lt": started}}, {"_id": 0}, sort=[("checked_at", 1)],
+    while searched < limit and examined < EXAMINE_PER_PASS:
+        page = await db[SEARCHES].find(query, {"_id": 0}, sort=[("checked_at", 1)],
                                        limit=PAGE).to_list(PAGE)
         if not page:
             break
         for r in page:
-            if searched >= SEARCHES_PER_PASS or examined >= EXAMINE_PER_PASS:
+            if searched >= limit or examined >= EXAMINE_PER_PASS:
                 break
             examined += 1
             sub = await db.submissions.find_one({"id": r.get("submission_id")}, _SUB_FIELDS)
@@ -269,11 +281,24 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
                 await db[SEARCHES].delete_one({"id": r["id"]})
                 dropped += 1
                 continue
-            result = await ll.search(r["source"], r["make"], r["model"], ll.Criteria(**r["criteria"]),
-                                     r.get("derivative") or "", user_id=JOB_USER, submission_id=r["submission_id"])
+            c = ll.Criteria(**r["criteria"])
+            if local:
+                # Only recheck authorised open-car criteria. Skip the local read path so
+                # an older observation cannot suppress the job intended to refresh it.
+                from services import market_queue
+                key = search_key(r["source"], r["make"], r["model"], c)
+                if key in attempted:
+                    await db[SEARCHES].update_one({"id": r["id"]}, {"$set": {"checked_at": _ts(started), "last_result": "joined"}})
+                    continue
+                attempted.add(key)
+                state, data = await market_queue.dispatch(r["source"], r["make"], r["model"], c, JOB_USER, None, defer=True)
+                result = {"status": state, "cached": True, "fetched_at": (data or {}).get("fetched_at")}
+            else:
+                result = await ll.search(r["source"], r["make"], r["model"], c,
+                                         r.get("derivative") or "", user_id=JOB_USER, submission_id=r["submission_id"])
             searched += 1
             ok = result.get("status") == "ok" and isinstance(result.get("fetched_at"), (int, float))
-            done = {"checked_at": _ts(), "last_result": ("cached" if result.get("cached") else "fresh") if ok
+            done = {"checked_at": _ts(started) if local else _ts(), "last_result": ("cached" if result.get("cached") else "fresh") if ok
                     else result.get("status") or "unavailable"}
             if ok:
                 done["observed_at"] = max(r.get("observed_at") or "",
@@ -284,27 +309,58 @@ async def recheck_pass(now: Optional[datetime] = None) -> dict:
 
 
 async def run_pass(now: Optional[datetime] = None) -> dict:
-    """One pass of the job: the re-check (only while storing() is on), then retention (always)."""
+    """Daily pass, including the longer-lived advert history."""
     return {**await recheck_pass(now), "expired": await expire_old(now)}
+
+
+async def _indexed_pass(slot) -> dict:
+    from services import market_snapshots
+    daily, active = await market_snapshots.claim_slot(slot)
+    if not daily and not active:
+        return {}
+    if not market_snapshots.enabled():
+        return {"expired": await expire_old(slot)} if daily else {}
+    done = await recheck_pass(slot) if active else {}
+    if daily:
+        done["expired"] = await expire_old(slot)
+    try:
+        await market_snapshots.expire()
+    except Exception as exc:
+        market_snapshots.stats["cleanup_error"] += 1
+        logger.warning("Market snapshot cleanup failed (%s)", type(exc).__name__)
+    return done
+
+
+def _now():
+    return datetime.now(timezone.utc)
 
 
 def start(background: set) -> asyncio.Task:
     """At start-up: fresh reads are handed to storage from now on (stored only while storing() is on), and the
-    re-check runs now and then every RECHECK_EVERY_S."""
+    original daily job keeps its shared economy wake-up. Indexed refreshes use SAST slots."""
     ll.on_fresh_read = store_soon
 
     async def run():
+        from services import market_snapshots
         while True:
-            ops_jobs.start(JOB, RECHECK_EVERY_S)
+            local = os.getenv("MARKET_LOCAL_READS") == "1"
+            interval = market_snapshots.REFRESH_INTERVAL if local else RECHECK_EVERY_S
+            if local:
+                slot, following = market_snapshots.schedule(_now())
+            ops_jobs.start(JOB, interval)
             error = None
             try:
-                done = await run_pass()
+                if local:
+                    async with asyncio.timeout(60):
+                        done = await _indexed_pass(slot) if slot else {}
+                else:
+                    done = await run_pass()
                 if any(done.values()):
                     logger.info("Market listings re-check: %s", done)
             except Exception as exc:
                 error = type(exc).__name__
                 logger.exception("Market listings re-check failed; it runs again at the next pass")
-            wait = economy.interval(RECHECK_EVERY_S)
+            wait = max(1, (following - _now()).total_seconds()) if local else economy.interval(interval)
             ops_jobs.finish(JOB, wait, error=error, backlog=len(_pending))
             await asyncio.sleep(wait)
     task = asyncio.create_task(run(), name="market-listings-recheck")

@@ -86,6 +86,10 @@ async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_tel
         result["market_timings"] = live_listings.stages.summary(minutes)
         result["capacity"] = {**validate_capacity(), "media": media_execution.snapshot(),
                               "workers": await scale_store.workers()}
+        if result["capacity"]["market_local_reads"]:
+            from services import market_snapshots
+            result["capacity"]["market_index"] = {"active": market_snapshots.enabled(),
+                                                   "instance_counts": dict(market_snapshots.stats)}
     return result
 
 

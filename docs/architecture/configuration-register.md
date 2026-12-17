@@ -457,6 +457,10 @@ Single API defaults are one owner, embedded notifications and local limits. Appl
 | `TRADEAPP_NOTIFY_MODE` | Default `embedded`. Use `external` for a dedicated sender, mandatory with multiple APIs. |
 | `TEST_SCALE_REDIS_URL`, `TEST_MARKET_HOP_MS` | Test-only isolated service and synthetic hop delay. The CI delay defaults to 5 ms. |
 
+## Local market read setting (#1306)
+
+`MARKET_LOCAL_READS` is a non-secret boolean switch, default `0`. Set `1` only with shared market dispatch and a prepared database. Active reads also require approved listing reads and storage. A disabled source or storage permission prevents local lookups. The process counts and connection envelope from #1304 remain in force.
+
 ## Revision history
 
 | Date | Version | Change |

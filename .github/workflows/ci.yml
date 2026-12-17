@@ -151,7 +151,7 @@ jobs:
         run: |
           set -euo pipefail
           SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
-            test_ops_alerts_hardening.py"
+            test_ops_alerts_hardening.py test_dealer_latency.py test_market_snapshots.py"
           serial_paths=""
           for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }
             serial_paths="$serial_paths tests_docstore/$f"; done

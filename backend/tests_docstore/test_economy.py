@@ -224,6 +224,66 @@ def test_market_recheck_runs_once_a_day_in_economy_mode(monkeypatch, early):
     assert ml.ops_jobs.reading(ml.JOB)["interval_seconds"] <= DAY + early  # the cockpit's next run is the real one
 
 
+def test_indexed_market_recheck_keeps_advert_history_cleanup_daily(monkeypatch):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import AsyncMock
+    from services import live_listings as ll, market_listings as ml, market_snapshots as snapshots
+
+    class Stop(Exception):
+        pass
+
+    clock = datetime(2026, 12, 16, 18, tzinfo=timezone.utc)  # 20:00 SAST
+    waits = []
+
+    async def sleep(seconds):
+        nonlocal clock
+        waits.append(seconds)
+        if len(waits) == 10:
+            raise Stop
+        clock += timedelta(seconds=seconds)
+
+    monkeypatch.setenv("APP_ECONOMY_MODE", "true")
+    monkeypatch.setenv("MARKET_LOCAL_READS", "1")
+    monkeypatch.setattr(ml, "_now", lambda: clock)
+    monkeypatch.setattr(snapshots, "claim_slot", AsyncMock(side_effect=lambda slot: (slot.hour == 5, True)))
+    monkeypatch.setattr(snapshots, "enabled", lambda: True)
+    monkeypatch.setattr(snapshots, "expire", AsyncMock())
+    monkeypatch.setattr(ml, "expire_old", AsyncMock(return_value=0))
+    monkeypatch.setattr(ml, "recheck_pass", AsyncMock(return_value={}))
+    monkeypatch.setattr(ml.asyncio, "sleep", sleep)
+    monkeypatch.setattr(ll, "on_fresh_read", ll.on_fresh_read)
+
+    async def run():
+        with pytest.raises(Stop):
+            await ml.start(set())
+
+    asyncio.run(run())
+    assert waits == [9 * 3600] + [7200] * 7 + [10 * 3600, 7200]
+    assert [c.args[0].hour for c in snapshots.claim_slot.await_args_list] == [5, 7, 9, 11, 13, 15, 17, 19, 5]
+    assert ml.recheck_pass.await_count == snapshots.expire.await_count == 9
+    assert ml.expire_old.await_count == 2
+    assert ml.ops_jobs.reading(ml.JOB)["last_error"] is None
+
+
+def test_market_recheck_snapshot_cleanup_is_optional_and_isolated(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from services import market_listings as ml, market_snapshots as snapshots
+
+    monkeypatch.setattr(ml, "recheck_pass", AsyncMock(return_value={"searched": 1}))
+    monkeypatch.setattr(ml, "expire_old", AsyncMock(return_value=0))
+    monkeypatch.setattr(snapshots, "expire", AsyncMock(side_effect=PermissionError))
+    monkeypatch.setattr(snapshots, "claim_slot", AsyncMock(return_value=(False, True)))
+    monkeypatch.setattr(snapshots, "enabled", lambda: False)
+    assert asyncio.run(ml.run_pass())["searched"] == 1
+    snapshots.expire.assert_not_awaited()
+    monkeypatch.setattr(snapshots, "enabled", lambda: True)
+    assert asyncio.run(ml._indexed_pass(None))["searched"] == 1
+    snapshots.expire.assert_awaited_once()
+    assert ml.recheck_pass.await_count == 2
+
+
 @pytest.mark.parametrize("early", [0.0, 0.05])
 def test_a_daily_job_on_job_loop_runs_once_a_day_in_economy_mode(monkeypatch, early):
     """The shared job runner (access-request retention, the daily audit check) waits economy.interval(every_s):

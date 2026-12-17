@@ -776,6 +776,10 @@ History builds its search fields once per dataset. The trading desk shares the n
 
 Give Cover and Home ask for 40 cards per list. Mounted cards request authorised images in groups of up to twelve with two active batches. More extends the loaded list. The updated Give Cover API filters and sorts across all eligible cars, including Saved. Text input waits 280 ms. Changing tabs, session or query cancels obsolete reads. Earlier servers retain the loaded-card fallback. A pending market tile or dialog polls only in the foreground, retains a validated site link and cancels on a session change.
 
+## Showing market observation age (#1306)
+
+The comparison dialog uses the original South African date and time of the observation. For results aged at least thirty minutes, it adds a warning about price and availability and the card labels saved figures. There is no guaranteed refresh time. Pending searches still expose a validated link, and compact comparisons retain the original model-year and trim filters.
+
 ## Revision history
 
 | Date | Version | Change |
