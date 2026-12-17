@@ -29,7 +29,7 @@ Owner job: none
 
 ## Living technical documentation
 
-- [ ] Reviewed [technical reference index](../docs/architecture/technical-reference.md); updated affected documents, diagrams, version/history and code baseline, for changed module source; new modules have a reference and registry/index entry.
+- [ ] Reviewed [technical reference index](../docs/architecture/technical-reference.md); updated affected documents, diagrams, version/history (history rows in `docs/history/pending/<branch>.tsv`) and code baseline, for changed module source; new modules have a reference and registry/index entry.
 - [ ] Clearly separated verified code, live configuration evidence and proposals; no secrets or customer records included.
 
 <!-- List impacted docs or explain no impact. -->
