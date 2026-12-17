@@ -177,7 +177,7 @@ The owner confirmed on 16 December 2026 that Cloudinary holds no files, and aske
 
 ## List photo and sign-in tab order (#1275, #1276)
 
-A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). It is recorded in `migrations` as `list-photo-front-quarter` when every car is done; a car that fails is logged and the next start tries again. Cost: one display copy read (about 100 KB) and one small write per affected car, once; new cars cost nothing extra.
+A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). It is recorded in `migrations` as `list-photo-front-quarter` when every car is done; a car that fails is logged and the next start tries again. A car whose photos were still on its record when the run was recorded (its move had failed) gets its list photo made again when the move succeeds, if it has both Front and Front Quarter; every other list photo is left exactly as it was, so the way back still restores records exactly (#1277 review). Cost: one display copy read (about 100 KB) and one small write per affected car, once; new cars cost nothing extra.
 
 ## Revision history
 
@@ -206,3 +206,4 @@ A car's list photo (`submissions.thumbnail`) is now made in the app's photo orde
 | 2026-12-16 | 3.14 | Cloudinary removed (#148, in review). Only that section was checked. |
 | 2026-12-16 | 3.15 | Photo uploads retry after a definite refusal (#1023). Only that section was checked. |
 | 2026-12-17 | 3.16 | List photo is Front Quarter first, with a one-time refresh (#1275). Only this section was checked. |
+| 2026-12-17 | 3.17 | A car moved after the list photo run is recorded gets its Front Quarter list photo (#1277 review). Only this section was checked. |

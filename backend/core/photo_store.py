@@ -1154,14 +1154,19 @@ MOVE_BATCH = 20
 async def _move_one(sub_id: str) -> bool:
     """Move one record's photos here: copy, verify, then remove them from the record, in one transaction on the
     locked row (a failure anywhere leaves the record as it was). Also gives the record a list thumbnail if it has
-    none (what #160's backfill did) and re-stamps AI results whose only changed input is the disc photo leaving."""
+    none (what #160's backfill did), or makes it again when the car has both Front and Front Quarter photos, the one
+    case the old order chose differently: a car whose move failed until after the #1275 list photo run was recorded
+    would otherwise keep its Front photo (#1277 review). Any other list thumbnail stays exactly as it was, so the way
+    back restores the record exactly. Re-stamps AI results whose only changed input is the disc photo leaving."""
     import docstore
     rec = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "thumbnail": 1, **{f: 1 for f in FIELDS}})
     media = {f: rec[f] for f in FIELDS if rec and f in rec}
     if not media:
         return False
     prepared = await prepare(media)
-    thumb = None if "thumbnail" in rec else await asyncio.to_thread(thumbnail, media.get("photos"))
+    photos = media.get("photos") if isinstance(media.get("photos"), dict) else {}
+    remake = "thumbnail" not in rec or bool(photos.get("front") and photos.get("front_quarter"))
+    thumb = await asyncio.to_thread(thumbnail, media.get("photos")) if remake else None  # None: the old one stays
     await tables()
     await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
     async with docstore.transaction(db):

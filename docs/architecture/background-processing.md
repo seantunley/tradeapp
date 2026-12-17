@@ -169,7 +169,7 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 
 ## List photo and sign-in tab order (#1275, #1276)
 
-Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). It is recorded in `migrations` as `list-photo-front-quarter` when every car is done; a car that fails is logged and the next start tries again. It runs in the existing start-up photo task, 20 cars a batch, off the request path.
+Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). It is recorded in `migrations` as `list-photo-front-quarter` when every car is done; a car that fails is logged and the next start tries again. A car whose photo move failed until after the run was recorded gets its list photo made again by the move itself, on the start where the move succeeds (#1277 review). It runs in the existing start-up photo task, 20 cars a batch, off the request path.
 
 ## Revision history
 
@@ -190,6 +190,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-16 | 3.10 | Background photo uploads retry after a definite refusal (#1023). Only that section was checked. |
 | 2026-12-16 | 3.11 | Vercel cost and release reads removed (#1265). Only this section was checked. |
 | 2026-12-17 | 3.12 | One-time list photo refresh at start-up (#1275). Only this section was checked. |
+| 2026-12-17 | 3.13 | The photo move makes the list photo again for a car moved after the run (#1277 review). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 
