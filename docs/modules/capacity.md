@@ -58,7 +58,7 @@ The API resolves dealership reach, checks the session, and performs private matc
 
 ## List freshness and measured costs
 
-Shared versions stay stable across minute boundaries. Failed publishes retry with fresh tokens after one to thirty seconds. More than 5,000 pending scopes trigger a single broad invalidation. The retry set is local to the process. If it dies during an outage, refresh affected clients after recovery. Version keys expire after 24 hours. Workers wait on a Redis sorted set signal with periodic reconciliation. A failed signal cannot lose the leased queue item.
+Shared versions stay stable across minute boundaries. Failed publishes retry with fresh tokens after one to thirty seconds. More than 5,000 pending scopes trigger a single broad invalidation. The retry set is local to the process. If it dies during an outage, refresh affected clients after recovery. Version keys expire after 24 hours. Four market consumers use a dedicated pool of up to four additional connections with 25-second socket timeouts. They wait up to 20 seconds for a Redis signal and then check the queue again. A lost hint can delay recovery by one wait. Ordinary commands keep the two-second timeout. A failed signal cannot lose the leased queue item.
 
 Warm loopback comparisons with PostgreSQL 16.2 and Redis 6.2.14. Synthetic authenticated requests used the actual handlers in a small ASGI harness with gzip, excluding unrelated middleware, public network and devices. Medians over five runs with 180 cars, 60 per tab, generated 160×120 JPEGs and three parallel list requests. Poll medians use 20 samples. Bytes are encoded response bodies.
 
@@ -75,6 +75,8 @@ Warm loopback comparisons with PostgreSQL 16.2 and Redis 6.2.14. Synthetic authe
 Photo reuse grows the Accept value from 27 to 423 bytes. Shared polling verifies the user, home dealership and session family on each request to preserve cross-node revocation. With 200 foreground clients polling every five seconds, budget about 40 requests, 120 SQL reads and 40 MGETs per second. This can prevent Neon suspension. Hidden screens stop polling. Local mode may answer a warm poll from memory.
 
 A separate single-request check used 20,001 synthetic cars and a stubbed billing hold. The standard page took 499 ms, a plate match 511 ms and a model search 517 ms. The full eligible set still costs database time for exact ordering and counts. Measure concurrent p95, query plans, CPU and pool waits on representative data before expanding. These samples do not establish hosted capacity.
+
+Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. After vacuum and analysis PostgreSQL used the existing JSONB index. The planner can still choose a sequential scan, especially if most rows remain pending or priced. Check actual row counts and buffer reads in staging.
 
 ## Startup and process layout
 

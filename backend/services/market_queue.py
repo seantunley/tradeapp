@@ -16,7 +16,7 @@ import secrets
 from datetime import date
 from urllib.parse import urlsplit
 
-from core.scale_store import close, enabled, key, redis_client
+from core.scale_store import close, enabled, key, redis_client, wake_client
 from services import live_listings as ll
 from services import live_listings_net as net
 
@@ -307,11 +307,9 @@ async def _consume(site):
                 await asyncio.sleep(0.5)
                 continue
             try:
-                # Each wait stays below the pool's two-second socket timeout. Check the
-                # authoritative queue periodically even when a wake hint was lost.
-                for _ in range(4):
-                    if await redis_client().bzpopmin([_key("wake:" + site)], timeout=1.25):
-                        break
+                # A lost hint delays the next scan by at most one wait. Keep this
+                # below the 65-second start deadline, even with a stale lease.
+                await wake_client().bzpopmin([_key("wake:" + site)], timeout=20)
             except ResponseError:
                 # Some Redis services disable blocking commands. Keep the bounded poll
                 # there without repeatedly sending an unsupported command.

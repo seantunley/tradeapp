@@ -82,6 +82,51 @@ def test_give_cover_reuses_only_matching_authorised_thumbnails(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_waiting_rejects_history_before_projection(monkeypatch):
+    """Exercise the exact subquery used for first page, filters and Load more."""
+    from core.cover_browse import _waiting_stock
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        old = "2001-01-01T00:00:00+00:00"
+        pool = await db.client._pool.get()
+        table = db.submissions._tbl
+        async with pool.acquire() as conn:
+            await conn.execute(f"DELETE FROM {table}")
+            await conn.execute(f"""INSERT INTO {table} (_id, raw, doc)
+                SELECT 's:old-'||i, rec::text, rec FROM generate_series(1,20000) i
+                CROSS JOIN LATERAL (SELECT jsonb_build_object('id','old-'||i,'dealership_id','DB',
+                    'created_at',$1::text, 'thumbnail',repeat('abc',2500),
+                    'status', CASE WHEN i <= 19900 THEN 'sold' ELSE 'priced' END) AS rec) a""", old)
+        base = {"dealership_id": "DB", "created_at": RECENT, "status": "pending"}
+        await db.submissions.insert_many([
+            {**base, "id": "live"}, {**base, "id": "relisted", "created_at": old, "cover_relisted_at": RECENT},
+            {**base, "id": "legacy", "created_at": None, "submitted_at": RECENT},
+            {**base, "id": "withdrawn", "retracted": True}, {**base, "id": "done", "deal": {"done": False}},
+            {**base, "id": "editing", "resubmit_in_progress": "new"},
+            {**base, "id": "expired", "feed_days": 1, "created_at": _naive(timedelta(days=2))}])
+        async with pool.acquire() as conn:
+            await conn.execute(f"VACUUM (ANALYZE) {table}")
+            sql = f"SELECT seq, doc FROM {_waiting_stock(table)}"
+            plan = json.loads(await conn.fetchval("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) " + sql))[0]["Plan"]
+            # The scan feeding the fenced projection must reject every historical
+            # row itself. An outer WHERE alone still returns the right final IDs.
+            def scans(node):
+                if "Relation Name" in node:
+                    yield node
+                for child in node.get("Plans", []):
+                    yield from scans(child)
+
+            scan, = scans(plan)
+            assert scan["Actual Rows"] * scan["Actual Loops"] == 4, plan
+            print("Waiting stock", scan["Node Type"], "rows", scan["Actual Rows"], "ms", plan["Actual Total Time"])
+        response = await api.get("/api/cover/submissions?window=40", headers=auth(tokens["a"]))
+        response.raise_for_status()
+        assert {r["id"] for r in response.json()["submissions"]} == {"live", "legacy", "relisted"}
+
+    run(monkeypatch, scenario)
+
+
 def test_cover_filters_sort_and_facets_precede_the_page(monkeypatch):
     """Rare matches beyond the first two pages, including all tabs and sparse Saved."""
     async def scenario(api, tokens, db):

@@ -173,13 +173,18 @@ def test_redis_idle_consumer_wakes_without_popping_the_job(monkeypatch):
 
     async def scenario(r):
         waiting = asyncio.Event()
-        pop = r.bzpopmin
+        hints = scale_store.wake_client()
+        assert hints is not r
+        assert hints.connection_pool.connection_kwargs["socket_timeout"] == 25
+        assert r.connection_pool.connection_kwargs["socket_timeout"] == 2
+        pop = hints.bzpopmin
 
         async def block(keys, timeout):
+            assert timeout == 20
             waiting.set()
             return await pop(keys, timeout=timeout)
 
-        monkeypatch.setattr(r, "bzpopmin", block)
+        monkeypatch.setattr(hints, "bzpopmin", block)
         claims = AsyncMock(wraps=queue.process_one)
         monkeypatch.setattr(queue, "process_one", claims)
         task = asyncio.create_task(queue._consume(SITE))
@@ -205,12 +210,11 @@ def test_redis_lost_wake_and_unsupported_blocking_still_check_ready_queue(monkey
     from redis.exceptions import ResponseError
 
     async def scenario(r):
-        # Delete the hint exactly as a second consumer could, then model four
-        # blocking timeouts followed by a server that disables the command.
+        # Model one lost wake and a server that disables the command.
         assert await queue.dispatch(SITE, "Toyota", "Corolla", CAR, "a", "b", defer=True) == ("pending", None)
         await r.delete(queue._key("wake:" + SITE))
-        pop = AsyncMock(side_effect=[None] * 4 + [ResponseError("command unavailable")])
-        monkeypatch.setattr(r, "bzpopmin", pop)
+        pop = AsyncMock(side_effect=[None, ResponseError("command unavailable")])
+        monkeypatch.setattr(scale_store.wake_client(), "bzpopmin", pop)
         provider = AsyncMock(return_value=([], 0, True))
         monkeypatch.setitem(ll._FETCH, SITE, provider)
         process = queue.process_one
@@ -228,7 +232,7 @@ def test_redis_lost_wake_and_unsupported_blocking_still_check_ready_queue(monkey
         monkeypatch.setattr(queue, "process_one", check)
         with pytest.raises(asyncio.CancelledError):
             await queue._consume(SITE)
-        assert checks == 5 and pop.await_count == 5
+        assert checks == 5 and pop.await_count == 2
         provider.assert_awaited_once()
         assert not await r.zcard(queue._key("pending"))
 
