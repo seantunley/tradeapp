@@ -457,6 +457,12 @@ The CI web export (the build that is published to the Cloudflare development web
 
 For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and a make outside the opening twelve using search and collections. Check pass, replacement, Undo and a one-make feed edit that preserves learning. Verify the popularity query ignores sparse cohorts and unavailable names stay out of the response. The [backend regression](../../backend/tests_docstore/test_cover_picks.py) checks separate storage, another-price ordering and reuse of ranking work on unchanged refreshes. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.
 
+## Where the heavy CI jobs run (self-hosted runner)
+
+The four backend shards, the app job and container validation run on the self-hosted runner `tradeapp-pc` when the repository variable `CI_RUNNER` is set, and on GitHub's runners when it isn't ([deployment reference](deployment-and-release.md#self-hosted-ci-runner-owner-17-december-2026)). The tests, commands and pass rules are the same on both. Two differences matter when reading a result:
+- **Timing:** jobs queue and run one at a time on the PC (they share Postgres port 5432). A green run takes longer to finish, but `--durations` figures are measured per job and stay comparable.
+- **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -489,3 +495,4 @@ For [Give cover preferences](../modules/cover-picks.md), exercise a missing badg
 | 2026-12-16 | 3.19 | App dependency updates (#976): what covers them, and one real disc scan after deployment (#1256). Only the new section was checked. |
 | 2026-12-17 | 3.20 | Release tests cover the job token on the private repository's main tip check (#1279). Only that paragraph was checked. |
 | 2026-12-17 | 3.21 | CI runs the buyer-confirmation Worker tests (#991). Only the Cloudflare Worker paragraph was checked. |
+| 2026-12-17 | 3.22 | Where the heavy CI jobs run: the self-hosted runner and the `CI_RUNNER` switch. Only the new section was checked. |
