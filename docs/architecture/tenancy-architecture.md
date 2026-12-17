@@ -309,4 +309,3 @@ The regional manager invitation asks the recipient to set a password within 30 m
 | 2026-12-17 | 3.28 | Reviewed vehicle-specific buyer reads and group membership checks for outside sales (#991). |
 | 2026-12-17 | 3.29 | Applications and Performance became tabs of Cockpit > Accounts; who may read them is unchanged (#1290). Only the pre-membership paragraph was checked. |
 | 2026-12-17 | 3.30 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
-| 2026-12-17 | 3.31 | Regional manager invitation and scoped cover emails (#1298). |

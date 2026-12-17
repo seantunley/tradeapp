@@ -1056,7 +1056,6 @@ The admin notification preview returns HTML with the TradeApp logo embedded as P
 | 2026-12-17 | 3.95 | External dealer confirmations: `enabled` in the directory and status replies means both Notifications channels can send now (#991). Only that section was checked. |
 | 2026-12-17 | 3.96 | Alert centre and a switch for every push (#449, #1282); a push's details follow the dealership rule (review of #1288). Only this section was checked. |
 | 2026-12-17 | 3.97 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
-| 2026-12-17 | 3.98 | Template preview and email delivery (#1298). |
 
 ## Private cost dashboard · #1169
 

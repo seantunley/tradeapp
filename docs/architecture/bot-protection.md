@@ -207,4 +207,3 @@ After the existing reset request checks succeed, the email explains the 30-minut
 | 2026-12-16 | The password reset link and its named event commit together (#326). Only this section was checked. |
 | 2026-12-16 | The gateway's web path without Vercel (#1265). Only this section was checked. |
 | 2026-12-17 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
-| 2026-12-17 | Password reset message presentation (#1298). |

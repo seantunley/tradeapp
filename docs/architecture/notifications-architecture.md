@@ -505,4 +505,3 @@ The server downsizes the packaged app logo once per process. Postmark carries th
 | 2026-12-17 | Fourth review round: a message is personal only when marked `personal: true` (rewards, weekly summary); anything else without a dealership, including payloads and push events from before the field existed, is withheld at send and open; the saved-search push carries its alert's dealership through the outbox. | PR #1288 review |
 | 2026-12-17 | Fifth review round: only a dealer's own weekly summary is personal; a manager's dealership or group totals carry their `audience` and open only while the reader still has that view. | PR #1288 review |
 | 2026-12-17 | Resend removed: emails sent at once go through the chosen provider with the same switches (send_email_now). | #1297 |
-| 2026-12-17 | Shared email layout, inline image and plain text alternatives. | #1298 |

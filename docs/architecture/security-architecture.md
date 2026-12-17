@@ -530,7 +530,6 @@ The reset email uses the shared TradeApp layout. The escaped reset URL remains a
 | 2026-12-17 | 3.57 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 | 2026-12-17 | 3.58 | A push's details and delivery follow the alert centre's dealership rule; unknown dealership fails closed; only an explicit `personal` marker skips the check (review of #1288). Only this section was checked. |
 | 2026-12-17 | 3.59 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
-| 2026-12-17 | 3.60 | Email rendering and recovery links (#1298). |
 
 ## External dealer confirmations (#991)
 
