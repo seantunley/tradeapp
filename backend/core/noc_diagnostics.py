@@ -80,10 +80,14 @@ async def billing():
     for label, good in (("Sync circuit", not jobs["circuit_open"]), ("Seller configuration", jobs["seller_ready"]),
                         ("Webhook configuration", jobs["webhook_ready"])):
         rows.append(test(label, "Ready" if good else "Check", good, "Inspect billing service configuration."))
+    step = {"Rejected charges": "Reconcile refused captures across all months before retrying. Confirm each was accepted once.",
+            "Retries exhausted": "Review the affected payer and charge. Confirm the exhausted count falls after reconciliation.",
+            "Account conflicts": "Confirm one payer per dealership, then compare the recalculated totals.",
+            "Failed mail": "Check the outbox and delivery evidence before resending. Confirm receipt separately."}
     for label, count in (("Rejected charges", data["backlog"]["rejected"]),
                          ("Retries exhausted", data["backlog"]["exhausted"]),
                          ("Account conflicts", data["anomalies"]), ("Failed mail", data["mail"]["failed"])):
-        rows.append(test(label, str(count), count == 0, "Review the affected items in the current billing cycle."))
+        rows.append(test(label, str(count), count == 0, step[label]))
     return rows
 
 

@@ -1,12 +1,14 @@
-import React, { useRef, useState } from "react";
+import React, { useId, useState } from "react";
+import { type Action, type Check, type Evidence, type History, type Indicator, type Report,
+  effect, outcome, remember, timeline, timeLabel } from "./diagnosticEvidence";
+import { diagnosticStyles } from "./diagnosticStyles";
 
-type Check = { label: string; value: string; state: "ok" | "bad" | "unknown"; advice: string };
-export type Report = { at: number; checks: Check[] };
+export type { Report };
 export type CheckNow = () => Promise<Report>;
 
-const colors = { ok: "#72dfbf", bad: "#ff9299", unknown: "#f5c277" };
+const colors = { ok: "#72dfbf", bad: "#ff9299", unknown: "#f5c277", info: "#8cc4ff" };
 
-export function CheckRows({ checks }: { checks: Check[] }) {
+export function CheckRows({ checks, routes }: { checks: Check[]; routes?: Map<string, Action> }) {
   return <div style={{ display: "grid", gap: 0 }}>
     {checks.map(row => <div key={row.label} style={{ borderBottom: "1px solid #30363e", padding: "9px 0" }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
@@ -15,65 +17,129 @@ export function CheckRows({ checks }: { checks: Check[] }) {
           {row.state === "ok" ? "✓ " : row.state === "bad" ? "! " : "? "}{row.value}
         </strong>
       </div>
+      {routes && row.state !== "ok" && <div style={{ marginTop: 5 }}>{effect(row)}</div>}
       {row.advice && <div style={{ color: "#b3bfcd", fontSize: "0.94em", marginTop: 4, whiteSpace: "normal" }}>{row.advice}</div>}
+      {row.state !== "ok" && routes?.has(row.label) &&
+        <button className="diag-link" onClick={routes.get(row.label)?.[1]}>{routes.get(row.label)?.[0]} →</button>}
     </div>)}
   </div>;
 }
 
-const style = `
-button.noc-check{background:#1c3332;color:#8de8ce;border:1px solid #375e57;font:inherit;font-size:13px;
-  font-weight:600;white-space:nowrap;cursor:pointer;padding:8px 12px;border-radius:7px;line-height:1.2}
-button.noc-check:hover{background:#24463f}
-button.noc-check:disabled{opacity:.55;cursor:default}
-dialog.noc-results{margin:auto;padding:22px;width:min(480px,90vw);max-height:85vh;overflow:auto;text-align:left;
-  color:#eef4fa;background:#191d24;border:1px solid #414953;border-radius:14px;box-shadow:0 18px 60px #0008;
-  font:inherit;font-size:14px;line-height:1.45;white-space:normal;letter-spacing:normal}
-dialog.noc-results::backdrop{background:#070a10b8}
-.noc-results .noc-bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.noc-results .noc-bar button{font-size:13px;padding:8px 11px;color:#e1ebf6;background:#262e38;border:1px solid #394550;
-  border-radius:6px;cursor:pointer}
-`;
+type Props = {
+  title: string;
+  check?: CheckNow;
+  evidence: Evidence;
+  blocked?: string;
+  stale: boolean;
+  indicators: Indicator[];
+  actions: [Action, ...Action[]];
+  routes: [string[], Action][];
+};
 
-export function Diagnostics({ title, check, disabled, links }: {
-  title: string; check?: CheckNow; disabled: boolean; links: [string, () => void][];
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function Diagnostics({ title, check, evidence, blocked, stale, indicators, actions, routes }: Props) {
+  const id = useId();
+  const [expanded, expand] = useState(false);
   const [report, setReport] = useState<Report>();
+  const [history, record] = useState<History>({ recent: [], passed: null });
   const [pending, setPending] = useState(false);
+  const [failed, fail] = useState(false);
+  const [cached, reused] = useState(false);
   if (!check) return null;
+
   const run = async () => {
-    if (disabled || pending) return;
-    dialog.current?.showModal();
+    if (blocked || pending) return;
+    expand(true);
     setPending(true);
-    setReport(undefined);
+    fail(false);
     try {
-      setReport(await check());
+      const result = await check();
+      reused(report?.at === result.at);
+      setReport(result);
+      record(previous => remember(previous, result));
     } catch {
-      setReport(undefined);
+      fail(true);
     } finally {
       setPending(false);
     }
   };
-  const issue = report?.checks.find(c => c.state === "bad") ?? report?.checks.find(c => c.state !== "ok");
-  return <>
-    <style>{style}</style>
-    <button className="noc-check" disabled={disabled} onClick={() => pending ? dialog.current?.showModal() : void run()}>
-      {pending ? "Checking…" : "Check now"}
-    </button>
-    <dialog className="noc-results" aria-label={title} ref={dialog} onKeyDown={event => event.stopPropagation()}>
-      <div className="noc-bar"><strong style={{ fontSize: 18 }}>{title}</strong>
-        <button onClick={() => dialog.current?.close()}>Close</button>
-      </div>
-      <div role="status" style={{ margin: "14px 0 6px", color: !report || issue ? "#f5c277" : colors.ok }}>
-        {pending ? "Checking…" : !report ? "Unable to check. Confirm your connection and admin session."
-          : (issue ? issue.label + " · " + issue.value : "All listed checks passed") + " · " +
-            new Date(report.at * 1000).toLocaleTimeString("en-GB", { timeZone: "Africa/Johannesburg" }) + " SAST"}
-      </div>
-      {report && <CheckRows checks={report.checks} />}
-      <div className="noc-bar" style={{ marginTop: 18 }}>
-        {links.map(([label, action]) => <button key={label} onClick={() => { dialog.current?.close(); action(); }}>{label}</button>)}
-        <button disabled={disabled || pending} onClick={() => void run()}>Recheck</button>
-      </div>
-    </dialog>
-  </>;
+
+  const result = report && outcome(report);
+  const signal = blocked || (stale ? "Wall data stale" : evidence.signal);
+  const colour = colors[blocked || stale ? "unknown" : evidence.tone];
+  const stamp = report && timeLabel(report.at * 1000);
+  const targets = new Map<string, Action>();
+  for (const [labels, action] of routes) for (const label of labels) targets.set(label, action);
+  const readings = report?.checks ?? [];
+  const passed = readings.filter(row => row.state === "ok");
+  const problems = readings.filter(row => row.state !== "ok");
+  const hasWarning = indicators.some(metric => metric.warn);
+  const compact = !blocked && !stale && hasWarning && evidence.tone !== "bad";
+  return <div className={"noc-diag" + (expanded ? " diag-open" : "")} role="region" aria-label={title}>
+    <style>{diagnosticStyles}</style>
+    <div className="diag-strip">
+      <strong>{blocked || stale ? "Diagnostics" : evidence.impact}</strong>
+      <span className="diag-signal" style={{ color: compact ? colors.unknown : colour }} title={signal}>{signal}</span>
+      {!expanded && !blocked && !stale && indicators.length > 0 && <div className="diag-indicators">
+        {indicators.map(metric => <button key={metric.name} onClick={metric.open} title={metric.name + " · " + metric.value}
+          style={{ color: metric.warn ? colors.unknown : undefined }}>
+          {metric.warn ? "! " : ""}{metric.name} <b>{metric.value}</b>
+        </button>)}
+      </div>}
+      <span className="diag-status" role="status" title={result ? result.text + " · " + stamp + " SAST" : undefined}
+        style={{ color: failed ? colors.unknown : result ? colors[result.tone] : undefined }}>
+        {pending ? "Checking…" : failed ? "Check unavailable" : result
+          ? "Last check · " + (result.tone === "ok" ? "Passed" : result.tone === "bad" ? "Review" : "Unknown") + " · " + stamp?.slice(-8) + " SAST" : "Not checked this visit"}
+      </span>
+      <button className="diag-direct" onClick={actions[0][1]}>{actions[0][0]} →</button>
+      <button aria-controls={id} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+        {expanded ? "Hide details" : "Details"}
+      </button>
+      <button className="diag-run" disabled={!!blocked || pending} onClick={() => void run()}>
+        {pending ? "Checking…" : report || failed ? "Recheck" : "Check now"}
+      </button>
+    </div>
+    <div className="diag-detail" id={id} hidden={!expanded}>
+      {expanded && <>
+        <div>
+          <strong className="diag-heading">Wall evidence · {evidence.impact}</strong>
+          <strong className="diag-title" style={{ color: colour }}>{evidence.signal}</strong>
+          {(blocked || stale) && <p style={{ color: colors.unknown }}>{blocked || "Stale reading"} · Refresh before acting.</p>}
+          <p>{evidence.detail}</p>
+          <strong className="diag-heading">Next step</strong><p>{evidence.next}</p>
+          <strong className="diag-heading">Confirm recovery</strong><p>{evidence.verify}</p>
+          <div className="diag-actions">
+            {actions.map(([label, action]) => <button key={label} onClick={action}>{label}</button>)}
+          </div>
+        </div>
+        <div>
+          <strong className="diag-heading">{title}</strong>
+          {failed && <p role="alert" style={{ color: colors.unknown }}>Unable to check. Confirm the connection and admin session.
+            {report && " The earlier result remains below."}</p>}
+          {report && result ? <>
+            <strong className="diag-title" style={{ color: colors[result.tone] }}>{result.text}</strong>
+            <p>{stamp} SAST · {cached ? "Same sample as the previous check." : "Results can be reused for 10 seconds."}</p>
+            <CheckRows checks={problems} routes={targets} />
+            {passed.length > 0 && <details className="diag-passes">
+              <summary>{passed.length} passed · Show checks</summary>
+              <CheckRows checks={passed} />
+            </details>}
+          </> : <p>{blocked || (pending ? "Checking…" : "Check now reads the service separately. The wall and the check can show different observations.")}</p>}
+        </div>
+        <div>
+          {!!indicators.length && <>
+            <strong className="diag-heading">{stale || blocked ? "Last recorded performance" : "Performance"}</strong>
+            <div className="diag-measures">{indicators.map(metric =>
+              <button key={metric.name} onClick={metric.open} style={{ color: metric.warn ? colors.unknown : undefined }}>
+                <span>{metric.name}</span> <strong>{metric.value} →</strong>
+              </button>)}</div>
+          </>}
+          <strong className="diag-heading">Timeline · SAST</strong>
+          {timeline(evidence.events, history).map(([label, at], i) => <div className="diag-event" key={i}>
+            <span>{label}</span><time>{timeLabel(at)}</time>
+          </div>)}
+          <p>Last manual pass this visit · {history.passed ? timeLabel(history.passed) : "None recorded"}</p>
+        </div>
+      </>}
+    </div>
+  </div>;
 }

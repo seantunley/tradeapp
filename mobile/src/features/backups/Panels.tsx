@@ -1,3 +1,4 @@
+import { responsePlan } from "./response";
 import React, { useState } from "react";
 import { Icon, type Glyph } from "../operations/wall/Icon";
 import {
@@ -307,19 +308,19 @@ export function Attention({ s, nav, viewFindings }: { s: Summary; nav: Nav; view
         </button>
       </section>
     );
-  const row = s.sources[item.source];
+  const row = s.sources[item.source], plan = responsePlan(s, item);
   return (
     <section className="panel attention">
       <div className="spread">
-        <div className={"eyebrow " + (colors[item.severity] ?? "amber")}>
+        <div className={"eyebrow " + plan.color}>
           <Icon name="TriangleAlert" />
-          {item.ack ? "Acknowledged" : "Needs attention"}
+          {item.ack ? "Acknowledged" : plan.color === "blue" ? "Review" : "Needs attention"}
         </div>
-        <Tag text={item.severity} color={colors[item.severity]} />
+        <Tag text={plan.category} color={plan.color} />
       </div>
       <div>
         <h2>{labels[item.source] ?? item.source}</h2>
-        <p className="desc">{item.problem}</p>
+        <p className="desc">{item.problem} · {plan.impact}</p>
       </div>
       <Facts
         pairs={[
@@ -332,7 +333,7 @@ export function Attention({ s, nav, viewFindings }: { s: Summary; nav: Nav; view
       />
       <div className="callout">
         <b>Recommended action</b>
-        {item.action}
+        {plan.next}
       </div>
       <div className="alertgroup">
         <button className="btn warnbtn" onClick={() => nav.alert(item)}>
