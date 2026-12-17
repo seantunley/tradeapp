@@ -742,13 +742,21 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
             "fetched_at": fetched_at}
 
 
-async def _admitted(source, make, model, c, submission_id, user_id, dealership_id, card):
+def local_wait_limit(max_requests: Optional[int] = None) -> int:
+    """All callers waiting on local reads, including joiners, may use a quarter of API capacity."""
+    if max_requests is None:
+        max_requests = int(os.environ.get("MAX_CONCURRENT_REQUESTS", "200"))
+    return max(1, max_requests // 4)
+
+
+async def _admitted(source, make, model, c, submission_id, user_id, dealership_id, card, release):
     """Bound both active reads and the time spent waiting for a slot. Never retry a refused site."""
     try:
         slots = _slots.get()
     except LookupError:
         slots = asyncio.Semaphore(MAX_SEARCHES_IN_FLIGHT)
         _slots.set(slots)
+    queued = slots.locked()
     started = time.monotonic()
     try:
         async with asyncio.timeout(min(CARD_WAIT_S if card else QUEUE_WAIT_S, DEADLINE_S)):
@@ -763,14 +771,27 @@ async def _admitted(source, make, model, c, submission_id, user_id, dealership_i
         remaining = DEADLINE_S - (time.monotonic() - started)
         if remaining <= 0:
             raise Busy("Live listings are busy. Please try again shortly.")
-        net.charge_search(user_id or "anonymous", dealership_id)
-        async with asyncio.timeout(remaining):
+        # No await between releasing the hold and charging the same two budgets.
+        release()
+        net.charge_search(user_id, dealership_id)
+        if not queued:
             return await _fetch(source, make, model, c, submission_id)
+        # Only our shorter deadline is local congestion. A site timeout raised
+        # before it expires still follows the normal site-failure path.
+        deadline = asyncio.timeout(remaining)
+        try:
+            async with deadline:
+                return await _fetch(source, make, model, c, submission_id)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+            raise Busy("Live listings are busy. Please try again shortly.") from None
     finally:
         slots.release()
 
 
-def _finished(task, key, owner):
+def _finished(task, key, owner, release):
+    release()
     _pending_by_user[owner] -= 1
     if not _pending_by_user[owner]:
         del _pending_by_user[owner]
@@ -803,16 +824,20 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             return {**down, "message": failed[1]}
         task = _inflight.get(key)
         try:
+            if sum(_waiters.values()) >= local_wait_limit():
+                stages.add("queue_full", 429, 0)
+                raise Busy("Live listings are busy. Please try again shortly.")
             if task is None:  # the first asker fetches; everyone asking the same meanwhile shares that fetch
                 owner = user_id or "anonymous"
                 if (len(_inflight) >= MAX_SEARCHES_IN_FLIGHT + MAX_SEARCHES_WAITING
                         or (_pending_by_user[owner] >= MAX_PENDING_PER_USER and len(_inflight) >= MAX_SEARCHES_IN_FLIGHT)):
                     stages.add("queue_full", 429, 0)
                     raise Busy("Live listings are busy. Please try again shortly.")
+                release = net.reserve_search(owner, dealership_id)
                 task = _inflight[key] = asyncio.create_task(
-                    _admitted(source, make, model, c, submission_id, user_id, dealership_id, card))
+                    _admitted(source, make, model, c, submission_id, owner, dealership_id, card, release))
                 _pending_by_user[owner] += 1
-                task.add_done_callback(lambda done, k=key, uid=owner: _finished(done, k, uid))
+                task.add_done_callback(lambda done: _finished(done, key, owner, release))
             _waiters[key] = _waiters.get(key, 0) + 1
             try:
                 fetched = await asyncio.shield(task)

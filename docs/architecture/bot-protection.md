@@ -198,7 +198,7 @@ After the existing reset request checks succeed, the email explains the 30-minut
 
 ## Gateway admission timing (#1302)
 
-On a forwarded API response, ta_admit covers the limiter checks and request preparation. ta_upstream starts immediately before forwarding and ends at response headers. Both durations are in milliseconds and use fixed labels. A rejected request stops before the origin. Rate ceilings, client identity handling and denial behaviour remain unchanged.
+Only allowlisted dealer GETs returning 200 expose gateway timings. Origin timing headers are stripped. On those selected responses, ta_admit covers the limiter checks and request preparation. ta_upstream starts immediately before forwarding and ends at response headers. Both durations are in milliseconds and use fixed labels. A rejected request stops before the origin. Rate ceilings, client identity handling and denial behaviour remain unchanged.
 
 ## Revision history
 

@@ -237,6 +237,13 @@ const SAFE_READS = new Set([
   "/api/dealer/home-analytics", "/api/dealer/recent-submissions-ticker",
   "/api/stats/covers-30d", "/api/stats/deal-outcomes", "/api/stats/deal-outcomes/list",
 ]);
+// Only successful dealer reads. Presence of a caller-supplied credential alone proves nothing.
+function timedDealerRead(path, request, response) {
+  if (request.method !== "GET" || response.status !== 200) return false;
+  return SAFE_READS.has(path) ||
+    /^\/api\/(?:live-listings|cover\/(?:submissions|mine|declined-submissions|thumbnails)|submissions\/my)$/.test(path) ||
+    /^\/api\/(?:cover\/)?submissions\/[A-Za-z0-9_-]+(?:\/trust-report\.pdf|\/photos\/[0-9a-f]{40})?$/.test(path);
+}
 const RETRYABLE = new Set([502, 503, 504]);
 const noCache = { redirect: "manual", cache: "no-store" };
 
@@ -430,7 +437,11 @@ export default {
 
       // Fixed labels and elapsed times only. Keep streaming the original body.
       // The origin interval includes the network and any eligible standby attempt.
-      headers.append("Server-Timing", `ta_admit;dur=${Math.max(0, sent - admissionStart)}, ta_upstream;dur=${Math.max(0, received - sent)}`);
+      if (timedDealerRead(publicUrl.pathname, request, response)) {
+        headers.append("Server-Timing", `ta_admit;dur=${Math.max(0, sent - admissionStart)}, ta_upstream;dur=${Math.max(0, received - sent)}`);
+      } else {
+        headers.delete("Server-Timing");
+      }
       headers.set("Cache-Control", privatePhotoPolicy(publicUrl, request, response));
       headers.set("CDN-Cache-Control", "no-store");
       headers.set("Cloudflare-CDN-Cache-Control", "no-store");

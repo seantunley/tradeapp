@@ -6,6 +6,23 @@ import pdfplumber
 from test_api_core import auth, pytestmark, run  # noqa: F401
 
 
+def test_incomplete_report_media_identifies_submission_without_publishing(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    from routes import submission_pdfs as route
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        log = Mock()
+        monkeypatch.setattr(route, "logger", log)
+        monkeypatch.setattr(route, "stored_pdf", AsyncMock(side_effect=route.photo_store.Incomplete("missing")))
+        response = await api.get("/api/cover/submissions/sub-b/trust-report.pdf", headers=auth(tokens["a"]))
+        assert response.status_code == 500 and "sub-b" not in response.text
+        log.exception.assert_called_once_with("Trust Report media incomplete for submission %s", "sub-b")
+        assert not await db.stored_documents.count_documents({"submission_id": "sub-b"})
+
+    run(monkeypatch, scenario)
+
+
 def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
     monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
     path = "/api/cover/submissions/sub-b/trust-report.pdf"
