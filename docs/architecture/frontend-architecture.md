@@ -747,6 +747,10 @@ The shared Expo screen opens when the first focused Give cover load returns null
 
 Every `catch` in `mobile/src` and `mobile/app` that hides an error either reports it with `reportCaught(action, fallback)` (`src/utils/reportError.ts`), shows it, or carries `// silent-ok: <reason>`. Reported: links and the phone's settings that would not open, a scanned licence disc that could not be read, the notification tap, the push nudge and the required-update check. Explained: failed requests already reported by `apiFetch`, display preferences, a closed share sheet, and queue tails whose caller gets the error. `__tests__/silentCatches.test.ts` fails on a new one.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+Desktop: Alerts sits under Valuation History in the [sidebar](../../mobile/src/redesign/DealerSidebar.tsx), with an amber unread count; it opens the [panel](../../mobile/src/redesign/AlertsPanel.tsx), 440 px wide at the sidebar's edge over a veil on the page. Phones: a bell beside Help in the logo bar ([HeaderActions](../../mobile/src/redesign/TopBar.tsx)) opens the same list full screen. The count ([alerts](../../mobile/src/features/alerts/alerts.ts), `useUnreadAlerts`) is one request at start, on returning to the front, on a push (the service worker's `tradeapp-push` message) and when the panel opens; never on a timer. Rows are grouped by SAST day, 30 at a time; opening one marks it read and opens its app path. Profile shows the new switches from the server's catalogue with no app change. The owner approved the mockup on 17 Dec 2026. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -886,6 +890,7 @@ Every `catch` in `mobile/src` and `mobile/app` that hides an error either report
 | 2026-12-16 | 3.123 | Admin queue review: the trade value that stands now, and partial counts said to be partial (#1126). Only that paragraph was checked. |
 | 2026-12-16 | 3.124 | Admin queue second review: empty tab or search scoped to the counted cars; old-server trade fallback uses latestNoPrice (#1126). Only that paragraph was checked. |
 | 2026-12-16 | 3.125 | Caught errors in the app are reported or explained, with a test (#323). Only this section was checked. |
+| 2026-12-17 | 3.126 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

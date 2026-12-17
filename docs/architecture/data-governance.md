@@ -267,6 +267,10 @@ The [audit hook](../../backend/governance.py) excludes the disposable `entries` 
 
 The web app's host is Cloudflare. The privacy policy (app, prototype copy and `docs/privacy-policy.md`) no longer lists Vercel as a processor and names web hosting under Cloudflare. The running-cost store ignores a Vercel reading or override saved before the removal.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+`alerts` keeps, for each dealer, the title, message and app link of every push they were sent, for 90 days (expiry on `created_at`, run in process as for `push_events`). It holds only what the push already showed that dealer, such as car names and cover amounts; no contact details or identifiers. Only the recipient reads or changes their rows. A dealer's switch stops the push and the email, not the alert (owner, 17 Dec 2026). The condition-change notice ([condition covers](../../backend/core/condition_covers.py)) is unchanged apart from carrying the `cover_lost` switch. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -302,6 +306,7 @@ The web app's host is Cloudflare. The privacy policy (app, prototype copy and `d
 | 2026-12-16 | 3.26 | Every change event commits with its change; the rest are listed with reasons (#326). Only this section was checked. |
 | 2026-12-16 | 3.27 | Vercel removed from the processors and cost store (#1265). Only this section was checked. |
 | 2026-12-16 | 3.28 | Dealer application questions, answers and the applicant's one-time links and code (#724, #727). Only that paragraph was checked. |
+| 2026-12-17 | 3.29 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

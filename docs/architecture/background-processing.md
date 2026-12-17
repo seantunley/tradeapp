@@ -163,6 +163,10 @@ A background photo upload refused with 429 or 503 and a `Retry-After` (or apiFet
 
 The running-cost refresh no longer reads Vercel's billing export: one less supplier call per daily refresh. The Operations console no longer polls a release list on the Infrastructure view.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+A push notice queued with [notify_outbox](../../backend/core/notify_outbox.py) `enqueue(..., "push", ...)` also writes the dealer's alert ([alerts](../../backend/core/alerts.py)) in the same savepoint, keyed by the outbox key, so a duplicate enqueue adds neither. [send_push and send_push_gated](../../backend/core/notifications.py) record the alert before reading the switch; the [saved-search](../../backend/core/saved_searches.py) push sender records once per car (`search:<car>`), so its retries add nothing. The `_push` sender is unchanged: it filters by `payload.pref`, now set on every push but the rewards notices. [Start-up](../../backend/core/startup.py) copies a dealer's old `cover_outcome` email choice (off) to `cover_accepted` and `cover_lost` with two `update_many` calls that only fill unset switches, so later starts change nothing. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -181,6 +185,7 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 | 2026-12-16 | 3.9 | Legacy dealer link at startup skips a dealer whose stored ID number fails verification (#363 review). |
 | 2026-12-16 | 3.10 | Background photo uploads retry after a definite refusal (#1023). Only that section was checked. |
 | 2026-12-16 | 3.11 | Vercel cost and release reads removed (#1265). Only this section was checked. |
+| 2026-12-17 | 3.12 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

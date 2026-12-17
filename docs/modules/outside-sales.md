@@ -76,3 +76,7 @@ Quota checks discard attempts outside the rolling 24 hours when a key is used. T
 ## Verification
 
 [Postgres integration tests](../../backend/tests_docstore/test_outside_sales.py) exercise isolation, mismatches, simultaneous responses, replay, sender configuration, changed price, archiving, expiry, replacement, opt-out, lockout, stale corrections, re-verification and an accepted application using simulated providers. [Navigation tests](../../mobile/__tests__/redesignNav.test.tsx) check the manager-only tools. The previous and revised monthly reports use the same synthetic fixtures at [390](../design/outside-sales/compare-390.jpg), [1280](../design/outside-sales/compare-1280.jpg) and [1440](../design/outside-sales/compare-1440.jpg). The product uses native dealer sheets and an isolated browser document for guests. A hosted test must still verify proxy rules, real inbox handling, sender acceptance and the registration destination.
+
+## Alert centre and a switch for every push (#449, #1282)
+
+The buyer's reply push ([guest](../../backend/routes/outside_guest.py)) carries the dealer's own switch (`outside_reply`) and links to the car (`/vehicle/<id>`). It is also kept in the dealer's alerts. Nothing else in the confirmation changes. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).

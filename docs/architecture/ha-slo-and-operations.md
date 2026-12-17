@@ -194,6 +194,10 @@ Kill switches and manual address blocks take effect in the process that receives
 
 The uptime workflow probes `UPTIME_WEB_URL` as set (the development gateway); its guard for the retired Vercel address is gone. The Operations catalogue no longer has the Vercel "Web deployment inventory" service.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+Alert reads are signed-in GETs on `alerts` (at most 30 rows, or one count). They run once per app start, return to the front, push or panel open; nothing polls them. Every push notice writes one small row in its own transaction, so a missing `alerts` table would fail those writes: the pre-deploy migration check refuses a build until the owner job has made it. [Start-up](../../backend/core/startup.py) runs two small `update_many` calls for the old `cover_outcome` choice. The outbox ([notify_outbox](../../backend/core/notify_outbox.py)) and its retry rules are unchanged. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Change |
@@ -218,6 +222,7 @@ The uptime workflow probes `UPTIME_WEB_URL` as set (the development gateway); it
 | 2026-12-16 | Documented who may confirm a recovered job (#1192). |
 | 2026-12-16 | Operator fixes are per process; one replica (#96). |
 | 2026-12-16 | #1265 | Uptime and catalogue without Vercel (#1265). Only this section was checked. |
+| 2026-12-17 | #449 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

@@ -444,6 +444,10 @@ Two gaps in the audit evidence are closed. A process with no audit hook can't ch
 
 The secrets register drops the Vercel bypass secret, billing reader, read-only token and account. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+The alert routes in [account](../../backend/routes/account.py) read and change only the caller's rows: the session's user id is part of every filter, so another dealer's alert id changes nothing. `POST /api/alerts/read` accepts at most 100 ids. An alert's link is followed only when it is an app path (one leading `/`), and the screen it opens checks access again. Alert text is the push's own, already sent to that dealer. The [service worker](../../mobile/public/sw.js) message to open windows carries no data. Switches: a dealer's choices still only stop messages to themselves. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -512,6 +516,7 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 | 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
 | 2026-12-16 | 3.54 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |
 | 2026-12-16 | 3.55 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |
+| 2026-12-17 | 3.56 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

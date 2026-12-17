@@ -918,6 +918,10 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 
 `GET /api/operations/deployments` (the Vercel release list) is removed and answers 404. The Operations snapshot's `deployment.version` and `region` come from `APP_COMMIT_SHA`, Railway's variables or `GIT_COMMIT` only. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+Three signed-in routes in [account](../../backend/routes/account.py): `GET /api/alerts` (the caller's 30 newest, `before` = the last one's `created_at` for the next page, with `unread` and `more`), `GET /api/alerts/unread` (one count) and `POST /api/alerts/read` (`ids`, at most 100, or `{}` for every unread one; only the caller's own). The preferences catalogue replaces `cover_outcome` with `cover_accepted` and `cover_lost` (push and email) and adds `valuation_declined` and `outside_reply` (push only); PUT ignores keys outside the catalogue, `cover_outcome` included. The decline in [admin submissions](../../backend/routes/admin_submissions.py) now uses `send_push_gated` with `valuation_declined`; the accepted ([deal](../../backend/routes/submission_edits.py)), declined ([cover](../../backend/routes/cover.py)), condition-cancelled ([condition covers](../../backend/core/condition_covers.py)) and outside-reply ([guest](../../backend/routes/outside_guest.py)) pushes carry their switch as `pref`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1026,6 +1030,7 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 | 2026-12-16 | 3.91 | Small fixes: permission flags, the billing feature flag, retired audit events, the unused alert (#1089, #924, #638, #1075). |
 | 2026-12-16 | 3.92 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
 | 2026-12-16 | 3.93 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
+| 2026-12-17 | 3.94 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 

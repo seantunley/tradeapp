@@ -272,6 +272,10 @@ During an incident an operator can contain without a deploy: pull a kill switch 
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. A web restore therefore means restoring the static web Worker (an earlier verified release or the archive), never re-pointing the gateway at another host.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+A restored database needs the `alerts` table from the owner job before the API serves (it is in the runtime list). Losing `alerts` loses only the list in the app: pushes and emails do not depend on it, and nothing is replayed. Rows older than 90 days are removed in process once the API runs. The [start-up](../../backend/core/startup.py) copy of `cover_outcome` only fills unset switches, so it is safe on a restored database. [notify_outbox](../../backend/core/notify_outbox.py) rows restored as pending write no second alert when sent, because the alert was written with the row. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -317,6 +321,7 @@ The Cloudflare gateway source sends a web request only to the bound static web W
 | 2026-12-16 | 3.30 | Interrupted media writes: photo files are stored outside the sweep lock behind a hold row that sweeps and recovery checks respect (#923). Only this section was checked. |
 | 2026-12-16 | 3.31 | Containment from the Operations console (#96). Only this section was checked. |
 | 2026-12-16 | 3.32 | Web recovery without the Vercel route (#1265). Only this section was checked. |
+| 2026-12-17 | 3.33 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

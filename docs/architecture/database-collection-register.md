@@ -164,6 +164,10 @@ The login optimisation reuses the existing `login_failures`, `session_families` 
 
 Every collection in this register is written only with the audit hook installed, except through a named opt-out: `migrations` by the owner job, and throwaway schemas by the local benchmark and the test suites. The collections the hook itself does not record (`NOT_AUDITED`) are unchanged.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+`alerts` is prepared at start-up ([TX_COLLECTIONS](../../backend/docstore/runtime.py)) and belongs with "Notifications and scan". Fields: `_id` and `id` (`<user>:<key>`), `user_id`, `kind`, `title`, `message`, `action_url`, `created_at` (UTC datetime, 90-day expiry) and `read`. Written by [alerts](../../backend/core/alerts.py) from the push senders; read and marked by the three `/api/alerts` routes. [Start-up](../../backend/core/startup.py) also fills `notification_email.cover_accepted` and `.cover_lost` on `users` from an old `cover_outcome` off. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -204,6 +208,7 @@ Every collection in this register is written only with the audit hook installed,
 | 2026-12-16 | 3.31 | Legacy dealer link writes (#363 review). Only this section was checked. |
 | 2026-12-16 | 3.32 | Writes to registered collections need the audit hook or a named opt-out (#324). Only this section was checked. |
 | 2026-12-16 | 3.33 | Dealer application records: `needs_info`, questions and answers, the draft's one-time link and code fields (#724, #727). Only that section was checked. |
+| 2026-12-17 | 3.34 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## Outside purchase records (#991)
 

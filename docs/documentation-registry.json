@@ -734,7 +734,10 @@
       "doc": "docs/architecture/notifications-architecture.md",
       "globs": [
         "backend/notifications/**",
-        "mobile/src/features/admin-notifications/**"
+        "mobile/src/features/admin-notifications/**",
+        "backend/core/alerts.py",
+        "mobile/src/features/alerts/**",
+        "mobile/src/redesign/AlertsPanel.tsx"
       ]
     },
     {

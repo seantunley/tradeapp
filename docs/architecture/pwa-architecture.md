@@ -246,6 +246,10 @@ A service worker that fails to register, and web push that fails to register aga
 
 The web app is served only by the static web Worker behind the gateway; `mobile/vercel.json` and the Vercel ignored-build script are removed. Its cache headers come from the web publisher, not the gateway.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+When a push arrives, the [service worker](../../mobile/public/sw.js) shows the generic notice as before and also posts `{type: "tradeapp-push"}` to every open window. The message carries nothing from the push. The app then reads its unread alert count (one small request). The notice still opens through `push/events/{id}`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -277,3 +281,4 @@ The web app is served only by the static web Worker behind the gateway; `mobile/
 | 2026-12-16 | 3.21 | Unknown addresses show the branded not-found page (#415). Only this paragraph was checked. |
 | 2026-12-16 | 3.22 | Service worker and web push registration failures are reported (#323). Only this section was checked. |
 | 2026-12-16 | 3.23 | Web hosting without Vercel (#1265). Only this section was checked. |
+| 2026-12-17 | 3.24 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |

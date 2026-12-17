@@ -572,6 +572,10 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 
 `docstore` refuses an insert, update, replace, delete or drop that would change something while no audit hook is installed (`UnauditedWrite`), inside the write's own transaction, so nothing lands. A write that changes nothing writes nothing and is not refused. The opt-out is named in the call: `allow_unaudited(reason)` for a whole process (the test suites) or `with unaudited(reason):` for one step. The owner job (`scripts/database_roles.py`) uses the second for its own record in `migrations`, because it never loads the server. Cost: one comparison in memory per write.
 
+## Alert centre and a switch for every push (#449, #1282)
+
+`alerts` is in [TX_COLLECTIONS](../../backend/docstore/runtime.py): it is written in the savepoint of the push notice it records. One row per dealer per notice; `_id` `<user>:<key>` is its only uniqueness. Reads filter on `user_id` (GIN equality) and sort by `created_at`, 30 rows at a time; the unread count filters `read: false`. Rows expire after 90 days through the in-process expiry list. The owner job must create the table before a restricted server serves this build. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -617,6 +621,7 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 | 2026-12-16 | 2.34 | A legacy dealer's first dealership: one conditional update matching every identity field (#363 review). Only this section was checked. |
 | 2026-12-16 | 2.35 | Writes refused with no audit hook; the owner job's named opt-out (#324). Only this section was checked. |
 | 2026-12-16 | 2.36 | Locks for needs information, the applicant's answer and the draft email commands (#724, #727). Only that paragraph was checked. |
+| 2026-12-17 | 2.37 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## Outside sale corrections (#991)
 
