@@ -553,6 +553,16 @@ it.each([false, true])("phone photo two warms after photo one unless data saver 
       expect(screen.queryByText(/Loading View/)).toBeNull();
       expect(screen.getByText("2 / 3")).toBeTruthy();
       expect(uris()).toEqual(photos);
+      await fireEvent.press(screen.getByLabelText("Next photo"));
+      expect(screen.getByText("2 / 3")).toBeTruthy();
+      expect(screen.queryByText(/Loading View/)).toBeNull();
+      await fireEvent.press(screen.getByLabelText("Previous photo"));
+      expect(screen.getByText("2 / 3")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Next photo"));
+      expect(await screen.findByText("Loading View 2…")).toBeTruthy();
+      await fireEvent(layers()[2], "load");
+      expect(screen.getByText("3 / 3")).toBeTruthy();
+      expect(screen.queryByText(/Loading View/)).toBeNull();
     }
   } finally {
     size.mockRestore();

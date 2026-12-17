@@ -181,6 +181,22 @@ beforeEach(() => {
 });
 
 describe("Home dashboard", () => {
+  it("shows the phone's own count while Waiting is pending and removes it on a dealership switch", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    try {
+      const page = await render(<HomeRedesign />);
+      const mine = mockPending.find(p => p.path.startsWith("/api/submissions/my"))!;
+      await act(async () => mine.resolve({ submissions: [car("early", 1), car("old", 1, { retracted: true })], truncated: true }));
+      const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
+      expect(label("mine")).toBe("Valuations in progress, 1+");
+      expect(label("available")).toBe("Cars available for cover, …");
+      mockActing = "D2";
+      await page.rerender(<HomeRedesign />);
+      expect(label("mine")).toBe("Valuations in progress, …");
+      await page.unmount();
+    } finally { desk.mockRestore(); }
+  });
+
   it("compares only positive open prices with saved offers and waits a full day for a first cover", () => {
     const sample = { dealer_offer_zar: 200, top_cover_zar: 150, highest_cover_zar: 300 };
     const result = followUps([

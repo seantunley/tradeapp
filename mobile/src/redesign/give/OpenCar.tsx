@@ -45,6 +45,17 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
     return uri ? [{ uri, label: p.label }] : [];
   });
 
+// Keep the visible picture's own number for short decodes. A new selection
+// remounts this timer, so a late load cannot name the wrong picture.
+function WaitingCounter({ number, label }: { number: string; label: string }) {
+  const [slow, setSlow] = useState(false);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 250);
+    return () => clearTimeout(timer);
+  }, []);
+  return <Text style={[s.count, s.detailCount]}>{slow ? `Loading ${label}…` : number}</Text>;
+}
+
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
 export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
   thumbnail?: string | null; warmNext?: boolean;
@@ -118,14 +129,17 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
         {thumbnail && at === 0 && !firstLoaded && hero !== "failed" ? (
           <Image source={{ uri: thumbnail }} resizeMode="contain" fadeDuration={0} aria-hidden style={StyleSheet.absoluteFill} />
         ) : null}
-        <PhotoStage {...stage} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={loaded} onState={setHero} />
+        <PhotoStage {...stage} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={loaded} onState={setHero}
+          renderCounter={preview?.arrowsOnPhoto ? previous => previous && warmNext
+            ? <WaitingCounter key={cur.uri} number={`${uris.indexOf(previous) + 1} / ${list.length}`} label={cur.label} />
+            : <Text style={[s.count, s.detailCount]}>{previous ? `Loading ${cur.label}…` : `${at + 1} / ${list.length}`}</Text>
+            : undefined} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
             {arrow(1, [s.round, preview && s.roundDark, { right: 10 }])}
           </>
         ) : null}
-        {preview?.arrowsOnPhoto ? <Text style={[s.count, s.detailCount]}>{hero === "loading" ? `Loading ${cur.label}…` : `${at + 1} / ${list.length}`}</Text> : null}
         {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
           <Maximize size={16} color={C.white} aria-hidden />
         </Pressable> : <Text style={s.count}>{caption(hero)}</Text>}

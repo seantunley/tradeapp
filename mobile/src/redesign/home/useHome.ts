@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { useAuth, type User } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
 import { type Cover } from "../vehicle/model";
@@ -107,6 +108,11 @@ export function useHome(worklist = true) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
+  const scope = JSON.stringify([user?.id, acting, agent]);
+  const generation = authGeneration();
+  const [early, setEarly] = useState<{
+    scope: string; generation: number; signal: AbortSignal; count: number; cut: boolean;
+  } | null>(null);
   const since = useLastVisit(worklist ? `${user?.id ?? ""}|${acting ?? ""}` : "");
   const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
@@ -117,6 +123,11 @@ export function useHome(worklist = true) {
     const owned = readMyVehicles(signal, auto).then(mineR => {
       if (signal.aborted) throw new Error("Cancelled");
       const mine = list(mineR).filter((s) => !s.retracted);
+      // The dashboard can count the dealer's own cars independently. Never
+      // publish a partial worklist or invent zeroes for the outstanding lists.
+      if (agent && !worklist && auto && generation === authGeneration()) {
+        setEarly({ scope, generation, signal, count: todo(mine, [], {}, null).length, cut: !!mineR.truncated });
+      }
       const ready = worklist ? readyCars(mine) : [];
       const amounts = receivedCovers(ready.slice(0, COVER_READS), signal).then(
         value => ({ value }), (error: unknown) => ({ error, value: {} as Record<string, Cover[]> }));
@@ -163,7 +174,9 @@ export function useHome(worklist = true) {
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
-    dealership: dealershipLabel(user, acting), scope: JSON.stringify([user?.id, acting, agent]), agent, since, data, error, loading, reload, items, now,
+    dealership: dealershipLabel(user, acting), scope, agent, since, data, error, loading, reload, items, now,
+    earlyMine: !data && !error && early?.scope === scope && early.generation === generation && !early.signal.aborted
+      ? early : null,
     calls, gives,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
     unreadLine: data?.detailsPending ? "Checking cover activity…" : data?.unread
