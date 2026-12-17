@@ -142,3 +142,36 @@ def test_topology_statuses_come_from_what_is_measured():
     assert out["api"]["source"].startswith("no app requests") and out["database"]["source"].startswith("Database probe")
     slow = measured_statuses(snap, [row("Kredo", 20, p95=3000)], th)
     assert slow["vehicle_reports"]["status"] == "degraded"       # nothing failed, but past the 2 s warning level
+
+
+def test_unconfigured_health_checks_never_construct_http_client(monkeypatch):
+    import asyncio
+    from core import operations_registry as registry
+
+    monkeypatch.setattr(registry, "_cache", None)
+    monkeypatch.delenv("OPS_HEALTH_ENDPOINTS", raising=False)
+    with patch.object(registry.httpx, "AsyncClient") as client:
+        readings = asyncio.run(registry.provider_health())
+        assert readings and all(row["status"] in ("unknown", "planned") for row in readings)
+        client.assert_not_called()
+
+
+def test_live_snapshot_starts_independent_probes_together(monkeypatch):
+    import asyncio
+
+    async def run():
+        started = asyncio.Event()
+
+        async def database():
+            await asyncio.wait_for(started.wait(), timeout=1)
+            return {"status": "failed"}
+
+        async def providers():
+            started.set()
+            return []
+
+        monkeypatch.setattr(operations, "database_probe", database)
+        monkeypatch.setattr(operations, "provider_health", providers)
+        await operations.collect()
+
+    asyncio.run(run())

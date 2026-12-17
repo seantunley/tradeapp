@@ -48,6 +48,36 @@ def test_dealer_image_reuse_keeps_authorisation_and_live_fields(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_giving_and_deadlines_reuse_sanitised_images_after_authorisation(monkeypatch):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+    mode = "application/json; thumbs=v1"
+    stream = io.BytesIO()
+    Image.new("RGB", (16, 16), "blue").save(stream, "JPEG")
+    image = "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode()
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"thumbnail": image}})
+        await db.cover_offers.insert_one({"id": "mine", "submission_id": "sub-b", "agent_user_id": "ua",
+                                          "agent_dealership_id": "DA", "status": "active", "price_zar": 250000,
+                                          "created_at": datetime.now(timezone.utc).isoformat()})
+        first = await api.get("/api/trading-desk/giving", headers={**a, "Accept": mode})
+        row, = first.json()["submissions"]
+        assert row["thumbnail"]
+        known = {"Accept": mode + "." + row["thumbnail_key"]}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"mileage": 123}})
+        for path in ("/api/trading-desk/giving", "/api/trading-desk/deadlines", "/api/trading-desk/deadlines?all=1",
+                     "/api/cover/mine?all=1"):
+            warm = await api.get(path, headers={**a, **known})
+            car, = warm.json()["submissions"]
+            assert car["mileage"] == 123 and car["thumbnail"] is None and car["thumbnail_key"] == row["thumbnail_key"]
+            assert (await api.get(path, headers=known)).status_code == 401
+
+    run(monkeypatch, scenario)
+
+
 def test_receiving_separates_recent_activity_from_highest_open_price(monkeypatch):
     monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
     monkeypatch.setenv("TRADING_DESK_DEALERSHIPS", "DB")

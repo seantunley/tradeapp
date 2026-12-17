@@ -15,7 +15,9 @@ export type Outcome = { order: Order } | { refused: [string, string] } | { unsur
 /** Look the attempt's order up by its key. Not found, or no answer, is still unsure: never a failure. */
 export async function findAttempt(a: Attempt): Promise<Outcome> {
   try {
-    const r: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(a.id)}`);
+    const r: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(a.id)}`, {
+      headers: { Accept: "application/json; view=summary" },
+    });
     return r?.order ? { order: r.order } : { unsure: true };
   } catch {
     return { unsure: true };
@@ -25,7 +27,10 @@ export async function findAttempt(a: Attempt): Promise<Outcome> {
 /** Send the attempt. A refusal (4xx) is final; a lost answer (no status, 408, 5xx) is looked up by its key. */
 export async function sendAttempt(a: Attempt): Promise<Outcome> {
   try {
-    const r: any = await apiFetch("/api/vin-reports/order", { method: "POST", body: JSON.stringify({ ...a.body, request_id: a.id }) });
+    const r: any = await apiFetch("/api/vin-reports/order", {
+      method: "POST", headers: { Accept: "application/json; view=summary" },
+      body: JSON.stringify({ ...a.body, request_id: a.id }),
+    });
     return { order: r?.order ?? { id: "", status: r?.async_pending ? "pending" : "completed" } };
   } catch (e) {
     return ambiguous(e) ? findAttempt(a) : { refused: refusal(e) };

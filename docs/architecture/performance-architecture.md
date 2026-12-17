@@ -125,7 +125,7 @@ An isolated fixture with 100 cars and 1,000 active offers reduced the count resu
 
 ## First photo change on phone web (#1230)
 
-[Gallery](../../mobile/src/redesign/give/OpenCar.tsx) waits for the visible photo before asking [PhotoStage](../../mobile/src/redesign/PhotoStage.tsx) to mount one adjacent display image. Only the phone detail galleries opt in. A browser reporting Data Saver, 2G or slow 2G keeps the previous behaviour. Hover and explicit navigation still determine direction. The gallery still uses Image.getSize for dimensions. A late first photo load retires the thumbnail even after the dealer has stepped forward. An early tap can still wait for the transfer. There is no background vehicle detail request, new cache or change to photo grants.
+[Gallery](../../mobile/src/redesign/give/OpenCar.tsx) waits for the first visible phone photo before asking [PhotoStage](../../mobile/src/redesign/PhotoStage.tsx) for its neighbour. After a real step, a ready selection on web can warm two pictures on reported 4G with at least 3 Mbps or no downlink estimate. Data Saver and 2G suppress speculative transfers. The gallery uses decoded dimensions where available and falls back to Image.getSize. A late first photo retires the thumbnail even after a step. An early tap can still wait for transfer. Photo grants are unchanged.
 
 In an isolated two-photo simulation with 128 KiB per image, 424 ms per load and 600 ms of viewing before Next, the remaining simulated network wait went from 424 ms to zero. Both paths used 256 KiB after Next. Stopping on the first photo used 128 KiB before and up to 256 KiB after. Device timing and actual image sizes vary.
 
@@ -160,6 +160,50 @@ With Declined finishing last, median local mock response creation and client pro
 ## Client performance sending stays best effort (#323)
 
 A failed client performance batch is dropped with no retry and no error report, so measurement never adds load. The code now says so (`silent-ok`) for the app's hidden-error check.
+
+## Where a dealer waits (#1302)
+
+The gateway exposes two Server-Timing intervals on allowlisted dealer GETs returning 200. Sign-in, public routes, errors and writes omit them. Compare admission and upstream time to the API response times in Operations. On web, use the sampled report milestones to distinguish response headers, receipt of the complete file and the browser viewer's load event. These intervals start together. Do not sum them or interpret the last one as proof of page paint.
+
+```mermaid
+flowchart TD
+    A[Open covering report] --> B[Verify dealer access and read report inputs]
+    B --> C[Hash content keys and report data]
+    C --> D{Valid private copy?}
+    D -->|Yes| E[Read and verify saved PDF]
+    D -->|No| F[Restore display images and render]
+    E --> G[Recheck identity, access and current inputs]
+    F --> G
+    G -->|Changed| H[Refuse stale copy]
+    G -->|Current| I[Return private PDF]
+```
+
+Isolated exercises on synthetic data provide a comparison of work, with no claim about hosted latency.
+
+| Work measured | Before | After |
+| --- | ---: | ---: |
+| Two gallery preparation passes for a saved report, six WebP photos and one repeated repair photo | 1,426,184 bytes read | 0 photo bytes read |
+| Home then Give Cover, ten identical thumbnail values, JSON plus Accept before compression | 502,271 bytes | 252,928 bytes |
+| Opening market card for 75 adverts, JSON | 6,464 bytes | 153 bytes |
+| Operations timing section with 16 groups, outside Performance | 3,854 bytes | 77 bytes |
+
+For the photo exercise, storage was in memory and only preparation and sanitisation were timed. Three-run median time fell from about 746 ms to below 1 ms for the saved copy. A cold build still read 611,256 photo bytes. The request also pays for permissions, database work, PDF storage, rendering on a miss and transfer. A simulated six-photo gallery with 128 KiB photos, 540 ms loads, a 600 ms first dwell and 300 ms onward steps removed 240 ms of remaining wait on the fourth photo. An early exit can spend one additional display transfer on a fast link.
+
+Measure first and repeated opens separately with the same car, account and device. Include data saver, stale grants, a price edit, a dealership switch, slow external calls and lost connectivity. Report median and tail timings with counts and bytes. A fresh deployment can cause the first request for each covering dealer to rebuild its copy.
+
+## Capacity checks for 20,000 cars (#1302)
+
+Use 100 dealerships with 200 cars each and two offers per car as a planning case. Test concentrated stock separately. Daily active users measure reach. Use concurrent starts and the rate of new searches to size bursts.
+
+| Check | What to watch |
+| --- | --- |
+| Home, 200 visits in one warm interval | The simulated store records 601 logical reads, including one shared make aggregate. The fixture checks dealership isolation. Above 5,000 matching cars or 25,000 placements the response can be partial. |
+| Waiting | The normal window holds 500 candidates plus one lookahead. Declined covers can return separately. Measure ranking cost and image bytes before enlarging any window. |
+| External listings | Same criteria share one in-flight read. The local path allows 50 simultaneous callers by default, including joiners, and 12 active searches, with two outbound requests per site at once and 600 outbound hops per hour. Measure completed, refused and abandoned work alongside queue and source time. |
+| Sign-in | Exercise password and second-factor peaks separately. Record hash queue refusals, pool wait, lock time and login p95. Preserve the hash cost and admission policy. |
+| Background work | Compare notification backlog age and throughput during commits. Check audit growth, scheduled copies and photo cache churn during a busy hour. |
+
+The capacity tests use simulated providers. The separate PostgreSQL fixture creates 20,000 synthetic submissions and 40,000 offers in a disposable schema and checks Home and Waiting reads. Run a separate staged workload with realistic media and multiple clients before setting capacity targets. Measure median, p95, failure rate and transferred bytes by operation and include concurrency, sample count, cache state and build. Before adding API replicas, coordinate any process-local budgets and paid lookup claims across instances.
 
 ## Revision history
 

@@ -6,6 +6,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { AppState } from "react-native";
 
 import { FRESH_MS, reloadGate } from "@/src/redesign/reloadGate";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { useScopedLoad } from "@/src/redesign/useScopedLoad";
 
 let mockVersion: unknown = "e1.aa";
@@ -34,6 +35,21 @@ beforeEach(() => {
 });
 
 describe("the gate", () => {
+  it("shares one immediate check across channels, with no reuse after the turn or a scope switch", async () => {
+    mockApiFetch.mockResolvedValueOnce({ version: "a.1", dealer_version: "b.2", activity_version: "c.3" } as any);
+    const reads = await Promise.all([
+      reloadGate().check("a"), reloadGate().check("b", "dealer_version"), reloadGate().check("c", "activity_version"),
+    ]);
+    expect(reads.map(r => r.v)).toEqual(["a.1", "b.2", "c.3"]);
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    const old = reloadGate().check("a");
+    bumpAuthGeneration();
+    const next = reloadGate().check("a");
+    expect((await old).v).toBeNull();
+    expect((await next).v).toBe("e1.aa");
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+  });
+
   it("is fresh only for the same key and version, recently, after a good load", async () => {
     const g = reloadGate();
     expect((await g.check("u1|")).fresh).toBe(false); // nothing loaded yet

@@ -246,6 +246,28 @@ def test_list_rows_carry_the_trade_and_retail_values_and_a_count_of_standing_cov
     assert "123457" not in json.dumps(waiting + given) and "uz" not in json.dumps(waiting + given)
 
 
+def test_given_skips_closed_cars_before_card_enrichment(monkeypatch):
+    from routes import cover
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal": {"done": True}}})
+        await db.cover_offers.insert_one({"id": "old", "submission_id": "sub-b", "agent_user_id": "ua",
+                                          "created_at": RECENT, "price_zar": 100000, "status": "active"})
+        original = cover._list_cards
+
+        async def checked(cars):
+            assert all(car["id"] != "sub-b" for car in cars)
+            return await original(cars)
+
+        monkeypatch.setattr(cover, "_list_cards", checked)
+        result = await api.get("/api/cover/mine", headers=auth(tokens["a"]))
+        result.raise_for_status()
+        assert all(row["id"] != "sub-b" for row in result.json()["submissions"])
+
+    run(monkeypatch, scenario)
+
+
 def test_large_home_batch_preserves_open_offers_and_identifies_failed_car(monkeypatch):
     from routes import cover
 

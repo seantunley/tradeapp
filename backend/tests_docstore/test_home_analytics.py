@@ -1,9 +1,229 @@
 """Home analytics through the authenticated route, plus deterministic SAST boundaries."""
+import asyncio
+from collections import Counter
 from datetime import datetime, timedelta
 
 from core.util import SAST
 from services import home_analytics as home
 from test_api_core import auth, pytestmark, run  # noqa: F401
+
+
+def test_home_read_capacity_and_cancellation():
+    class Pool:
+        idle = 2
+
+        async def get(self):
+            return self
+
+        def get_idle_size(self):
+            return self.idle
+
+    async def scenario():
+        pool = Pool()
+        pool.client = pool._pool = pool
+        order = []
+
+        async def read():
+            order.append("start")
+            await asyncio.sleep(0)
+            order.append("finish")
+            return 1
+
+        assert await home.home_reads(pool, read, read) == (1, 1)
+        assert order == ["start", "start", "finish", "finish"]
+        for transaction in (False, True):
+            order.clear()
+            pool.idle = 2 if transaction else 1
+            token = home.docstore._TX_CONN.set(object() if transaction else None)
+            try:
+                await home.home_reads(pool, read, read)
+            finally:
+                home.docstore._TX_CONN.reset(token)
+            assert order == ["start", "finish", "start", "finish"]
+
+        started, ended = asyncio.Event(), asyncio.Event()
+
+        async def slow():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                ended.set()
+
+        task = asyncio.create_task(home.home_reads(pool, read, slow))
+        await asyncio.wait_for(started.wait(), 1)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        assert ended.is_set()
+
+    asyncio.run(scenario())
+
+
+def test_simultaneous_dashboard_visits_share_one_aggregate(monkeypatch):
+    monkeypatch.setattr(home, "_make_cache", {})
+    start = datetime(2026, 12, 1, tzinfo=SAST)
+
+    class Leaderboard:
+        reads = 0
+
+        def find(self, query, fields):
+            assert query["seeking_cover"] is True and "dealer_id" not in fields
+            return self
+
+        def limit(self, n):
+            assert n == home.MAKE_LIMIT + 1
+            return self
+
+        async def to_list(self, n):
+            self.reads += 1
+            await asyncio.sleep(0)
+            return [{"make_name": "Ford", "created_at": start.isoformat()}]
+
+    async def scenario():
+        db = Leaderboard()
+        db.submissions = db
+        results = await asyncio.gather(*(home._makes(db, start, start + timedelta(days=1)) for _ in range(5)))
+        assert db.reads == 1 and results == [[{"name": "Ford", "count": 1}]] * 5
+        monkeypatch.setattr(home, "MAKE_LIMIT", 0)
+        home._make_cache.clear()
+        assert await home._makes(db, start, start + timedelta(days=1)) is None
+        assert await home._makes(db, start, start + timedelta(days=1)) is None
+        assert db.reads == 2
+
+    asyncio.run(scenario())
+
+
+def test_postgres_twenty_thousand_cars_and_forty_thousand_offers(monkeypatch):
+    """Real storage, private temporary test schema. Include setup in CI duration, never in the read timings."""
+    from time import perf_counter
+
+    monkeypatch.setattr(home, "_make_cache", {})
+
+    async def scenario(api, tokens, db):
+        from routes.cover import _LIST_FIELDS, _open_for_cover_query
+
+        now = datetime.now(SAST)
+        # Standalone clock for analytics, keeping every car inside the same reporting month.
+        report_now = now.replace(day=17, hour=12, minute=0, second=0, microsecond=0)
+        created = report_now - timedelta(days=1)
+        for start in range(0, 20000, 1000):
+            await db.submissions.insert_many([
+                {"id": f"scale-{i}", "dealership_id": f"group-{i % 100}", "make_name": "Fixture",
+                 "status": "pending", "seeking_cover": True, "created_at": created.isoformat()}
+                for i in range(start, start + 1000)])
+            await db.cover_offers.insert_many([
+                {"id": f"offer-{i}-{agent}", "agent_user_id": f"agent-{agent}", "submission_id": f"scale-{i}",
+                 "created_at": (created + timedelta(minutes=15 + agent)).isoformat(), "status": "active"}
+                for i in range(start, start + 1000) for agent in (0, 1)])
+        started = perf_counter()
+        for dealer in ("group-0", "group-99"):
+            result = await home.dashboard_summary(db, {"dealership_id": dealer}, report_now, 0)
+            elapsed = perf_counter() - started
+            assert not result["partial"]
+            assert result["current"]["vehicles"] == 200
+            assert result["current"]["average"] == 2
+            assert result["current"]["first_minutes"] == 15
+            assert result["makes"] == [{"name": "Fixture", "count": 20000}]
+            print(f"Home {dealer} {elapsed * 1000:.1f} ms")
+            started = perf_counter()
+        # Use the stock read's filter, projection and order with a deterministic clock.
+        from core import deals
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return report_now.astimezone(tz)
+
+        monkeypatch.setattr(deals, "datetime", Clock)
+        allowed = _open_for_cover_query(["group-0", "DB"])
+        started = perf_counter()
+        cars = await db.submissions.find(allowed, _LIST_FIELDS).sort("created_at", -1).limit(501).to_list(501)
+        print(f"Waiting first window {(perf_counter() - started) * 1000:.1f} ms")
+        assert len(cars) == len({car["id"] for car in cars}) == 501
+        assert all(car["dealership_id"] not in ("group-0", "DB") for car in cars)
+
+    run(monkeypatch, scenario)
+
+
+def test_twenty_thousand_cars_two_hundred_visits_and_skew(monkeypatch):
+    """Exercise the real summary with bounded logical reads. This is not a PostgreSQL timing test."""
+    now = datetime(2026, 12, 17, 12, tzinfo=SAST)
+    created = (now - timedelta(days=1)).isoformat()
+    placed = (now - timedelta(days=1) + timedelta(minutes=15)).isoformat()
+    monkeypatch.setattr(home, "_make_cache", {})
+    monkeypatch.setattr(home, "monotonic", lambda: 1.0)  # every visit in this test shares one cache interval
+
+    class Cursor:
+        def __init__(self, db, key, rows):
+            self.db, self.key, self.rows = db, key, rows
+
+        def limit(self, size):
+            self.cap = size
+            return self
+
+        async def to_list(self, n):
+            assert n == self.cap
+            await asyncio.sleep(0)
+            result = self.rows[:n]
+            self.db.reads[self.key] += 1
+            self.db.rows[self.key] += len(result)
+            return result
+
+    class Store:
+        def __init__(self):
+            self.submissions = self.cover_offers = self.client = self._pool = self
+            self.reads, self.rows = Counter(), Counter()
+            self.cars = [{"id": str(i), "created_at": created} for i in range(20000)]
+            self.makes = [{"created_at": created, "make_name": "Ford"} for _ in self.cars]
+
+        async def get(self):
+            return self
+
+        def get_idle_size(self):
+            return 2
+
+        def find(self, query, fields):
+            if query.get("seeking_cover"):
+                assert set(fields) == {"_id", "make_name", "created_at", "submitted_at"}
+                return Cursor(self, "makes", self.makes)
+            if "submission_id" in query:
+                ids = query["submission_id"]["$in"]
+                assert len(ids) == 200
+                if "updated_at" in query:
+                    changes = [{"submission_id": ids[0], "price_zar": 1100, "created_at": placed,
+                                "updated_at": now.isoformat(), "history": [{"at": placed, "price_zar": 1000}]}]
+                    return Cursor(self, "changes", changes)
+                return Cursor(self, "offers", [{"submission_id": sid, "created_at": placed} for sid in ids for _ in range(2)])
+            dealer = query["$and"][0]["dealership_id"]
+            assert fields == home.CAR_FIELDS
+            if dealer == "large":
+                return Cursor(self, "cars", self.cars[:5001])
+            start = int(dealer) * 200
+            return Cursor(self, "cars", self.cars[start:start + 200])
+
+    async def scenario():
+        db = Store()
+        for start in range(0, 200, 10):
+            dealers = [str(n % 100) for n in range(start, start + 10)]
+            visits = await asyncio.gather(*(home.dashboard_summary(db, {"dealership_id": dealer}, now, 0)
+                                            for dealer in dealers))
+            for dealer, result in zip(dealers, visits, strict=True):
+                assert not result["partial"] and not result["revisions_partial"]
+                assert result["makes"] == [{"name": "Ford", "count": 20000}]
+                assert result["current"]["vehicles"] == 200 and result["current"]["average"] == 2
+                assert result["current"]["first_minutes"] == 15
+                assert [r["id"] for r in result["revisions"]] == [str(int(dealer) * 200)]
+        assert db.reads == {"makes": 1, "cars": 200, "offers": 200, "changes": 200}
+        assert db.rows == {"makes": 20000, "cars": 40000, "offers": 80000, "changes": 200}
+        large = await home.dashboard_summary(db, {"dealership_id": "large"}, now, 0)
+        assert large["partial"] and "current" not in large and "revisions" not in large
+        assert db.reads == {"makes": 1, "cars": 201, "offers": 200, "changes": 200}
+        assert db.rows["cars"] == 45001
+
+    asyncio.run(scenario())
 
 
 def test_calendar_comparisons_and_revisions():

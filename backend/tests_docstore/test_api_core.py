@@ -49,6 +49,12 @@ def run(monkeypatch, scenario):
             return await scenario(api, tokens, db)
         finally:
             await api.aclose()
+            # The in-process client has no lifespan worker. Let after-commit delivery finish
+            # before taking the schema's exclusive locks (concurrent writes can deadlock DROP).
+            from core import notify_outbox
+            loop = asyncio.get_running_loop()
+            while pending := [t for t in notify_outbox._BACKGROUND if t.get_loop() is loop and not t.done()]:
+                await asyncio.gather(*pending)
             pool = await client._pool.get()
             async with pool.acquire() as c:
                 await c.execute(f'DROP SCHEMA IF EXISTS "{db._schema}" CASCADE')

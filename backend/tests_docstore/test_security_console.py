@@ -282,12 +282,14 @@ def test_overview_counts_are_exact_and_paging_skips_no_tied_findings(monkeypatch
 
 def test_concurrent_actions_and_stale_sessions(monkeypatch):
     async def scenario(api, tokens, db):
-        both = await asyncio.gather(api.post(f"{USERS}/ua/lock", headers=strong(), json=CONFIRM),
-                                    api.post(f"{USERS}/ua/sign-out", headers=strong(), json=CONFIRM))
+        session = strong()
+        both = await asyncio.gather(api.post(f"{USERS}/ua/lock", headers=session, json=CONFIRM),
+                                    api.post(f"{USERS}/ua/sign-out", headers=session, json=CONFIRM))
         user = await db.users.find_one({"id": "ua"}, {"_id": 0})
         audited = await db.audit_events.count_documents({"event": {"$in": ["security.lock", "security.sign-out"]}})
-        await db.users.update_one({"id": "adm"}, {"$set": {"sessions_valid_from": time.time() + 1}})
-        stale = (await api.post(f"{USERS}/ua/unlock", headers=strong(), json=CONFIRM)).status_code
+        # Replay the accepted token after revocation, regardless of how long the write takes.
+        await db.users.update_one({"id": "adm"}, {"$set": {"sessions_valid_from": time.time()}})
+        stale = (await api.post(f"{USERS}/ua/unlock", headers=session, json=CONFIRM)).status_code
         return [r.status_code for r in both], user, audited, stale
 
     both, user, audited, stale = with_governance(monkeypatch, scenario)

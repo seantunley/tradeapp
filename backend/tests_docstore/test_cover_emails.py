@@ -100,7 +100,10 @@ def test_feed_ending_email_goes_once_the_day_before_the_car_leaves_the_feed(monk
     async def scenario(api, tokens, db):
         await _install(api)
         await _switch_email_on(db)
-        none_due = await feed_ending.once()
+        # A quiet pass should never open the delivery register.
+        with monkeypatch.context() as idle:
+            idle.setattr("notifications.deliveries", None)
+            none_due = await feed_ending.once()
         loaded = (datetime.now(timezone.utc) - timedelta(days=13, hours=12)).isoformat()
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": loaded}})
         first, again = await feed_ending.once(), await feed_ending.once()

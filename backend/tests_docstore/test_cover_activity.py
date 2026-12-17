@@ -5,6 +5,48 @@ from core.cover_activity import COVER_HISTORY_CAP, latest_revision
 from test_api_core import auth, pytestmark, run  # noqa: F401
 
 
+def test_cover_controls_and_small_books_skip_redundant_reads(monkeypatch):
+    import docstore
+
+    async def scenario(api, tokens, db):
+        await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"cover_revision": 3}})
+        await db.cover_offers.insert_many([
+            {"id": uid, "submission_id": "sub-b", "agent_user_id": uid, "status": status, "price_zar": price}
+            for uid, status, price in [("ua", "active", 85000), ("higher", "active", 90000),
+                                       ("winner", "accepted", 80000), ("old", "closed", 125000)]
+        ])
+        await db.user_media.insert_one({"id": "ua", "profile_pic": {
+            "display": {"key": "display/" + "a" * 40, "type": "image/webp"}}})
+        calls = []
+        find = docstore.Collection.find
+
+        def spy(self, *args, **kwargs):
+            calls.append(self.name)
+            return find(self, *args, **kwargs)
+
+        monkeypatch.setattr(docstore.Collection, "find", spy)
+        path = "/api/cover/submissions/sub-b"
+        agent, owner = auth(tokens["a"]), auth(tokens["b"])
+        meta = await api.get(path + "?meta=1", headers=agent)
+        assert meta.status_code == 200, meta.text
+        assert not {"report_orders", "stored_documents"} & set(calls)
+        assert set(meta.json()) == {"my_cover", "cover_revision", "can_place_cover"}
+        assert meta.json()["my_cover"]["id"] == "ua" and meta.json()["cover_revision"] == 3
+        detail = (await api.get(path, headers=agent)).json()
+        assert meta.json() == {k: detail[k] for k in meta.json()}
+        assert (await api.get(path + "?meta=1", headers=owner)).status_code == 403
+        calls.clear()
+        result = (await api.get("/api/submissions/sub-b/covers", headers=owner)).json()
+        assert result["counts"] == {"open": 2, "all": 4}
+        assert [c["id"] for c in result["covers"]] == ["higher", "ua", "winner", "old"]
+        assert "/sub-b/people/ua/photos/" in result["covers"][1]["agent_profile_pic"]
+        assert calls.count("user_media") == 1
+        assert calls.count("cover_offers") == 1
+
+    run(monkeypatch, scenario)
+
+
 def test_activity_excludes_renewals_and_refuses_to_guess_legacy_or_capped_history():
     placed = "2026-12-01T08:00:00+00:00"
     revised = "2026-12-01T09:00:00+00:00"

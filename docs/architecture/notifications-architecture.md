@@ -468,6 +468,10 @@ Catalogue messages, guest invitations and direct mail share the TradeApp header 
 
 The server downsizes the packaged app logo once per process. Postmark carries the PNG as an inline attachment and SMTP pairs it with the HTML in a related MIME part. The preview alone uses a data URL. There is no hosted image request. Clients hiding images can still read the brand in the alternative text and signature.
 
+## Avoiding duplicate delivery work (#1302)
+
+An empty feed-expiry pass finishes before querying delivery history. Commits wake the existing notification worker. Multiple commits can share that wake-up because the durable rows retain the individual notices, leases and retry state. Mixed batches can run one ordered push stream alongside one ordered stream for other channels. Transactional and fallback drains stay serial. Later arrivals wait for the next pass. Verify by committing during a send, then inspecting each row’s delivery outcome.
+
 ## Revision history
 
 | Date | Change | Source |

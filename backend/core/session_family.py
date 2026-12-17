@@ -26,9 +26,13 @@ person signs in again once (the owner's decision, 9 Dec 2026). No old token can 
 """
 from __future__ import annotations
 
+import asyncio
 import secrets
 import time
 from typing import Optional
+from weakref import WeakValueDictionary
+
+import docstore
 
 from fastapi import HTTPException
 
@@ -63,20 +67,52 @@ async def begin(fid: str, user_id: str, sid: str, ttl: int, amr, auth_time: floa
                                           "revoked_at": None, "revoked_reason": None}, join_transaction=True)
 
 
+# A screen can start many independent GETs as the same five-second live answer expires. Serialize
+# only those misses, per family and event loop. No tasks outlive a request and idle locks disappear.
+_readers: WeakValueDictionary = WeakValueDictionary()
+_cache_epoch = object()
+
+
+def _forget(fid: str) -> None:
+    global _cache_epoch
+    _live.pop(fid, None)
+    # A DB read started before a local revocation must not refill the cache after it. Unrelated reads
+    # already in flight can still answer their caller but will simply skip filling that time.
+    _cache_epoch = object()
+
+
+def _recent(fid: str, user_id: str) -> bool:
+    hit = _live.get(fid)
+    now = _now()
+    return bool(hit and hit[1] == user_id and 0 <= now - hit[0] < LIVE_CACHE_S and now <= hit[2])
+
+
 async def check_live(fid: str, user_id: str, refused: str, *, fresh: bool = False) -> None:
     """Every authenticated request: the family exists, is the person's, has not been revoked and has not run past its idle
-    deadline. Raises 401. `fresh` (a request that writes): never from the cache."""
-    now = _now()
-    hit = _live.get(fid)
-    if not fresh and hit and hit[1] == user_id and now - hit[0] < LIVE_CACHE_S and now <= hit[2]:
+    deadline. Raises 401. Writes and transaction-bound rechecks always use their own database connection."""
+    if fresh or docstore._TX_CONN.get() is not None:
+        # Never wait behind a reader that might need the connection or a row lock this transaction holds.
+        await _check_row(fid, user_id, refused)
         return
+    if _recent(fid, user_id):
+        return
+    key = (asyncio.get_running_loop(), fid)
+    gate = _readers.setdefault(key, asyncio.Lock())
+    async with gate:
+        if not _recent(fid, user_id):
+            await _check_row(fid, user_id, refused)
+
+
+async def _check_row(fid: str, user_id: str, refused: str) -> None:
+    started, marker = _now(), _cache_epoch
     row = await db.session_families.find_one({"id": fid}, {"_id": 0, "user_id": 1, "revoked_at": 1, "deadline": 1})
-    if not row or row.get("revoked_at") or row.get("user_id") != user_id or now > float(row.get("deadline") or 0):
-        _live.pop(fid, None)
+    if not _live_enough(row, _now()) or row.get("user_id") != user_id:
+        _forget(fid)
         raise HTTPException(401, refused)
-    if len(_live) > 5000:  # a bound, not a policy: the busiest servers hold a few hundred
-        _live.clear()
-    _live[fid] = (now, user_id, float(row.get("deadline") or 0))
+    if marker is _cache_epoch and docstore._TX_CONN.get() is None:
+        if len(_live) > 5000:
+            _live.clear()
+        _live[fid] = (started, user_id, float(row.get("deadline") or 0))
 
 
 def _live_enough(row: Optional[dict], now: float) -> bool:
@@ -149,7 +185,7 @@ async def revoke(fid: Optional[str], reason: str, *, strict: bool = False, user_
     say it did not happen."""
     if not fid:
         return
-    _live.pop(fid, None)
+    _forget(fid)
     try:
         where = {"id": fid, **({"user_id": user_id} if user_id else {})}
         row = await db.session_families.find_one(where, {"_id": 0, "user_id": 1})
@@ -163,3 +199,5 @@ async def revoke(fid: Optional[str], reason: str, *, strict: bool = False, user_
             raise
         from core.config import logger
         logger.warning("Could not revoke a session family (%s)", reason, exc_info=True)
+    finally:
+        _forget(fid)

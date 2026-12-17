@@ -284,3 +284,20 @@ def test_a_suspended_dealership_blocks_members_whatever_their_own_flag(monkeypat
 
     session, signin = run(monkeypatch, scenario)
     assert session == 401 and signin in (401, 403)
+
+
+def test_group_editor_choices_are_projected_scoped_and_admin_only(monkeypatch):
+    async def scenario(api, tokens, db):
+        adm = auth(tokens["admin"])
+        path = "/api/admin/dealers?group_choices=true"
+        assert (await api.get(path, headers=auth(tokens["a"]))).status_code == 403
+        listing = (await api.get(path, headers=adm)).json()["dealers"]
+        assert sorted(listing, key=lambda row: row["id"]) == [
+            {"id": "ua", "email": "a@example.com"}, {"id": "ub", "email": "b@example.com"}]
+        assert (await api.get(path + "&dealership_id=DB", headers=adm)).json()["dealers"] == [
+            {"id": "ub", "email": "b@example.com"}]
+        await db.users.update_one({"id": "ua"}, {"$set": {"archived_at": "2026-12-17T10:00:00Z"}})
+        assert (await api.get(path + "&include_archived=true", headers=adm)).json()["dealers"] == [
+            {"id": "ub", "email": "b@example.com"}]
+
+    run(monkeypatch, scenario)

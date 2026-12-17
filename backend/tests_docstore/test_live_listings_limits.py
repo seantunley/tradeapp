@@ -112,6 +112,8 @@ def test_the_client_ignores_proxy_settings_and_hosts_are_kept_by_kind():
 
 def test_admission_failures_remembered_and_cancellation(monkeypatch):
     monkeypatch.setattr(ll, "MAX_SEARCHES_IN_FLIGHT", 1)
+    # Exercise refusal with all capacity occupied. The normal waiting room can now take the second search.
+    monkeypatch.setattr(ll, "MAX_SEARCHES_WAITING", 0)
     started, cancelled, calls = [], [], []
 
     async def slow(make, model, c):
@@ -152,6 +154,85 @@ def test_rows_are_capped_per_site_after_the_pages_are_joined(monkeypatch):
     monkeypatch.setitem(ll._FETCH, "carscoza", many)
     out = asyncio.run(ll.search("carscoza", "Toyota", "Corolla", Y))
     assert out["read"] == ll.MAX_ROWS == len(out["listings"]) and out["total_on_site"] == 500
+
+
+def test_shortened_card_deadline_does_not_poison_the_interactive_read(monkeypatch):
+    monkeypatch.setattr(ll, "CARD_WAIT_S", 0.2)
+    monkeypatch.setattr(ll, "DEADLINE_S", 0.25)
+    calls = []
+
+    async def fetch(make, model, criteria):
+        calls.append(model)
+        if len(calls) == 1:
+            await asyncio.sleep(1)
+        return [], 0
+
+    monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
+
+    async def scenario():
+        slots = asyncio.Semaphore(0)
+        ll._slots.set(slots)
+        asyncio.get_running_loop().call_later(0.14, slots.release)
+        card = await ll.search("carscoza", "Toyota", "Corolla", Y, card=True)
+        assert card["reason"] == "busy" and not ll._failed
+        assert (await ll.search("carscoza", "Toyota", "Corolla", Y))["status"] == "ok"
+        assert calls == ["Corolla", "Corolla"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("same_user", [True, False])
+def test_an_exhausted_creator_cannot_refuse_another_dealers_search(monkeypatch, same_user):
+    monkeypatch.setattr(net, "USER_SEARCHES", (1, 600))
+    monkeypatch.setattr(net, "DEALERSHIP_SEARCHES", (1, 600))
+    net.charge_search("used", "spent")
+    calls = []
+
+    async def fetch(make, model, criteria):
+        calls.append(model)
+        return [], 0
+
+    monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
+
+    def ask(user, dealer):
+        return ll.search("carscoza", "Toyota", "Corolla", Y, user_id=user, dealership_id=dealer)
+
+    async def scenario():
+        refused, valid = await asyncio.gather(
+            ask("used", "free") if same_user else ask("fresh", "spent"), ask("other", "available"))
+        assert refused["reason"] == "busy" and valid["status"] == "ok"
+        assert calls == ["Corolla"] and not net._reserved
+        assert not net._budgets.get("user:fresh") and not net._budgets.get("dealership:free")
+        assert len(net._budgets["user:other"]) == len(net._budgets["dealership:available"]) == 1
+
+    asyncio.run(scenario())
+
+
+def test_waiting_creator_reserves_the_last_allowance_without_spending_it(monkeypatch):
+    monkeypatch.setattr(net, "DEALERSHIP_SEARCHES", (1, 600))
+
+    async def fetch(make, model, criteria):
+        return [], 0
+
+    monkeypatch.setitem(ll._FETCH, "carscoza", fetch)
+
+    def ask(model, user, dealer):
+        return ll.search("carscoza", "Toyota", model, Y, user_id=user, dealership_id=dealer)
+
+    async def scenario():
+        slots = asyncio.Semaphore(0)
+        ll._slots.set(slots)
+        first = asyncio.create_task(ask("Corolla", "one", "group"))
+        await asyncio.sleep(0)
+        assert (await ask("Auris", "two", "group"))["reason"] == "busy"
+        assert not net._budgets and len(ll._inflight) == 1
+        slots.release()
+        results = await asyncio.gather(first, ask("Auris", "three", "other"))
+        assert all(result["status"] == "ok" for result in results)
+        assert not net._reserved and not net._budgets.get("user:two")
+        assert len(net._budgets["dealership:group"]) == 1
+
+    asyncio.run(scenario())
 
 
 def test_only_the_searched_car_counts_and_unknown_criteria_are_marked(monkeypatch):

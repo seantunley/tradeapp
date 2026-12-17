@@ -7,6 +7,7 @@ import * as economy from "@/src/features/operations/economy";
 import * as tokens from "@/src/redesign/tokens";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
+import { readDealerList } from "@/src/redesign/submissions/listThumbnails";
 import { dashboardCars, dealBreakdown } from "@/src/redesign/home/dashboardModel";
 import { followUps } from "@/src/redesign/home/dashboardAnalytics";
 import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
@@ -217,6 +218,16 @@ describe("Home dashboard", () => {
     await render(<HomeRedesign />);
     expect(screen.getByText("Show analytics")).toBeTruthy();
     expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
+  });
+
+  it("marks the ring as a lower bound when analytics are capped without refetching History", async () => {
+    await render(<HomeRedesign />);
+    const day = sastDay(Date.now());
+    await act(async () => mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics")
+      ? { day, month: day.slice(0, 7), makes: [], partial: true }
+      : { submissions: [], truncated: false })));
+    expect(screen.getByTestId("dashboard-deals").props.accessibilityLabel).toBe("Deals done, Last 30 days, 0+");
+    expect(mockApiFetch.mock.calls.some(([path]) => path.startsWith("/api/history"))).toBe(false);
   });
 
   it("defaults to 30 SAST days and switches to this month and back without refetching", async () => {
@@ -792,6 +803,32 @@ describe("Home screen", () => {
     await answer(2, 0);
     expect(screen.getByText("2 cars with covers to review")).toBeTruthy();
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
+  });
+
+  it("offers Home images to Give cover but takes fresh personal rows and visit state from the server", async () => {
+    mockView = "worklist";
+    await render(<HomeRedesign />);
+    const waiting = "a".repeat(32), given = "b".repeat(32);
+    const image = "data:image/jpeg;base64,YQ==";
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach(p => {
+        const key = p.path === "/api/cover/mine" ? given : p.path === "/api/cover/submissions?worklist=1" ? waiting : null;
+        p.resolve({ submissions: key ? [{ id: key, thumbnail_key: key, thumbnail: image, mileage: 10 }] : [] });
+      });
+    });
+    const signal = new AbortController().signal;
+    for (const [group, path, key] of [
+      ["waiting", "/api/cover/submissions?worklist=1&personal=1&visit=1", waiting],
+      ["given", "/api/cover/mine", given],
+    ] as const) {
+      const result = readDealerList(path, "thumbnail", signal, group);
+      expect(mockApiFetch).toHaveBeenLastCalledWith(path, expect.objectContaining({
+        headers: { Accept: "application/json; thumbs=v1." + key },
+      }));
+      mockPending.pop()!.resolve({ submissions: [{ id: key, thumbnail_key: key, thumbnail: null, mileage: 20 }], last_visit_at: iso(NOW) });
+      expect(await result).toEqual({ submissions: [{ id: key, thumbnail: image, mileage: 20 }], last_visit_at: iso(NOW) });
+    }
   });
 
   it("loads standing covers for Home and shows their status after a car leaves the feed", async () => {

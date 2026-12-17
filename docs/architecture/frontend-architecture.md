@@ -760,6 +760,18 @@ Desktop: Alerts sits under Valuation History in the [sidebar](../../mobile/src/r
 
 The web app loads some screens' code only when they open. When a newer web version is published while a tab is open, that tab can ask for a file of its own version. The publisher keeps earlier versions' files for 14 days, so the file is normally still there. If it is missing or comes from another build, the [error screen](../../mobile/src/components/feedback/ErrorBoundary.tsx) recognises the loading error (`isStaleCode`) and reloads the page once onto the current version instead of showing "Something went wrong". The reload is noted in the tab's session storage and happens at most once a minute, so it can't loop; without session storage it never reloads and shows the error as before. Each such reload is reported as an unhandled error with its action named. Any other error shows the error screen as before. Cost: none until it happens; then one page load.
 
+## Shared screen and gallery reads (#1302)
+
+Concurrent panels can use the same change response in one synchronous turn. Each channel still checks its own version, key and age. A later visit starts a new check. The request layer shares the credential read in a burst and a small allowlist of identical GETs with independent cancellation and results. Explicit headers, visits and writes keep their own requests.
+
+Home and Give Cover share thumbnail fingerprints within the current sign-in and acting dealership. Give Cover still asks for the ranked list and records visits. The VIN report form requests confirmation fields and the two VIN lists request summaries. Detail opens still fetch authorised content separately. Market tiles join identical pending requests in the same session and can consume compact figures or the previous advert rows.
+
+[photoPlan.ts](../../mobile/src/redesign/photoPlan.ts) supplies the adjacent display choices. A fast web connection can request a second neighbour after a real step and a ready selection. A covered gallery suspends new loads. [usePhotoWait.ts](../../mobile/src/utils/usePhotoWait.ts) measures visible selections only. Signed URL changes remove obsolete photo state. Give Cover and History also finish sampled navigation attempts.
+
+## Long histories and session timers (#1302)
+
+History builds its search fields once per dataset. The trading desk shares the next deadline timer. Superseded vehicle reads are cancelled and a cover control refresh can request metadata only. The session warning countdown updates while visible. Incomplete dashboard totals carry a lower-bound marker even when the current vehicle list fits.
+
 ## Revision history
 
 | Date | Version | Change |

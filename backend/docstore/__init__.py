@@ -1020,18 +1020,26 @@ class Collection:
     async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None,
                            tbl: Optional[str] = None) -> list[dict]:
         """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
-        batch = max(need * 2, 200)
+        # A window of 500 cars and a lookahead row used to transfer up to 1,002 thumbnails.
+        # Keep a smaller first batch for media pages. An inexact SQL filter can still need
+        # later rows, so keep the ordered, lossless recheck and advance by rows examined.
+        media = isinstance(proj, dict) and proj.get("thumbnail") == 1
+        batch = max(need, 32) if media else max(need * 2, 200)
         args = list(args)
         col = _read_col(proj, flt, spec, args, tbl)
-        sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
         out: list[dict] = []
         offset = 0
         while len(out) < need:
+            sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
             rows = await c.fetch(sql, *args, offset)
             out += [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
             if len(rows) < batch:
                 break
             offset += batch
+            if media:
+                # Refill a shortfall without fetching another whole page. If many candidates
+                # fail the lossless check, retain a substantial batch instead of walking by ones.
+                batch = max(need - len(out), min(need, 64), 32)
         return out[:need]
 
     # ---- reads

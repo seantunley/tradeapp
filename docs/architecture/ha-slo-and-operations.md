@@ -209,6 +209,20 @@ A [make ranking](../../backend/core/make_popularity.py) failure can leave Most t
 
 Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A failure leaves that car's earlier list photo in place and is logged; nothing on the request path waits for it.
 
+## Interpreting compact Operations reads (#1302)
+
+An empty client_performance.rows array on a wall or client_timings=false request is intentional. It cannot establish that the service is idle or healthy. Read Performance detail for the local timing distribution and keep the instance identifier with it. Continue to verify availability independently of the optional client sample.
+
+## Capacity before multiple API instances (#1302, proposed)
+
+Treat one API process as the current boundary for admission, change signals and several caches. Scaling CPU and memory can help rendering or hashing. It cannot coordinate independent processes. Verify these changes in an isolated deployment before routing traffic across instances.
+
+1. Run market reads through one logical dispatcher with shared per-site concurrency, hourly budgets, backoff, key deduplication, cancellations and a deadline. Use a short-lived, shared result cache only for permitted public fields. Keep comparison and vehicle access in the API. Load shed on loss of coordination. Never bypass a site's refusal.
+2. Use a shared store for read limits, threat windows, change versions and revocation signals. Retain durable claims, fencing and idempotency for billable work in PostgreSQL. Validate one outcome after retries, worker death and completion on another instance.
+3. Keep the API stateless for list pages. Use stable cursors and a compact indexed list representation, followed by authorised image reads for the visible page. Test personal ordering, redo priority, filter changes, skipped and repeated IDs, and grant revocation. Keep dashboard totals independent of the loaded page.
+4. Reserve separate bounded capacity for interactive requests, hash work, PDF rendering, provider jobs and scheduled copies. Budget connections as replicas × workers × pool size plus separate workers, maintenance and operator reserve. Measure pool queue time before changing that budget.
+5. Rehearse 200 visits spread across a workday, 20 arrivals together and an exceptional 200-way burst. Include slow sources, uneven dealers, cold caches, real-sized images and a worker restart. Compare p50, p95, errors, refusals, incomplete results, bytes and unit costs. A second instance must not double supplier allowances, miss a logout or expose another dealer's data.
+
 ## Revision history
 
 | Date | Change |

@@ -120,8 +120,11 @@ async def _pipeline(conn, db, start, stop):
                count(*) FILTER (WHERE doc->>'status'='rejected') AS rejected
         FROM {db['billing_charges']._tbl}
         WHERE doc->>'at' >= $1 AND doc->>'at' < $2 GROUP BY 1""", start, stop)
+    # Check for the optional webhook table once alongside the aggregate, including an empty ledger.
+    deliveries = db["billing_webhook_deliveries"]._tbl
     backlog = dict(await conn.fetchrow(f"""
-        SELECT count(*) FILTER (WHERE doc->>'status'='pending') AS pending,
+        SELECT to_regclass($4::text) IS NOT NULL AS has_register,
+               count(*) FILTER (WHERE doc->>'status'='pending') AS pending,
                min(doc->>'at') FILTER (WHERE doc->>'status'='pending') AS oldest,
                count(*) FILTER (WHERE doc->>'status'='rejected') AS rejected,
                min(doc->>'at') FILTER (WHERE doc->>'status'='rejected') AS oldest_rejected,
@@ -130,10 +133,8 @@ async def _pipeline(conn, db, start, stop):
                count(*) FILTER (WHERE doc->'late'->>'state'='refused') AS late_failed,
                count(*) FILTER (WHERE doc->'late'->>'state'='sent'
                   AND doc->'late'->>'at' >= $2 AND doc->'late'->>'at' < $3) AS carried
-        FROM {db['billing_charges']._tbl}""", MAX_ATTEMPTS, start, stop))
-    # The webhook handler creates this table lazily on the first delivery.
-    deliveries = db["billing_webhook_deliveries"]._tbl
-    has_register = await conn.fetchval("SELECT to_regclass($1::text) IS NOT NULL", deliveries)
+        FROM {db['billing_charges']._tbl}""", MAX_ATTEMPTS, start, stop, deliveries))
+    has_register = backlog.pop("has_register")
     hooks = dict(await conn.fetchrow(f"""
         SELECT count(*) AS received, max(doc->>'at') AS latest,
                count(*) FILTER (WHERE doc->>'type' = 'invoice.created') AS created,

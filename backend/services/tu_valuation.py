@@ -216,8 +216,12 @@ def _answered(row: dict) -> bool:
 async def recent_quotes(canonical: dict) -> list[dict]:
     """Fresh answers for the same user, dealership and lookup inputs, including definite misses, newest first: the
     caller reuses the newest that fits the car's M&M code (#1120)."""
-    rows = await db.tu_lookup_log.find(
-        canonical, {"_id": 0}).sort("timestamp", -1).to_list(50)
+    # The filter still matches every original input. Only decision and response fields leave storage.
+    fields = {"_id": 0, **dict.fromkeys((
+        "id", "timestamp", "source", "dealership_id", "mm_code", "mm_used", "trade", "retail",
+        "list_price", "result_code", "result_description", "make", "model", "derivative", "year", "fetched_at",
+    ), 1)}
+    rows = await db.tu_lookup_log.find(canonical, fields).sort("timestamp", -1).to_list(50)
     now = datetime.now(timezone.utc)
     return sorted((r for r in rows if _fresh(r, now) and _answered(r)),
                   key=lambda r: _at(r.get("timestamp")), reverse=True)
@@ -236,7 +240,8 @@ async def lookup_lock(user_id, dealership_id, payload):
     ponytail: per-process lock; a shared lock (advisory lock) if the backend runs more than one replica."""
     key = (user_id, dealership_id, clean_vin(getattr(payload, "vin", "") or ""),
            (getattr(payload, "reg", "") or "").strip().upper(), int(getattr(payload, "mileage", 0) or 0),
-           getattr(payload, "manufacture_year", None), (getattr(payload, "condition", "") or "G").strip().upper(),
+           # An omitted year may resolve to an explicit one, and an unknown condition to G.
+           # Serialise variants, but recent_quotes still checks the exact resolved year and condition.
            getattr(payload, "guide_year", None), getattr(payload, "guide_month", None))
     entry = _locks.setdefault(key, [asyncio.Lock(), 0])
     entry[1] += 1

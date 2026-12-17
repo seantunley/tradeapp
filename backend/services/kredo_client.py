@@ -49,6 +49,12 @@ class _CachedToken:
     client_id: Optional[str] = None
 
 
+@dataclass
+class _CatalogueRead:
+    task: asyncio.Task
+    readers: int = 0
+
+
 class KredoAPIError(Exception):
     """Raised when Kredo returns a non-2xx we can't recover from.
 
@@ -93,6 +99,7 @@ class KredoClient:
         self.refresh_buffer_s = refresh_buffer_s
         self._token: Optional[_CachedToken] = None
         self._lock = asyncio.Lock()
+        self._catalogue_reads: dict[tuple, _CatalogueRead] = {}
         self._http = httpx.AsyncClient(
             base_url=self.base_url,
             timeout=httpx.Timeout(timeout_s, connect=5.0),
@@ -240,32 +247,41 @@ class KredoClient:
             raise KredoAPIError("VIN contains invalid characters (letters only A-Z excl. I/O/Q and digits)")
         return v
 
+    async def _catalogue(self, resource: str, **vehicle: str) -> dict[str, Any]:
+        """Share only overlapping, identical catalogue reads. No VIN, price, report or user data.
+        Discard both successes and failures once complete. The final reader to leave cancels the work."""
+        key = (resource, tuple(vehicle.items()))
+        read = self._catalogue_reads.get(key)
+        if read is None or read.task.done():
+            path = f"/public/vehicle_value/valuation/{resource}"
+            payload: dict[str, Any] = {"client_guid": self._guid()}
+            if vehicle:
+                payload["vehicle"] = vehicle
+            if len(self._catalogue_reads) >= 32:
+                return await self._post(path, payload)
+            read = self._catalogue_reads[key] = _CatalogueRead(asyncio.create_task(self._post(path, payload)))
+        read.readers += 1
+        try:
+            return await asyncio.shield(read.task)
+        finally:
+            read.readers -= 1
+            if not read.readers:
+                if self._catalogue_reads.get(key) is read:
+                    del self._catalogue_reads[key]
+                if not read.task.done():
+                    read.task.cancel()
+
     async def makes(self) -> dict[str, Any]:
-        return await self._post(
-            "/public/vehicle_value/valuation/makes",
-            {"client_guid": self._guid()},
-        )
+        return await self._catalogue("makes")
 
     async def models(self, make: str) -> dict[str, Any]:
-        return await self._post(
-            "/public/vehicle_value/valuation/models",
-            {"client_guid": self._guid(), "vehicle": {"make": make}},
-        )
+        return await self._catalogue("models", make=make)
 
     async def years(self, make: str, model: str) -> dict[str, Any]:
-        return await self._post(
-            "/public/vehicle_value/valuation/years",
-            {"client_guid": self._guid(), "vehicle": {"make": make, "model": model}},
-        )
+        return await self._catalogue("years", make=make, model=model)
 
     async def derivatives(self, make: str, model: str, year: str) -> dict[str, Any]:
-        return await self._post(
-            "/public/vehicle_value/valuation/derivative",
-            {
-                "client_guid": self._guid(),
-                "vehicle": {"make": make, "model": model, "year": str(year)},
-            },
-        )
+        return await self._catalogue("derivative", make=make, model=model, year=str(year))
 
     async def value(
         self,

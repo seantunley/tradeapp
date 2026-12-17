@@ -193,6 +193,7 @@ async def deadlines(
     page: int = Query(0, ge=0, le=200),
     limit: int = Query(200, ge=1, le=200),
     current: dict = Depends(require_trading_desk),
+    accept: str | None = Header(None),
 ):
     if not is_cover_agent(current):
         raise HTTPException(403, "Giving cover is available to cover agents only.")
@@ -203,7 +204,9 @@ async def deadlines(
     cursor = db.cover_offers.find(scope, OFFER_FIELDS).sort([("created_at", -1), ("id", -1)])
     offers = await cursor.skip(page * limit if all else 0).limit(take + 1).to_list(take + 1)
     cars = await _given_rows(offers[:take], standing_only=not all, exclude_dealerships=await dealership_scope(current) or frozenset())
-    return {"submissions": [_giving_card(car) for car in cars], "has_more": all and len(offers) > take,
+    rows = [_giving_card(car) for car in cars]
+    reuse_thumbnails(rows, "thumbnail", accept, current["id"])
+    return {"submissions": rows, "has_more": all and len(offers) > take,
             "truncated": not all and len(offers) > take}
 
 
@@ -212,6 +215,7 @@ async def giving(
     limit: int = Query(40, ge=1, le=200),
     offset: int = Query(0, ge=0, le=5000),
     current: dict = Depends(require_trading_desk),
+    accept: str | None = Header(None),
 ):
     if not is_cover_agent(current):
         raise HTTPException(403, "Giving cover is available to cover agents only.")
@@ -238,6 +242,8 @@ async def giving(
         return group, end or EARLIEST, car["id"]
 
     selected = sorted(rows.values(), key=order)[offset:offset + limit + 1]
-    return {"submissions": [_giving_card(car) for car in selected[:limit]],
+    page = [_giving_card(car) for car in selected[:limit]]
+    reuse_thumbnails(page, "thumbnail", accept, current["id"])
+    return {"submissions": page,
             "next": {"offset": offset + limit} if len(selected) > limit else None,
             "truncated": waiting["truncated"] or len(standing) > GIVEN_CAP}

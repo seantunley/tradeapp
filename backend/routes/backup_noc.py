@@ -56,10 +56,15 @@ async def pulse(_admin: dict = Depends(require_admin)):
     if not monitor.enabled():
         return {"enabled": False}
     async with session() as conn:
-        rev = await conn.fetchval("""SELECT coalesce(max(seq),0) FROM backup.journal""")
-        latest = await conn.fetchval("""SELECT max(updated_at) FROM backup.state WHERE name NOT LIKE 'claim:%' AND name <> 'heartbeat'""")
-        beat = await db.state(conn, "heartbeat")
-    return {"enabled": True, "revision": f"{rev}-{latest}", "at": beat.get("at")}
+        # One statement keeps the marker and heartbeat on the same database snapshot.
+        row = await conn.fetchrow("""
+            SELECT (SELECT coalesce(max(seq),0) FROM backup.journal) AS rev,
+                   (SELECT max(updated_at) FROM backup.state
+                    WHERE name NOT LIKE 'claim:%' AND name <> 'heartbeat') AS latest,
+                   (SELECT value FROM backup.state WHERE name='heartbeat') AS beat
+        """)
+    beat = json.loads(row["beat"] or "{}")
+    return {"enabled": True, "revision": f"{row['rev']}-{row['latest']}", "at": beat.get("at")}
 
 
 @router.get("/overview")

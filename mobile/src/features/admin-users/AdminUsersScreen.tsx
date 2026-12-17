@@ -9,7 +9,7 @@
  * valuations and outcomes). Each reads only while its tab is open.
  *
  * Reads stay bounded: the network a page at a time, people 40 at a time, a person's dealership roster only when
- * their page opens, and the full dealer list only while the Dealer groups editor is open.
+ * their page opens, and manager choices only while the Dealer groups editor is open.
  */
 import React, { useCallback, useState } from "react";
 import { Pressable, Switch, Text, useWindowDimensions, View } from "react-native";
@@ -48,6 +48,14 @@ const perPage = 40;
 const STATUS_TONE = { active: "ok", invited: "info", suspended: "warn", archived: "neutral" } as const;
 const capital = (s = "") => s.charAt(0).toUpperCase() + s.slice(1);
 const heads = (n: number) => (n === 1 ? "1 person" : n + " people");
+
+/** Read just the options used by the group editor. Closing it aborts both reads and discards the choices. */
+function GroupChoices({ close }: { close: () => void }) {
+  const sites = useRead<{ dealerships: { id: string; name: string }[] }>("/api/admin/dealerships?brief=true");
+  const managers = useRead<{ dealers: { id: string; email: string }[] }>("/api/admin/dealers?group_choices=true");
+  return <DealerGroupsModal visible onClose={close} choicesFailed={!!sites.error || !!managers.error}
+    dealerships={sites.data?.dealerships ?? []} dealers={managers.data?.dealers ?? []} />;
+}
 
 /** Search everyone in the dealer network; a result opens that person's page. */
 function FindPerson({ close, open }: { close: () => void; open: (org: Organisation, person: Person) => void }) {
@@ -118,8 +126,6 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const changed = useCallback(() => refresh(n => n + 1), []);
   // The create and invite forms only: nothing is read for them (enabled false); a change re-reads this page's lists.
   const forms = useDealers(undefined, false, false, changed);
-  // The dealer groups editor needs every dealership and dealer: read only while it is open.
-  const groupsView = useDealers(undefined, false, groupsOpen);
   // Kept on while a person, their reporting or "Add a person" is open: those pages use the dealership list, and an
   // unchanged address is not read again.
   const listing = tab === "network" && (!page || ["add", "person", "reporting"].includes(page.kind));
@@ -177,8 +183,7 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
     <InviteUserModal view={forms} />
     <EditDealershipDetailsModal open={!!editingSite} onClose={() => setEditingSite(undefined)}
       dealership={editingSite ? { id: editingSite.id, name: editingSite.name } : null} onSaved={changed} />
-    {groupsOpen && <DealerGroupsModal visible onClose={() => { setGroupsOpen(false); changed(); }}
-      dealerships={groupsView.allDealerships} dealers={groupsView.dealers.filter(d => !d.archived_at)} />}
+    {groupsOpen && <GroupChoices close={() => { setGroupsOpen(false); changed(); }} />}
   </>;
 
   if (page?.kind === "find") return <>{modals}<FindPerson close={() => setPage(undefined)} open={(o, p) => { choose(o); open(p); }} /></>;

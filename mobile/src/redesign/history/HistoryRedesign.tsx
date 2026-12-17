@@ -19,6 +19,7 @@ import { ListSearch, ListToolbar } from "../ListToolbar";
 import { VALUATION_TIP } from "../keyTerms";
 import { C, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { useScopeKey } from "../useScopeKey";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
@@ -351,6 +352,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
 /** A cover agent's covers given load with the screen: the summary counts them, and the Covers given tab lists them. */
 function Screen() {
   const h = useHistory();
+  useScreenPerformance("history", !h.loading && !h.error, !!h.error);
   const desk = useDesk();
   const draw = (g: GivenPages | null) => (desk ? <Desktop h={h} g={g} /> : <Phone h={h} g={g} />);
   return h.agent ? <CoversGivenPages render={draw} /> : draw(null);

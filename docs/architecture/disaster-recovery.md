@@ -287,6 +287,10 @@ The [daily make order](../../backend/core/make_popularity.py) is disposable. A r
 
 A database restored from before #1275 has no `list-photo-front-quarter` row, so the next start refreshes those cars' list photos again from the stored display copies. It is safe to repeat.
 
+## Restoring report inputs and monitoring (#1302)
+
+After a restore, open one saved dealer copy and one changed vehicle. The rebuild requires the display objects referenced by the restored manifest, including repair photos. An empty process cache is valid. A corrupt object must fail verification. The new covering fingerprint may cause a rebuild after rollback as well. Use a full Performance snapshot for client detail, since wall and compact snapshots intentionally return an empty timing list.
+
 ## Revision history
 
 | Date | Version | Change |

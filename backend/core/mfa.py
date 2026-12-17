@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.twofactor.totp import TOTP
 from fastapi import HTTPException
 
-from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, _epoch, account_refusal, end_sessions, home_dealership,
+from core.auth import (SECOND_FACTORS, STEP_UP, STEP_UP_SECONDS, WITHOUT_PHOTOS, _epoch, account_refusal, end_sessions, home_dealership,
                        password_version, role_requires_mfa, sign_token)
 from core.auth import second_factor_required as required  # noqa: F401  (used by routes)
 from core.config import ADMIN_SESSION_SECONDS, JWT_SECRET, MFA_ENCRYPTION_KEY, SESSION_IDLE_SECONDS, logger
@@ -143,7 +143,8 @@ def _still(user: Optional[dict], dealership: Optional[dict], claims: dict, refus
     return user
 
 
-async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT, *, seen: Optional[dict] = None) -> dict:
+async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT, *, seen: Optional[dict] = None,
+               omit_pictures: bool = False) -> dict:
     """Inside a transaction: the user's row and their home dealership's, locked (SELECT ... FOR UPDATE) until it
     commits, and checked (_still). A sign-out, reset, suspension (of the account or the dealership), security lock
     or promotion writes one of those rows, so it either committed before and is seen here, or waits until this
@@ -152,7 +153,8 @@ async def hold(user_id: str, claims: dict, refused: str = SIGNED_OUT, *, seen: O
     if seen is None:
         seen = await db.users.find_one({"id": user_id}, {"_id": 0, "role": 1, "dealership_id": 1}) or {}
     dealership = await home_dealership(seen, locked=True)
-    user = (await db.users.find_locked({"id": user_id}) or [None])[0]
+    # Preserve the lock and every authorisation field. Only the pictures are unnecessary for compact sign-in.
+    user = (await db.users.find_locked({"id": user_id}, WITHOUT_PHOTOS if omit_pictures else None) or [None])[0]
     if user and (user.get("role"), user.get("dealership_id")) != (seen.get("role"), seen.get("dealership_id")):
         raise HTTPException(409, "Your account changed while this was being saved. Try again.")
     if claims.get("fid"):
@@ -185,7 +187,8 @@ async def after(mark: float) -> None:
 async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, auth_time: Optional[float] = None,
                       totp: bool = False, passkey_id: Optional[str] = None,
                       refused: str = EXPIRED, fid: Optional[str] = None, from_sid: Optional[str] = None,
-                      renewal: bool = False, password_read: Optional[dict] = None) -> tuple[str, dict]:
+                      renewal: bool = False, password_read: Optional[dict] = None,
+                      compact_dealer: bool = False) -> tuple[str, dict]:
     """The last step of every sign-in and renewal: (token, the user re-read). Under the user's row lock (hold), the
     account must still have the session generation the sign-in was checked under (`epoch_was`), the password that
     was verified (`pwv`; None only for an older session that carried none: then the current one), a second factor
@@ -201,11 +204,15 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
     # epoch and hold() rejects it under lock. Other flows still read the cut-off here.
     clock = password_read
     if clock is None:
-        clock = await db.users.find_one({"id": user_id}, {"_id": 0, "sessions_valid_from": 1}) or {}
+        # One read supplies the clock and chooses the dealership row to lock. hold() still checks both
+        # locked rows and rejects a change of role or dealership between the two reads.
+        clock = await db.users.find_one({"id": user_id}, {"_id": 0, "sessions_valid_from": 1,
+                                                         "role": 1, "dealership_id": 1}) or {}
     await after(clock.get("sessions_valid_from") or 0)
     await docstore.prepare(db, COLLECTIONS)
     async with docstore.transaction(db):
-        user = await hold(user_id, {"sv": epoch_was, "pwv": pwv, "amr": amr}, refused, seen=password_read)
+        user = await hold(user_id, {"sv": epoch_was, "pwv": pwv, "amr": amr}, refused, seen=clock,
+                          omit_pictures=renewal or (compact_dealer and clock.get("role") == "dealer"))
         if totp and not (await get(user_id)).get("totp_secret"):
             raise HTTPException(401, refused)
         if passkey_id and not await db.passkeys.find_one({"id": passkey_id, "user_id": user_id}, {"_id": 0, "id": 1}):

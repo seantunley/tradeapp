@@ -42,7 +42,8 @@ from pydantic import BaseModel, EmailStr, Field
 import docstore
 from core import business_events
 from core import login_guard, mfa, session_family, turnstile
-from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, WITHOUT_PHOTOS, current_session, end_sessions, get_current_user,
+from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, SESSION_DEALER, WITHOUT_PHOTOS,
+                       current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
                        _session_from_token)
@@ -164,10 +165,6 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
                                startup=startup, attempt=attempt)
 
 
-# Never return the whole dealership record (internal notes, configuration, attachments).
-_SESSION_DEALER = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1, "active": 1}
-
-
 async def check_can_sign_in(user: dict, *, for_session: bool = False) -> Optional[dict]:
     """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
@@ -181,7 +178,7 @@ async def check_can_sign_in(user: dict, *, for_session: bool = False) -> Optiona
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
         dship = await db.dealerships.find_one({"id": user.get("dealership_id")},
-                                                _SESSION_DEALER if for_session else {"_id": 0, "active": 1}) or {}
+                                                SESSION_DEALER if for_session else {"_id": 0, "active": 1}) or {}
         if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
@@ -210,7 +207,8 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
                 user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
                 pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
                 amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
-                passkey_id=passkey_id, password_read=user if attempt is not None else None)
+                passkey_id=passkey_id, password_read=user if attempt is not None else None,
+                compact_dealer=startup)
             dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
         with _phase("release_attempt"):
             await login_guard.clear_sign_in(user["email"], user["id"], attempt)
@@ -724,7 +722,7 @@ async def me(current: dict = Depends(get_current_user), startup: bool = False):
         return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
                          "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
                          "session_window": _idle_window(current), "dealership_count": await scope_size(db, current)}}
-    return {"user": await _session_user(current, startup)}
+    return {"user": await _session_user(current, startup, dealership=current.get("_session_dealership"))}
 
 
 async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None,
@@ -759,9 +757,9 @@ async def _session_user(source: dict, startup: bool, *, dealership: Optional[dic
             current["dealership_id"] = dealership_id
             dship = dealership
             if dship is None or dship.get("id") != dealership_id:
-                dship = await db.dealerships.find_one({"id": dealership_id}, _SESSION_DEALER)
+                dship = await db.dealerships.find_one({"id": dealership_id}, SESSION_DEALER)
             if dship:
-                current["dealership"] = dship
+                current["dealership"] = {k: dship[k] for k, show in SESSION_DEALER.items() if show and k in dship}
         # Attach a friendly "referred_by" payload so the Profile screen can
         # render a "Referred by …" line without a second round-trip. We only
         # expose safe fields (name + dealership) — never id/email/phone.

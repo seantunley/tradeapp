@@ -677,6 +677,8 @@ _activity_lock = asyncio.Lock()
 
 
 async def _activity_rows(now, start, limit, today):
+    from services.home_analytics import home_reads
+
     window = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lte": now.isoformat()}
     date_filter = {"created_at": window} if today else {}
 
@@ -702,11 +704,13 @@ async def _activity_rows(now, start, limit, today):
         .sort("created_at", -1)
         .limit(limit)
     )
-    dealer_docs = await dealer_cursor.to_list(limit)
-    if today:
-        # Legacy rows have only submitted_at. Apply the same window and limit before merging.
-        legacy = db.submissions.find({**dealers, "created_at": None, "submitted_at": window}, dealer_fields)
-        dealer_docs.extend(await legacy.sort("submitted_at", -1).limit(limit).to_list(limit))
+    async def dealer_rows():
+        dealer_docs = await dealer_cursor.to_list(limit)
+        if today:
+            # Legacy rows have only submitted_at. Apply the same window and limit before merging.
+            legacy = db.submissions.find({**dealers, "created_at": None, "submitted_at": window}, dealer_fields)
+            dealer_docs.extend(await legacy.sort("submitted_at", -1).limit(limit).to_list(limit))
+        return dealer_docs
 
     # Public (non-dealer) valuation requests — exclude soft-deleted.
     public_cursor = (
@@ -723,9 +727,12 @@ async def _activity_rows(now, start, limit, today):
         .sort("created_at", -1)
         .limit(limit)
     )
-    public_docs = await public_cursor.to_list(limit)
+    async def public_rows_and_count():
+        public_docs = await public_cursor.to_list(limit)
+        covers = await db.cover_offers.count_documents({"created_at": window}) if today else 0
+        return public_docs, covers
 
-    covers = await db.cover_offers.count_documents({"created_at": window}) if today else 0
+    dealer_docs, (public_docs, covers) = await home_reads(db, dealer_rows, public_rows_and_count)
     return dealer_docs, public_docs, covers
 
 

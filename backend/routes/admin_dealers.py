@@ -335,6 +335,7 @@ async def admin_list_dealers(
     include_archived: bool = False,
     dealership_id: Optional[str] = None,
     current: dict = Depends(require_admin),
+    group_choices: bool = False,
 ):
     query: dict = {"role": "dealer"}
     if dealership_id:
@@ -342,6 +343,12 @@ async def admin_list_dealers(
     if not include_archived:
         # Hide archived dealers from the default list (they still exist in the DB).
         query["archived_at"] = None
+    if group_choices:
+        # The group editor only searches emails. Keep the list's role, ordering and limit, and always
+        # exclude archived candidates, even if the full list's archival option was also supplied.
+        choices = await db.users.find({**query, "archived_at": None},
+                                      {"_id": 0, "id": 1, "email": 1}).sort("created_at", -1).limit(2000).to_list(None)
+        return {"dealers": choices}
     dealers = await db.users.find(
         query,
         {"_id": 0, "id": 1, "email": 1, "active": 1, "created_at": 1, "archived_at": 1,

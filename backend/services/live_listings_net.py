@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections import deque
+from collections import Counter, deque
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Optional
+from typing import Callable, Optional
 from urllib.parse import urlsplit
 
 import httpx
@@ -41,6 +41,7 @@ MAX_TRACKED = 5000                # users or dealerships with a budget record; i
 _sems: dict[str, tuple[object, asyncio.Semaphore]] = {}
 _global: deque = deque()
 _budgets: dict[str, deque] = {}
+_reserved: Counter = Counter()  # local queue entries, not yet charged
 _blocked_until: dict[str, float] = {}
 _http: Optional[httpx.AsyncClient] = None
 
@@ -111,22 +112,40 @@ def _prune(window: float) -> None:
         del _budgets[key]
 
 
-def charge_search(user_id: str, dealership_id: Optional[str]) -> None:
-    """A fresh search costs one from the user's and the dealership's budgets (cached answers are free). Checked
-    together: a search refused for one budget charges neither."""
+def _available(user_id: str, dealership_id: Optional[str], now: float) -> list[str]:
     checks = [(f"user:{user_id}", USER_SEARCHES, "You've")]
     if dealership_id:
         checks.append((f"dealership:{dealership_id}", DEALERSHIP_SEARCHES, "Your dealership has"))
-    now = time.monotonic()
-    for key, (limit, window), _ in checks:
-        q = _budgets.setdefault(key, deque())
+    for key, (limit, window), who in checks:
+        q = _budgets.get(key)
         while q and q[0] < now - window:
             q.popleft()
-    for key, (limit, _), who in checks:
-        if len(_budgets[key]) >= limit:
+        if len(q or ()) + _reserved[key] >= limit:
             raise Busy(f"{who} run many live-listing searches in a short time. Please try again in a few minutes.")
-    for key, _, _ in checks:
-        _budgets[key].append(now)
+    return [key for key, _, _ in checks]
+
+
+def reserve_search(user_id: str, dealership_id: Optional[str]) -> Callable[[], None]:
+    """Check before sharing the task. Two queued creators cannot promise the same last allowance."""
+    keys = _available(user_id, dealership_id, time.monotonic())
+    _reserved.update(keys)
+
+    def release():
+        # Idempotent: the done callback also covers cancellation before the task first runs.
+        for key in keys:
+            _reserved[key] -= 1
+            if not _reserved[key]:
+                del _reserved[key]
+        keys.clear()
+
+    return release
+
+
+def charge_search(user_id: str, dealership_id: Optional[str]) -> None:
+    """Charge both budgets at admission, or neither. Cache hits and joined reads are free."""
+    now = time.monotonic()
+    for key in _available(user_id, dealership_id, now):
+        _budgets.setdefault(key, deque()).append(now)
     _prune(max(USER_SEARCHES[1], DEALERSHIP_SEARCHES[1]))
 
 

@@ -589,6 +589,10 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 
 A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing.
 
+## Limiting thumbnail reads (#1302)
+
+A sorted projection that requests a thumbnail starts with the requested window, with a minimum of 32 candidates. The adapter rechecks each candidate against the original document. If some fail, it advances by the number examined and refills in the same order with the same tie-break. For a clean 501-row window the first request fell from 1,002 candidates to 501. This limits transferred rows. Check the plan separately for sorting and filtering costs.
+
 ## Revision history
 
 | Date | Version | Change |

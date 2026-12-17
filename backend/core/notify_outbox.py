@@ -36,6 +36,7 @@ from core.db import db
 logger = logging.getLogger(__name__)
 COLL = "notify_outbox"
 BATCH, LEASE_S, SEND_TIMEOUT_S, MAX_ATTEMPTS, EVERY_S = 20, 120, 30, 10, 15
+_PUSH_CHANNELS = frozenset({"push", "search_push", "weekly_push"})
 Sender = Callable[[object, dict], Awaitable[bool]]
 SENDERS: dict[str, Sender] = {}
 # Told once when a row of that channel is given up on (marked dead), so a channel that keeps its own record of the
@@ -202,13 +203,8 @@ async def _tell_support(key: str, error: str) -> None:
         logger.error("notify_outbox: support could not be told that %s is dead", key)
 
 
-async def drain(limit: int = BATCH) -> int:
-    """Send what is due; returns how many were sent."""
-    now = _now().isoformat()
-    due = await db[COLL].find(
-        {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
-        {"_id": 0},
-    ).sort("next_at", 1).to_list(limit)
+async def _send_rows(due: list[dict]) -> int:
+    """Claim only when ready to send, in the order the due query returned."""
     sent = 0
     for row in due:
         token = uuid.uuid4().hex
@@ -221,8 +217,40 @@ async def drain(limit: int = BATCH) -> int:
     return sent
 
 
+async def drain(limit: int = BATCH) -> int:
+    """Send what is due; returns how many were sent."""
+    now = _now().isoformat()
+    due = await db[COLL].find(
+        {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
+        {"_id": 0},
+    ).sort("next_at", 1).limit(limit).to_list(limit)
+    # A slow email must not hold a push in the same batch. Split only the registered
+    # worker's pass, never the fallback kicks or reads sharing a transaction.
+    pushes, others = [], []
+    for row in due:
+        (pushes if row.get("channel") in _PUSH_CHANNELS else others).append(row)
+    if pushes and others and _wake is not None and docstore._TX_CONN.get() is None:
+        # A storage failure must not abandon a sibling already delivering under lease.
+        results = await asyncio.gather(_send_rows(pushes), _send_rows(others), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        sent = sum(results)
+    else:
+        sent = await _send_rows(due)
+    if limit > 0 and len(due) == limit:
+        # A full batch may have a backlog. Ask the worker to check again without its idle wait.
+        _nudge()
+    return sent
+
+
 def kick() -> None:
     """Deliver soon after a commit, without waiting for the next sweep (best effort; the sweep is the guarantee)."""
+    if _wake is not None:
+        # Coalesce a burst of commits. The registered worker clears this event *before* each
+        # pass, so even a notice committed during delivery will trigger another pass.
+        _nudge()
+        return
     try:
         task = asyncio.get_running_loop().create_task(drain())
     except RuntimeError:
@@ -248,7 +276,7 @@ async def _next_wait() -> float:
     if not economy.enabled():
         return EVERY_S
     wait = economy.until_shared_wake()
-    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).to_list(1)
+    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).limit(1).to_list(1)
     if first:
         due = (datetime.fromisoformat(first[0]["next_at"]) - _now()).total_seconds()
         wait = min(wait, max(EVERY_S, due))  # a backlog or a leased send: keep sweeping while there is work
@@ -261,4 +289,7 @@ async def run_forever() -> None:
     from core import job_loop
     _wake = asyncio.Event()  # a notice queued while a pass runs, or after it, wakes the next wait (_nudge)
     # A tracked job: a failed pass is logged and the worker lives on. The wait is _next_wait's answer.
-    await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)
+    try:
+        await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)
+    finally:
+        _wake = None

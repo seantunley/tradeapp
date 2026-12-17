@@ -6,7 +6,7 @@
 import { carName } from "@/src/utils/carName";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import Fuel from "lucide-react-native/icons/fuel";
 import Settings2 from "lucide-react-native/icons/settings-2";
@@ -45,12 +45,6 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
     return uri ? [{ uri, label: p.label }] : [];
   });
 
-function canWarmPhoto() {
-  if (Platform.OS !== "web" || typeof navigator === "undefined") return false;
-  const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  return !net?.saveData && net?.effectiveType !== "slow-2g" && net?.effectiveType !== "2g";
-}
-
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
 export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
   thumbnail?: string | null; warmNext?: boolean;
@@ -61,33 +55,41 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const list = photos ?? vehiclePhotos(sub?.photos);
   const [i, setI] = useState(0);
   const [ahead, setAhead] = useState(0);
-  const [firstLoaded, setFirstLoaded] = useState(false);
+  const [stepped, setStepped] = useState(false);
+  const [firstReady, setFirstReady] = useState<string | null>(null);
+  const firstLoaded = !!firstReady && firstReady === list[0]?.uri;
   // The photo and the enlarged window each load their own copy, so each says what it has on show (#943).
   const [hero, setHero] = useState<StageState>("ready");
   const [large, setLarge] = useState<StageState>("ready");
   const [frameRatio, setFrameRatio] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
-  // The thumbnails load the same photos, so a photo's shape is known before it is chosen and it doesn't jump (#877).
-  // getSize reads the loaded copy: in a browser the load event has already lost its image when it arrives here.
-  const learn = (uri: string) => {
-    if (preview?.arrowsOnPhoto && !ratios[uri]) Image.getSize(uri, (width, height) => setRatios(known => ({ ...known, [uri]: width / height })), () => {});
+  // Use decoded dimensions when the platform supplies them. Older web events still need getSize.
+  const learn = (uri: string, width?: number, height?: number) => {
+    if (!preview?.arrowsOnPhoto || ratios[uri]) return;
+    const remember = (w: number, h: number) => {
+      if (w > 0 && h > 0) setRatios(known => known[uri] ? known : { ...known, [uri]: w / h });
+    };
+    if (width && height) remember(width, height);
+    else Image.getSize(uri, remember, () => {});
   };
+  // Signed URLs can rotate while a gallery stays mounted.
+  if (firstReady && !firstLoaded) setFirstReady(null);
+  if (Object.keys(ratios).some(uri => !list.some(p => p.uri === uri))) {
+    setRatios(Object.fromEntries(Object.entries(ratios).filter(([uri]) => list.some(p => p.uri === uri))));
+  }
   const arrowsOnPhoto = !preview || preview.arrowsOnPhoto;
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
-  const loaded = (uri: string) => {
-    learn(uri);
-    if (uri !== list[0].uri || firstLoaded) return;
-    if (thumbnail) setFirstLoaded(true);
-    // Touch has no hover. Start only after the visible photo and never override an arrow choice.
-    if (at === 0 && warmNext && list.length > 1 && canWarmPhoto()) setAhead(direction => direction || 1);
+  const loaded = (uri: string, width?: number, height?: number) => {
+    learn(uri, width, height);
+    if (uri === list[0].uri && !firstLoaded && (warmNext || thumbnail)) setFirstReady(uri);
   };
   // Keep the vehicle in frame on tall phone shots and narrower laptops.
   const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
-  const nav = (d: number) => { setAhead(d); setI((at + d + list.length) % list.length); };
+  const nav = (d: number) => { setStepped(true); setAhead(d); setI((at + d + list.length) % list.length); };
   const uris = list.map(p => p.uri);
-  const stage = { photos: uris, photo: cur.uri, next: photoAhead(uris, at, ahead), label: `${title}, ${cur.label}` };
+  const stage = { photos: uris, photo: cur.uri, ...photoAhead(uris, at, ahead, stepped, !!warmNext && firstLoaded && at === 0), label: `${title}, ${cur.label}` };
   const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
     <Pressable onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
@@ -104,7 +106,7 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
           s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
           index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
         ]}>
-        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "cover" : "contain"} onLoad={() => learn(p.uri)} />
+        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "cover" : "contain"} onLoad={event => learn(p.uri, event?.nativeEvent?.source?.width, event?.nativeEvent?.source?.height)} />
       </Pressable>
     );
   });
@@ -116,7 +118,7 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
         {thumbnail && at === 0 && !firstLoaded && hero !== "failed" ? (
           <Image source={{ uri: thumbnail }} resizeMode="contain" fadeDuration={0} aria-hidden style={StyleSheet.absoluteFill} />
         ) : null}
-        <PhotoStage {...stage} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={loaded} onState={setHero} />
+        <PhotoStage {...stage} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={loaded} onState={setHero} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
@@ -138,7 +140,7 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       {preview ? (
         <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
           <View style={s.largePhoto}>
-            <PhotoStage {...stage} resizeMode="contain" onState={setLarge} />
+            <PhotoStage {...stage} visible={preview.open} resizeMode="contain" onState={setLarge} />
           </View>
           <View style={s.lightboxNav}>
             {list.length > 1 ? arrow(-1, s.arrow) : null}

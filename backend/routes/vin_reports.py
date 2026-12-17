@@ -32,7 +32,7 @@ import docstore
 from billing import capture as billing_capture
 from core import business_events
 from core.tenancy import write_guard
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -217,12 +217,28 @@ class VinReportOrderRequest(BaseModel):
     request_id: Optional[str] = Field(None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
 
 
+_SUMMARY_ACCEPT = "application/json; view=summary"
+_SUMMARY_FIELDS = {"_id": 0, "id": 1, "make": 1, "vin": 1, "report_type": 1, "report_label": 1,
+                   "ordered_at": 1, "status": 1, "failure": 1, "result_data.ownership_status": 1}
+
+
+def _summary(current: dict, row: dict) -> dict:
+    item = _for(current, row)
+    return {k: item[k] for k in ("id", "make", "vin", "report_type", "report_label",
+                                 "ordered_at", "status", "error") if k in item}
+
+
 @router.post("/vin-reports/order")
 async def order_vin_report(
     payload: VinReportOrderRequest,
     current: dict = Depends(get_current_user),
+    accept: Optional[str] = Header(None),
 ):
     """Order a VIN-linked report. Failed vendor calls are stored as `status=failed`."""
+    # The order form only needs confirmation. Keep the full result for audited detail reads.
+    compact = accept == _SUMMARY_ACCEPT
+    projection = {**_SUMMARY_FIELDS, "dealership_id": 1} if compact else {"_id": 0}
+    present = _summary if compact else _for
     make = payload.make.strip()
     vin = typed_vin(payload.vin)
     if not VIN_RE.match(vin):  # #456
@@ -271,13 +287,13 @@ async def order_vin_report(
     async with write_guard(dealer_id if current.get("role") == "dealer" else None, current):
         if payload.request_id:
             await docstore.lock(f"vin-order:{current['id']}:{payload.request_id}")
-            replay = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": payload.request_id}, {"_id": 0})
+            replay = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": payload.request_id}, projection)
         if not replay:
             await db.vin_report_orders.insert_one(base_row)
     if replay:
         if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
             raise HTTPException(409, "This request was already used for a different report.")
-        return {"order": _for(current, replay), "async_pending": replay.get("status") == "pending", "replayed": True}
+        return {"order": present(current, replay), "async_pending": replay.get("status") == "pending", "replayed": True}
 
     # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
     await business_events.prepare("vin_report_orders", *billing_capture.tables())
@@ -403,8 +419,8 @@ async def order_vin_report(
     # Async report — return the pending row immediately. Kredo's callback
     # will flip it to `completed` (PDF stamped there).
     if is_async_pending:
-        row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
-        return {"order": _for(current, row), "async_pending": True}
+        row = await db.vin_report_orders.find_one({"id": order_id}, projection)
+        return {"order": present(current, row), "async_pending": True}
 
     # Some vendors return empty payloads for VINs they don't have —
     # treat those as failed. Bimmervin /
@@ -449,12 +465,12 @@ async def order_vin_report(
             # Cancelled while the vendor was answering: a stale completion is dropped.
             raise HTTPException(409, "This report took too long and was cancelled. Please order it again.")
         await billing_capture.report(entry["id"], order_id, dealer_id, current)
-        row = await db.vin_report_orders.find_one({"id": order_id}, {"_id": 0})
+        row = await db.vin_report_orders.find_one({"id": order_id}, projection)
         await business_events.emit_paid("report.ordered", f"VIN report ordered for a {make}", "vin_report_orders", order_id,
                                         dealership_id=(row or {}).get("dealership_id"), kind="vin_report", make=make,
                                         status=(row or {}).get("status"))
     logger.info("vin_reports: order %s completed — %s / %s / %s", order_id, entry["id"], make, vin)
-    return {"order": _for(current, row)}
+    return {"order": present(current, row)}
 
 
 def _supplier_failed(report_id: str, order_id: str, status: Optional[int]) -> str:
@@ -487,6 +503,7 @@ def _for(current: dict, row: Any) -> Any:
 async def my_orders(
     current: dict = Depends(get_current_user),
     limit: int = 100,
+    accept: Optional[str] = Header(None),
 ):
     """List the caller's own VIN report orders (newest first).
 
@@ -496,19 +513,27 @@ async def my_orders(
     q: dict[str, Any] = {}
     if current.get("role") != "admin":
         q["user_id"] = current["id"]
+    # The list needs the ownership state to honour an in-progress report,
+    # but never needs the actual report, callback, PDF or supplier response.
+    if accept == _SUMMARY_ACCEPT:
+        cursor = db.vin_report_orders.find(q, _SUMMARY_FIELDS).sort("ordered_at", -1).limit(limit)
+        return {"orders": [_summary(current, r) async for r in cursor]}
     cursor = db.vin_report_orders.find(q, {"_id": 0}).sort("ordered_at", -1).limit(limit)
     return {"orders": [_for(current, r) async for r in cursor]}
 
 
 @router.get("/vin-reports/request/{request_id}")
-async def order_by_request(request_id: str, current: dict = Depends(get_current_user)):
+async def order_by_request(request_id: str, current: dict = Depends(get_current_user), accept: Optional[str] = Header(None)):
     """The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the
     same for another user's key. How the app settles an order whose answer was lost (review #229, #244)."""
-    row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id},
-                                              {"_id": 0, "result_data": 0})
+    # The recovery path needs the same confirmation as placing the order. Keep the caller filter
+    # even for admins and include only the status needed to honour the ownership hold.
+    compact = accept == _SUMMARY_ACCEPT
+    fields = _SUMMARY_FIELDS if compact else {"_id": 0, "result_data": 0}
+    row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id}, fields)
     if not row:
         raise HTTPException(404, "No order for this request")
-    return {"order": _for(current, row)}
+    return {"order": _summary(current, row) if compact else _for(current, row)}
 
 
 # ---------------------------------------------------------------------------

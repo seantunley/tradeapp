@@ -178,6 +178,7 @@ def test_admin_route_on_real_store(monkeypatch, caplog):
         assert body["mix"][0]["code"] == "trust_report"
         assert "register" not in body and "NOC-1" not in res.text and "A Motors" not in res.text
         assert body["hooks"]["available"] is False
+        assert "has_register" not in body["backlog"]
         assert body["anomalies"] == 0
         await db.billing_clients.insert_one({"id": "grp-gone", "active": True, "payer_mode": "group"})
         await db.dealer_groups.insert_one({"id": "g", "name": "Test group", "dealership_ids": ["DA"]})
@@ -191,6 +192,8 @@ def test_admin_route_on_real_store(monkeypatch, caplog):
                                                         "at": datetime.now(SAST).astimezone(timezone.utc).isoformat()})
         detail = await api.get(path + "?details=true", headers=strong())
         assert detail.json()["hooks"]["created"] == 1
+        assert detail.json()["hooks"]["available"] is True
+        assert "has_register" not in detail.json()["backlog"]
         people = detail.json()["register"]["people"]
         assert people[0]["name"] == "A Motors" and people[0]["conflicts"] == ["duplicate_payer"]
         assert people[1]["id"] == "grp-gone" and people[1]["conflicts"] == ["missing_group"]

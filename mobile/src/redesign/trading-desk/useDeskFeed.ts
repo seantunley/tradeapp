@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 
-import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
 import { readDealerList } from "../submissions/listThumbnails";
 import type { DeskCar, Pane } from "./model";
@@ -33,9 +32,7 @@ export function useDeskFeed(pane: Pane, enabled: boolean) {
         const params = new URLSearchParams({ limit: String(Math.min(200, target - rows.size)) });
         for (const [key, value] of Object.entries(cursor ?? {})) params.set(key, String(value));
         const path = `/api/trading-desk/${pane}?${params}`;
-        const page: Response = pane === "receiving"
-          ? await readDealerList(path, "thumbnail", controller.signal)
-          : await apiFetch(path, { signal: controller.signal });
+        const page: Response = await readDealerList(path, "thumbnail", controller.signal);
         if (controller.signal.aborted) return;
         for (const row of page.submissions) rows.set(row.id, row);
         const advanced = page.next && JSON.stringify(page.next) !== JSON.stringify(cursor);

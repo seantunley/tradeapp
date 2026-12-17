@@ -6,6 +6,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { useIsFocused } from "expo-router";
+import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { useScopeKey } from "../useScopeKey";
 import { useDesk } from "../tokens";
 import { CarDetailView } from "./CarDetailView";
@@ -26,6 +27,7 @@ export function GiveRedesign() {
 function GiveScreen({ scope }: { scope: string }) {
   const focused = useIsFocused();
   const g = useGiveCover();
+  useScreenPerformance("cover_queue", g.hasData, !!g.error);
   const wide = useDesk();
   const [ping, setPing] = useState<Ping>(null);
   const [dismissed, setDismissed] = useState(false);

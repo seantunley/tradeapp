@@ -569,6 +569,10 @@ flowchart TD
   H -->|Confirmed| I[Review recovery]
 ```
 
+## Mobile waits and snapshot cost (#1302)
+
+The Performance view reads full local timing rows. Other non-wall views send client_timings=false on both initial and repeat snapshot requests. They keep the sampling flag for workflow reuse. The wall stays compact. Compare photo_wait for the selected gallery photo with pdf_headers, pdf_ready and viewer_load on owner and cover reports. The viewer event is unavailable when an external reader is required. No measurement contains a vehicle reference, address or photo label. The existing sample, queue limits and 15-minute process-local window apply.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -179,6 +179,14 @@ The owner confirmed on 16 December 2026 that Cloudinary holds no files, and aske
 
 A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A car whose photos were still on its record when the run was recorded (its move had failed) gets its list photo made again when the move succeeds, if it has both Front and Front Quarter; every other list photo is left exactly as it was, so the way back still restores records exactly (#1277 review). Cost: one display copy read (about 100 KB) and one small write per affected car, once; new cars cost nothing extra.
 
+## Reading images for dealer reports (#1302)
+
+cover_pdf_inputs binds main display slots and matching repair lines to their content keys. Inline records take precedence. On a build, it checks the in-memory display cache, batches unique misses, verifies type and digest, then reconstructs the image fields off the event loop. The dealer projection still sanitises every included image. A saved copy and its final recheck only need metadata for manifest-backed photos. Missing or corrupt display bytes fail the build and prevent publication of an incomplete PDF. The route logs the affected submission key for repair.
+
+## Concurrent picture reads (#1302)
+
+A covering dealer’s detail view reads its media references together. Each image grant still checks the viewer and the current manifest. Authorised cover profiles share one manifest lookup per page. Successful uploads and verified report reads can populate the bounded local display cache. A cold process still reads storage. Do not count warm cache hits as proof of cold storage speed.
+
 ## Revision history
 
 | Date | Version | Change |
