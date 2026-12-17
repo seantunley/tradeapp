@@ -265,6 +265,10 @@ A group manager can view cars across the group, but each buyer directory belongs
 
 The header selects a dealership within the manager's current reach. The server rejects an unscoped group read and checks group membership again on each request. [Integration tests](../../backend/tests_docstore/test_outside_sales.py) cover reading both endpoints, reopening the sale and losing access after removal from the group.
 
+## Invitation and cover emails
+
+The regional manager invitation asks the recipient to set a password within 30 minutes and configure two-factor authentication. Formatting the invitation gives no access to dealerships. Cover messages show only the supplied vehicle and amount after the existing recipient and dealership checks. The shared logo is independent of the dealer.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -305,3 +309,4 @@ The header selects a dealership within the manager's current reach. The server r
 | 2026-12-17 | 3.28 | Reviewed vehicle-specific buyer reads and group membership checks for outside sales (#991). |
 | 2026-12-17 | 3.29 | Applications and Performance became tabs of Cockpit > Accounts; who may read them is unchanged (#1290). Only the pre-membership paragraph was checked. |
 | 2026-12-17 | 3.30 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
+| 2026-12-17 | 3.31 | Regional manager invitation and scoped cover emails (#1298). |

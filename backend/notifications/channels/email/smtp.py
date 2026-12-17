@@ -29,6 +29,7 @@ from email.message import EmailMessage
 from email.utils import formatdate
 from typing import Optional
 
+from notifications import layout
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Outcome, Refused, Uncertain
 
 STEP_TIMEOUT_S = 8  # any single step before the message
@@ -164,6 +165,9 @@ def build(s: SmtpSettings, msg: Message) -> bytes:
     m.set_content(msg.text)
     if msg.html:
         m.add_alternative(msg.html, subtype="html")
+        if layout.LOGO_SRC in msg.html:
+            m.get_payload()[-1].add_related(layout.logo(), maintype="image", subtype="png",
+                                            cid=f"<{layout.LOGO_ID}>", disposition="inline", filename="tradeapp.png")
     return m.as_bytes(policy=m.policy.clone(linesep="\r\n"))
 
 

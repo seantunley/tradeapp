@@ -27,7 +27,8 @@ EVENTS = {
         "variables": ("name",),
         "email": {"subject": "TradeAPP test email",
                   "heading": "Test email",
-                  "text": "Hello {name},\n\nThis is a test from the TradeAPP cockpit. Your outgoing mail settings work.\n\nNo reply is needed."},
+                  "text": "Hello {name},\n\nThis message confirms that TradeApp can send email using your current "
+                          "settings.\n\nNo further action is needed."},
         "sms": {"text": "TradeAPP test message. Your SMS settings work. No reply needed."},
     },
     "dealer_welcome": {
@@ -38,11 +39,11 @@ EVENTS = {
         "variables": ("name", "dealership"),
         "link": "password_setup",
         "email": {"subject": "Welcome to TradeAPP",
-                  "heading": "Welcome to TradeAPP",
-                  "text": "Hello {name},\n\nYour application for {dealership} has been accepted and your TradeAPP "
-                          "account is ready.\n\nChoose your password to sign in.",
+                  "heading": "Welcome to TradeApp",
+                  "text": "Hello {name},\n\nWe’ve approved your application for {dealership}. Your TradeApp account "
+                          "is ready.\n\nChoose a password to sign in for the first time.",
                   "button": "Choose your password",
-                  "footer": "You are receiving this because you applied to join TradeAPP."},
+                  "footer": "You are receiving this because you applied to join TradeApp."},
     },
     "application_declined": {
         # Declining an application. The admin's reason stays internal (owner, 15 Dec 2026, #1130). The applicant has
@@ -51,11 +52,10 @@ EVENTS = {
         "expires_s": 3 * DAY,
         "variables": ("name", "dealership"),
         "email": {"subject": "Your TradeAPP application",
-                  "heading": "About your application",
-                  "text": "Hello {name},\n\nThank you for applying to join TradeAPP with {dealership}. We are not able "
-                          "to accept the application at this time.\n\nIf you have any questions, please contact "
-                          "TradeAPP support.",
-                  "footer": "You are receiving this because you applied to join TradeAPP."},
+                  "heading": "An update on your application",
+                  "text": "Hello {name},\n\nThank you for applying on behalf of {dealership}. We’re unable to approve "
+                          "your application at this time.\n\nIf you have questions, please contact TradeApp support.",
+                  "footer": "You are receiving this because you applied to join TradeApp."},
     },
     # The applicant's receipt when an application or request is sent (#727): the short reference, no other detail.
     "application_received": {
@@ -63,11 +63,11 @@ EVENTS = {
         "expires_s": 3 * DAY,
         "variables": ("name", "dealership", "reference"),
         "email": {"subject": "We have your TradeAPP application",
-                  "heading": "Application received",
-                  "text": "Hello {name},\n\nThank you for applying to join TradeAPP with {dealership}. We have your "
-                          "application and will review it, usually within one working day.\n\nYour reference is "
-                          "{reference}. You don't need to apply again.",
-                  "footer": "You are receiving this because you applied to join TradeAPP."},
+                  "heading": "We’ve received your application",
+                  "text": "Hello {name},\n\nThank you for applying on behalf of {dealership}. We’ll review your "
+                          "application, usually within one working day.\n\nApplication reference · "
+                          "{reference}\n\nKeep this reference for your records. You don’t need to apply again.",
+                  "footer": "You are receiving this because you applied to join TradeApp."},
     },
     # An admin marked the application "Needs information" (#724). The question is shown on the page the link opens,
     # never in the email.
@@ -77,12 +77,11 @@ EVENTS = {
         "variables": ("name", "dealership"),
         "link": "application_reply",
         "email": {"subject": "We need a little more information",
-                  "heading": "About your application",
-                  "text": "Hello {name},\n\nThank you for applying to join TradeAPP with {dealership}. Before we can "
-                          "finish reviewing it, we need a little more information.\n\nOpen the page to see what we "
-                          "need and send your answer.",
-                  "button": "See what we need",
-                  "footer": "You are receiving this because you applied to join TradeAPP."},
+                  "heading": "We need your reply",
+                  "text": "Hello {name},\n\nWe have a question about the application for {dealership}.\n\nOpen your "
+                          "application to read the question and reply so we can finish our review.",
+                  "button": "Review and reply",
+                  "footer": "You are receiving this because you applied to join TradeApp."},
     },
     # A link to continue a saved application on another device, asked for from the application (#727).
     "application_resume": {
@@ -92,10 +91,10 @@ EVENTS = {
         "link": "draft_resume",
         "email": {"subject": "Continue your TradeAPP application",
                   "heading": "Continue your application",
-                  "text": "Hello {name},\n\nHere is the link you asked for to continue your TradeAPP application on "
-                          "another device.",
+                  "text": "Hello {name},\n\nYou asked to continue your TradeApp application on another "
+                          "device.\n\nOpen this link on the device you want to use.",
                   "button": "Continue your application",
-                  "footer": "You are receiving this because you asked for it while applying to join TradeAPP."},
+                  "footer": "You are receiving this because you asked for it while applying to join TradeApp."},
     },
     # A code to confirm the applicant's email address (#727, when ONBOARDING_EMAIL_VERIFICATION is on). The code is
     # made when the email goes out (dispatch); its wording is not editable, so it always carries the code.
@@ -106,54 +105,58 @@ EVENTS = {
         "secret": "email_code",
         "email": {"subject": "Your TradeAPP code",
                   "heading": "Confirm your email address",
-                  "text": "Hello {name},\n\nYour code to confirm this email address for your TradeAPP application "
-                          "is {code}.",
-                  "footer": "You are receiving this because you asked for it while applying to join TradeAPP."},
+                  "text": "Hello {name},\n\nEnter this code in your TradeApp application to confirm your email "
+                          "address.\n\nYour code is {code}.",
+                  "footer": "You are receiving this because you asked for it while applying to join TradeApp."},
     },
 }
 
 # Cars and covers (#1130 part C). Sent beside the existing app push, by email, to dealers. `pref` names the dealer's
 # existing on/off switch (Profile, Notifications): an explicit off stops the email too. The button opens the car in
 # the app ("app" link: the configured https app address plus `path`, which is never a secret).
-_COVER_FOOTER = "You can switch these emails off in TradeAPP under Profile, Notifications."
-_AGENT_FOOTER = "You are receiving this because you gave a cover on TradeAPP. You can switch these emails off under Profile, Notifications."
+_COVER_FOOTER = "Manage these emails in TradeApp under Profile → Notifications."
+_AGENT_FOOTER = "You received this because you gave cover on TradeApp. Manage these emails in Profile → Notifications."
 EVENTS.update({
     "cover_offer_received": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_offer_received", "link": "app",
         "variables": ("name", "who", "amount", "car"),
-        "email": {"subject": "New cover on {car}", "heading": "New cover on your car",
-                  "text": "Hello {name},\n\n{who} gave a cover of {amount} on {car}.",
+        "email": {"subject": "New cover on {car}", "heading": "You’ve received a new cover",
+                  "text": "Hello {name},\n\n{who} gave cover on your vehicle.\n\n{car}\nNew cover · {amount}\n\nOpen "
+                          "the vehicle to review the cover.",
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
     "cover_changed": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_offer_received", "link": "app",
         "variables": ("name", "who", "was", "amount", "car", "direction"),
-        "email": {"subject": "Cover {direction} on {car}", "heading": "A cover changed",
-                  "text": "Hello {name},\n\n{who} changed their cover on {car} from {was} to {amount}.",
+        "email": {"subject": "Cover {direction} on {car}", "heading": "A dealer updated their cover",
+                  "text": "Hello {name},\n\n{who} changed their cover on {car} from {was} to {amount}.\n\nReview the "
+                          "new amount before deciding on the sale.",
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
     "cover_won": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_accepted", "link": "app",
         "variables": ("name", "amount", "car"),
         "email": {"subject": "Your cover was accepted: {car}", "heading": "Your cover was accepted",
-                  "text": "Hello {name},\n\n{car} is yours at {amount}. Call the dealer to arrange it.",
+                  "text": "Hello {name},\n\nThe dealer accepted your cover.\n\n{car}\nAccepted cover · "
+                          "{amount}\n\nContact the dealer to arrange the handover.",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_declined": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_lost", "link": "app",
         "variables": ("name", "amount", "car", "next"),
         "email": {"subject": "Your cover was declined: {car}", "heading": "Your cover was declined",
-                  "text": "Hello {name},\n\nYour cover of {amount} on {car} was declined. {next}",
+                  "text": "Hello {name},\n\nThe dealer declined your cover.\n\n{car}\nDeclined cover · "
+                          "{amount}\n\n{next}",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_cancelled_condition": {
         "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_lost", "link": "app",
         "variables": ("name", "amount", "car", "change"),
         # {change}: "condition" (condition, recon or panels) or "details" (edited and loaded again, #1117)
-        "email": {"subject": "Vehicle {change} changed: {car}", "heading": "The car changed after you covered it",
-                  "text": "Hello {name},\n\n{car} changed after you covered it. Your cover of {amount} has been "
-                          "cancelled. Check the vehicle again before giving a new cover.",
-                  "button": "Review the car", "footer": _AGENT_FOOTER},
+        "email": {"subject": "Cover cancelled for {car}", "heading": "Your cover was cancelled",
+                  "text": "Hello {name},\n\nThe dealer updated the vehicle’s {change} after you gave cover.\n\n"
+                          "{car}\nCancelled cover · {amount}\n\nCheck the changes before giving a new cover.",
+                  "button": "Review vehicle", "footer": _AGENT_FOOTER},
     },
     # The day before a car leaves the live feed (notifications/feed_ending.py). Covers have no timer (#454), so
     # this speaks of the car's place in the feed, never of covers expiring.
@@ -161,9 +164,9 @@ EVENTS.update({
         "channels": ("email",), "expires_s": DAY, "pref": "feed_ending", "link": "app", "recheck": "feed_ending",
         "variables": ("name", "car", "until", "covers"),
         "email": {"subject": "{car} leaves the live feed soon", "heading": "Your car leaves the live feed soon",
-                  "text": "Hello {name},\n\n{car} is in the live feed until {until}. {covers}\n\nAfter that it "
-                          "takes no new covers. The covers it already has stay valid, and you can still sell to any "
-                          "of them or record the outcome.",
+                  "text": "Hello {name},\n\n{car} will stop receiving new covers when it leaves the live feed.\n\nIn "
+                          "the feed until {until}\n\n{covers} Existing covers stay valid. You can still accept one or "
+                          "record the outcome.",
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
 })
@@ -255,7 +258,7 @@ def parts_for(event: str, channel: str) -> tuple:
 # like the set-up link's, because the lifetimes are the code's (core/onboarding).
 NOTICES = {
     "application_needs_info": "This link lasts 14 days and works until you send your answer. If you did not apply to "
-                              "join TradeAPP, you can ignore this email.",
+                              "join TradeApp, you can ignore this email.",
     "application_resume": "This link works once and lasts 24 hours. Opening it moves your application to that device, "
                           "so the one you started on stops showing it. If you did not ask for this, you can ignore "
                           "this email.",
@@ -273,7 +276,7 @@ def notice(event: str) -> str:
         return ""
     days = EVENTS[event]["expires_s"] // DAY
     return (f"This link works once and lasts {days} day{'s' if days != 1 else ''}. If it has run out, use Forgot "
-            "password on the sign-in page. If you did not apply to join TradeAPP, you can ignore this email.")
+            "password on the sign-in page. If you did not apply to join TradeApp, you can ignore this email.")
 
 
 def wording(event: str, channel: str, parts: Optional[dict] = None) -> dict:
@@ -327,6 +330,11 @@ def lint(event: str, channel: str, parts: dict) -> list:
     return problems
 
 
+# Only the default wording has a separate summary paragraph. Custom wording always stays intact.
+_HIGHLIGHT = {"application_received", "application_email_code", "cover_offer_received", "cover_won",
+              "cover_declined", "cover_cancelled_condition", "feed_ending"}
+
+
 def render(event: str, channel: str, data: dict, parts: Optional[dict] = None) -> dict:
     """{"subject", "text", "html"} for email, {"text"} for SMS, in the event's wording (`parts`: an admin's published
     or draft wording over the code's). Unknown variables, format specs and conversions are refused, missing values
@@ -349,9 +357,15 @@ def render(event: str, channel: str, data: dict, parts: Optional[dict] = None) -
         link = str(data.get("link") or "")
         button = (template["button"], link) if spec.get("link") and template.get("button") and link else None
         footer = template.get("footer", "")
-        body = "\n\n".join(filter(None, (out["text"], notice(event))))
-        out["html"] = layout.wrap(heading=heading, body_html=layout.paragraphs(body), button=button, footer=footer)
-        out["text"] = "\n\n".join(filter(None, (body, f"{button[0]}: {link}" if button else "", footer)))
+        advice = notice(event)
+        highlight = ""
+        if template["text"] == spec["email"]["text"] and event in _HIGHLIGHT:
+            _, _, details, *_ = template["text"].split("\n\n")
+            highlight = details.format_map(values)
+        out["html"] = layout.wrap(heading=heading, body_html=layout.paragraphs(out["text"], highlight=highlight),
+                                  category=META.get(event, {}).get("group", "Account"), notice=advice,
+                                  button=button, footer=footer)
+        out["text"] = layout.signed("\n\n".join(filter(None, (out["text"], advice))), button=button, footer=footer)
     return out
 
 

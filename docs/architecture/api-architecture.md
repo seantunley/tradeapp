@@ -940,6 +940,10 @@ The existing admin-only POST /api/backups/check accepts an optional source query
 
 The [reader report](../../backend/core/backup_preflight.py) projects counts into fixed checks. Its POST result omits the repair plan. Only an overview requested by a security operator with recent strong authentication can include registered object labels and the plan revision. The control endpoint checks authority again. Test both the allowlist and the denied cases in [diagnostic tests](../../backend/tests_docstore/test_noc_diagnostics.py).
 
+## Email previews
+
+The admin notification preview returns HTML with the TradeApp logo embedded as PNG data. The sandbox can display it without calling a public endpoint. Test sends use the same renderer with an inline image attachment. No recipient data is included in the image.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1052,6 +1056,7 @@ The [reader report](../../backend/core/backup_preflight.py) projects counts into
 | 2026-12-17 | 3.95 | External dealer confirmations: `enabled` in the directory and status replies means both Notifications channels can send now (#991). Only that section was checked. |
 | 2026-12-17 | 3.96 | Alert centre and a switch for every push (#449, #1282); a push's details follow the dealership rule (review of #1288). Only this section was checked. |
 | 2026-12-17 | 3.97 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
+| 2026-12-17 | 3.98 | Template preview and email delivery (#1298). |
 
 ## Private cost dashboard · #1169
 

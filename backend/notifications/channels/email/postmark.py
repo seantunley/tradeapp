@@ -21,6 +21,7 @@ from typing import Optional
 import httpx
 
 from core import ops_telemetry
+from notifications import layout
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Outcome, Refused, Uncertain
 
 API = "https://api.postmarkapp.com"
@@ -122,6 +123,9 @@ def body(s: PostmarkSettings, msg: Message) -> dict:
            "TrackOpens": False, "TrackLinks": "None"}
     if msg.html:
         out["HtmlBody"] = msg.html
+        if layout.LOGO_SRC in msg.html:
+            out["Attachments"] = [{"Name": "tradeapp.png", "ContentType": "image/png",
+                                   "ContentID": layout.LOGO_SRC, "Content": layout.encoded_logo()}]
     if s.reply_to:
         out["ReplyTo"] = s.reply_to
     return out

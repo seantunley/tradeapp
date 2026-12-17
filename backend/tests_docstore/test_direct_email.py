@@ -27,7 +27,8 @@ def test_a_direct_email_uses_the_chosen_provider_and_obeys_the_switches(monkeypa
     assert go() is True and asyncio.run(dispatch.email_ready()) is True
     cfg, msg = sent[0]
     assert cfg == "postmark-settings" and msg.to == "a@example.com" and msg.subject == "Hi"
-    assert msg.text == "Hello you" and msg.html == "<p>Hello <b>you</b></p>"
+    assert msg.text == "Hello you\n\nKind regards,\nThe TradeApp Team"
+    assert "Hello <b>you</b>" in msg.html and 'alt="TradeApp"' in msg.html and "The TradeApp Team" in msg.html
 
     for off in ({"dispatch_paused": True}, {"channels": {"email": {"enabled": False, "provider": "postmark"}}}):
         doc.update(off)
@@ -39,3 +40,13 @@ def test_a_direct_email_uses_the_chosen_provider_and_obeys_the_switches(monkeypa
     monkeypatch.setattr(settings, "active", lambda provider, d: (None, "not_configured"))
     assert go() is False
     assert len(sent) == 1
+
+
+def test_direct_links_survive_plain_text_and_billing_gets_one_signature():
+    from notifications import layout
+
+    text, page = layout.direct("A & B <demo>", '<p><a href="https://app.example/?a=1&amp;b=2">Review</a></p>'
+                              '<table><tr><td>A</td><td>B</td></tr></table><p>TradeAPP</p>')
+    assert "A &amp; B &lt;demo&gt;" in page and "A  B" in text
+    assert "Review (https://app.example/?a=1&b=2)" in text and "TradeAPP" not in text
+    assert text.count("The TradeApp Team") == page.count("The TradeApp Team") == 1

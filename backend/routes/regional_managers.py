@@ -517,10 +517,11 @@ async def create_regional_manager(payload: RegionalAccount, request: Request,
         _, token = await issue_password_link({"id": uid, "email": email}, request, invitation=True)
     link = html.escape(f"{base}/reset-password?token={token}", quote=True)
     sent = await send_email(to=email, subject="Your TradeAPP regional manager invitation",
-                            html=f'<p>You have been invited to TradeAPP as a regional manager.</p>'
-                                 f'<p><a href="{link}">Set your password</a> within 30 minutes. '
-                                 'The link works once. Set up two-factor authentication when you sign in.</p>'
-                                 '<p>If you did not expect this invitation, ignore it.</p>')
+                            html=('<p>You’ve been invited to join TradeApp as a regional manager.</p>'
+                                  '<p>Choose a password within 30 minutes. This link works once. '
+                                  'Set up two-factor authentication when you sign in.</p>'
+                                  f'<p><a href="{link}">Set your password</a></p>'
+                                  '<p>If you didn’t expect this invitation, ignore this email.</p>'))
     return {"id": uid, "email": email, "scope_version": 0, "invitation_sent": sent}
 
 

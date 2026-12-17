@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from core import notify_outbox
 from core.db import db
 from core.notify_outbox import Defer, Failed, Retry
-from notifications import catalogue, deliveries, recipients, settings, templates
+from notifications import catalogue, deliveries, layout, recipients, settings, templates
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
 from notifications.channels.email import postmark, smtp
 from notifications.channels.sms import bulksms
@@ -139,8 +139,8 @@ async def send_email_now(*, to: str, subject: str, html: str) -> bool:
         logger.warning("notifications: an email was not sent (email is paused, switched off or not set up)")
         return False
     provider, cfg = chosen
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
     try:
+        text, html = layout.direct(subject, html)
         await ADAPTERS[provider].send(cfg, Message(delivery_id="direct-" + uuid.uuid4().hex, to=to, text=text,
                                                    subject=subject, html=html))
         return True

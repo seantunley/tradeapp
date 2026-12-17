@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import html
 import json
 import logging
 import os
@@ -338,16 +337,18 @@ async def deliver(sub_id, payload):
     if not live:
         await db.outside_sales.update_one(query, {"$set": {"delivery": "stopped", "state": "withdrawn", "access": {}, "revision": secrets.token_hex(16)}})
         return True
-    seller = html.escape(live[1].get("name") or "The selling dealership")
+    from notifications import layout
+
+    seller = live[1].get("name") or "The selling dealership"
     link = origin() + "/api/outside-guest/#" + invite_token(row)
-    body = (f"<h2>Confirm a vehicle purchase</h2><p>{seller} supplied your details to confirm one purchase. "
-            "No payment or account is required. The link expires in 48 hours. Never share a security code.</p>"
-            f'<p><a href="{link}">Review purchase or report an unexpected request</a></p>'
-            "<p>TradeApp uses your response to record the sale and for aggregate reporting. "
-            "If you were contacted in error, you can stop these requests on the review page.</p>")
-    text = (f"{live[1].get('name') or 'The selling dealership'} supplied your details to confirm one vehicle "
-            f"purchase. No payment or account is required. Review it within 48 hours: {link} "
-            "Never share a security code.")
+    details = (f"{seller} has asked you to confirm a vehicle purchase. You don’t need an account "
+               "and no payment is required.\n\nReview the request within 48 hours. If you weren’t expecting it, "
+               "you can report it and stop future requests on the review page. Never share a security code.")
+    footer = "TradeApp uses your response to record the sale and for aggregate reporting."
+    button = ("Review purchase", link)
+    body = layout.wrap(heading="Please confirm a vehicle purchase", category="Sales",
+                       body_html=layout.paragraphs(details), button=button, footer=footer, fallback=False)
+    text = layout.signed(details, button=button, footer=footer)
     use = await channels()  # one settings read for both channels; it raises before any claim if it fails
     if use is None:  # held: email or SMS can't send now (paused, switched off, suspended, not set up)
         await db.outside_sales.update_one(query, {"$set": {"delivery": "retrying"}})
