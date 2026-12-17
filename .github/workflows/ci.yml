@@ -90,7 +90,7 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: tradeapp_test
-        ports: ["5432"]  # a free host port per job (read below), so jobs can run side by side
+        ports: ["127.0.0.1::5432"]  # a free loopback-only host port per job (read below), so jobs can run side by side
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
@@ -178,11 +178,14 @@ jobs:
           exit $rc
 
   mobile:
-    # Runs even when the changes job failed (always), so this required check is never skipped: the web export
-    # then runs, because only an explicit "false" from a successful changes job skips it.
+    # Runs even when the changes job failed (not cancelled), so this required check is never skipped: the web export
+    # then runs, because only an explicit "false" from a successful changes job skips it. A cancelled run releases
+    # its runner instead of finishing the app build.
     needs: changes
-    if: ${{ always() }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}  # CI_RUNNER=tradeapp-pc: the self-hosted runner; unset: GitHub
+    if: ${{ !cancelled() }}
+    # Only pull requests use the self-hosted runner: main pushes and dispatches build the web release that the
+    # publish job ships, so that build always comes from a clean GitHub runner.
+    runs-on: ${{ github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
       run:
