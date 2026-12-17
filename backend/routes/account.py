@@ -248,6 +248,7 @@ class AlertsRead(BaseModel):
 
 @router.post("/alerts/read")
 async def read_alerts(body: AlertsRead, current: dict = Depends(get_current_user)):
+    """Mark the given alerts read (at most 100), or every unread one; only the caller's own. Returns the unread count."""
     from core import alerts
     await alerts.mark_read(current["id"], body.ids)
     return {"unread": await alerts.unread(current["id"])}
