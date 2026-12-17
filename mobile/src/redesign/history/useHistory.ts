@@ -19,7 +19,7 @@ import { useScopedLoad } from "../useScopedLoad";
 import type { TableSort } from "../Table";
 import { readDealerList } from "../submissions/listThumbnails";
 import { useListPages } from "../submissions/useListPages";
-import { inSpan, OUTCOME, type HistoryFacets, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
+import { filterHistory, historyPeriod, inSpan, OUTCOME, type HistoryFacets, range, toCsv, view, type Chip, type Row, type Timeframe } from "./model";
 
 /** /api/history reads at most this many newest cars (routes/submissions.py); a list this long may be cut. */
 export const HISTORY_CAP = 4000;
@@ -70,6 +70,7 @@ export function useHistory() {
       cut: r?.truncated ?? rows.length >= HISTORY_CAP };
   }, { skipUnchanged: true, clearOnDenied: true, key: () => path, versionOf: result => result.version });
   const now: Date = load.data?.now ?? mounted;
+  const span = range(tf, now).span;
   const short = !!load.data && (!covers(load.data.from, need) || (!load.data.complete && load.data.path !== path));
   const { reload } = load;
   useEffect(() => { if (short) reload(); }, [short, path, reload]);
@@ -79,7 +80,9 @@ export function useHistory() {
 
   const [tab, setTab] = useState<"mine" | "given">("mine");
   const facets = rows && !data?.complete ? data?.facets : undefined;
-  const v = useMemo(() => view(rows ?? [], tf, chip, q, now, facets), [rows, tf, chip, q, now, facets]);
+  const searching = !!q.trim();
+  const period = useMemo(() => historyPeriod(rows ?? [], tf, now, facets, searching), [rows, tf, now, facets, searching]);
+  const v = useMemo(() => filterHistory(period, chip, q), [period, chip, q]);
 
   const partial = !!data?.cut;
   const exportCount = facets ? data?.total ?? v.shown.length : v.shown.length;
@@ -109,7 +112,7 @@ export function useHistory() {
     /** The list may be cut at the server's limit: older cars are then missing, and the screen says so. */
     partial,
     /** Is a date in the chosen timeframe (for Covers given, whose pages load separately)? */
-    inTimeframe: (iso: unknown) => inSpan(iso, range(tf, now).span), tf, setTf, chip, setChip, q, setQ, exportCsv };
+    inTimeframe: (iso: unknown) => inSpan(iso, span), tf, setTf, chip, setChip, q, setQ, exportCsv };
 }
 
 export type History = ReturnType<typeof useHistory>;

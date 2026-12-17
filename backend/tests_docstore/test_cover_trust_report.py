@@ -141,7 +141,9 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
         await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"photos": 1},
                                                           "$set": {"reconditioning_items": [item]}})
         monkeypatch.setattr(photo_store, "_manifest", manifest)
-        monkeypatch.setattr(photo_store, "_CACHE", {})
+        monkeypatch.setattr(photo_store, "_CACHE", photo_store.OrderedDict())
+        monkeypatch.setattr(photo_store, "_CACHED", [0])
+        monkeypatch.setattr(photo_store, "CACHE_BYTES", 1024 * 1024)
         monkeypatch.setattr(photo_store.BLOBS, "get_many", get_many)
         monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", render)
 
@@ -153,7 +155,7 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
         # Swap positions without changing the key set. A fresh copy is required, even with warm displays.
         slots["front"], slots["rear"] = rear, front
         recon["photos"] = [rear]
-        photo_store._CACHE.update(blobs)
+        assert set(photo_store._CACHE) == {front["display"]["key"], rear["display"]["key"]}
         second = await api.get(path, headers=agent)
         assert second.status_code == 200 and second.content != first.content
         assert len(reads) == 1 and len(renders) == 2

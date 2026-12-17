@@ -632,9 +632,12 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
                                                  hold=kct.get("hold"))}
 
 
+_DETAIL_FIELDS = car_fields(*DEAL, *PLATE_INPUT_FIELDS, *cover_view.COVER_INPUTS, "cover_revision")
+
+
 @router.get("/cover/submissions/{sub_id}")
-async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent)):
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+async def get_cover_submission(sub_id: str, current: dict = Depends(require_pricing_agent), meta: bool = False):
+    sub = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK if meta else _DETAIL_FIELDS)
     if not sub:
         raise HTTPException(404, "Valuation not found")
     if await in_scope(current, sub):  # own dealership or any in the group
@@ -647,6 +650,9 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     can_place = open_for_cover(sub)
     if not can_place and not my_cover:
         raise HTTPException(404, "This vehicle is no longer in the live feed.")
+    if meta:
+        # The vehicle screen already has the car. Refresh only the logged-in dealer's offer controls.
+        return {"my_cover": my_cover, "cover_revision": sub.get("cover_revision", 0), "can_place_cover": can_place}
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
     # Its photos as links to their display copies, made for the allowlisted photos only (core/photo_store, #546); a
@@ -654,15 +660,12 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     from core import photo_store
     from core.auth import sign_photo_grant
     sub = {k: v for k, v in sub.items() if k != "license_disk_photo"}
-    links = None
-    if "photos" not in sub:
-        links = await photo_store.links(sub_id, lambda p: sign_photo_grant(p, current.get("_session") or {}, current),
-                                        ("photos",), agent=True)
-    sub = await photo_store.with_recon(sub)  # recon line photos' display copies (#591), through the same allowlist
+    sub, links = await photo_store.cover_media(
+        sub, lambda p: sign_photo_grant(p, current.get("_session") or {}, current))
     # Load its report_orders — pricing agents see the reports the owning
     # dealer ordered (JLR OSH, BMW options, Kredo accident, CarTrust).
     reports = await db.report_orders.find(
-        {"submission_id": sub_id}, {"_id": 0}
+        {"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS
     ).to_list(50)
     from core.deals import feed_until
     from services.cartrust_ownership import history_arriving
@@ -1054,6 +1057,8 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
         cards = _activity_cards(cars) if activity else await _list_cards(cars)
         page_out = [{**cards[sid], "my_cover": c} for c in rows[:limit]
                     if isinstance((sid := c.get("submission_id")), str) and sid in cards]
+        if not activity:
+            reuse_thumbnails(page_out, "thumbnail", accept, current["id"])
         return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False,
                 "change_version": version}
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
@@ -1197,7 +1202,8 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             {
                 "_id": 0,
                 "id": 1,
-                "dealer_info": 1,
+                "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealer_info.phone": 1,
+                "dealer_info.profile_photo": 1,
                 "dealership_id": 1,
                 # `profile_pic` lives at the top-level of the user
                 # document (an image, populated via the profile
@@ -1242,7 +1248,8 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     from core import user_photos
     from core.auth import sign_photo_grant
     sign = lambda p: sign_photo_grant(p, current.get("_session") or {}, current)  # noqa: E731
-    pics = {uid: (await user_photos.links(uid, sub_id, sign, ("profile_pic",))).get("profile_pic") for uid in agent_ids}
+    missing = [uid for uid in agent_ids if uid and not agents.get(uid, {}).get("profile_pic")]
+    pics = await user_photos.cover_profiles(missing, sub_id, sign)
     for c in covers:
         c["agent_profile_pic"] = c["agent_profile_pic"] or pics.get(c["agent_user_id"])
     return {"covers": covers, "counts": counts, **({"activity": activity_summary} if activity else {})}
@@ -1266,10 +1273,23 @@ async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
 
 async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | None]:
     query = {"submission_id": sub_id}
-    covers, open_count = await _cover_rows(sub_id, {"_id": 0})
-    if open_count == 100:
-        open_count = await db.cover_offers.count_documents({**query, "status": "active"})
-    counts = {"open": open_count, "all": await db.cover_offers.count_documents(query)}
+    # One bounded, price-ordered snapshot for ordinary books. Group it stably, preserving price
+    # order within each group. Large books still select open and accepted covers before the cap.
+    total = await db.cover_offers.count_documents(query)
+    page = (await db.cover_offers.find(query, {"_id": 0}).sort("price_zar", -1).limit(101).to_list(101)
+            if 0 < total <= 100 else [])
+    if total <= 100 and len(page) <= 100:
+        covers = sorted(page, key=lambda row: 0 if row.get("status") == "active" else
+                        1 if row.get("status") == "accepted" else 2)
+        open_count = sum(c.get("status") == "active" for c in covers)
+        total = len(covers)
+    else:
+        covers, open_count = await _cover_rows(sub_id, {"_id": 0})
+        if open_count == 100:
+            open_count = await db.cover_offers.count_documents({**query, "status": "active"})
+        if not activity and (len(page) > 100 or len(covers) < 100 or open_count > total):
+            total = await db.cover_offers.count_documents(query)
+    counts = {"open": open_count, "all": total}
     if not activity:
         return covers, counts, None
 

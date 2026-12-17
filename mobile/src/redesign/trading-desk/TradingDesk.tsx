@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, useFocusEffect } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -109,11 +109,13 @@ function FeedPane({ pane, feed, now, visible, restoreFocus, onOpen }: {
   const scroll = useRef<ScrollView>(null);
   const y = useRef(0);
   const nodes = useRef(new Map<string, View>());
-  const cars = new Map(feed.rows.map(car => [car.id, car]));
-  const priority = [...feed.rows];
-  if (sort === "vehicle") priority.sort((a, b) => deskTitle(a).localeCompare(deskTitle(b), undefined, { numeric: true }) || a.id.localeCompare(b.id));
-  const ids = priority.map(car => car.id);
-  const displayIds = order ? holdOrder(order, ids) : ids;
+  const { cars, ids } = useMemo(() => {
+    const cars = new Map(feed.rows.map(car => [car.id, car]));
+    const priority = [...feed.rows];
+    if (sort === "vehicle") priority.sort((a, b) => deskTitle(a).localeCompare(deskTitle(b), undefined, { numeric: true }) || a.id.localeCompare(b.id));
+    return { cars, ids: priority.map(car => car.id) };
+  }, [feed.rows, sort]);
+  const displayIds = useMemo(() => order ? holdOrder(order, ids) : ids, [order, ids]);
   const reordered = ids.some((id, index) => id !== displayIds[index]);
   const term = query.trim().toLowerCase();
   const rows = displayIds.map(id => cars.get(id)!).filter(car => !term

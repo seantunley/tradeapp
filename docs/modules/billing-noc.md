@@ -136,6 +136,10 @@ The [performance strip](../../mobile/src/features/operations/billingWall/Billing
 
 The [response plan](../../mobile/src/features/operations/billingWall/evidence.ts) directs operators to the relevant queue, job, configuration evidence or outbox. Check linked dealership access after payment and confirm each refused charge was accepted once before considering the issue resolved. History, disabled billing and paused walls cannot start a current check. Navigation preserves existing register permissions. The strip adds no provider polling, retry or payment action.
 
+## Reading the backlog (#1302)
+
+The backlog aggregate also checks whether the optional webhook register exists. This saves a round trip even before the first delivery. An absent table still produces the initial empty state. Verify empty, rejected and pending rows alongside the first webhook.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -523,14 +523,17 @@ async def my_orders(
 
 
 @router.get("/vin-reports/request/{request_id}")
-async def order_by_request(request_id: str, current: dict = Depends(get_current_user)):
+async def order_by_request(request_id: str, current: dict = Depends(get_current_user), accept: Optional[str] = Header(None)):
     """The caller's order made for one press of Order (its request_id); 404 when the caller has none for it (yet), the
     same for another user's key. How the app settles an order whose answer was lost (review #229, #244)."""
-    row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id},
-                                              {"_id": 0, "result_data": 0})
+    # The recovery path needs the same confirmation as placing the order. Keep the caller filter
+    # even for admins and include only the status needed to honour the ownership hold.
+    compact = accept == _SUMMARY_ACCEPT
+    fields = _SUMMARY_FIELDS if compact else {"_id": 0, "result_data": 0}
+    row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id}, fields)
     if not row:
         raise HTTPException(404, "No order for this request")
-    return {"order": _for(current, row)}
+    return {"order": _summary(current, row) if compact else _for(current, row)}
 
 
 # ---------------------------------------------------------------------------

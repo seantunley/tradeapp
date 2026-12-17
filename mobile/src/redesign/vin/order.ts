@@ -15,7 +15,9 @@ export type Outcome = { order: Order } | { refused: [string, string] } | { unsur
 /** Look the attempt's order up by its key. Not found, or no answer, is still unsure: never a failure. */
 export async function findAttempt(a: Attempt): Promise<Outcome> {
   try {
-    const r: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(a.id)}`);
+    const r: any = await apiFetch(`/api/vin-reports/request/${encodeURIComponent(a.id)}`, {
+      headers: { Accept: "application/json; view=summary" },
+    });
     return r?.order ? { order: r.order } : { unsure: true };
   } catch {
     return { unsure: true };

@@ -12,6 +12,7 @@ from services.kredo_support import _kredo_502
 from billing import capture as billing_capture
 from core import business_events
 from core.auth import get_current_user
+from core.car_fields import car_fields
 from core.db import db
 from core.report_catalog import vendor_result_has_data
 from core.tenancy import owns
@@ -117,7 +118,7 @@ async def kredo_vin_history(
     sub: Optional[dict] = None
     if payload.submission_id:
         sub = await db.submissions.find_one(
-            {"id": payload.submission_id}, {"_id": 0}
+            {"id": payload.submission_id}, car_fields("reports.kredo_vin_history")
         )
         if not sub:
             raise HTTPException(404, "Valuation not found")
@@ -179,7 +180,7 @@ async def kredo_vin_history(
                 # One report row per (submission, kredo_vin_history), refreshed on a later fetch. Its `result_data`
                 # lets the valuation PDF render the accident-and-claim details on their own page.
                 existing = await db.report_orders.find_one(
-                    {"submission_id": payload.submission_id, "type": "kredo_vin_history"}
+                    {"submission_id": payload.submission_id, "type": "kredo_vin_history"}, {"_id": 0, "id": 1}
                 )
                 order_id = existing["id"] if existing else str(uuid.uuid4())
                 if not existing:

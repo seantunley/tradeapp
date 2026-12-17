@@ -191,7 +191,17 @@ async def current_ai_results(view: dict) -> dict:
     keys = [k for k in AI_RESULTS if isinstance(view.get(k), dict)]
     if not keys:
         return view  # nothing to check: no reads
-    stored = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "photos": 0})
+    # Current tyre and recall results are bound only to their own fields. Check them against a
+    # fresh, compact database read before asking for the full car and both report collections.
+    # A mismatch can still be a valid legacy whole-car fingerprint, so fall through unchanged.
+    if all(k in _PROMPT_INPUTS and k not in _WITH_REPORTS and view[k].get("input_fp") for k in keys):
+        fields = {field: 1 for k in keys for field in _PROMPT_INPUTS[k]}
+        inputs = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "id": 1, **fields})
+        if inputs and all(view[k]["input_fp"] == _result_fp(k, inputs) for k in keys):
+            return view
+    # Whole-record fingerprints explicitly ignore these fields. Do not transfer profile-independent
+    # media, cached report lists or the results themselves again just to discard them in _fingerprint.
+    stored = await db.submissions.find_one({"id": view.get("id")}, dict.fromkeys((*_NOT_INPUTS, *_AI_FIELDS), 0))
     try:
         reports = await _reports(stored) if stored else None
     except HTTPException:

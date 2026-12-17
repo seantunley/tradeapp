@@ -18,11 +18,12 @@ type Group = {
  * User Manager → Dealer groups: a group is a set of dealerships; its group managers sign in once and work across
  * all of them (backend core/tenancy.py). Admin only.
  */
-export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
+export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choicesFailed }: {
   visible: boolean;
   onClose: () => void;
-  dealerships: DealershipStub[];
-  dealers: Dealer[];
+  dealerships: Pick<DealershipStub, "id" | "name">[];
+  dealers: Pick<Dealer, "id" | "email">[];
+  choicesFailed?: boolean;
 }) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers }: {
             </Pressable>
           </View>
           <Text style={s.hint}>A group manager signs in once and works across every dealership in their group.</Text>
+          {choicesFailed ? <Text style={s.error}>Couldn’t load all choices. Close and reopen Dealer groups to retry.</Text> : null}
           {error ? <Text style={s.error}>{error}</Text> : null}
           {pending ? <View style={s.group}>
             <Text style={s.groupName}>{pending.site

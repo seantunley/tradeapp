@@ -1,4 +1,4 @@
-import { apiFetch } from "@/src/api";
+import { readDealerList } from "../submissions/listThumbnails";
 import { parseTime } from "@/src/utils/sast";
 import type { GiveCar } from "./filters";
 
@@ -19,7 +19,7 @@ async function loadHistory(signal: AbortSignal, endpoint: string, maxPages: numb
   let page = 0;
   let more = true;
   while (more && page < maxPages) {
-    const result: CoverList = await apiFetch(`${endpoint}?all=1&page=${page}&limit=200`, { signal });
+    const result: CoverList = await readDealerList(`${endpoint}?all=1&page=${page}&limit=200`, "thumbnail", signal);
     for (const car of result.submissions ?? []) if (car.my_cover) cars.set(coverKey(car), car);
     more = result.has_more === true;
     page += 1;
@@ -31,7 +31,7 @@ export async function loadFeedDeadlines(signal: AbortSignal, desk = false) {
   const endpoint = desk ? "/api/trading-desk/deadlines" : "/api/cover/mine";
   const [history, given] = await Promise.all([
     loadHistory(signal, endpoint, desk ? 5 : Infinity),
-    apiFetch(endpoint, { signal }) as Promise<CoverList>,
+    readDealerList(endpoint, "thumbnail", signal, desk ? "shared" : "given") as Promise<CoverList>,
   ]);
   const standing = new Set<string>();
   for (const car of given.submissions ?? []) {

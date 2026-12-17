@@ -67,9 +67,12 @@ async def provider_health(*, allow_probes: bool = True):
                         "source": "configured HTTPS probe", "latency_ms": round((time.monotonic()-start)*1000, 2)}
             except (httpx.HTTPError, asyncio.TimeoutError):
                 return {"id": service, "status": "failed", "source": "configured HTTPS probe", "checked_at": time.time()}
-        async with httpx.AsyncClient(timeout=2, follow_redirects=False, trust_env=False,
-                                     limits=httpx.Limits(max_connections=5)) as http:
-            checked = await asyncio.gather(*(check(key, value, http) for key,value in endpoints.items()))
+        checked = []
+        if endpoints:
+            # Avoid constructing a TLS client on passive installations with no configured HTTPS checks.
+            async with httpx.AsyncClient(timeout=2, follow_redirects=False, trust_env=False,
+                                         limits=httpx.Limits(max_connections=5)) as http:
+                checked = await asyncio.gather(*(check(key, value, http) for key, value in endpoints.items()))
         services = [{"id": key, "status": "planned", "source": "not built yet", "needs": _PLANNED[key]["needs"]}
                     if planned(_PLANNED[key]) else {"id": key, "status": "unknown", "source": "not monitored"}
                     for key in DEFAULT_SERVICES if key not in endpoints] + checked

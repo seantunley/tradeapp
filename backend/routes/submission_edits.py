@@ -257,7 +257,9 @@ async def _apply_outcome_fields(sub: dict, deal: dict, payload: dict, prev: dict
             if kind not in BUYER_KINDS:
                 raise HTTPException(400, "buyer.kind must be cover, outside or stock")
             cover_id = buyer.get("cover_id") if kind == "cover" else None
-            cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {"_id": 0}) \
+            cover = await db.cover_offers.find_one({"id": cover_id, "submission_id": sub_id}, {
+                "_id": 0, "id": 1, "status": 1, "price_zar": 1, "updated_at": 1, "created_at": 1,
+            }) \
                 if kind == "cover" and isinstance(cover_id, str) else None
             if kind == "cover" and not cover:
                 raise HTTPException(400, "That cover isn't on this vehicle.")

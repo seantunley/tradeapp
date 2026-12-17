@@ -121,8 +121,8 @@ async def share_status(token: Optional[str] = TOKEN):
 @router.get("/share")
 async def read_share(token: Optional[str] = TOKEN):
     """The shared car's valuation details: public, read only, checked against the link and the live feed each time."""
-    # ponytail: the whole record, as the Give cover page reads it; for_share keeps only the rendered fields.
-    link, sub = await _live(token, {"_id": 0})
+    # The link's own feed checks still run on every open. Photos arrive by independently checked links.
+    link, sub = await _live(token, car_fields(*DEAL, *cover_view.SHARE_INPUTS))
     from routes.submission_ai import current_ai_results
     from core import photo_store
     sub = await current_ai_results(sub)

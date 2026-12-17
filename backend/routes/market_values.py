@@ -31,6 +31,8 @@ TU_DOWN = "TransUnion values are unavailable right now. Try again in a moment."
 # on Refresh. A lookup claim older than 90 s (longer than the supplier's 60 s timeout) was left by a crash.
 TU_REUSE_S = 600
 TU_CLAIM_S = 90
+# A notification only. The database claim and its fenced write remain authoritative across processes.
+_lookup_finished: dict[str, asyncio.Event] = {}
 
 
 @router.post("/submissions/{sub_id}/market-values/refresh")
@@ -182,11 +184,16 @@ async def fetch_tu_values(
             return await get_current_user(request, request.headers.get("authorization"),
                                           request.headers.get("x-dealership-id"))
 
+        finished = _lookup_finished[token] = asyncio.Event()
         try:
             reply = await _fetch_tu_values(payload, current, token, actor)
         finally:  # only this request's claim, if it took one
-            await db.submissions.update_one({"id": payload.submission_id, "tu_values_claim.by": token},
-                                            {"$unset": {"tu_values_claim": ""}})
+            try:
+                await db.submissions.update_one({"id": payload.submission_id, "tu_values_claim.by": token},
+                                                {"$unset": {"tu_values_claim": ""}})
+            finally:
+                _lookup_finished.pop(token, None)
+                finished.set()
         # The estimate dealers see, from the car as it is after this answer (set, or None when TransUnion's value
         # stands), for a fresh or a reused answer alike: a screen shows it with the answer, without reading the car
         # again, a read that can start the market guide's own supplier fetch (#1126). One small projected read.
@@ -355,7 +362,7 @@ async def _tu_answer_or_claim(sub_id: str, key: str, auto: bool, token: str,
     just read. A lookup that finished between the read and the claim changed them, so this request reads again and
     reuses that answer instead of paying again. Of two opens at once one pays and the other waits for its answer."""
     first_failure = ...  # the failure on record when this request arrived
-    for _ in range(TU_CLAIM_S):
+    for attempt in range(TU_CLAIM_S):
         state = await db.submissions.find_one({"id": sub_id}, _TU_STATE) or {}
         failure_at = _get_path(state, "tu_values_failure.at")
         if first_failure is ...:
@@ -364,13 +371,29 @@ async def _tu_answer_or_claim(sub_id: str, key: str, auto: bool, token: str,
         if stored:
             return stored, state
         stale = (datetime.now(timezone.utc) - timedelta(seconds=TU_CLAIM_S)).isoformat()
+        holder = _get_path(state, "tu_values_claim.by")
+        claimed = _get_path(state, "tu_values_claim.at")
+        if isinstance(holder, str) and isinstance(claimed, str) and claimed >= stale:
+            # A live claim cannot match the conditional write. Wait for the local owner, falling
+            # back to a bounded poll for another server, then always re-read and recheck access.
+            finished = _lookup_finished.get(holder)
+            if finished is None:
+                await asyncio.sleep(1)
+            else:
+                try:
+                    await asyncio.wait_for(finished.wait(), timeout=1)
+                except asyncio.TimeoutError:
+                    continue
+            continue
         claim = await db.submissions.update_one(
             {"id": sub_id, **{f: _get_path(state, f) for f in _TU_OUTCOME},  # None matches a missing field too
              "$or": [{"tu_values_claim": {"$exists": False}}, {"tu_values_claim.at": {"$lt": stale}}]},
             {"$set": {"tu_values_claim": {"by": token, "at": now_utc()}}})
         if claim.matched_count:
             return None, state
-        await asyncio.sleep(1)
+        # One immediate re-read after losing the race joins the winner or finds its committed answer.
+        if attempt:
+            await asyncio.sleep(1)
     raise HTTPException(503, "TransUnion values are still being looked up. Try again in a moment.")
 
 

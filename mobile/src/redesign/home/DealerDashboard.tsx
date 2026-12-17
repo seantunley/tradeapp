@@ -175,7 +175,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   // An older API may only have monthly results. Keep the partial warning until the full period is available.
   const full = rolling ? monthly?.earlier_deals && monthly.deals.concat(monthly.earlier_deals) : monthly?.deals;
   const breakdown = dealBreakdown(full ?? data?.mine ?? [], rolling ? { now } : month);
-  const dealsCut = !full && !!data?.mineCut;
+  // Even a complete active list can omit archived deals when analytics hit the vehicle or cover cap.
+  const dealsCut = !full && (!!data?.mineCut || !!analytics.snapshot?.partial);
   const short = desk && height < 1000;
   const narrow = desk && w <= 1170;
   const compact = narrow || short;

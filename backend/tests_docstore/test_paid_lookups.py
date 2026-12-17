@@ -467,3 +467,66 @@ def test_a_cars_lookup_answers_with_the_estimate_dealers_see_and_fetches_no_guid
     assert priced["trade"] == 250000 and priced["value_estimate"] is None
     assert "value_estimate" in retry_due and retry_due["value_estimate"] is None
     assert guide_fetches == []  # the answer carries the estimate: no car read, so no guide fetch
+
+
+def test_equivalent_direct_lookup_defaults_claim_once_and_distinct_input_stays_distinct(monkeypatch):
+    from collections import defaultdict, deque
+    from services import tu_valuation
+
+    monkeypatch.setattr(tu_valuation, "_lookups", defaultdict(deque))
+    calls = supplier(monkeypatch, [PRICED], delay=0.05)
+
+    async def scenario(api, tokens, db):
+        async def direct(condition):
+            return await api.post("/api/kredo/tu-values", headers=auth(tokens["a"]), json={
+                "vin": VIN, "reg": "CA123456", "manufacture_year": 2020, "condition": condition})
+
+        first, second = await asyncio.gather(direct("G"), direct("unknown"))
+        other = await direct("F")
+        assert first.status_code == second.status_code == other.status_code == 200
+        assert first.json()["quote_id"] == second.json()["quote_id"] != other.json()["quote_id"]
+
+    run(monkeypatch, scenario)
+    assert calls == [VIN, VIN]
+    assert not tu_valuation._locks
+
+
+def test_live_lookup_waits_for_owner_without_rewriting_claim(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from routes import market_values as mv
+
+    async def scenario():
+        signal = asyncio.Event()
+        monkeypatch.setattr(mv, "_lookup_finished", {"owner": signal})
+        count = 0
+
+        async def find_one(query, projection):
+            nonlocal count
+            count += 1
+            if count == 1:
+                asyncio.get_running_loop().call_soon(signal.set)
+                return {"tu_values_claim": {"by": "owner", "at": ago(seconds=1)}}
+            return {"tu_values_attempt": {"key": KEY, "at": ago(seconds=1), "trade": 120000}}
+
+        update = AsyncMock()
+        monkeypatch.setattr(mv, "db", SimpleNamespace(submissions=SimpleNamespace(find_one=find_one, update_one=update)))
+        answer, _ = await asyncio.wait_for(mv._tu_answer_or_claim("car", KEY, True, "reader"), 0.5)
+        assert answer["trade"] == 120000 and answer["reused"] and count == 2
+        update.assert_not_awaited()
+
+    asyncio.run(scenario())
+
+
+def test_accident_history_cache_reads_only_authorisation_and_one_report(monkeypatch):
+    from types import SimpleNamespace
+    from routes import kredo_vin_history as history
+
+    async def find_one(query, fields):
+        assert fields == {"_id": 0, "id": 1, "dealer_id": 1, "dealership_id": 1, "reports.kredo_vin_history": 1}
+        return {"reports": {"kredo_vin_history": {"result": {"claim_count": 0}, "fetched_at": RECENT}}}
+
+    monkeypatch.setattr(history, "db", SimpleNamespace(submissions=SimpleNamespace(find_one=find_one)))
+    payload = history.KredoVinHistoryRequest(vin=VIN, submission_id="car", cache_only=True)
+    reply = asyncio.run(history.kredo_vin_history(payload, {"id": "admin", "role": "admin"}))
+    assert reply["result"] == {"claim_count": 0} and reply["source"] == "cache"

@@ -51,9 +51,13 @@ async def save(user_id: str, **media) -> None:
         await db[COLL].update_one({"id": user_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
 
 
+async def _manifest(user_id: str, fields) -> dict:
+    return await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}) or {}
+
+
 async def originals(user_id: str, fields=FIELDS) -> dict:
     """The pictures as uploaded ({"profile_pic": data URL, ...}, only those set)."""
-    return await _rebuild(await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}), fields)
+    return await _rebuild(await _manifest(user_id, fields), fields)
 
 
 async def _rebuild(doc: Optional[dict], fields=FIELDS, strict: bool = False) -> dict:
@@ -134,9 +138,15 @@ async def with_originals(user: dict, fields=FIELDS) -> dict:
     """`user` (a record or part of one) with its pictures as uploaded. A value still on the record wins when it is the
     original or a whole image (one not moved yet, or one an older server wrote during a deploy's overlap or after a
     rollback) or a web link; a missing, empty or damaged one never hides the stored original."""
-    stored = await originals(user["id"], fields)
-    verdict = await judged(user, stored, tuple(stored))
-    return {**user, **{f: v for f, v in stored.items() if verdict[f] == REPLACE}}
+    # Only a missing or broken value needs a fallback. Check inline pictures off the event loop
+    # before asking for blobs. With no overlap between record and manifest there is no decoding.
+    fields = tuple(fields)
+    manifest = await _manifest(user["id"], fields)
+    held = tuple(f for f in fields if manifest.get(f))
+    inline = tuple(f for f in held if user.get(f))
+    verdict = await judged(user, {}, inline) if inline else {}
+    needed = tuple(f for f in held if verdict.get(f, REPLACE) == REPLACE)
+    return {**user, **(await _rebuild(manifest, needed) if needed else {})}
 
 
 def photo_path(sub_id: str, user_id: str, digest: str) -> str:
@@ -148,8 +158,21 @@ async def links(user_id: str, sub_id: str, sign, fields=FIELDS, agent: bool = Fa
     """{field: link to the picture's display copy (signed by `sign(path)`)} for the pictures set. For a cover agent
     (`agent`): real images only (the WebP copies), and an older https link only as cover_view's allowlist cleans it,
     exactly as the record's allowlist treats these pictures. A record not moved yet is the caller's to read."""
-    from core.cover_view import _image
     doc = await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}) or {}
+    return _picture_links(doc, user_id, sub_id, sign, fields, agent)
+
+
+async def cover_profiles(user_ids: list[str], sub_id: str, sign) -> dict:
+    """One manifest read for a page of authorised covers. Every grant still names its car and person."""
+    if not user_ids:
+        return {}
+    fields = {"_id": 0, "id": 1, "profile_pic.display.key": 1, "profile_pic.url": 1}
+    return {row["id"]: _picture_links(row, row["id"], sub_id, sign, ("profile_pic",), False).get("profile_pic")
+            async for row in db[COLL].find({"id": {"$in": user_ids}}, fields)}
+
+
+def _picture_links(doc: dict, user_id: str, sub_id: str, sign, fields, agent: bool) -> dict:
+    from core.cover_view import _image
     out = {}
     for f in fields:
         e = doc.get(f)
@@ -167,7 +190,7 @@ async def links(user_id: str, sub_id: str, sign, fields=FIELDS, agent: bool = Fa
 
 async def display_ref(user_id: str, digest: str, fields=FIELDS, agent: bool = False) -> Optional[dict]:
     """{"key", "field"} if one of the person's `fields` has the display copy `digest` (for a cover agent: a WebP copy)."""
-    doc = await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}) or {}
+    doc = await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f"{f}.display": 1 for f in fields}}) or {}
     for f in fields:
         d = (doc.get(f) or {}).get("display") if isinstance(doc.get(f), dict) else None
         if d and d["key"] == f"display/{digest}" and (not agent or d["type"] == "image/webp"):

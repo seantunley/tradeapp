@@ -40,7 +40,7 @@ export const monthLabel = (m: number) => `${MONTHS[m % 12]} ${Math.floor(m / 12)
 /** The months a timeframe covers, inclusive (null: all time), and how the summary names it: as its chip does. */
 export function range(tf: Timeframe, now: Date): { span: [number, number] | null; label: string } {
   const m = monthOf(now);
-  const y = Math.floor(sastMonth(now) / 12);
+  const y = Math.floor(m / 12);
   const label = TIMEFRAMES.find((t) => t.key === tf)?.label ?? "";
   if (tf === "all") return { span: null, label };
   if (tf === "year") return { span: [y * 12, y * 12 + 11], label };
@@ -57,27 +57,40 @@ export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`
 export const inSpan = (iso: unknown, span: [number, number] | null) => {
   if (!span) return true;
   const d = parseTime(iso);
-  return !!d && monthOf(d) >= span[0] && monthOf(d) <= span[1];
+  if (!d) return false;
+  const month = monthOf(d);
+  return month >= span[0] && month <= span[1];
 };
 
-/** Everything the screen shows for the chosen timeframe, chip and search, newest first. */
-export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, facets?: HistoryFacets) {
+/** Date parsing, sorting and counts belong to the loaded timeframe, not each search keystroke. */
+const searchText = (raw: Row) => [titleOf(raw), raw.reference, raw.vin].join(" ").toLowerCase();
+
+export function historyPeriod(rows: Row[], tf: Timeframe, now: Date, facets?: HistoryFacets, searching = false) {
   const { span, label } = range(tf, now);
   const inTime = rows
-    .filter((s) => !s.retracted)
-    .filter((s) => inSpan(s.created_at, span))
+    .filter((s) => !s.retracted && inSpan(s.created_at, span))
     .map((s) => ({ raw: s, status: statusOf(s), needsCheck: needsSubmissionCheck(s) }))
     .sort((a, b) => String(b.raw.created_at).localeCompare(String(a.raw.created_at)));
   const counts = facets ? Object.fromEntries(Object.entries(OUTCOME).map(([label, key]) => [label, facets[key]])) as Record<Chip, number> : {
     ...Object.fromEntries(CHIPS.map(chip => [chip, inTime.filter(row => inChip(chip, row.status)).length])),
     [CHECK_SUBMISSION]: inTime.filter(row => row.needsCheck).length,
   } as Record<Chip, number>;
-  const t = q.trim().toLowerCase();
-  const shown = inTime
-    .filter(row => chip === CHECK_SUBMISSION ? row.needsCheck : inChip(chip, row.status))
-    .filter((r) => !t || [titleOf(r.raw), r.raw.reference, r.raw.vin].join(" ").toLowerCase().includes(t));
   const done = counts[SUBMISSION_STATUS.done.label];
-  return { shown, counts, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
+  // Build the title once per loaded row while the search box has text. The index
+  // belongs only to this scoped period and is discarded when the user clears it.
+  const index = searching ? new Map(inTime.map(r => [r.raw, searchText(r.raw)] as const)) : null;
+  return { inTime, counts, index, summary: `${label} · ${plural(counts.All, "vehicle")} submitted · ${plural(done, "deal")} done` };
+}
+
+export function filterHistory({ inTime, counts, index, summary }: ReturnType<typeof historyPeriod>, chip: Chip, q: string) {
+  const t = q.trim().toLowerCase();
+  const shown = inTime.filter(r => (chip === CHECK_SUBMISSION ? r.needsCheck : inChip(chip, r.status))
+    && (!t || (index?.get(r.raw) ?? searchText(r.raw)).includes(t)));
+  return { shown, counts, summary };
+}
+
+export function view(rows: Row[], tf: Timeframe, chip: Chip, q: string, now: Date, facets?: HistoryFacets) {
+  return filterHistory(historyPeriod(rows, tf, now, facets), chip, q);
 }
 
 /**

@@ -183,6 +183,10 @@ A car's list photo (`submissions.thumbnail`) is now made in the app's photo orde
 
 cover_pdf_inputs binds main display slots and matching repair lines to their content keys. Inline records take precedence. On a build, it checks the in-memory display cache, batches unique misses, verifies type and digest, then reconstructs the image fields off the event loop. The dealer projection still sanitises every included image. A saved copy and its final recheck only need metadata for manifest-backed photos. Missing or corrupt display bytes fail the build instead of publishing an incomplete PDF.
 
+## Concurrent picture reads (#1302)
+
+A covering dealer’s detail view reads its media references together. Each image grant still checks the viewer and the current manifest. Authorised cover profiles share one manifest lookup per page. Successful uploads and verified report reads can populate the bounded local display cache. A cold process still reads storage. Do not count warm cache hits as proof of cold storage speed.
+
 ## Revision history
 
 | Date | Version | Change |

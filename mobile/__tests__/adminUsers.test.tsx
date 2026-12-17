@@ -44,6 +44,9 @@ jest.mock("@/src/api", () => ({
     // Like apiFetch: a request decided under one session never goes out under another.
     if (opts.generation !== undefined && opts.generation !== require("@/src/context/authGeneration").authGeneration())
       throw mockError("Your session changed", 409);
+    if (path === "/api/admin/dealer-groups") return { groups: [] };
+    if (path === "/api/admin/dealers?group_choices=true") return { dealers: [{ id: "d1", email: "d@example.com" }] };
+    if (path === "/api/admin/dealerships?brief=true") return { dealerships: [{ id: "a", name: "A Motors" }] };
     if (path.startsWith("/api/admin/access-network?")) return { items: [{ id: "group", name: "A Group", kind: "group", size: 1 }] };
     if (path.startsWith("/api/admin/people?role=network")) return {
       total: 2, people: [
@@ -148,6 +151,17 @@ describe("cockpit Accounts", () => {
     expect(screen.queryByText("Applications list")).toBeNull();
     await fireEvent.press(screen.getByTestId("accounts-tab-network"));
     expect(await screen.findByText("Dealer User")).toBeTruthy();
+  });
+
+  test("manager choices load only inside the group editor, without the full dealer directory", async () => {
+    await open(false);
+    const reads = () => mockCalls.filter(c => c.path.startsWith("/api/admin/dealers?")).map(c => c.path);
+    expect(reads()).toEqual([]);
+    await fireEvent.press(screen.getByTestId("accounts-groups"));
+    await screen.findByTestId("new-group-dealership-a");
+    expect(reads()).toEqual(["/api/admin/dealers?group_choices=true"]);
+    await fireEvent.press(screen.getByTestId("dealer-groups-close"));
+    expect(reads()).toHaveLength(1);
   });
 
   test("lists the admins, who can act, and warns when there is only one operator", async () => {

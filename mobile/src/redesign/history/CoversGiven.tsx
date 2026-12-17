@@ -7,11 +7,11 @@
  * answer arriving after it is dropped (the list it was for has unmounted).
  */
 import { carName } from "@/src/utils/carName";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { apiFetch } from "@/src/api";
+import { readDealerList } from "../submissions/listThumbnails";
 import { useAuth } from "@/src/context/AuthContext";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { dayMonthYear, rand } from "../format";
@@ -41,7 +41,8 @@ export function appendPage(held: any[], page: any[]) {
   return [...held, ...page.filter((s) => !seen.has(coverKey(s)))];
 }
 
-const fetchPage = (p: number): Promise<any> => apiFetch(`/api/cover/mine?all=1&page=${p}&limit=${GIVEN_PAGE}`);
+const fetchPage = (p: number, signal: AbortSignal) =>
+  readDealerList(`/api/cover/mine?all=1&page=${p}&limit=${GIVEN_PAGE}`, "thumbnail", signal);
 
 /** Shown only to a cover agent; keyed by user and acting dealership, so another scope mounts a fresh list. */
 function useGivenScope() {
@@ -75,29 +76,36 @@ function useGivenPages() {
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(true); // the first page is on its way from mount
   const [failed, setFailed] = useState<{ page: number; message: string } | null>(null);
-  const live = useRef(true);
+  const flight = useRef<AbortController | null>(null);
 
-  const settle = (p: number, r: any) => {
-    setRows((held) => appendPage(p === 0 ? [] : held, r?.submissions ?? []));
-    setPage(p);
-    setMore(!!r?.has_more);
-    setBusy(false);
-  };
-  const fail = (p: number, e: any) => {
-    setFailed({ page: p, message: e?.message || "Couldn't load your covers" });
-    setBusy(false);
-  };
-  const load = (p: number) => {
+  const load = useCallback((p: number) => {
+    if (flight.current) return;
+    const controller = new AbortController();
+    flight.current = controller;
     setBusy(true);
     setFailed(null);
-    fetchPage(p).then((r) => { if (live.current) settle(p, r); }, (e) => { if (live.current) fail(p, e); });
-  };
+    fetchPage(p, controller.signal).then((r) => {
+      if (flight.current !== controller) return;
+      flight.current = null;
+      setRows((held) => appendPage(p === 0 ? [] : held, r?.submissions ?? []));
+      setPage(p);
+      setMore(!!r?.has_more);
+      setBusy(false);
+    }, (e) => {
+      if (flight.current !== controller) return;
+      flight.current = null;
+      setFailed({ page: p, message: e?.message || "Couldn't load your covers" });
+      setBusy(false);
+    });
+  }, []);
 
   useEffect(() => {
-    live.current = true;
-    fetchPage(0).then((r) => { if (live.current) settle(0, r); }, (e) => { if (live.current) fail(0, e); });
-    return () => { live.current = false; };
-  }, []);
+    load(0);
+    return () => {
+      flight.current?.abort();
+      flight.current = null;
+    };
+  }, [load]);
 
   return { rows, more, busy, failed, loadMore: () => load(page + 1), retry: () => { if (failed) load(failed.page); } };
 }

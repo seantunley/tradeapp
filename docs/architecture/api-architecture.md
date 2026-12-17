@@ -950,6 +950,10 @@ GET /api/vin-reports/mine and POST /api/vin-reports/order accept `Accept: applic
 
 GET /api/live-listings with card=1 and card_year returns figures for the requested comparison year. Omitting card_year retains the compact advert rows. GET /api/operations/snapshot accepts client_timings=false to omit histogram work. Its default is true and the wall always omits the rows. Cover list enrichment and PDF preparation use the same access decisions as the full views.
 
+## Smaller responses on existing endpoints (#1302)
+
+The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its revision and the current permission to place a cover. The full detail remains the default. The administrator’s dealer list accepts `group_choices=1` for non-archived IDs and emails. VIN recovery by request ID accepts the `application/json; view=summary` Accept header within the requesting user’s scope. Full replies remain available to older clients.
+
 ## Revision history
 
 | Date | Version | Change |

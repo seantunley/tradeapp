@@ -768,6 +768,10 @@ Home and Give Cover share thumbnail fingerprints within the current sign-in and 
 
 [photoPlan.ts](../../mobile/src/redesign/photoPlan.ts) supplies the adjacent display choices. A fast web connection can request a second neighbour after a real step and a ready selection. A covered gallery suspends new loads. [usePhotoWait.ts](../../mobile/src/utils/usePhotoWait.ts) measures visible selections only. Signed URL changes remove obsolete photo state. Give Cover and History also finish sampled navigation attempts.
 
+## Long histories and session timers (#1302)
+
+History builds its search fields once per dataset. The trading desk shares the next deadline timer. Superseded vehicle reads are cancelled and a cover control refresh can request metadata only. The session warning countdown updates while visible. Incomplete dashboard totals carry a lower-bound marker even when the current vehicle list fits.
+
 ## Revision history
 
 | Date | Version | Change |

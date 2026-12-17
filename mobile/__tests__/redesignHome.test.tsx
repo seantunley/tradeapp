@@ -220,6 +220,16 @@ describe("Home dashboard", () => {
     expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
   });
 
+  it("marks the ring as a lower bound when analytics are capped without refetching History", async () => {
+    await render(<HomeRedesign />);
+    const day = sastDay(Date.now());
+    await act(async () => mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics")
+      ? { day, month: day.slice(0, 7), makes: [], partial: true }
+      : { submissions: [], truncated: false })));
+    expect(screen.getByTestId("dashboard-deals").props.accessibilityLabel).toBe("Deals done, Last 30 days, 0+");
+    expect(mockApiFetch.mock.calls.some(([path]) => path.startsWith("/api/history"))).toBe(false);
+  });
+
   it("defaults to 30 SAST days and switches to this month and back without refetching", async () => {
     jest.useFakeTimers({ now: NOW });
     try {

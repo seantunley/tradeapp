@@ -208,7 +208,7 @@ async def drain(limit: int = BATCH) -> int:
     due = await db[COLL].find(
         {"status": "pending", "next_at": {"$lte": now}, "$or": [{"lease_until": None}, {"lease_until": {"$lt": now}}]},
         {"_id": 0},
-    ).sort("next_at", 1).to_list(limit)
+    ).sort("next_at", 1).limit(limit).to_list(limit)
     sent = 0
     for row in due:
         token = uuid.uuid4().hex
@@ -218,11 +218,19 @@ async def drain(limit: int = BATCH) -> int:
              "$inc": {"attempts": 1}})
         if claim.modified_count and await _deliver(row, token):
             sent += 1
+    if limit > 0 and len(due) == limit:
+        # A full batch may have a backlog. Ask the worker to check again without its idle wait.
+        _nudge()
     return sent
 
 
 def kick() -> None:
     """Deliver soon after a commit, without waiting for the next sweep (best effort; the sweep is the guarantee)."""
+    if _wake is not None:
+        # Coalesce a burst of commits. The registered worker clears this event *before* each
+        # pass, so even a notice committed during delivery will trigger another pass.
+        _nudge()
+        return
     try:
         task = asyncio.get_running_loop().create_task(drain())
     except RuntimeError:
@@ -248,7 +256,7 @@ async def _next_wait() -> float:
     if not economy.enabled():
         return EVERY_S
     wait = economy.until_shared_wake()
-    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).to_list(1)
+    first = await db[COLL].find({"status": "pending"}, {"_id": 0, "next_at": 1}).sort("next_at", 1).limit(1).to_list(1)
     if first:
         due = (datetime.fromisoformat(first[0]["next_at"]) - _now()).total_seconds()
         wait = min(wait, max(EVERY_S, due))  # a backlog or a leased send: keep sweeping while there is work
@@ -261,4 +269,7 @@ async def run_forever() -> None:
     from core import job_loop
     _wake = asyncio.Event()  # a notice queued while a pass runs, or after it, wakes the next wait (_nudge)
     # A tracked job: a failed pass is logged and the worker lives on. The wait is _next_wait's answer.
-    await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)
+    try:
+        await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)
+    finally:
+        _wake = None

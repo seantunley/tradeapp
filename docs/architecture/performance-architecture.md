@@ -191,6 +191,20 @@ For the photo exercise, storage was in memory and only preparation and sanitisat
 
 Measure first and repeated opens separately with the same car, account and device. Include data saver, stale grants, a price edit, a dealership switch, slow external calls and lost connectivity. Report median and tail timings with counts and bytes. A fresh deployment can cause the first request for each covering dealer to rebuild its copy.
 
+## Capacity checks for 20,000 cars (#1302)
+
+Use 100 dealerships with 200 cars each and two offers per car as a planning case. Test concentrated stock separately. Daily active users measure reach. Use concurrent starts and the rate of new searches to size bursts.
+
+| Check | What to watch |
+| --- | --- |
+| Home, 200 visits in one warm interval | The simulated store records 601 logical reads, including one shared make aggregate. The fixture checks dealership isolation. Above 5,000 matching cars or 25,000 placements the response can be partial. |
+| Waiting | The normal window holds 500 candidates plus one lookahead. Declined covers can return separately. Measure ranking cost and image bytes before enlarging any window. |
+| External listings | Same criteria share one in-flight read. A single process admits 12 distinct new searches, with two outbound requests per site at once and 600 outbound hops per hour. Record busy outcomes alongside latency. A fast refusal can otherwise look healthy. |
+| Sign-in | Exercise password and second-factor peaks separately. Record hash queue refusals, pool wait, lock time and login p95. Preserve the hash cost and admission policy. |
+| Background work | Compare notification backlog age and throughput during commits. Check audit growth, scheduled copies and photo cache churn during a busy hour. |
+
+The capacity tests use simulated providers. The separate PostgreSQL fixture creates 20,000 synthetic submissions and 40,000 offers in a disposable schema and checks Home and Waiting reads. Run a separate staged workload with realistic media and multiple clients before setting capacity targets. Measure median, p95, failure rate and transferred bytes by operation and include concurrency, sample count, cache state and build. Before adding API replicas, coordinate any process-local budgets and paid lookup claims across instances.
+
 ## Revision history
 
 | Date | Version | Change |

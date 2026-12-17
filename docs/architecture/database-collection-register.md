@@ -177,6 +177,10 @@ Every collection in this register is written only with the audit hook installed,
 
 `submissions.thumbnail`: the Front Quarter photo when there is one (#1275), then Front and the rest in the app's photo order. `migrations` gains the row `list-photo-front-quarter`, a checkpoint: `after` (the last car scanned), `failed` (car IDs to retry, normally empty), `cars` (cars changed so far) and `done_at` once none is left failing (#1277 review).
 
+## Reading submissions and pending notices (#1302)
+
+The submissions list reads smaller sorted batches for views that include thumbnails. The notification worker applies cursor limits for due work and for the next pending time. Both changes preserve stored keys, retention and indexes. A filtered page can still need more than one batch.
+
 ## Revision history
 
 | Date | Version | Change |

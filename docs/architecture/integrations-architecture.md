@@ -273,6 +273,10 @@ The ownership report order, its automatic re-order and the accident and claim hi
 
 After vehicle authorisation, the service overlaps catalogue drive lookup with the site search. Matching still waits for the catalogue result. The site cache retains the full rows for the interactive popup. With card_year the response contains counts by match quality, whole-rand median of exact prices, missing attributes and the range of other matching years. A cancelled consumer releases its lookup without cancelling work needed by another reader. Existing link-only sources, budgets and failure handling remain in force.
 
+## Concurrent pricing requests (#1302)
+
+A request waiting for an active local pricing claim can resume when its owner completes. It rereads persisted state, including the claim, before deciding whether a result can be reused. A claim on another process still uses bounded polling. Reference reads join only while outstanding. Check separate years and conditions, cancellations and retries. Direct quote coordination remains process-local.
+
 ## Revision history
 
 | Date | Version | Change |

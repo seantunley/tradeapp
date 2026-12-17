@@ -333,7 +333,7 @@ def _reports(v: Any) -> Optional[dict]:  # {report type: status}
 
 _RATING = _num(0, 10)
 _PLAN = _enum("active", "expired")
-_SUBMISSION = _obj(
+_SUBMISSION_SPEC = dict(
     # the vehicle
     id=_code(64), reference=_code(30), status=_label(20), bucket=_label(20), created_at=_date, submitted_at=_date,
     seeking_cover=_bool, year=_YEAR, year_of_production=_YEAR, year_registered=_YEAR, make=_label(80),
@@ -381,8 +381,13 @@ _SUBMISSION = _obj(
     market_analysis=_MARKET_ANALYSIS, market_analysis_at=_date, tyre_estimate=_TYRE_ESTIMATE, tyre_estimate_at=_date,
     vehicle_insights=_VEHICLE_INSIGHTS, vehicle_insights_at=_date, landrover_osh=_OSH, outvin_spec=_OPTIONS,
 )
-_REPORT_ORDER = _obj(id=_code(64), type=_code(40), name=_label(80), vin=_VIN, status=_label(20), ordered_at=_date,
-                     delivered_at=_date, mocked=_bool)
+_SUBMISSION = _obj(**_SUBMISSION_SPEC)
+# Database inputs, never a response allowlist. The cleaners below still run on every read.
+COVER_INPUTS = (*_SUBMISSION_SPEC, "tu_values_attempt", "report_orders")
+_ORDER_SPEC = dict(id=_code(64), type=_code(40), name=_label(80), vin=_VIN, status=_label(20), ordered_at=_date,
+                   delivered_at=_date, mocked=_bool)
+_REPORT_ORDER = _obj(**_ORDER_SPEC)
+COVER_ORDER_FIELDS = {"_id": 0, **dict.fromkeys((*_ORDER_SPEC, "ordered_by", "result_data"), 1)}
 
 # The ownership report as a dealer's own app reads it (#390 review): its state, dates, a plain error and the owner
 # history peek (VinLinkedReportsCard, OwnerTimelineModal, useVehicleData, the VIN reports screens). Never the vendor's
@@ -608,6 +613,8 @@ _SHARE_SCALARS = (
     "tu_values_list_price", "tu_values_fetched_at")
 _SHARE_PANEL = ("panel", "state", "additional_states", "other", "microns", "tread_mm")
 _SHARE_RECON = ("category", "area", "label", "amount_zar")
+SHARE_INPUTS = (*_SHARE_SCALARS, "extras_fitted", "marked_panels", "reconditioning_items", "value_estimate",
+                "market_values", "tu_values_attempt", "tu_values_last_attempt_at", "vehicle_insights")
 _OWNERSHIP_REPORTS = {"kredo_cartrust", "cartrust", "cover_offer"}
 
 

@@ -78,7 +78,17 @@ def test_only_the_cars_dealership_shares_it_and_the_link_shows_only_the_rendered
                "nobody": (await api.post("/api/submissions/sub-b/share")).status_code}
         made = await api.post("/api/submissions/sub-b/share", headers=auth(tokens["b"]))
         out["made"], out["link"], token = made.status_code, made.json(), token_of(made)
+        from routes import share_links
+        live = share_links._live
+
+        async def checked_live(secret, projection):
+            assert projection.get("vehicle_insights") and projection.get("deal")
+            assert not {"photos", "license_disk_photo", "reports", "outvin_spec", "market_analysis"} & projection.keys()
+            return await live(secret, projection)
+
+        monkeypatch.setattr(share_links, "_live", checked_live)
         read = await api.get(f"/api/share?token={token}")  # no sign-in
+        monkeypatch.setattr(share_links, "_live", live)
         out["read"], out["cache"] = read.json(), read.headers.get("cache-control", "")
         out["status"] = (await api.get(f"/api/share/status?token={token}")).json()
         out["rows"] = await db.share_links.find({}, {"_id": 0}).to_list(None)

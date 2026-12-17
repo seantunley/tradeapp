@@ -16,6 +16,7 @@ const mockRenewSession = jest.fn<any>();
 let mockInFlight = 0;
 const mockExpire = jest.fn();
 const mockLogout = jest.fn<any>();
+const mockKeeperRender = jest.fn();
 let mockUser: object | null = { id: "u1" };
 
 jest.mock("@/src/api", () => ({
@@ -26,7 +27,12 @@ jest.mock("@/src/api", () => ({
   setSessionFamily: () => undefined,
   storedToken: async () => "tok-old",
 }));
-jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser, expireSession: mockExpire, logout: mockLogout }) }));
+jest.mock("@/src/context/AuthContext", () => ({
+  useAuth: () => {
+    mockKeeperRender();
+    return { user: mockUser, expireSession: mockExpire, logout: mockLogout };
+  },
+}));
 
 /** The server's answer for a session of `idle` minutes, ending `left` minutes from now. */
 const info = (left: number, idle = 30) => ({ expires_at: Date.now() / 1000 + left * 60, server_time: Date.now() / 1000,
@@ -60,6 +66,15 @@ beforeEach(() => {
   mockUser = { id: "u1" };
 });
 afterEach(() => { jest.useRealTimers(); });
+
+it("keeps checking a quiet session without rendering the hidden countdown", async () => {
+  await start(30);
+  mockKeeperRender.mockClear();
+  await pass(1);
+  expect(mockKeeperRender).not.toHaveBeenCalled();
+  await pass(25);
+  expect(screen.getByTestId("session-warning-text").props.children).toMatch(/signed out in [345]:\d\d/);
+});
 
 describe("someone who is working", () => {
   it("is renewed quietly, never warned and never signed out, for hours", async () => {

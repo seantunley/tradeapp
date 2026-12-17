@@ -130,6 +130,10 @@ Validate camera permission denial, WASM asset missing, native/web browser varian
 
 A scanned disc that can't be read back from storage on the form that asked for it is reported. Scan measurements, a frame the reader can't decode, a refused zoom and a missing still frame stay silent, each with its reason in the code (`silent-ok`): none of them stops a scan.
 
+## Admitting photograph work (#1302)
+
+Check the encoded length before requesting a decoder slot. Decode the data URI and extract the barcode on the same bounded worker. This avoids a second large buffer per queued request on the API loop. A failed barcode still follows the existing text-reading policy. Test malformed base64, oversized photos, saturation and cancellation.
+
 ## Revision history
 
 | Date | Version | Change |

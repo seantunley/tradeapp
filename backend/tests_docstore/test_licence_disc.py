@@ -354,3 +354,31 @@ def test_a_bounded_number_of_photos_decode_at_once(monkeypatch):
         assert await ld._in_decoder(lambda: "free again") == "free again"
 
     asyncio.run(go())
+
+
+def test_upload_conversion_and_barcode_share_a_decoder_slot(monkeypatch):
+    from types import SimpleNamespace
+    ld = decoder()
+    owner = threading.get_ident()
+    seen = []
+
+    def read(photo):
+        assert photo == b"test" and threading.get_ident() != owner
+        seen.append(photo)
+        return DISC
+
+    monkeypatch.setattr(ld, "_decode_barcode", read)
+    monkeypatch.setattr(ld, "GEMINI_ENABLED", False)
+    upload = SimpleNamespace(raw=None, image_base64="data:image/jpeg;base64,dGVzdA==")
+    result = asyncio.run(ld.decode_license_disk(upload, {}))
+    assert result["raw"] == DISC and seen == [b"test"]
+
+    # A saturated queue is rejected before even attempting base64 conversion.
+    upload.image_base64 = "a"
+    monkeypatch.setattr(ld, "DECODE_QUEUE", 0)
+    with pytest.raises(HTTPException) as busy:
+        asyncio.run(ld.decode_license_disk(upload, {}))
+    assert busy.value.status_code == 503
+    with pytest.raises(HTTPException) as invalid:
+        ld._decode_upload("a", read)
+    assert invalid.value.status_code == 400

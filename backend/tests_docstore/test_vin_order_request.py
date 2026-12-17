@@ -30,6 +30,12 @@ def test_one_order_and_one_vendor_call_per_request(monkeypatch):
                                       json={**ORDER, "vin": "WP0ZZZ99ZTS392125", "request_id": "press-0001"})
         second = await api.post("/api/vin-reports/order", headers=a, json={**ORDER, "request_id": "press-0002"})
         found = (await api.get("/api/vin-reports/request/press-0001", headers=a)).json()
+        recovered = await api.get("/api/vin-reports/request/press-0001", headers=summary)
+        assert recovered.json()["order"] == first.json()["order"]
+        assert "result_data" not in recovered.json()["order"]
+        denied = await api.get("/api/vin-reports/request/press-0001", headers={
+            **auth(tokens["b"]), "Accept": "application/json; view=summary"})
+        assert denied.status_code == 404
         missing = (await api.get("/api/vin-reports/request/press-9999", headers=a)).status_code
         not_theirs = (await api.get("/api/vin-reports/request/press-0001", headers=auth(tokens["b"]))).status_code
         count = await db.vin_report_orders.count_documents({})

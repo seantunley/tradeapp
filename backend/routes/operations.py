@@ -159,8 +159,8 @@ async def collect(*, background: bool = False):
         providers = await provider_health(allow_probes=False)
     else:
         th, th_source = await effective()
-        db = await database_probe()
-        providers = await provider_health()
+        # Independent probes have separate deadlines. A slow provider needn't wait for a database timeout.
+        db, providers = await asyncio.gather(database_probe(), provider_health())
     from core import recovery_status, backup_monitor
     if recovery_status.configured():
         providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]

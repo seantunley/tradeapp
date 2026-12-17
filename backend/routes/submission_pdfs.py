@@ -134,7 +134,8 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
         {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1})
     submitter, dealership = submitter or {}, dealership or {}
     inputs, person, originals = await photo_store.pdf_inputs(sub, submitter_id, submitter)
-    fp = _compute_valuation_pdf_etag(inputs, reports, cover_offers, expired=expired, submitter=person, dealership=dealership)
+    fp = await asyncio.to_thread(_compute_valuation_pdf_etag, inputs, reports, cover_offers,
+                                 expired=expired, submitter=person, dealership=dealership)
     if edition:
         fp = fingerprint(edition, valuation=fp, **extras)
 
@@ -148,17 +149,18 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
 
 async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     from core import cover_view
-    from routes.cover import _plate_for_cover, coverable_car, require_pricing_agent
+    from routes.cover import _DETAIL_FIELDS, _plate_for_cover, coverable_car, require_pricing_agent
     from routes.submission_ai import current_ai_results
 
     await require_pricing_agent(user)
-    raw = await coverable_car(user, sub_id, projection={"_id": 0})
+    raw = await coverable_car(user, sub_id, projection={**_DETAIL_FIELDS, "unseen": 1})
     if raw is None:
         raise HTTPException(404, "This vehicle isn't available in Give cover.")
     expired = compute_bucket(raw) == "archived"
     raw = await current_ai_results(raw)
     media, load = await photo_store.cover_pdf_inputs(raw)
-    orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0}).sort("ordered_at", 1).to_list(50)
+    orders = await db.report_orders.find({"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS) \
+        .sort("ordered_at", 1).to_list(50)
     reports = cover_view.report_orders(orders, user["id"])
 
     def project(car):
