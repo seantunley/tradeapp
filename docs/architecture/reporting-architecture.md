@@ -231,6 +231,10 @@ A car's ownership report delivered with no ownership section is held 15 minutes 
 
 A delivered VIN report or vehicle report writes its `report.ordered` event in the transaction that stores the result and its charge. A completion dropped because the order was cancelled meanwhile records nothing.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+Lists and reports that show a car's list photo now show its Front Quarter photo when there is one (#1275), the same photo the car's gallery opens on.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -261,3 +265,4 @@ A delivered VIN report or vehicle report writes its `report.ordered` event in th
 | 2026-12-16 | 3.19 | The profit analysis PDF and its stored-document kind removed (#833). Only this section was checked. |
 | 2026-12-16 | 3.20 | Report inputs after photo writes moved outside the sweep lock (#923) and Cloudinary removed (#148). Only this paragraph was checked. |
 | 2026-12-16 | 3.21 | Report delivery records its named event in the same transaction (#326). Only this section was checked. |
+| 2026-12-17 | 3.22 | List photo order (#1275). Only this section was checked. |

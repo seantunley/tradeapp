@@ -1047,7 +1047,8 @@ The [reader report](../../backend/core/backup_preflight.py) projects counts into
 | 2026-12-16 | 3.92 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
 | 2026-12-16 | 3.93 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
 | 2026-12-17 | 3.94 | Documented per-source recheck limits and restricted repair-plan responses (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
-| 2026-12-17 | 3.95 | Alert centre and a switch for every push (#449, #1282); a push's details follow the dealership rule (review of #1288). Only this section was checked. |
+| 2026-12-17 | 3.95 | External dealer confirmations: `enabled` in the directory and status replies means both Notifications channels can send now (#991). Only that section was checked. |
+| 2026-12-17 | 3.96 | Alert centre and a switch for every push (#449, #1282); a push's details follow the dealership rule (review of #1288). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 
@@ -1058,5 +1059,7 @@ The [reader report](../../backend/core/backup_preflight.py) projects counts into
 The manager directory uses GET and POST on /api/external-dealers and versioned PUT by contact ID. POST on /api/submissions/{sub_id}/outside-confirmation requires the current revision and request ID, even for withdrawal. The public /api/outside-guest/ page has its own restricted POST operations. No guest action accepts a buyer-supplied submission ID or returns a normal session.
 
 The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
+
+The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.

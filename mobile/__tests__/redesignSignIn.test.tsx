@@ -122,6 +122,21 @@ describe("redesigned sign-in", () => {
     expect(screen.getByTestId("login-password-input").props.autoComplete).toBe("current-password");
   });
 
+  test("Tab goes from Email to Password, then Forgot password (#1276)", async () => {
+    await render(<SignInRedesign />);
+    const wanted = ["login-email-input", "login-password-input", "login-forgot-password-link"];
+    const order: string[] = [];
+    const walk = (node: any): void => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) return node.forEach(walk);
+      const id = node.props?.testID;
+      if (wanted.includes(id) && !order.includes(id)) order.push(id);
+      walk(node.children);
+    };
+    walk(screen.toJSON());
+    expect(order).toEqual(wanted); // page order is tab order on the web
+  });
+
   test("a password that needs a code still shows the code step", async () => {
     const finish = pendingLogin({ method: "totp", ticket: "t1" });
     await fill();

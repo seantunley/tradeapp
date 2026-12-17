@@ -279,6 +279,10 @@ A restored database needs the `alerts` table from the owner job before the API s
 
 The [daily make order](../../backend/core/make_popularity.py) is disposable. A restart uses the familiar opening list until the background query succeeds. Restore the existing cover_preferences collection with the account data to preserve deliberate choices. A missing popularity result does not prevent search, setup or a saved preference from being used.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+A database restored from before #1275 has no `list-photo-front-quarter` row, so the next start refreshes those cars' list photos again from the stored display copies. It is safe to repeat.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -324,7 +328,8 @@ The [daily make order](../../backend/core/make_popularity.py) is disposable. A r
 | 2026-12-16 | 3.30 | Interrupted media writes: photo files are stored outside the sweep lock behind a hold row that sweeps and recovery checks respect (#923). Only this section was checked. |
 | 2026-12-16 | 3.31 | Containment from the Operations console (#96). Only this section was checked. |
 | 2026-12-16 | 3.32 | Web recovery without the Vercel route (#1265). Only this section was checked. |
-| 2026-12-17 | 3.33 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.33 | List photo refresh after a restore (#1275). Only this section was checked. |
+| 2026-12-17 | 3.34 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

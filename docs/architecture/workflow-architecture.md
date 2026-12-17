@@ -609,6 +609,10 @@ Inside `_car_stock_lock` every stock write first checks the user is still a mana
 
 Placing, re-pricing and declining a cover, recording an outcome (and the accepted cover), moving a car into or out of stock, marking it sold, and an admin declining or deleting a submission now each write their named event in the step's own transaction. A step whose event can't be written does not happen.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+Give cover: a car opened from the feed starts on the photo its card shows (#1275). Sign-in: Tab goes Email, Password, then "Forgot password?" (#1276).
+
 ## Alert centre and a switch for every push (#449, #1282)
 
 No step or outcome changes. Before its push, a declined valuation ([admin submissions](../../backend/routes/admin_submissions.py)), an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
@@ -680,7 +684,8 @@ No step or outcome changes. Before its push, a declined valuation ([admin submis
 | 2026-12-16 | 3.52 | A legacy dealer's first dealership re-seals bound ID numbers (#363). Only that table row was checked. |
 | 2026-12-16 | 3.53 | Stock transfer and edit recheck under the lock (#1137). Only that section was checked. |
 | 2026-12-16 | 3.54 | Workflow steps and their named events commit together (#326). Only this section was checked. |
-| 2026-12-17 | 3.55 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.55 | Give cover photo and sign-in tab order (#1275, #1276). Only this section was checked. |
+| 2026-12-17 | 3.56 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

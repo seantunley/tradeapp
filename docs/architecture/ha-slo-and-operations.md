@@ -201,6 +201,10 @@ Alert reads are signed-in GETs on `alerts` (at most 30 rows, or one count). They
 
 A [make ranking](../../backend/core/make_popularity.py) failure can leave Most traded absent or stale. Inspect `make_popularity` in Operations for the last attempt, last success, error and scheduled next pass. Check database latency if the query times out. Each active process retains its previous ranking until a successful refresh. Replicas can have different refresh times. Both the catalogue and the saved choices remain usable.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A failure leaves that car's earlier list photo in place and is logged; nothing on the request path waits for it.
+
 ## Revision history
 
 | Date | Change |
@@ -224,8 +228,10 @@ A [make ranking](../../backend/core/make_popularity.py) failure can leave Most t
 | 2026-12-16 | Document frontend backup incident timing (#1176). |
 | 2026-12-16 | Documented who may confirm a recovered job (#1192). |
 | 2026-12-16 | Operator fixes are per process; one replica (#96). |
-| 2026-12-16 | #1265 | Uptime and catalogue without Vercel (#1265). Only this section was checked. |
-| 2026-12-17 | #449 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-16 | Uptime and catalogue without Vercel (#1265). Only this section was checked. |
+| 2026-12-17 | One-time list photo refresh (#1275). Only this section was checked. |
+| 2026-12-17 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
+| 2026-12-17 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

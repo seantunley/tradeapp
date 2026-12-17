@@ -70,14 +70,20 @@ async def load_pdf(stored: dict) -> bytes:
     return base64.b64decode(stored["pdf_b64"])
 
 
-# The photo a list row shows, in order of preference.
-THUMBNAIL_SLOTS = ("front", "front_quarter", "driver_side", "passenger_side", "rear", "interior")
+# The photo a list row shows, in order of preference: the app's photo order (PHOTO_ORDER), so a card and the car it
+# opens start on the same photo (#1275).
+THUMBNAIL_SLOTS = ("front_quarter", "front", "driver_side", "passenger_side", "rear", "interior")
 THUMBNAIL_EDGE = 480  # px, long edge: sharp on the largest list card (the phone row's hero image)
 
 
 def _shrink(value: str) -> str:
     """A base64 photo as a small JPEG data URL."""
-    with Image.open(io.BytesIO(base64.b64decode(value.split(",", 1)[-1], validate=False))) as im:
+    return list_photo(base64.b64decode(value.split(",", 1)[-1], validate=False))
+
+
+def list_photo(raw: bytes) -> str:
+    """A photo's bytes as the small JPEG data URL list rows show."""
+    with Image.open(io.BytesIO(raw)) as im:
         im.draft("RGB", (THUMBNAIL_EDGE, THUMBNAIL_EDGE))  # JPEGs decode straight at a reduced size
         small = ImageOps.exif_transpose(im).convert("RGB")
         small.thumbnail((THUMBNAIL_EDGE, THUMBNAIL_EDGE))

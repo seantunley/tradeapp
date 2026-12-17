@@ -64,7 +64,8 @@ describe("Support feedback", () => {
 
   it("opens a guide with its steps, and searches guides and questions (#823)", async () => {
     await render(<SupportRedesign />);
-    await fireEvent.press(screen.getByTestId("guide-3"));
+    // Opened by its title, so adding a guide above it can't move the test onto another guide (#1277 review).
+    await fireEvent.press(screen.getByText("Share a Trust Report"));
     expect(screen.getByTestId("help-guide-page")).toBeTruthy();
     expect(screen.getByText(/Choose Dealer File for your own records/)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("help-guide-back"));

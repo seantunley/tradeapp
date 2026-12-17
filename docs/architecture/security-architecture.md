@@ -444,6 +444,10 @@ Two gaps in the audit evidence are closed. A process with no audit hook can't ch
 
 The secrets register drops the Vercel bypass secret, billing reader, read-only token and account. The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+Sign-in (#1276): the password field now comes before "Forgot password?" in the page, so Tab goes Email, Password, then the link. The screen looks the same; no sign-in check changed. The list photo change (#1275) changes no access rule: the cover card still checks the photo with the allowed-image rules.
+
 ## Alert centre and a switch for every push (#449, #1282)
 
 The alert routes in [account](../../backend/routes/account.py) read and change only the caller's rows about dealerships they reach now: the session's user id and their current dealership scope (`tenancy.dealership_scope`, as `notifications.recipients.reaches`) are part of every filter, so another dealer's alert id changes nothing, and a dealer who loses a branch no longer sees the prices and cars in its alerts (review of #1288). The phone path matches: trading news is pushed only to a dealer who reaches its dealership when it is sent, `GET /api/push/events/{id}` returns 404 once they no longer do, and trading news with no known dealership is neither kept nor pushed (fails closed, as the trading email). Only a message its sender marks `personal: true` skips the dealership check (rewards, a dealer's own weekly summary), so a missing field never grants access: payloads queued and events stored before the field existed are withheld. A manager's weekly totals name their `audience` (dealership or group, with its dealership ids) and open only while the reader's summary scope is still exactly that; demotion or a lost branch ends access. In the app, an answer that arrives after the session or dealership changed is dropped. `POST /api/alerts/read` accepts at most 100 ids. An alert's link is followed only when it is an app path (one leading `/`), and the screen it opens checks access again. Alert text is the push's own, already sent to that dealer. The [service worker](../../mobile/public/sw.js) message to open windows carries no data. Switches: a dealer's choices still only stop messages to themselves. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
@@ -516,8 +520,9 @@ The alert routes in [account](../../backend/routes/account.py) read and change o
 | 2026-12-16 | 3.53 | Stock checks under the lock and boolean permission flags (#1137, #1089). Only that section was checked. |
 | 2026-12-16 | 3.54 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |
 | 2026-12-16 | 3.55 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |
-| 2026-12-17 | 3.56 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
-| 2026-12-17 | 3.57 | A push's details and delivery follow the alert centre's dealership rule; unknown dealership fails closed; only an explicit `personal` marker skips the check (review of #1288). Only this section was checked. |
+| 2026-12-17 | 3.56 | Sign-in tab order; list photo order (#1276, #1275). Only this section was checked. |
+| 2026-12-17 | 3.57 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.58 | A push's details and delivery follow the alert centre's dealership rule; unknown dealership fails closed; only an explicit `personal` marker skips the check (review of #1288). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 

@@ -622,6 +622,7 @@ No setting and no migration. The server installs the hook at start-up as before.
 | 2026-12-16 | 3.62 | Release note for the audit hook refusal (#324). Only this section was checked. |
 | 2026-12-17 | 3.63 | The web publisher reads main's tip with the job token now the repository is private (#1279). Only that paragraph was checked. |
 | 2026-12-17 | 3.64 | Web chunk continuity keeps earlier screen files for 14 days and the app reloads once on a stale-code error (#1284). Only that section was checked. |
+| 2026-12-17 | 3.65 | The buyer-confirmation Worker in development, deployed by hand, tested in CI (#991). Only the external dealer section was checked. |
 
 
 ## Private cost dashboard · #1169
@@ -631,6 +632,8 @@ Deploy with the owner ID unset, then set it consistently across replicas once th
 ## External dealer confirmations (#991)
 
 The API container includes routes/outside_guest.html alongside its Python router. Leave external invitations disabled until a dedicated HTTPS host routes the guest paths to the API with no PWA fallback. Verify sender configuration, secret provisioning and origin checks in an isolated test environment. Disabling dispatch leaves manager directory and record-only sales available.
+
+In development that host is its own Cloudflare Worker, [`tradeapp-outside-dev`](../../infrastructure/cloudflare/outside-guest/wrangler.toml). It serves only the guest page, its two fonts and its five steps, adds the shared origin secret (set with `wrangler secret put`, never committed), and caches nothing. It is deployed by hand with Wrangler; no CI job publishes it. CI runs its tests with the other Worker tests. Sending needs both email and SMS ready in Cockpit > Notifications, so it stays off until BulkSMS is set up.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 

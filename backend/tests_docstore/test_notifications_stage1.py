@@ -350,6 +350,30 @@ def test_config_error_suspends_email_and_nothing_is_retried_until_fixed(monkeypa
 
 
 @db_only
+def test_a_failed_send_keeps_its_reason_on_the_next_sweep(monkeypatch):
+    """#1277 review: the sweep after WAIT_S finds the provider still suspended. The message whose own try failed keeps
+    that reason (the log keeps saying Failed); one that never tried waits for the provider, as before."""
+    mail = _mail(monkeypatch)
+
+    async def scenario(api, tokens, db):
+        await _install(api)
+        mail.result = ConfigError("sender_refused")
+        first = await _test_send(api)
+        await _drain()
+        second = await _test_send(api)
+        await _drain()
+        await db.notify_outbox.update_many({"id": {"$in": [first, second]}},
+                                           {"$set": {"next_at": "2000-01-01T00:00:00+00:00"}})
+        await _drain()  # the next sweep
+        return [await db.notification_deliveries.find_one({"id": d}, {"_id": 0}) for d in (first, second)]
+
+    first, second = with_governance(monkeypatch, scenario)
+    assert first["status"] == "deferred" and first["reason"] == "sender_refused" and first["attempts"] == 1
+    assert second["status"] == "deferred" and second["reason"] == "needs_attention" and not second.get("attempts")
+    assert mail.sent == []
+
+
+@db_only
 @pytest.mark.parametrize("result, reason", [(Uncertain("no_final_reply"), "no_final_reply"), ("hang", "deadline")])
 def test_maybe_sent_is_held_and_never_sent_again(monkeypatch, result, reason):
     mail = _mail(monkeypatch)

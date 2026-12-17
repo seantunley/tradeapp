@@ -175,6 +175,10 @@ The owner confirmed on 16 December 2026 that Cloudinary holds no files, and aske
 
 `mobile/src/utils/photoUploads.ts` sends a photo again after a definite 429 or 503 refusal once `Retry-After` has passed (at most twice, waits up to 60 seconds). Uncertain failures are never repeated. Fewer photos fall back to being sent whole at Submit on a busy server.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A car whose photos were still on its record when the run was recorded (its move had failed) gets its list photo made again when the move succeeds, if it has both Front and Front Quarter; every other list photo is left exactly as it was, so the way back still restores records exactly (#1277 review). Cost: one display copy read (about 100 KB) and one small write per affected car, once; new cars cost nothing extra.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -201,3 +205,6 @@ The owner confirmed on 16 December 2026 that Cloudinary holds no files, and aske
 | 2026-12-16 | 3.13 | Uploads and submissions store files before the sweep lock, behind a hold (#923). Only that section was checked. |
 | 2026-12-16 | 3.14 | Cloudinary removed (#148, in review). Only that section was checked. |
 | 2026-12-16 | 3.15 | Photo uploads retry after a definite refusal (#1023). Only that section was checked. |
+| 2026-12-17 | 3.16 | List photo is Front Quarter first, with a one-time refresh (#1275). Only this section was checked. |
+| 2026-12-17 | 3.17 | A car moved after the list photo run is recorded gets its Front Quarter list photo (#1277 review). Only this section was checked. |
+| 2026-12-17 | 3.18 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
