@@ -569,6 +569,14 @@ flowchart TD
   H -->|Confirmed| I[Review recovery]
 ```
 
+## Mobile waits and snapshot cost (#1302)
+
+The Performance view reads full local timing rows. Other non-wall views send client_timings=false on both initial and repeat snapshot requests. They keep the sampling flag for workflow reuse. The wall stays compact. Compare photo_wait for the selected gallery photo with pdf_headers, pdf_ready and viewer_load on owner and cover reports. The viewer event is unavailable when an external reader is required. No measurement contains a vehicle reference, address or photo label. The existing sample, queue limits and 15-minute process-local window apply.
+
+## Inspecting shared capacity (#1304)
+
+A security operator requesting endpoint timings with `market_timings=true` receives `capacity` with process counts, planned database slots, local media counts and worker readings. Missing shared measurements report unavailable. Market reservations can temporarily outlive aborted work. Compare heartbeat presence with queue progress and completion time. Additional APIs refresh operational switches every ten seconds. The market consumer checks the authoritative setting before each site request.
+
 ## Revision history
 
 | Date | Version | Change |

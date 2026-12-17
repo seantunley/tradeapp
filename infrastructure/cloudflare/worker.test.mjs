@@ -92,6 +92,35 @@ test('API keeps the selected credential and separate rotation cookies on a start
   assert.equal(calls.put.length, 0);
 });
 
+test('gateway timings separate admission and upstream headers without identifiers or a second request', async t => {
+  const { request, calls } = setup(t, { originHeaders: { 'Server-Timing': 'app;dur=71' } });
+  const response = await request('/api/submissions/private-reference?filter=private', {
+    headers: { 'CF-Connecting-IP': '192.0.2.1' }
+  });
+  assert.match(response.headers.get('Server-Timing'), /^app;dur=71, ta_admit;dur=\d+, ta_upstream;dur=\d+$/);
+  assert.equal(calls.fetch.length, 1);
+  assert.equal(await response.text(), 'origin response');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+});
+
+test('sign-in, public, unknown and unsuccessful reads never expose timing from either hop', async t => {
+  const headers = { 'CF-Connecting-IP': '192.0.2.1', Authorization: 'Bearer arbitrary' };
+  const originHeaders = { 'Server-Timing': 'app;dur=72' };
+  const { request } = setup(t, { originHeaders });
+  for (const [path, method] of [['/api/auth/login', 'POST'], ['/api/auth/me', 'GET'],
+    ['/api/share/example', 'GET'], ['/api/public/cars', 'GET'], ['/api/future-route', 'GET'],
+    ['/api/cover/submissions', 'POST']]) {
+    assert.equal((await request(path, { headers, method })).headers.get('Server-Timing'), null);
+  }
+});
+
+test('an unsuccessful dealer read exposes no server timing', async t => {
+  const { request } = setup(t, { originHeaders: { 'Server-Timing': 'app;dur=72' }, originStatus: 401 });
+  const denied = await request('/api/cover/mine', { headers: { 'CF-Connecting-IP': '192.0.2.1' } });
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers.get('Server-Timing'), null);
+});
+
 test('API response remains no-store and never enters shared cache', async t => {
   const { calls, request } = setup(t);
   const res = await request('/api/operations/live', { headers: { 'CF-Connecting-IP': '192.0.2.1' } });

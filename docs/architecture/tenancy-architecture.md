@@ -273,6 +273,14 @@ The regional manager invitation asks the recipient to set a password within 30 m
 
 The offer adds no access and changes no dealership scope. A passkey belongs to the signed-in account only, registered under that account's fresh session; the device answer is stored per user id, so a shared device asks each account separately. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
+## Acting dealerships and sign-in reads (#1302)
+
+The session path still locks the home dealership and user before issuing a credential. It reads only the active flag from the locked dealership. The account response can reuse the already checked home details. Acting on behalf of another dealership still requires its own lookup. The administrator’s group chooser requests only current IDs and emails.
+
+## Dealer visibility across API instances (#1304)
+
+A version token conveys freshness only. Re-resolve the current user, acting branch and group predicate before serving scoped cards, a Home snapshot or a protected market result. Picture batches re-evaluate exclusions for the agent and their dealership group. Verify an account removed from a group cannot recover previous images by reusing IDs or old change tokens.
+
 ## Revision history
 
 | Date | Version | Change |

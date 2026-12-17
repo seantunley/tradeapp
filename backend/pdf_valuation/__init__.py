@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from core.media_execution import reports as report_pool
 from core.pdf_support import _prefetch_pdf_images
 
 from .cartrust import add_cartrust
@@ -34,15 +35,20 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
                      images=PdfImages(await _prefetch_pdf_images(sub)), submitter=submitter, dealership=dealership,
                      cover_agent=cover_agent, offer_zar=offer_zar, offer_at=offer_at, dealer_file=dealer_file,
                      customer_copy=customer_copy)
-    add_header(ctx)
+    await report_pool.run(add_header, ctx)
     if offer_zar is not None:
         add_customer_offer(ctx)
     await add_photos(ctx)
     await add_vehicle(ctx)
-    add_panels(ctx)
+    await report_pool.run(add_panels, ctx)
     if not cover_agent:
         await add_requester(ctx)
     await add_service_and_reconditioning(ctx)
+    await report_pool.run(_finish_sections, ctx, dealer_file)
+    return await render(ctx)
+
+
+def _finish_sections(ctx: PdfContext, dealer_file: bool) -> None:
     add_market_values(ctx)
     add_factory_options(ctx)
     add_insights(ctx)
@@ -53,7 +59,6 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
     if dealer_file:
         add_cover_schedule(ctx)
     add_terms(ctx)
-    return await render(ctx)
 
 
 _build_valuation_pdf = build_valuation_pdf  # the name server.py and the routes have always used

@@ -118,6 +118,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (id) {
       setSub(null);
       setCoverOffers([]);
+      setCoverMeta(null);
       setTotalCoverOffers(null);
       setCoverOffersOpen(false);
       setPriceHistoryOpen(false);
@@ -260,21 +261,27 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     queueMicrotask(() => { if (active) void loadCoverOffers(desktop); });
     return () => { active = false; coverFlight.current?.abort(); };
   }, [loadCoverOffers, scope, desktop]);
-  // Cover-mode: pull my own cover from the cover endpoint.
+  // Cover mode already loaded the vehicle. Only refresh this dealer's controls.
+  const metaFlight = useRef<AbortController | null>(null);
   const loadCoverMeta = useCallback(async () => {
     if (!coverSubId || !isCoverMode) return;
+    metaFlight.current?.abort();
+    const request = new AbortController();
+    metaFlight.current = request;
     try {
-      const r = await apiFetch(`/api/cover/submissions/${coverSubId}`);
+      const r = await apiFetch(`/api/cover/submissions/${coverSubId}?meta=1`, { signal: request.signal });
+      if (request.signal.aborted) return;
       setCoverMeta({
         cover_revision: r?.cover_revision,
         my_cover: r?.my_cover?.status === "cancelled" ? null : r?.my_cover || null,
         can_place: r?.can_place_cover !== false, // #454
       });
     } catch { /* silent-ok: a 403 for someone who is not a pricing agent is expected; the bottom bar stays hidden */ }
-  }, [coverSubId, isCoverMode]);
+  }, [coverSubId, isCoverMode, setCoverMeta]);
   useEffect(() => {
     loadCoverMeta();
-  }, [loadCoverMeta]);
+    return () => metaFlight.current?.abort();
+  }, [loadCoverMeta, scope]);
   const orderCartrust = async () => {
     if (!sub?.id) return;
     setCartrustLoading(true);

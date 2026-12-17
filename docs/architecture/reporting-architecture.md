@@ -235,6 +235,16 @@ A delivered VIN report or vehicle report writes its `report.ordered` event in th
 
 Lists and reports that show a car's list photo now show its Front Quarter photo when there is one (#1275), the same photo the car's gallery opens on.
 
+## Dealer copies and VIN order summaries (#1302)
+
+The covering dealer's first copy is separate from the owner's editions. The server keys it by agent and a fingerprint including the filtered vehicle, reports, display manifest, legacy inline inputs, repair positions and projection code. The new key retires older covering copies on first access. Access and input checks still run before returning a saved PDF. A changed record fails the final check. On a miss, the renderer restores validated display images once and applies the dealer projection before building the document. Owner report preparation is unchanged.
+
+The VIN list and order form use a summary projection. A successful order still stores the complete answer before returning its confirmation. A repeated request ID still identifies the original order. Only the individual report view needs the contents and records a view.
+
+## Opening stored reports under load (#1304)
+
+PDF rendering and image preparation have separate bounded executors. Integrity checks and fingerprint work use their own slot so an unchanged private report avoids the full render queue. Authorisation and matching still run. Changed builder code can invalidate earlier fingerprints once. Compare the first authorised open with a repeat on identical inputs, then change an input and verify the previous version is withheld.
+
 ## Revision history
 
 | Date | Version | Change |

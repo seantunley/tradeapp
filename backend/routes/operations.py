@@ -159,8 +159,8 @@ async def collect(*, background: bool = False):
         providers = await provider_health(allow_probes=False)
     else:
         th, th_source = await effective()
-        db = await database_probe()
-        providers = await provider_health()
+        # Independent probes have separate deadlines. A slow provider needn't wait for a database timeout.
+        db, providers = await asyncio.gather(database_probe(), provider_health())
     from core import recovery_status, backup_monitor
     if recovery_status.configured():
         providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]
@@ -307,6 +307,7 @@ async def snapshot(
     topology_minutes: Annotated[Optional[int], Query(ge=1, le=ops_telemetry.WINDOW)] = None,
     workflows: bool = False,
     wall: bool = False,
+    client_timings: bool = True,
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
@@ -368,8 +369,8 @@ async def snapshot(
             "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip() or os.getenv("RECOVERY_BUCKET")),
             "external_monitor": bool(os.getenv("OPS_EXTERNAL_MONITOR_URL", "").strip()),
         }
-        result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes",
-                                        "rows": [] if wall else client_performance.meter.summary(15)}
+        # Older callers still receive the detail. Other panels keep the sampling flag for workflow reuse.
+        result["client_performance"] = client_performance.snapshot(detail=client_timings and not wall)
         if database_timings:
             result["database_timings"] = ops_telemetry.database.summary()
     return result

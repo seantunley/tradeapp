@@ -177,6 +177,14 @@ Every collection in this register is written only with the audit hook installed,
 
 `submissions.thumbnail`: the Front Quarter photo when there is one (#1275), then Front and the rest in the app's photo order. `migrations` gains the row `list-photo-front-quarter`, a checkpoint: `after` (the last car scanned), `failed` (car IDs to retry, normally empty), `cars` (cars changed so far) and `done_at` once none is left failing (#1277 review).
 
+## Reading submissions and pending notices (#1302)
+
+The submissions list reads smaller sorted batches for views that include thumbnails. The notification worker applies cursor limits for due work and for the next pending time. Both changes preserve stored keys, retention and indexes. A filtered page can still need more than one batch.
+
+## Coordination and durable records (#1304)
+
+No new collection is needed. `notify_outbox` owns pending deliveries and leases. `operations_settings` owns source switches. `submissions`, `cover_offers` and `cover_declines` supply the paged worklist. Shared rate counters, change signals, market leases and public observations expire outside PostgreSQL. Rebuilding a cache cannot replace a committed delivery or a stored report.
+
 ## Revision history
 
 | Date | Version | Change |

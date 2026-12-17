@@ -20,6 +20,7 @@ import { conditionLabel } from "../vehicle/model";
 import { BAND_LABELS, BODY_TYPES, giveVehicleIdentity, NO_FILTERS, REPORT_FILTERS, sortGive, timeLeft, type GiveCar, type GiveSortKey } from "./filters";
 import { TrustReportBadge } from "./TrustReportBadge";
 import { FeedDeadlinesSheet } from "./FeedDeadlinesSheet";
+import { CoverPicture } from "./CoverPicture";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -45,7 +46,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   const [filterOpen, setFilterOpen] = useState(false);
   const [deadlines, setDeadlines] = useState(false);
   const vehicleLayout = useVehicleLayout("give");
-  const rows = g.forYou ? g.res : sortGive(g.res, g.sort, carTitle);
+  const rows = g.remote || g.forYou ? g.res : sortGive(g.res, g.sort, carTitle);
   const showSearch = (search: Saved) => {
     g.setAll({ ...NO_FILTERS, ...search.filters, newOnly: false });
     g.setTab("waiting");
@@ -62,15 +63,15 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       <Btn small label="Run search" onPress={() => showSearch(search)} />
     ) },
   ];
-  const newN = g.f.newOnly ? g.res.length : g.fresh.length;
+  const newN = g.remote ? g.freshTotal ?? "–" : g.f.newOnly ? g.res.length : g.fresh.length;
   const panelFilterCount = [g.f.prov, g.f.body, g.f.mil.length, g.f.reports, g.f.newOnly].filter(Boolean).length;
   const clearPanelFilters = () => g.set({ prov: null, body: null, mil: [], reports: null, newOnly: false });
   const columns: Col<GiveCar>[] = [
     { key: "car", label: "Vehicle", flex: 3.15, minWidth: compact ? 252 : 320, render: c => (
-      <CoverVehicle target="cover_queue" car={c} photo={c.thumbnail} compact={compact}>
+      <CoverPicture car={c}>{photo => <CoverVehicle target="cover_queue" car={c} photo={photo} compact={compact}>
         {g.savedCars.has(c.id) && !g.savedOnly ? <Tag label="Saved" tone="dim" /> : null}
         <Recommendation car={c} g={g} />
-      </CoverVehicle>
+      </CoverVehicle>}</CoverPicture>
     ) },
     { key: "left", label: "Feed deadline", tip: FEED_TIP, minWidth: compact ? 92 : 108,
       render: c => <CoverDeadline until={c.open_until} ended={c.can_place_cover === false} now={now} clock /> },
@@ -95,8 +96,8 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
   ];
   const label = g.savedOnly ? "Saved cars" : `${TABS.find(([k]) => k === g.tab)?.[1]} cars`;
   const sortLabel = g.sort.key === "left" ? g.sort.dir === 1 ? "Soonest first" : "Latest first" : `${sorts[g.sort.key]} ${g.sort.dir === 1 ? "↑" : "↓"}`;
-  const empty = g.loading ? null : (
-    <Empty text={g.savedOnly && !g.savedN ? "No saved cars. Open a vehicle to save it for later." : g.savedOnly || g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
+  const empty = g.loading || (!g.hasData && g.error) ? null : (
+    <Empty text={g.more ? "No matches in the cars loaded so far." : g.savedOnly && !g.savedN ? "No saved cars. Open a vehicle to save it for later." : g.savedOnly || g.counts[g.tab] ? "No cars match. Clear the search or choose another filter." : g.tab === "given" ? "No covers standing. Covers you give show here until the dealer declines them or the deal closes."
       : g.tab === "declined" ? "No declined cars. Cars you decline leave Waiting and show here." : "You're through the queue. New cars appear here as dealers submit them."}>
       {(g.savedOnly || g.counts[g.tab]) ? <Btn small label="Clear filters" onPress={g.clear} /> : null}
     </Empty>
@@ -124,7 +125,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               <TabsBar segmented label="Cover status" tabs={[
                 { key: "waiting", label: `Waiting ${g.counts.waiting}` },
                 { key: "given", label: `Given ${g.counts.given}` },
-                { key: "saved", label: `Saved ${g.hasData ? g.savedN : "–"}` },
+                { key: "saved", label: `Saved ${g.hasData ? g.savedLabel ?? g.savedN : "–"}` },
                 ...(g.tab === "declined" ? [{ key: "declined", label: `Declined ${g.counts.declined}` }] : []),
               ]} value={g.savedOnly ? "saved" : g.tab}
                 onChange={key => {
@@ -170,7 +171,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                 const mileage = c.mileage == null ? null : km(c.mileage);
                 const description = [c.reference, c.dealership_province, mileage, c.body_type, conditionLabel(c)].filter(Boolean).join(" · ");
                 return (
-                  <VehicleBlock photo={c.thumbnail} vehicle={giveVehicleIdentity(c)} fallback={c.reference} description={description} plate={c.license_number}
+                  <CoverPicture car={c}>{photo => <VehicleBlock photo={photo} vehicle={giveVehicleIdentity(c)} fallback={c.reference} description={description} plate={c.license_number}
                     photoBadge={c.has_trust_report === true ? <TrustReportBadge /> : null}
                     titleBadge={<Tag label={countdown} tone={countdown.endsWith(" left") ? "amber" : "dim"} />}
                     plateAside={valueSource(values) ? <ValueSourceBadge values={values} testID="give-source" /> : null}
@@ -188,7 +189,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
                       { label: "Retail value", value: <Money v={values} what="retail" /> },
                       { label: "Covers", value: c.open_cover_count ?? "—" },
                     ]} />
-                  </VehicleBlock>
+                  </VehicleBlock>}</CoverPicture>
                 );
               }} />
           ) : (
@@ -216,7 +217,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         </>}>
         <View style={s.tools}>
           <Chip label={`New since your last visit · ${newN}`} on={g.f.newOnly} onPress={() => g.set({ newOnly: !g.f.newOnly })} testID="give-new" />
-          {Number(g.counts.declined) > 0 ? <Chip label={`Previously declined · ${g.counts.declined}`} on={!g.savedOnly && g.tab === "declined"}
+          {(g.counts.declined !== "–" && g.counts.declined !== 0) ? <Chip label={`Previously declined · ${g.counts.declined}`} on={!g.savedOnly && g.tab === "declined"}
             onPress={() => { g.setSavedOnly(false); g.setTab(g.tab === "declined" ? "waiting" : "declined"); }} testID="give-declined" /> : null}
           <SelectBox label="All provinces" value={g.f.prov} options={[...new Set([...g.provinces, ...(g.f.prov ? [g.f.prov] : [])])].map(p => ({ value: p, label: p }))}
             onChange={prov => g.set({ prov })} testID="give-prov" />

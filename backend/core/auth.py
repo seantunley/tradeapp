@@ -297,7 +297,8 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, SESSION_ENDED)
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
-    user = await _user_for_claims(decoded, acting, writing)
+    user = await _user_for_claims(decoded, acting, writing,
+                                  profile=request_method == "GET" and request_path == "/api/auth/me")
     from core.tenancy import check_regional_request, is_regional
     governance.set_actor(user)
     if not (url_path is not None and is_regional(user)):  # a photo link was checked with its claims (_user_for_claims)
@@ -324,12 +325,17 @@ async def reload_user(user: dict) -> dict:
 WITHOUT_PHOTOS = {"_id": 0, "profile_pic": 0, "cover_photo": 0}
 
 
-async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) -> dict:
+# Only the profile route needs this projection. Never attach a full dealership to a request or a session.
+SESSION_DEALER = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1, "active": 1}
+
+
+async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False) -> dict:
     user = await db.users.find_one({"id": decoded.get("sub")}, WITHOUT_PHOTOS)
     password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
     if not user:
         raise HTTPException(401, SESSION_ENDED)
-    refused = account_refusal(user, await home_dealership(user))
+    home = await home_dealership(user, profile=profile)
+    refused = account_refusal(user, home)
     if refused:
         raise refused
     # At or before: a token issued in the same clock tick as a sign-out counts as signed out (Windows clocks tick
@@ -365,6 +371,9 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool) 
     if user.get("dealer_group_id") and user.get("role") == "dealer":  # dealer groups (core/tenancy.py)
         from core.tenancy import attach_group
         await attach_group(user, acting, writing)
+    # Reuse this request's status read on restore. An acting dealership still needs its own lookup.
+    if profile:
+        user["_session_dealership"] = home if home and home.get("id") == user.get("dealership_id") else None
     # The validated claims reload_user checks again: the session's binding, how it signed in, whether it is a download
     # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
     # returned (routes/auth.py drops "_" keys) nor audited.
@@ -392,13 +401,14 @@ def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPExce
     return None
 
 
-async def home_dealership(user: dict, *, locked: bool = False) -> Optional[dict]:
+async def home_dealership(user: dict, *, locked: bool = False, profile: bool = False) -> Optional[dict]:
     """A dealer's own dealership (None for others). `locked`: inside a transaction, its row locked until it commits."""
     if user.get("role") != "dealer" or not user.get("dealership_id"):
         return None
+    projection = SESSION_DEALER if profile else {"_id": 0, "active": 1}
     if locked:
-        return (await db.dealerships.find_locked({"id": user["dealership_id"]}) or [None])[0]
-    return await db.dealerships.find_one({"id": user["dealership_id"]}, {"_id": 0, "active": 1})
+        return (await db.dealerships.find_locked({"id": user["dealership_id"]}, projection) or [None])[0]
+    return await db.dealerships.find_one({"id": user["dealership_id"]}, projection)
 
 
 def end_sessions(update: Optional[dict] = None) -> dict:
@@ -429,15 +439,22 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     if expected_family and expected_family != session[1].get("fid"):
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     await _billing_hold(session[0], request)
-    _request_budget(session[0], request)
+    await _request_budget(session[0], request)
     return session
 
 
-def _request_budget(user: dict, request: Request) -> None:
+async def _request_budget(user: dict, request: Request) -> None:
     """Several dependencies may resolve the same authenticated request. Admit it once."""
     if request.scope.get("_budget_charged"):
         return
-    wait = read_budget.work_budgets.charge(user, request.method, request.url.path, time.monotonic())
+    from core import threat
+    wait, hourly, finding = await read_budget.work_budgets.admit(
+        user, request.method, request.url.path, time.monotonic(), count_reads=threat.ENABLED)
+    if finding and (ctx := governance._request.get()):
+        await threat._safe_act(db, ctx, user["id"], "budget", detail={
+            "kind": finding, "budget": read_budget.BUDGETS[finding], "window_s": read_budget.WINDOW_S})
+    if hourly:
+        raise HTTPException(429, read_budget.message(hourly), headers={"Retry-After": str(hourly)})
     if wait:
         raise HTTPException(429, "Too many requests. Please try again in a minute.", headers={"Retry-After": str(wait)})
     request.scope["_budget_charged"] = True
@@ -484,7 +501,7 @@ async def get_user_flexible(
     else:
         raise HTTPException(401, SESSION_ENDED)
     await _billing_hold(user, request)
-    _request_budget(user, request)
+    await _request_budget(user, request)
     return user
 
 

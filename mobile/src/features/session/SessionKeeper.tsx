@@ -149,15 +149,17 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
       ended.current = true;
       clock.current = null;
       expireSession(IDLE_NOTICE); // (endSession clears the tabs' shared clock)
-    } else if (step === "warn") setWarn({ until: idleEnd(c, lastActivityAt(), lastRenew.current), uid });
-    else setWarn(null);
+    } else if (step === "warn") {
+      // The clock ticks in refs. Only a visible warning needs a render on a timer or another tab's update.
+      setNow(t);
+      setWarn({ until: idleEnd(c, lastActivityAt(), lastRenew.current), uid });
+    } else setWarn(null);
     if (publish && clock.current) {
       const own = { uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current };
       // Not yet confirmed by the server: pass on only the person's work, and leave a better informed tab's record as it is.
       const said = known.current ? own : told?.uid === uid ? told : { ...own, family: null };
       writeShared({ uid, family: said.family, expiresAt: said.expiresAt, lastRenew: said.lastRenew, lastActivity: lastActivityAt() });
     }
-    setNow(t);
   }, [renew, learn, expireSession, uid]);
 
   /** Work, unless the time had already run out (a computer that slept with this page in front): then the first click back

@@ -79,6 +79,11 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3]
     services:
+      redis:
+        image: redis:7.4-alpine
+        ports: ["127.0.0.1::6379"]  # a private, free port per shard on the shared runner
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
       postgres:
         image: postgres:18
         env:
@@ -142,6 +147,7 @@ jobs:
         # error, no files at all, or a shard with nothing to run fails the step (#666 review).
         env:  # this job's own Postgres port: two jobs can share the self-hosted runner's machine
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tradeapp_test
+          TEST_SCALE_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/0
         run: |
           set -euo pipefail
           SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py

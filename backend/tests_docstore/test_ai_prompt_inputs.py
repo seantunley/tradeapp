@@ -21,6 +21,35 @@ def _shown(db, submission_ai):
     return read
 
 
+def test_current_tyre_and_recall_checks_only_read_their_fields(monkeypatch):
+    from routes import submission_ai
+    import docstore
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one(dict(SUB))
+        view = {"id": SUB["id"], **{k: {"input_fp": submission_ai._result_fp(k, SUB)}
+                                  for k in ("tyre_estimate", "vehicle_insights")}}
+        projections = []
+        original = docstore.Collection.find_one
+
+        async def check(self, filter=None, projection=None, *args, **kwargs):
+            if self.name == "submissions":
+                projections.append(projection)
+            return await original(self, filter, projection, *args, **kwargs)
+
+        async def unexpected(*args):
+            raise AssertionError("No reports needed to validate current tyre and recall inputs")
+
+        monkeypatch.setattr(docstore.Collection, "find_one", check)
+        monkeypatch.setattr(submission_ai, "_reports", unexpected)
+        shown = await submission_ai.current_ai_results(dict(view))
+        assert shown == view and len(projections) == 1
+        assert projections[0]["tyre_condition"] and projections[0]["mileage"]
+        assert not {"photos", "reports", "license_disk_photo"} & projections[0].keys()
+
+    run(monkeypatch, scenario)
+
+
 @pytest.mark.parametrize("change, tyre_kept, recalls_kept, market_kept", [
     ({"deal_outcome": "sold", "status": "sold", "buy_in_price": 250000}, True, True, True),  # a deal recorded
     ({"reports": {"kredo_cartrust": {"status": "completed"}}}, True, True, False),       # an ownership report arrives

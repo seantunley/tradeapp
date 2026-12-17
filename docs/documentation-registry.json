@@ -2,6 +2,30 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "capacity",
+      "doc": "docs/modules/capacity.md",
+      "globs": [
+        "backend/core/cover_browse.py",
+        "backend/tests_docstore/test_capacity_costs.py",
+        "mobile/src/redesign/give/useGiveWindow.ts",
+        "backend/core/capacity.py",
+        "backend/core/media_execution.py",
+        "backend/core/scale_store.py",
+        "backend/core/shared_limits.py",
+        "backend/services/market_queue.py",
+        "backend/services/home_rollups.py",
+        "backend/notification_worker.py",
+        "backend/tests_docstore/test_scale_capacity.py",
+        "backend/tests_docstore/test_distributed_limits.py",
+        "backend/tests_docstore/test_market_queue.py",
+        "backend/tests_docstore/test_notification_worker.py",
+        "backend/tests_docstore/test_home_rollups.py",
+        "backend/tests_docstore/test_media_execution.py",
+        "mobile/src/features/vehicle/readLiveListings.ts",
+        "mobile/src/redesign/give/CoverPicture.tsx"
+      ]
+    },
+    {
       "id": "outside-sales",
       "doc": "docs/modules/outside-sales.md",
       "globs": [
@@ -559,6 +583,7 @@
         "mobile/src/redesign/Reveal.tsx",
         "mobile/src/redesign/ScrollRegion.tsx",
         "mobile/src/redesign/PhotoStage.tsx",
+        "mobile/src/redesign/photoPlan.ts",
         "mobile/src/redesign/Sheet.tsx",
         "mobile/src/redesign/SkipLink.tsx",
         "mobile/src/redesign/SubmissionAttention.tsx",
@@ -637,6 +662,7 @@
         "mobile/src/utils/moneyAttempt.ts",
         "mobile/src/utils/navigationPerformance.ts",
         "mobile/src/utils/performancePhases.ts",
+        "mobile/src/utils/usePhotoWait.ts",
         "mobile/src/utils/reportError.ts",
         "mobile/src/utils/sast.ts",
         "mobile/src/utils/storage/**",
@@ -785,6 +811,7 @@
         "mobile/src/utils/clientPerformance.ts",
         "mobile/src/utils/navigationPerformance.ts",
         "mobile/src/utils/performancePhases.ts",
+        "mobile/src/utils/usePhotoWait.ts",
         "mobile/src/utils/useScreenPerformance.ts"
       ]
     },
@@ -792,12 +819,18 @@
       "id": "performance-architecture",
       "doc": "docs/architecture/performance-architecture.md",
       "globs": [
+        "backend/core/capacity.py",
+        "backend/core/scale_store.py",
+        "backend/services/market_queue.py",
+        "backend/services/home_rollups.py",
+        "backend/core/request_admission.py",
         "backend/core/client_performance.py",
         "mobile/scripts/measure-web-build.mjs",
         "mobile/src/components/MeasuredImage.tsx",
         "mobile/src/utils/clientPerformance.ts",
         "mobile/src/utils/navigationPerformance.ts",
         "mobile/src/utils/performancePhases.ts",
+        "mobile/src/utils/usePhotoWait.ts",
         "mobile/src/utils/useScreenPerformance.ts"
       ]
     },

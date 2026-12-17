@@ -41,6 +41,10 @@ test("a click with a key held starts no timing and leaves the one under way alon
       beginNavigation("/submissions", { ctrlKey: false });
       beginNavigation("/", { ctrlKey: true });
       expect(takeNavigation("submissions")).toMatchObject({ target: "submissions" });
+      beginNavigation("/(app)/cover?hidden=1", {});
+      expect(takeNavigation("cover_queue")).toMatchObject({ target: "cover_queue" });
+      beginNavigation("/history", {});
+      expect(takeNavigation("history")).toMatchObject({ target: "history" });
       beginNavigation("/", { nativeEvent: {} }); // a native press has no keys
       expect(takeNavigation("home")).toMatchObject({ target: "home" });
     });

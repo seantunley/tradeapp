@@ -1,0 +1,226 @@
+"""Shared admissions, revocation, publication and rollback boundaries (#1304)."""
+import asyncio
+import contextlib
+import json
+import os
+import unittest
+import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from fastapi import HTTPException
+
+import docstore
+from core import live_changes, read_budget, scale_store, shared_limits
+
+
+def _dealer(uid, office="branch"):
+    return {"id": uid, "role": "dealer", "dealership_id": office}
+
+
+class Boundaries(unittest.IsolatedAsyncioTestCase):
+    async def test_post_commit_only_after_release_and_not_on_rollback(self):
+        events = []
+
+        @contextlib.asynccontextmanager
+        async def transaction():
+            yield
+            events.append("committed")
+
+        @contextlib.asynccontextmanager
+        async def acquire(pool):
+            try:
+                yield SimpleNamespace(transaction=transaction)
+            finally:
+                events.append("released")
+
+        collection = SimpleNamespace(_conn_pool=AsyncMock())
+        with patch.object(docstore, "_acquire", acquire):
+            async with docstore.Collection._write_scope(collection, False):
+                docstore.after_commit(lambda: events.append("published"))
+                self.assertEqual(events, [])
+            self.assertEqual(events, ["committed", "released", "published"])
+            pending = []
+            token = docstore._AFTER_COMMIT.set(pending)
+            try:
+                with self.assertRaises(ValueError):
+                    async with docstore.Collection._write_scope(collection, False):
+                        docstore.after_commit(lambda: events.append("wrong"))
+                        raise ValueError
+                async with docstore.Collection._write_scope(collection, False):
+                    docstore.after_commit(lambda: events.append("outer"))
+                self.assertNotIn("outer", events)
+            finally:
+                docstore._AFTER_COMMIT.reset(token)
+            await docstore._run_committed(pending)
+            self.assertEqual(events[-1], "outer")
+            self.assertNotIn("wrong", events)
+
+    async def test_unavailable_never_uses_local_allowance_or_version(self):
+        meter = read_budget.RequestBudgets("observe", "")
+        with patch.object(scale_store, "enabled", return_value=True), patch.object(
+                scale_store, "redis_client", side_effect=TimeoutError):
+            with self.assertRaises(HTTPException) as err:
+                await meter.admit(_dealer("a"), "GET", "/api/history", 0, count_reads=True)
+            self.assertEqual(err.exception.status_code, 503)
+            self.assertFalse(meter.counts)
+            self.assertIsNone(await live_changes.read_version(_dealer("a")))
+            self.assertIsNone(await live_changes.read_activity())
+            self.assertIsNone(await live_changes.read_history("a"))
+            with self.assertRaises(HTTPException):
+                await shared_limits.login(100)
+
+    @unittest.skipUnless(os.getenv("DATABASE_URL"), "needs test configuration")
+    async def test_shared_mode_rechecks_even_warm_families(self):
+        from core import session_family as families
+        now = families._now()
+        find = AsyncMock(return_value={"user_id": "u", "deadline": now + 300, "revoked_at": now})
+        fake = SimpleNamespace(session_families=SimpleNamespace(find_one=find))
+        with patch.object(families, "db", fake), patch.object(scale_store, "enabled", return_value=True), \
+                patch.dict(families._live, {"f": (now, "u", now + 300)}):
+            with self.assertRaises(HTTPException) as err:
+                await families.check_live("f", "u", "signed out")
+            self.assertEqual(err.exception.status_code, 401)
+            find.assert_awaited_once()
+
+
+@unittest.skipUnless(os.getenv("TEST_SCALE_REDIS_URL"), "requires isolated test store")
+class SharedLimits(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        settings = patch.dict(os.environ, TRADEAPP_SCALE_REDIS_URL=os.environ["TEST_SCALE_REDIS_URL"],
+                              TRADEAPP_SCALE_NAMESPACE="it-" + uuid.uuid4().hex)
+        settings.start()
+        self.addCleanup(settings.stop)
+        self.addAsyncCleanup(scale_store.close)
+
+    async def test_minute_refusals_debit_neither_side(self):
+        policy = json.dumps({kind: [1, 2] for kind in read_budget.WORK})
+        left, right = [read_budget.RequestBudgets("enforce", policy) for _ in range(2)]
+        # Avoid depending on wall-clock alignment at a fixed-minute rollover.
+        if (await scale_store.redis_client().time())[0] % 60 >= 58:
+            await asyncio.sleep(2.1)
+
+        async def request(meter, uid, office="branch"):
+            return (await meter.admit(_dealer(uid, office), "POST", "/api/kredo/value", 0, count_reads=False))[0]
+
+        self.assertFalse(await request(left, "a"))
+        self.assertTrue(await request(right, "a", "other"))
+        self.assertFalse(await request(right, "b"))
+        self.assertTrue(await request(left, "c"))
+        self.assertFalse(await request(left, "c", "other"))
+        self.assertEqual(right.peaks["lookup"], [1, 2])
+        self.assertFalse(await request(right, "d", "other"))
+
+    async def test_hour_and_login_admission_are_atomic(self):
+        left, right = [read_budget.RequestBudgets("off", "") for _ in range(2)]
+        with patch.dict(read_budget.BUDGETS, lists=4), patch.object(read_budget, "MODE", "enforce"):
+            outcomes = await asyncio.gather(*(meter.admit(_dealer("a"), "GET", "/api/history", 0, count_reads=True)
+                                              for meter in [left, right] * 10))
+        self.assertEqual(sum(hour > 0 for _, hour, _ in outcomes), 16)
+        self.assertEqual(sum(finding == "lists" for _, _, finding in outcomes), 1)
+        self.assertEqual(sum(await asyncio.gather(*(shared_limits.login(5) for _ in range(20)))), 5)
+
+    async def test_shared_throttle_signal_and_distinct_records(self):
+        async def request(record, agent=False):
+            return await shared_limits.signals("u", False, record, agent, False,
+                                               {"rate": 9, "probing": 2, "breadth": 2}, 60)
+        self.assertEqual(await request("same", True), (["automation"], True))
+        self.assertEqual(await request("same"), ([], True))
+        self.assertEqual(await request("other"), (["breadth"], True))
+        self.assertEqual(await request("third"), ([], True))
+        await shared_limits.block("u", 12)
+        self.assertTrue(await shared_limits.blocked("u"))
+        self.assertFalse(await shared_limits.blocked("v"))
+        self.assertTrue(await shared_limits.first_decoy("u", 60))
+        self.assertFalse(await shared_limits.first_decoy("u", 60))
+
+    async def test_scoped_publication_survives_client_replacement(self):
+        user = {**_dealer("a"), "is_cover_agent": True, "dealership_ids": ["other", "branch"]}
+        first = await live_changes.read_poll(user)
+        self.assertIsNotNone(first["version"])
+        await scale_store.close()
+        self.assertEqual(first, await live_changes.read_poll(user))
+        await live_changes.bump({"d:hidden", "u:another"})
+        self.assertEqual(first, await live_changes.read_poll(user))
+        await live_changes.bump({"queue"})
+        second = await live_changes.read_poll(user)
+        self.assertNotEqual(first["version"], second["version"])
+        self.assertEqual(first["dealer_version"], second["dealer_version"])
+        self.assertEqual(first["activity_version"], second["activity_version"])
+        await live_changes.bump({"d:other", "all"})
+        self.assertNotEqual(second["dealer_version"], (await live_changes.read_poll(user))["dealer_version"])
+
+    async def test_unchanged_minute_boundary_uses_one_read_per_warm_poll(self):
+        client = scale_store.redis_client()
+        user = {**_dealer("a"), "is_cover_agent": True}
+        with patch.object(docstore, "AUDIT_HOOK", object()):
+            first = await live_changes.read_poll(user)
+            home = await live_changes.rollup_version()
+            self.assertIsNotNone(first["version"])
+            self.assertIsNotNone(home)
+            with patch.object(client, "mget", wraps=client.mget) as reads, \
+                    patch.object(client, "pipeline", side_effect=AssertionError("warm poll issued a transaction")):
+                for stamp in (59, 60, 121, 3599, 3600):
+                    with patch.object(live_changes, "time", SimpleNamespace(time=lambda: stamp)), \
+                            patch.object(client, "time", AsyncMock(return_value=(stamp, 0))):
+                        self.assertEqual(await live_changes.read_poll(user), first)
+                        self.assertEqual(await live_changes.rollup_version(), home)
+                self.assertEqual(reads.call_count, 10)
+        await client.delete(live_changes._key("d:branch"))
+        recovered = await live_changes.read_poll(user)
+        self.assertNotEqual(first["dealer_version"], recovered["dealer_version"])
+        self.assertEqual(first["activity_version"], recovered["activity_version"])
+
+    async def test_retry_without_more_writes_and_failure_during_retry(self):
+        affected, other = _dealer("a"), _dealer("b", "other")
+        first = await live_changes.read_poll(affected)
+        unrelated = await live_changes.read_poll(other)
+        real_write = live_changes._write_scopes
+        delays = []
+        attempts = []
+
+        async def pause(delay):
+            delays.append(delay)
+
+        async def write(scopes):
+            attempts.append(set(scopes))
+            if len(attempts) <= 2:
+                raise TimeoutError
+            await real_write(scopes)
+            if len(attempts) == 3:
+                # A new commit for this same scope misses its publish while
+                # the previous retry is awaiting its acknowledgement.
+                with patch.object(live_changes, "_write_scopes", AsyncMock(side_effect=TimeoutError)):
+                    await live_changes.bump({"d:branch", "activity"})
+
+        schedule = SimpleNamespace(create_task=asyncio.create_task, sleep=pause, CancelledError=asyncio.CancelledError)
+        with patch.object(live_changes, "_write_scopes", write), patch.object(live_changes, "asyncio", schedule):
+            await live_changes.bump({"d:branch"})
+            self.assertEqual(await live_changes.read_poll(affected), {"version": None})
+            await live_changes._retries.get().task
+        self.assertEqual(delays, [1, 2, 1])
+        self.assertEqual(attempts[-1], {"d:branch", "activity"})
+        await scale_store.close()
+        updated = await live_changes.read_poll(affected)
+        self.assertIsNotNone(updated["version"])
+        self.assertNotEqual(first["version"], updated["version"])
+        self.assertNotEqual(first["activity_version"], updated["activity_version"])
+        self.assertEqual(unrelated["version"], (await live_changes.read_poll(other))["version"])
+        self.assertEqual(updated, await live_changes.read_poll(affected))
+
+    async def test_excess_pending_scopes_coalesce_to_one_refresh(self):
+        user = _dealer("a")
+        first = await live_changes.read_poll(user)
+        with patch.object(live_changes, "_RETRY_LIMIT", 2), \
+                patch.object(scale_store, "redis_client", side_effect=TimeoutError):
+            await live_changes.bump({"d:other", "d:branch"})
+            retries = live_changes._retries.get()
+            await live_changes.bump({"d:branch"})
+            self.assertEqual(len(retries.pending), 2)
+            await live_changes.bump({"d:third"})
+            self.assertEqual(len(retries.pending), 1)
+        await retries.task
+        recovered = await live_changes.read_poll(user)
+        self.assertIsNotNone(recovered["version"])
+        self.assertNotEqual(first["version"], recovered["version"])
+        self.assertEqual(recovered, await live_changes.read_poll(user))

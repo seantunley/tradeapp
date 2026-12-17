@@ -39,6 +39,13 @@ function Fact({
   );
 }
 
+const CLIENT_LABELS: Record<string, string> = {
+  cover_report: "Give Cover Trust Report", owner_report: "Owner Trust Report", pdf_headers: "PDF response",
+  pdf_ready: "PDF downloaded", viewer_load: "Viewer load event", photo_wait: "Selected photo ready",
+  cover_queue: "Give Cover", session_check: "Session check", home_analytics: "Home analytics",
+  home_ticker: "Home ticker", paint_approx: "Frame estimate", navigation: "Menu press to frame",
+};
+
 export function PerformanceView({ ops }: { ops: OperationsData }) {
   const { s, c } = useOpsStyles();
   const desktop = React.useContext(DesktopConsole);
@@ -80,10 +87,19 @@ export function PerformanceView({ ops }: { ops: OperationsData }) {
           details: <Text style={s.meta}>Area totals only include request and failure counts. Open Endpoints for route timings.</Text>
         }))}/>
       {data.client_performance ? <Card title="Client responsiveness" hint={data.client_performance.scope}>
-        {!data.client_performance.enabled ? <Text style={s.meta}>Collection disabled.</Text> : null}
-        {data.client_performance.rows.length ? data.client_performance.rows.map((r, i) => <Fact key={r.key} first={i === 0} label={r.key.split("/").map(part => part.replace(/_/g, " ")).join(" · ")}
-          value={[`${r.requests} samples`, `P50 ${r.p50_ms ?? "—"} ms`, r.requests >= 20 && `P95 ${r.p95_ms ?? "—"} ms`,
-            r.requests >= 100 && `P99 ${r.p99_ms ?? "—"} ms`].filter(Boolean).join(" · ")} />) : <Text style={s.meta}>No sampled readings yet.</Text>}
+        {!data.client_performance.enabled ? <Text style={s.meta}>Collection disabled.</Text> :
+          data.client_performance.rows.length ? <>
+            <Text style={s.meta}>Compare the same platform and outcome. Report times start when the preview requests the PDF. A late response points to the server or network. If the download finishes quickly, check the viewer load event. It cannot confirm when page one became visible.</Text>
+            {data.client_performance.rows.map((r, i) => (
+              <Row key={r.key} first={i === 0}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={s.body}>{r.key.split("/").map(part => CLIENT_LABELS[part] ?? part.replace(/_/g, " ")).join(" · ")}</Text>
+                  <Text style={[s.meta, s.number]}>{[`${r.requests} samples`, `P50 ${r.p50_ms ?? "—"} ms`,
+                    r.requests >= 20 && `P95 ${r.p95_ms ?? "—"} ms`, r.requests >= 100 && `P99 ${r.p99_ms ?? "—"} ms`].filter(Boolean).join(" · ")}</Text>
+                </View>
+              </Row>
+            ))}
+          </> : <Text style={s.meta}>No sampled readings yet.</Text>}
       </Card> : null}
       {desktop ? <ResponseHistory history={ops.history} data={data} end={parseTime(data.observed_at)}/> : <LatencyChart
         history={ops.history}

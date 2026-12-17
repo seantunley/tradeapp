@@ -414,3 +414,23 @@ def test_handed_over_archive_recovers_while_latest_build_awaits_a_test():
             await conn.close()
 
     asyncio.run(check())
+
+
+def test_pulse_reads_a_consistent_revision_in_one_query(monkeypatch):
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"rev": 17, "latest": NOW, "beat": json.dumps({"at": NOW + 10})}
+
+    @asynccontextmanager
+    async def connected():
+        yield conn
+
+    monkeypatch.setattr(noc, "session", connected)
+    monkeypatch.setattr(monitor, "enabled", lambda: True)
+    assert asyncio.run(noc.pulse({})) == {"enabled": True, "revision": f"17-{NOW}", "at": NOW + 10}
+    conn.fetchrow.assert_awaited_once()
+    conn.fetchval.assert_not_awaited()
+    conn.fetchrow.return_value = {"rev": 0, "latest": None, "beat": None}
+    assert asyncio.run(noc.pulse({})) == {"enabled": True, "revision": "0-None", "at": None}

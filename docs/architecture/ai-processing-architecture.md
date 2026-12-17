@@ -124,6 +124,10 @@ Inspect app operator status, provider breaker and quota, job lease/attempts/last
 
 On the admin AI settings screen, the sign-in page link that fails to open from a tap is reported. The automatic open after starting sign-in stays silent: a blocked tab is expected and the page shows the link.
 
+## Reading current results (#1302)
+
+For a tyre or recall result with a current input fingerprint, read its input fields afresh. A mismatch falls through to the legacy record and report check. Report-dependent results still require their source reports. Verify that changing an input hides the old result and that a valid older fingerprint still works. Viewing a result makes no new paid request.
+
 ## Revision history
 
 | Date | Version | Change |

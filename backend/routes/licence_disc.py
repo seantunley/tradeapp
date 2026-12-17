@@ -17,11 +17,13 @@ from llm_compat import LlmChat, UserMessage
 from pydantic import BaseModel
 
 from core.auth import get_current_user
+from core.car_fields import car_fields
 from core.config import logger
 from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
+from core.media_execution import images as image_pool
 from core.storage import store_image
 from core.vin import clean_vin, wmi_matches_make
 from routes import scan_events
@@ -116,7 +118,7 @@ async def _in_decoder(fn, *args):
         raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
     finally:
         _waiting -= 1
-    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    work = asyncio.ensure_future(image_pool.run(fn, *args))
     work.add_done_callback(lambda _: _slots.release())
     return await asyncio.shield(work)
 
@@ -402,6 +404,15 @@ async def decode_license_disk_route(payload: LicenseDiskDecodeRequest, current: 
     return out
 
 
+def _decode_upload(value: str, decode) -> tuple[Optional[str], bytes]:
+    # Enter the bounded decoder before allocating another copy of a large data URI and its raw bytes.
+    try:
+        img_bytes = base64.b64decode(value.split(",", 1)[1] if "," in value else value)
+    except Exception:
+        raise HTTPException(400, "image_base64 is not valid base64") from None
+    return decode(img_bytes), img_bytes
+
+
 async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, metrics: Optional[dict] = None):
     """Decode a SA license-disc PDF-417 barcode from either a raw scanned
     string OR an uploaded photograph.
@@ -425,19 +436,11 @@ async def decode_license_disk(payload: LicenseDiskDecodeRequest, current: dict, 
             raise HTTPException(400, "Provide `image_base64` or `raw`.")
         if len(payload.image_base64) > 15_000_000:  # ~11 MB image; a disc photo is far smaller (CORE-9)
             raise HTTPException(413, "That photo is too large. Please retake it or use a smaller image.")
-        # Strip any `data:image/...;base64,` prefix and decode.
-        b64_full = payload.image_base64
-        b64 = b64_full.split(",", 1)[1] if "," in b64_full else b64_full
-        try:
-            img_bytes = base64.b64decode(b64)
-        except Exception:
-            raise HTTPException(400, "image_base64 is not valid base64")
-
         # ---- Stage 1: PDF-417 barcode decode (on a worker thread, a bounded number at once: CPU and memory) ----
         # A photo too large or not an image is refused here (413/422), before the text reader.
         # Measured (the scanner's route): which pass read it and the photo's size go into `metrics`.
         decode = _decode_barcode if metrics is None else functools.partial(_decode_barcode, info=metrics)
-        raw = await _in_decoder(decode, img_bytes)
+        raw, img_bytes = await _in_decoder(_decode_upload, payload.image_base64, decode)
 
         # ---- Stage 2: LLM vision OCR fallback ----
         if not raw and not GEMINI_ENABLED:
@@ -631,7 +634,7 @@ async def attach_license_disk(
       • VIN and engine number are re-derived from the barcode payload
         (never trusted from the client).
     """
-    sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0})
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields("vin", "engine_number", "license_disk_history"))
     if not sub:
         raise HTTPException(404, "Valuation not found")
 

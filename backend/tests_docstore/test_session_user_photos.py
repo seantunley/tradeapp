@@ -115,3 +115,50 @@ def test_sign_in_timings_have_no_account_dimensions_and_require_operator_opt_in(
         assert all(set(r) == {"key", "requests", "p95_ms"} for r in wall_rows)
 
     run(monkeypatch, scenario)
+
+
+def test_compact_login_restore_and_renewal_read_only_the_profile_data_needed(monkeypatch):
+    """A real sign-in and renewal must still lock both rows, and restore must reuse the checked home row."""
+    async def scenario(api, tokens, db):
+        from test_passkeys_mfa import GOOD
+        from core import auth as core_auth
+        import governance
+
+        monkeypatch.setattr(governance, "_db", db)
+        await db.users.update_one({"id": "ua"}, {"$set": {"profile_pic": PIC, "cover_photo": COVER,
+                                                           "referral_code": "DEALER"}})
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": True, "private_note": "hidden"}})
+        locked, homes = [], []
+        real_user, real_home = db.users.find_locked, db.dealerships.find_one
+
+        async def lock_user(*args, **kwargs):
+            rows = await real_user(*args, **kwargs)
+            locked.extend(rows)
+            return rows
+
+        async def home(*args, **kwargs):
+            row = await real_home(*args, **kwargs)
+            if args and args[0] == {"id": "DA"}:
+                homes.append(row)
+            return row
+
+        monkeypatch.setattr(db.users, "find_locked", lock_user)
+        monkeypatch.setattr(db.dealerships, "find_one", home)
+        signed = await api.post("/api/auth/login?startup=1", json={"email": "a@example.com", "password": GOOD})
+        assert signed.status_code == 200
+        headers = auth(signed.json()["token"])
+        assert any(row.get("id") == "ua" and not set(PHOTOS) & row.keys() for row in locked)
+        homes.clear()
+        restored = await api.get("/api/auth/me?startup=1", headers=headers)
+        assert restored.status_code == 200
+        assert restored.json()["user"] == signed.json()["user"]
+        assert len(homes) == 1 and homes[0]["id"] == "DA" and set(homes[0]) <= set(core_auth.SESSION_DEALER)
+        assert "_session_dealership" not in restored.json()["user"]
+        locked.clear()
+        renewal = await api.post("/api/auth/renew", headers=headers)
+        assert renewal.status_code == 200
+        assert any(row.get("id") == "ua" and not set(PHOTOS) & row.keys() for row in locked)
+        full = await api.get("/api/auth/me", headers=auth(renewal.json()["token"]))
+        assert full.json()["user"]["profile_pic"] == PIC
+
+    run(monkeypatch, scenario)

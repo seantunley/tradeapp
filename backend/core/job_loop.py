@@ -74,9 +74,9 @@ async def _wait(seconds: float, *events: Optional[asyncio.Event]) -> bool:
 
 async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], log: logging.Logger, *,
                       schedule: str = "shared", next_wait: Optional[Callable[[], Awaitable[float]]] = None,
-                      wake: Optional[asyncio.Event] = None) -> None:
+                      wake: Optional[asyncio.Event] = None, stop: Optional[asyncio.Event] = None) -> None:
     """Run `once` for as long as the server runs: every `every_s` seconds, or as `schedule`, `next_wait` and `wake`
-    say (see the module docstring)."""
+    say (see the module docstring). A stop request ends an idle wait but lets the current pass finish."""
     import governance
     if schedule not in SCHEDULES:
         raise ValueError(f"schedule must be one of {SCHEDULES}, not {schedule!r}")
@@ -84,8 +84,9 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
     if activity is not None:
         _listeners.add(activity)
     token = ops_telemetry.db_workload.set(name)
+    stop_wait = (stop,) if stop is not None else ()
     try:
-        while True:
+        while stop is None or not stop.is_set():
             if wake is not None:
                 wake.clear()  # anything that asks for a pass from here on ends the next wait
             if activity is not None:
@@ -119,10 +120,11 @@ async def run_tracked(name: str, every_s: float, once: Callable[[], Awaitable], 
                 # nothing was written while this pass ran: nothing new to look at until something is
                 wait, listen = economy.until_shared_wake(), activity
             ops_jobs.finish(name, wait, error=error)  # the real next run
-            if await _wait(wait, wake, listen) and listen is not None and listen.is_set():
+            woke = await _wait(wait, wake, listen, *stop_wait)
+            if woke and listen is not None and listen.is_set():
                 # something was written: look shortly after, so a burst of writes is one pass (settle_s)
                 ops_jobs.finish(name, settle_s(every_s), error=error)
-                await _wait(settle_s(every_s), wake)
+                await _wait(settle_s(every_s), wake, *stop_wait)
     finally:
         ops_telemetry.db_workload.reset(token)
         if activity is not None:

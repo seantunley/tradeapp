@@ -4,7 +4,7 @@
  * list cut at the server's limit is counted as "at least" (N+).
  */
 import { sastMonth, sastMonthStart } from "@/src/utils/sast";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { useAuth, type User } from "@/src/context/AuthContext";
@@ -13,6 +13,7 @@ import { storage } from "@/src/utils/storage";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
 import { readMyVehicles } from "../submissions/readMyVehicles";
+import { readDealerList } from "../submissions/listThumbnails";
 import { measurePhase } from "@/src/utils/performancePhases";
 import { readyCars, todo, type Row } from "./model";
 
@@ -123,8 +124,9 @@ export function useHome(worklist = true) {
     });
     const [{ mineR, mine, ready, amounts }, queueR, standingR] = await Promise.all([
       owned,
-      agent ? apiFetch("/api/cover/submissions?worklist=1", { signal }) : null,
-      agent ? apiFetch("/api/cover/mine", { signal }) : null,
+      // Share image keys with Give cover. Its personal ranking, visit and saved cars still need a fresh read.
+      agent ? readDealerList("/api/cover/submissions?worklist=1&window=40", "thumbnail", signal, "waiting") : null,
+      agent ? readDealerList("/api/cover/mine?window=40", "thumbnail", signal, "given") : null,
     ]);
     const core = { mine, queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
@@ -149,9 +151,15 @@ export function useHome(worklist = true) {
 
   const [mounted] = useState(() => Date.now()); // before the first load: a stable time, never read during render
   const now = data?.at ?? mounted;
-  const items = data ? todo(data.mine, data.queue, data.covers, since, data.standing) : [];
-  const calls = items.filter((t) => t.k === "call").length;
-  const gives = items.filter((t) => t.k === "give").length; // the list also has your other open cars (k "mine")
+  const { items, calls, gives } = useMemo(() => {
+    const items = data ? todo(data.mine, data.queue, data.covers, since, data.standing) : [];
+    let calls = 0, gives = 0;
+    for (const row of items) {
+      if (row.k === "call") calls++;
+      else if (row.k === "give") gives++;
+    }
+    return { items, calls, gives };
+  }, [data, since]);
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {

@@ -51,6 +51,24 @@ test("normal mode restores the five-second snapshot poll", async () => {
   await root.unmount();
 });
 
+test("client timing details follow the Performance panel, including workflow reuse", async () => {
+  process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";
+  mockFetch.mockImplementation(async (path: string) => ({
+    instance: { id: "api-1" }, observed_at: "2026-12-14T10:00:01Z",
+    ...(path.includes("workflows=true") ? { workflows: { end: Date.parse("2026-12-14T10:00:00Z") / 1000, minutes: 15, rows: [] } } : {}),
+  }));
+  const root = await renderHook(() => useOperationsData(true));
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+  await act(async () => { root.result.current.setScope!({view: "performance", minutes: 5, workflowReadings: true}); });
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+  await act(async () => { root.result.current.setScope!({view: "database", minutes: 5}); });
+  expect(mockFetch.mock.calls.map(([p]) => p).filter(p => p.includes("/snapshot"))).toEqual([
+    "/api/operations/snapshot?workflows=true&client_timings=false", "/api/operations/snapshot?client_timings=false",
+    "/api/operations/snapshot?workflows=true", "/api/operations/snapshot", "/api/operations/snapshot?client_timings=false",
+  ]);
+  await root.unmount();
+});
+
 test("the wall retains five-minute traffic between workflow reads, stops on pause and refreshes on resume", async () => {
   process.env.EXPO_PUBLIC_APP_ECONOMY_MODE = "false";
   mockFetch.mockImplementation(async (path:string) => ({
@@ -90,10 +108,10 @@ test("no snapshot, history or detail polls in background, then one read per visi
     AppState.currentState = "active";
     await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
     expect(mockFetch).toHaveBeenCalledTimes(3);
-    expect(mockFetch.mock.calls.some(([p])=>p.endsWith("snapshot?workflows=true"))).toBe(true);
+    expect(mockFetch.mock.calls.some(([p])=>p.endsWith("snapshot?workflows=true&client_timings=false"))).toBe(true);
     mockFetch.mockClear();
     await act(async () => { root.result.current.setScope!({view:"topology", minutes:15}); });
-    expect(mockFetch.mock.calls.map(([p])=>p)).toEqual(["/api/operations/snapshot?topology_minutes=15"]);
+    expect(mockFetch.mock.calls.map(([p])=>p)).toEqual(["/api/operations/snapshot?topology_minutes=15&client_timings=false"]);
     await root.unmount();
     await detail.unmount();
   } finally {

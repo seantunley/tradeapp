@@ -3,8 +3,9 @@
  * shows price, mileage and colour figures for the same derivative or the whole year, and a site that can't be read
  * falls back to a link. Cars.co.za is offered alongside AutoTrader and WeBuyCars.
  */
-import { beforeEach, describe, expect, jest, test } from "@jest/globals";
-import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { AppState } from "react-native";
 
 const mockApiFetch = jest.fn<(path: string, options?: { signal: AbortSignal }) => Promise<unknown>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options?: { signal: AbortSignal }) => mockApiFetch(path, options) }));
@@ -31,6 +32,110 @@ const OK = {
 
 const { LiveListingsResults } = require("@/src/components/vehicle/LiveListingsResults");
 const props = { make: "TOYOTA", model: "COROLLA (E210)", derivative: "1.8 Prestige CVT", year: 2019, colors: {} };
+
+describe("queued market searches", () => {
+  const link = "https://www.autotrader.co.za/cars-for-sale/toyota/corolla";
+  const queued = { status: "pending", search_url: link, retry_after_ms: 3000 };
+  const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+
+  beforeEach(() => {
+    mockApiFetch.mockReset();
+    jest.useFakeTimers();
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  test("a pending search offers the validated link, then shows results without a second admission", async () => {
+    mockApiFetch.mockResolvedValueOnce(queued).mockResolvedValueOnce({ ...OK, search_url: link });
+    const browser = require("expo-web-browser");
+    browser.openBrowserAsync.mockClear();
+    await render(<LiveListingsResults site="autotrader" {...props} submissionId="s1" />);
+    expect(screen.getByTestId("live-listings-loading")).toBeTruthy();
+    expect(screen.queryByTestId("live-listings-retry")).toBeNull();
+    await fireEvent.press(screen.getByTestId("live-listings-view-on-site"));
+    expect(browser.openBrowserAsync).toHaveBeenCalledWith(link);
+    await advance(2500);
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    await advance(600);
+    expect(screen.getByTestId("live-listings-summary")).toBeTruthy();
+    await advance(50000);
+    const first = mockApiFetch.mock.calls[0][0];
+    expect(mockApiFetch.mock.calls.map(([path]) => path)).toEqual([first, first + "&poll=1"]);
+  });
+
+  test("changing cars drops a pending timer, and closing cancels the next one", async () => {
+    mockApiFetch.mockResolvedValue(queued);
+    const dialog = await render(<LiveListingsResults site="autotrader" {...props} submissionId="a" />);
+    await dialog.rerender(<LiveListingsResults site="autotrader" {...props} submissionId="b" />);
+    expect(mockApiFetch.mock.calls[0][1]!.signal.aborted).toBe(true);
+    await advance(3100);
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+    expect(mockApiFetch.mock.calls[2][0]).toContain("submission_id=b&poll=1");
+    await dialog.unmount();
+    await advance(50000);
+    expect(mockApiFetch).toHaveBeenCalledTimes(3);
+  });
+
+  test("a stalled status check times out, keeps a safe fallback and allows a fresh manual attempt", async () => {
+    mockApiFetch.mockResolvedValueOnce({ ...queued, search_url: "https://example.com/wrong" })
+      .mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(OK);
+    const browser = require("expo-web-browser");
+    browser.openBrowserAsync.mockClear();
+    await render(<LiveListingsResults site="autotrader" {...props} />);
+    await advance(3100);
+    await advance(97000);
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+    expect(mockApiFetch.mock.calls[1][1]!.signal.aborted).toBe(true);
+    expect(screen.getByText(/taking longer than expected/)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("live-listings-open-site"));
+    expect(browser.openBrowserAsync).toHaveBeenCalledWith("https://www.autotrader.co.za/cars-for-sale");
+    await fireEvent.press(screen.getByTestId("live-listings-retry"));
+    expect(mockApiFetch.mock.calls[2][0]).toBe(mockApiFetch.mock.calls[0][0]);
+    expect(screen.getByTestId("live-listings-summary")).toBeTruthy();
+  });
+
+  test("signing out during a pending search prevents further status reads", async () => {
+    mockApiFetch.mockResolvedValue(queued);
+    const dialog = await render(<LiveListingsResults site="autotrader" {...props} />);
+    await act(async () => { require("@/src/context/authGeneration").bumpAuthGeneration(); });
+    expect(mockApiFetch.mock.calls[0][1]!.signal.aborted).toBe(true);
+    await dialog.unmount();
+    await advance(50000);
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test("a permanently pending server cannot turn a search into an unbounded loop", async () => {
+    const { readLiveListings } = require("@/src/features/vehicle/readLiveListings");
+    const { authGeneration } = require("@/src/context/authGeneration");
+    const path = "/api/live-listings?source=webuycars&card=1&card_year=2021";
+    mockApiFetch.mockResolvedValue({ status: "pending", retry_after_ms: 0 });
+    const finished = expect(readLiveListings(path, new AbortController(), authGeneration()))
+      .rejects.toThrow(/taking longer than expected/);
+    await jest.advanceTimersByTimeAsync(105000);
+    await finished;
+    const paths = mockApiFetch.mock.calls.map(([url]) => url);
+    expect(paths.filter(url => url === path)).toHaveLength(1);
+    expect(paths.length).toBeGreaterThan(1);
+    expect(paths.length).toBeLessThanOrEqual(14);
+    expect(paths.slice(1).every(url => url === path + "&poll=1")).toBe(true);
+  });
+
+  test("a backgrounded phone issues no status reads until it returns", async () => {
+    const previous = AppState.currentState;
+    mockApiFetch.mockResolvedValueOnce(queued).mockResolvedValueOnce(OK);
+    try {
+      await render(<LiveListingsResults site="autotrader" {...props} />);
+      AppState.currentState = "background";
+      await advance(8000);
+      expect(mockApiFetch).toHaveBeenCalledTimes(1);
+      AppState.currentState = "active";
+      await advance(2100);
+      expect(mockApiFetch).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("live-listings-summary")).toBeTruthy();
+    } finally {
+      AppState.currentState = previous;
+    }
+  });
+});
 
 describe("live listings results", () => {
   test("closing the dialog cancels its outstanding search", async () => {
@@ -498,6 +603,52 @@ describe("market tab figures (useMarket, #377)", () => {
     const { SiteButtons } = require("@/src/redesign/vehicle/Tabs");
     await render(<SiteButtons sites={result.current} onOpen={() => undefined} />);
     expect(screen.getByTestId("market-autotrader-unstated").props.children).toBe("1 of 2 without every detail stated");
+  });
+
+  test("compact tiles use the car year, retain counts and never cache a finished read", async () => {
+    const figures = { year: 2021, price: 310000, count: 2, unstated: 1, close: 3, similar: 4, other: null };
+    mockApiFetch.mockResolvedValue({ status: "ok", figures });
+    const hook = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(hook.result.current[0]).toMatchObject({ ...figures, loading: false }));
+    expect(mockApiFetch.mock.calls[0][0]).toContain("card_year=2021");
+    const second = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(second.result.current[0].count).toBe(2));
+    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+  });
+
+  test("overlapping tiles share status reads and a pending tile is never reported as zero", async () => {
+    const figures = { year: 2021, price: 310000, count: 2, unstated: 1, close: 3, similar: 4, other: null };
+    mockApiFetch.mockImplementation(async path => !path.endsWith("&poll=1")
+      ? { status: "pending", retry_after_ms: -10 }
+      : path.includes("source=autotrader") ? { status: "ok", figures } : { status: "unavailable" });
+    jest.useFakeTimers();
+    try {
+      const first = await renderHook(() => useMarket(SUB, true));
+      const second = await renderHook(() => useMarket(SUB, true));
+      expect(first.result.current[0]).toMatchObject({ loading: true, count: null, price: null });
+      await first.unmount();
+      await act(async () => { jest.advanceTimersByTime(1100); });
+      expect(mockApiFetch).toHaveBeenCalledTimes(2);
+      await act(async () => { jest.advanceTimersByTime(400); });
+      expect(second.result.current[0]).toMatchObject({ ...figures, loading: false });
+      expect(second.result.current[2]).toMatchObject({ count: null, price: null, loading: false });
+      await act(async () => { jest.advanceTimersByTime(50000); });
+      const [a, b, ...more] = mockApiFetch.mock.calls.map(([path]) => path);
+      expect(more.sort()).toEqual([a + "&poll=1", b + "&poll=1"].sort());
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("two visible cards share only unfinished searches, cancelling when both leave", async () => {
+    mockApiFetch.mockImplementation(() => new Promise(() => {}));
+    const first = await renderHook(() => useMarket(SUB, true));
+    const second = await renderHook(() => useMarket(SUB, true));
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+    await first.unmount();
+    expect(mockApiFetch.mock.calls.every(([, opts]) => !opts!.signal.aborted)).toBe(true);
+    await second.unmount();
+    expect(mockApiFetch.mock.calls.every(([, opts]) => opts!.signal.aborted)).toBe(true);
+    await renderHook(() => useMarket(SUB, true));
+    expect(mockApiFetch).toHaveBeenCalledTimes(4);
   });
 
   test("a correction on the same vehicle cancels previous searches, unrelated renders do not", async () => {

@@ -41,7 +41,8 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     if (!id || !key) return;
     let live = true;
     const generation = authGeneration();
-    apiFetch(`/api/cover/submissions/${id}`)
+    const request = new AbortController();
+    apiFetch(`/api/cover/submissions/${id}`, { signal: request.signal })
       .then((r: any) => {
         if (!live || generation !== authGeneration()) return;
         setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
@@ -49,7 +50,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
         setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
       })
       .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
-    return () => { live = false; };
+    return () => { live = false; request.abort(); };
   }, [id, key, attempt]);
 
   // While the Trust Report is held (#838), ask only "still arriving?" every 30 s on the focused page and lift the hold
@@ -63,19 +64,24 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     // failures in a row, or after 190 checks (~95 minutes, past the server's 90-minute release).
     let checks = 0;
     let failures = 0;
+    const request = new AbortController();
+    let pending = false;
     const timer = setInterval(() => {
       if (++checks > 190) return clearInterval(timer);
-      apiFetch(`/api/cover/submissions/${id}/history-arriving`)
+      if (pending) return;
+      pending = true;
+      apiFetch(`/api/cover/submissions/${id}/history-arriving`, { signal: request.signal })
         .then((r: any) => {
           failures = 0;
-          if (r?.history_arriving !== false || generation !== authGeneration()) return;
+          if (request.signal.aborted || r?.history_arriving !== false || generation !== authGeneration()) return;
           setData((d) => (d && d.key === heldKey ? { ...d, historyArriving: false } : d));
         })
         .catch((e: any) => {
           if (e?.status === 403 || e?.status === 404 || ++failures >= 5) clearInterval(timer);
-        });
+        })
+        .finally(() => { pending = false; });
     }, 30_000);
-    return () => clearInterval(timer);
+    return () => { clearInterval(timer); request.abort(); };
   }, [heldKey, id, focused]);
 
   const error = failed && failed.key === key ? failed.message : null;

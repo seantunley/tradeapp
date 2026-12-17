@@ -254,6 +254,10 @@ When a push arrives, the [service worker](../../mobile/public/sw.js) shows the g
 
 Passkeys stay web-only. The offer appears only where `PublicKeyCredential` reports a user-verifying platform authenticator (Face ID, a fingerprint or a screen lock), in the installed PWA and in a browser tab alike. The answer is kept per account in the device's local storage, so it is asked once per device and survives reloads. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
+## Phone navigation and image transfer (#1302)
+
+The gateway still prevents shared caching of private API data. The PWA reuses short-lived in-flight work in the page, with no new service worker cache. The active gallery can warm a second neighbouring photo on a reported fast web connection only after a real step and a ready selection. Save-Data, slow 2G and 2G disable speculative images. Check both an installed window and a browser tab after the next bundle update.
+
 ## Revision history
 
 | Date | Version | Change |

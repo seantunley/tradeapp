@@ -7,6 +7,7 @@ import * as economy from "@/src/features/operations/economy";
 import * as tokens from "@/src/redesign/tokens";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
+import { readDealerList } from "@/src/redesign/submissions/listThumbnails";
 import { dashboardCars, dealBreakdown } from "@/src/redesign/home/dashboardModel";
 import { followUps } from "@/src/redesign/home/dashboardAnalytics";
 import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
@@ -163,8 +164,8 @@ async function answer(mine: number, queue: number, cut = false) {
   await act(async () => {
     batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
-      : p.path === "/api/cover/submissions?worklist=1" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
-        : p.path === "/api/cover/mine" ? { submissions: [] } : { covers: [] }));
+      : p.path === "/api/cover/submissions?worklist=1&window=40" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
+        : p.path === "/api/cover/mine?window=40" ? { submissions: [] } : { covers: [] }));
   });
   if (mockPending.length) await answer(0, 0); // the covers on the cars ready to sell
 }
@@ -217,6 +218,16 @@ describe("Home dashboard", () => {
     await render(<HomeRedesign />);
     expect(screen.getByText("Show analytics")).toBeTruthy();
     expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
+  });
+
+  it("marks the ring as a lower bound when analytics are capped without refetching History", async () => {
+    await render(<HomeRedesign />);
+    const day = sastDay(Date.now());
+    await act(async () => mockPending.splice(0).forEach(p => p.resolve(p.path.includes("home-analytics")
+      ? { day, month: day.slice(0, 7), makes: [], partial: true }
+      : { submissions: [], truncated: false })));
+    expect(screen.getByTestId("dashboard-deals").props.accessibilityLabel).toBe("Deals done, Last 30 days, 0+");
+    expect(mockApiFetch.mock.calls.some(([path]) => path.startsWith("/api/history"))).toBe(false);
   });
 
   it("defaults to 30 SAST days and switches to this month and back without refetching", async () => {
@@ -486,7 +497,7 @@ describe("Home dashboard", () => {
     for (const row of [active, closed]) row.my_cover.created_at = iso(Date.now());
     await act(async () => {
       mockPending.splice(0).forEach(p => p.resolve({ submissions: p.path.includes("/submissions/my") ? [car("one", 1)]
-        : p.path === "/api/cover/mine" ? [active] : p.path.includes("all=1") ? [active, closed] : [] }));
+        : p.path === "/api/cover/mine?window=40" ? [active] : p.path.includes("all=1") ? [active, closed] : [] }));
     });
     expect(screen.getByLabelText(/Valuations in progress, 1, 1 car with covers to review/)).toBeTruthy();
     expect(mockApiFetch.mock.calls.some(([path]) => path.includes("received-batch"))).toBe(false);
@@ -794,14 +805,40 @@ describe("Home screen", () => {
     expect(screen.getByText("Queue clear")).toBeTruthy(); // a real zero
   });
 
+  it("offers Home images to Give cover but takes fresh personal rows and visit state from the server", async () => {
+    mockView = "worklist";
+    await render(<HomeRedesign />);
+    const waiting = "a".repeat(32), given = "b".repeat(32);
+    const image = "data:image/jpeg;base64,YQ==";
+    const batch = mockPending.splice(0);
+    await act(async () => {
+      batch.forEach(p => {
+        const key = p.path === "/api/cover/mine?window=40" ? given : p.path === "/api/cover/submissions?worklist=1&window=40" ? waiting : null;
+        p.resolve({ submissions: key ? [{ id: key, thumbnail_key: key, thumbnail: image, mileage: 10 }] : [] });
+      });
+    });
+    const signal = new AbortController().signal;
+    for (const [group, path, key] of [
+      ["waiting", "/api/cover/submissions?worklist=1&personal=1&visit=1&window=40", waiting],
+      ["given", "/api/cover/mine?window=40", given],
+    ] as const) {
+      const result = readDealerList(path, "thumbnail", signal, group);
+      expect(mockApiFetch).toHaveBeenLastCalledWith(path, expect.objectContaining({
+        headers: { Accept: "application/json; thumbs=v1." + key },
+      }));
+      mockPending.pop()!.resolve({ submissions: [{ id: key, thumbnail_key: key, thumbnail: null, mileage: 20 }], last_visit_at: iso(NOW) });
+      expect(await result).toEqual({ submissions: [{ id: key, thumbnail: image, mileage: 20 }], last_visit_at: iso(NOW) });
+    }
+  });
+
   it("loads standing covers for Home and shows their status after a car leaves the feed", async () => {
     mockView = "worklist";
     await render(<HomeRedesign />);
     const batch = mockPending.splice(0);
     await act(async () => {
-      batch.forEach(p => p.resolve(p.path === "/api/cover/mine"
+      batch.forEach(p => p.resolve(p.path === "/api/cover/mine?window=40"
         ? { submissions: [{ id: "covered", make_name: "Ford", model_name: "Ranger", my_cover: cover("given", 280000, 2), can_place_cover: false }] }
-        : p.path === "/api/cover/submissions?worklist=1" ? { submissions: [
+        : p.path === "/api/cover/submissions?worklist=1&window=40" ? { submissions: [
           { id: "waiting", make_name: "Volkswagen", model_name: "Polo", viewed_before: false },
           { id: "viewed", make_name: "Ford", model_name: "Fiesta", viewed_before: true },
         ] }
@@ -828,7 +865,7 @@ describe("Home screen", () => {
           { id: "ready", status: "priced", make_name: "Toyota", model_name: "Hilux", open_cover_count: 2, cover_count: 2, feed_until: at(200) },
           { id: "bare", status: "priced", make_name: "VW", model_name: "Polo", open_cover_count: 0, cover_count: 0, can_place_cover: true, feed_until: at(10) },
           { id: "sold", status: "priced", make_name: "BMW", model_name: "X3", deal: { done: true }, feed_until: at(100) }] }
-        : p.path === "/api/cover/submissions?worklist=1" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
+        : p.path === "/api/cover/submissions?worklist=1&window=40" ? { submissions: [{ id: "q1", make_name: "Ford", model_name: "Ranger", open_until: at(300) }] }
           : { submissions: [], has_more: false }));
     });
     const covers = mockPending.splice(0);

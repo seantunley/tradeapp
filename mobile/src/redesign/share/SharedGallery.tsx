@@ -5,7 +5,7 @@ import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { PhotoStage, type StageState } from "../PhotoStage";
+import { PhotoStage, photoAhead, type StageState } from "../PhotoStage";
 import { Sheet } from "../Sheet";
 import { C, vehicleColors as V } from "../tokens";
 
@@ -15,6 +15,8 @@ export function SharedGallery({ photos, desk, active }: {
   const list = PHOTO_ORDER.map(p => ({ label: p.label, uri: resolvePhoto(photos, p.key, p.fallback) })).filter(p => p.uri);
   const [index, setIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [direction, setDirection] = useState(0);
+  const [large, setLarge] = useState<StageState>("ready");
   const [ready, setReady] = useState(false);
   const [stage, setStage] = useState<StageState>("ready");
   const { width, height } = useWindowDimensions();
@@ -29,14 +31,17 @@ export function SharedGallery({ photos, desk, active }: {
   // Desktop shows two alternative angles. The viewer steps through every supplied angle.
   const previews = side ? Array.from(new Set([Math.min(2, list.length - 1), list.length - 1, 0, 1]))
     .filter(n => n !== index).slice(0, 2) : list.map((_, i) => i);
-  const step = (d: number) => setIndex(i => (i + d + list.length) % list.length);
+  const step = (d: number) => {
+    setDirection(d);
+    setIndex(i => (i + d + list.length) % list.length);
+  };
   return <>
     <View style={{ gap: 7, flexDirection: desk ? "row" : "column" }}>
       <View style={[s.hero, desk ? { flex: 1, height: Math.min(540, width * 0.29) } : { height: Math.min(420, (width - 36) / 1.52) }]}>
-        <PhotoStage photos={uris} photo={current.uri} label={current.label} onLoad={() => setReady(true)} onState={setStage} />
+        <PhotoStage visible={active && !expanded} photos={uris} photo={current.uri} label={current.label} onLoad={() => setReady(true)} onState={setStage} />
         {stage !== "failed" ? (
           <Pressable style={s.enlarge} onPress={() => setExpanded(true)} accessibilityRole="button"
-            accessibilityLabel={`Enlarge photo, ${current.label}`} testID="share-enlarge">
+            accessibilityLabel={stage === "loading" ? "Enlarge photo" : `Enlarge photo, ${current.label}`} testID="share-enlarge">
             <View style={s.badge}><NavIcon name="gallery" color={C.white} /><Text style={s.label}>{stage === "loading" ? "Loading…" : count}</Text></View>
             <View style={s.badge}><Maximize color={C.white} size={18} /></View>
           </Pressable>
@@ -60,9 +65,9 @@ export function SharedGallery({ photos, desk, active }: {
     </View>
     {/* Sheet is a portal. Removing it during the status check keeps the photo inside the same privacy boundary. */}
     {active && expanded ? (
-      <Sheet title={`${current.label} · ${count}`} width={980} open onClose={() => setExpanded(false)} testID="share-viewer">
+      <Sheet title={large === "loading" ? "Loading…" : `${current.label} · ${count}`} width={980} open onClose={() => { setExpanded(false); setLarge("ready"); setDirection(0); }} testID="share-viewer">
         <View style={{ height: height * 0.58 }}>
-          <PhotoStage key={current.uri} photos={uris} photo={current.uri} label={current.label} resizeMode="contain" />
+          <PhotoStage {...photoAhead(uris, index, direction, !!direction)} onState={setLarge} photos={uris} photo={current.uri} label={current.label} resizeMode="contain" />
         </View>
         {list.length > 1 ? <View style={s.controls}>
           {([-1, 1] as const).map(d => <Pressable key={d} accessibilityRole="button" style={s.step}

@@ -1,0 +1,369 @@
+"""A bounded dispatcher for public market searches. Run with python -m services.market_queue.
+
+Redis holds only public search criteria, hashed rate counters and a short-lived projection of
+site observations. Private matching, catalogue access and result selection stay in the API.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import math
+import os
+import re
+import secrets
+from datetime import date
+from urllib.parse import urlsplit
+
+from core.scale_store import close, enabled, key, redis_client, wake_client
+from services import live_listings as ll
+from services import live_listings_net as net
+
+logger = logging.getLogger(__name__)
+WAIT_MS = 65_000  # 200 jobs on one site at two concurrent half-second reads need at least 50s
+LEASE_MS = 30_000  # exceeds the worker's entire site deadline (25s)
+MAX_RESULT = 384 * 1024
+
+
+def _key(name):
+    return key("{market-v1}:" + name)
+
+
+def _hash(value) -> str:
+    return hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
+
+
+def _digest(source, make, model, criteria):
+    return _hash([source, make.lower(), model.lower(), criteria])
+
+
+def _valid(source, make, model, criteria):
+    def label(s):
+        return (isinstance(s, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .+&'/-]{0,39}", s)
+                and not re.search(r"(?i)\b[A-HJ-NPR-Z0-9]{17}\b|\d{9,}", s))
+
+    return (source in ll.SOURCES and source not in ll.LINK_ONLY and label(make) and label(model)
+            and type(criteria.year_from) is int and type(criteria.year_to) is int
+            and 1950 <= criteria.year_from <= criteria.year_to <= date.today().year + 1
+            and criteria.year_to - criteria.year_from <= 15
+            and criteria.fuel in (None, "Petrol", "Diesel", "Hybrid", "Electric")
+            and criteria.transmission in (None, "Automatic", "Manual"))
+
+
+# One server clock for all rolling windows. A hit, a join or a rejected enqueue spends nothing.
+_CLOCK = """
+local t = redis.call('TIME')
+local now = tonumber(t[1])*1000 + math.floor(tonumber(t[2])/1000)
+local function count(k, cutoff)
+  redis.call('ZREMRANGEBYSCORE', k, '-inf', cutoff)
+  return redis.call('ZCARD', k)
+end
+local function record(k, score, member, ttl)
+  redis.call('ZADD', k, score, member)
+  redis.call('PEXPIRE', k, ttl)
+end
+"""
+_ADMIT = _CLOCK + """
+local prior = redis.call('GET', KEYS[1])
+if prior then return prior end
+if redis.call('PTTL', KEYS[2]) > 0 then return 'paused' end
+local pending = count(KEYS[3],now)
+local by_user = count(KEYS[4],now)
+if pending >= tonumber(ARGV[1]) or
+   (pending >= tonumber(ARGV[2]) and by_user >= tonumber(ARGV[3])) then return 'busy' end
+if count(KEYS[5], now-tonumber(ARGV[5])) >= tonumber(ARGV[4]) then return 'busy' end
+if ARGV[8] == 'yes' and count(KEYS[6], now-tonumber(ARGV[7])) >= tonumber(ARGV[6]) then
+  return 'busy'
+end
+local wait = tonumber(ARGV[9])
+local ttl = wait + tonumber(ARGV[10])
+local digest = ARGV[11]
+local nonce = ARGV[12]
+record(KEYS[5],now,nonce,tonumber(ARGV[5]))
+if ARGV[8] == 'yes' then record(KEYS[6],now,nonce,tonumber(ARGV[7])) end
+record(KEYS[3],now+ttl,digest,ttl)
+record(KEYS[4],now+ttl,nonce,ttl)
+local waiting = count(KEYS[7],now)
+record(KEYS[7],now+wait,digest,wait)
+redis.call('SET',KEYS[1],'Q'..ARGV[13],'PX',wait)
+-- Expiring wake hints, one per available slot at most. Never pop the actual jobs:
+-- a consumer can disconnect at any time before its fenced claim.
+record(KEYS[8],now,math.min(waiting+1,tonumber(ARGV[14])),wait)
+return 'pending'
+"""
+
+# At most two leases per site. A lease covers all pages, including redirects. The grant is
+# single-use, survives process death for a bounded time, and a stale owner cannot publish.
+_CLAIM = _CLOCK + """
+count(KEYS[1],now)
+local expires = redis.call('ZSCORE',KEYS[1],ARGV[1])
+if not expires or tonumber(expires) <= now then return nil end
+if count(KEYS[2],now) >= tonumber(ARGV[2]) then return nil end
+local job = redis.call('GET',KEYS[3])
+if not job or string.sub(job,1,1) ~= 'Q' then return nil end
+local lease = tonumber(ARGV[3])
+redis.call('ZREM',KEYS[1],ARGV[1])
+record(KEYS[2],now+lease,ARGV[4],lease)
+redis.call('SET',KEYS[3],'R'..ARGV[4],'PX',lease)
+return string.sub(job,2)
+"""
+_PUBLISH = _CLOCK + """
+if redis.call('GET',KEYS[1]) ~= 'R'..ARGV[1] then return 0 end
+redis.call('ZREM',KEYS[2],ARGV[1])
+redis.call('ZREM',KEYS[3],ARGV[2])
+redis.call('ZREM',KEYS[4],ARGV[3])
+redis.call('SET',KEYS[1],ARGV[4],'PX',ARGV[5])
+return 1
+"""
+_HOP = _CLOCK + """
+if redis.call('GET',KEYS[1]) ~= 'R'..ARGV[1] then return 0 end
+if redis.call('PTTL',KEYS[2]) > 0 then return 0 end
+if count(KEYS[3],now-3600000) >= tonumber(ARGV[2]) then return 0 end
+record(KEYS[3],now,ARGV[3],3600000)
+return 1
+"""
+_PAUSE = """
+if redis.call('PTTL',KEYS[1]) < tonumber(ARGV[1]) then
+  redis.call('SET',KEYS[1],'1','PX',ARGV[1])
+end
+return 1
+"""
+
+
+async def _eval(script, names, *args):
+    if not enabled():
+        raise RuntimeError("Shared market storage is unavailable")
+    return await redis_client().eval(script, len(names), *(_key(name) for name in names), *args)
+
+
+async def dispatch(source, make, model, criteria, user_id, dealership_id, *, poll=False, defer=False):
+    """API readers return immediately. Internal comparables and daily rechecks wait on the same job."""
+    if not _valid(source, make, model, criteria):
+        return "unavailable", None
+    digest = _digest(source, make, model, criteria)
+    state_key = "state:" + digest
+    if poll:
+        if not enabled():
+            return "unavailable", None
+        return _answer(await redis_client().get(_key(state_key)), source)
+    owner = _hash(["user", user_id or "anonymous"])
+    nonce = secrets.token_hex(16)
+    job = json.dumps([source, make, model, criteria, owner, nonce], separators=(",", ":"))
+    names = [state_key, "pause:" + source, "pending", "owned:" + owner, "user:" + owner,
+             "dealer:" + _hash(["dealer", dealership_id]), "ready:" + source, "wake:" + source]
+    state = await _eval(_ADMIT, names, ll.MAX_SEARCHES_IN_FLIGHT + ll.MAX_SEARCHES_WAITING,
+                        ll.MAX_SEARCHES_IN_FLIGHT, ll.MAX_PENDING_PER_USER,
+                        net.USER_SEARCHES[0], net.USER_SEARCHES[1] * 1000,
+                        net.DEALERSHIP_SEARCHES[0], net.DEALERSHIP_SEARCHES[1] * 1000,
+                        "yes" if dealership_id else "no", WAIT_MS, LEASE_MS, digest, nonce, job,
+                        net.PER_SITE_CONCURRENCY)
+    joined = state and (state == "pending" or state[0] in ("Q", "R"))
+    end = asyncio.get_running_loop().time() + ll.DEADLINE_S
+    while state and (state == "pending" or state[0] in ("Q", "R")):
+        if defer:
+            return "pending", None
+        if asyncio.get_running_loop().time() >= end:
+            return "unavailable", None
+        await asyncio.sleep(0.5)
+        state = await redis_client().get(_key(state_key))
+    status, data = _answer(state, source)
+    if joined and data is not None:
+        data["_fresh"] = True  # a daily recheck that waited for a fresh observation
+    return status, data
+
+
+def _answer(state, source):
+    if state and state[0] in ("Q", "R"):
+        return "pending", None
+    if state and state.startswith("D") and len(state) <= MAX_RESULT + 1:
+        return "ok", _public(json.loads(state[1:]), source)
+    return ("busy" if state == "busy" else "unavailable"), None
+
+
+async def _permitted():
+    # The API's local kill-switch state is not shared with a standalone worker. Read the
+    # authoritative setting before each outbound request, failing closed on a DB error.
+    from core import kill_switches
+    from core.db import db
+    row = await db.operations_settings.find_one({"id": kill_switches.ROW}, {"_id": 0, "engaged": 1})
+    return ll.enabled() and "live_listings" not in ((row or {}).get("engaged") or {})
+
+
+async def before_hop(site):
+    lease = net.market_lease.get()
+    if not lease or lease[0] != site or not await _permitted():
+        raise net.Busy("Live listing searches are paused.")
+    _, digest, token = lease
+    if not await _eval(_HOP, ["state:" + digest, "pause:" + site, "hops"], token,
+                       net.GLOBAL_PER_HOUR, secrets.token_hex(16)):
+        raise net.Busy("Live listings are busy. Please try again shortly.")
+
+
+async def pause(site, seconds):
+    await _eval(_PAUSE, ["pause:" + site], math.ceil(seconds * 1000))
+
+
+# The temporary cache permits the same public fields as the trends store. Never keep photo
+# links, notes, seller names, query strings, raw responses, or any private vehicle information.
+_FIELDS = ("year", "variant", "price", "mileage_km", "colour", "location", "transmission", "fuel", "body", "verified")
+
+
+def _public(data, source):
+    rows = []
+    invalid = data["left_out"].get("invalid_url", 0)
+    for row in data["listings"][:ll.MAX_ROWS]:
+        url = net.safe_url(row.get("url"), source, "page") if isinstance(row, dict) else None
+        if not url:
+            invalid += 1
+            continue
+        link = urlsplit(url)._replace(query="", fragment="").geturl()
+        rows.append({**{k: row.get(k) for k in _FIELDS}, "url": link})
+    answer = {k: data[k] for k in ("total_on_site", "read", "fetched_at")}
+    answer["left_out"] = {k: data["left_out"][k] for k in ("duplicate", "other_vehicle", "year", "fuel_or_gearbox")}
+    if invalid:
+        if not rows:
+            raise ValueError("No safe advert links")
+        answer["left_out"]["invalid_url"] = invalid
+    return {**answer, "listings": rows}
+
+
+async def process_one(site):
+    """Try one bounded claim per call. A stale or lost lease cannot fill the cache or write history."""
+    if not enabled() or not net.queued():
+        raise RuntimeError("Shared market queue is not enabled")
+    ready = "ready:" + site
+    # Consumers often wake simultaneously. If another won the first lease, try the
+    # next key immediately instead of idling a slot for another polling interval.
+    ids = await redis_client().zrangebyscore(_key(ready), "-inf", "+inf", start=0, num=net.PER_SITE_CONCURRENCY)
+    token = secrets.token_hex(16)
+    for digest in ids:
+        if not re.fullmatch("[0-9a-f]{64}", digest):
+            raise RuntimeError("Invalid market request")
+        name = "state:" + digest
+        raw = await _eval(_CLAIM, [ready, "active:" + site, name], digest,
+                          net.PER_SITE_CONCURRENCY, LEASE_MS, token)
+        if raw:
+            break
+    else:
+        return False
+    source, make, model, fields, owner, nonce = json.loads(raw)
+    criteria = ll.Criteria(*fields)
+    if (site != source or not _valid(source, make, model, criteria)
+            or digest != _digest(source, make, model, criteria)
+            or not re.fullmatch("[0-9a-f]{64}", owner) or not re.fullmatch("[0-9a-f]{32}", nonce)):
+        raise RuntimeError("Invalid market request")
+    lease = net.market_lease.set((site, digest, token))
+    data = None
+    result, ttl = "F", ll.FAILED_TTL_S
+    try:
+        if not ll.enabled():
+            raise net.Busy("Live listings are paused.")
+        async with asyncio.timeout(ll.DEADLINE_S):
+            data = await ll._fetch(source, make, model, criteria, archive=False)
+        public = _public(data, site)
+        # A partial observation can update the adverts we saw, never mark missing ones gone.
+        complete = data["_complete"] and not public["left_out"].get("invalid_url")
+        body = json.dumps(public, separators=(",", ":"), allow_nan=False)
+        if len(body) > MAX_RESULT:
+            raise ValueError("Oversized market result")
+        result, ttl = "D" + body, ll.CACHE_TTL_S
+    except Exception as exc:
+        # No provider text, URLs, job payload or request metadata in the log or failed result.
+        logger.warning("Market worker could not complete a search (%s)", type(exc).__name__)
+    finally:
+        net.market_lease.reset(lease)
+    published = await _eval(_PUBLISH, [name, "active:" + site, "pending", "owned:" + owner],
+                            token, digest, nonce, result, ttl * 1000)
+    if (published and result.startswith("D") and data is not None
+            and os.getenv("MARKET_LISTINGS_STORE", "").strip().lower() in ("1", "true", "yes")):
+        from services import market_listings
+        if market_listings.storing():
+            market_listings.store_soon(site, make, model, criteria, public["listings"],
+                                       complete=complete, observed_at=data["fetched_at"])
+    return True
+
+
+async def _consume(site):
+    from redis.exceptions import ResponseError
+
+    blocking = True
+    # A dependency can finish at the same time as cancellation. Never start new
+    # work or enter another blocking wait once the worker has been asked to stop.
+    worker = asyncio.current_task()
+    while not worker.cancelling():
+        try:
+            if await process_one(site) or worker.cancelling():
+                continue
+            if not blocking:
+                await asyncio.sleep(0.5)
+                continue
+            try:
+                # A lost hint delays the next scan by at most one wait. Keep this
+                # below the 65-second start deadline, even with a stale lease.
+                await wake_client().bzpopmin([_key("wake:" + site)], timeout=20)
+            except ResponseError:
+                # Some Redis services disable blocking commands. Keep the bounded poll
+                # there without repeatedly sending an unsupported command.
+                blocking = False
+                logger.warning("Market wake hints unavailable, using timed checks")
+        except Exception as exc:
+            logger.warning("Market worker coordination unavailable (%s)", type(exc).__name__)
+            await asyncio.sleep(2)
+
+
+async def main():
+    from core.capacity import validate_capacity
+    validate_capacity()
+    if not net.queued() or not enabled():
+        raise RuntimeError("Market worker requires shared storage and MARKET_QUEUE_ENABLED=1")
+    import docstore
+    import governance
+    from core.db import db
+    from core import config, standby, scale_store
+    from core.keyrings import validate_keys
+    validate_keys()
+    if standby.enabled() or not await scale_store.available():
+        raise RuntimeError("Market worker requires a writable deployment and shared coordination")
+    if config._HOSTED and (not config.IS_PRODUCTION or not db._runtime_only or os.getenv("AUDIT_GUARD_REQUIRED") != "true"):
+        raise RuntimeError("Hosted market worker needs production settings, restricted runtime mode and audit guards")
+    governance.use_database(db)
+    try:
+        # Install the normal audit hook before optional listing history can be written.
+        await governance.run_script("market-worker", _run)
+    finally:
+        try:
+            await docstore.close_loop_pools()
+        finally:
+            await close()
+
+
+async def _run():
+    import signal
+    from core import scale_store
+    from services import market_listings
+
+    work = []
+    try:
+        stopping = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stopping.set)
+            except NotImplementedError:  # Windows uses asyncio.run's own interrupt handling
+                break
+        work = [asyncio.create_task(_consume(site)) for site in ll.SOURCES if site not in ll.LINK_ONLY
+                for _ in range(net.PER_SITE_CONCURRENCY)]
+        work.append(asyncio.create_task(scale_store.heartbeat("market")))
+        logger.info("Market worker listening")
+        await stopping.wait()
+    finally:
+        for task in work:
+            task.cancel()
+        await asyncio.gather(*work, return_exceptions=True)
+        await market_listings.shutdown()
+        await net.aclose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -87,8 +87,11 @@ async def _shared_database_checks() -> tuple[str, str]:
 async def check() -> dict:
     checks = {"started": STATE["started"], "draining": STATE["draining"], "database": "unknown", "schema": "unknown"}
     if not checks["draining"]:  # draining is not ready whatever the database says: no need to ask it
+        from core import scale_store
+        if scale_store.enabled():
+            checks["coordination"] = "available" if await scale_store.available() else "unavailable"
         checks["database"], checks["schema"] = await _shared_database_checks()
     checks["draining"] = checks["draining"] or STATE["draining"]  # a drain that began while we checked
     ready = (checks["started"] and not checks["draining"] and checks["database"] == "writable"
-             and checks["schema"] == "present")
+             and checks["schema"] == "present" and checks.get("coordination") != "unavailable")
     return {"ready": ready, "checks": checks}

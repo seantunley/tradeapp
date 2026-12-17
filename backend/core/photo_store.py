@@ -35,6 +35,8 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from core.db import db
+from core.media_execution import images as image_pool
+from core.media_execution import reports as report_pool
 from core.media_refs import (HOLD_PREFIX, MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, is_hold,
                              keys as _keys)
 from core.storage import BLOBS, list_photo as storage_list_photo, thumbnail
@@ -237,7 +239,7 @@ async def prepare(media: dict, uploads=None) -> dict:
     made off the event loop. Done before a write's transaction; `put` then stores the result inside it. Photos sent
     as `upload:<id>` references use their upload (`uploaded`), processed when it arrived."""
     await tables()
-    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in (*FIELDS, PANEL_PHOTOS)}, uploads)
+    return await image_pool.run(_prepare, {k: v for k, v in media.items() if k in (*FIELDS, PANEL_PHOTOS)}, uploads)
 
 
 _TTL_SET = [False]
@@ -398,7 +400,7 @@ async def prepare_values(values: dict, display: bool = True, edge: Optional[int]
     def run():
         blobs: dict = {}
         return {"set": {k: _entry(v, blobs, uploads, display=display, edge=edge) for k, v in values.items()}, "blobs": blobs}
-    return await asyncio.to_thread(run)
+    return await image_pool.run(run)
 
 
 async def store_blobs(blobs: dict) -> None:
@@ -419,9 +421,18 @@ async def rebuild_values(entries: dict, strict: bool = False) -> dict:
     return {k: _rebuilt(e, blobs) for k, e in entries.items()}
 
 
+async def _display_batch(keys) -> dict:
+    """Only immutable display bytes are reused. Preserve the batched storage read for misses."""
+    keys = set(keys)
+    blobs = {k: _CACHE[k] for k in keys if k.startswith("display/") and k in _CACHE}
+    if missing := keys - blobs.keys():
+        blobs.update(await BLOBS.get_many(missing))
+    return blobs
+
+
 async def display_values(entries: dict) -> dict:
     """{name: display copy as a data URL} for {name: entry}; a link stays a link, text stays as it was."""
-    blobs = await BLOBS.get_many(e["display"]["key"] for e in entries.values() if isinstance(e, dict) and "display" in e)
+    blobs = await _display_batch(e["display"]["key"] for e in entries.values() if isinstance(e, dict) and "display" in e)
     out = {}
     for k, e in entries.items():
         got = isinstance(e, dict) and "display" in e and blobs.get(e["display"]["key"])
@@ -484,7 +495,8 @@ def process_upload(raw: bytes) -> dict:
         out = io.BytesIO()
         img.save(out, "JPEG", quality=85, optimize=True)  # re-encoded from pixels: no EXIF, no profile, no comment
         original = out.getvalue()
-    shown, w, h = img.copy(), *img.size
+    # The original is already encoded. Reuse the RGB buffer instead of copying up to 2400 x 2400 pixels.
+    shown, w, h = img, *img.size
     shown.thumbnail((DISPLAY_EDGE, DISPLAY_EDGE), Image.LANCZOS)
     out = io.BytesIO()
     shown.save(out, "WEBP", quality=DISPLAY_QUALITY, method=4)
@@ -517,7 +529,7 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
     finally:
         _upload_waiting[0] -= 1
     processing = time.monotonic()
-    work = asyncio.ensure_future(asyncio.to_thread(process_upload, raw))
+    work = asyncio.ensure_future(image_pool.run(process_upload, raw))
     work.add_done_callback(lambda _: _upload_slots.release())  # freed when the thread ends, even if the caller left
     try:
         p = await asyncio.shield(work)
@@ -546,6 +558,10 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
     except BaseException:
         await release({"hold": hold})
         raise
+    # Only after the upload transaction succeeds. Keep the generated copies, never originals,
+    # caller information or grants. The upload claim and manifest are still checked on each use.
+    _remember(keys["display"], p["display"])
+    _remember(keys["thumb"], p["thumb"])
     logger.debug("photo upload input_bytes=%d blob_bytes=%d process_ms=%.1f hold_ms=%.1f store_ms=%.1f "
                  "name_wait_ms=%.1f name_hold_ms=%.1f", len(raw), sum(len(p[k][0]) for k in keys),
                  (processed - processing) * 1000, (storing - waiting) * 1000, (stored - storing) * 1000,
@@ -575,7 +591,7 @@ async def upload_thumbnail(photos, uploads: dict) -> Optional[str]:
     from core.storage import THUMBNAIL_SLOTS
     for slot in THUMBNAIL_SLOTS:
         up = uploads.get((photos or {}).get(slot))
-        if up and (got := await BLOBS.get(up["thumb_key"])):
+        if up and (got := _CACHE.get(up["thumb_key"]) or await BLOBS.get(up["thumb_key"])):
             return "data:image/jpeg;base64," + base64.b64encode(got[0]).decode("ascii")
     return None
 
@@ -652,15 +668,70 @@ async def with_originals(sub: dict) -> dict:
     return await with_recon({**await originals(sub["id"]), **sub}, original=True)
 
 
-async def with_cover_report_photos(sub: dict) -> dict:
-    """Restore the display copies for projection into a covering dealer's report."""
-    if "photos" not in sub:
-        from core.cover_view import PHOTO_SLOTS
-        doc = await _manifest(sub["id"], ("photos",))
-        if doc and _photos_field(doc.get("photos")):
-            slots = doc["photos"]["slots"]
-            sub = {**sub, "photos": await display_values({k: slots[k] for k in PHOTO_SLOTS if k in slots})}
-    return await with_recon(sub)
+async def cover_pdf_inputs(sub: dict) -> tuple:
+    """Fingerprint cover display copies by position and content key. Only a build reads their bytes.
+
+    The record wins over the manifest, independently for the main photos and each recon line.
+    Capture one snapshot for the builder. The final access check gets its own fresh snapshot.
+    Both inline and restored values must still pass through cover_view before reaching the PDF.
+    """
+    from core.cover_view import PHOTO_SLOTS
+
+    items = sub.get(RECON)
+    fields = [] if "photos" in sub else ["photos"]
+    if isinstance(items, list) and any(isinstance(it, dict) and not any(k in it for k in _LINE_PHOTOS)
+                                       for it in items):
+        fields.append(RECON)
+    doc = (await _manifest(sub["id"], fields) or {}) if fields else {}
+    slots = None
+    if "photos" in fields and _photos_field(doc.get("photos")):
+        source = doc["photos"]["slots"]
+        slots = {k: source[k] for k in PHOTO_SLOTS if k in source}
+    lines = ((doc.get(RECON) or {}).get("lines") or []) if RECON in fields else []
+    bound = _bare_lines(items, lines) if lines and isinstance(items, list) else set()
+    # Recon positions begin with a numeric index and slash, distinct from PHOTO_SLOTS.
+    entries = {**(slots or {}), **_flat(lines, bound)}
+    # Pin empty arrays as well as individual entries so even empty lines rehydrate consistently.
+    # This identity goes only to the hash, never into a document or an API response.
+    identity = {"slots": slots, "lines": [(i, lines[i]) for i in sorted(bound)]}
+
+    async def load():
+        keys = {entry["display"]["key"] for entry in entries.values()
+                if isinstance(entry, dict) and "display" in entry}
+        if any(not isinstance(key, str) or not re.fullmatch(r"display/[0-9a-f]{40}", key) for key in keys):
+            raise Incomplete("Invalid cover display key")
+        # Reuse immutable displays already served to a gallery. Only misses go to storage, once per key.
+        blobs = await _display_batch(keys)
+
+        def restore():
+            if any(key not in blobs or _key("display", blobs[key][0]) != key for key in keys):
+                raise Incomplete("A cover display copy is missing or has changed")
+            values = {}
+            for name, entry in entries.items():
+                if isinstance(entry, dict) and "display" in entry:
+                    data, mime = blobs[entry["display"]["key"]]
+                    if mime not in _SHOWN_TYPES or mime != entry["display"].get("type"):
+                        raise Incomplete("A cover display copy has changed format")
+                    values[name] = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+                elif isinstance(entry, dict) and ("text" in entry or "url" in entry):
+                    values[name] = _rebuilt(entry, {})
+                else:
+                    values[name] = None
+            car = dict(sub)
+            if slots is not None:
+                car["photos"] = {k: values[k] for k in PHOTO_SLOTS if k in values}
+            if bound:
+                car[RECON] = [{**item, **_unflat(lines[i], i, values, drop_empty=True)} if i in bound else item
+                              for i, item in enumerate(items)]
+            return car
+
+        car = await report_pool.run(restore)
+        # Only after every content hash and type has passed verification, back on the event loop.
+        for key in keys:
+            _remember(key, blobs[key])
+        return car
+
+    return identity, load
 
 
 def _slots(doc: dict, fields) -> list:
@@ -679,13 +750,24 @@ def photo_path(sub_id: str, digest: str) -> str:
     return f"/api/submissions/{sub_id}/photos/{digest}"
 
 
+def _cover_fields(*, urls: bool = False) -> tuple:
+    """Docstore trims before transfer. Private slots, originals and inline text stay in the database."""
+    from core.cover_view import PHOTO_SLOTS
+    parts = ("display", "url") if urls else ("display",)
+    return tuple(f"photos.slots.{slot}.{part}" for slot in PHOTO_SLOTS for part in parts)
+
+
 async def links(sub_id: str, sign, fields=FIELDS, agent: bool = False) -> Optional[dict]:
     """How the app shows each photo of `fields` (#546): a link to its display copy, a file of its own the browser
     caches, signed by `sign(path)` (a photo grant), plus `photo_details` (slot, url, width, height, hash). None when
     nothing is stored for the submission. An older https link stays a link; a value that isn't an image is given
     as it was, except to a cover agent (`agent`), who gets only the six slots' real images, never the disc."""
+    projection = _cover_fields(urls=True) if agent and "photos" in fields else fields
+    return _display_links(sub_id, await _manifest(sub_id, projection), sign, fields, agent)
+
+
+def _display_links(sub_id: str, doc: Optional[dict], sign, fields, agent: bool) -> Optional[dict]:
     from core.cover_view import PHOTO_SLOTS, _image
-    doc = await _manifest(sub_id, fields)
     if doc is None:
         return None
     out: dict = {"photo_details": []}
@@ -855,12 +937,30 @@ async def _fold_recon(items: list, field: dict, original: bool, strict: bool = F
             for i, it in enumerate(items)]
 
 
+def _needs_recon(items) -> bool:
+    return isinstance(items, list) and any(isinstance(it, dict) and not any(k in it for k in _LINE_PHOTOS)
+                                           for it in items)
+
+
+async def cover_media(sub: dict, sign) -> tuple:
+    """One fresh manifest for the authorised Give Cover detail. Apply the existing allowlist and line bindings."""
+    inline = "photos" in sub
+    recon = _needs_recon(sub.get(RECON))
+    fields = (() if inline else _cover_fields(urls=True)) + ((RECON,) if recon else ())
+    if not fields:
+        return sub, None
+    doc = await _manifest(sub["id"], fields)
+    links = None if inline else _display_links(sub["id"], doc, sign, ("photos",), True)
+    if recon and doc and isinstance(doc.get(RECON), dict):
+        sub = {**sub, RECON: await _fold_recon(sub[RECON], doc[RECON], False)}
+    return sub, links
+
+
 async def with_recon(sub: dict, original: bool = False, strict: bool = False, *, sign=None) -> dict:
     """`sub` with its recon lines' photos: display copies (the app), or the originals exactly as stored (PDFs, Edit &
     Re-submit). A line holding its own photos keeps them. One small manifest read, only when a line needs it."""
     items = sub.get(RECON)
-    if not isinstance(items, list) or not any(isinstance(it, dict) and not any(k in it for k in _LINE_PHOTOS)
-                                              for it in items):
+    if not _needs_recon(items):
         return sub
     doc = await _manifest(sub["id"], (RECON,))
     if not doc or not isinstance(doc.get(RECON), dict):
@@ -968,7 +1068,7 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
             return car, person
 
         # Hash the actual legacy values the same way a move will, including record-over-manifest precedence.
-        canonical = await asyncio.to_thread(_map_pdf_photos, car, person, lambda v: _entry(v, {}, display=False))
+        canonical = await report_pool.run(_map_pdf_photos, car, person, lambda v: _entry(v, {}, display=False))
         return *canonical, loaded
 
     async def load():
@@ -981,7 +1081,7 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
                 raise Incomplete("A PDF original is missing or has changed")
             return _map_pdf_photos(car, person, lambda e: _rebuilt(e, blobs))
 
-        return await asyncio.to_thread(rebuild)
+        return await report_pool.run(rebuild)
 
     return car, person, load
 
@@ -1088,7 +1188,8 @@ async def display_ref(sub_id: str, digest: str, agent: bool = False, *, panel_ph
     from core.cover_view import PHOTO_SLOTS
     key = f"display/{digest}"
     fields = ("photos",) if agent else (PANEL_PHOTOS,) if panel_photos else FIELDS
-    for f, slot, e in _slots(await _manifest(sub_id, fields), fields):
+    projection = _cover_fields() if agent else fields
+    for f, slot, e in _slots(await _manifest(sub_id, projection), fields):
         if e.get("display", {}).get("key") != key:
             continue
         if agent and (slot not in PHOTO_SLOTS or e["display"]["type"] != "image/webp"):
@@ -1102,8 +1203,8 @@ async def display_bytes(key: str) -> Optional[tuple]:
     return await _cached(key)
 
 
-# Recently served display copies, keyed by content hash (a key always holds the same bytes, so nothing goes stale).
-# Railway memory costs far less than Neon's data transfer. ponytail: one process's cache; shared or CDN if replicas grow.
+# Display copies and upload thumbnails share one process-local byte budget. No original or grant is cached.
+# Reuse only after route authorisation and a fresh manifest or upload lookup.
 CACHE_BYTES = int(os.environ.get("PHOTO_CACHE_MB", "64")) * 1024 * 1024
 _CACHE: "OrderedDict[str, tuple]" = OrderedDict()
 _CACHED = [0]
@@ -1133,10 +1234,16 @@ async def _cached(key: str) -> Optional[tuple]:
 
 
 async def _read_display(key: str) -> Optional[tuple]:
-    got = await BLOBS.get(key)
-    if key in _CACHE:  # another request read the same photo while this one waited (#561 review): counted once
+    return _remember(key, await BLOBS.get(key))
+
+
+def _remember(key: str, got: Optional[tuple]) -> Optional[tuple]:
+    """Called only on the event loop. A concurrent fill for this immutable hash is counted once."""
+    if not key.startswith(("display/", "thumb/")):
+        return got
+    if key in _CACHE:
         return _CACHE[key]
-    if got is None or len(got[0]) > CACHE_BYTES:
+    if got is None or not got[0] or len(got[0]) > CACHE_BYTES:
         return got
     _CACHE[key] = got
     _CACHED[0] += len(got[0])
@@ -1166,7 +1273,7 @@ async def _move_one(sub_id: str) -> bool:
     prepared = await prepare(media)
     photos = media.get("photos") if isinstance(media.get("photos"), dict) else {}
     remake = "thumbnail" not in rec or bool(photos.get("front") and photos.get("front_quarter"))
-    thumb = await asyncio.to_thread(thumbnail, media.get("photos")) if remake else None  # None: the old one stays
+    thumb = await image_pool.run(thumbnail, media.get("photos")) if remake else None  # None: the old one stays
     await tables()
     await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
     async with docstore.transaction(db):
@@ -1326,7 +1433,7 @@ async def refresh_list_photos(batch: int = MOVE_BATCH) -> int:
                 got = await BLOBS.get(quarter["display"]["key"])
                 if got is None:
                     raise LookupError("its Front Quarter display copy is missing")
-                small = await asyncio.to_thread(storage_list_photo, got[0])
+                small = await image_pool.run(storage_list_photo, got[0])
             res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
                                                   {"$set": {"thumbnail": small}})
             changed += res.modified_count

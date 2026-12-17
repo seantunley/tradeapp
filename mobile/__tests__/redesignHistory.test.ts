@@ -1,7 +1,7 @@
 /** Dealer portal redesign (#211), History and VIN reports: statuses, timeframes, the summary, the CSV and the order checks. */
 import { describe, expect, it } from "@jest/globals";
 
-import { cell, range, statusOf, TIMEFRAMES, toCsv, view } from "@/src/redesign/history/model";
+import { cell, filterHistory, historyPeriod, range, statusOf, TIMEFRAMES, toCsv, view } from "@/src/redesign/history/model";
 import { ambiguous, missing, newRequestId, outcomeOf } from "@/src/redesign/vin/model";
 
 const NOW = new Date(2026, 11, 3); // 3 December 2026
@@ -43,6 +43,14 @@ describe("history", () => {
   it("exports plain values and quotes commas", () => {
     const csv = toCsv(view([{ ...ROWS[1], make_name: "BMW, Inc" }], "all", "All", "", NOW).shown).split("\n");
     expect(csv[1]).toBe(`TA-2,"BMW, Inc X3",,,${ROWS[1].created_at.slice(0, 10)},712000,,In Progress`);
+  });
+  it("reuses the sorted period and the server counts across searches and chip changes", () => {
+    const period = historyPeriod(ROWS, "all", NOW, { all: 250, done: 100, nodeal: 10, progress: 140, check: 20 }, true);
+    const result = filterHistory(period, "In Progress", "bmw");
+    expect(result.shown.map(r => r.raw.id)).toEqual(["b"]);
+    expect(result.counts.All).toBe(250);
+    expect(filterHistory(period, "Check valuation", "").shown.map(r => r.raw.id)).toEqual(["d"]);
+    expect(filterHistory(period, "All", "").shown.map(r => r.raw.id)).toEqual(["a", "b", "c", "d", "e"]);
   });
   it("never lets a cell run as a spreadsheet formula (#244)", () => {
     expect(cell("=HYPERLINK(\"x\")")).toBe(`"'=HYPERLINK(""x"")"`);

@@ -464,6 +464,18 @@ The alert routes in [account](../../backend/routes/account.py) read and change o
 
 The reset email uses the shared TradeApp layout. The escaped reset URL remains available to text readers, with the same single-use and 30-minute limits. The image is a bundled PNG sent inline, so displaying the logo discloses no token or recipient to an image host. Delivery failures still leave the public response unchanged.
 
+## Reuse boundaries for concurrent reads (#1302)
+
+A shared credential lookup expires at the next microtask and is fenced by session generation and credential queue. Read groups close on writes and never cache completed responses. Separate readers can cancel independently. Header-bearing reads and writes retain their own transport. Cached display bytes are selected only through the authorised record's manifest and verified before rendering. The gateway emits two fixed elapsed values and keeps all private cache restrictions. Report timing never grants access or replaces the final session check.
+
+## Session checks during a burst (#1302)
+
+Same-family read misses on one event loop can share a recent live check within the existing five-second validity window. The user and idle deadline must still match. A local invalidation fences older in-flight cache writes. Writes and checks inside a transaction read fresh state. The change does not lengthen sessions or remove password, passkey or second-factor checks.
+
+## Cross-process request limits (#1304)
+
+In shared mode the database confirms the session family on each protected read. An atomic admission script counts opaque identities across replicas. Store failure prevents new shared admissions. Sign-out can still reach database revocation. Verify revocation on a second process with the first token and verify a failover cannot create a fresh bucket. Administrative security events remain the source for investigating more than one node.
+
 ## Revision history
 
 | Date | Version | Change |

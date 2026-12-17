@@ -559,7 +559,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Scope by dealership so ALL users of a dealership see the same list.
-    version = live_changes.list_version(current)
+    version = await live_changes.read_version(current)
     query = await my_submissions_scope(current)
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
@@ -666,7 +666,7 @@ async def home_analytics(months_back: int = Query(0, ge=0, le=5), current: dict 
     from services.home_analytics import dashboard_summary
     if current.get("role") != "dealer":
         raise HTTPException(403, "Dealer access required.")
-    version = live_changes.list_version(current, dealer_only=True)
+    version = await live_changes.read_version(current, dealer_only=True)
     summary = await dashboard_summary(db, await my_submissions_scope(current), datetime.now(SAST), months_back)
     return {**summary, "change_version": version}
 
@@ -677,6 +677,8 @@ _activity_lock = asyncio.Lock()
 
 
 async def _activity_rows(now, start, limit, today):
+    from services.home_analytics import home_reads
+
     window = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lte": now.isoformat()}
     date_filter = {"created_at": window} if today else {}
 
@@ -702,11 +704,13 @@ async def _activity_rows(now, start, limit, today):
         .sort("created_at", -1)
         .limit(limit)
     )
-    dealer_docs = await dealer_cursor.to_list(limit)
-    if today:
-        # Legacy rows have only submitted_at. Apply the same window and limit before merging.
-        legacy = db.submissions.find({**dealers, "created_at": None, "submitted_at": window}, dealer_fields)
-        dealer_docs.extend(await legacy.sort("submitted_at", -1).limit(limit).to_list(limit))
+    async def dealer_rows():
+        dealer_docs = await dealer_cursor.to_list(limit)
+        if today:
+            # Legacy rows have only submitted_at. Apply the same window and limit before merging.
+            legacy = db.submissions.find({**dealers, "created_at": None, "submitted_at": window}, dealer_fields)
+            dealer_docs.extend(await legacy.sort("submitted_at", -1).limit(limit).to_list(limit))
+        return dealer_docs
 
     # Public (non-dealer) valuation requests — exclude soft-deleted.
     public_cursor = (
@@ -723,15 +727,20 @@ async def _activity_rows(now, start, limit, today):
         .sort("created_at", -1)
         .limit(limit)
     )
-    public_docs = await public_cursor.to_list(limit)
+    async def public_rows_and_count():
+        public_docs = await public_cursor.to_list(limit)
+        covers = await db.cover_offers.count_documents({"created_at": window}) if today else 0
+        return public_docs, covers
 
-    covers = await db.cover_offers.count_documents({"created_at": window}) if today else 0
+    dealer_docs, (public_docs, covers) = await home_reads(db, dealer_rows, public_rows_and_count)
     return dealer_docs, public_docs, covers
 
 
 async def _today_rows(now, start):
     async with _activity_lock:
-        signal = live_changes.activity_version()
+        signal = await live_changes.read_activity()
+        if signal is None:
+            return signal, await _activity_rows(now, start, 50, True)
         key = (start.date(), signal)
         if _activity_cache.get("key") != key or time.monotonic() >= _activity_cache.get("expires", 0):
             rows = await _activity_rows(now, start, 50, True)
@@ -829,7 +838,7 @@ async def submission_history(
     - `since` (#556): only cars loaded from then on (a day earlier, for any time zone), for a screen showing a
       timeframe; `oldest` then says when the first car of all was loaded, for choosing other months.
     """
-    version = live_changes.list_version(current)
+    version = await live_changes.read_version(current)
     if current["role"] == "admin":
         query: dict = {}
     else:

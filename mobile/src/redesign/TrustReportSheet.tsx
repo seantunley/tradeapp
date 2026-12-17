@@ -5,6 +5,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { fetchAuthedPdf } from "@/src/utils/authedPdf";
+import { phaseOutcome, startPhase } from "@/src/utils/performancePhases";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { toast } from "@/src/components/feedback/toast";
 import { dayMonthTime } from "./format";
@@ -17,7 +18,7 @@ import { C, useDesk } from "./tokens";
 import { Btn, Callout } from "./ui";
 
 type RequestKey = { path: string | null; attempt: number };
-type Report = { request: RequestKey } & ({ url: string; openedAt: string } | { error: string });
+type Report = { request: RequestKey } & ({ url: string; openedAt: string; viewerLoaded: () => void } | { error: string });
 
 function saveAs(url: string, filename: string) {
   const link = document.createElement("a");
@@ -42,14 +43,23 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
   const reader = useRef<FileReader | null>(null);
   const web = Platform.OS === "web";
   const phoneWeb = web && isTouchScreen();
+  const externalViewer = web && typeof navigator !== "undefined" && navigator.pdfViewerEnabled === false;
   // A changed edition, including switching back to an earlier one, must wait for its own PDF.
   const request = useMemo(() => ({ path, attempt }), [path, attempt]);
   useEffect(() => {
     if (!web || !request.path) return;
     const controller = new AbortController();
+    // All three milestones start here. The iframe load event is a browser signal, not proof of first-page paint.
+    const target = request.path.startsWith("/api/cover/") ? "cover_report" : "owner_report";
+    const headers = startPhase(target, "pdf_headers");
+    const ready = startPhase(target, "pdf_ready");
+    const viewer = externalViewer ? null : startPhase(target, "viewer_load");
     let url: string | null = null;
     const stop = () => {
       controller.abort();
+      headers("cancelled");
+      ready("cancelled");
+      if (url) viewer?.("cancelled");
       reader.current?.abort();
       reader.current = null;
       pdf.current = null;
@@ -60,18 +70,28 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
       stop();
       setReport({ request, error: "Your session changed. Reopen the Trust Report to continue." });
     });
-    void fetchAuthedPdf(request.path, { signal: controller.signal, isCurrent: () => !controller.signal.aborted })
+    void fetchAuthedPdf(request.path, {
+      signal: controller.signal, isCurrent: () => !controller.signal.aborted, onPdfHeaders: () => headers("ok"),
+    })
       .then(blob => {
-        if (!blob || controller.signal.aborted) return;
+        if (!blob || controller.signal.aborted) {
+          headers("cancelled");
+          ready("cancelled");
+          return;
+        }
         url = URL.createObjectURL(blob);
         pdf.current = blob;
-        setReport({ request, url, openedAt: new Date().toISOString() });
+        ready("ok");
+        setReport({ request, url, openedAt: new Date().toISOString(), viewerLoaded: () => viewer?.("ok") });
       })
       .catch(error => {
+        const outcome = phaseOutcome(error, controller.signal);
+        headers(outcome);
+        ready(outcome);
         if (!controller.signal.aborted) setReport({ request, error: error instanceof Error ? error.message : "The report couldn't be opened." });
       });
     return () => { unsubscribe(); stop(); };
-  }, [web, request]);
+  }, [web, request, externalViewer]);
 
   const nativeRequest = React.useRef<AbortController | null>(null);
   const openNative = useCallback(async (mode: "view" | "download" | "email") => {
@@ -110,7 +130,6 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
       PDF ready · {dayMonthTime(shown.openedAt)} SAST{ownerCopy === "customer" ? (phoneWeb ? "  ·  Email lets you choose your mail app." : "  ·  Email downloads an Outlook draft with this PDF attached.") : "  ·  Customer email disabled."}
     </Text>
   ) : null;
-  const externalViewer = web && typeof navigator !== "undefined" && navigator.pdfViewerEnabled === false;
   const email = () => {
     if (ownerCopy !== "customer") return;
     if (!web) {
@@ -178,7 +197,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
             onPress={() => window.open(url, "_blank", "noopener,noreferrer")} />
         </View>
       ) : url ? (
-        <iframe ref={frame} src={url} title={`${editionLabel} PDF`} data-testid="trust-report-preview"
+        <iframe ref={frame} src={url} onLoad={shown && "url" in shown ? shown.viewerLoaded : undefined} title={`${editionLabel} PDF`} data-testid="trust-report-preview"
           style={{ display: "block", width: "100%", height: Math.max(180, Math.floor(height * (controls ? (desk ? 0.55 : 0.45) : (desk ? 0.64 : 0.53)))),
             border: 0, borderRadius: 7, background: C.slate }} />
       ) : shown && "error" in shown ? (

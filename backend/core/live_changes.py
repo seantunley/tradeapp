@@ -1,11 +1,11 @@
-"""What the lists poll to see new cars and covers (#332), without touching the database.
+"""What the lists poll to see new cars and covers (#332).
 
 Scoped: a write bumps the audiences it concerns, never one business-wide count. `d:<dealership>` for the dealership's
 own cars and covers (the car's owner, the cover's agent; before and after the write), `queue` for cars that are or
 were open for cover (every cover agent may see those), `u:<user>` for private view history, and admins see `all`. A caller's version covers only its own
 audiences and is opaque: a digest of their counts under a per-process salt, never a readable count.
 
-Who the caller is, without a database read: every request that authenticates normally (core.auth) leaves the user's
+In local mode, every request that authenticates normally (core.auth) leaves the user's
 audiences and session generation here (remember), and GET /api/changes checks the token's signature and claims
 against that copy, answering `null` without a current one. The copy fails closed:
 - any write to a user, dealership or dealer group drops it (forget / forget_all, from governance.change_entries):
@@ -14,16 +14,23 @@ against that copy, answering `null` without a current one. The copy fails closed
 - it lasts PROFILE_TTL_S at most, and at most PROFILE_MAX copies are kept.
 After a `null` the app reloads its list once, an ordinary request that leaves a fresh copy, so the signal resumes.
 
-The version is "<epoch>.<digest>"; the epoch is random per process. Multi-server: each server's signal covers only
-its own writes (the app keeps a baseline per epoch). Not production-ready for several replicas (#110).
+Shared mode checks the session in the database and reads scoped, opaque revisions on every poll.
+Local mode uses the profile above, with one random epoch per process.
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import hashlib
+import json
 import logging
 import secrets
 import time
 from collections import OrderedDict
+
+from anyio.lowlevel import RunVar
+
+from core import scale_store
 
 WATCHED = frozenset({"submissions", "cover_offers", "cover_declines", "cover_preferences", "cover_vehicle_views",
                      "public_submissions"})
@@ -82,9 +89,157 @@ def scopes_of_write(collection: str, before: dict | None, after: dict | None) ->
     return out
 
 
-def bump(scopes) -> None:
+def bump(scopes):
+    # docstore.after_commit awaits the shared publish only after the database commit.
+    if scale_store.enabled():
+        return _publish(frozenset(scopes))
     for s in scopes:
         _counts[s] = _counts.get(s, 0) + 1
+
+
+def _key(scope):
+    return scale_store.key("change:" + hashlib.sha256(scope.encode()).hexdigest())
+
+
+_RECOVERY = "missed-publications"
+_RETRY_LIMIT = 5000
+_retries = RunVar("list-publication-retries", default=None)
+
+
+async def _write_scopes(scopes):
+    # A retry always generates NEW tokens. A timed-out commit may have landed and
+    # another writer may have published in between. Never restore an old baseline.
+    async with scale_store.redis_client().pipeline(transaction=True) as pipe:
+        for scope in scopes:
+            pipe.set(_key(scope), secrets.token_hex(16), ex=86400)
+        await pipe.execute()
+
+
+class _Retries:
+    """One bounded set per event loop, and no timer while the store is healthy."""
+    def __init__(self):
+        self.pending = {}
+        self.task = None
+
+    def add(self, scopes):
+        marker = object()
+        for scope in scopes:
+            if _RECOVERY in self.pending or (scope not in self.pending and len(self.pending) >= _RETRY_LIMIT):
+                # A prolonged outage with too many distinct scopes needs one broad
+                # refresh on recovery, never an unbounded queue or dropped scopes.
+                self.pending = {_RECOVERY: marker}
+                break
+            self.pending[scope] = marker
+        if not self.task or self.task.done():
+            # No request, authentication or transaction context in the retry task.
+            self.task = asyncio.create_task(self.run(), context=contextvars.Context())
+
+    async def run(self):
+        delay = 1
+        while self.pending:
+            await asyncio.sleep(delay)
+            batch = self.pending.copy()
+            try:
+                await _write_scopes(batch)
+            except Exception:  # silent-ok: initial failure logged, retain and retry every unresolved scope
+                delay = min(30, delay * 2)
+                continue
+            for scope, marker in batch.items():
+                if self.pending.get(scope) is marker:  # preserve failures during this await
+                    del self.pending[scope]
+            delay = 1
+
+
+async def _publish(scopes):
+    if not scopes:
+        return
+    try:
+        await _write_scopes(scopes)
+    except (Exception, asyncio.CancelledError) as exc:  # silent-ok: log once per outage and retry all pending scopes
+        retries = _retries.get()
+        if retries is None:
+            retries = _Retries()
+            _retries.set(retries)
+        if not retries.pending:
+            logging.getLogger(__name__).warning("List change publication delayed, retrying")
+        retries.add(scopes)
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+
+
+async def _versions(*groups):
+    """One snapshot per poll. Unchanged scopes keep their version across polls.
+    Missing or expired tokens get fresh randomness to avoid reusing old baselines."""
+    scopes = sorted(set().union(*groups))
+    retries = _retries.get()
+    if retries and retries.pending and (_RECOVERY in retries.pending or not retries.pending.keys().isdisjoint(scopes)):
+        return [None] * len(groups)  # this instance knows the affected signal is stale
+    try:
+        keys = [_key(s) for s in scopes] + [_key(_RECOVERY)]
+        client = scale_store.redis_client()
+        snapshot = await client.mget(keys)
+        values = dict(zip(scopes, snapshot))
+        if None in values.values():
+            # Only on first use, expiry or eviction. NX protects a simultaneous publish.
+            async with client.pipeline(transaction=True) as pipe:
+                for scope, value in values.items():
+                    if value is None:
+                        pipe.set(_key(scope), secrets.token_hex(16), nx=True, ex=86400)
+                pipe.mget(keys)
+                snapshot = (await pipe.execute())[-1]
+                values = dict(zip(scopes, snapshot))
+            if None in values.values():
+                return [None] * len(groups)
+        versions = []
+        for group in groups:
+            state = json.dumps([snapshot[-1], [(s, values[s]) for s in sorted(group)]]).encode()
+            versions.append("00000000." + hashlib.sha256(state).hexdigest()[:16])
+        return versions
+    except Exception:
+        logging.getLogger(__name__).warning("Could not read list changes")
+        return [None] * len(groups)
+
+
+def _dealer(scopes):
+    return {s for s in scopes if s.startswith("d:") or s == "all"}
+
+
+async def read_poll(current):
+    scopes = scopes_of_user(current)
+    version, dealer, activity = await _versions(scopes, _dealer(scopes), {"activity"})
+    if version is None:
+        return {"version": None}
+    return {"version": version, "dealer_version": dealer, "activity_version": activity}
+
+
+async def read_version(current, *, dealer_only=False):
+    if not scale_store.enabled():
+        return list_version(current, dealer_only=dealer_only)
+    if current.get("role") == "regional_manager":
+        return None
+    scopes = scopes_of_user(current)
+    return (await _versions(_dealer(scopes) if dealer_only else scopes))[0]
+
+
+async def read_history(user_id):
+    if not scale_store.enabled():
+        return cover_history_version(user_id)
+    return (await _versions({f"u:{user_id}"}))[0]
+
+
+async def read_activity():
+    if not scale_store.enabled():
+        return activity_version()
+    return (await _versions({"activity"}))[0]
+
+
+async def rollup_version():
+    import docstore
+    if docstore.AUDIT_HOOK is None:
+        return None
+    if not scale_store.enabled():
+        return f"{_EPOCH}.{_counts.get('all', 0)}"
+    return (await _versions({"all"}))[0]
 
 
 def cover_history_version(user_id: str) -> int:
@@ -108,7 +263,7 @@ def fence() -> int:
 
 def remember(user: dict, epoch: int, fenced_at: int, fid: str | None = None) -> None:
     """A normal request authenticated this user (core.auth): keep what /api/changes needs to answer them."""
-    if not user.get("id") or fenced_at != _fence["n"]:
+    if scale_store.enabled() or not user.get("id") or fenced_at != _fence["n"]:
         return  # something was dropped since this request read the user: no copy from it
     # The sign-ins (families) this copy answers for: those that made an ordinary request since the copy was last dropped. A
     # revoke drops the copy (core.session_family.revoke), so another live sign-in of the same person can never keep
@@ -150,6 +305,8 @@ def activity_version() -> str:
 def version_for(claims: dict, *, dealer_only: bool = False) -> str | None:
     """The caller's opaque version, or None when there is no current copy of their session (none yet, dropped,
     expired, or it no longer matches the token: signed out, sessions ended)."""
+    if scale_store.enabled():
+        return None  # a local profile cannot prove the caller is still authorised across instances
     uid = str(claims.get("sub") or "")
     p = _profiles.get(uid)
     if p and time.monotonic() - p["at"] > PROFILE_TTL_S:

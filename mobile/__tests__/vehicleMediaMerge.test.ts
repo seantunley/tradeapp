@@ -23,12 +23,12 @@ jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(
 
 const noop = () => {};
 let rendered: any[] = []; // every record the screen committed (showed), to check nothing old shows at any point
-function useHarness({ id }: { id: string }) {
+function useHarness({ id, cover = false }: { id: string; cover?: boolean }) {
   const [sub, setSub] = useState<any>(null);
   useEffect(() => { rendered.push(sub); });
   const [, setLoading] = useState(true);
   const data = useVehicleData({
-    id, isAdmin: false, isCoverMode: false, sub, setSub, setLoading, kredoHistory: null, setKredoHistory: noop,
+    id, isAdmin: false, isCoverMode: cover, sub, setSub, setLoading, kredoHistory: null, setKredoHistory: noop,
     setKredoLoading: noop, setCoverOffers: noop, setCoverOffersOpen: noop, setPriceHistoryOpen: noop, setCoverMeta: noop,
     cartrust: null, setCartrust: noop,
   } as any);
@@ -60,6 +60,16 @@ beforeEach(() => {
 });
 
 describe("car media after a light open", () => {
+  it("refreshes just the cover controls and cancels them on a car switch", async () => {
+    const hook = await renderHook(useHarness, { initialProps: { id: "A", cover: true } });
+    await answer(last("/api/submissions/A?light=1&recon_links=1"), record("A"));
+    const meta = last("/api/cover/submissions/A?meta=1");
+    expect(meta.signal?.aborted).toBe(false);
+    expect(calls("/api/cover/submissions/A")).toHaveLength(0);
+    await hook.rerender({ id: "B", cover: true });
+    expect(meta.signal?.aborted).toBe(true);
+  });
+
   it("opens signed recon links on the API host and retains old inline images", async () => {
     const before = process.env.EXPO_PUBLIC_BACKEND_URL;
     try {

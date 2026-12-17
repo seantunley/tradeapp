@@ -8,12 +8,12 @@ leave off. Releasing it hands control back to the setting:
   THREAT_DETECTION_MODE says. Address blocks and holds already in force stay until they lapse or are released.
 
 The engaged switches live in one small `operations_settings` row ("kill-switches") and in this process. They are read
-at start-up and changed only through routes/operations_remediation, which updates this process at once. Like address
-blocks (core/threat), that is per process: the API runs one worker and one replica. A second replica would pick a
-change up at its next start."""
+at start-up and changed only through routes/operations_remediation, which updates this process at once. Additional
+APIs refresh their copy periodically. The market worker also checks the database before every outbound hop."""
 from __future__ import annotations
 
 import logging
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,13 @@ _engaged: dict[str, dict] = {}  # name -> {"by": email, "at": iso time, "reason"
 
 def engaged(name: str) -> bool:
     return name in _engaged
+
+
+async def refresh(db):
+    """Only used for multi-process deployments. Retain the last known state on read failures."""
+    while True:
+        await asyncio.sleep(10)
+        await load(db)
 
 
 def state() -> dict[str, dict]:

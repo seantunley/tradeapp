@@ -22,6 +22,7 @@ from core.auth import end_sessions, hash_password, require_admin, validate_new_p
 from core.tenancy import recheck_admin
 from core.config import logger
 from core.db import db
+from core.media_execution import images as image_pool
 from core.storage import store_image
 from core.util import now_utc
 
@@ -335,6 +336,7 @@ async def admin_list_dealers(
     include_archived: bool = False,
     dealership_id: Optional[str] = None,
     current: dict = Depends(require_admin),
+    group_choices: bool = False,
 ):
     query: dict = {"role": "dealer"}
     if dealership_id:
@@ -342,6 +344,12 @@ async def admin_list_dealers(
     if not include_archived:
         # Hide archived dealers from the default list (they still exist in the DB).
         query["archived_at"] = None
+    if group_choices:
+        # The group editor only searches emails. Keep the list's role, ordering and limit, and always
+        # exclude archived candidates, even if the full list's archival option was also supplied.
+        choices = await db.users.find({**query, "archived_at": None},
+                                      {"_id": 0, "id": 1, "email": 1}).sort("created_at", -1).limit(2000).to_list(None)
+        return {"dealers": choices}
     dealers = await db.users.find(
         query,
         {"_id": 0, "id": 1, "email": 1, "active": 1, "created_at": 1, "archived_at": 1,
@@ -541,7 +549,7 @@ async def admin_upload_dealer_photos(
     # back restores and certifies, so a damaged upload never replaces a good one.
     from core import user_photos as _pictures
     for name, value in (("profile picture", payload.profile_pic), ("cover photo", payload.cover_photo)):
-        if value and not await asyncio.to_thread(_pictures._image_ok, value):
+        if value and not await image_pool.run(_pictures._image_ok, value):
             raise HTTPException(422, f"The {name} isn't a picture that can be used. Upload a JPEG, PNG, WebP or GIF.")
     updates: dict = {}
     folder = f"fourbuy/dealers/{dealer_id}"

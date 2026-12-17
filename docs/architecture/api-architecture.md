@@ -948,6 +948,20 @@ The admin notification preview returns HTML with the TradeApp logo embedded as P
 
 No new route. The offer after a full sign-in uses the existing `POST /api/auth/passkeys/register/options` and `/register/verify`, which still need a sign-in in the last 10 minutes (428 otherwise) and still list the account's passkeys in `excludeCredentials`. The passkey is named for the device (for example "iPhone"), within the 60-character limit. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
+## Smaller responses for repeat reads (#1302)
+
+GET /api/vin-reports/mine and POST /api/vin-reports/order accept `Accept: application/json; view=summary`. The report type, order identity, make, VIN, status, date and available failure message suffice for the order form and lists. The server reads the ownership state for pending checks. Report payloads stay on the detail path. Other clients retain the original response.
+
+GET /api/live-listings with card=1 and card_year returns figures for the requested comparison year. Omitting card_year retains the compact advert rows. GET /api/operations/snapshot accepts client_timings=false to omit histogram work. Its default is true and the wall always omits the rows. Cover list enrichment and PDF preparation use the same access decisions as the full views.
+
+## Smaller responses on existing endpoints (#1302)
+
+The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its revision and the current permission to place a cover. The full detail remains the default. The administrator’s dealer list accepts `group_choices=1` for non-archived IDs and emails. VIN recovery by request ID accepts the `application/json; view=summary` Accept header within the requesting user’s scope. Full replies remain available to older clients.
+
+## Bounded lists and status reads (#1304)
+
+Give Cover accepts `window` from 1 through 60 and nonnegative `start`. For paged Give Cover requests, pass URL-encoded JSON `filters`, `sort_key`, `sort_dir` (1 or -1), `auto_sort`, `month` (YYYY-MM) and the original `last_visit_at` as `since` when relevant. The server selects across all eligible cars and reports `total`, `unfiltered_total`, `fresh_total`, `years`, `makes` and `provinces`. Use the returned `next_start` even if a stale candidate produced an empty page. `GET /api/cover/thumbnails` accepts up to twelve repeated `ids` and checks eligibility again. A pending live listing includes `retry_after_ms`. Repeat the same request with `poll=1` to check status without starting another search. Access to a referenced vehicle is checked on each call.
+
 ## Revision history
 
 | Date | Version | Change |

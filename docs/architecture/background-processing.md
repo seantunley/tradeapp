@@ -176,6 +176,14 @@ A push notice queued with [notify_outbox](../../backend/core/notify_outbox.py) `
 
 Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A car whose photo move failed until after the run was recorded gets its list photo made again by the move itself, on the start where the move succeeds (#1277 review). It runs in the existing start-up photo task, 20 cars a batch, off the request path.
 
+## Draining notifications during bursts (#1302)
+
+In a running server, the post-commit signal and the explicit delivery request wake the same tracked worker. Its event clears before each pass. A full batch asks for another pass immediately. The ordered cursor requests only the due batch and the idle check requests one time. Database leases still arbitrate across workers. A process without a registered worker retains immediate dispatch. Track age of the oldest pending notice, especially when a provider responds slowly. The test harness waits for outstanding fallback tasks before dropping its private schema.
+
+## Worker separation and drain (#1304)
+
+`TRADEAPP_SCHEDULES=replica` keeps request handling and governance but skips primary scheduled jobs. One owner handles periodic checks, retention and the collector. The external notification process drains the existing leased outbox and stops taking new claims on termination. Market search leases expire after 30 seconds and a late writer loses publication rights. Monitor each service separately.
+
 ## Revision history
 
 | Date | Version | Change |

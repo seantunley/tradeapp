@@ -75,6 +75,8 @@ async def once() -> int:
     else:
         log.warning("feed_ending: stopped after %d cars this pass; the next pass carries on from there", seen)
         _resume = last
+    if not due:
+        return 0  # Idle pass. Never query the delivery log with an empty set of keys.
     # Already queued on an earlier pass (the key is the delivery's id, kept 180 days): one small indexed read instead of
     # a user read and a refused insert per car, every hour of its last day.
     keys = {sub["id"]: f"email:feed-ending:{sub['id']}:{until}" for sub, until in due}

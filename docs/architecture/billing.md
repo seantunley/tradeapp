@@ -228,6 +228,14 @@ For VIN reports, vehicle reports and the accident and claim history lookup, the 
 
 The billing queue still stores invoice wording and payment instructions as escaped paragraphs. At dispatch the shared email layout adds the logo and signs both versions as The TradeApp Team. Older queued notices ending with the standalone TradeAPP paragraph receive just one signature. Recipients, due dates, account holds and deduplication keys are unchanged.
 
+## Billing checks during faster reads (#1302)
+
+A small VIN order reply changes the fields read after delivery. The transaction still writes the full answer, charge and paid event, using the saved dealership ID. Replay still uses the original request ID and cannot create another purchase. The covering report optimisation leaves the owner billing decision and audience boundary in the route. A photo cache hit has no effect on charge eligibility.
+
+## Preserving order boundaries (#1304)
+
+Shared market dispatch handles public comparisons only. Chargeable report orders remain on the authenticated order flow. A saturated render pool can defer opening a completed file. Retry the authorised document read against the existing order and reconcile the original charge before considering any new purchase.
+
 ## Revision history
 
 | Date | Change | Scope |

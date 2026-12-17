@@ -13,11 +13,13 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
-from collections import deque
+from collections import Counter, deque
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from typing import Optional
+from typing import Callable, Optional
 from urllib.parse import urlsplit
 
 import httpx
@@ -37,10 +39,19 @@ BACKOFF_S = 600                   # after 403/429/503 without Retry-After
 MAX_BACKOFF_S = 24 * 3600         # the longest pause a site's Retry-After can ask for that we honour as given
 MAX_TRACKED = 5000                # users or dealerships with a budget record; inactive ones are pruned past this
 
-# ponytail: budgets, backoff and semaphores are per process; with several replicas each enforces its own share.
+# The worker holds the shared lease for every page and redirect. Other callers have no lease.
+market_lease: ContextVar[Optional[tuple]] = ContextVar("market_lease", default=None)
+
+
+def queued() -> bool:
+    return os.environ.get("MARKET_QUEUE_ENABLED", "").strip() == "1"
+
+
+# Single-process mode keeps the original local controls.
 _sems: dict[str, tuple[object, asyncio.Semaphore]] = {}
 _global: deque = deque()
 _budgets: dict[str, deque] = {}
+_reserved: Counter = Counter()  # local queue entries, not yet charged
 _blocked_until: dict[str, float] = {}
 _http: Optional[httpx.AsyncClient] = None
 
@@ -111,22 +122,40 @@ def _prune(window: float) -> None:
         del _budgets[key]
 
 
-def charge_search(user_id: str, dealership_id: Optional[str]) -> None:
-    """A fresh search costs one from the user's and the dealership's budgets (cached answers are free). Checked
-    together: a search refused for one budget charges neither."""
+def _available(user_id: str, dealership_id: Optional[str], now: float) -> list[str]:
     checks = [(f"user:{user_id}", USER_SEARCHES, "You've")]
     if dealership_id:
         checks.append((f"dealership:{dealership_id}", DEALERSHIP_SEARCHES, "Your dealership has"))
-    now = time.monotonic()
-    for key, (limit, window), _ in checks:
-        q = _budgets.setdefault(key, deque())
+    for key, (limit, window), who in checks:
+        q = _budgets.get(key)
         while q and q[0] < now - window:
             q.popleft()
-    for key, (limit, _), who in checks:
-        if len(_budgets[key]) >= limit:
+        if len(q or ()) + _reserved[key] >= limit:
             raise Busy(f"{who} run many live-listing searches in a short time. Please try again in a few minutes.")
-    for key, _, _ in checks:
-        _budgets[key].append(now)
+    return [key for key, _, _ in checks]
+
+
+def reserve_search(user_id: str, dealership_id: Optional[str]) -> Callable[[], None]:
+    """Check before sharing the task. Two queued creators cannot promise the same last allowance."""
+    keys = _available(user_id, dealership_id, time.monotonic())
+    _reserved.update(keys)
+
+    def release():
+        # Idempotent: the done callback also covers cancellation before the task first runs.
+        for key in keys:
+            _reserved[key] -= 1
+            if not _reserved[key]:
+                del _reserved[key]
+        keys.clear()
+
+    return release
+
+
+def charge_search(user_id: str, dealership_id: Optional[str]) -> None:
+    """Charge both budgets at admission, or neither. Cache hits and joined reads are free."""
+    now = time.monotonic()
+    for key in _available(user_id, dealership_id, now):
+        _budgets.setdefault(key, deque()).append(now)
     _prune(max(USER_SEARCHES[1], DEALERSHIP_SEARCHES[1]))
 
 
@@ -148,10 +177,14 @@ async def fetch(site: str, method: str, url: str, **kw) -> bytes:
         raise SiteUnavailable("not an approved address")
     async with _semaphore(site):
         for _hop in range(3):  # a redirect is followed only to an approved host of the same site, at most twice
-            if _blocked_until.get(site, 0) > time.monotonic():
-                raise SiteUnavailable("resting after the site asked us to slow down")
-            if not _spend(_global, GLOBAL_PER_HOUR, 3600):
-                raise Busy("Live listings are busy. Please try again shortly.")
+            if queued():
+                from services import market_queue
+                await market_queue.before_hop(site)
+            else:
+                if _blocked_until.get(site, 0) > time.monotonic():
+                    raise SiteUnavailable("resting after the site asked us to slow down")
+                if not _spend(_global, GLOBAL_PER_HOUR, 3600):
+                    raise Busy("Live listings are busy. Please try again shortly.")
             async with client().stream(method, url, **kw) as r:
                 if r.status_code in (301, 302, 303, 307, 308):
                     url = safe_url(str(httpx.URL(url).join(r.headers.get("location", ""))), site, "fetch")
@@ -165,7 +198,12 @@ async def fetch(site: str, method: str, url: str, **kw) -> bytes:
 async def _body(site: str, r: httpx.Response) -> bytes:
     """The response body, if the site said yes and it is a sensible size. A 403/429/503 rests the site."""
     if r.status_code in (403, 429, 503):
-        _blocked_until[site] = time.monotonic() + retry_after(r.headers.get("retry-after"))
+        delay = retry_after(r.headers.get("retry-after"))
+        if queued():
+            from services import market_queue
+            await market_queue.pause(site, delay)
+        else:
+            _blocked_until[site] = time.monotonic() + delay
         raise SiteUnavailable(f"the site answered {r.status_code}")
     if r.status_code != 200:
         raise SiteUnavailable(f"the site answered {r.status_code}")

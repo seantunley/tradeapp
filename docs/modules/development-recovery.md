@@ -129,6 +129,10 @@ A recovery archive contains the files in that checkout. Only the normal developm
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Recovery of the web app is the static web Worker's release or archive.
 
+## Interpreting upstream time on standby (#1302)
+
+The gateway measures the interval from entering forward until the chosen upstream returns headers. Eligible reads can include the first attempt, standby verification and a second fetch in that number. Use the existing recovery evidence to identify a switch. The timing itself neither initiates failover nor makes any additional route eligible.
+
 ## Revision history
 
 | Date | Version | Change |

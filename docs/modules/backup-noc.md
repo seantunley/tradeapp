@@ -150,6 +150,10 @@ A successful archive confirms that the release was copied and read back. It can 
 
 If Operations shows an earlier failure, compare **Last observed** with the archive time in Backup diagnostics. Recheck the web receipts. The collector normally checks every 15 minutes. Two distinct successful observations resolve the corresponding incident automatically. Refreshing the screen only retrieves the stored readings. Keep the last tested release available until verification succeeds.
 
+## Reading the pulse (#1302)
+
+One database statement reads the journal revision, latest non-claim state change and worker heartbeat from one snapshot. The heartbeat alone still leaves the revision unchanged. The disabled monitor skips the database. No backup or recovery action runs as part of the pulse.
+
 ## Verification and history
 
 16 December 2026. Removed the retired deployment inventory from polling, status and alerts (#1174). The eight active coverage rows are unchanged. Photos and documents show the source and destination. The offsite archive includes brand assets, which are excluded from the standby mirror. While waiting for daily storage samples, the chart shows the last retention scan separately. Its archive and standby counts exclude some bucket overhead and must never fill missing CloudWatch samples.

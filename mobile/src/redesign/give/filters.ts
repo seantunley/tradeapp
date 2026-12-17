@@ -77,8 +77,7 @@ export const isNew = (c: GiveCar, lastVisit: string | null | undefined) =>
 /** Does a car pass the filters (all but `skip`, for the counts beside each make)? */
 export function matches(c: GiveCar, f: Filters, lastVisit: string | null | undefined, skip?: "make") {
   const y = yearOf(c);
-  const title = [y, c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" ");
-  return vehicleMatchesSearch(f.q, title, c, c.body_type)
+  return (!f.q || vehicleMatchesSearch(f.q, [y, c.make_name, c.model_name, c.derivative_name].filter(Boolean).join(" "), c, c.body_type))
     && (skip === "make" || !f.make.length || f.make.includes(c.make_name || ""))
     && (!f.body || c.body_type === f.body)
     && (!f.trans || transOf(c) === f.trans)
@@ -145,8 +144,12 @@ export function sortGive(rows: GiveCar[], s: GiveSort, title: (c: GiveCar) => st
 
 /** Makes in this tab, with how many cars each would show under the other filters. */
 export function makeCounts(cars: GiveCar[], f: Filters, lastVisit: string | null | undefined) {
-  const makes = [...new Set(cars.map((c) => c.make_name).filter(Boolean) as string[])].sort();
-  return makes.map((m) => ({ make: m, n: cars.filter((c) => c.make_name === m && matches(c, f, lastVisit, "make")).length }));
+  const counts = new Map<string, number>();
+  for (const car of cars) {
+    const make = car.make_name;
+    if (make) counts.set(make, (counts.get(make) ?? 0) + Number(matches(car, f, lastVisit, "make")));
+  }
+  return [...counts.keys()].sort().map(make => ({ make, n: counts.get(make)! }));
 }
 
 /** "13d 4h left" / "18h left": until the car stops taking covers. */

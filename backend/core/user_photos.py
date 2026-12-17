@@ -8,7 +8,6 @@ the admin's photo editor and the valuation PDF get the originals back exactly (`
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import logging
@@ -16,6 +15,7 @@ from typing import Optional
 
 from core import photo_store as ps
 from core.db import db
+from core.media_execution import images as image_pool
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +39,11 @@ async def save(user_id: str, **media) -> None:
         return
     # Only a whole image, or a web link kept as a reference, becomes a stored original (#587 review): the way back
     # restores and certifies what is stored, so nothing else may ever be stored.
-    bad = await asyncio.to_thread(lambda: [f for f, v in media.items() if v not in (None, "") and not _storable(v)])
+    bad = await image_pool.run(lambda: [f for f, v in media.items() if v not in (None, "") and not _storable(v)])
     if bad:
         raise ValueError(f"not a picture that can be stored: {', '.join(bad)}")
     await ps.tables()
-    prepared = await asyncio.to_thread(_prepare, media)
+    prepared = await image_pool.run(_prepare, media)
     async with docstore.transaction(db):
         await docstore.lock(ps.SWEEP_LOCK)  # a sweep never sees these blobs without the manifest naming them
         for key, (data, typ) in prepared["blobs"].items():
@@ -51,9 +51,13 @@ async def save(user_id: str, **media) -> None:
         await db[COLL].update_one({"id": user_id}, {"$set": {**prepared["set"], "updated_at": now_utc()}}, upsert=True)
 
 
+async def _manifest(user_id: str, fields) -> dict:
+    return await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}) or {}
+
+
 async def originals(user_id: str, fields=FIELDS) -> dict:
     """The pictures as uploaded ({"profile_pic": data URL, ...}, only those set)."""
-    return await _rebuild(await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}), fields)
+    return await _rebuild(await _manifest(user_id, fields), fields)
 
 
 async def _rebuild(doc: Optional[dict], fields=FIELDS, strict: bool = False) -> dict:
@@ -127,16 +131,22 @@ def stored_ok(originals_: dict) -> list:
 
 async def judged(values: dict, originals_: dict, fields=FIELDS) -> dict:
     """{field: judge(...)} for `fields`, off the event loop."""
-    return await asyncio.to_thread(lambda: {f: judge(values.get(f), originals_.get(f)) for f in fields})
+    return await image_pool.run(lambda: {f: judge(values.get(f), originals_.get(f)) for f in fields})
 
 
 async def with_originals(user: dict, fields=FIELDS) -> dict:
     """`user` (a record or part of one) with its pictures as uploaded. A value still on the record wins when it is the
     original or a whole image (one not moved yet, or one an older server wrote during a deploy's overlap or after a
     rollback) or a web link; a missing, empty or damaged one never hides the stored original."""
-    stored = await originals(user["id"], fields)
-    verdict = await judged(user, stored, tuple(stored))
-    return {**user, **{f: v for f, v in stored.items() if verdict[f] == REPLACE}}
+    # Only a missing or broken value needs a fallback. Check inline pictures off the event loop
+    # before asking for blobs. With no overlap between record and manifest there is no decoding.
+    fields = tuple(fields)
+    manifest = await _manifest(user["id"], fields)
+    held = tuple(f for f in fields if manifest.get(f))
+    inline = tuple(f for f in held if user.get(f))
+    verdict = await judged(user, {}, inline) if inline else {}
+    needed = tuple(f for f in held if verdict.get(f, REPLACE) == REPLACE)
+    return {**user, **(await _rebuild(manifest, needed) if needed else {})}
 
 
 def photo_path(sub_id: str, user_id: str, digest: str) -> str:
@@ -148,8 +158,21 @@ async def links(user_id: str, sub_id: str, sign, fields=FIELDS, agent: bool = Fa
     """{field: link to the picture's display copy (signed by `sign(path)`)} for the pictures set. For a cover agent
     (`agent`): real images only (the WebP copies), and an older https link only as cover_view's allowlist cleans it,
     exactly as the record's allowlist treats these pictures. A record not moved yet is the caller's to read."""
-    from core.cover_view import _image
     doc = await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}) or {}
+    return _picture_links(doc, user_id, sub_id, sign, fields, agent)
+
+
+async def cover_profiles(user_ids: list[str], sub_id: str, sign) -> dict:
+    """One manifest read for a page of authorised covers. Every grant still names its car and person."""
+    if not user_ids:
+        return {}
+    fields = {"_id": 0, "id": 1, "profile_pic.display.key": 1, "profile_pic.url": 1}
+    return {row["id"]: _picture_links(row, row["id"], sub_id, sign, ("profile_pic",), False).get("profile_pic")
+            async for row in db[COLL].find({"id": {"$in": user_ids}}, fields)}
+
+
+def _picture_links(doc: dict, user_id: str, sub_id: str, sign, fields, agent: bool) -> dict:
+    from core.cover_view import _image
     out = {}
     for f in fields:
         e = doc.get(f)
@@ -167,7 +190,7 @@ async def links(user_id: str, sub_id: str, sign, fields=FIELDS, agent: bool = Fa
 
 async def display_ref(user_id: str, digest: str, fields=FIELDS, agent: bool = False) -> Optional[dict]:
     """{"key", "field"} if one of the person's `fields` has the display copy `digest` (for a cover agent: a WebP copy)."""
-    doc = await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f: 1 for f in fields}}) or {}
+    doc = await db[COLL].find_one({"id": user_id}, {"_id": 0, **{f"{f}.display": 1 for f in fields}}) or {}
     for f in fields:
         d = (doc.get(f) or {}).get("display") if isinstance(doc.get(f), dict) else None
         if d and d["key"] == f"display/{digest}" and (not agent or d["type"] == "image/webp"):
@@ -252,7 +275,7 @@ async def restore_inline(batch: int = 50) -> dict:
         for user_id in ids:
             try:
                 stored = await _rebuild(await db[COLL].find_one({"id": user_id}, {"_id": 0}), strict=True)
-                if bad := await asyncio.to_thread(stored_ok, stored):  # never restore or certify a damaged original
+                if bad := await image_pool.run(stored_ok, stored):  # never restore or certify a damaged original
                     raise RuntimeError(f"picture restore: {user_id}'s stored {bad} isn't a whole picture")
                 await docstore.prepare(db, ["users"])
                 async with docstore.transaction(db):
@@ -286,7 +309,7 @@ async def restore_inline(batch: int = 50) -> dict:
             for part in entry["bundle"]:
                 for doc in part.get("documents") or [] if part.get("collection") == "users" else []:
                     stored = await _rebuild(manifests.get(doc.get("id")), strict=True)
-                    if bad := await asyncio.to_thread(stored_ok, stored):
+                    if bad := await image_pool.run(stored_ok, stored):
                         raise RuntimeError(f"picture restore: a trashed user's stored {bad} isn't a whole picture")
                     verdict = await judged(doc, stored, tuple(stored))  # as live
                     if UNVERIFIABLE in verdict.values():
@@ -314,7 +337,7 @@ async def uncovered() -> list:
     async def short(rec: dict, m: dict) -> bool:
         named = tuple(f for f in FIELDS if m.get(f))
         stored = await _rebuild(m, named)
-        if await asyncio.to_thread(stored_ok, stored):  # a damaged stored original certifies nothing
+        if await image_pool.run(stored_ok, stored):  # a damaged stored original certifies nothing
             return True
         verdict = await judged(rec, stored, named)
         return any(v != OK for v in verdict.values())

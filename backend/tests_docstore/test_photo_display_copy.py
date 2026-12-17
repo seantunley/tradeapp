@@ -141,3 +141,139 @@ def test_photo_and_download_grants_never_reach_the_access_log():
     assert all(f.filter(record) for f in logging.getLogger("uvicorn.access").filters)
     line = record.getMessage()
     assert "eyJ" not in line and "access_token=…&x=1" in line and "/photos/ab12" in line
+
+
+def test_cover_detail_and_photo_revalidation_read_only_allowed_manifest_fields(monkeypatch):
+    """One detail read, then a fresh display-only read for every image, even while the bytes are warm."""
+    import asyncio
+    from core import photo_store as ps
+    from docstore.updates import _project
+
+    async def exercise():
+        reads = []
+        data = b"x" * 1024
+        key = ps._key("display", data)
+        digest = key.split("/")[1]
+        entry = {"display": {"key": key, "type": "image/webp", "w": 32, "h": 24},
+                 "original": {"key": "original/private"}}
+        item = {"category": "Bodywork", "amount_zar": 350}
+        doc = {"photos": {"slots": {"front": entry, "private": entry, "rear": {"text": "not an image"}}},
+               "license_disk_photo": entry, ps.PANEL_PHOTOS: {"slots": {"door": entry}},
+               ps.RECON: {"lines": [{"line": ps._line_id(item), "photos": [entry]}]}}
+
+        async def manifest(sub_id, fields):
+            assert sub_id == "s"
+            reads.append(fields)
+            return _project(doc, {f: 1 for f in fields})
+
+        async def unexpected(*args):
+            raise AssertionError("a warm copy should not read storage")
+
+        monkeypatch.setattr(ps, "_manifest", manifest)
+        monkeypatch.setattr(ps, "_CACHE", ps.OrderedDict({key: (data, "image/webp")}))
+        monkeypatch.setattr(ps.BLOBS, "get_many", unexpected)
+        sub, links = await ps.cover_media({"id": "s", ps.RECON: [item]}, lambda _: "grant")
+        assert len(reads) == 1 and ps.RECON in reads[0] and "photos" not in reads[0]
+        assert links["photos"] == {"front": f"/api/submissions/s/photos/{digest}?access_token=grant"}
+        assert sub[ps.RECON][0]["photos"] == ["data:image/webp;base64," + base64.b64encode(data).decode()]
+        assert await ps.display_ref("s", digest, agent=True) == {"key": key, "field": "photos"}
+        assert all(f.endswith(".display") for f in reads[-1])
+        del doc["photos"]["slots"]["front"]
+        assert await ps.display_ref("s", digest, agent=True) is None
+        assert len(reads) == 3  # the same bytes are still on a private slot, disc and panel
+        other, _ = await ps.cover_media({"id": "s", ps.RECON: [{"amount_zar": 351}]}, lambda _: "grant")
+        assert "photos" not in other[ps.RECON][0]  # an edited line must not inherit a previous photo
+        inline = {"id": "s", "photos": {}, ps.RECON: [{"photos": []}]}
+        assert await ps.cover_media(inline, lambda _: "grant") == (inline, None)
+        assert len(reads) == 4
+
+    asyncio.run(exercise())
+
+
+def test_upload_warms_only_completed_display_and_thumbnail(monkeypatch):
+    import asyncio
+    import docstore
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from core import photo_store as ps
+
+    @asynccontextmanager
+    async def transaction(_db):
+        yield
+        assert not ps._CACHE  # no cache insertion before commit
+
+    async def exercise():
+        uploads = SimpleNamespace(insert_one=AsyncMock(), delete_one=AsyncMock())
+        store = SimpleNamespace(put_many=AsyncMock(), get=AsyncMock(), get_many=AsyncMock())
+        monkeypatch.setattr(ps, "db", {ps.UPLOADS: uploads})
+        monkeypatch.setattr(ps, "BLOBS", store)
+        monkeypatch.setattr(ps, "_hold", AsyncMock(return_value="hold-test"))
+        monkeypatch.setattr(docstore, "transaction", transaction)
+        monkeypatch.setattr(docstore, "lock", AsyncMock())
+        monkeypatch.setattr(ps, "_CACHE", ps.OrderedDict())
+        monkeypatch.setattr(ps, "_CACHED", [0])
+        monkeypatch.setattr(ps, "CACHE_BYTES", 1024 * 1024)
+        uploads.insert_one.side_effect = OSError("rejected before commit")
+        try:
+            await ps.accept_upload(_jpeg((320, 240)), "user", "dealer")
+        except OSError:
+            pass
+        else:
+            raise AssertionError("a failed upload must be refused")
+        assert not ps._CACHE and ps._CACHED == [0]
+        uploads.insert_one.side_effect = None
+        result = await ps.accept_upload(_jpeg((320, 240)), "user", "dealer")
+        upload = uploads.insert_one.await_args.args[0]
+        display = upload["entry"]["display"]["key"]
+        thumb = upload["thumb_key"]
+        sent = store.put_many.await_args.args[0]
+        assert set(ps._CACHE) == {display, thumb}
+        assert await ps.display_bytes(display) == sent[display]
+        assert await ps.upload_thumbnail({"front": result["ref"]}, {result["ref"]: upload}) == (
+            "data:image/jpeg;base64," + base64.b64encode(sent[thumb][0]).decode())
+        store.get.assert_not_awaited()
+        store.get_many.assert_not_awaited()
+        size = len(sent[display][0]) + len(sent[thumb][0])
+        assert ps._CACHED == [size]
+        ps._remember(display, sent[display])
+        ps._remember("original/never", sent[thumb])
+        assert ps._CACHED == [size] and set(ps._CACHE) == {display, thumb}
+        monkeypatch.setattr(ps, "CACHE_BYTES", size)
+        ps._remember("display/new", (b"x" * size, "image/webp"))
+        assert ps._CACHED == [size] and list(ps._CACHE) == ["display/new"]
+
+    asyncio.run(exercise())
+
+
+def test_report_uses_only_missing_keys_and_never_primes_corrupt_displays(monkeypatch):
+    import asyncio
+    from core import photo_store as ps
+    from unittest.mock import AsyncMock
+
+    async def exercise():
+        first, second = (b"first", "image/webp"), (b"second", "image/webp")
+        a, b = (ps._key("display", data) for data, _ in (first, second))
+        slots = {"front": {"display": {"key": a, "type": first[1]}},
+                 "rear": {"display": {"key": b, "type": second[1]}}}
+        monkeypatch.setattr(ps, "_manifest", AsyncMock(return_value={"photos": {"slots": slots}}))
+        reads = AsyncMock(side_effect=[{b: (b"wrong", second[1])}, {b: second}])
+        monkeypatch.setattr(ps.BLOBS, "get_many", reads)
+        monkeypatch.setattr(ps, "_CACHE", ps.OrderedDict())
+        monkeypatch.setattr(ps, "_CACHED", [0])
+        monkeypatch.setattr(ps, "CACHE_BYTES", 1024)
+        ps._remember(a, first)
+        _, load = await ps.cover_pdf_inputs({"id": "s"})
+        try:
+            await load()
+        except ps.Incomplete:
+            pass
+        else:
+            raise AssertionError("a changed display copy must not be used")
+        assert set(ps._CACHE) == {a}
+        assert set((await load())["photos"]) == {"front", "rear"}
+        assert await ps.display_bytes(b) == second
+        assert [c.args[0] for c in reads.await_args_list] == [{b}, {b}]
+        assert ps._CACHED == [len(first[0]) + len(second[0])]
+
+    asyncio.run(exercise())

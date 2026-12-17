@@ -28,7 +28,7 @@ minute is logged as an error at once; when the minute rolls over (on the next AP
 (high) is written with the count per signal. An address is only ever restricted for requests nobody is signed in on:
 many people can share one address (an office or mobile network), and signed-in requests are keyed by the user.
 
-Scope: ONE backend replica. The windows, throttles, address blocks and the write cap are per process, in memory,
+Shared mode coordinates the windows, throttles, address blocks and write cap. Local mode keeps them in memory,
 and bounded (MAX_KEYS each, least
 recently used dropped first, expired entries swept every minute). Events, holds and locks are in the database, so
 every server sees and enforces those. Every finding is a row in `security_events` (kept RETENTION_DAYS), shown in the
@@ -45,7 +45,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
 import docstore
-from core import jwt_keys, kill_switches, read_budget
+from fastapi import HTTPException
+from core import jwt_keys, kill_switches, read_budget, scale_store, shared_limits
 from core.config import APP_ENV, THREAT_DETECTION_MODE, logger
 
 EVENTS = "security_events"
@@ -74,9 +75,7 @@ RECORD_ID = re.compile(r"/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 # Sign-in has its own limits (login_guard); the partner API is machine-to-machine by design, with per-client limits.
 IGNORED = re.compile(r"^/api/(auth/login|auth/passkey|auth/mfa|operations/(ready|live|health)|partner/)")
 
-# ponytail: counters are per process, so multiple replicas are NOT supported: each would see its share, trip later,
-# throttle on its own only and cap writes separately. Move the windows and blocks to the database (or Redis) before
-# adding replicas (events, holds and locks are already shared).
+# In shared mode only local operational summaries use these counters and block details.
 _seen: dict[str, dict] = {}  # key -> window; least recently used first
 _blocked: dict[str, float] = {}  # key ("ip:<address>" or a user id) -> refused until (epoch seconds)
 _state = {"swept": 0.0, "minute": 0, "written": 0, "urgent": 0, "dropped": {}}  # dropped: signal -> count
@@ -217,7 +216,9 @@ async def act(db, ctx: dict, key: str, signal: str, corroborated: bool = False, 
         if restrict:
             await db.users.update_one({"id": uid}, restrict)  # a whole update (end_sessions wraps one)
     if block_s:
-        block(key, block_s, now)  # this server's throttle, only once the finding is stored
+        block(key, block_s, now)
+        if scale_store.enabled():
+            await shared_limits.block(key, block_s)
     logger.warning("security: %s (%s) by %s from %s on %s -> %s", signal, sev, uid or "anonymous", mask_ip(ctx["ip"]),
                    ctx["path"][:120], action)
     return event
@@ -229,7 +230,8 @@ async def _may_write(db, severity: str, signal: str, now: float) -> bool:
     await roll_minute(db, now)
     urgent = severity in ("critical", "high")
     bucket, cap = ("urgent", MAX_URGENT_PER_MINUTE) if urgent else ("written", MAX_EVENTS_PER_MINUTE)
-    if _state[bucket] >= cap:
+    allowed = await shared_limits.allow_event(bucket, cap) if scale_store.enabled() else _state[bucket] < cap
+    if not allowed:
         if signal not in _state["dropped"]:  # once per signal a minute
             logger.error("security: over %d %s findings this minute; dropping %s (counted, recorded next minute)",
                          cap, "critical/high" if urgent else "low/medium", signal)
@@ -303,19 +305,35 @@ class ThreatMiddleware:
         await roll_minute(self.db(), now)  # a flood that stops still gets its "dropped" record (never raises)
         sub = _token_sub(scope)
         key = sub or f"ip:{ctx['ip']}"  # signed in: never the address, which others may share
-        if blocked(key, now):
+        shared = scale_store.enabled()
+        try:
+            denied = blocked(key, now) or (shared and await shared_limits.blocked(key))
+        except HTTPException:
+            if path == "/api/auth/logout" and scope["method"] == "POST":
+                return await self.app(scope, receive, send)  # keep database revocation available
+            return await _respond(send, 503, b'{"detail":"Temporarily unavailable. Please try again."}',
+                                  [(b"retry-after", b"5")])
+        if denied:
             return await _respond(send, 429, b'{"detail":"Too many requests. Please try again in a few minutes."}')
         # Only registered Backup NOC requests overlap the backup decoy. Keep all other checks active.
         if HONEYPOTS.search(path) and (scope["method"], path) not in self.backup_routes:
-            w = _window(key)
-            w["req"].append(now)  # keeps the window, and so its once-per-window record, alive
-            if w["fired"].get("honeypot", 0) < now - WINDOW_S:  # one finding per key per window, as for the others
-                w["fired"]["honeypot"] = now
+            if shared:
+                try:
+                    first = await shared_limits.first_decoy(key, WINDOW_S)
+                except HTTPException:
+                    return await _respond(send, 503, b'{"detail":"Temporarily unavailable."}')
+            else:
+                w = _window(key)
+                w["req"].append(now)
+                first = w["fired"].get("honeypot", 0) < now - WINDOW_S
+                if first:
+                    w["fired"]["honeypot"] = now
+            if first:
                 await _identify(scope)  # no route runs, so attribute the hit to the signed-in account, if any
                 await _safe_act(self.db(), ctx, key, "honeypot")
             return await _respond(send, 404, b'{"detail":"Not Found"}')
         kind = who = None
-        if read_budget.MODE != "off" and scope["method"] == "GET":  # per account (#896), never per address
+        if not shared and read_budget.MODE != "off" and scope["method"] == "GET":  # per account (#896), never per address
             kind = read_budget.classify(path)
             who = kind and (sub or _grant_sub(scope, path))  # a photo or PDF link carries its grant, not a header
             over = who and read_budget.refused(who, kind, now)
@@ -343,7 +361,18 @@ class ThreatMiddleware:
         if who and actor.get("id") == who and actor.get("role") != "admin":
             read_budget.count(who, kind, now)
             read_budget.sweep(now)
-        found, corroborated = signals(ctx, key, status["code"], now)
+        if shared:
+            record = RECORD_ID.search(path)
+            try:
+                found, corroborated = await shared_limits.signals(
+                    key, status["code"] in (403, 404), record.group(1) if record else None,
+                    bool(actor.get("id") and AGENT_UA.search(ctx.get("user_agent") or "")),
+                    actor.get("role") == "admin", LIMITS, WINDOW_S)
+            except HTTPException:
+                logger.error("security: shared observation failed after response")
+                return
+        else:
+            found, corroborated = signals(ctx, key, status["code"], now)
         for signal in found:
             await _safe_act(self.db(), ctx, key, signal, corroborated)
 

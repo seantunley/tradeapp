@@ -764,6 +764,22 @@ The web app loads some screens' code only when they open. When a newer web versi
 
 `AuthContext` exposes `passkeyOffer` and `endPasskeyOffer`. `finishSignIn(data, withPasskey)` raises the flag for a sign-in without a passkey and clears it on sign-out, expiry or a rejected session. The root layout mounts [PasskeyOffer](../../mobile/src/redesign/auth/PasskeyOffer.tsx) beside `DialogHost`: it uses the sign-in panel's look (metal rim, dark card, display heading) and its buttons from the shared [SignInAction](../../mobile/src/redesign/auth/SignInAction.tsx): mint Set up now, dark Not now. Like the sign-in screen, it is dark in Night and Day. The sign-in screen shows a status hint under Use Face ID / passkey when the browser prompt ends without a passkey. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
+## Shared screen and gallery reads (#1302)
+
+Concurrent panels can use the same change response in one synchronous turn. Each channel still checks its own version, key and age. A later visit starts a new check. The request layer shares the credential read in a burst and a small allowlist of identical GETs with independent cancellation and results. Explicit headers, visits and writes keep their own requests.
+
+Home and Give Cover share thumbnail fingerprints within the current sign-in and acting dealership. Give Cover still asks for the ranked list and records visits. The VIN report form requests confirmation fields and the two VIN lists request summaries. Detail opens still fetch authorised content separately. Market tiles join identical pending requests in the same session and can consume compact figures or the previous advert rows.
+
+[photoPlan.ts](../../mobile/src/redesign/photoPlan.ts) supplies the adjacent display choices. A fast web connection can request a second neighbour after a real step and a ready selection. A covered gallery suspends new loads. [usePhotoWait.ts](../../mobile/src/utils/usePhotoWait.ts) measures visible selections only. Signed URL changes remove obsolete photo state. Give Cover and History also finish sampled navigation attempts.
+
+## Long histories and session timers (#1302)
+
+History builds its search fields once per dataset. The trading desk shares the next deadline timer. Superseded vehicle reads are cancelled and a cover control refresh can request metadata only. The session warning countdown updates while visible. Incomplete dashboard totals carry a lower-bound marker even when the current vehicle list fits.
+
+## Loading cards and market results (#1304)
+
+Give Cover and Home ask for 40 cards per list. Mounted cards request authorised images in groups of up to twelve with two active batches. More extends the loaded list. The updated Give Cover API filters and sorts across all eligible cars, including Saved. Text input waits 280 ms. Changing tabs, session or query cancels obsolete reads. Earlier servers retain the loaded-card fallback. A pending market tile or dialog polls only in the foreground, retains a validated site link and cancels on a session change.
+
 ## Revision history
 
 | Date | Version | Change |
