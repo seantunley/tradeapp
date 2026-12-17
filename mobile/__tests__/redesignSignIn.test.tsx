@@ -81,6 +81,14 @@ describe("redesigned sign-in", () => {
     expect(mockRouter.replace).not.toHaveBeenCalled(); // signed in: the root layout navigates (#337)
   });
 
+  test("no passkey here (or cancelled): a hint says how to get one, not an error (#1308)", async () => {
+    mockAuth.passkeyLogin.mockRejectedValue(Object.assign(new Error("none"), { name: "NotAllowedError" }));
+    await render(<SignInRedesign />);
+    await act(async () => { tap("login-passkey-button"); });
+    expect(await screen.findByTestId("login-passkey-hint")).toBeTruthy();
+    expect(screen.queryByTestId("login-error")).toBeNull();
+  });
+
   test("the passkey can't start while a password sign-in is in flight", async () => {
     const finish = pendingLogin();
     await fill();

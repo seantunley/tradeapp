@@ -38,6 +38,8 @@ function useSignIn() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Browsers answer "no passkey here" and "cancelled" the same way, on purpose: after either, say how to get one (#1308).
+  const [hint, setHint] = useState(false);
   const [second, setSecond] = useState<SecondStep | null>(null);
   // One sign-in at a time, password or passkey: a ref, not `busy`, so a second press or Enter before the re-render
   // (or Enter in the password field, which the disabled button doesn't cover) can't start another (#241).
@@ -70,12 +72,13 @@ function useSignIn() {
   };
   const passkey = () => once(async () => {
     try { await passkeyLogin(); home(); } catch (e: any) {
-      if (!passkeyCancelled(e)) setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
+      if (passkeyCancelled(e)) setHint(true);
+      else setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     }
   });
   // A stale error goes as soon as the dealer retypes (#401).
   const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
-  return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), busy, error, notice, second, setSecond,
+  return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), busy, error, hint, notice, second, setSecond,
     signIn, passkey, home, router, check };
 }
 
@@ -173,6 +176,11 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
       {x.check.widget}
       <SignInAction label={x.busy ? "Signing in…" : "Sign in"} onPress={x.signIn} disabled={x.busy || !x.check.ready} />
       {passkeysAvailable() && <SignInAction passkey label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} />}
+      {x.hint ? (
+        <Text role="status" style={[TYPE.textSm, { color: silver }]} testID="login-passkey-hint">
+          No passkey on this device yet? Sign in with your password and we'll offer to set one up.
+        </Text>
+      ) : null}
       <View style={[s.row, s.access]}>
         <Text style={[TYPE.textSm, { color: silver }]}>New to TradeApp?</Text>
         <SignInLink icon="access" label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />

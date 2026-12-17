@@ -8,6 +8,7 @@ import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
 import { getPasskey } from "@/src/utils/webauthn";
+import { answerOffer } from "@/src/features/auth/passkeyOffer";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
 export type User = {
@@ -49,7 +50,10 @@ type AuthContextType = {
   login: (email: string, password: string, headers?: Record<string, string>) => Promise<SecondStep | null>;
   passkeyLogin: () => Promise<void>;
   /** Store a session the server issued (after the code step) and enter the app. */
-  finishSignIn: (data: { token: string; user: User }) => Promise<void>;
+  finishSignIn: (data: { token: string; user: User }, withPasskey?: boolean) => Promise<void>;
+  /** Signed in just now with a password (and code), not a passkey: the app may offer to set one up (#1308). */
+  passkeyOffer: boolean;
+  endPasskeyOffer: () => void;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
   /** The session ended without the person choosing it (idle, after the warning): back to the sign-in screen with the
@@ -99,6 +103,8 @@ async function releasePendingPush(): Promise<void> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [passkeyOffer, setPasskeyOffer] = useState(false);
+  const endPasskeyOffer = useCallback(() => setPasskeyOffer(false), []);
 
   const registerForPush = useCallback(async () => {
     // Web: never prompts here (a browser asks only after a tap: the banner or Profile). A browser that already
@@ -156,16 +162,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const said = endedNotice(reason);
       void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
       setNotice(said);
+      setPasskeyOffer(false);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const finishSignIn = useCallback(async (data: { token: string | null; user: User }) => {
+  // `withPasskey`: this device signed in with a passkey, so it has one and is never offered another (#1308). Any other
+  // sign-in (password, then the code step if the account has one) may be offered one by PasskeyOffer.
+  const finishSignIn = useCallback(async (data: { token: string | null; user: User }, withPasskey = false) => {
     await keepSession(data.token);
     dropUnfinished(data.user.id);
     setNotice(null);
     if (data.user?.role === "regional_manager") setActingDealership(null);
+    if (withPasskey) await answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
+    setPasskeyOffer(!withPasskey);
     setUser(data.user);
     if (data.user?.role !== "regional_manager") registerForPush();
   }, [registerForPush]);
@@ -187,7 +198,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await finishSignIn(await apiFetch("/api/auth/passkey/verify", {
       method: "POST",
       body: JSON.stringify({ challenge_id, credential }),
-    }));
+    }), true);
   }, [finishSignIn]);
 
   const register = useCallback(async (payload: any) => {
@@ -218,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await storage.secureRemove(PUSH_DEVICE_KEY);
     await storage.secureRemove(PUSH_SECRET_KEY);
     if (Platform.OS === "web") await unsubscribeWebPush();
+    setPasskeyOffer(false);
     try {
       await endSession();
     } catch (e: any) {
@@ -242,12 +254,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const said = endedNotice(reason);
     void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
     setNotice(said);
+    setPasskeyOffer(false);
     setUser(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser }),
-    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser],
+    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
+      expireSession, refreshUser }),
+    [user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
+      expireSession, refreshUser],
   );
 
   return (
