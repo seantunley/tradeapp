@@ -185,10 +185,11 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 | 2026-12-16 | 3.9 | Legacy dealer link at startup skips a dealer whose stored ID number fails verification (#363 review). |
 | 2026-12-16 | 3.10 | Background photo uploads retry after a definite refusal (#1023). Only that section was checked. |
 | 2026-12-16 | 3.11 | Vercel cost and release reads removed (#1265). Only this section was checked. |
+| 2026-12-17 | 3.15 | Outside-sale invitations are claimed before their send and never sent twice (#991, #1277 review). Only the external dealer section was checked. |
 
 ## External dealer confirmations (#991)
 
-The outside_purchase outbox channel carries a submission ID and a random request ID. The worker rechecks the active sale and destination before deriving the link signature. It supplies the same provider idempotency key across retries and only records acceptance on a successful provider response. SMS runs after a user gesture and a committed quota claim, outside the database lock.
+The outside_purchase outbox channel carries a submission ID and a random request ID. The worker rechecks the active sale and destination before deriving the link signature. It sends through the provider an admin chose in Notifications, directly, so the link never waits in the queue. Before the provider call it claims the invitation on the sale record (`sending_at`). Only a send the provider proved it never took releases the claim and retries through the outbox. A claim found on a later try means an earlier one was cut off after it may have reached the provider (a crash, the outbox's 30 s deadline, or a failed status write), so it counts as sent and the email is never sent twice (#1277 review). SMS runs after a user gesture and a committed quota claim, outside the database lock.
 
 The daily access_request_retention job also deletes outside_limits rows whose newest attempt has left the rolling 24-hour window. This runs after the access request transaction and leaves email suppressions intact.
 
