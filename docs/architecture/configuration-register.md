@@ -515,3 +515,15 @@ The [billing recovery workflow](../modules/backup-noc.md#independent-billing-rec
 ## External purchase settings (#991)
 
 The [outside sale feature](../modules/outside-sales.md) defaults to record-only operation. The API reads OUTSIDE_CONFIRMATION_ENABLED and OUTSIDE_REGISTRATION_ENABLED as independent opt-ins. A trusted bare HTTPS OUTSIDE_CONFIRMATION_ORIGIN isolates the guest page. Provision OUTSIDE_CONFIRMATION_SECRET privately as a dedicated random signing key of at least 32 bytes. Rotation invalidates open links, application grants and sessions. The optional application needs the ordinary APP_BASE_URL. No setting here confirms provider activation.
+
+## Optional development backup controls (#1286)
+
+Both options default to off and apply only to the enabled development Backup NOC.
+
+| Setting | Scope | Activation and rollback |
+| --- | --- | --- |
+| BACKUP_REPAIR_REQUESTS | Development API | Set to enabled to record requests for a separate owner job. Unset to stop accepting requests. Existing requests expire after ten minutes. |
+| BACKUP_COPY_FUNCTION | Development API | Use the recovery stack CopyFunction output after deploying the matching worker. Grant the separate CopyInvokePolicy to the existing BACKUP_DRILL action identity. Remove that grant and unset this name to disable. |
+| BACKUP_COPY_REQUEST | Development task override | The dispatcher supplies one 32-character hexadecimal token to both tasks. Leave unset for scheduled runs. |
+
+The action principal needs no direct ECS, database, vault or key administration grants. The [offline procedure](../modules/development-recovery.md) uses separate verified connections and keeps the owner login outside the application.

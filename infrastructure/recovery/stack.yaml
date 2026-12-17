@@ -620,7 +620,110 @@ Resources:
           - Effect: Allow
             Action: lambda:InvokeFunction
             Resource: !GetAtt Drill.Arn
+  ManualCopyLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: 14}
+  ManualCopyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CopyAndVerify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ManualCopyLogs.Arn
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: [!Ref CopyTask, !Ref VerifyTask]
+                Condition:
+                  ArnEquals: {ecs:cluster: !GetAtt Cluster.Arn}
+              - Effect: Allow
+                Action: ecs:DescribeTasks
+                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${Cluster}/*
+                Condition:
+                  ArnEquals: {ecs:cluster: !GetAtt Cluster.Arn}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt CopyExecution.Arn, !GetAtt CopyIdentity.Arn, !GetAtt VerifyExecution.Arn, !GetAtt VerifyIdentity.Arn]
+                Condition:
+                  StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
+  ManualCopy:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 900
+      Role: !GetAtt ManualCopyRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref ManualCopyLogs
+      Environment:
+        Variables:
+          CLUSTER: !Ref Cluster
+          COPY: !Ref CopyTask
+          VERIFY: !Ref VerifyTask
+          GROUP: !GetAtt Network.GroupId
+          SUBNET: !Ref PublicSubnet
+      Code:
+        ZipFile: |
+          import boto3, os, re, time
+          def handler(event, context):
+              token = event["request"]
+              if set(event) != {"request"} or not re.fullmatch("[0-9a-f]{32}", token):
+                  raise ValueError("Invalid request")
+              env = os.environ
+              ecs = boto3.client("ecs")
+              def start(job):
+                  result = ecs.run_task(
+                      cluster=env["CLUSTER"], taskDefinition=env[job], launchType="FARGATE",
+                      count=1, clientToken=job+token, startedBy=token,
+                      overrides={"containerOverrides":[{"name":"recovery","environment":[
+                          {"name":"BACKUP_COPY_REQUEST","value":token}]}]},
+                      networkConfiguration={"awsvpcConfiguration":{"assignPublicIp":"ENABLED",
+                          "subnets":[env["SUBNET"]],"securityGroups":[env["GROUP"]]}})
+                  if result.get("failures") or len(result["tasks"]) != 1:
+                      raise RuntimeError("Launch failed")
+                  return result["tasks"][0]["taskArn"]
+              arn = start("COPY")
+              while context.get_remaining_time_in_millis() > 30000:
+                  time.sleep(10)
+                  result = ecs.describe_tasks(cluster=env["CLUSTER"], tasks=[arn])
+                  if result["tasks"] and result["tasks"][0]["lastStatus"] == "STOPPED":
+                      task = result["tasks"][0]
+                      if any(c["name"] == "recovery" and c.get("exitCode") == 0 for c in task["containers"]):
+                          start("VERIFY")
+                          return
+                      raise RuntimeError("Capture failed")
+              raise RuntimeError("Inspect capture before verification")
+  ManualCopyDelivery:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref ManualCopy
+      Qualifier: '$LATEST'
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 60
+  ManualCopyInvoke:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Optional invoke only. Attach to the development copy operator.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt ManualCopy.Arn
 Outputs:
+  CopyFunction:
+    Value: !Ref ManualCopy
+  CopyInvokePolicy:
+    Value: !Ref ManualCopyInvoke
   OptionalBillingPolicy:
     Value: !Ref BillingReads
   NocReaderPolicy:

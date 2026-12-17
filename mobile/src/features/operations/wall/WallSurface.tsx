@@ -1,5 +1,6 @@
 "use dom";
 
+import { Diagnostics } from "../Diagnostics";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DOMProps } from "expo/dom";
 import { Asset } from "expo-asset";
@@ -14,6 +15,8 @@ import { styles } from "./styles";
 export type Callbacks = {
   onExit: (view?: Target) => Promise<void>;
   onToggle: () => Promise<void>;
+  onBackups?: () => Promise<void>;
+  onCheck?: import("../Diagnostics").CheckNow;
   onRefresh: () => Promise<void>;
   onInspectDB: () => Promise<void>;
   onAcknowledge: (id: string, note: string) => Promise<boolean>;
@@ -222,6 +225,9 @@ export default function WallSurface(props: Props) {
                 </button>
               </div>
             </div>
+            <Diagnostics title="Operations · this instance" check={props.onCheck} disabled={held} links={[
+              ["Jobs", () => open("jobs")], ["Incidents", () => onExit("incidents")], ["Runbooks", () => onExit("runbooks")],
+            ]} />
             <Clock w={w} />
             <WallTools manual={manual} held={held} full={full} toggle={toggle} toggleFull={toggleFull} onExit={onExit} />
           </div>

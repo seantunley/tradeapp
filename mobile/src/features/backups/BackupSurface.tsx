@@ -9,6 +9,8 @@ import { type Nav, Metrics, Attention, Chart, Feed, Details, Points, Status, Tag
 import { BackupMap, CoverageMenu, RouteDetails } from "./BackupMap";
 import { backupRoutes, type RouteId } from "./routes";
 import { overviewFinding, overviewProgress, overviewState } from "./overview";
+import { BackupDiagnostic } from "./BackupDiagnostic";
+import { attentionFinding } from "./overview";
 import { mapStyles } from "./mapStyles";
 import { Thresholds, Alerts, Confirm, Investigate } from "./Controls";
 import { BackupLogs, type Journal } from "./BackupLogs";
@@ -25,7 +27,8 @@ type Props = {
   dom?: DOMProps;
   input: { data: Summary | null; disabled: boolean; failing: boolean; manual: boolean; web: boolean; beat?: number };
   onLogs: (filters: Filters) => Promise<Journal>;
-  onControl: (command: Command) => Promise<{ result: string }>;
+  onCheck?: () => Promise<void>;
+  onControl: (command: Command) => Promise<{ result: string; request?: string }>;
   onExport: (filters: Filters) => Promise<{ csv: string }>;
   onRefresh: () => Promise<void>;
   onExit: () => Promise<void>;
@@ -89,7 +92,7 @@ function Sheet({
     </dialog>
   );
 }
-export default function BackupSurface({ input, onLogs, onRefresh, onExit, onControl, onExport }: Props) {
+export default function BackupSurface({ input, onLogs, onRefresh, onExit, onControl, onExport, onCheck }: Props) {
   const [page, setPage] = useState<Page>("overview"),
     [group, setGroup] = useState("all"),
     [wall, toggle] = useState(false);
@@ -151,13 +154,17 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
     warn("");
     setBusy(true);
     try {
-      const { result } = await onControl(cmd);
+      const { result, request } = await onControl(cmd);
       open(null);
       tell(
-        result === "recorded"
+        result === "requested"
+          ? "Owner approval required within 10 minutes. Request " + request
+          : result === "blocked"
+            ? "Reader access changed. Nothing was submitted. Run Check now and review the result."
+          : result === "recorded"
           ? "Saved to Backup Logs."
           : result === "submitted"
-            ? "Request submitted. Check the next provider reading for completion."
+            ? "Submitted · " + (request ?? "") + " · Check Backup Logs for completion."
             : "Outcome unconfirmed. Inspect Backup Logs and the provider before retrying.",
       );
     } catch {
@@ -321,14 +328,19 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                 {showingDemo && <p className="bm-sim" role="status">Simulation · Only the R2 route is simulated. Coverage and alerts still show recorded evidence.</p>}
                 <div className="bm-workspace">
                   <BackupMap key={String(showingDemo)} routes={routes} inspect={inspect} />
+                  <div className="stack">
+                  {onCheck && !showingDemo && <BackupDiagnostic s={s} nav={nav} check={onCheck}
+                    apply={apply} disabled={paused || busy} now={clock / 1000} />}
+                  {!sheet && error && <p role="alert">{error}</p>}
                   {paused && !alertCount ? (
                     <section className="panel attention">
                       <h2>Backup status unconfirmed</h2>
                       <p>Refresh the overview to check for new findings.</p>
                     </section>
-                  ) : (
+                  ) : (!onCheck || showingDemo || (alertCount > 0 && attentionFinding(s.alerts)?.source !== "vault")) && (
                     <Attention s={s} nav={nav} viewFindings={finding ? undefined : () => go("alerts")} />
                   )}
+                  </div>
                 </div>
                 <CoverageMenu s={snapshot ?? s} routes={live} nav={nav} />
                 <details className="panel bm-panel" onToggle={e=>expand(e.currentTarget.open)}>
@@ -368,7 +380,12 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                 }
               >
                 {sheet.type === "route" ? (
-                  <RouteDetails id={sheet.id} s={snapshot ?? s} routes={routes} nav={nav} inspect={inspect} />
+                  <>
+                    {onCheck && !showingDemo && (sheet.id === "media" || sheet.id === "vault") && (
+                      <BackupDiagnostic s={s} nav={nav} check={onCheck} apply={apply} disabled={paused || busy} now={clock / 1000} />
+                    )}
+                    <RouteDetails id={sheet.id} s={snapshot ?? s} routes={routes} nav={nav} inspect={inspect} />
+                  </>
                 ) : sheet.type === "details" ? (
                   <Details s={s} id={sheet.id} nav={nav} />
                 ) : paused ? (

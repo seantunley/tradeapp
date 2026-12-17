@@ -18,6 +18,7 @@ import ssl
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+from typing import Literal
 
 import asyncpg
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -36,6 +37,15 @@ _cert_cache: dict[str, tuple[float, dict, int]] = {}  # host: (read at, result, 
 
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.post("/diagnostics/{area}")
+async def diagnostics(area: Literal["operations", "security", "billing"], response: Response,
+                      _admin: dict = Depends(require_admin)):
+    """Run a fixed, bounded check. Never accept a URL, command, query, or customer identifier."""
+    from core.noc_diagnostics import diagnose
+    _no_store(response)
+    return await diagnose(area)
 
 
 @router.get("/billing/wall")

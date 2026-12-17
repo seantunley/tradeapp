@@ -227,3 +227,9 @@ A [make ranking](../../backend/core/make_popularity.py) failure can leave Most t
 ## Private cost dashboard · #1169
 
 [The collector](../../backend/core/running_costs/store.py) claims a UTC date under the owner lock before external calls, then releases it. Each supplier has a separate timeout. Claiming first limits duplicate paid requests when replicas restart. A crash can skip the rest of a day. Inspect job health, source state and the last reading time independently. Automatic prices expire after 36 hours. Token writes run in bounded background batches. The owner lock serialises month closure with daily readings and budget edits. Shutdown drains the worker before the database closes. Check application warnings for lost counters. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+## Warning before the development copy (#1286)
+
+The [collector](../../backend/core/backup_monitor.py) uses a durable claim for the quarter hour starting at 22:45 UTC, ahead of the 23:00 UTC copy. This is 00:45 and 01:00 SAST the following day. It also checks on first collection, after a changed owner preparation timestamp and at least every six hours while running. Unhealthy catalogue results retry after fifteen minutes. The owner marker is sampled at five-minute intervals. If the copy schedule changes, adjust the preflight window with it.
+
+A reader gap opens a vault finding through the established Operations signal path. Matching job and receipt failures at the same stage within one minute share a finding. Monitor the heartbeat separately. A manual reading never advances it. Unknown evidence must be investigated even if a previous restore passed.

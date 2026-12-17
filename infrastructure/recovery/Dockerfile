@@ -14,8 +14,9 @@ FROM application AS rehearsal
 USER root
 RUN /opt/recovery/bin/pip install --no-cache-dir --only-binary=:all: pytest==9.2.0
 COPY infrastructure/recovery/test_recovery.py infrastructure/recovery/access.sql ./
+COPY infrastructure/recovery/test_manual_copy.py infrastructure/recovery/stack.yaml ./
 USER postgres
-RUN /opt/recovery/bin/python -m pytest -q -p no:cacheprovider test_recovery.py && touch /tmp/passed
+RUN /opt/recovery/bin/python -m pytest -q -p no:cacheprovider test_recovery.py test_manual_copy.py && touch /tmp/passed
 
 FROM application
 COPY --from=rehearsal /tmp/passed /app/pg18-tested

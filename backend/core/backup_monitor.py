@@ -4,7 +4,7 @@ import logging
 import os
 import time
 
-from core import backup_aws, backup_billing, backup_providers as providers, backup_store as db
+from core import backup_aws, backup_billing, backup_preflight, backup_providers as providers, backup_store as db
 
 INTERVAL = {"vault": 300, "events": 300, "points": 900, "storage": 21600, "requests": 300,
             "db": 900, "ops": 900, "billing": 900, "redis": 900, "web": 900, "kit": 3600, "spend": 21600}
@@ -56,7 +56,12 @@ def issues(values, now, *, include_drills=True):
         data = item["data"]
         if key == "vault":
             info = data["recovery"]
-            if data["status"] != "healthy":
+            check = values.get("preflight")
+            if check and (check["status"] != "ok" or not 0 <= now-check["at"] <= 21900):
+                add(key, {"missing": "Backup reader missing SELECT", "unsafe": "Backup role requires review",
+                          "review": "Backup schema requires review"}.get(check["status"], "Backup preflight unavailable"),
+                    "Run Check now and review the reader before the next scheduled capture.")
+            elif data["status"] != "healthy":
                 add(key, data["source"], info["action"], "warning" if data["status"] == "degraded" else "critical")
             elif info.get("point"):
                 measure(key, (now-info["point"])/3600, "age", "Recovery point is ageing",
@@ -123,6 +128,12 @@ def issues(values, now, *, include_drills=True):
                 add(key, "CloudWatch samples missing or delayed",
                     "Confirm bucket dimensions and reporting delay. Request metrics require a matching filter.", "warning")
     for job, item in values.get("durations", {}).items():
+        # The CloudWatch event and the vault receipt can describe the same failed attempt.
+        evidence = values.get("vault", {}).get("data", {}).get("recovery", {})
+        if (job in ("copy", "restore") and item["result"] == "failed" and "vault" in found
+                and evidence.get("job") == job and item.get("stage") and item["stage"] == evidence.get("stage")
+                and abs(item["at"] - evidence.get("attempted", 0)) <= 60):
+            continue
         if item["result"] == "started":
             if now-item["at"] > 1250:
                 add(job, "Task has no final record", "Check the task exit and log delivery. Confirm no task remains active before retrying.")
@@ -196,7 +207,8 @@ def signals(values, now):
         result.append({"id": "backup_monitor" if key == "collector" else "backup_"+key,
                        "status": "failed" if failed else "healthy",
                        "source": ("Backup NOC · "+key+" · "+problem["problem"]) if failed else "Backup NOC",
-                       "checked_at": now//60 if failed and "stale" in problem["problem"] else record.get("at") or now,
+                       "checked_at": (max(record.get("at", 0), values.get("preflight", {}).get("at", 0)) if key == "vault"
+                                      else now//60 if failed and "stale" in problem["problem"] else record.get("at") or now),
                        "recovery": {"action": "Inspect the Backup NOC."}})
     return result
 
@@ -229,10 +241,10 @@ async def capture(key, now, previous):
     return await asyncio.to_thread(backup_aws.collect, key, now, previous)
 
 
-async def poll(key, now, gate):
+async def poll(key, now, gate, *, manual=False):
     async with gate:
         async with db.connection() as conn:
-            if not await db.claim(conn, key, INTERVAL[key]):
+            if not manual and not await db.claim(conn, key, INTERVAL[key]):
                 return
             prior = await db.state(conn, key)
         data, events, code = prior.get("data", {}), [], "ok"
@@ -261,6 +273,9 @@ async def poll(key, now, gate):
         if prior.get("code") != code:
             events.append(db.event(key, "collection", code, at=now))
         async with db.connection() as conn, conn.transaction():
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "backup-poll-" + key)
+            if (await db.state(conn, key)).get("at", 0) > now:
+                return
             await db.append(conn, events)
             if durations:
                 latest = await db.state(conn, "durations")
@@ -307,6 +322,10 @@ async def cycle():
         else:
             leader = True
     if leader:
+        try:
+            await backup_preflight.scheduled(now)
+        except Exception:
+            _log.warning("Backup reader preflight unavailable. Check the collector and journal.")
         gate = asyncio.Semaphore(2)
         results = await asyncio.gather(*(poll(k, now, gate) for k in INTERVAL), return_exceptions=True)
         if any(isinstance(r, BaseException) for r in results):

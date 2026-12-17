@@ -54,6 +54,7 @@
         "backend/backup_schema.sql",
         "backend/core/backup_*.py",
         "backend/routes/backup_noc.py",
+        "backend/scripts/backup_repair.py",
         "mobile/app/backups.tsx",
         "mobile/src/features/backups/**"
       ]
@@ -82,6 +83,7 @@
         "infrastructure/recovery/kit/**",
         "infrastructure/recovery/run.py",
         "infrastructure/recovery/stack.yaml",
+        "infrastructure/recovery/test_manual_copy.py",
         "infrastructure/recovery/test_recovery.py",
         "infrastructure/cloudflare/failover.test.mjs",
         "infrastructure/cloudflare/worker.mjs"
@@ -746,6 +748,7 @@
       "doc": "docs/architecture/operations-control-centre.md",
       "globs": [
         "backend/core/client_performance.py",
+        "backend/core/noc_diagnostics.py",
         "backend/core/operations_catalogue.py",
         "backend/core/operations_deployments.py",
         "backend/core/operations_registry.py",

@@ -1,4 +1,4 @@
-"""Cape Town telemetry only. The action client can invoke just the isolated verifier."""
+"""Cape Town telemetry only. The action client invokes fixed development functions only."""
 import json
 import math
 import os
@@ -143,6 +143,16 @@ def collect(source, now, last):
                                     key=fingerprint("kit", row["run"]))]
     # The same strict cross-check of copy, restore and mirror used for failover.
     return recovery.report(now), []
+
+
+def start_copy(op):
+    if os.getenv("APP_STAGE") != "development":
+        raise ValueError()
+    function = required(os.getenv("BACKUP_COPY_FUNCTION"), identifier=True)
+    result = client("lambda").invoke(FunctionName=function, InvocationType="Event",
+                                     Payload=json.dumps({"request": op}).encode())
+    if result.get("StatusCode") != 202:
+        raise ValueError()
 
 
 def verify(run, op):

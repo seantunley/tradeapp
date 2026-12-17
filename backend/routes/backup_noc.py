@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 import docstore
-from core import backup_aws, backup_billing, backup_monitor as monitor, backup_providers, backup_store as db, ops_operator
+from core import backup_aws, backup_billing, backup_monitor as monitor, backup_preflight, backup_providers, backup_store as db, ops_operator
 from core.auth import require_admin
 from core.db import db as primary
 from core.operations_store import SchemaOutdated
@@ -44,6 +44,9 @@ async def session():
 def actions():
     return {"verify": all((os.getenv("BACKUP_DRILL_FUNCTION"), os.getenv("BACKUP_DRILL_ACCESS_KEY_ID"),
                            os.getenv("BACKUP_DRILL_SECRET_ACCESS_KEY"))),
+            "repair": os.getenv("BACKUP_REPAIR_REQUESTS") == "enabled",
+            "copy": all((os.getenv("BACKUP_COPY_FUNCTION"), os.getenv("BACKUP_DRILL_ACCESS_KEY_ID"),
+                         os.getenv("BACKUP_DRILL_SECRET_ACCESS_KEY"))),
             "retry": not backup_billing.enabled() and bool(os.getenv("BACKUP_RAILWAY_RETRY_TOKEN"))}
 
 
@@ -73,6 +76,7 @@ async def overview(current: dict = Depends(require_admin), authorization: Option
     return {"enabled": True, "now": now, "sources": {k: {**values[k], "fresh": monitor.fresh(k, values[k], now)}
             for k in monitor.INTERVAL if k in values}, "alerts": monitor.status(values, now),
             "settings": values.get("settings", {"limits": monitor.DEFAULTS, "revision": 0}),
+            "diagnostic": backup_preflight.report(values["preflight"]) if values.get("preflight") else None,
             "integrity": values.get("integrity"), "heartbeat": values.get("heartbeat", {}).get("at"),
             "history": [{k: r[k] for k in ("occurred", "source", "kind", "result", "run", "detail")} for r in history],
             "spend_limit": monitor.spend_limit(),
@@ -123,9 +127,20 @@ async def export(filters: Filters, current: dict = Depends(require_admin)):
     return {"csv": buf.getvalue()}
 
 
+@router.post("/check")
+async def check(current: dict = Depends(require_admin)):
+    """Re-read the database catalogue and the offsite receipts without advancing the collector heartbeat."""
+    async with session() as conn:
+        if not await db.claim(conn, "diagnose", 15):
+            raise HTTPException(429, "Another check just started. Wait 15 seconds.")
+    data = await backup_preflight.probe(current["id"])
+    await monitor.poll("vault", int(time.time()), asyncio.Semaphore(1), manual=True)
+    return backup_preflight.report(data)
+
+
 class Control(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    action: Literal["ack", "limits", "verify", "retry"]
+    action: Literal["ack", "limits", "verify", "retry", "repair", "copy"]
     target: str = Field("", max_length=64, pattern="^[A-Za-z0-9-]*$")
     revision: int = Field(0, ge=0)
     reason: Literal["policy", "exercise", "incident"]
@@ -164,7 +179,17 @@ async def record_control(conn, body, actor, operation):
             raise HTTPException(409, "Backup heartbeat is stale.")
         if not body.confirmed or not actions()[key]:
             raise HTTPException(403, "Action requires confirmation and a dedicated integration.")
-        if key == "verify":
+        if key in ("repair", "copy"):
+            check = values.get("preflight", {})
+            repair = key == "repair"
+            expected = check.get("revision") if repair else str(check.get("at"))
+            if not values.get("integrity", {}).get("valid"):
+                raise HTTPException(409, "Verify Backup Logs integrity first.")
+            if (not target or body.reason != "incident" or target != expected
+                    or not 0 <= now-check.get("at", 0) <= 120
+                    or check.get("status") != ("missing" if repair else "ok")):
+                raise HTTPException(409, "Run Check now and review the current plan.")
+        elif key == "verify":
             points = values.get("points", {})
             if not monitor.fresh("points", points, now) or target not in {p["run"] for p in points["data"]["points"]}:
                 raise HTTPException(409, "Select a currently listed recovery point.")
@@ -176,7 +201,7 @@ async def record_control(conn, body, actor, operation):
             last = values[target]["data"]["latest"]
             if last and now-last < values.get("settings", {}).get("limits", monitor.DEFAULTS)["railway"][0]*3600:
                 raise HTTPException(409, "A recent snapshot already exists.")
-        if not await db.claim(conn, "operator:"+("verify" if key == "verify" else target), 1800):
+        if not await db.claim(conn, "operator:"+(target if key == "retry" else key), 1800):
             raise HTTPException(409, "An action was already requested in the last 30 minutes. Check Backup Logs.")
         info.update(request=operation)
     await db.append(conn, [db.event("operator", key, "requested" if key in actions() else "recorded",
@@ -191,16 +216,25 @@ async def control(body: Control, current: dict = Depends(ops_operator.operator))
         await ops_operator.confirm(primary, current)
         async with session() as conn, conn.transaction():
             await record_control(conn, body, current["id"], operation)
-    if body.action not in ("verify", "retry"):
+    if body.action == "repair":
+        return {"result": "requested", "request": operation}
+    if body.action not in ("verify", "retry", "copy"):
         return {"result": "recorded"}
     # The durable request and throttle must commit before an external effect.
     # No blind repeat after an ambiguous timeout, no provider calls under a DB lock.
     try:
-        if body.action == "verify":
+        if body.action == "copy":
+            if (await backup_preflight.current())["status"] != "ok":
+                result = "blocked"
+            else:
+                await asyncio.to_thread(backup_aws.start_copy, operation)
+                result = "submitted"
+        elif body.action == "verify":
             await asyncio.to_thread(backup_aws.verify, body.target, operation)
         else:
             await backup_providers.railway(body.target, int(time.time()), retry=True)
-        result = "submitted"
+        if body.action != "copy":
+            result = "submitted"
     except Exception:
         _log.warning("Backup %s submission unconfirmed. Check provider history before retrying.", body.action)
         result = "unconfirmed"
@@ -212,4 +246,4 @@ async def control(body: Control, current: dict = Depends(ops_operator.operator))
         # The request is already durable. Do not invite a second submission after an external effect.
         _log.error("Backup %s result could not be journalled for request %s. Check provider history.",
                    body.action, operation)
-    return {"result": result}
+    return {"result": result, "request": operation}

@@ -48,6 +48,10 @@ export type Payload = {
   "4xxErrors"?: Series;
   "5xxErrors"?: Series;
   recovery?: {
+    job?: "copy" | "restore";
+    stage?: string | null;
+    attempted?: number;
+    reason?: string | null;
     point?: number;
     restored?: number;
     copied?: number;
@@ -101,6 +105,11 @@ export type Alert = {
   severity: string;
   ack?: { at: number; actor: string };
 };
+export type Preflight = import("../operations/Diagnostics").Report & {
+  status: "ok" | "missing" | "unsafe" | "review" | "unavailable";
+  missing?: { table: string; kind: "table" | "sequence" }[];
+  revision?: string;
+};
 export type Summary = {
   enabled: true;
   spend_limit?: number;
@@ -108,7 +117,8 @@ export type Summary = {
   heartbeat?: number;
   operator: boolean;
   strong: boolean;
-  actions: { verify: boolean; retry: boolean };
+  diagnostic?: Preflight | null;
+  actions: { verify: boolean; retry: boolean; repair?: boolean; copy?: boolean };
   sources: Record<string, Reading | undefined>;
   alerts: Alert[];
   settings: { revision: number; limits: Limits };
@@ -119,7 +129,7 @@ export type Summary = {
 };
 export type Filters = { source?: string; kind?: string; result?: string; run?: string; start?: number; cursor?: string };
 export type Command = {
-  action: "ack" | "limits" | "verify" | "retry";
+  action: "ack" | "limits" | "verify" | "retry" | "repair" | "copy";
   reason: "incident" | "policy" | "exercise";
   target?: string;
   limits?: Limits;
