@@ -163,6 +163,10 @@ A background photo upload refused with 429 or 503 and a `Retry-After` (or apiFet
 
 The running-cost refresh no longer reads Vercel's billing export: one less supplier call per daily refresh. The Operations console no longer polls a release list on the Infrastructure view.
 
+## Give cover make discovery (#1280)
+
+[The make popularity worker](../../backend/core/make_popularity.py) registers as `make_popularity` through the [tracked job loop](../../backend/core/job_loop.py). Each active API process starts its first pass immediately in the background. After each attempt the loop waits 24 hours in normal mode or uses the shared daily wake in economy mode. The aggregate query has a 15-second timeout. A failed pass keeps the previous order and reports the failure to Operations. Login and catalogue requests never wait for the aggregate.
+
 ## Revision history
 
 | Date | Version | Change |

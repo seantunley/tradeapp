@@ -5,6 +5,7 @@ import { heading } from "../fonts";
 import { C } from "../tokens";
 import { pickKey, type Picks } from "./picks";
 import { darkBadge, pickLogo, riddara } from "./pickLogos";
+import { related } from "./makeDiscovery";
 import { Badge, photos } from "./PickerArt";
 
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(x, high));
@@ -29,7 +30,7 @@ function arrange(w: number, h: number, step: number, count: number) {
   return rows.flatMap((count, r) => Array.from({ length: count }, (_, j) => {
     const x = w / 2 + ((j + .5) / count - .5) * width;
     const y = h / 2 + ((r + .5) / rows.length - .5) * height;
-    return { ax: x, ay: y, x, y, size, d: size, dx: new Animated.Value(x - size / 2), dy: new Animated.Value(y - size / 2),
+    return { ax: x, ay: y, pullX: 0, pullY: 0, x, y, size, d: size, dx: new Animated.Value(x - size / 2), dy: new Animated.Value(y - size / 2),
       tilt: new Animated.Value(0), scale: new Animated.Value(1), held: false };
   }));
 }
@@ -45,8 +46,8 @@ function move(balls: Ball[], w: number, h: number, targets: number[], t: number,
     // Stagger the rise and sway so adjacent makes don't float in lockstep.
     const sway = makes ? .27 * Math.sin(t / (800 + i % 4 * 91) + i * 2.4) : .17 * Math.sin(t / 576 + i * 2.4);
     const bob = makes ? .33 * Math.cos(t / (630 + i % 5 * 48) + i * 1.62) : .17 * Math.cos(t / 673 + i * 2.4);
-    a.x += (a.ax + sway * a.size - a.x) * .12;
-    a.y += (a.ay + bob * a.size - a.y) * .12;
+    a.x += (a.ax + a.pullX + sway * a.size - a.x) * .12;
+    a.y += (a.ay + a.pullY + bob * a.size - a.y) * .12;
   });
   for (let pass = 0; pass < 6; pass++) {
     balls.forEach((a, i) => {
@@ -130,9 +131,17 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
   const mark = vote === 2 ? "★" : vote === 1 ? "♥" : "−";
   const desc = vote === 2 ? "Favourite" : vote === 1 ? "Liked" : vote < 0 ? "Passed" : "No preference";
   const size = a.size;
-  return <Animated.View {...pan.panHandlers} style={[s.ball, { width: size, height: size,
+  const [arrive] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (still || step) return;
+    arrive.setValue(.72);
+    const motion = Animated.spring(arrive, { toValue: 1, useNativeDriver: false, tension: 115, friction: 9 });
+    motion.start();
+    return () => { motion.stop(); arrive.setValue(1); };
+  }, [arrive, step, still]);
+  return <Animated.View {...pan.panHandlers} style={[s.ball, vote === 2 && !step && s.glow, { width: size, height: size,
     transform: [{ translateX: a.dx }, { translateY: a.dy }, { perspective: 460 },
-      { rotateY: a.tilt.interpolate({ inputRange: [-16, 16], outputRange: ["-16deg", "16deg"] }) }, { scale: a.scale }],
+      { rotateY: a.tilt.interpolate({ inputRange: [-16, 16], outputRange: ["-16deg", "16deg"] }) }, { scale: a.scale }, { scale: arrive }],
     ...(Platform.OS === "web" && { touchAction: "none" as const }) }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={label + (step === 2 ? " km" : "") + ", " + desc}
       accessibilityHint="Tap to like, tap again to favourite, hold to pass" testID={"pick-" + pickKey(label)}
@@ -183,6 +192,13 @@ export function PickBubbles({ names, step, picks, onPick }: {
       const v = picks[pickKey(name)];
       return v === 2 ? (step ? 1.2 : 1.32) : v === 1 ? 1.13 : v === -1 ? .78 : 1;
     });
+    // A small pull towards a related favourite, calculated on choice changes only.
+    const lead = step === 0 ? names.findIndex(n => picks[pickKey(n)] === 2) : -1;
+    balls.forEach((ball, i) => {
+      const target = lead >= 0 && i !== lead && related(names[i], names[lead]) ? balls[lead] : ball;
+      ball.pullX = clamp((target.ax - ball.ax) * .06, -8, 8);
+      ball.pullY = clamp((target.ay - ball.ay) * .06, -8, 8);
+    });
     // Scale the page together so favourites stay larger than likes.
     const demand = targets.reduce((sum, n) => sum + n * n, 0);
     const budget = step === 0 && balls.length > 1
@@ -211,6 +227,7 @@ export function PickBubbles({ names, step, picks, onPick }: {
 }
 
 const s = StyleSheet.create({
+  glow: { boxShadow: "0 0 15px rgba(255,196,76,.58)" },
   ball: { position: "absolute", top: 0, left: 0, borderRadius: 999, boxShadow: "0 9px 12px rgba(0,0,0,.48)" },
   face: { flex: 1, alignItems: "center", justifyContent: "center", borderRadius: 999, overflow: "hidden" },
   photo: { width: "100%", height: "100%" },

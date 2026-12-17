@@ -59,36 +59,58 @@ function attributes(car: GiveCar) {
   ].filter((v): v is string => !!v);
 }
 
-export function points(car: GiveCar, picks: Picks) {
-  const votes = attributes(car).map(name => picks[pickKey(name)]);
-  let stars = 0, likes = 0, passes = 0;
-  for (const vote of votes) {
-    if (vote === 2) stars++;
-    else if (vote === 1) likes++;
+function rate(car: GiveCar, picks: Picks, learning: boolean) {
+  const favourites: string[] = [], likes: string[] = [];
+  let passes = 0;
+  for (const name of attributes(car)) {
+    const vote = picks[pickKey(name)];
+    if (vote === 2) favourites.push(name);
+    else if (vote === 1) likes.push(name);
     else if (vote === -1) passes++;
   }
-  return stars ? (passes ? 16 : 32) + 4 * stars + likes - passes : 4 * likes - passes;
+  const stars = favourites.length;
+  const score = stars ? (passes ? 16 : 32) + 4 * stars + likes.length - passes : 4 * likes.length - passes;
+  const history = learning && Number.isFinite(car.preference_bonus) ? Number(car.preference_bonus) : 0;
+  return { car, score, history, passes, favourites, likes };
 }
 
-export function reason(car: GiveCar, picks: Picks, learning: boolean) {
-  const names = attributes(car);
-  const vote = (n: string) => picks[pickKey(n)];
-  const label = (n: string) => bands.includes(n) ? n + " km" : n;
-  const positives = names.filter(n => vote(n) > 0).sort((a, b) => vote(b) - vote(a));
-  const passed = names.filter(n => vote(n) === -1);
-  const favourite = positives.some(n => vote(n) === 2);
-  if (!positives.length && (passed.length || !learning || !(car.preference_bonus > 0))) return null;
-  return {
-    favourite,
-    title: passed.length ? (favourite ? "Favourite match" : "Liked match") : "We think you’ll like this",
-    detail: positives.length ? positives.map(label).join(" · ") + (passed.length ? " · Passed on " + passed.map(label).join(", ") : "")
-      : "Similar to cars you’ve viewed or covered",
-  };
+export function points(car: GiveCar, picks: Picks) {
+  return rate(car, picks, false).score;
+}
+
+type Rated = ReturnType<typeof rate>;
+type Badge = { top: boolean; title: string; detail: string };
+
+// One covered car can contribute at most 12 (4 each for make, body and mileage).
+const strongHistory = 16;
+function qualifies({ passes, favourites, likes, history }: Rated) {
+  return !passes && (favourites.length + likes.length >= 2 || history >= strongHistory);
+}
+
+function badge({ favourites, likes }: Rated): Badge {
+  const names = [...favourites, ...likes];
+  const top = favourites.length >= 2 || (favourites.length === 1 && names.length === 3);
+  const details = names.map(n => bands.includes(n) ? n + " km" : n);
+  if (names.length < 2) details.push("Similar to cars you’ve viewed or covered");
+  return { top, title: top ? "Top pick for you" : "We think you’ll like this", detail: details.join(" · ") };
+}
+
+function byPreference(a: Rated, b: Rated) {
+  return b.score - a.score || b.history - a.history;
 }
 
 export function preferred(cars: GiveCar[], picks: Picks, learning = true) {
-  return cars.map(car => ({ car, score: points(car, picks) }))
-    .sort((a, b) => redoPriority(b.car) - redoPriority(a.car) || b.score - a.score
-      || (learning ? (b.car.preference_bonus ?? 0) - (a.car.preference_bonus ?? 0) : 0))
+  const rated = cars.map(car => rate(car, picks, learning));
+  // Cap the filtered feed once, before paging. A request for another price never earns a badge.
+  const limit = Math.floor(cars.length * 15 / 100);
+  const recommendations = new Map<string, Badge>();
+  if (limit) {
+    const strongest = rated.filter(qualifies).sort((a, b) => byPreference(a, b)
+      || a.car.id.localeCompare(b.car.id)).slice(0, limit);
+    for (const match of strongest) recommendations.set(match.car.id, badge(match));
+  }
+  const res = rated.sort((a, b) => redoPriority(b.car) - redoPriority(a.car) || byPreference(a, b))
     .map(item => item.car);
+  const matches = rated.filter(item => item.score > 0 && !item.passes).length;
+  return { res, recommendations, matches };
 }

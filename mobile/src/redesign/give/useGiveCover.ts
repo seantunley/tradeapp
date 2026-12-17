@@ -45,6 +45,7 @@ export function useGiveCover() {
   const [sideShut, setSideShut] = useState(false);
 
   const [savedOnly, setSavedOnly] = useState(false);
+  const [tuning, tune] = useState<string | null>(null);
   const [editing, edit] = useState(false);
   const [manual, setManual] = useState(false);
   const [local, setLocal] = useState<{ picks: Picks; learning: boolean; at: number } | null>(null);
@@ -55,10 +56,11 @@ export function useGiveCover() {
   const waiting = !savedOnly && tab === "waiting";
   const personalised = waiting && !!picks && (Object.keys(picks).length > 0 || (learning && !!lists?.waiting.some(c => c.preference_bonus > 0)));
   const forYou = personalised && !manual;
-  const savePicks = (value: Picks, learn: boolean) => {
+  const savePicks = (value: Picks, learn: boolean, fromFeed = false) => {
     setLocal({ picks: value, learning: learn, at: Date.now() });
     edit(false);
-    setManual(false);
+    if (!fromFeed) setManual(false);
+    tune(null);
     reload();
   };
   // Saved is a standalone tab on desktop and phones. Use the already scoped lists, once per vehicle.
@@ -72,8 +74,8 @@ export function useGiveCover() {
   const cars = useMemo(() => savedOnly ? combined : lists?.[tab] ?? [], [savedOnly, combined, lists, tab]);
   const base = useMemo(() => {
     const result = browse(cars, f, lastVisit);
-    if (personalised && picks) result.res = preferred(result.res, picks, learning);
-    return result;
+    if (personalised && picks) return { ...result, ...preferred(result.res, picks, learning) };
+    return { ...result, recommendations: null };
   }, [cars, f, lastVisit, personalised, picks, learning]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
@@ -90,6 +92,7 @@ export function useGiveCover() {
   return {
     // A save or a successful cover can move a car to another list while its detail is still open.
     listedCar: (id: string) => combined.find(car => car.id === id),
+    tuning, tune, waitingCars: lists?.waiting ?? [],
     picks, learning, editing, edit, savePicks, personalised, forYou, restoreOrder: () => setManual(false),
     // Restart the phone pager once the personalised window arrives. An older favourite may have been
     // beyond the previous read cap. Routine refreshes must still keep the current car by identity.
@@ -115,6 +118,7 @@ export function useGiveCover() {
     provinces: [...new Set((lists?.waiting ?? []).concat(lists?.given ?? [], lists?.declined ?? []).map((c) => c.dealership_province).filter(Boolean) as string[])].sort(),
     years: [...new Set(cars.map((c) => c.year_registered ?? c.year_of_production).filter(Boolean) as number[])].sort(),
     ...view,
+    recommendations: base.recommendations,
     reload,
   };
 }
