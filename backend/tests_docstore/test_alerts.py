@@ -179,6 +179,59 @@ def test_alerts_follow_the_dealerships_a_dealer_reaches_now(monkeypatch):
 
 
 @db_only
+def test_a_phone_notification_follows_the_same_dealership_rules_as_the_alert(monkeypatch):
+    """Review of #1288: a dealer who leaves the dealership a notice is about gets no push when it goes, and its details
+    stop opening from a push already delivered; the same recipient id both times. Trading news with no dealership
+    (an old cover without its agent's dealership) is neither kept nor pushed; a personal alert keeps its home."""
+    sent = []
+
+    async def scenario(api, tokens, db):
+        import push_direct
+        from core import alerts, notify_outbox
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+
+        async def fake_fcm(client, token, title, body, extra):
+            sent.append(extra["event_id"])
+            return True
+        monkeypatch.setattr(push_direct, "_send_fcm", fake_fcm)
+        a = auth(tokens["a"])
+        await api.post("/api/register-push", headers=a, json={"platform": "android", "device_token": "phone-a"})
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        news = {"title": "Your cover was accepted", "message": "R100,000", "action_url": "/cover/sub-b", "kind": "accepted"}
+        out = {}
+        # Delivered while at DA, then moved: the details stop opening.
+        await notify_outbox.enqueue("won:1", "push", ["ua"], {**news, "dealership_id": "DA"})
+        await _drain()
+        out["delivered"] = len(sent)
+        url = f"/api/push/events/{sent[0]}"
+        out["at DA"] = (await api.get(url, headers=a)).json()
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DC"}})
+        out["after move"] = (await api.get(url, headers=a)).status_code
+        # Queued at DA, moved before it goes: no push, nothing stored to open.
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DA"}})
+        await notify_outbox.enqueue("won:2", "push", ["ua"], {**news, "dealership_id": "DA"})
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DC"}})
+        events = await db[push_direct.EVENTS].count_documents({})
+        await _drain()
+        out["moved before send"] = (len(sent), await db[push_direct.EVENTS].count_documents({}) - events)
+        # No dealership on the news: no alert, no push. A personal alert: filed under the home dealership.
+        await notify_outbox.enqueue("won:3", "push", ["ua"], {**news, "title": "Unknown", "dealership_id": None})
+        await _drain()
+        await alerts.record(["ua"], {"title": "Your voucher is ready", "kind": "reward"})
+        out["unknown"] = (len(sent), await db[alerts.COLL].count_documents({"title": "Unknown"}))
+        out["personal"] = (await db[alerts.COLL].find_one({"title": "Your voucher is ready"}))["dealership_id"]
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert out["delivered"] == 1
+    assert out["at DA"]["title"] == "Your cover was accepted"
+    assert out["after move"] == 404
+    assert out["moved before send"] == (1, 0)
+    assert out["unknown"] == (1, 0)
+    assert out["personal"] == "DC"
+
+
+@db_only
 def test_alerts_at_one_instant_page_without_a_gap_and_reads_stay_bounded(monkeypatch):
     """Review of #1288: 31 alerts at one instant page 30 + 1 with none skipped. With 2,000 alerts the count is one SQL
     count and a page is one bounded sorted read, not the whole history."""

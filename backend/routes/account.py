@@ -162,12 +162,18 @@ async def release_push(body: ReleasePushBody):
 @router.get("/push/events/{event_id}")
 async def push_event(event_id: str, current: dict = Depends(get_current_user)):
     """The details behind a notification, for its recipient only: a notification delivered late, or to a phone now
-    signed in as someone else, shows nothing (#37 RR-7)."""
+    signed in as someone else, shows nothing (#37 RR-7). Trading news shows only while the recipient still reaches its
+    dealership, as in the alert centre; unknown, it shows nothing (review of #1288)."""
     import push_direct
+    from core.tenancy import dealership_scope
     ev = await db[push_direct.EVENTS].find_one({"id": event_id}, {"_id": 0})
     if not ev or current["id"] not in (ev.get("user_ids") or []):
         raise HTTPException(404, "Notification not found")
     data = ev.get("data") or {}
+    if "dealership_id" in data:
+        scope = await dealership_scope(current)
+        if not data["dealership_id"] or (scope is not None and data["dealership_id"] not in scope):
+            raise HTTPException(404, "Notification not found")
     return {"title": data.get("title"), "message": data.get("message") or data.get("body"),
             "action_url": data.get("action_url") or data.get("deeplink")}
 

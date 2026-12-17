@@ -56,15 +56,18 @@ def _mine(user_id: str, scope: Scope, before: Optional[str] = None) -> Optional[
 
 async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None) -> None:
     """Keep one alert per dealer. Inside a caller's transaction it is a savepoint: it commits with the change.
-    `data["dealership_id"]` names the dealership the news is about; without it, each dealer's home dealership."""
+    `data["dealership_id"]` names the dealership trading news is about. A personal alert (a reward) has no such key and
+    is filed under each dealer's home dealership. Trading news whose dealership is unknown (an old cover without its
+    agent's dealership) is not kept: it can't be checked against what the dealer reaches, so it fails closed, as the
+    trading email does (review of #1288)."""
     title = data.get("title")
     ids = sorted({u for u in user_ids if u})
-    if not title or not ids:
+    scoped, about = "dealership_id" in data, data.get("dealership_id")
+    if not title or not ids or (scoped and not about):
         return
     key = key or secrets.token_urlsafe(12)  # a direct send has no key of its own, and is never retried
     now = datetime.now(timezone.utc)  # a datetime: the 90-day expiry reads it
-    about = data.get("dealership_id")
-    homes = {} if about else {u["id"]: u.get("dealership_id") for u in await db.users.find(
+    homes = {} if scoped else {u["id"]: u.get("dealership_id") for u in await db.users.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "dealership_id": 1}).to_list(len(ids))}
     coll = await _coll()
     for uid in ids:

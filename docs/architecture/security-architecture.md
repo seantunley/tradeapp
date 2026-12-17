@@ -446,7 +446,7 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 
 ## Alert centre and a switch for every push (#449, #1282)
 
-The alert routes in [account](../../backend/routes/account.py) read and change only the caller's rows about dealerships they reach now: the session's user id and their current dealership scope (`tenancy.dealership_scope`, as `notifications.recipients.reaches`) are part of every filter, so another dealer's alert id changes nothing, and a dealer who loses a branch no longer sees the prices and cars in its alerts (review of #1288). In the app, an answer that arrives after the session or dealership changed is dropped. `POST /api/alerts/read` accepts at most 100 ids. An alert's link is followed only when it is an app path (one leading `/`), and the screen it opens checks access again. Alert text is the push's own, already sent to that dealer. The [service worker](../../mobile/public/sw.js) message to open windows carries no data. Switches: a dealer's choices still only stop messages to themselves. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
+The alert routes in [account](../../backend/routes/account.py) read and change only the caller's rows about dealerships they reach now: the session's user id and their current dealership scope (`tenancy.dealership_scope`, as `notifications.recipients.reaches`) are part of every filter, so another dealer's alert id changes nothing, and a dealer who loses a branch no longer sees the prices and cars in its alerts (review of #1288). The phone path matches: trading news is pushed only to a dealer who reaches its dealership when it is sent, `GET /api/push/events/{id}` returns 404 once they no longer do, and trading news with no known dealership is neither kept nor pushed (fails closed, as the trading email). In the app, an answer that arrives after the session or dealership changed is dropped. `POST /api/alerts/read` accepts at most 100 ids. An alert's link is followed only when it is an app path (one leading `/`), and the screen it opens checks access again. Alert text is the push's own, already sent to that dealer. The [service worker](../../mobile/public/sw.js) message to open windows carries no data. Switches: a dealer's choices still only stop messages to themselves. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
 ## Revision history
 
@@ -517,6 +517,7 @@ The alert routes in [account](../../backend/routes/account.py) read and change o
 | 2026-12-16 | 3.54 | No unaudited writes; every change event commits with its change (#324, #326). Only this section was checked. |
 | 2026-12-16 | 3.55 | Vercel secrets and gateway route removed (#1265). Only this section was checked. |
 | 2026-12-17 | 3.56 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.57 | A push's details and delivery follow the alert centre's dealership rule; unknown dealership fails closed (review of #1288). Only this section was checked. |
 
 ## External dealer confirmations (#991)
 
