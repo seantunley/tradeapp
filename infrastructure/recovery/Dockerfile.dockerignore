@@ -7,3 +7,4 @@
 !infrastructure/recovery/
 !infrastructure/recovery/*.py
 !infrastructure/recovery/access.sql
+!infrastructure/recovery/stack.yaml

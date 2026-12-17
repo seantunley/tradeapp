@@ -1,5 +1,6 @@
 "use dom";
 
+import { Diagnostics } from "../Diagnostics";
 import React, { useEffect, useRef, useState } from "react";
 import type { DOMProps } from "expo/dom";
 import { Asset } from "expo-asset";
@@ -14,6 +15,7 @@ type Props = {
   dom?: DOMProps;
   input: { data: Snapshot | null; months: number; details: boolean; manual: boolean; paused: boolean; web: boolean;
     failing: boolean; receivedAt: number | null };
+  onCheck?: import("../Diagnostics").CheckNow;
   onRefresh: () => Promise<void>;
   onExit: () => Promise<void>;
   onPause: () => Promise<void>;
@@ -37,7 +39,7 @@ function Clock() {
   return <div className="clock">{now.slice(11, 19)} <em>SAST</em><small>{dateLabel(now)}</small></div>;
 }
 
-export default function BillingSurface({ input, onExit, onRefresh, onPause, onCycle, onDetails }: Props) {
+export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPause, onCycle, onDetails }: Props) {
   const { data, months, manual, details, paused, web, failing, receivedAt } = input;
   const [stack, navigate] = useState<string[]>([]);
   const [wide, expand] = useState(false);
@@ -97,6 +99,9 @@ export default function BillingSurface({ input, onExit, onRefresh, onPause, onCy
             </select></label>}
           <Clock />
           <div className="readout">
+            <Diagnostics title="Billing · current cycle" check={onCheck} disabled={paused || months !== 0} links={[
+              ["Exceptions", () => open("queue")], ["Sync queue", () => open("sync")], ["Mail", () => open("mail")],
+            ]} />
             <Square name="RefreshCw" label="Refresh billing" onPress={() => void onRefresh()} disabled={paused} />
             {d && !manual && <Square name={paused ? "Play" : "Pause"} label={paused ? "Resume refresh" : "Pause refresh"} onPress={() => void onPause()} />}
             {web && <Square name={wide ? "Minimize" : "Maximize"} label={wide ? "Exit full screen" : "Full screen"} onPress={() => void full()} />}

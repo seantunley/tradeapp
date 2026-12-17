@@ -626,3 +626,7 @@ Deploy with the owner ID unset, then set it consistently across replicas once th
 The API container includes routes/outside_guest.html alongside its Python router. Leave external invitations disabled until a dedicated HTTPS host routes the guest paths to the API with no PWA fallback. Verify sender configuration, secret provisioning and origin checks in an isolated test environment. Disabling dispatch leaves manager directory and record-only sales available.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Development NOC review and rollout (#1287)
+
+The example configuration leaves BACKUP_COPY_FUNCTION empty and BACKUP_REPAIR_REQUESTS off. Before enabling manual capture, drain outstanding manual tasks. The completion rule matches the deployed task revision. Update the development [recovery stack](../../infrastructure/recovery/stack.yaml) with the matching worker digest and preserve schedule and retention settings. Verify the copy-only and verify-only roles, the scoped stop rule and the recovery log group before granting optional invoke permission. An authorised rehearsal should show both launch records and both worker outcomes for the same request. Remove the optional permission and unset the settings to roll back. Leave the completion rule in place until the last active copy and verification finish.

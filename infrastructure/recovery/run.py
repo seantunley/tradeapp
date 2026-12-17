@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import signal
 import sys
 import tempfile
@@ -62,11 +63,36 @@ def transfer(point, stored):
     return {**point["transfer"], "logical_bytes": incremental.validate(point), "manifest_bytes": stored}
 
 
-def copy(root, folder, s3, kms, bucket, key, r2, source_bucket, params):
+def failure_reason(error):
+    if isinstance(error, ValueError) and str(error) == "Counters changed, retry":
+        return "counters"
+    if getattr(error, "sqlstate", None) == "42501":
+        return "permission"
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    return "unknown"
+
+
+def snapshot(params, folder):
     global POINT
-    POINT = run = str(int(time.time())) + "-" + uuid.uuid4().hex
+    token = os.getenv("BACKUP_COPY_REQUEST") or uuid.uuid4().hex
+    require(re.fullmatch("[0-9a-f]{32}", token), "Invalid request")
+    for attempt in range(3):
+        POINT = str(int(time.time())) + "-" + token
+        try:
+            return database.dump(params, folder)
+        except ValueError as exc:
+            if attempt == 2 or failure_reason(exc) != "counters":
+                raise
+            # A moving sequence invalidates the entire snapshot. No blocks have been published.
+            shutil.rmtree(folder / "database.dump")
+            time.sleep(2 ** (attempt + 1))
+
+
+def copy(root, folder, s3, kms, bucket, key, r2, source_bucket, params):
     stage("database_snapshot")
-    before = database.dump(params, folder)
+    before = snapshot(params, folder)
+    run = POINT
     stage("capture_blocks")
     capture = incremental.Capture(s3, kms, bucket, key, run)
     files = capture.database_files(folder / "database.dump")
@@ -113,6 +139,9 @@ def restore(root, folder, s3, kms, bucket, key, keys, historical=None):
     stage("read_archive")
     global POINT
     POINT = run = historical or latest(s3, bucket)
+    request = os.getenv("BACKUP_COPY_REQUEST")
+    if request:
+        require(re.fullmatch("[0-9a-f]{32}", request) and run.endswith("-" + request), "Superseded request")
     archive.context(bucket, run)
     if not historical:
         require(0 <= time.time() - int(run[:10]) < 26 * 3600, "Stale recovery point")
@@ -211,10 +240,12 @@ def main(args):
             try:
                 stage("configuration")
                 result = task(args, s3, kms, bucket, key, session, config)
-            except Exception:
-                if mode != "verify":
+            except Exception as exc:
+                superseded = mode == "restore" and os.getenv("BACKUP_COPY_REQUEST") and STAGE == "read_archive" and (
+                    not POINT or not POINT.endswith("-" + os.environ["BACKUP_COPY_REQUEST"]))
+                if mode != "verify" and not superseded:
                     kind = "efficiency" if mode == "collect" else mode
-                    publish(s3, bucket, kind, False, stage=STAGE)
+                    publish(s3, bucket, kind, False, stage=STAGE, reason=failure_reason(exc))
                 raise
         note("passed", result)
         print(json.dumps({"result": "passed", "job": mode, **{k: v for k, v in result.items()

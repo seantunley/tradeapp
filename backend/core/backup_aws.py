@@ -1,4 +1,4 @@
-"""Cape Town telemetry only. The action client can invoke just the isolated verifier."""
+"""Cape Town telemetry only. The action client invokes fixed development functions only."""
 import json
 import math
 import os
@@ -73,6 +73,14 @@ def job(row, now):
     if not isinstance(data, dict) or data.get("backup_event") != 1:
         raise ValueError()
     mode, outcome, attempt = data["job"], data["outcome"], data["attempt"]
+    if mode == "dispatch":
+        stage = data.get("stage")
+        if (stage not in ("copy_dispatch", "restore_dispatch") or outcome not in ("submitted", "failed", "blocked")
+                or not re.fullmatch("[a-f0-9]{32}", attempt)):
+            raise ValueError()
+        return event("aws", "dispatch", outcome, at=timestamp(row["timestamp"]//1000, now),
+                     key=fingerprint("logs", row["eventId"]), run=attempt, attempt=attempt,
+                     actor="dispatcher", stage=stage)
     if (mode not in {"copy", "restore", "verify", "collect"} or
             outcome not in {"started", "passed", "busy", "failed"} or not re.fullmatch("[a-f0-9]{32}", attempt)):
         raise ValueError()
@@ -143,6 +151,16 @@ def collect(source, now, last):
                                     key=fingerprint("kit", row["run"]))]
     # The same strict cross-check of copy, restore and mirror used for failover.
     return recovery.report(now), []
+
+
+def start_copy(op):
+    if os.getenv("APP_STAGE") != "development":
+        raise ValueError()
+    function = required(os.getenv("BACKUP_COPY_FUNCTION"), identifier=True)
+    result = client("lambda").invoke(FunctionName=function, InvocationType="Event",
+                                     Payload=json.dumps({"request": op}).encode())
+    if result.get("StatusCode") != 202:
+        raise ValueError()
 
 
 def verify(run, op):

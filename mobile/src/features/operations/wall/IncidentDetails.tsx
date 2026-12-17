@@ -164,6 +164,9 @@ export function IncidentDetails(props: DetailProps) {
   return (
     <>
       <p className="lede">{i.message}</p>
+      {actions.onBackups && /^(provider:)?(backup_|backups$)/.test(i.service) && (
+        <button className="primary quiet" onClick={() => void actions.onBackups?.()}>Open backup diagnostics</button>
+      )}
       <small>
         {i.severity} · {status} · {i.instance || "Current server"}
       </small>

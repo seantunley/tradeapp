@@ -1,3 +1,4 @@
+import { diagnose } from "../diagnose";
 import React, { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
@@ -92,6 +93,7 @@ function Reader({
         onToggle={async () => {
           if (!manual && !replay && !sending.current) hold(!paused);
         }}
+        onCheck={async () => diagnose("security")}
         onRefresh={async () => {
           if (!paused && !sending.current && (!replay || !display)) reload();
         }}

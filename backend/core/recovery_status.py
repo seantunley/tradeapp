@@ -85,7 +85,9 @@ def record(kind, now):
             or type(doc["at"]) is not int or not 0 < doc["at"] <= now + 60):
         raise ValueError()
     if not doc["ok"]:
-        return {"ok": False, "at": doc["at"], "stage": doc.get("stage") if doc.get("stage") in REMEDIES else None}
+        return {"ok": False, "at": doc["at"],
+                "stage": doc.get("stage") if doc.get("stage") in REMEDIES else None,
+                "reason": doc.get("reason") if doc.get("reason") in ("permission", "counters", "timeout") else None}
     if not RUN.fullmatch(doc["run"]) or int(doc["run"][:10]) > doc["at"]:
         raise ValueError()
     if any(type(doc[k]) is not int or not 0 <= doc[k] < 10**12 for k in ("tables", "rows", "objects", "mirrored")):
@@ -220,9 +222,15 @@ def report(now):
             return None  # unavailable evidence must not clear an incident
 
     def failed(doc, title, action):
+        details["job"] = "copy" if doc is copy else "restore"
+        details.update(stage=doc["stage"], attempted=doc["at"], reason=doc.get("reason"))
         if doc["stage"]:
             label, action = REMEDIES[doc["stage"]]
             title += " · " + label
+        if doc.get("reason") == "counters":
+            action = "Counters changed during capture. Retry in a quieter interval."
+        elif doc.get("reason") == "permission":
+            action = "Access denied. Check the reader grants and the failing task role."
         return result("failed", title, action)
 
     copy, verified, restore = (load(k) for k in ("copy", "verified", "restore"))

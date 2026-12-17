@@ -343,7 +343,7 @@ export function RouteDetails({
         <b>{r.at ? r.time + " SAST" : "Unconfirmed"}</b>
       </div>
       <div className="spread">
-        <small>Backup age</small>
+        <small>{!r.at && r.status === "Failed" ? "Failed attempt" : !r.at && r.status === "Blocked" ? "Cause" : "Backup age"}</small>
         <b>{r.ago}</b>
       </div>
       <div className="spread">

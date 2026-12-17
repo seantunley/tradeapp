@@ -1,3 +1,4 @@
+import { diagnose } from "../diagnose";
 import React, { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { useAuth } from "@/src/context/AuthContext";
@@ -39,6 +40,7 @@ function Reader({ onExit }: Props) {
       }}
       input={{ data: failing ? null : data, months, manual, details, failing, receivedAt, paused, web: Platform.OS === "web" }}
       onExit={async () => onExit()}
+      onCheck={async () => diagnose("billing")}
       onRefresh={async () => { if (!paused || details) reload(); }}
       onPause={async () => { if (!manual && !details && data?.enabled) pause(!paused); }}
       onDetails={async (show: boolean) => {

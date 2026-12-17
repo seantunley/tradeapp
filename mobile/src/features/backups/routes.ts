@@ -78,6 +78,9 @@ function source(s: Summary, route: (typeof routes)[number]) {
   return city ? route.provider + " · " + city : route.provider;
 }
 
+export const beforeMedia = (stage?: string | null) =>
+  !!stage && ["configuration", "database_snapshot", "capture_blocks"].includes(stage);
+
 export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
   return routes.map((route) => {
     const { id, box } = route;
@@ -105,6 +108,10 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
       if (!row || row.code === "disabled") return ["unknown", row ? "Off" : "Unknown"];
       if (row.code !== "ok") return ["unknown", row.code === "denied" ? "Denied" : "Unavailable"];
       if (!row.fresh) return ["bad", "Stale data"];
+      if (key === "vault" && d?.status === "failed" && r?.stage) {
+        if (id === "media" && r.job !== "restore" && beforeMedia(r.stage)) return ["review", "Blocked"];
+        return ["bad", "Failed"];
+      }
       if (missing) return ["bad", "No backup"];
       if (
         preview ||
@@ -159,8 +166,9 @@ export function backupRoutes(s: Summary, blocked: boolean, simulate = false) {
       status,
       at,
       preview,
-      time: at ? when(at).replace(", ", " · ") : missing ? "No backup" : "—",
-      ago: missing ? "0 snapshots" : age(at, s.now),
+      time: at ? when(at).replace(", ", " · ") : missing ? "No backup" : status === "Blocked" ? "Blocked" : status === "Failed" ? "Failed" : "—",
+      ago: missing ? "0 snapshots" : !at && status === "Blocked" ? "Upstream failure"
+        : !at && status === "Failed" ? age(r?.attempted, s.now) : age(at, s.now),
       threshold: key === "web" ? "Test within 8 days" : limit[1] + " hours",
       proof: offsite
         ? d?.restored

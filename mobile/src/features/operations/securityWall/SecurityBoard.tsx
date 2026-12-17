@@ -1,3 +1,4 @@
+import { Diagnostics } from "../Diagnostics";
 import React, { useEffect, useRef, useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import { AuditPanel } from "./AuditPanel";
@@ -439,6 +440,9 @@ export function SecurityBoard(props: Props) {
             </div>
           </div>
           {!manual && tool(paused ? "Resume" : "Pause", paused ? "Play" : "Pause", onToggle)}
+          <Diagnostics title="Security · live checks" check={props.onCheck} disabled={paused} links={[
+            ["Audit integrity", () => props.onInspect("audit")], ["Findings", () => props.onInspect("findings")],
+          ]} />
           {tool("Refresh", "RefreshCw", onRefresh, paused)}
           {tool(wide ? "Exit full screen" : "Full screen", wide ? "Minimize" : "Maximize", full)}
           {tool("Back to Operations", "X", onExit)}
