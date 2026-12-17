@@ -415,6 +415,12 @@ The `changes` job checks the [mobile tree](../../.github/scripts/web-export-need
 
 The export and measurement commands run directly in CI. Validate the [shared headers](../../infrastructure/cloudflare/web/policy.json) with both the PWA tests and the static origin suite. A PR never publishes an archive. The older mobile Vercel build configuration, skip script and its test remain isolated from the development build. Changes to production hosting need a separate decision.
 
+## Docs-only pull requests
+
+A PR whose every changed file is under `docs/` runs no backend or app tests: the `changes` job sets `backend`, `app` and `web` to false, so `backend` passes on the legitimate skip and `mobile` is skipped by its condition, which GitHub counts as passing. Container validation ignores such PRs. Nothing under `docs/` is read by a test or a build. `API_REFERENCE.md` at the repository root is checked by a backend test, so it is not covered by the skip. A push to main or a manual run still runs everything.
+
+History rows go in the PR's own `docs/history/pending/<branch>.tsv` (`<document path><TAB><table row>`, `{version}` for the next version) instead of the end of the table. Open PRs then stop conflicting on the table tail and re-running CI after every `main` merge. A docs-only PR runs [fold_history.py](../../scripts/documentation/fold_history.py), which appends every pending row under its document's last history heading and deletes the folded files. It writes nothing if any row can't be placed. [Its tests](../../scripts/documentation/tests/test_fold_history.py) cover ordering, numbering and the all-or-nothing refusal.
+
 ## Development frontend recovery (#1176)
 
 The Python audit job runs the [release tests](../../infrastructure/web-recovery/test_release.py) without AWS authority. They exercise tampering, offline extraction, nested Expo references, 30-release rotation, idempotent retries, refusal of stale or unresolved main revisions before any S3 write, the job token kept off the command line when that check reads the private repository (#1279), failed S3 readback reporting, API rejection, first activation and conditional rollback. A weekly S3 check covers archived bytes. Only a separate approved development deployment can exercise the real alternate site.
