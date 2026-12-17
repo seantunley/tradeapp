@@ -98,6 +98,12 @@ describe("Give cover browse", () => {
     expect(countLine(1, 2, "waiting")).toBe("1 car · 2 filters on waiting for your cover");
   });
 
+  it("counts repeated makes, preserves zeroes and skips unnamed cars in one pass", () => {
+    const rows = [...cars, { ...cars[0], id: "d" }, { id: "unnamed" }];
+    expect(makeCounts(rows, { ...NO_FILTERS, make: ["BYD"], body: "Bakkie" }, last))
+      .toEqual([{ make: "BYD", n: 0 }, { make: "Toyota", n: 2 }]);
+  });
+
   it("says how long a car stays open", () => {
     expect(timeLeft({ id: "x", open_until: "2026-12-17T10:00:00Z" }, NOW.getTime())).toBe("14d 0h left");
     expect(timeLeft({ id: "x", open_until: "2026-12-04T04:00:00Z" }, NOW.getTime())).toBe("18h left");

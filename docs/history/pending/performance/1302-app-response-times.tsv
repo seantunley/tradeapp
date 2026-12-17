@@ -1,0 +1,17 @@
+docs/architecture/deployment-and-release.md	| 2026-12-17 | {version} | Verifying response times after rollout (#1302). |
+docs/architecture/operations-control-centre.md	| 2026-12-17 | {version} | Mobile waits and snapshot cost (#1302). |
+docs/architecture/performance-architecture.md	| 2026-12-17 | {version} | Where a dealer waits (#1302). |
+docs/architecture/disaster-recovery.md	| 2026-12-17 | {version} | Restoring report inputs and monitoring (#1302). |
+docs/architecture/media-architecture.md	| 2026-12-17 | {version} | Reading images for dealer reports (#1302). |
+docs/architecture/reporting-architecture.md	| 2026-12-17 | {version} | Dealer copies and VIN order summaries (#1302). |
+docs/architecture/security-architecture.md	| 2026-12-17 | {version} | Reuse boundaries for concurrent reads (#1302). |
+docs/architecture/api-architecture.md	| 2026-12-17 | {version} | Smaller responses for repeat reads (#1302). |
+docs/architecture/workflow-architecture.md	| 2026-12-17 | {version} | Building the visible cover list (#1302). |
+docs/architecture/integrations-architecture.md	| 2026-12-17 | {version} | Market tile comparison and reuse (#1302). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-17 | Interpreting compact Operations reads (#1302). |
+docs/architecture/billing.md	| 2026-12-17 | Billing checks during faster reads (#1302). | VIN orders and private reports |
+docs/architecture/configuration-register.md	| 2026-12-17 | {version} | Performance switches and response options (#1302). |
+docs/modules/development-recovery.md	| 2026-12-17 | {version} | Interpreting upstream time on standby (#1302). |
+docs/architecture/bot-protection.md	| 2026-12-17 | Gateway admission timing (#1302). |
+docs/architecture/pwa-architecture.md	| 2026-12-17 | {version} | Phone navigation and image transfer (#1302). |
+docs/architecture/frontend-architecture.md	| 2026-12-17 | {version} | Shared screen and gallery reads (#1302). |

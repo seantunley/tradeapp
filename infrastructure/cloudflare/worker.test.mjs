@@ -92,6 +92,17 @@ test('API keeps the selected credential and separate rotation cookies on a start
   assert.equal(calls.put.length, 0);
 });
 
+test('gateway timings separate admission and upstream headers without identifiers or a second request', async t => {
+  const { request, calls } = setup(t, { originHeaders: { 'Server-Timing': 'app;dur=71' } });
+  const response = await request('/api/submissions/private-reference?filter=private', {
+    headers: { 'CF-Connecting-IP': '192.0.2.1' }
+  });
+  assert.match(response.headers.get('Server-Timing'), /^app;dur=71, ta_admit;dur=\d+, ta_upstream;dur=\d+$/);
+  assert.equal(calls.fetch.length, 1);
+  assert.equal(await response.text(), 'origin response');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+});
+
 test('API response remains no-store and never enters shared cache', async t => {
   const { calls, request } = setup(t);
   const res = await request('/api/operations/live', { headers: { 'CF-Connecting-IP': '192.0.2.1' } });

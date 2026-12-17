@@ -199,6 +199,42 @@ describe("no empty block between photos (#943)", () => {
     expect(showing()).toEqual([C]);
   });
 
+  it("holds the second speculative image until the selected one is ready and keeps both mounted", async () => {
+    const D = "https://x/d.jpg";
+    const at = (photo: string, visible = true) => <PhotoStage photos={[A, B, C, D]} photo={photo}
+      next={C} later={D} visible={visible} />;
+    const view = await render(at(B, false));
+    expect(uris()).toEqual([]);
+    await view.rerender(at(B));
+    expect(uris()).toEqual([B, C]);
+    await settle(B);
+    expect(uris()).toEqual([B, C, D]);
+    await settle(D);
+    await settle(C);
+    await view.rerender(at(C));
+    expect(showing()).toEqual([C]);
+    await view.rerender(at(D));
+    expect(showing()).toEqual([D]);
+  });
+
+  it("passes decoded dimensions to the gallery without an extra lookup", async () => {
+    const loaded = jest.fn();
+    await render(<PhotoStage photos={[A]} photo={A} onLoad={loaded} />);
+    await fireEvent(layers()[0], "load", { nativeEvent: { source: { width: 900, height: 600 } } });
+    expect(loaded).toHaveBeenCalledWith(A, 900, 600);
+  });
+
+  it("requires a fresh load if a discarded photo returns", async () => {
+    const view = await render(<PhotoStage photos={[A]} photo={A} />);
+    await settle(A);
+    await view.rerender(<PhotoStage photos={[B]} photo={B} />);
+    await settle(B);
+    await view.rerender(<PhotoStage photos={[B, A]} photo={A} />);
+    expect(showing()).toEqual([B]);
+    await settle(A);
+    expect(showing()).toEqual([A]);
+  });
+
   it("the gallery downloads one photo on opening, and one ahead once an arrow is pointed at or pressed", async () => {
     await render(<DesktopGallery sub={{ photos: { front_quarter: A, front: B, rear: C } }} />);
     expect(uris()).toEqual([A]);

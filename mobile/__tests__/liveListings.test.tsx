@@ -500,6 +500,30 @@ describe("market tab figures (useMarket, #377)", () => {
     expect(screen.getByTestId("market-autotrader-unstated").props.children).toBe("1 of 2 without every detail stated");
   });
 
+  test("compact tiles use the car year, retain counts and never cache a finished read", async () => {
+    const figures = { year: 2021, price: 310000, count: 2, unstated: 1, close: 3, similar: 4, other: null };
+    mockApiFetch.mockResolvedValue({ status: "ok", figures });
+    const hook = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(hook.result.current[0]).toMatchObject({ ...figures, loading: false }));
+    expect(mockApiFetch.mock.calls[0][0]).toContain("card_year=2021");
+    const second = await renderHook(() => useMarket(SUB, true));
+    await waitFor(() => expect(second.result.current[0].count).toBe(2));
+    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+  });
+
+  test("two visible cards share only unfinished searches, cancelling when both leave", async () => {
+    mockApiFetch.mockImplementation(() => new Promise(() => {}));
+    const first = await renderHook(() => useMarket(SUB, true));
+    const second = await renderHook(() => useMarket(SUB, true));
+    expect(mockApiFetch).toHaveBeenCalledTimes(2);
+    await first.unmount();
+    expect(mockApiFetch.mock.calls.every(([, opts]) => !opts!.signal.aborted)).toBe(true);
+    await second.unmount();
+    expect(mockApiFetch.mock.calls.every(([, opts]) => opts!.signal.aborted)).toBe(true);
+    await renderHook(() => useMarket(SUB, true));
+    expect(mockApiFetch).toHaveBeenCalledTimes(4);
+  });
+
   test("a correction on the same vehicle cancels previous searches, unrelated renders do not", async () => {
     mockApiFetch.mockResolvedValue({ status: "ok", car: {}, listings: [listing(300000, "exact")] });
     const hook = await renderHook(({ sub }: any) => useMarket(sub, true), { initialProps: { sub: SUB } });

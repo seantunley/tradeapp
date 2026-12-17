@@ -96,3 +96,84 @@ def test_cover_trust_report_shows_the_ownership_history(monkeypatch):
         assert "JANE" not in str(detail)  # the screen's view is unchanged: ownership reaches it only in the report
 
     run(monkeypatch, scenario)
+
+
+def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
+    """An authorisation recheck still reads the manifest, never a second set of display bytes."""
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+
+    async def scenario(api, tokens, db):
+        from PIL import Image
+        from core import photo_store
+        from routes import submission_pdfs
+
+        blobs, reads, renders = {}, [], []
+
+        def entry(colour):
+            buf = BytesIO()
+            Image.new("RGB", (12, 12), colour).save(buf, format="PNG")
+            key = photo_store._key("display", buf.getvalue())
+            blobs[key] = (buf.getvalue(), "image/png")
+            return {"display": {"key": key, "type": "image/png"}}
+
+        front, rear, hidden = entry("red"), entry("green"), entry("blue")
+        item = {"area": "Front bumper", "category": "Bodywork", "amount_zar": 2500}
+        slots = {"front": front, "rear": rear, "private": hidden}
+        recon = {"line": photo_store._line_id(item), "photos": [front]}
+
+        async def manifest(sub_id, fields):
+            assert sub_id == "sub-b" and set(fields) == {"photos", "reconditioning_items"}
+            return {"photos": {"slots": dict(slots)}, "reconditioning_items": {"lines": [dict(recon)]}}
+
+        async def get_many(keys):
+            reads.append(set(keys))
+            return {key: blobs[key] for key in reads[-1]}
+
+        async def render(car, reports, *, expired, cover_agent):
+            assert cover_agent and set(car["photos"]) == {"front", "rear"}
+            assert car["reconditioning_items"][0]["photos"] == [car["photos"]["front"]]
+            renders.append(car)
+            return b"%PDF-test-" + str(len(renders)).encode()
+
+        agent = auth(tokens["a"])
+        path = "/api/cover/submissions/sub-b/trust-report.pdf"
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"photos": 1},
+                                                          "$set": {"reconditioning_items": [item]}})
+        monkeypatch.setattr(photo_store, "_manifest", manifest)
+        monkeypatch.setattr(photo_store, "_CACHE", {})
+        monkeypatch.setattr(photo_store.BLOBS, "get_many", get_many)
+        monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", render)
+
+        first = await api.get(path, headers=agent)
+        assert first.status_code == 200
+        assert (await api.get(path, headers=agent)).content == first.content
+        assert reads == [{front["display"]["key"], rear["display"]["key"]}] and len(renders) == 1
+
+        # Swap positions without changing the key set. A fresh copy is required, even with warm displays.
+        slots["front"], slots["rear"] = rear, front
+        recon["photos"] = [rear]
+        photo_store._CACHE.update(blobs)
+        second = await api.get(path, headers=agent)
+        assert second.status_code == 200 and second.content != first.content
+        assert len(reads) == 1 and len(renders) == 2
+
+        # A different key with corrupt bytes cannot be used to render or publish a new version.
+        slots["rear"] = hidden
+        photo_store._CACHE[hidden["display"]["key"]] = (b"changed", "image/png")
+        assert (await api.get(path, headers=agent)).status_code == 500
+        assert len(renders) == 2
+
+        # A photo replacement while rendering must fail the final check before storage or release.
+        photo_store._CACHE.update(blobs)
+
+        async def render_during_change(*args, **kwargs):
+            result = await render(*args, **kwargs)
+            slots["rear"] = front
+            return result
+
+        monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", render_during_change)
+        assert (await api.get(path, headers=agent)).status_code == 409
+        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "agent:ua"}) == 2
+
+    run(monkeypatch, scenario)

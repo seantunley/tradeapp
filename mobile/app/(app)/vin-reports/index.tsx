@@ -68,7 +68,7 @@ function VinReportsScreen() {
 
   const load = useCallback(async () => {
     try {
-      const r = await apiFetch("/api/vin-reports/mine");
+      const r = await apiFetch("/api/vin-reports/mine", { headers: { Accept: "application/json; view=summary" } });
       setOrders(Array.isArray(r?.orders) ? r.orders : []);
     } catch (e) {
       // Non-fatal — show the empty state.

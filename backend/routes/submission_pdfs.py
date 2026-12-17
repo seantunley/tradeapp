@@ -5,8 +5,11 @@ submission): run for the request, and again by core/stored_documents, with the u
 or new copy is served (#383)."""
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import re
 from functools import partial
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -30,6 +33,10 @@ router = APIRouter()
 # Bump when what a builder renders changes other than through its code (core.stored_documents.BUILDER_CODE covers
 # code changes), so stored copies are rebuilt (#383). The valuation PDF's is core.pdf_support.VALUATION_PDF_VERSION.
 RECONDITIONING_PDF_VERSION = "2026-12-14-media-v1"
+# A change to the projection (including image sanitisation) must also retire earlier covering copies.
+COVER_VIEW_CODE = hashlib.sha256(
+    (Path(__file__).resolve().parents[1] / "core" / "cover_view.py").read_bytes()
+).hexdigest()
 # Stored PDFs (core/stored_documents) are private to the caller: never kept by a browser or proxy cache.
 PDF_HEADERS = {"Cache-Control": "private, no-store, max-age=0"}
 
@@ -149,19 +156,41 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     if raw is None:
         raise HTTPException(404, "This vehicle isn't available in Give cover.")
     expired = compute_bucket(raw) == "archived"
-    raw = await photo_store.with_cover_report_photos(await current_ai_results(raw))
-    sub = {**cover_view.for_cover_agent(raw, user["id"]), **_plate_for_cover(raw)}
-    # The renderer needs to know whether an inspection took place, independently of any scores on the record.
-    if raw.get("unseen") is True:
-        sub["unseen"] = True
+    raw = await current_ai_results(raw)
+    media, load = await photo_store.cover_pdf_inputs(raw)
     orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0}).sort("ordered_at", 1).to_list(50)
     reports = cover_view.report_orders(orders, user["id"])
-    # The ownership report, as the loading dealer's copy prints it: names, dates and status through the report's own
-    # cleaner, identifiers and contact details hidden (owner, 15 Dec 2026, #1124). The cover view keeps only its status.
-    kct = (raw.get("reports") or {}).get("kredo_cartrust")
-    pdf_sub = {**sub, "reports": {**(sub.get("reports") or {}), "kredo_cartrust": kct}} if isinstance(kct, dict) else sub
-    fp = _compute_valuation_pdf_etag(pdf_sub, reports, [], expired=expired)
-    return audience(False, user), fp, lambda: _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True), sub
+
+    def project(car):
+        sub = {**cover_view.for_cover_agent(car, user["id"]), **_plate_for_cover(car)}
+        if car.get("unseen") is True:
+            sub["unseen"] = True
+        # Only the report's own cleaner sees ownership details (#1124).
+        kct = (car.get("reports") or {}).get("kredo_cartrust")
+        if isinstance(kct, dict):
+            sub["reports"] = {**(sub.get("reports") or {}), "kredo_cartrust": kct}
+        return sub
+
+    # No display reads or pixel conversions before the cache lookup, even for legacy inline photos.
+    # Hash their exact positions too. A projection can omit an entire recon row with no other fields.
+    base = dict(raw)
+    inline = {k: base.pop(k) for k in ("photos", "submitter_profile_pic", "submitter_cover_photo") if k in base}
+    if isinstance(base.get("reconditioning_items"), list):
+        inline["reconditioning_items"] = base.pop("reconditioning_items")
+    sub = project(base)
+
+    def identity():
+        valuation = _compute_valuation_pdf_etag(sub, reports, [], expired=expired)
+        return fingerprint("cover-display-v1", projection=COVER_VIEW_CODE, valuation=valuation,
+                           media=media, inline=inline)
+
+    fp = await asyncio.to_thread(identity)
+
+    async def build():
+        pdf_sub = await asyncio.to_thread(project, await load())
+        return await _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True)
+
+    return audience(False, user), fp, build, {"reference": sub.get("reference")}
 
 
 async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: str | None = None,

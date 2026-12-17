@@ -94,7 +94,10 @@ export function useOperationsData(enabled: boolean): OperationsData {
       try {
         const signal = controller.signal;
         const reuse = !!cached && Date.now() < updateAt;
-        const path = reuse ? "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true" : "") : snapshotPath;
+        const base = reuse ? "/api/operations/snapshot" + (scope.view === "wall" ? "?wall=true" : "") : snapshotPath;
+        // Workflow reuse still needs the sampling flag. Only Performance renders the detailed rows.
+        const path = scope.view === "wall" || scope.view === "performance" ? base
+          : base + (base.includes("?") ? "&" : "?") + "client_timings=false";
         const next: Snapshot = await meter.track(scope.view, () => apiFetch(path, { signal }));
         if (!stopped) {
           const sampling = next.client_performance?.enabled;

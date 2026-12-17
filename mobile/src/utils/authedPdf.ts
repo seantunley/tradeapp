@@ -30,7 +30,7 @@ export async function refusal(res: { status: number; json: () => Promise<any> })
 
 /** Get a report using the active dealership and session. A stale request returns no bytes. */
 export async function fetchAuthedPdf(
-  path: string, opts: { isCurrent: () => boolean; signal?: AbortSignal },
+  path: string, opts: { isCurrent: () => boolean; signal?: AbortSignal; onPdfHeaders?: () => void },
 ): Promise<Blob | null> {
   const started = authGeneration();
   const acting = getActingDealership(); // a group manager's dealership, as apiFetch sends it (with the generation above)
@@ -51,6 +51,7 @@ export async function fetchAuthedPdf(
     if (!(res.headers.get("content-type") || "").toLowerCase().includes("application/pdf")) {
       throw new Error("The server didn't send a PDF.");
     }
+    opts.onPdfHeaders?.();
     const blob = await res.blob();
     return live() ? blob : null;
   } catch (e) {

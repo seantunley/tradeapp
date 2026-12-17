@@ -34,7 +34,7 @@ export function Photos({ sub, height = 220 }: { sub: any; height?: number }) {
   const round = [s.round, { borderColor: C.mist, backgroundColor: C.overPhoto }];
   return (
     <View style={[{ height }, s.main]}>
-      <PhotoStage photos={uris} photo={cur.uri} next={photoAhead(uris, i, ahead)} label={cur.label} onState={setStage} />
+      <PhotoStage photos={uris} photo={cur.uri} {...photoAhead(uris, i, ahead, !!ahead)} label={cur.label} onState={setStage} />
       {stage === "loading" ? <Text style={[TYPE.textXs, s.loading, { color: t.text, backgroundColor: C.overPhoto }]}>{`Loading ${cur.label}…`}</Text> : null}
       {!cur.uri ? <Hatch /> : null}
       {!cur.uri ? <Label size={12} style={{ color: t.muted }}>{cur.label}</Label> : null}

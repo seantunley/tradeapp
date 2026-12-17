@@ -26,6 +26,7 @@ can re-import them for the non-cover code path that also references
 
 from __future__ import annotations
 
+import asyncio
 import json
 from core.car_name import car_name
 import uuid
@@ -208,11 +209,20 @@ async def _list_cards(subs: list) -> dict:
     province = {d["id"]: d.get("province") for d in await db.dealerships.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
     sub_ids = [s["id"] for s in subs]
-    with_report = await submissions_with_trust_report(sub_ids)
-    standing = await _standing_counts(sub_ids)
     card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
                    for s in subs]
-    cards = await cover_view.list_cards(card_inputs)
+
+    async def facts():
+        # Serial database reads, even inside an existing transaction. Only sanitising the pictures runs alongside.
+        return await submissions_with_trust_report(sub_ids), await _standing_counts(sub_ids)
+
+    cards, metadata = await asyncio.gather(cover_view.list_cards(card_inputs), facts(), return_exceptions=True)
+    # Both jobs have finished. Propagate the original failure rather than serving partial cards.
+    if isinstance(metadata, BaseException):
+        raise metadata
+    if isinstance(cards, BaseException):
+        raise cards
+    with_report, standing = metadata
     return {s["id"]: {**card,
                       **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing.get(s["id"], 0),
                       "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
@@ -1066,19 +1076,10 @@ async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships:
         {"id": {"$in": sub_ids}, **({"dealership_id": {"$nin": list(exclude_dealerships)}} if exclude_dealerships else {})},
         _LIST_FIELDS,
     ).to_list(len(sub_ids) or 1)
-    subs_by_id = {s["id"]: s for s in subs}
-    cards = await _list_cards(subs)
-    out: list = []
-    for c in my_covers:
-        sid = c.get("submission_id")
-        s = subs_by_id.get(sid)
-        if not s:
-            # Sub was hard-deleted after the cover was placed. Skip.
-            continue
-        if standing_only and not deal_open(s):  # a stale "active" on a concluded or withdrawn car isn't standing
-            continue
-        out.append({**cards[sid], "my_cover": c})  # another dealership's car: allowlisted fields
-    return out
+    # A stale active cover on a concluded car should never cost a thumbnail, report or standing-count lookup.
+    visible = [s for s in subs if deal_open(s)] if standing_only else subs
+    cards = await _list_cards(visible)
+    return [{**cards[sid], "my_cover": c} for c in my_covers if (sid := c.get("submission_id")) in cards]
 
 
 class CoverDeclineIn(BaseModel):

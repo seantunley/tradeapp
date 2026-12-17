@@ -652,15 +652,68 @@ async def with_originals(sub: dict) -> dict:
     return await with_recon({**await originals(sub["id"]), **sub}, original=True)
 
 
-async def with_cover_report_photos(sub: dict) -> dict:
-    """Restore the display copies for projection into a covering dealer's report."""
-    if "photos" not in sub:
-        from core.cover_view import PHOTO_SLOTS
-        doc = await _manifest(sub["id"], ("photos",))
-        if doc and _photos_field(doc.get("photos")):
-            slots = doc["photos"]["slots"]
-            sub = {**sub, "photos": await display_values({k: slots[k] for k in PHOTO_SLOTS if k in slots})}
-    return await with_recon(sub)
+async def cover_pdf_inputs(sub: dict) -> tuple:
+    """Fingerprint cover display copies by position and content key. Only a build reads their bytes.
+
+    The record wins over the manifest, independently for the main photos and each recon line.
+    Capture one snapshot for the builder. The final access check gets its own fresh snapshot.
+    Both inline and restored values must still pass through cover_view before reaching the PDF.
+    """
+    from core.cover_view import PHOTO_SLOTS
+
+    items = sub.get(RECON)
+    fields = [] if "photos" in sub else ["photos"]
+    if isinstance(items, list) and any(isinstance(it, dict) and not any(k in it for k in _LINE_PHOTOS)
+                                       for it in items):
+        fields.append(RECON)
+    doc = (await _manifest(sub["id"], fields) or {}) if fields else {}
+    slots = None
+    if "photos" in fields and _photos_field(doc.get("photos")):
+        source = doc["photos"]["slots"]
+        slots = {k: source[k] for k in PHOTO_SLOTS if k in source}
+    lines = ((doc.get(RECON) or {}).get("lines") or []) if RECON in fields else []
+    bound = _bare_lines(items, lines) if lines and isinstance(items, list) else set()
+    # Recon positions begin with a numeric index and slash, distinct from PHOTO_SLOTS.
+    entries = {**(slots or {}), **_flat(lines, bound)}
+    # Pin empty arrays as well as individual entries so even empty lines rehydrate consistently.
+    # This identity goes only to the hash, never into a document or an API response.
+    identity = {"slots": slots, "lines": [(i, lines[i]) for i in sorted(bound)]}
+
+    async def load():
+        keys = {entry["display"]["key"] for entry in entries.values()
+                if isinstance(entry, dict) and "display" in entry}
+        if any(not isinstance(key, str) or not re.fullmatch(r"display/[0-9a-f]{40}", key) for key in keys):
+            raise Incomplete("Invalid cover display key")
+        # Reuse immutable displays already served to a gallery. Only misses go to storage, once per key.
+        blobs = {key: _CACHE[key] for key in keys if key in _CACHE}
+        if missing := keys - blobs.keys():
+            blobs.update(await BLOBS.get_many(missing))
+
+        def restore():
+            if any(key not in blobs or _key("display", blobs[key][0]) != key for key in keys):
+                raise Incomplete("A cover display copy is missing or has changed")
+            values = {}
+            for name, entry in entries.items():
+                if isinstance(entry, dict) and "display" in entry:
+                    data, mime = blobs[entry["display"]["key"]]
+                    if mime not in _SHOWN_TYPES or mime != entry["display"].get("type"):
+                        raise Incomplete("A cover display copy has changed format")
+                    values[name] = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+                elif isinstance(entry, dict) and ("text" in entry or "url" in entry):
+                    values[name] = _rebuilt(entry, {})
+                else:
+                    values[name] = None
+            car = dict(sub)
+            if slots is not None:
+                car["photos"] = {k: values[k] for k in PHOTO_SLOTS if k in values}
+            if bound:
+                car[RECON] = [{**item, **_unflat(lines[i], i, values, drop_empty=True)} if i in bound else item
+                              for i, item in enumerate(items)]
+            return car
+
+        return await asyncio.to_thread(restore)
+
+    return identity, load
 
 
 def _slots(doc: dict, fields) -> list:

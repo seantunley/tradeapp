@@ -559,6 +559,7 @@
         "mobile/src/redesign/Reveal.tsx",
         "mobile/src/redesign/ScrollRegion.tsx",
         "mobile/src/redesign/PhotoStage.tsx",
+        "mobile/src/redesign/photoPlan.ts",
         "mobile/src/redesign/Sheet.tsx",
         "mobile/src/redesign/SkipLink.tsx",
         "mobile/src/redesign/SubmissionAttention.tsx",
@@ -637,6 +638,7 @@
         "mobile/src/utils/moneyAttempt.ts",
         "mobile/src/utils/navigationPerformance.ts",
         "mobile/src/utils/performancePhases.ts",
+        "mobile/src/utils/usePhotoWait.ts",
         "mobile/src/utils/reportError.ts",
         "mobile/src/utils/sast.ts",
         "mobile/src/utils/storage/**",
@@ -785,6 +787,7 @@
         "mobile/src/utils/clientPerformance.ts",
         "mobile/src/utils/navigationPerformance.ts",
         "mobile/src/utils/performancePhases.ts",
+        "mobile/src/utils/usePhotoWait.ts",
         "mobile/src/utils/useScreenPerformance.ts"
       ]
     },
@@ -798,6 +801,7 @@
         "mobile/src/utils/clientPerformance.ts",
         "mobile/src/utils/navigationPerformance.ts",
         "mobile/src/utils/performancePhases.ts",
+        "mobile/src/utils/usePhotoWait.ts",
         "mobile/src/utils/useScreenPerformance.ts"
       ]
     },

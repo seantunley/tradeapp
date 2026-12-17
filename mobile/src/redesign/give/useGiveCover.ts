@@ -64,14 +64,21 @@ export function useGiveCover() {
     reload();
   };
   // Saved is a standalone tab on desktop and phones. Use the already scoped lists, once per vehicle.
-  const combined = useMemo(() => {
+  const { combined, byId, provinces } = useMemo(() => {
     const all = new Map<string, GiveCar>();
+    const regions = new Set<string>();
     if (lists) for (const key of TAB_LIST) {
-      for (const car of lists[key]) if (!all.has(car.id)) all.set(car.id, car);
+      for (const car of lists[key]) {
+        if (!all.has(car.id)) all.set(car.id, car);
+        if (car.dealership_province) regions.add(car.dealership_province);
+      }
     }
-    return [...all.values()];
+    return { combined: [...all.values()], byId: all, provinces: [...regions].sort() };
   }, [lists]);
   const cars = useMemo(() => savedOnly ? combined : lists?.[tab] ?? [], [savedOnly, combined, lists, tab]);
+  const years = useMemo(() => [...new Set(cars.map((c) => c.year_registered ?? c.year_of_production)
+    .filter(Boolean) as number[])].sort(), [cars]);
+  const makes = useMemo(() => makeCounts(cars, f, lastVisit), [cars, f, lastVisit]);
   const base = useMemo(() => {
     const result = browse(cars, f, lastVisit);
     if (personalised && picks) return { ...result, ...preferred(result.res, picks, learning) };
@@ -81,17 +88,16 @@ export function useGiveCover() {
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit);
   const savedCars = useSavedCars(data?.saved ?? null, data?.started ?? null); // cars saved for later (#687)
   const isSaved = (c: GiveCar) => savedCars.has(c.id);
-  const savedN = combined.filter(isSaved).length;
+  const savedN = combined.reduce((n, car) => n + Number(isSaved(car)), 0);
   const view = savedOnly ? { res: base.res.filter(isSaved), fresh: base.fresh.filter(isSaved), older: base.older.filter(isSaved) } : base;
   // Saved cars that are in none of the three lists any more (sold, out of the live feed with no cover from this user,
   // withdrawn): said, with a way to remove them. Only said when no list was cut, since then it could just be hidden.
-  const inLists = new Set([...(lists?.waiting ?? []), ...(lists?.given ?? []), ...(lists?.declined ?? [])].map((c) => c.id));
   const uncut = !!data && !Object.values(data.cut).some(Boolean);
-  const unavailable = uncut ? (data?.saved ?? []).filter((id) => savedCars.has(id) && !inLists.has(id)) : [];
+  const unavailable = uncut ? (data?.saved ?? []).filter((id) => savedCars.has(id) && !byId.has(id)) : [];
   const [flashText, setFlashText] = useState<string | null>(null);
   return {
     // A save or a successful cover can move a car to another list while its detail is still open.
-    listedCar: (id: string) => combined.find(car => car.id === id),
+    listedCar: (id: string) => byId.get(id),
     tuning, tune, waitingCars: lists?.waiting ?? [],
     picks, learning, editing, edit, savePicks, personalised, forYou, restoreOrder: () => setManual(false),
     // Restart the phone pager once the personalised window arrives. An older favourite may have been
@@ -114,9 +120,7 @@ export function useGiveCover() {
     counts: { waiting: lists?.waiting.length ?? "–", given: lists?.given.length ?? "–", declined: lists?.declined.length ?? "–" },
     on,
     countLine: lists ? countLine(view.res.length, on, tab) : "",
-    makes: makeCounts(cars, f, lastVisit),
-    provinces: [...new Set((lists?.waiting ?? []).concat(lists?.given ?? [], lists?.declined ?? []).map((c) => c.dealership_province).filter(Boolean) as string[])].sort(),
-    years: [...new Set(cars.map((c) => c.year_registered ?? c.year_of_production).filter(Boolean) as number[])].sort(),
+    makes, provinces, years,
     ...view,
     recommendations: base.recommendations,
     reload,

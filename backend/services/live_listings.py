@@ -736,7 +736,8 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
 
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
                  dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "",
-                 drive_code: Optional[str] = None, *, card: bool = False) -> dict:
+                 drive_code: Optional[str] = None, *, card: bool = False, card_year: Optional[int] = None,
+                 drive_lookup: Optional[asyncio.Task] = None) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them
     (`summary`), the exact ones (`derivative_summary`) and the exact plus the unconfirmed same trim (`wider_summary`;
     see with_trim). `car_model`: the car's own model name as recorded, read for its generation, drive and body.
@@ -796,10 +797,15 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             while len(_failed) > CACHE_MAX:
                 _failed.pop(next(iter(_failed)))
             return {**down, "message": message}
+    if drive_lookup is not None:
+        drive_code = await drive_lookup
     car = describe(derivative, make, model, car_model, drive_code)
     listings = [with_trim(x, make, model, car, c) for x in fetched["listings"]]
     if card:
         # Shared cache entries contain the full provider rows. Only narrow this caller's response.
+        if card_year:
+            return {"status": "ok", "cached": cached, "fetched_at": fetched["fetched_at"],
+                    "figures": _card_figures(listings, card_year)}
         fields = ("year", "price", "match", "similar", "unconfirmed")
         return {"status": "ok", "car": car, "cached": cached, "fetched_at": fetched["fetched_at"],
                 "listings": [{field: row.get(field) for field in fields} for row in listings]}
@@ -811,6 +817,32 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             "wider_summary": summarise([x for x in listings if x["match"]]),
             "similar_summary": summarise([x for x in listings if x["similar"]]),
             "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2 if x["similar"] else 3), x["price"] or 0))}
+
+
+def _card_figures(listings: list[dict], year: int) -> dict:
+    """The opening tile, equivalent to useMarket's filters. Never use the broad search median.
+    Older app builds and interactive popups can still ask for rows from the same full search."""
+    exact, close, similar, unstated = 0, 0, 0, 0
+    prices, other = [], []
+    for row in listings:
+        match = row["match"]
+        if row["year"] != year:
+            if match == "exact" and row["year"]:
+                other.append(row["year"])
+        elif match == "exact":
+            exact += 1
+            if row.get("unconfirmed"):
+                unstated += 1
+            if row.get("price"):
+                prices.append(row["price"])
+        elif match == "wider":
+            close += 1
+        elif row["similar"]:
+            similar += 1
+    # Prices are positive whole rand. Match Math.round for medians ending in half a rand.
+    return {"year": year, "count": exact, "close": close, "similar": similar, "unstated": unstated,
+            "price": math.floor(statistics.median(prices) + 0.5) if prices else None,
+            "other": {"n": len(other), "from": min(other), "to": max(other)} if other else None}
 
 
 def describe(derivative: str, make: str = "", model: str = "", car_model: str = "",

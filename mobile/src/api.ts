@@ -104,11 +104,30 @@ async function boundToken(): Promise<string> {
   return stored;
 }
 
+// A Home or admin screen commonly starts several independent reads in one render. Read secure storage
+// once for that burst. The slot closes BEFORE the storage lookup, not when the network replies. Later
+// requests (including calls from another task while storage is slow) always verify the token again.
+type Dispatch = { gate: Promise<unknown>; generation: number; token: Promise<string> };
+let dispatch: Dispatch | undefined;
+function readDispatchToken(): Promise<string> {
+  const generation = authGeneration();
+  if (dispatch && dispatch.generation === generation && dispatch.gate === credentials) return dispatch.token;
+  const gate = credentials;
+  void Promise.resolve().then(() => { if (dispatch === slot) dispatch = undefined; });
+  const slot = { gate, generation, token: gate.then(boundToken) };
+  dispatch = slot;
+  return slot.token;
+}
+
 /** Cookie mode and bearer mode are mutually exclusive. An unselected cookie can never sign the page back in. */
 export async function withSession(init: RequestInit = {}): Promise<RequestInit> {
   const headers: Record<string, string> = { ...((init.headers as Record<string, string>) || {}) };
-  await credentials;  // a sign-in, renewal or sign-out already under way has committed: never read the token before it
-  const token = await boundToken();
+  let token: string;
+  if ((init.method || "GET").toUpperCase() === "GET") token = await readDispatchToken();
+  else {
+    await credentials;
+    token = await boundToken();
+  }
   if (COOKIE_SESSION) {
     if (token) headers[REFERENCE] = token;
     return { ...init, headers: { ...headers, "X-Session-Transport": "cookie" }, credentials: "include" };
@@ -426,13 +445,68 @@ function retryAfterMs(res: Response): number {
   return Number.isSafeInteger(delay) && delay > 0 ? delay : 0;
 }
 
+// Only pure list/summary GETs, with no caller-defined transport, headers or cache directives.
+// Visits, grants, signed URLs, external actions and permission checks must always take their own path.
+const batchable = new Set([
+  "/api/cover/mine", "/api/cover/declined-submissions", "/api/cover/saved-searches",
+  "/api/cover/preferences/makes", "/api/cover/submissions?worklist=1",
+  "/api/cover/submissions?worklist=1&personal=1", "/api/dealer/recent-submissions-ticker",
+]);
+type ReadGroup = { generation: number; gate: Promise<unknown>; controller: AbortController;
+  readers: number; result: Promise<any> };
+const starting = new Map<string, ReadGroup>();
+const cancelledRead = () => Object.assign(new Error("Read cancelled"), { name: "AbortError" });
+
+/** Join only calls scheduled in the SAME synchronous turn. There is no response cache, even while
+ * the server is still answering. A write or credential change also ends that turn for matching purposes. */
+function groupedRead(path: string, signal: AbortSignal | null | undefined, generation: number) {
+  if (signal?.aborted) return Promise.reject(cancelledRead());
+  let group = starting.get(path);
+  if (!group || group.generation !== generation || group.gate !== credentials || group.controller.signal.aborted) {
+    const controller = new AbortController();
+    const fresh: ReadGroup = { generation, gate: credentials, controller, readers: 0,
+      result: apiFetchInner(path, { signal: controller.signal, generation }) };
+    starting.set(path, fresh);
+    void Promise.resolve().then(() => { if (starting.get(path) === fresh) starting.delete(path); });
+    group = fresh;
+  }
+  const read = group;
+  const copy = read.readers > 0;
+  read.readers++;
+  return new Promise<any>((resolve, reject) => {
+    const stop = () => {
+      if (--read.readers === 0) read.controller.abort();
+      reject(cancelledRead());
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    read.result.then(data => {
+      signal?.removeEventListener("abort", stop);
+      if (signal?.aborted) return;
+      if (generation !== authGeneration()) { reject(new SessionChanged()); return; }
+      // The API returns JSON. A second reader gets independent rows even if one screen decorates them.
+      try {
+        resolve(copy && data !== null && typeof data === "object" ? JSON.parse(JSON.stringify(data)) : data);
+      } catch (error) { reject(error); }
+    }, error => {
+      signal?.removeEventListener("abort", stop);
+      reject(error);
+    });
+  });
+}
+
 export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {
   const writing = (options.method || "GET").toUpperCase() !== "GET";
-  const id = Symbol(path);
-  if (writing) {
-    writesOnTheirWay.set(id, Date.now());
-    if (!notWork(path)) markActivity();
+  if (!writing) {
+    if ((batchable.has(path) || /^\/api\/dealer\/home-analytics\?months_back=\d{1,2}$/.test(path)) &&
+        Object.keys(options).every(k => k === "signal" || k === "generation" || k === "method")) {
+      return groupedRead(path, options.signal, options.generation ?? authGeneration());
+    }
+    return apiFetchInner(path, options);
   }
+  starting.clear();
+  const id = Symbol(path);
+  writesOnTheirWay.set(id, Date.now());
+  if (!notWork(path)) markActivity();
   try {
     return await apiFetchInner(path, options);
   } finally {
@@ -489,6 +563,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   let init: RequestInit = {};
   const send = async (limit?: AbortSignal) => {
     init = await prepare();
+    if (!writing && init.signal?.aborted) throw cancelledRead();
     if (PERF_ENABLED && !writing && credentialSent(init.headers as Record<string, string>)) {
       target = apiTarget(path);
       start = target ? clock() : 0;  // from the moment it is sent, never the wait before it

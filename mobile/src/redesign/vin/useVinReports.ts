@@ -30,7 +30,7 @@ export function useVinReports() {
   /** The report open in the sheet: the route's orderId, so a link to an order opens it in the sheet. */
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const orders = useScopedLoad(async (signal) => {
-    const r: any = await apiFetch("/api/vin-reports/mine", { signal });
+    const r: any = await apiFetch("/api/vin-reports/mine", { signal, headers: { Accept: "application/json; view=summary" } });
     return (Array.isArray(r?.orders) ? r.orders : []) as Order[];
   });
   const makeList = useScopedLoad(async (signal) => {

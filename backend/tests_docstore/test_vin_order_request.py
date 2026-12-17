@@ -21,8 +21,11 @@ def test_one_order_and_one_vendor_call_per_request(monkeypatch):
 
     async def scenario(api, tokens, db):
         a = auth(tokens["a"])
-        first = await api.post("/api/vin-reports/order", headers=a, json={**ORDER, "request_id": "press-0001"})
-        again = await api.post("/api/vin-reports/order", headers=a, json={**ORDER, "request_id": "press-0001"})
+        summary = {**a, "Accept": "application/json; view=summary"}
+        first = await api.post("/api/vin-reports/order", headers=summary, json={**ORDER, "request_id": "press-0001"})
+        again = await api.post("/api/vin-reports/order", headers=summary, json={**ORDER, "request_id": "press-0001"})
+        assert "result_data" not in first.json()["order"] and first.json()["order"] == again.json()["order"]
+        assert (await db.vin_report_orders.find_one({"request_id": "press-0001"}))["result_data"]
         other_report = await api.post("/api/vin-reports/order", headers=a,
                                       json={**ORDER, "vin": "WP0ZZZ99ZTS392125", "request_id": "press-0001"})
         second = await api.post("/api/vin-reports/order", headers=a, json={**ORDER, "request_id": "press-0002"})

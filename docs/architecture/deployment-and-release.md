@@ -544,6 +544,10 @@ When the server is already handling its limit of requests (`MAX_CONCURRENT_REQUE
 
 No setting and no migration. The server installs the hook at start-up as before. A maintenance script that opens the database without `governance.run_script` now stops at its first write with `UnauditedWrite` instead of changing data unrecorded; run it through `run_script`. The owner job and `scripts/bench_queries.py` name their opt-out and run as before.
 
+## Verifying response times after rollout (#1302)
+
+Release the API before enabling the expanded client sample so the event validator recognises the new dimensions. Old clients can still request full VIN orders, listing rows and snapshot detail. The web bundle and API have separate opt-in switches. Deploy the reviewed gateway independently and check Server-Timing on one private API response. Confirm the session cookies, cache directives and response body are unchanged. Roll back each component independently if eligibility, rendering or transfer checks fail.
+
 ## Revision history
 
 | Date | Version | Change |

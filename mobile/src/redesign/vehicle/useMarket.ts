@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
 import { siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 
@@ -51,18 +52,51 @@ function query(sub: any, site: ListingsSite) {
   }).toString();
 }
 
+// A vehicle can be mounted in two places during navigation. Only overlap identical in-flight
+// card reads in the same session, including the catalogue identity and year used for matching.
+type Flight = { controller: AbortController; answer: Promise<unknown>; readers: number };
+const flights = new Map<string, Flight>();
+
+function readCard(path: string, key: string, generation: number, signal: AbortSignal) {
+  const id = JSON.stringify([key, path]);
+  let flight = flights.get(id);
+  if (!flight) {
+    const controller = new AbortController();
+    const answer = apiFetch(path, { signal: controller.signal, generation });
+    const entry = { controller, answer, readers: 0 };
+    flight = entry;
+    const forget = () => { if (flights.get(id) === entry) flights.delete(id); };
+    // No completed answer survives a request. Keep the in-flight index bounded even on a bad connection.
+    if (flights.size < 32) flights.set(id, entry);
+    void answer.then(forget, forget);
+  }
+  const current = flight;
+  current.readers++;
+  signal.addEventListener("abort", () => {
+    if (--current.readers === 0) {
+      if (flights.get(id) === current) flights.delete(id);
+      current.controller.abort();
+    }
+  }, { once: true });
+  return current.answer;
+}
+
 export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
   // A valuation can be corrected in place. Only changes to the search or comparison year require new figures.
   const [found, setFound] = useState<{ key?: string; sites: Record<string, Found> }>({ sites: {} });
-  const key = sub?.id ? JSON.stringify([sub.id, sub.make_name, sub.model_name, sub.derivative_name,
+  const generation = authGeneration();
+  const key = sub?.id ? JSON.stringify([generation, sub.id, sub.make_name, sub.model_name, sub.derivative_name,
     sub.year_of_production ?? sub.year, sub.variant_manufacture_range?.min, sub.variant_manufacture_range?.max,
     sub.fuel_type, sub.transmission, sub.mm_code]) : undefined;
   useEffect(() => {
     if (!enabled || !key) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const put = (site: string, v: Found) =>
-      setFound((f) => ({ key, sites: { ...(f.key === key ? f.sites : {}), [site]: v } }));
+    const put = (site: string, v: Found) => {
+      if (!signal.aborted && authGeneration() === generation) {
+        setFound((f) => ({ key, sites: { ...(f.key === key ? f.sites : {}), [site]: v } }));
+      }
+    };
     const unavailable = (site: string) => {
       if (!signal.aborted) put(site, { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null });
     };
@@ -71,9 +105,16 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
       if (site === "carscoza") continue;
       const qs = query(sub, site);
       if (!qs) { unavailable(site); continue; }
-      apiFetch(`/api/live-listings?${qs}&card=1`, { signal })
+      const carYear = sub?.year_of_production ?? sub?.year ?? null;
+      const compact = Number.isInteger(Number(carYear)) && Number(carYear) > 0 ? `&card_year=${Number(carYear)}` : "";
+      readCard(`/api/live-listings?${qs}&card=1${compact}`, key, generation, signal)
         .then((r: any) => {
-          if (signal.aborted) return;
+          if (signal.aborted || generation !== authGeneration()) return;
+          if (r?.status === "ok" && r.figures?.year === Number(carYear) && compact) {
+            put(site, r.figures);
+            return;
+          }
+          // Compatibility during rolling deployments and for cars with a range but no own year.
           // The listings pop-up's default view: the confirmed exact adverts of this car's year only (#377). Without
           // the car's own reading (an older server), nothing: the broad summary is never shown as this car's figure.
           const all = r?.status === "ok" && r.car ? r.listings || [] : null;
@@ -87,7 +128,6 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
           // Similar (#712): other trims of this model with the same engine, fuel and gearbox, beyond the close ones.
           const similar = all ? applyFilters(all, { ...year, match: "similar" }).length - wider : null;
           // Exact adverts of other years (#718): said when this car's own year has none.
-          const carYear = sub?.year_of_production ?? sub?.year ?? null;
           const other = all ? otherYears(all, carYear) : null;
           put(site, { price: s?.price?.median ?? null, count: s ? s.count : null, unstated, close, similar, other, year: carYear });
         })
@@ -97,7 +137,7 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
     // The key covers all query inputs, and mm_code, which the server reads the drive from.
     // A new object with the same fields must not restart the searches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, key]);
+  }, [enabled, key, generation]);
   const mine = found.key === key ? found.sites : {};
   return SITES.map(({ site, label }) => ({ site, label, ...(mine[site] ?? { price: null, count: null, unstated: null, close: null, similar: null, other: null, year: null }), loading: site !== "carscoza" && !(site in mine) }));
 }

@@ -439,6 +439,10 @@ An operator's kill switch on the Operations console overrides two settings towar
 
 Removed settings: `VERCEL_GIT_COMMIT_SHA`, `VERCEL_REGION`, `OPS_VERCEL_TOKEN`, `OPS_VERCEL_PROJECT_ID`, `OPS_VERCEL_TEAM_ID`, `COST_VERCEL_TOKEN` (Railway) and the Worker's `VERCEL_PROTECTION_BYPASS` binding. The code no longer reads any of them; delete them from Railway, and remove the binding with the next gateway release.
 
+## Performance switches and response options (#1302)
+
+CLIENT_PERF_ENABLED controls admission at the API. EXPO_PUBLIC_CLIENT_PERF_ENABLED is a web build input. Both require the string true for end-to-end sampling. New event names use the existing limits. The market card year and Operations client_timings choices are request parameters. Timing headers require a gateway release and use no separate credential, cache binding or feature switch.
+
 ## Revision history
 
 | Date | Version | Change |

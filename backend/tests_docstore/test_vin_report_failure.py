@@ -45,6 +45,30 @@ def test_dealers_read_the_reason_and_admins_the_stored_error(monkeypatch):
     assert admin["o2"] == "Kredo: upstream 500" and admin["o3"] == "Kredo says VIN not in database"
 
 
+def test_vin_list_summary_keeps_scope_status_and_safe_failure_without_report_bodies(monkeypatch):
+    async def scenario(api, tokens, db):
+        base = {"user_id": "ua", "vin": "WBA8E9C50GK000001", "make": "BMW",
+                "report_type": "vin_history", "report_label": "History",
+                "ordered_at": "2026-12-07T16:23:00+00:00", "status": "completed",
+                "result_data": {"pdf": "x" * 65536}, "callback": "private"}
+        await db.vin_report_orders.insert_many([
+            {**base, "id": "ready"}, {**base, "id": "other", "user_id": "ub"},
+            {**base, "id": "failed", "status": "failed", "failure": "no_records", "error": "private"},
+        ])
+        headers = {**auth(tokens["a"]), "Accept": "application/json; view=summary"}
+        rows = (await api.get("/api/vin-reports/mine", headers=headers)).json()["orders"]
+        full = (await api.get("/api/vin-reports/mine", headers=auth(tokens["admin"]))).json()["orders"]
+        return {o["id"]: o for o in rows}, {o["id"]: o for o in full}
+
+    rows, full = run(monkeypatch, scenario)
+    assert set(rows) == {"ready", "failed"}
+    assert rows["ready"]["status"] == "completed" and rows["ready"]["vin"] == "WBA8E9C50GK000001"
+    assert "Nothing was charged" in rows["failed"]["error"]
+    assert "private" not in str(rows)
+    assert all("result_data" not in row and "callback" not in row for row in rows.values())
+    assert len(full["ready"]["result_data"]["pdf"]) == 65536
+
+
 def test_a_failed_order_answers_in_plain_words_and_stores_its_reason(monkeypatch):
     async def scenario(api, tokens, db):
         from routes import vin_reports

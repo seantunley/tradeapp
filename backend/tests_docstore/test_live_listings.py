@@ -270,6 +270,9 @@ def test_market_card_preserves_comparison_fields_without_narrowing_cached_popup(
         assert (await api.get(path, params={**q, "card": 1}, headers=auth(tokens["a"]))).status_code == 403
         assert not calls
         card = await api.get(path, params={**q, "card": 1}, headers=auth(tokens["b"]))
+        compact = await api.get(path, params={**q, "card": 1, "card_year": 2019}, headers=auth(tokens["b"]))
+        assert compact.status_code == 200 and compact.json()["figures"]["year"] == 2019
+        assert "listings" not in compact.json() and len(compact.content) < len(card.content) / 4
         popup = await api.get(path, params=q, headers=auth(tokens["b"]))
         assert card.status_code == popup.status_code == 200
         assert len(calls) == 1 and popup.json()["cached"]
@@ -278,6 +281,49 @@ def test_market_card_preserves_comparison_fields_without_narrowing_cached_popup(
         assert len(rows) == 25 and rows[0]["url"]
         assert card.json()["listings"] == [{k: item.get(k) for k in fields} for item in rows]
         assert len(card.content) < len(popup.content) / 2
+
+    run(monkeypatch, scenario)
+
+
+def test_compact_tile_uses_only_exact_same_year_prices_and_keeps_counts():
+    rows = [
+        {"year": 2021, "price": 100000, "match": "exact", "unconfirmed": ["drive"]},
+        {"year": 2021, "price": 100001, "match": "exact"},
+        {"year": 2021, "price": None, "match": "exact"},
+        {"year": 2021, "price": 900000, "match": "wider"},
+        {"year": 2021, "price": 300000, "match": None, "similar": True},
+        {"year": 2019, "price": 200000, "match": "exact"},
+        {"year": 2020, "price": 210000, "match": "exact"},
+    ]
+    assert ll._card_figures(rows, 2021) == {
+        "year": 2021, "count": 3, "price": 100001, "unstated": 1, "close": 1, "similar": 1,
+        "other": {"n": 2, "from": 2019, "to": 2020},
+    }
+    assert ll._card_figures(rows, 2022)["price"] is None
+    assert ll._card_figures([], 2021)["other"] is None
+
+
+def test_authorised_catalogue_lookup_overlaps_site_and_is_applied(monkeypatch):
+    from routes import live_listings as route
+
+    async def scenario(api, tokens, db):
+        started, searched = asyncio.Event(), asyncio.Event()
+
+        async def drive(*args, **kwargs):
+            started.set()
+            await asyncio.wait_for(searched.wait(), 1)
+            return "4x4"
+
+        async def provider(*args):
+            await asyncio.wait_for(started.wait(), 1)
+            searched.set()
+            return [], 0
+
+        monkeypatch.setattr(route, "_catalogue_drive", drive)
+        monkeypatch.setitem(ll._FETCH, "webuycars", provider)
+        response = await api.get("/api/live-listings", headers=auth(tokens["b"]), params={
+            "source": "webuycars", "make": "Toyota", "model": "Hilux", "year": 2019, "submission_id": "sub-b"})
+        assert response.json()["car"]["drive"] == "4x4"
 
     run(monkeypatch, scenario)
 

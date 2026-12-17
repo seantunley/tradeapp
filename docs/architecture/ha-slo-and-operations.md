@@ -209,6 +209,10 @@ A [make ranking](../../backend/core/make_popularity.py) failure can leave Most t
 
 Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). Its row in `migrations`, `list-photo-front-quarter`, is a checkpoint: after each batch it keeps the last car scanned (`after`), the cars that failed (`failed`) and the running count (`cars`). A car that fails is logged; the next start retries only the failed cars and carries on from `after`, so no car that succeeded is read or encoded again (#1277 review). `done_at` is set when none is left failing. A failure leaves that car's earlier list photo in place and is logged; nothing on the request path waits for it.
 
+## Interpreting compact Operations reads (#1302)
+
+An empty client_performance.rows array on a wall or client_timings=false request is intentional. It cannot establish that the service is idle or healthy. Read Performance detail for the local timing distribution and keep the instance identifier with it. Continue to verify availability independently of the optional client sample.
+
 ## Revision history
 
 | Date | Change |

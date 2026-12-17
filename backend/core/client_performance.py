@@ -20,8 +20,10 @@ class Event(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     platform: Literal["web", "ios", "android"]
     kind: Literal["screen", "api", "navigation", "paint_approx", "phase"]
-    target: Literal["home", "submissions", "cover_queue", "cover_history", "vehicle", "changes", "vehicle_covers", "app_config", "auth_bootstrap", "cover_preview", "cover_detail", "cover_declined", "cover_home_history", "vehicle_media", "received_covers_batch", "change_wait", "history", "desk_access", "desk_receiving", "desk_giving", "market_search"]
-    cohort: Literal["first", "warm", "network", "bootstrap", "js_startup", "document_fcp", "first_authenticated", "background", "optional", "visible_loading", "image_load", "list_started", "list_joined"]
+    target: Literal["home", "submissions", "cover_queue", "cover_history", "vehicle", "changes", "vehicle_covers", "app_config", "auth_bootstrap", "cover_preview", "cover_detail", "cover_declined", "cover_home_history", "vehicle_media", "received_covers_batch", "change_wait", "history", "desk_access", "desk_receiving", "desk_giving", "market_search",
+                    "session_check", "home_analytics", "home_ticker", "cover_report", "owner_report", "gallery"]
+    cohort: Literal["first", "warm", "network", "bootstrap", "js_startup", "document_fcp", "first_authenticated", "background", "optional", "visible_loading", "image_load", "list_started", "list_joined",
+                    "pdf_headers", "pdf_ready", "viewer_load", "photo_wait"]
     outcome: Literal["ok", "failed", "cancelled", "refused"]
     ms: float = Field(ge=0, le=120000, allow_inf_nan=False)
     status_family: Literal["1xx", "2xx", "3xx", "4xx", "5xx", "no_response"] | None = None
@@ -36,6 +38,15 @@ class Event(BaseModel):
             raise ValueError("Only API measurements may report HTTP status")
         if self.kind == "phase" and self.cohort in ("first", "warm", "network"):
             raise ValueError("Phase measurements require a named phase")
+        report = self.target in ("cover_report", "owner_report")
+        if report or self.cohort in ("pdf_headers", "pdf_ready", "viewer_load"):
+            if not report or self.kind != "phase" or self.cohort not in ("pdf_headers", "pdf_ready", "viewer_load"):
+                raise ValueError("Report timings require a report stage and target")
+        if self.target == "gallery" or self.cohort == "photo_wait":
+            if self.target != "gallery" or self.kind != "phase" or self.cohort != "photo_wait":
+                raise ValueError("Photo wait requires a gallery selection")
+        if self.target in ("session_check", "home_analytics", "home_ticker") and self.kind != "api":
+            raise ValueError("These timings require an API request")
         return self
 
 class Batch(BaseModel):
@@ -44,6 +55,14 @@ class Batch(BaseModel):
 
 def enabled():
     return os.getenv("CLIENT_PERF_ENABLED", "").lower() == "true"
+
+
+def snapshot(*, detail: bool):
+    """Only the Performance panel needs to merge and transfer the per-dimension histograms."""
+    collecting = enabled()
+    return {"enabled": collecting, "scope": "local instance, sampled, last 15 minutes",
+            "rows": meter.summary(15) if collecting and detail else []}
+
 
 def admit(user_id: str, now=None):
     minute = int((time.time() if now is None else now) // 60)

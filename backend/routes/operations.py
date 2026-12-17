@@ -307,6 +307,7 @@ async def snapshot(
     topology_minutes: Annotated[Optional[int], Query(ge=1, le=ops_telemetry.WINDOW)] = None,
     workflows: bool = False,
     wall: bool = False,
+    client_timings: bool = True,
 ):
     response.headers["Cache-Control"] = "private, no-store"
     result = await collect()
@@ -368,8 +369,8 @@ async def snapshot(
             "backup_reporting": bool(os.getenv("OPS_BACKUP_STATUS_URL", "").strip() or os.getenv("RECOVERY_BUCKET")),
             "external_monitor": bool(os.getenv("OPS_EXTERNAL_MONITOR_URL", "").strip()),
         }
-        result["client_performance"] = {"enabled": client_performance.enabled(), "scope": "local instance, sampled, last 15 minutes",
-                                        "rows": [] if wall else client_performance.meter.summary(15)}
+        # Older callers still receive the detail. Other panels keep the sampling flag for workflow reuse.
+        result["client_performance"] = client_performance.snapshot(detail=client_timings and not wall)
         if database_timings:
             result["database_timings"] = ops_telemetry.database.summary()
     return result

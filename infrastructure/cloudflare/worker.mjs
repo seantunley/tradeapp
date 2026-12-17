@@ -368,6 +368,7 @@ export default {
       return unavailable("Visitor IP is unavailable.");
     }
 
+    const admissionStart = Date.now();
     const blocked = await enforceRateLimits(
       request,
       env,
@@ -418,13 +419,18 @@ export default {
         visitorIp
       );
 
+      const sent = Date.now();
       const response = await forward(upstream, env, publicUrl.pathname);
+      const received = Date.now();
 
       // Preserve upstream WebSocket handshakes.
       if (response.status === 101) return response;
 
       const headers = new Headers(response.headers);
 
+      // Fixed labels and elapsed times only. Keep streaming the original body.
+      // The origin interval includes the network and any eligible standby attempt.
+      headers.append("Server-Timing", `ta_admit;dur=${Math.max(0, sent - admissionStart)}, ta_upstream;dur=${Math.max(0, received - sent)}`);
       headers.set("Cache-Control", privatePhotoPolicy(publicUrl, request, response));
       headers.set("CDN-Cache-Control", "no-store");
       headers.set("Cloudflare-CDN-Cache-Control", "no-store");

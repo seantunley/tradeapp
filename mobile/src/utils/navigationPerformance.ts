@@ -54,7 +54,7 @@ export function beginNavigation(path: string, press: object) {
   const { ctrlKey, metaKey, shiftKey, altKey } = press as Partial<MouseEvent>;
   if (ctrlKey || metaKey || shiftKey || altKey) return;
   const target = navigationTarget(path);
-  attempts.begin(target === "home" || target === "submissions" ? target : null);
+  attempts.begin(target === "home" || target === "submissions" || target === "cover_queue" || target === "history" ? target : null);
 }
 export function takeNavigation(target: Target) { return PERF_ENABLED ? attempts.take(target) : null; }
 

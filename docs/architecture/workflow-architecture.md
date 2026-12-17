@@ -619,6 +619,10 @@ Give cover: a car opened from the feed starts on the photo its card shows (#1275
 
 No step or outcome changes. Before its push, a declined valuation ([admin submissions](../../backend/routes/admin_submissions.py)), an accepted cover ([deal](../../backend/routes/submission_edits.py)), a declined cover, a cover cancelled after a condition change ([condition covers](../../backend/core/condition_covers.py)) and an outside buyer's reply now each check the dealer's own switch (#1282); before, those pushes always went. Every push is also kept in the dealer's alerts ([notify_outbox](../../backend/core/notify_outbox.py), [start-up](../../backend/core/startup.py) carries the old choice over). Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
+## Building the visible cover list (#1302)
+
+Standing-only reads exclude concluded cars before card preparation. The visible list still follows the original offer sequence. Thumbnail sanitisation overlaps the report and standing-count reads, which run serially with one another. Both branches must succeed. This preserves transaction ordering and prevents an incomplete card from being presented as a confirmed result.
+
 ## Revision history
 
 | Date | Version | Change |

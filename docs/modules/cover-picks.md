@@ -1,5 +1,10 @@
 # Give cover preferences and recommendations
 
+## Reusing pictures across Home and Waiting (#1302)
+
+Home primes the same waiting and given thumbnail groups as Give Cover. Only image keys travel back to the server. It ranks, checks visibility and returns the current rows on every visit before reusing any matching picture. The client counts makes in one pass and retains the combined car index until the scoped lists change. A personalised visit still updates its own baseline and saved selections.
+
+
 This branch implements #1159 for cover agents on the Waiting tab. It changes discovery order. It grants no access to vehicles, prices or profile data.
 
 ```mermaid

@@ -250,6 +250,10 @@ The web app is served only by the static web Worker behind the gateway; `mobile/
 
 When a push arrives, the [service worker](../../mobile/public/sw.js) shows the generic notice as before and also posts `{type: "tradeapp-push"}` to every open window. The message carries nothing from the push. The app then reads its unread alert count (one small request). The notice still opens through `push/events/{id}`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
+## Phone navigation and image transfer (#1302)
+
+The gateway still prevents shared caching of private API data. The PWA reuses short-lived in-flight work in the page, with no new service worker cache. The active gallery can warm a second neighbouring photo on a reported fast web connection only after a real step and a ready selection. Save-Data, slow 2G and 2G disable speculative images. Check both an installed window and a browser tab after the next bundle update.
+
 ## Revision history
 
 | Date | Version | Change |
