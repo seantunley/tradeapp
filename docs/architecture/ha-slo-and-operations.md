@@ -196,7 +196,7 @@ The uptime workflow probes `UPTIME_WEB_URL` as set (the development gateway); it
 
 ## Give cover make discovery (#1280)
 
-A [make ranking](../../backend/core/make_popularity.py) failure can leave Most traded absent or stale. Check the Make popularity unavailable log and database latency before the hourly retry. API replicas may have different refresh times. This ordering is advisory. Both the catalogue and the saved choices remain usable without it.
+A [make ranking](../../backend/core/make_popularity.py) failure can leave Most traded absent or stale. Inspect `make_popularity` in Operations for the last attempt, last success, error and scheduled next pass. Check database latency if the query times out. Each active process retains its previous ranking until a successful refresh. Replicas can have different refresh times. Both the catalogue and the saved choices remain usable.
 
 ## Revision history
 

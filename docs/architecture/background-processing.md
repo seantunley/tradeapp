@@ -165,7 +165,7 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 
 ## Give cover make discovery (#1280)
 
-[The make popularity worker](../../backend/core/make_popularity.py) starts with the API background tasks and waits 30 seconds. It updates a process-local ordering once per 24 hours. Each worker process runs independently. The query has a 15-second timeout. A failure logs the error and retains the previous ordering for an hourly retry. No login or catalogue request waits for this task.
+[The make popularity worker](../../backend/core/make_popularity.py) registers as `make_popularity` through the [tracked job loop](../../backend/core/job_loop.py). Each active API process starts its first pass immediately in the background. After each attempt the loop waits 24 hours in normal mode or uses the shared daily wake in economy mode. The aggregate query has a 15-second timeout. A failed pass keeps the previous order and reports the failure to Operations. Login and catalogue requests never wait for the aggregate.
 
 ## Revision history
 

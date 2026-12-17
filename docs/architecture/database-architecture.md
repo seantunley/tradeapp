@@ -574,7 +574,7 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 
 ## Give cover make discovery (#1280)
 
-[The make popularity query](../../backend/core/make_popularity.py) groups non-draft, non-retracted submissions created in the last 90 days. It joins distinct recently viewed and non-cancelled covered submission IDs and reads the deal completion flag on each submission. Counts stay in SQL. A minimum of ten submissions across three dealerships limits sparse results. The query returns at most 100 names for alias resolution and catalogue filtering. No new table or index is needed.
+[The make popularity query](../../backend/core/make_popularity.py) groups non-draft, non-retracted submissions created in the last 90 days. It joins distinct recently viewed and non-cancelled covered submission IDs and reads the deal completion flag on each submission. The query applies the shared [make aliases](../../backend/core/cover_picks.py) before grouping. VW and Volkswagen therefore contribute to one vehicle count, one distinct dealership count and one popularity score. Counts stay in SQL. A minimum of ten submissions across three dealerships limits sparse results. The query returns at most 100 names for catalogue filtering. No new table or index is needed.
 
 ## Revision history
 
