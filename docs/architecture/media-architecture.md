@@ -175,6 +175,10 @@ The owner confirmed on 16 December 2026 that Cloudinary holds no files, and aske
 
 `mobile/src/utils/photoUploads.ts` sends a photo again after a definite 429 or 503 refusal once `Retry-After` has passed (at most twice, waits up to 60 seconds). Uncertain failures are never repeated. Fewer photos fall back to being sent whole at Submit on a busy server.
 
+## List photo and sign-in tab order (#1275, #1276)
+
+A car's list photo (`submissions.thumbnail`) is now made in the app's photo order, Front Quarter first (`core.storage.THUMBNAIL_SLOTS`), the photo every gallery opens on. Before, it was made from Front first, so a car opened from Give cover showed its card photo and then switched to Front Quarter. Cars made before the change get their list photo again once: `photo_store.refresh_list_photos` runs at start-up after the photo move, for cars whose stored photos include both Front and Front Quarter, from the Front Quarter display copy already stored (no original is read). It is recorded in `migrations` as `list-photo-front-quarter` when every car is done; a car that fails is logged and the next start tries again. Cost: one display copy read (about 100 KB) and one small write per affected car, once; new cars cost nothing extra.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -201,3 +205,4 @@ The owner confirmed on 16 December 2026 that Cloudinary holds no files, and aske
 | 2026-12-16 | 3.13 | Uploads and submissions store files before the sweep lock, behind a hold (#923). Only that section was checked. |
 | 2026-12-16 | 3.14 | Cloudinary removed (#148, in review). Only that section was checked. |
 | 2026-12-16 | 3.15 | Photo uploads retry after a definite refusal (#1023). Only that section was checked. |
+| 2026-12-17 | 3.16 | List photo is Front Quarter first, with a one-time refresh (#1275). Only this section was checked. |
