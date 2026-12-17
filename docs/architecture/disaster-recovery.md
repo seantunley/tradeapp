@@ -248,6 +248,8 @@ Use the Backup NOC frontend details to compare the latest reported archive with 
 
 Prioritise archive and verification failures over an isolated deployment failure. The latter warrants a warning and a separate drill retry. It cannot by itself open an Operations incident.
 
+For a recovered archive with a test still due (#1294), keep the last tested release as the recovery candidate. A cleared archive incident confirms only that the copy was readable. Choose **verify** for the new build, then compare its commit and digest against the archive before relying on it. Check the gateway separately if customers report availability problems.
+
 ## Verifying jobs on replacement hosts (#1192)
 
 After replacing a container, verify that the outgoing API handed over its open incidents. Compare the incoming job’s last success to the handover time. A sole replacement may confirm recovery for an unassigned handover on another host. Where another report remains, confirm ownership and inspect the old instance before considering manual retirement. A missing heartbeat by itself proves neither successful transfer nor recovery. Preserve incident history and check the once-only resolution event in the Operations store.
@@ -329,7 +331,8 @@ A database restored from before #1275 has no `list-photo-front-quarter` row, so 
 | 2026-12-16 | 3.31 | Containment from the Operations console (#96). Only this section was checked. |
 | 2026-12-16 | 3.32 | Web recovery without the Vercel route (#1265). Only this section was checked. |
 | 2026-12-17 | 3.33 | List photo refresh after a restore (#1275). Only this section was checked. |
-| 2026-12-17 | 3.34 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.34 | A recovered frontend archive clears separately from a pending restore test (#1294). Only this section was checked. |
+| 2026-12-17 | 3.35 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 
 ## Private cost dashboard · #1169

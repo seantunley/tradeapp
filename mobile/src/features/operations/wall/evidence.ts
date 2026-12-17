@@ -1,4 +1,5 @@
 import { type Evidence, type Event, reading } from "../diagnosticEvidence";
+import { isWebRecovery } from "../model";
 import { diagnosis, jobLabel } from "./diagnosis";
 import { jobFailed, ms, names, type Wall } from "./readings";
 
@@ -47,6 +48,9 @@ export function operationEvidence(w: Wall): Evidence {
   const guidance = diagnosis(service, w);
   const signal = w.banner.title;
   const tone = !w.live ? "unknown" : w.banner.tone === "red" ? "bad" : w.banner.tone === "green" ? "ok" : "unknown";
+  if (issue && isWebRecovery(service) && w.banner.target === "incident")
+    return { impact: service === "backup_web" ? "Recovery copy" : "Restore test", signal, tone, events,
+      detail: guidance.evidence, next: guidance.next, verify: guidance.verify };
   if (issue && !related) return {
     impact: "Remote incident", signal, tone, events, detail: "A different instance reported this incident. The check runs on the serving instance.",
     next: "Open the incident and compare its server with current readings.",

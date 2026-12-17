@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { formatDateTime, incidentAge, parseTime, type Issue } from "../model";
+import { formatDateTime, incidentAge, isWebRecovery, parseTime, type Issue } from "../model";
 import { runbookFor, runbookViews } from "../noc/runbooks";
 import { diagnosis, jobLabel } from "./diagnosis";
 import { colour, count, jobFailed, ms, names, type Wall } from "./readings";
@@ -137,7 +137,8 @@ export function IncidentDetails(props: DetailProps) {
   }
   const ack = f.operator && !!i.incidentId && !i.acknowledged && w.live;
   const stored = f.incidents.find((x) => x.id === i.incidentId);
-  const related = !i.handedOver && w.sameServer(i);
+  const sharedWeb = isWebRecovery(i.service);
+  const related = sharedWeb || (!i.handedOver && w.sameServer(i));
   const jobReading = i.jobId && (related || i.handedOver) ? f.jobs.find(job => job.id === i.jobId) : undefined;
   const guide = runbookFor(i.service);
   const view = guide.view === "security" ? null : guide.view;
@@ -214,7 +215,9 @@ export function IncidentDetails(props: DetailProps) {
               {i.alert === "sent" && <Note>Send recorded. Confirm receipt with the on-call operator.</Note>}
               {i.alert === "not sent" && <Note tone="amber">No send recorded. Check alert settings and the outbox before assuming someone was notified.</Note>}
               {i.alert && i.alert !== "sent" && <Jump id="alert" title="Check alert delivery" icon="BellRing" open={open} />}
-              {i.handedOver && <Note tone="amber">Server handover recorded. Check the replacement server for a fresh reading.</Note>}
+              {i.handedOver && <Note tone="amber">{sharedWeb
+                ? "A previous server reported this. Check the shared receipts in Backup diagnostics."
+                : "Server handover recorded. Check the replacement server for a fresh reading."}</Note>}
             </>
           )}
           {!related && (
@@ -269,7 +272,7 @@ export function IncidentDetails(props: DetailProps) {
               Recovery has not been confirmed since {formatDateTime(i.unconfirmedSince)} SAST.
             </Note>
           )}
-          {related && (
+          {related && !sharedWeb && (
             <Part title="Compare the evidence">
               <Links>
                 {checks.map((r) => (

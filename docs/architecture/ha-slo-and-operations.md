@@ -168,6 +168,8 @@ Backup point age and task duration have separate thresholds from web service hea
 
 Use the Cloudflare gateway probe for public availability. Use the AWS archive report and matching verification digest for frontend recovery. The retired deployment inventory no longer supplies observations or clears an incident. If the gateway works while the archive fails, investigate the archive job before considering a rollback.
 
+Track frontend copy failures and restore test failures separately (#1294). The collector reads both reports every 15 minutes. Two successful archive readings can resolve the copy incident while Backup still requests a test for the new release. An absent or mismatched test provides no recovery evidence for a failed restore test. During server handover, use the last observation time and shared Backup diagnostics to distinguish an earlier report from a new failure.
+
 The recovery collector checks S3 request metrics every five minutes when a filter is configured. A successful query with no samples can occur after activation or during quiet periods. Check the filter name, last collection time and AWS reporting interval before diagnosing a failed copy. Storage samples arrive daily. The last retention scan is a separate inventory with different accounting.
 
 Every 15 minutes the development collector reads the frontend reports. Operations accepts two distinct observations up to 30 minutes apart, allowing polling delays. Longer gaps start a new count. A drill-only warning has no effect on the health of the stored release.
@@ -231,6 +233,7 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-16 | Uptime and catalogue without Vercel (#1265). Only this section was checked. |
 | 2026-12-17 | One-time list photo refresh (#1275). Only this section was checked. |
 | 2026-12-17 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
+| 2026-12-17 | Frontend copy and restore test incidents are tracked separately (#1294). Only this section was checked. |
 | 2026-12-17 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
 
 

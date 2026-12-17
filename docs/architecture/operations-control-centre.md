@@ -478,7 +478,9 @@ The existing recovery probe remains in Operations for continuity. The separate b
 
 ## Frontend archive incidents (#1176)
 
-`backup_web` uses a 30-minute window for the 15-minute collector. Operations requires two distinct failures to open and two distinct healthy readings to clear. Re-reading the same receipt snapshot cannot advance the counter. Trouble on the isolated drill site stays in the Backup NOC.
+The [backup collector](../../backend/core/backup_monitor.py) reports archive health under the existing `backup_web` key and restore evidence under `backup_web_verify` (#1294). Both use a 30-minute window for the 15-minute collector. Two distinct failures open an incident and two distinct successes clear it. Repeated snapshots do not advance the count. An unknown result breaks the relevant streak. A replacement server can resolve a handed-over archive incident through the normal shared incident lifecycle, including one resolution event.
+
+The Operations wall dates an earlier report awaiting confirmation and directs operators to the shared Backup diagnostics. The archive check can pass while restore proof is outstanding. The restore incident requires a passing test for the same commit and digest within eight days. A test still running after 20 minutes without a final receipt is a failure. The isolated drill stays in the Backup NOC. None of these signals measures live site availability.
 
 ## Desktop investigation views · #1180
 
@@ -612,6 +614,7 @@ flowchart TD
 | 2026-12-16 | 3.36 | Telemetry catches explained (#323). Only this section was checked. |
 | 2026-12-16 | 3.37 | Vercel release list and cost row removed (#1265). Only this section was checked. |
 | 2026-12-17 | 3.38 | Added the desktop NOC response standard, diagnostic strip and recovery verification flow (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
+| 2026-12-17 | 3.39 | `backup_web` reports archive health and `backup_web_verify` restore evidence; handed-over web incidents show their last observation (#1294, [PR #1295](https://github.com/seantunley/tradeapp/pull/1295)). |
 
 
 ## Private cost dashboard · #1169

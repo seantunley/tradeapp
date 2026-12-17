@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from core import backup_aws as aws, backup_monitor as monitor, backup_providers as sources, backup_store as db
-from core import ops_alerts
+from core import ops_alerts, ops_lifecycle
 from core.auth import require_admin
 from routes import backup_noc as noc
 
@@ -307,12 +307,13 @@ def test_frontend_receipts_are_read_only_and_bound_to_release(monkeypatch):
             read()
 
 
-def test_frontend_incident_opens_and_clears_across_delayed_polls():
+@pytest.mark.parametrize("tested", [True, False])
+def test_frontend_incident_opens_and_clears_across_delayed_polls(tested):
     evidence = ops_alerts.Evidence()
     period = monitor.INTERVAL["web"] + 60
     failed = {"archive_status": "failed"}
     recovered = dict(archive_status="passed", verify_status="passed", verify_at=NOW,
-                     archive_commit="c", verify_commit="c", archive_digest="d", verify_digest="d",
+                     archive_commit="c", verify_commit="c" if tested else "previous", archive_digest="d", verify_digest="d",
                      deploy_status="failed")
 
     def observe(elapsed, collected, data):
@@ -333,3 +334,83 @@ def test_frontend_incident_opens_and_clears_across_delayed_polls():
     # A long collector gap must break the evidence chain.
     assert observe(4*period, 4*period, failed) == (False, False)
     assert observe(6*period, 6*period, failed) == (False, False)
+
+
+def test_archive_and_verification_need_their_own_evidence():
+    passed = dict(archive_status="passed", archive_commit="new", archive_digest="digest")
+
+    def readings(data, code="ok", age=0):
+        values = {"web": {"at": NOW-age, "code": code, "data": data}}
+        return {p["id"]: p["status"] for p in monitor.signals(values, NOW) if p["id"].startswith("backup_web")}
+
+    archive_only = {"backup_web": "healthy"}
+    assert readings(passed) == archive_only
+    assert readings(dict(passed, verify_status="started", verify_at=NOW)) == archive_only
+    verified = dict(passed, verify_status="passed", verify_at=NOW, verify_commit="new", verify_digest="digest")
+    assert readings(verified) == {**archive_only, "backup_web_verify": "healthy"}
+    assert readings(dict(verified, verify_digest="previous")) == archive_only
+    assert readings(dict(verified, verify_at=NOW-9*86400)) == archive_only
+    for receipt in [dict(verify_status="failed"), dict(verify_status="started", verify_at=NOW-1201)]:
+        assert readings({**passed, **receipt}) == {**archive_only, "backup_web_verify": "failed"}
+        assert readings(dict(receipt, archive_status="failed")) == {
+            "backup_web": "failed", "backup_web_verify": "failed"}
+    assert readings(dict(verified, archive_status="started", archive_at=NOW)) == {}
+    assert readings(dict(verified, archive_status="started", archive_at=NOW-1201)) == {"backup_web": "failed"}
+    assert readings({}) == {"backup_web": "failed"}
+    assert readings(verified, "disabled") == {}
+    assert readings(verified, "denied") == {"backup_web": "failed"}
+    assert readings(verified, age=2000) == {"backup_web": "failed"}
+
+
+def test_pending_or_mismatched_test_breaks_verification_streak_but_not_archive_recovery():
+    evidence = ops_alerts.Evidence()
+    verified = dict(archive_status="passed", archive_commit="c", archive_digest="d",
+                    verify_status="passed", verify_commit="c", verify_digest="d", verify_at=NOW)
+
+    def observe(offset, **changes):
+        values = {"web": {"at": NOW+offset, "code": "ok", "data": {**verified, **changes}}}
+        probes = monitor.signals(values, NOW+offset)
+        with patch.object(ops_alerts, "time") as clock:
+            clock.monotonic.return_value = offset
+            opened, closed = evidence.update(*ops_alerts.evaluate(db={}, api={}, jobs=[], flows=[], th={}, probes=probes))
+        return {item["service"] for item in opened}, set(closed)
+
+    assert observe(0, verify_status="failed") == (set(), set())
+    assert observe(960, verify_status="failed") == ({"backup_web_verify"}, {"backup_web"})
+    assert observe(1920) == (set(), {"backup_web"})
+    assert observe(1980, verify_commit="other") == (set(), {"backup_web"})
+    assert observe(2040) == (set(), {"backup_web"})
+    assert observe(3000) == (set(), {"backup_web", "backup_web_verify"})
+
+
+@pytest.mark.skipif(not os.getenv("BACKUP_TEST_PORT"), reason="requires disposable Operations PostgreSQL")
+def test_handed_over_archive_recovers_while_latest_build_awaits_a_test():
+    async def check():
+        conn = await asyncpg.connect(host="127.0.0.1", user="tradeapp_ops_app", database="tradeapp_ops",
+                                     port=int(os.environ["BACKUP_TEST_PORT"]))
+        transaction = conn.transaction()
+        await transaction.start()
+        try:
+            incident = await ops_lifecycle.raise_(conn, "old", {
+                "service": "backup_web", "severity": "P2", "message": "Backup NOC · web · Frontend archive failed"})
+            await ops_lifecycle.hand_over(conn, ["old"], "system", "release")
+            evidence = ops_alerts.Evidence()
+            data = dict(archive_status="passed", archive_commit="new", archive_digest="new",
+                        verify_status="passed", verify_commit="previous", verify_digest="previous", verify_at=NOW)
+            for index, offset in enumerate((0, 0, 960, 960)):
+                now = NOW + offset
+                values = {"web": {"at": now, "code": "ok", "data": data}}
+                assert monitor.issues(values, now)["web"]["problem"] == "Latest build awaits a restore test"
+                probes = monitor.signals(values, now)
+                _, cleared = evidence.update(*ops_alerts.evaluate(db={}, api={}, jobs=[], flows=[], th={}, probes=probes))
+                if "backup_web" in cleared:
+                    await ops_lifecycle.clear(conn, "new", "backup_web")
+                assert await conn.fetchval("SELECT resolved_at IS NOT NULL FROM ops.incidents WHERE id=$1",
+                                           incident) == (index >= 2)
+            assert await conn.fetchval("""SELECT count(*) FROM ops.alert_events
+                WHERE incident_id=$1 AND kind='resolved'""", incident) == 1
+        finally:
+            await transaction.rollback()
+            await conn.close()
+
+    asyncio.run(check())
