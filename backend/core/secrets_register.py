@@ -225,7 +225,7 @@ ENTRIES: tuple = (
            "Proves a request reached the API through the Cloudflare Worker. The Worker and the API must hold the same "
            "value.",
            ("railway", "cloudflare"),
-           "Set the new value on the Worker and on Railway together; a mismatch refuses every request while "
+           "Set the new value on both Workers (the gateway and tradeapp-outside-dev, the buyer confirmation) and on Railway together; a mismatch refuses every request while "
            "TRADEAPP_ORIGIN_MODE enforces it. Steps: docs/cloudflare-origin-rollout.md.",
            variables=("TRADEAPP_ORIGIN_SECRET",), also=("TRADEAPP_ORIGIN_MODE",), worker=("TRADEAPP_ORIGIN_SECRET",),
            provider="Cloudflare"),

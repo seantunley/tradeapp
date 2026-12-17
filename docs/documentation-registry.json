@@ -12,7 +12,9 @@
         "backend/routes/outside_fonts/**",
         "mobile/src/redesign/ExternalDealers.tsx",
         "mobile/src/redesign/outsideMetrics.ts",
-        "mobile/app/(app)/external-dealers.tsx"
+        "mobile/app/(app)/external-dealers.tsx",
+        "infrastructure/cloudflare/outside-guest/worker.mjs",
+        "infrastructure/cloudflare/outside-guest/wrangler.toml"
       ]
     },
     {
