@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
 from typing import Dict, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from models.registration import DealershipUpdate
 from pydantic import BaseModel, Field
@@ -227,19 +226,22 @@ async def update_notification_preferences(
 
 # ============ The alert centre (#449) ============
 @router.get("/alerts")
-async def list_alerts(before: Optional[datetime] = None, current: dict = Depends(get_current_user)):
-    """The caller's alerts, newest first, 30 at a time (`before`: the last one's `created_at`), and the unread count."""
+async def list_alerts(before: Optional[str] = Query(None, max_length=200), current: dict = Depends(get_current_user)):
+    """The caller's alerts about the dealerships they reach now, newest first, 30 at a time, and the unread count.
+    `next` is the cursor for the following page (`before`), or null on the last one."""
     from core import alerts
-    items = await alerts.page(current["id"], before)
-    return {"items": items, "unread": await alerts.unread(current["id"]),
-            "more": len(items) == alerts.PAGE}
+    from core.tenancy import dealership_scope
+    scope = await dealership_scope(current)  # one lookup for the request
+    items, nxt = await alerts.page(current["id"], scope, before)
+    return {"items": items, "unread": await alerts.unread(current["id"], scope), "next": nxt}
 
 
 @router.get("/alerts/unread")
 async def unread_alerts(current: dict = Depends(get_current_user)):
     """One count, for the badge: read when the app opens, comes back to the front, or receives a push."""
     from core import alerts
-    return {"unread": await alerts.unread(current["id"])}
+    from core.tenancy import dealership_scope
+    return {"unread": await alerts.unread(current["id"], await dealership_scope(current))}
 
 
 class AlertsRead(BaseModel):
@@ -250,8 +252,10 @@ class AlertsRead(BaseModel):
 async def read_alerts(body: AlertsRead, current: dict = Depends(get_current_user)):
     """Mark the given alerts read (at most 100), or every unread one; only the caller's own. Returns the unread count."""
     from core import alerts
-    await alerts.mark_read(current["id"], body.ids)
-    return {"unread": await alerts.unread(current["id"])}
+    from core.tenancy import dealership_scope
+    scope = await dealership_scope(current)
+    await alerts.mark_read(current["id"], scope, body.ids)
+    return {"unread": await alerts.unread(current["id"], scope)}
 
 
 # ============ The dealer's dealership ============

@@ -65,7 +65,7 @@ async def cancel_covers(sub, covers, revision, now, what="condition", link_id=No
                    "Check the vehicle again before giving a new cover.")
         await notify_outbox.enqueue(key + ":push", "push", [user["id"]], {
             "title": f"Vehicle {what} changed", "message": message, "action_url": path,
-            "kind": "lost", "pref": "cover_lost",
+            "kind": "lost", "pref": "cover_lost", "dealership_id": cover.get("agent_dealership_id"),
         })
         if notifications.enabled():  # the branded email through the notification layer (#1130 part C)
             await notifications.email("cover_cancelled_condition", user_id=user["id"], key=key + ":email.v2",

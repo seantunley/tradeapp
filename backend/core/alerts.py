@@ -3,7 +3,15 @@ switches say (owner, 17 Dec 2026: a switch stops the push and the email, never t
 Alerts panel, with an unread count.
 
 One row per dealer per notice. Its key is the notice's own key where it has one (the outbox key, or the car for a
-saved-search match), so a retry or a second copy never adds a second alert."""
+saved-search match), so a retry or a second copy never adds a second alert.
+
+Each row names the dealership its news is about (`dealership_id`: the car's dealership for news to its owner, the
+covering dealer's dealership for news about their cover). A dealer sees only the rows about dealerships they reach now,
+so one who loses a branch loses its alerts too, as with notifications.recipients.reaches (review of #1288).
+
+Reads are done by Postgres (review of #1288): `k` is the row's UTC time (fixed-width ISO text) then its id, one string
+that is the 90-day cutoff, the newest-first order and the page cursor together, so the count is a SQL count and a page
+is a sorted, limited read with only the shown fields. Ties at one instant still page in a fixed order."""
 from __future__ import annotations
 
 import secrets
@@ -18,6 +26,11 @@ from core.db import db
 COLL = "alerts"
 KEEP_DAYS = 90
 PAGE = 30
+Scope = Optional[frozenset]  # tenancy.dealership_scope: None is every dealership, otherwise the ones reached
+
+
+def _stamp(at: datetime) -> str:
+    return at.astimezone(timezone.utc).isoformat(timespec="microseconds")  # fixed width: text order is time order
 
 
 async def _coll():
@@ -27,55 +40,76 @@ async def _coll():
     return db[COLL]
 
 
-def _mine(user_id: str) -> dict:
-    """The caller's alerts inside the 90 days. Every read and the read-marking use it, so the count and the list agree
-    even before the purge has run."""
-    return {"user_id": user_id, "created_at": {"$gte": datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)}}
+def _mine(user_id: str, scope: Scope, before: Optional[str] = None) -> Optional[dict]:
+    """The caller's alerts inside the 90 days, about dealerships they reach now. None when they reach none. Every read
+    and the read-marking use it, so the count and the list agree even before the purge has run."""
+    if scope is not None and not scope:
+        return None
+    k = {"$gte": _stamp(datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS))}
+    if before:
+        k["$lt"] = before
+    query = {"user_id": user_id, "k": k}
+    if scope is not None:
+        query["dealership_id"] = {"$in": sorted(scope)}
+    return query
 
 
 async def record(user_ids: Iterable[str], data: dict, key: Optional[str] = None) -> None:
-    """Keep one alert per dealer. Inside a caller's transaction it is a savepoint: it commits with the change."""
+    """Keep one alert per dealer. Inside a caller's transaction it is a savepoint: it commits with the change.
+    `data["dealership_id"]` names the dealership the news is about; without it, each dealer's home dealership."""
     title = data.get("title")
-    if not title:
+    ids = sorted({u for u in user_ids if u})
+    if not title or not ids:
         return
     key = key or secrets.token_urlsafe(12)  # a direct send has no key of its own, and is never retried
     now = datetime.now(timezone.utc)  # a datetime: the 90-day expiry reads it
+    about = data.get("dealership_id")
+    homes = {} if about else {u["id"]: u.get("dealership_id") for u in await db.users.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "dealership_id": 1}).to_list(len(ids))}
     coll = await _coll()
-    for uid in sorted({u for u in user_ids if u}):
+    for uid in ids:
         aid = f"{uid}:{key}"
         try:
             async with docstore.transaction(db):
                 await coll.insert_one({
-                    "_id": aid, "id": aid, "user_id": uid, "kind": data.get("kind") or "update", "title": title,
+                    "_id": aid, "id": aid, "user_id": uid, "dealership_id": about or homes.get(uid),
+                    "kind": data.get("kind") or "update", "title": title,
                     "message": data.get("message") or data.get("body") or "", "action_url": data.get("action_url"),
-                    "created_at": now, "read": False})
+                    "created_at": now, "k": _stamp(now) + "|" + aid, "read": False})
         except DuplicateKeyError:
             pass
 
 
-async def unread(user_id: str) -> int:
-    return await (await _coll()).count_documents({**_mine(user_id), "read": False})
+async def unread(user_id: str, scope: Scope) -> int:
+    query = _mine(user_id, scope)
+    return await (await _coll()).count_documents({**query, "read": False}) if query else 0
 
 
-_FIELDS = {"_id": 0, "id": 1, "kind": 1, "title": 1, "message": 1, "action_url": 1, "created_at": 1, "read": 1}
+_FIELDS = {"_id": 0, "id": 1, "kind": 1, "title": 1, "message": 1, "action_url": 1, "created_at": 1, "read": 1, "k": 1}
 
 
-async def page(user_id: str, before: Optional[datetime] = None) -> list[dict]:
-    """The newest alerts first, PAGE at a time; `before` is the last one's `created_at` from the previous page."""
-    query = _mine(user_id)
-    if before:
-        query["created_at"]["$lt"] = before
-    items = await (await _coll()).find(query, _FIELDS).sort("created_at", -1).limit(PAGE).to_list(PAGE)
+async def page(user_id: str, scope: Scope, before: Optional[str] = None) -> tuple[list[dict], Optional[str]]:
+    """The newest alerts first, PAGE at a time, and the cursor for the next page (None when this is the last).
+    `before` is the previous page's cursor."""
+    query = _mine(user_id, scope, before)
+    if not query:
+        return [], None
+    items = await (await _coll()).find(query, _FIELDS).sort("k", -1).limit(PAGE + 1).to_list(PAGE + 1)
+    items, nxt = items[:PAGE], (items[PAGE - 1]["k"] if len(items) > PAGE else None)
     for i in items:  # stored in UTC; said so, so the app shows SAST
+        i.pop("k", None)
         at = i.get("created_at")
         if isinstance(at, datetime):
             i["created_at"] = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).isoformat()
-    return items
+    return items, nxt
 
 
-async def mark_read(user_id: str, ids: Optional[list[str]] = None) -> None:
-    """The ones given, or every unread one. Only the caller's own: the user is part of the filter."""
-    query = {**_mine(user_id), "read": False}
+async def mark_read(user_id: str, scope: Scope, ids: Optional[list[str]] = None) -> None:
+    """The ones given, or every unread one. Only the caller's own, about dealerships they reach now."""
+    query = _mine(user_id, scope)
+    if not query:
+        return
+    query["read"] = False
     if ids is not None:
         query["id"] = {"$in": ids}
     await (await _coll()).update_many(query, {"$set": {"read": True}})

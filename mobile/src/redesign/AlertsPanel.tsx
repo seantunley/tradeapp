@@ -15,6 +15,7 @@ import Search from "lucide-react-native/icons/search";
 import User from "lucide-react-native/icons/user";
 import X from "lucide-react-native/icons/x";
 
+import { authGeneration } from "@/src/context/authGeneration";
 import { loadAlerts, markRead, useUnreadCount, type Alert } from "@/src/features/alerts/alerts";
 import { parseTime, sastDate, sastParts } from "@/src/utils/sast";
 import { dayMonth } from "./format";
@@ -69,25 +70,26 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
 }) {
   const router = useRouter();
   const [items, setItems] = useState<Alert[]>([]);
-  const [more, setMore] = useState(false);
+  const [next, setNext] = useState<string | null>(null);  // the server's cursor for older alerts
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [older, setOlder] = useState(false);
   const unreadTotal = useUnreadCount();
   const opener = useRef<Element | null>(typeof document !== "undefined" ? document.activeElement : null);
   const headRef = useRef<View>(null);
 
-  const load = useCallback(async () => {
-    setState("loading");
-    try {
-      const r = await loadAlerts();
+  /** The first page; its answer is dropped if someone else signed in meanwhile (review of #1288). */
+  const load = useCallback(() => {
+    const gen = authGeneration();
+    return loadAlerts().then(r => {
+      if (gen !== authGeneration()) return;
       setItems(r.items);
-      setMore(r.more);
+      setNext(r.next);
       setState("ready");
-    } catch {
-      setState("error");
-    }
+    }, () => { if (gen === authGeneration()) setState("error"); });
   }, []);
   useEffect(() => { void load(); }, [load]);
+  /** A failed mark-read: show the server's state again, unless the session has changed since (review of #1288). */
+  const reloadIfSame = (gen: number) => () => { if (gen === authGeneration()) void load(); };
 
   useEffect(() => {  // Esc closes; the focus starts on the heading and goes back to the opener afterwards
     if (Platform.OS !== "web") return;
@@ -101,9 +103,9 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
   const showOlder = async () => {
     setOlder(true);
     try {
-      const r = await loadAlerts(items[items.length - 1]?.created_at);
+      const r = await loadAlerts(next);
       setItems(list => [...list, ...r.items.filter(i => !list.some(j => j.id === i.id))]);
-      setMore(r.more);
+      setNext(r.next);
     } catch {
       // silent-ok: the button stays, to try again
     } finally {
@@ -114,7 +116,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
   const open = (a: Alert) => {
     if (!a.read) {
       setItems(list => list.map(i => i.id === a.id ? { ...i, read: true } : i));
-      void markRead([a.id]).catch(() => void load());  // failed: show the server's state again
+      void markRead([a.id]).catch(reloadIfSame(authGeneration()));
     }
     if (a.action_url && a.action_url.startsWith("/") && !a.action_url.startsWith("//")) {
       onClose();
@@ -124,7 +126,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
 
   const readAll = () => {
     setItems(list => list.map(i => ({ ...i, read: true })));
-    void markRead().catch(() => void load());  // as above
+    void markRead().catch(reloadIfSame(authGeneration()));
   };
 
   const groups: [string, Alert[]][] = [];
@@ -159,8 +161,10 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
           {state === "loading" ? <Text style={s.note}>Loading alerts…</Text> : null}
           {state === "error" ? (
             <View style={s.note}>
-              <Text style={s.noteText}>Your alerts couldn't load.</Text>
-              <Pressable role="button" onPress={() => void load()}><Text style={s.link}>Try again</Text></Pressable>
+              <Text style={s.noteText}>{"Your alerts couldn't load."}</Text>
+              <Pressable role="button" onPress={() => { setState("loading"); void load(); }}>
+                <Text style={s.link}>Try again</Text>
+              </Pressable>
             </View>
           ) : null}
           {state === "ready" && !items.length ? (
@@ -174,7 +178,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
               {rows.map(a => <Row key={a.id} a={a} onOpen={open} />)}
             </View>
           ))}
-          {more ? (
+          {next ? (
             <Pressable role="button" testID="alerts-older" disabled={older} onPress={() => void showOlder()} style={s.older}>
               <Text style={s.link}>{older ? "Loading…" : "Show older alerts"}</Text>
             </Pressable>

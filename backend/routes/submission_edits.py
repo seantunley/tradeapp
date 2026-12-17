@@ -338,7 +338,7 @@ async def _settle_covers(sub: dict, prev: dict, deal: dict) -> None:
         "message": f"{title or sub.get('reference') or 'A vehicle you covered'} is yours at "
                    f"R{(deal.get('sale_price_zar') or winner.get('price_zar') or 0):,}. Call the dealer to arrange it.",
         "action_url": f"/cover/{sub_id}",  # the car itself: it opens for the agent who covered it
-        "kind": "accepted", "pref": "cover_accepted",
+        "kind": "accepted", "pref": "cover_accepted", "dealership_id": winner.get("agent_dealership_id"),
     })
     await notifications.email("cover_won", user_id=winner["agent_user_id"], dealership_id=winner.get("agent_dealership_id"),
                               key=f"cover-accepted:{now}:{deal.get('updated_at')}", data={

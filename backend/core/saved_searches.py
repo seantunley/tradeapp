@@ -171,8 +171,11 @@ async def queue_alerts(sub_id: str) -> int:
         user = await db.users.find_one({"id": s["user_id"]}, WITHOUT_PHOTOS)
         if not await may_see(user, sub):
             continue
+        # Opens the matching car itself, not the whole feed (review of #1288). The news is the dealer's own (their
+        # search), so it is filed under their home dealership: moving away from it ends the alert too.
         await alerts.record([user["id"]], {"title": f"New match · {s['name']}", "message": _car_title(sub),
-                                           "action_url": "/cover", "kind": "match"}, key="search:" + sub_id)
+                                           "action_url": f"/cover/{sub_id}", "kind": "match",
+                                           "dealership_id": user.get("dealership_id")}, key="search:" + sub_id)
         if not await filter_recipients_by_pref([user["id"]], PREF):
             continue  # switched off: the alert stays, no message
         for channel in dict.fromkeys(channels_of(s)):
@@ -215,7 +218,8 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
     if channel == "push":
         from core import notify_outbox
         import push_direct
-        data = {"title": f"New match · {name}", "message": car, "action_url": "/cover", "kind": "match"}  # alert kept at scan
+        data = {"title": f"New match · {name}", "message": car, "action_url": f"/cover/{sub['id']}",
+                "kind": "match"}  # the alert was kept at the scan
         result = await push_direct.send(db, [user["id"]], data, tokens=payload.get("tokens"))
         if result and result.get("retry"):
             raise notify_outbox.Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})

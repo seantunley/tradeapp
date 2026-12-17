@@ -7,14 +7,16 @@ import { Text } from "react-native";
 const mockCalls: { path: string; body?: string }[] = [];
 let mockPages: Record<string, any> = {};
 let mockReadFails = false;
+let mockReadHold: Promise<void> | null = null;
 const mockApi = jest.fn(async (path: string, opts?: { body?: string }): Promise<any> => {
   mockCalls.push({ path, body: opts?.body });
   if (path === "/api/alerts/read") {
+    if (mockReadHold) await mockReadHold;
     if (mockReadFails) throw new Error("offline");
     return { unread: 0 };
   }
   if (path === "/api/alerts/unread") return { unread: 4 };
-  return mockPages[path] ?? { items: [], unread: 0, more: false };
+  return mockPages[path] ?? { items: [], unread: 0, next: null };
 });
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, opts?: any) => mockApi(path, opts) }));
 const mockPush = jest.fn();
@@ -23,6 +25,7 @@ jest.mock("@/src/redesign/Layer", () => ({ Layer: ({ children }: any) => childre
 
 import { AlertsPanel, dayLabel } from "@/src/redesign/AlertsPanel";
 import { refreshUnread, useUnreadAlerts } from "@/src/features/alerts/alerts";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const at = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
 const A = (id: string, over: object) => ({ id, kind: "cover", title: id, message: "m " + id, action_url: "/vehicle/s1",
@@ -33,6 +36,7 @@ beforeEach(() => {
   mockPush.mockClear();
   mockPages = {};
   mockReadFails = false;
+  mockReadHold = null;
 });
 
 describe("alert centre (#449)", () => {
@@ -45,9 +49,9 @@ describe("alert centre (#449)", () => {
 
   test("lists, opens one, marks all read and loads older ones", async () => {
     const first = [A("New cover", {}), A("Declined", { kind: "lost", read: true, action_url: "https://evil.example/x" })];
-    mockPages["/api/alerts"] = { items: first, unread: 1, more: true };
-    mockPages[`/api/alerts?before=${encodeURIComponent(first[1].created_at)}`] =
-      { items: [A("Old", { created_at: at(5 * 86_400_000), read: true })], unread: 1, more: false };
+    mockPages["/api/alerts"] = { items: first, unread: 1, next: "cursor 1|x" };
+    mockPages[`/api/alerts?before=${encodeURIComponent("cursor 1|x")}`] =
+      { items: [A("Old", { created_at: at(5 * 86_400_000), read: true })], unread: 1, next: null };
     const onClose = jest.fn();
     await render(<AlertsPanel desk left={200} onClose={onClose} onProfile={() => undefined} />);
     await act(async () => {});
@@ -69,7 +73,7 @@ describe("alert centre (#449)", () => {
   });
 
   test("mark all read, and the empty state", async () => {
-    mockPages["/api/alerts"] = { items: [A("One", {}), A("Two", {})], unread: 2, more: false };
+    mockPages["/api/alerts"] = { items: [A("One", {}), A("Two", {})], unread: 2, next: null };
     const view = await render(<AlertsPanel desk={false} left={0} onClose={() => undefined} onProfile={() => undefined} />);
     await act(async () => {});
     await act(async () => { fireEvent.press(screen.getByTestId("alerts-read-all")); });
@@ -77,7 +81,7 @@ describe("alert centre (#449)", () => {
     expect(screen.queryAllByTestId("alert-unread-dot")).toHaveLength(0);
     expect(screen.queryByTestId("alerts-read-all")).toBeNull();
     await view.unmount();
-    mockPages["/api/alerts"] = { items: [], unread: 0, more: false };
+    mockPages["/api/alerts"] = { items: [], unread: 0, next: null };
     await render(<AlertsPanel desk={false} left={0} onClose={() => undefined} onProfile={() => undefined} />);
     await act(async () => {});
     expect(screen.getByTestId("alerts-empty")).toBeTruthy();
@@ -86,7 +90,7 @@ describe("alert centre (#449)", () => {
   test("an unread alert past the first page still offers Mark all read; a failed write shows the server's state", async () => {
     // The newest 30 are read; the 31st (not loaded) is unread, so the server's total is 1.
     const page = Array.from({ length: 30 }, (_, i) => A("R" + i, { read: true }));
-    mockPages["/api/alerts"] = { items: page, unread: 1, more: true };
+    mockPages["/api/alerts"] = { items: page, unread: 1, next: "c" };
     await render(<AlertsPanel desk left={200} onClose={() => undefined} onProfile={() => undefined} />);
     await act(async () => {});
     expect(screen.queryAllByTestId("alert-unread-dot")).toHaveLength(0);
@@ -102,6 +106,25 @@ describe("alert centre (#449)", () => {
     mockReadFails = false;
     await act(async () => { fireEvent.press(screen.getByTestId("alerts-read-all")); });
     expect(screen.queryByTestId("alerts-read-all")).toBeNull();
+  });
+
+  test("a mark-read that fails after another sign-in neither restores the old count nor reloads", async () => {
+    mockPages["/api/alerts"] = { items: [A("Mine", {})], unread: 1, next: null };
+    function Shown() { return <Text testID="n">{String(useUnreadAlerts())}</Text>; }
+    await render(<><Shown /><AlertsPanel desk left={200} onClose={() => undefined} onProfile={() => undefined} /></>);
+    await act(async () => {});
+    let release!: () => void;
+    mockReadHold = new Promise<void>(r => { release = r; });
+    mockReadFails = true;
+    await act(async () => { fireEvent.press(screen.getByTestId("alerts-read-all")); });
+    const lists = mockCalls.filter(c => c.path === "/api/alerts").length;
+    mockPages["/api/alerts"] = { items: [], unread: 0, next: null };
+    await act(async () => { bumpAuthGeneration(); });  // someone else signs in; their badge is read afresh
+    expect(mockCalls.at(-1)?.path).toBe("/api/alerts/unread");
+    await act(async () => { release(); });              // the old request now fails
+    // the new session's count, not the old 1 (outside the modal panel, so hidden from default queries)
+    expect(screen.getByTestId("n", { includeHiddenElements: true }).props.children).toBe("4");
+    expect(mockCalls.filter(c => c.path === "/api/alerts").length).toBe(lists);  // no reload for the old session
   });
 
   test("the badge reads one small count", async () => {

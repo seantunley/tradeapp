@@ -376,7 +376,7 @@ async def admin_decline(
         await send_push_gated([sub["dealer_id"]], "valuation_declined", data={
             "title": "Valuation Update",
             "message": f"We're unable to make an offer on your {sub.get('year')} {sub.get('make_name')} {sub.get('model_name')}.",
-            "action_url": f"/vehicle/{sub_id}", "kind": "valuation",
+            "action_url": f"/vehicle/{sub_id}", "kind": "valuation", "dealership_id": sub.get("dealership_id"),
         })
     except Exception as e:
         logger.warning(f"Push failed (non-blocking): {e}")

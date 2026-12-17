@@ -328,7 +328,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/alerts` | signed in | The caller's alerts, newest first, 30 at a time (`before`: the last one's `created_at`), and the unread count. |
+| GET | `/api/alerts` | signed in | The caller's alerts about the dealerships they reach now, newest first, 30 at a time, and the unread count. `next` is the cursor for the following page (`before |
 | POST | `/api/alerts/read` | signed in | Mark the given alerts read (at most 100), or every unread one; only the caller's own. Returns the unread count. |
 | GET | `/api/alerts/unread` | signed in | One count, for the badge: read when the app opens, comes back to the front, or receives a push. |
 

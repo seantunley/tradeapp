@@ -35,9 +35,7 @@ def test_alerts_keep_every_push_and_only_the_owner_reads_them(monkeypatch):
         await notify_outbox.enqueue("again:1", "push", ["ua"], {"title": "Twice", "message": "m", "kind": "up"})
         out["a"] = (await api.get("/api/alerts", headers=a)).json()
         out["b"] = (await api.get("/api/alerts", headers=b)).json()
-        # The next page starts after the last one shown.
-        out["older"] = (await api.get("/api/alerts", headers=a,
-                                      params={"before": out["a"]["items"][0]["created_at"]})).json()["items"]
+        out["about"] = {d["title"]: d["dealership_id"] for d in await db[alerts.COLL].find({}).to_list(None)}
         first = out["a"]["items"][0]["id"]
         out["b_marks_a"] = (await api.post("/api/alerts/read", headers=b, json={"ids": [first]})).json()
         out["a_after_b"] = (await api.get("/api/alerts/unread", headers=a)).json()
@@ -51,12 +49,13 @@ def test_alerts_keep_every_push_and_only_the_owner_reads_them(monkeypatch):
     out = with_governance(monkeypatch, scenario)
     assert pushes == []  # both switches off: no push at all
     assert '"ok":true' in out["declined"].replace(" ", ""), out["declined"]
-    assert [i["title"] for i in out["older"]] == ["Your cover was declined"]
+    # Filed under the dealership the news is about: the covering dealer's (DA), the car's (DB); else the home one.
+    assert out["about"] == {"Your cover was declined": "DA", "New Cover Offer": "DB", "Twice": "DA"}
     assert out["a"]["items"][0]["created_at"].endswith("+00:00")  # UTC, for the app to show in SAST
     assert [(i["title"], i["kind"], i["read"]) for i in out["a"]["items"]] == [
         ("Twice", "up", False), ("Your cover was declined", "lost", False)]
     assert out["a"]["items"][1]["action_url"] == "/cover/sub-b"
-    assert out["a"]["unread"] == 2 and out["a"]["more"] is False and out["count"] == 2
+    assert out["a"]["unread"] == 2 and out["a"]["next"] is None and out["count"] == 2
     assert [(i["title"], i["kind"]) for i in out["b"]["items"]] == [("New Cover Offer", "cover")]
     assert out["b_marks_a"]["unread"] == 1 and out["a_after_b"] == {"unread": 2}  # not theirs to mark
     assert out["a_one"] == {"unread": 1} and out["a_all"] == {"unread": 0}
@@ -92,7 +91,7 @@ def test_a_switched_off_match_or_an_unreadable_switch_keeps_the_alert_and_sends_
         out["on"] = await saved_searches.queue_alerts("m2")
         await db.users.update_one({"id": "ua"}, {"$set": {"notification_preferences.cover_wanted": False}})
         await notify_outbox.drain()  # turned off between queueing and sending
-        out["matches"] = sorted(i["id"] for i in await db[alerts.COLL].find({"user_id": "ua"}).to_list(None))
+        out["matches"] = sorted((i["id"], i["action_url"]) for i in await db[alerts.COLL].find({"user_id": "ua"}).to_list(None))
 
         async def broken(*_a):
             raise RuntimeError("database away")
@@ -103,7 +102,8 @@ def test_a_switched_off_match_or_an_unreadable_switch_keeps_the_alert_and_sends_
 
     out = with_governance(monkeypatch, scenario)
     assert out["off"] == 0 and out["on"] == 1  # nothing queued while off; one push queued while on
-    assert out["matches"] == ["ua:search:m1", "ua:search:m2"]  # one alert per car either way
+    # One alert per car either way, and each of two like matches opens its own car, not the whole feed.
+    assert out["matches"] == [("ua:search:m1", "/cover/m1"), ("ua:search:m2", "/cover/m2")]
     assert out["unreadable"] == 1
     assert pushes == []  # no push for any of the three
 
@@ -122,8 +122,9 @@ def test_an_expired_unread_alert_counts_for_nothing_before_any_new_alert(monkeyp
         coll._last_purge = float("-inf")
         old = datetime.now(timezone.utc) - timedelta(days=91)
         async with docstore.transaction(db):
-            await coll.insert_one({"_id": "ua:old", "id": "ua:old", "user_id": "ua", "kind": "cover", "title": "Old",
-                                   "message": "", "created_at": old, "read": False})
+            await coll.insert_one({"_id": "ua:old", "id": "ua:old", "user_id": "ua", "dealership_id": "DA",
+                                   "kind": "cover", "title": "Old", "message": "", "created_at": old,
+                                   "k": alerts._stamp(old) + "|ua:old", "read": False})
         a = auth(tokens["a"])
         unread = (await api.get("/api/alerts/unread", headers=a)).json()
         listed = (await api.get("/api/alerts", headers=a)).json()
@@ -132,8 +133,96 @@ def test_an_expired_unread_alert_counts_for_nothing_before_any_new_alert(monkeyp
 
     unread, listed, left = with_governance(monkeypatch, scenario)
     assert unread == {"unread": 0}
-    assert listed == {"items": [], "unread": 0, "more": False}
+    assert listed == {"items": [], "unread": 0, "next": None}
     assert left == 0  # purged by the first read, with no write first
+
+
+@db_only
+def test_alerts_follow_the_dealerships_a_dealer_reaches_now(monkeypatch):
+    """Review of #1288: an alert is filed under the dealership its news is about. A dealer who leaves that dealership,
+    after the notice or before it, neither counts, lists nor marks it; back there, it is unread as it was."""
+    async def scenario(api, tokens, db):
+        import push_direct
+        from core import notify_outbox
+
+        async def fake_send(_db, users, data, tokens=None):
+            return {"delivered": len(users)}
+        monkeypatch.setattr(push_direct, "send", fake_send)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_manager": True}})
+        await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
+        a, b = auth(tokens["a"]), auth(tokens["b"])
+        count = lambda: api.get("/api/alerts/unread", headers=a)  # noqa: E731
+        placed = (await api.post("/api/submissions/sub-b/covers", headers=a, json={"price_zar": 100000})).json()["cover"]
+        await api.post(f"/api/submissions/sub-b/covers/{placed['id']}/decline", headers=b,
+                       json={"expected_version": placed["updated_at"]})
+        await _drain()
+        out = {"at DA": (await count()).json()}
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DC"}})  # moved after the notice
+        out["moved"] = ((await count()).json(), (await api.get("/api/alerts", headers=a)).json())
+        out["mark all"] = (await api.post("/api/alerts/read", headers=a, json={})).json()
+        # Notices about DA queued after the move, and one about DC.
+        await notify_outbox.enqueue("late:1", "push", ["ua"], {"title": "About DA", "dealership_id": "DA"})
+        await notify_outbox.enqueue("late:2", "push", ["ua"], {"title": "About DC", "dealership_id": "DC"})
+        out["at DC"] = [i["title"] for i in (await api.get("/api/alerts", headers=a)).json()["items"]]
+        await db.users.update_one({"id": "ua"}, {"$set": {"dealership_id": "DA"}})
+        back = (await api.get("/api/alerts", headers=a)).json()
+        out["back"] = (back["unread"], [i["title"] for i in back["items"]])
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert out["at DA"] == {"unread": 1}
+    assert out["moved"] == ({"unread": 0}, {"items": [], "unread": 0, "next": None})
+    assert out["mark all"] == {"unread": 0}
+    assert out["at DC"] == ["About DC"]
+    assert out["back"] == (2, ["About DA", "Your cover was declined"])  # not marked read from DC
+
+
+@db_only
+def test_alerts_at_one_instant_page_without_a_gap_and_reads_stay_bounded(monkeypatch):
+    """Review of #1288: 31 alerts at one instant page 30 + 1 with none skipped. With 2,000 alerts the count is one SQL
+    count and a page is one bounded sorted read, not the whole history."""
+    from datetime import datetime, timezone
+
+    async def scenario(api, tokens, db):
+        import asyncpg
+        import docstore
+        from core import alerts
+        a = auth(tokens["a"])
+        now = datetime.now(timezone.utc)
+
+        def row(i):
+            aid = f"ua:t{i:04d}"
+            return {"_id": aid, "id": aid, "user_id": "ua", "dealership_id": "DA", "kind": "cover", "title": f"t{i}",
+                    "message": "", "created_at": now, "k": alerts._stamp(now) + "|" + aid, "read": False}
+        async with docstore.transaction(db):
+            await db[alerts.COLL].insert_many([row(i) for i in range(31)])
+        first = (await api.get("/api/alerts", headers=a)).json()
+        second = (await api.get("/api/alerts", headers=a, params={"before": first["next"]})).json()
+        out = {"pages": (len(first["items"]), len(second["items"]), second["next"], first["unread"]),
+               "ids": len({i["id"] for i in first["items"] + second["items"]})}
+        async with docstore.transaction(db):
+            await db[alerts.COLL].insert_many([row(i) for i in range(31, 2000)])
+        rows = []
+        for name in ("fetch", "fetchrow", "fetchval"):
+            real = getattr(asyncpg.Connection, name)
+
+            async def counted(self, *args, _real=real, **kw):
+                got = await _real(self, *args, **kw)
+                rows.append(len(got) if isinstance(got, list) else 1)
+                return got
+            monkeypatch.setattr(asyncpg.Connection, name, counted)
+        out["count"] = await alerts.unread("ua", frozenset({"DA"}))
+        out["count rows"], rows[:] = sum(rows), []
+        items, _ = await alerts.page("ua", frozenset({"DA"}))
+        out["page"] = (len(items), sum(rows))
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert out["pages"] == (30, 1, None, 31) and out["ids"] == 31
+    assert out["count"] == 2000 and out["count rows"] <= 3  # counted by Postgres, not loaded
+    # A page is one sorted read of docstore's batch (at least 200 rows, re-checked in Python), whatever the history.
+    assert out["page"][0] == 30 and out["page"][1] <= 202
 
 
 @db_only
