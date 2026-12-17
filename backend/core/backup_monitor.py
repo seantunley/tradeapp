@@ -29,7 +29,21 @@ def fresh(source, item, now):
     return item.get("code") == "ok" and 0 <= now-item["at"] <= INTERVAL[source]*2+120
 
 
-def issues(values, now, *, include_drills=True):
+def web_state(data, op, now):
+    state = data.get(op+"_status")
+    if state == "started" and now-data[op+"_at"] > 1200:
+        return "timeout"
+    return state
+
+
+def web_verified(data, now):
+    return (data.get("archive_status") == data.get("verify_status") == "passed"
+            and now-data["verify_at"] <= 8*86400
+            and data["verify_digest"] == data["archive_digest"]
+            and data["verify_commit"] == data["archive_commit"])
+
+
+def issues(values, now):
     limits = values.get("settings", {}).get("limits", DEFAULTS)
     found = {}
 
@@ -94,25 +108,24 @@ def issues(values, now, *, include_drills=True):
         elif key == "points" and not data.get("points"):
             add(key, "No retained points", "Check the vault lifecycle and the copy task before attempting verification.")
         elif key == "web":
-            operations = ("archive", "verify")
-            failed = [op for op in operations if data.get(op+"_status") == "failed"]
-            running = [op for op in operations if data.get(op+"_status") == "started"]
+            states = {op: web_state(data, op, now) for op in ("archive", "verify")}
+            failed = [op for op, state in states.items() if state == "failed"]
             if failed:
                 add(key, "Frontend " + ", ".join(failed) + " failed",
                     "Inspect the failed GitHub run and verify the last good archive before recovery.")
-            elif any(now-data[op+"_at"] > 1200 for op in running):
+            elif "timeout" in states.values():
                 add(key, "Frontend job has no final report", "Check for cancellation or lost report access in GitHub Actions.")
-            elif running:
-                add(key, "Frontend check in progress", "Wait for the final receipt before relying on this build.", "warning")
-            elif data.get("archive_status") != "passed":
+            elif states["archive"] not in ("started", "passed"):
                 add(key, "No archived frontend confirmed", "Review the main publication and archive job.")
+            elif "started" in states.values():
+                add(key, "Frontend check in progress", "Wait for the final receipt before relying on this build.", "warning")
             elif data.get("verify_status") != "passed" or now-data["verify_at"] > 8*86400:
                 add(key, "Frontend restore test overdue", "Run Development frontend recovery with verify and latest.", "warning")
-            elif data["verify_digest"] != data["archive_digest"] or data["verify_commit"] != data["archive_commit"]:
+            elif not web_verified(data, now):
                 add(key, "Latest build awaits a restore test", "Run Development frontend recovery with verify and latest. No site deployment is required.", "warning")
-            elif include_drills and data.get("deploy_status") == "failed":
+            elif data.get("deploy_status") == "failed":
                 add(key, "Frontend drill deploy failed", "Check the isolated site and API origin before retrying.", "warning")
-            elif include_drills and data.get("deploy_status") == "started" and now-data["deploy_at"] > 1200:
+            elif web_state(data, "deploy", now) == "timeout":
                 add(key, "Frontend drill has no final report", "Check the recovery workflow and site pointer.", "warning")
         elif key == "spend":
             if not data.get("at") and time.gmtime(now).tm_mday == 1 and time.gmtime(now).tm_hour < 6:
@@ -196,17 +209,42 @@ def probe():
     return entry["signals"]
 
 
+def web_signals(record, now):
+    # Preserve the archive service ID so a replacement can resolve a handed-over P2.
+    # A drill never pages Operations. A successful archive proves nothing about a restore.
+    data = record["data"]
+    for op, service in (("archive", "backup_web"), ("verify", "backup_web_verify")):
+        state = web_state(data, op, now)
+        if state == "started":
+            continue
+        if state == "failed":
+            problem = "Frontend archive failed" if op == "archive" else "Frontend restore test failed"
+        elif state == "timeout":
+            problem = "Frontend archive has no final report" if op == "archive" else "Frontend restore test has no final report"
+        elif op == "archive" and state != "passed":
+            problem = "No archived frontend confirmed"
+        elif op == "verify" and not web_verified(data, now):
+            continue
+        else:
+            problem = None
+        yield {"id": service, "status": "failed" if problem else "healthy",
+               "source": "Backup NOC · web · "+problem if problem else "Backup NOC",
+               "checked_at": record["at"], "recovery": {"action": "Inspect the Backup NOC."}}
+
+
 def signals(values, now):
     # One outage must not mask a recovery on a different provider. Re-reading
     # the same snapshot is not new evidence. Unknown inputs never clear alarms.
     result = []
-    # A drill warning must neither page Operations nor block clearance of a recovered archive.
-    active = issues(values, now, include_drills=False)
+    active = issues(values, now)
     for key in [*INTERVAL, "preflight", "copy", "verify", "restore", "collect", "journal", "collector"]:
         problem = active.get(key)
         record = (values.get("heartbeat") if key == "collector" else values.get("integrity") if key == "journal"
                   else values.get(key) if key in INTERVAL or key == "preflight" else values.get("events")) or {}
         if (problem and problem["severity"] == "gap") or record.get("code") == "disabled" or not record:
+            continue
+        if key == "web" and fresh(key, record, now):
+            result.extend(web_signals(record, now))
             continue
         if key not in INTERVAL and key not in ("collector", "journal", "preflight"):
             if key not in values.get("durations", {}) or not fresh("events", record, now):

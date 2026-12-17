@@ -3,6 +3,8 @@ import { effect, outcome, remember, timeline, type Report, type History } from "
 import { billingEvidence } from "../src/features/operations/billingWall/evidence";
 import { type Reading } from "../src/features/operations/billingWall/model";
 import { operationEvidence } from "../src/features/operations/wall/evidence";
+import { fromStored } from "../src/features/operations/model";
+import { type Snapshot } from "../src/features/operations/types";
 import { type Wall } from "../src/features/operations/wall/readings";
 import { securityEvidence } from "../src/features/operations/securityWall/evidence";
 import { type Dataset } from "../src/features/operations/securityWall/model";
@@ -45,6 +47,34 @@ test("monitoring, pending proof and recovery failures give different instruction
   expect(plan("restore", "Duration outside target").category).toBe("Performance");
   expect(probeFor("preflight")).toBe("vault");
   expect(probeFor("deploy")).toBeUndefined();
+});
+
+test("a handed-over web incident names the last observation and directs operators to shared evidence", () => {
+  const row = { id: "archive", service: "backup_web", instance: "old", message: "Frontend archive failed",
+    last_seen: iso, handed_over_at: iso, severity: "P2", acknowledged_at: null, resolved_at: null };
+  const main = fromStored(row);
+  expect(main.title).toBe("Frontend archive · awaiting confirmation");
+  expect(main.message).toContain("Last observed");
+  expect(fromStored(row, { incidents: [row] } as unknown as Snapshot).title).toBe(row.message);
+  const wall = { frame: { at: iso, instance: "new", jobs: [] }, main, live: true, affected: [],
+    banner: { title: main.title, tone: "amber", target: "incident" } } as unknown as Wall;
+  const copy = operationEvidence(wall);
+  expect(copy.impact).toBe("Recovery copy");
+  expect(copy.next).toContain("backup diagnostics");
+  expect(copy.verify).toContain("Two separate");
+  const restore = operationEvidence({ ...wall, main: { ...main, service: "backup_web_verify" } });
+  expect(restore.impact).toBe("Restore test");
+  expect(restore.verify).toContain("same build and digest");
+});
+
+test("only fresh archive evidence can reassure the operator while a test is due", () => {
+  const alert = { source: "web", problem: "Latest build awaits a restore test",
+    severity: "warning" as const, action: "Review", id: null };
+  const plan = (fresh: boolean) => responsePlan({ ...summary, sources: {
+    web: { fresh, code: "ok", data: { archive_status: "passed" } } } } as unknown as Summary, alert);
+  expect(plan(true).impact).toContain("archive passed");
+  expect(plan(true).next).toContain("verify and latest");
+  expect(plan(false).impact).not.toContain("archive passed");
 });
 
 test("worker delays use safe classifications and do not leak exception text", () => {

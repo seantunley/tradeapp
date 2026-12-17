@@ -48,6 +48,8 @@ export function responsePlan(s: Summary, alert: Alert) {
     const drill = problem.includes("drill");
     return plan(waiting || problem.includes("in progress") ? "Check due" : "Recovery risk",
       drill ? "The isolated recovery site needs checking. This report covers the drill only."
+        : waiting && row?.fresh && row.code === "ok" && d?.archive_status === "passed"
+        ? "The frontend archive passed. A restore test for this build is still due. This does not indicate a live site outage."
         : "The ability to restore the archived website needs confirmation. This alert does not test the running site.",
       "Archive · " + when(d?.latest) + " / Verification · " + when(d?.verify_at) + " SAST",
       waiting ? "In GitHub Actions, run Development frontend recovery on main. Choose verify and latest. Leave deploy unselected." : action,
