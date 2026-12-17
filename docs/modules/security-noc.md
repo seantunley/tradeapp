@@ -214,3 +214,9 @@ Under Blocked addresses, **Block an address** refuses signed-out requests from o
 | 2026-12-15 | 1.6 | #1155. Documented the test Worker view, sampling limits and production exclusion. |
 | 2026-12-16 | 1.7 | Reading incidents before Cloudflare responds (#1204, scoped review). |
 | 2026-12-16 | 1.8 | Blocking an address by hand and the enforcement switch (#96). |
+
+## Live diagnostics (#1286)
+
+The desktop wall offers **Check now** while live and unpaused. It inspects audit triggers and effective protection of the evidence tables, then reads the latest rule coverage, delivery failures and notice routing. The response contains aggregate results and guidance. Trigger bodies, rule errors, finding identifiers and recipient addresses stay on the server. An unavailable check cannot clear an incident.
+
+**Audit integrity** opens the protected audit view. **Findings** opens the review queue with its established permissions. Recheck after remediation. This action does not rerun detection rules, close a finding, release an address or alter audit protections. Replay remains historical. See the [diagnostic contract](../architecture/api-architecture.md).

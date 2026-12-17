@@ -133,3 +133,9 @@ The existing queue query also calculates the minimum capture timestamp for refus
 | 2026-12-15 | 1.2 | Updated the Billing NOC shortcut and return path (#1082). |
 | 2026-12-15 | 1.3 | Linked exceptions to invoice records and worker evidence (#1148). |
 | 2026-12-15 | 1.4 | Added scope, invoice differences, pending work and safe verification steps (#1154). |
+
+## Check the current cycle (#1286)
+
+The desktop **Check now** action reads the current local ledger summary and worker evidence. It checks sync and account workers, circuit state, seller and webhook configuration, rejected and exhausted charges, conflicts and failed outbound mail. Historical cycles and paused readings cannot initiate a live check. A disabled service or absent worker reading remains unconfirmed.
+
+Open **Exceptions** for affected records, **Sync queue** for the last success and retry counts or **Mail** for delivery status. Resolve the underlying configuration or incident through the established operator process and recheck. This action cannot submit a charge, deliver an invoice or establish that an external provider is reachable. See the [diagnostics service](../../backend/core/noc_diagnostics.py).

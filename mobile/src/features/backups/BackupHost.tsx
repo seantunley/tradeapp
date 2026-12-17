@@ -46,6 +46,11 @@ export default function BackupHost({ exit }: { exit: () => void }) {
           pulse.reload();
           reload();
         }}
+        onCheck={async () => {
+          await apiFetch("/api/backups/check", { method: "POST" });
+          pulse.reload();
+          reload();
+        }}
         onLogs={async (filters) => apiFetch("/api/backups/logs?" + filterQuery(filters))}
         onExport={async (filters) => send("export", filters)}
         onControl={async (body) => {

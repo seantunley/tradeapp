@@ -1040,3 +1040,9 @@ The manager directory uses GET and POST on /api/external-dealers and versioned P
 The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Desktop diagnostic endpoints (#1286)
+
+All routes require an administrator and return private, non-cacheable responses. POST /api/operations/diagnostics/{area} accepts only operations, security or billing. The response carries a Unix timestamp and a list of label, value, state and advice fields. Each state is ok, bad or unknown. The server shares concurrent checks per area and reuses the result for ten seconds. Provider messages never enter the response.
+
+POST /api/backups/check runs the development reader check and refreshes offsite evidence. A second request within 15 seconds returns 429. GET /api/backups/overview includes the latest diagnostic and available actions. POST /api/backups/controls accepts repair with the reviewed plan digest or copy with the passing check timestamp as target. Both require incident reason, explicit confirmation, fresh operator authentication and server-side revalidation. Requested, submitted, blocked and unconfirmed are control outcomes. Only worker receipts establish recovery. See the [backup route](../../backend/routes/backup_noc.py).

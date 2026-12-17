@@ -16,6 +16,7 @@ export type Actions = {
   onExit: () => Promise<void>;
   onSwitch: (target?: string) => Promise<void>;
   onToggle: () => Promise<void>;
+  onCheck?: import("../Diagnostics").CheckNow;
   onRefresh: () => Promise<void>;
   onAck: (key: string, note: string) => Promise<boolean>;
 };

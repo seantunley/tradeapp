@@ -1,3 +1,5 @@
+import { router } from "expo-router";
+import { diagnose } from "./diagnose";
 import React, { useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { manualMonitoring } from "./economy";
@@ -92,6 +94,8 @@ export function NocWall({ ops, held, setHeld, onExit }: Props) {
           if (pause) waitFor(ops.receivedAt);
           setHeld(!pause);
         }}
+        onBackups={async () => router.push("/backups")}
+        onCheck={async () => diagnose("operations")}
         onRefresh={async () => {
           if (!pause) ops.refresh();
         }}

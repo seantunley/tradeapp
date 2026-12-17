@@ -326,3 +326,9 @@ The [daily make order](../../backend/core/make_popularity.py) is disposable. A r
 ## Private cost dashboard · #1169
 
 Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+## Development capture failure handling (#1286)
+
+The [capture worker](../../infrastructure/recovery/run.py) discards an incomplete local dump and retries twice only when counters move during a snapshot. Delays are two and four seconds. Access failures, ambiguous publication and failed verification never trigger that retry. Reports expose an allowlisted stage and a bounded failure category. When the source supplies no reliable cause the operator must investigate the stage.
+
+A manual capture shares the existing exclusive vault lock. A completion rule forwards STOPPED events for the development cluster, copy revision and manual task group to a separate verify-only function. It checks the recovery container exit code and starts a verifier pinned to the request suffix. The copy can outlive its launch function. Redeliveries use the same ECS client token. The journal distinguishes submitted, blocked and failed dispatches from worker outcomes. If a newer capture has replaced it, verification stops. A missing verified receipt remains unresolved. See the [development runbook](../modules/development-recovery.md) and [dispatcher tests](../../infrastructure/recovery/test_manual_copy.py).

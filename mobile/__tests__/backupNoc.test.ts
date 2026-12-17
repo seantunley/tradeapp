@@ -1,6 +1,8 @@
 import { expect, test } from "@jest/globals";
 import { access, coverageProgress, coverageSystems, evidence, filterQuery, metricsAdvice, metricsMessage, sastDay, statusSystems, trail, type Summary } from "../src/features/backups/model";
 
+import { backupRoutes } from "../src/features/backups/routes";
+
 const now = 1799990000;
 const source = { data: {}, fresh: true, code: "ok", at: now };
 const sample: Summary = {
@@ -108,4 +110,17 @@ test("an empty but connected metrics feed is distinct from disabled or denied", 
   expect(metricsAdvice({ ...source, code: "denied" }, true)).toContain("permissions");
   expect(metricsAdvice({ ...source, fresh: false }, true)).toContain("last collector run");
   expect(metricsAdvice(undefined, true)).toContain("collector has started");
+});
+
+test("a failed capture blocks dependent media without losing the last restore", () => {
+  const vault = { ...source, data: { status: "failed", recovery: {
+    stage: "database_snapshot", point: now - 120, restored: now - 100, attempted: now - 10,
+  } } };
+  const s = { ...sample, sources: { vault } };
+  const rows = backupRoutes(s, false);
+  expect(rows.find(r => r.id === "vault")).toMatchObject({ status: "Failed", proof: now - 100 });
+  expect(rows.find(r => r.id === "media")).toMatchObject({ status: "Blocked", time: "Blocked" });
+  expect(backupRoutes(s, true).find(r => r.id === "media")?.status).toBe("Last known");
+  vault.data.recovery.stage = "media_snapshot";
+  expect(backupRoutes(s, false).find(r => r.id === "media")?.status).toBe("Failed");
 });
