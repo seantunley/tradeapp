@@ -37,9 +37,10 @@ export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
   </View>;
 }
 
-export function PhotoStage({ photos, photo, next, later, visible = true, label, resizeMode = "cover", onLoad, onState, testID }: {
+export function PhotoStage({ photos, photo, next, later, visible = true, label, resizeMode = "cover", onLoad, onState, testID, renderCounter }: {
   /** This vehicle's photos: one kept from before is only ever shown while it is still in this list. */
   photos: (string | null | undefined)[]; photo?: string | null; next?: string; later?: string; visible?: boolean; label?: string;
+  renderCounter?: (previous?: string) => React.ReactNode;
   resizeMode?: Mode | ((uri: string) => Mode); onLoad?: (uri: string, width?: number, height?: number) => void; onState?: (state: StageState) => void; testID?: string;
 }) {
   const [asked, setAsked] = useState<string[]>([]);
@@ -90,6 +91,7 @@ export function PhotoStage({ photos, photo, next, later, visible = true, label, 
         {...(uri === shown ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
     ))}
     {broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
+    {renderCounter?.(standIn?.uri)}
   </>;
 }
 

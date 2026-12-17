@@ -4,6 +4,10 @@ This is the implementation contract for #1304. All new distributed services are 
 
 ## Request flow
 
+### Phone first response (#1312)
+
+Budget one additional indexed lookup on the existing database connection for the first candidate on an opted-in personalised visit. Up to 128 KiB of checked inline image text can accompany the response. All remaining rows keep the compact projection. An empty page has no picture lookup. Measure time to the first visible picture as well as response size and server duration. Disable the request flag to return to mounted batches alone.
+
 ### Local market comparisons (#1306)
 
 The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request.

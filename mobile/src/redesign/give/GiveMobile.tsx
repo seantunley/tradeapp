@@ -61,6 +61,7 @@ function nextPreview(car: GiveCar): GiveCar {
 
 function Waiting({
   car,
+  previews,
   ahead,
   g,
   index,
@@ -68,6 +69,7 @@ function Waiting({
   open,
 }: {
   car: GiveCar;
+  previews: WeakMap<object, string>;
   ahead?: GiveCar;
   g: Give;
   index: number;
@@ -103,7 +105,7 @@ function Waiting({
           >
             {/* The warmed next image becomes current by key, without another thumbnail request. */}
             {[car, ahead].map(item => item ? (
-              <CoverPicture key={item.id} car={item}>{uri => {
+              <CoverPicture key={item.id} car={item} previews={previews}>{uri => {
                 if (item.id === car.id) return uri ? <Image source={{ uri }} fadeDuration={0}
                   style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : <Hatch />;
                 const nextPhoto = inlineThumbnail({ ...item, thumbnail: uri });
@@ -194,7 +196,13 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const [filters, setFilters] = useState(false);
   const focused = useIsFocused();
   const [selected, pick] = useState<{ id: string; index: number } | null>(null);
-  const [detail, setDetail] = useState<{ id: string; target: Target; queue: string[]; step: number; ready?: boolean } | null>(null);
+  // Browse remounts on session, dealership or ranking changes. A refreshed row
+  // with the same ID must still earn a new picture.
+  const [previews] = useState(() => new WeakMap<object, string>());
+  const [detail, setDetail] = useState<{
+    id: string; target: Target; queue: string[]; step: number; ready?: boolean;
+    preview?: { row: GiveCar; uri: string };
+  } | null>(null);
   const ready = useCallback((id: string) => {
     setDetail(prev => prev?.id === id && !prev.ready ? { ...prev, ready: true } : prev);
   }, []);
@@ -233,7 +241,8 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const open: OpenCar = (c, target) => {
     pick({ id: c.id, index: ids.indexOf(c.id) });
     // Freeze only the pager order. Cover eligibility still comes from the live feed.
-    setDetail({ id: c.id, target, queue: ids, step: 0 });
+    const uri = inlineThumbnail({ id: c.id, thumbnail: previews.get(c) });
+    setDetail({ id: c.id, target, queue: ids, step: 0, preview: uri ? { row: c, uri } : undefined });
   };
   const close = () => setDetail(null);
   const listed = detail ? g.listedCar(detail.id) : undefined;
@@ -330,7 +339,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           contentContainerStyle={{ paddingBottom: 22 }}
         >
           {notice}
-          {current ? <Waiting car={current} g={g} index={index} go={go} open={open}
+          {current ? <Waiting car={current} previews={previews} g={g} index={index} go={go} open={open}
             ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
           {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
@@ -348,7 +357,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           ListHeaderComponent={notice}
           ListEmptyComponent={empty}
           renderItem={({ item: c }) => (
-            <CoverPicture car={c}>{photo => <PhoneRow
+            <CoverPicture car={c} previews={previews}>{photo => <PhoneRow
               title={carTitle(c)}
               testID={`car-${c.id}`}
               photo={photo}
@@ -376,7 +385,8 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             feed={{
               pending,
               ready,
-              listing: listed,
+              listing: !g.error && listed && detail.preview?.row === listed
+                ? { ...listed, thumbnail: detail.preview.uri } : listed,
               back: close,
               declined: !!listed?.declined_at || (!g.savedOnly && g.tab === "declined"),
               price: detail.target === "price",

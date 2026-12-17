@@ -492,6 +492,16 @@ def test_give_pages_prioritise_redo_and_reauthorise_thumbnails(monkeypatch):
         assert [r["id"] for r in rows] == ["redo", "again", "favourite", "sub-b", "normal"]
         assert all(r["needs_new_cover"] for r in rows[:2]) and rows[1]["my_cover"] is None
         assert all(r["thumbnail_pending"] and not r["thumbnail"] for r in rows)
+        phone = path + "&first_picture=1"
+        preview = (await get(phone + "&visit=1"))["submissions"]
+        assert [r["id"] for r in preview] == ["redo", "again"]
+        assert preview[0]["thumbnail"].startswith("data:image/") and not preview[0]["thumbnail_pending"]
+        assert preview[1]["thumbnail_pending"] and preview[1]["thumbnail"] is None
+        for other in (phone, phone + "&start=2&visit=1", phone + "&saved_only=1&visit=1",
+                      "submissions?worklist=1&window=2&visit=1&first_picture=1"):
+            assert all(r["thumbnail_pending"] and not r["thumbnail"] for r in (await get(other))["submissions"])
+        await db.submissions.update_one({"id": "redo"}, {"$set": {"thumbnail": picture + "A" * 131072}})
+        assert all(r["thumbnail_pending"] and not r["thumbnail"] for r in (await get(phone + "&visit=1"))["submissions"])
         assert [r["id"] for r in (await get("mine?window=2"))["submissions"]] == ["placed"]
         assert [r["id"] for r in (await get("declined-submissions?window=2"))["submissions"]] == ["hidden"]
         assert [r["id"] for r in (await get(path + "&saved_only=1"))["submissions"]] == ["normal"]
