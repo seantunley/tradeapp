@@ -86,6 +86,7 @@ jest.mock("@/src/api", () => ({
       const id = decodeURIComponent(p.slice("/deliveries/".length));
       if (mockHeld[id]) await mockHeld[id];
       const row: any = (mockRows || [ROW]).find((r: any) => r.id === id) || ROW;
+      if (row.history) return row;
       if (row.status === "dead") return { ...row, history: [{ at: "2026-12-14T07:40:37Z", status: "dead", reason: row.reason }] };
       if (row.status === "deferred") {
         return { ...row, history: [{ at: "2026-12-14T07:40:37Z", status: "queued" },
@@ -445,9 +446,12 @@ describe("delivery log", () => {
     expect(screen.queryByTestId("notifications-detail-uncertain")).toBeNull();
   });
 
-  test("a send that failed on the provider's settings says Failed, and one that never tried says Waiting (#1281)", async () => {
+  test("a send that failed on the provider's settings says Failed; one held by a pause says Waiting (#1281)", async () => {
     const tried = { ...ROW, id: "admin_test:email:3", status: "deferred", reason: "sender_refused", attempts: 1 };
-    const paused = { ...ROW, id: "admin_test:email:4", status: "deferred", reason: "paused", attempts: 0 };
+    // queued, sending, queued again, then paused: tried once before, but it waits for the pause now (#1277 review)
+    const paused = { ...ROW, id: "admin_test:email:4", status: "deferred", reason: "paused", attempts: 1, history: [
+      { at: "2026-12-14T07:40:37Z", status: "queued" }, { at: "2026-12-14T07:40:38Z", status: "sending" },
+      { at: "2026-12-14T07:40:39Z", status: "queued" }, { at: "2026-12-14T07:40:40Z", status: "deferred", reason: "paused" }] };
     mockRows = [tried, paused];
     await open();
     await fireEvent.press(screen.getByTestId("notifications-tab-log"));

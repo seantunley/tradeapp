@@ -119,10 +119,18 @@ export const STATUS_BADGE: Record<DeliveryStatus, { label: string; tone: Tone }>
   dead: { label: "Dead", tone: "danger" },
 };
 
+/** Reasons a message waits without having been tried: it never reached the provider this time. */
+const HOLDS = new Set(["paused", "channel_off", "needs_attention", "not_configured", "unreadable", "settings_changed",
+  "destination_changed", "no_app_url"]);
+export const held = (reason?: string | null) => !reason || HOLDS.has(reason);
+
 /** A waiting message whose last try reached the provider and failed on its settings is shown as failed, not waiting
- *  (#1281). It still goes again on its own once the settings work. */
-export const failedTry = (d: Pick<Delivery, "status" | "attempts">) => d.status === "deferred" && d.attempts > 0;
-export const badgeOf = (d: Pick<Delivery, "status" | "attempts">) =>
+ *  (#1281). It still goes again on its own once the settings work. Judged by why it waits now, not by its attempt
+ *  count, which also counts earlier tries: a message tried once and then held by a pause still says Waiting
+ *  (#1277 review). */
+export const failedTry = (d: Pick<Delivery, "status" | "attempts" | "reason">) =>
+  d.status === "deferred" && d.attempts > 0 && !held(d.reason);
+export const badgeOf = (d: Pick<Delivery, "status" | "attempts" | "reason">) =>
   failedTry(d) ? { label: "Failed", tone: "danger" as Tone } : STATUS_BADGE[d.status];
 
 /** Admin wording for the fixed reason codes (the server's MESSAGES, plus the delivery log's own reasons). */

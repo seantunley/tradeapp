@@ -13,7 +13,7 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { sastDay, sastLocaleDateString, sastLocaleTimeString } from "@/src/utils/sast";
 import {
-  BASE, CHANNEL_NAME, EVENT_NAME, PROVIDER_SHORT, badgeOf, errorText, failedTry, reasonText,
+  BASE, CHANNEL_NAME, EVENT_NAME, PROVIDER_SHORT, badgeOf, errorText, failedTry, held, reasonText,
   type Channel, type Delivery, type DeliveryPage, type DeliveryStatus,
 } from "./api";
 import { Chip, MONO, Note } from "./parts";
@@ -71,8 +71,9 @@ function Detail({ row, loading, error }: { row: Delivery | null; loading: boolea
       ) : null}
       <View testID="notifications-timeline" style={{ borderLeftWidth: 2, borderLeftColor: c.border, marginTop: 16, marginLeft: 6, paddingLeft: 14 }}>
         {history.map((h, i) => {
-          // Deferred straight after the hand-over: that try failed on the provider's settings (#1281).
-          const failed = h.status === "deferred" && history[i - 1]?.status === "sending";
+          // Deferred straight after the hand-over, for a reason from the provider: that try failed on its settings
+          // (#1281). A hold such as a pause is not a failed try (#1277 review).
+          const failed = h.status === "deferred" && history[i - 1]?.status === "sending" && !held(h.reason);
           const dot = h.status === "accepted" || h.status === "queued" || h.status === "sending" ? c.ok
             : failed || h.status === "failed" || h.status === "dead" ? c.danger : c.warn;
           return (

@@ -49,25 +49,29 @@ def enabled():
 
 async def ready():
     """Configured, and both channels can send now through the providers an admin set up in Notifications (email by
-    Postmark or SMTP, SMS by BulkSMS). Until SMS is set up, no request can be sent and sales are saved without one."""
+    Postmark or SMTP, SMS by BulkSMS). Until SMS is set up, no request can be sent and sales are saved without one.
+    Both channels are judged from one settings read."""
     import notifications
-    return enabled() and await notifications.ready("email") and await notifications.ready("sms")
+    from notifications import settings
+    if not (enabled() and notifications.enabled()):
+        return False
+    doc = await settings.load()
+    return all(notifications.usable(c, doc) for c in ("email", "sms"))
 
 
 async def send(channel, to, text, *, subject="", html_body=None, ref=""):
     """One message now, to an address that is not a TradeAPP account, through the channel's current provider.
     Returns "accepted", "uncertain" (the provider may have it: never resent), "refused" or "retry". The notification
-    queue isn't used: it would hold a live link or code. Failures follow the dispatcher's rules (base.py)."""
+    queue isn't used: it would hold a live link or code. Failures follow the dispatcher's rules (base.py). Whether it
+    may send and what it sends with come from one settings read (#1277 review): a provider paused or suspended
+    meanwhile is never used."""
     import notifications
     from notifications import dispatch, settings
     from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
-    if not await notifications.ready(channel):
+    use = notifications.usable(channel, await settings.load()) if notifications.enabled() else None
+    if use is None:
         return "retry"
-    doc = await settings.load()
-    provider = settings.provider_for(channel, doc)
-    cfg, _ = settings.active(provider, doc)
-    if cfg is None:
-        return "retry"
+    provider, cfg = use
     try:
         await dispatch.ADAPTERS[provider].send(cfg, Message(delivery_id=ref, to=to, text=text, subject=subject,
                                                            html=html_body))
@@ -179,7 +183,7 @@ async def issue(row, user):
                  ("email/" + person["email"], 6), ("phone/" + person["mobile"], 6)])
     request_id = secrets.token_hex(32)
     stamp = now()
-    row.update(reason=None, opened_at=None, verified_at=None, request_id=request_id, state="pending", delivery="queued", issued=stamp.isoformat(),
+    row.update(reason=None, opened_at=None, verified_at=None, request_id=request_id, state="pending", delivery="queued", sending_at=None, issued=stamp.isoformat(),
                expires=(stamp + timedelta(hours=48)).isoformat(), access={}, actor=user["id"])
     await notify_outbox.enqueue("outside:" + request_id, CHANNEL, row["id"], {"request_id": request_id})
 
@@ -303,10 +307,18 @@ def invite_token(row):
 
 
 async def deliver(sub_id, payload):
+    """The invitation email, at most once. A claim (`sending_at`) is written before the provider call and cleared
+    only when the provider proved it took nothing ("retry"). A claim found still set means an earlier try was cut off
+    after it may have reached the provider (a crash, a timeout, a failed status write): it counts as sent and is never
+    repeated (#1277 review). The link itself is never queued; it is made here from the record."""
     request_id = payload["request_id"]
     query = {"_id": sub_id, "request_id": request_id, "state": "pending", "active": True}
     row = await db.outside_sales.find_one(query)
     if not row or state(row) != "pending" or row["delivery"] == "accepted":
+        return True
+    if row.get("sending_at"):
+        logger.warning("outside sales: invitation %s was interrupted mid-send; treated as sent, not repeated", request_id)
+        await db.outside_sales.update_one(query, {"$set": {"delivery": "accepted"}})
         return True
     live = await current(row) if enabled() else None
     if not live:
@@ -322,11 +334,15 @@ async def deliver(sub_id, payload):
     text = (f"{live[1].get('name') or 'The selling dealership'} supplied your details to confirm one vehicle "
             f"purchase. No payment or account is required. Review it within 48 hours: {link} "
             "Never share a security code.")
+    claim = await db.outside_sales.update_one({**query, "sending_at": None}, {"$set": {"sending_at": now().isoformat()}})
+    if not claim.modified_count:
+        return True  # another worker claimed it, or the request changed: that one decides
     outcome = await send("email", read(row, "buyer_enc")["email"], text, subject="Please confirm a vehicle purchase",
                          html_body=body, ref=request_id)
     # The dealer sees sent or failed; a send the provider may have taken counts as sent and is never repeated.
     delivery = {"retry": "retrying", "refused": "failed"}.get(outcome, "accepted")
-    await db.outside_sales.update_one(query, {"$set": {"delivery": delivery}})
+    await db.outside_sales.update_one(query, {"$set": {"delivery": delivery,
+                                                       **({"sending_at": None} if outcome == "retry" else {})}})
     return outcome != "retry"
 
 

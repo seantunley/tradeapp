@@ -164,7 +164,7 @@ def test_send_uses_the_notification_providers(monkeypatch):
     from core import outside_sales as sales
     from notifications import dispatch, settings
     from notifications.channels.base import ConfigError, NotSubmitted, Refused, Uncertain
-    sent, alerts, state = [], [], {"ready": False, "fail": None}
+    sent, alerts, state = [], [], {"ready": False, "fail": None, "paused": False, "suspended": False}
 
     class Adapter:
         @staticmethod
@@ -173,11 +173,10 @@ def test_send_uses_the_notification_providers(monkeypatch):
             if state["fail"]:
                 raise state["fail"]
 
-    async def ready(channel):
-        return state["ready"]
-
-    async def load():
-        return {}
+    async def load():  # one settings read; the provider's own settings stay valid throughout ("cfg")
+        on = {"enabled": state["ready"]}
+        return {"channels": {"email": on, "sms": on}, "dispatch_paused": state["paused"],
+                "health": {"fake": {"state": "needs_attention"}} if state["suspended"] else {}}
 
     async def health(provider, status, code=None):
         return True
@@ -185,7 +184,7 @@ def test_send_uses_the_notification_providers(monkeypatch):
     async def alert(provider, code):
         alerts.append((provider, code))
 
-    monkeypatch.setattr(notifications, "ready", ready)
+    monkeypatch.setattr(notifications, "enabled", lambda: True)
     monkeypatch.setattr(settings, "load", load)
     monkeypatch.setattr(settings, "provider_for", lambda channel, doc: "fake")
     monkeypatch.setattr(settings, "active", lambda provider, doc: ("cfg", ""))
@@ -209,10 +208,68 @@ def test_send_uses_the_notification_providers(monkeypatch):
         assert outcomes == {"NotSubmitted": "retry", "ConfigError": "retry", "Refused": "refused",
                             "Uncertain": "uncertain", "RuntimeError": "uncertain"}
         assert alerts == [("fake", "bad_key")]
+        # #1277 review: paused or suspended with valid settings: not ready, and nothing reaches the provider.
+        state["fail"], before = None, len(sent)
+        for flag in ("paused", "suspended"):
+            state[flag] = True
+            assert not await sales.ready()
+            assert await sales.send("email", "b@example.com", "t", ref="r") == "retry"
+            state[flag] = False
+        assert len(sent) == before and await sales.ready()
         monkeypatch.setenv("OUTSIDE_CONFIRMATION_ENABLED", "false")
         assert not await sales.ready()
 
     asyncio.run(scenario())
+
+
+def test_an_interrupted_invitation_is_never_sent_twice(monkeypatch):
+    """#1277 review: the provider took the email, then the status write failed. The next try finds the claim and
+    counts the email as sent: one provider call. A send the provider proved it never took is tried again."""
+    async def scenario(api, tokens, db):
+        from core import outside_sales as sales
+        await setup(api, tokens, db, monkeypatch)
+        calls, outcomes, fail = [], ["accepted"], {"on": True}
+
+        async def send(channel, to, text, **kwargs):
+            calls.append(channel)
+            return outcomes.pop(0)
+
+        real = sales.db
+
+        class Sales:
+            def __getattr__(self, name):
+                return getattr(real.outside_sales, name)
+
+            async def update_one(self, query, change, **kw):
+                if fail["on"] and "delivery" in change.get("$set", {}):
+                    fail["on"] = False
+                    raise RuntimeError("the database went away")
+                return await real.outside_sales.update_one(query, change, **kw)
+
+        class Db:
+            outside_sales = Sales()
+
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+        monkeypatch.setattr(sales, "send", send)
+        monkeypatch.setattr(sales, "db", Db())
+        job = await db.notify_outbox.find_one({"channel": sales.CHANNEL})
+        with pytest.raises(RuntimeError):
+            await sales.deliver(job["to"], job["payload"])
+        assert await sales.deliver(job["to"], job["payload"])  # the outbox's next try
+        assert calls == ["email"] and (await db.outside_sales.find_one({}))["delivery"] == "accepted"
+
+        # Proven not submitted: the claim is released, so the next try sends.
+        row = await db.outside_sales.find_one({})
+        await db.outside_sales.update_one({"_id": row["_id"]}, {"$set": {"delivery": "queued", "sending_at": None}})
+        outcomes[:] = ["retry", "accepted"]
+        assert not await sales.deliver(job["to"], job["payload"])
+        row = await db.outside_sales.find_one({})
+        assert row["delivery"] == "retrying" and row.get("sending_at") is None
+        assert await sales.deliver(job["to"], job["payload"])
+        assert calls == ["email"] * 3 and (await db.outside_sales.find_one({}))["delivery"] == "accepted"
+    run(monkeypatch, scenario)
 
 
 @pytest.mark.parametrize("match", [True, False])
