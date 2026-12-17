@@ -1,6 +1,7 @@
 "use dom";
 
 import { Diagnostics } from "../Diagnostics";
+import { billingEvidence } from "./evidence";
 import React, { useEffect, useRef, useState } from "react";
 import type { DOMProps } from "expo/dom";
 import { Asset } from "expo-asset";
@@ -99,9 +100,6 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
             </select></label>}
           <Clock />
           <div className="readout">
-            <Diagnostics title="Billing · current cycle" check={onCheck} disabled={paused || months !== 0} links={[
-              ["Exceptions", () => open("queue")], ["Sync queue", () => open("sync")], ["Mail", () => open("mail")],
-            ]} />
             <Square name="RefreshCw" label="Refresh billing" onPress={() => void onRefresh()} disabled={paused} />
             {d && !manual && <Square name={paused ? "Play" : "Pause"} label={paused ? "Resume refresh" : "Pause refresh"} onPress={() => void onPause()} />}
             {web && <Square name={wide ? "Minimize" : "Maximize"} label={wide ? "Exit full screen" : "Full screen"} onPress={() => void full()} />}
@@ -109,6 +107,27 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
           </div>
         </div>
       </header>
+      <Diagnostics key={d?.cycle ?? "off"} title="Billing · current cycle and queues" check={onCheck}
+        evidence={billingEvidence(d, receivedAt)} stale={stale || failing}
+        blocked={months !== 0 ? "Historical cycle" : paused ? "Monitoring paused" : !d ? "Billing off" : undefined}
+        indicators={d && months === 0 ? [
+          { name: "Waiting", value: String(d.backlog.pending), warn: !!d.jobs.circuit_open, open: () => open("pending") },
+          { name: "On hold", value: String(d.debt.held), warn: !!d.debt.held, open: () => open("held") },
+          { name: "At risk", value: String(d.debt.at_risk), warn: !!d.debt.at_risk, open: () => open("risk") },
+        ] : []}
+        actions={months !== 0 ? [["Current cycle", () => choose(0)]] : !d ? [["View status", () => open("off")]] : [
+          ["Exceptions", () => open("queue")], ["Sync queue", () => open("sync")],
+          ["Billing jobs", () => open("schedule")], ["Mail", () => open("mail")],
+        ]}
+        routes={[
+          [["Billing sync", "Sync circuit"], ["Inspect sync", () => open("sync")]],
+          [["Account checks"], ["Inspect jobs", () => open("schedule")]],
+          [["Seller configuration"], ["Inspect PDFs", () => open("pdf")]],
+          [["Webhook configuration"], ["Review webhooks", () => open("hooks")]],
+          [["Rejected charges", "Retries exhausted"], ["Review refusals", () => open("rejected")]],
+          [["Account conflicts"], ["Inspect payers", () => open("conflicts")]],
+          [["Failed mail"], ["Inspect outbox", () => open("mail")]],
+        ]} />
       <main><Metrics d={d} open={open} /><Panels d={d} open={open} /><Services d={d} open={open} /></main>
       {page && <Inspector data={data} page={page} web={web} open={open} close={close}
         asOf={readAt} held={paused} stale={stale} refresh={() => void onRefresh()}

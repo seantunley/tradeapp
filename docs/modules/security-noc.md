@@ -201,6 +201,18 @@ The [host](../../mobile/src/features/operations/securityWall/SecurityHost.tsx) a
 
 Under Blocked addresses, **Block an address** refuses signed-out requests from one public address for 1, 4 or 24 hours, with a reason, for a security operator with a recent strong sign-in. Private, loopback and reserved addresses, and the operator's own, are refused. The block is per process and lapses by itself; **Release** ends it early. The wall's mode shows observe while the threat enforcement kill switch is pulled on Operations, Controls.
 
+## Live diagnostics (#1286)
+
+The desktop wall offers **Check now** while live and unpaused. It inspects audit triggers and effective protection of the evidence tables, then reads the latest rule coverage, delivery failures and notice routing. The response contains aggregate results and guidance. Trigger bodies, rule errors, finding identifiers and recipient addresses stay on the server. An unavailable check cannot clear an incident.
+
+**Audit integrity** opens the protected audit view. **Findings** opens the review queue with its established permissions. Recheck after remediation. This action does not rerun detection rules, close a finding, release an address or alter audit protections. Replay remains historical. See the [diagnostic contract](../architecture/api-architecture.md).
+
+## Separate findings from monitoring failures (#1289)
+
+The [wall evidence](../../mobile/src/features/operations/securityWall/evidence.ts) separates audit risk, possible threats, rule coverage and notification problems. Scan windows and notices owed link directly to the existing evidence views. A missing comparison is unknown. Preserve both histories for an actual mismatch. A password spray finding alone does not prove account compromise. Review related sign-ins and the affected accounts before containment.
+
+The timeline distinguishes the first signal, latest scan pass and last confirmed independent audit comparison. Opening details reads the existing snapshot. The manual result reflects the serving instance. Check recipient eligibility and delivery separately and confirm the next pass clears outstanding work. Existing audit and finding permissions govern response actions. Replay remains historical and cannot run live checks.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -214,9 +226,4 @@ Under Blocked addresses, **Block an address** refuses signed-out requests from o
 | 2026-12-15 | 1.6 | #1155. Documented the test Worker view, sampling limits and production exclusion. |
 | 2026-12-16 | 1.7 | Reading incidents before Cloudflare responds (#1204, scoped review). |
 | 2026-12-16 | 1.8 | Blocking an address by hand and the enforcement switch (#96). |
-
-## Live diagnostics (#1286)
-
-The desktop wall offers **Check now** while live and unpaused. It inspects audit triggers and effective protection of the evidence tables, then reads the latest rule coverage, delivery failures and notice routing. The response contains aggregate results and guidance. Trigger bodies, rule errors, finding identifiers and recipient addresses stay on the server. An unavailable check cannot clear an incident.
-
-**Audit integrity** opens the protected audit view. **Findings** opens the review queue with its established permissions. Recheck after remediation. This action does not rerun detection rules, close a finding, release an address or alter audit protections. Replay remains historical. See the [diagnostic contract](../architecture/api-architecture.md).
+| 2026-12-17 | 1.9 | Separated threat signals, audit integrity, scan coverage and notification failures in the investigation flow (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |

@@ -1,4 +1,5 @@
 import { Diagnostics } from "../Diagnostics";
+import { securityEvidence } from "./evidence";
 import React, { useEffect, useRef, useState } from "react";
 import { Icon, type Glyph } from "../wall/Icon";
 import { AuditPanel } from "./AuditPanel";
@@ -384,6 +385,14 @@ export function SecurityBoard(props: Props) {
           ),
         })
       : worker?.attention ? open(investigation("Cloudflare", d)) : coverage();
+  const evidence = securityEvidence(d, urgent, worker?.attention ? worker.headline : undefined);
+  const inspectEvidence = () => {
+    if (evidence.target === "health") return void props.onInspect("health");
+    if (evidence.target === "notice") return open(investigation("Notice failures", d));
+    if (evidence.target === "scan")
+      return open(investigation("Last scan", d));
+    investigate();
+  };
   const panel = { d, rows, open };
   const partial = Object.values(d.sources).some((s) => s !== "available");
   const colour = paused ? "blue" : stale ? "amber" : urgent ? tone(urgent) : worker?.failed || worker?.errors ? "red" : partial || worker?.attention ? "amber" : "blue";
@@ -440,14 +449,33 @@ export function SecurityBoard(props: Props) {
             </div>
           </div>
           {!manual && tool(paused ? "Resume" : "Pause", paused ? "Play" : "Pause", onToggle)}
-          <Diagnostics title="Security · live checks" check={props.onCheck} disabled={paused} links={[
-            ["Audit integrity", () => props.onInspect("audit")], ["Findings", () => props.onInspect("findings")],
-          ]} />
           {tool("Refresh", "RefreshCw", onRefresh, paused)}
           {tool(wide ? "Exit full screen" : "Full screen", wide ? "Minimize" : "Maximize", full)}
           {tool("Back to Operations", "X", onExit)}
         </div>
       </header>
+      <Diagnostics title="Security · live checks" check={props.onCheck}
+        evidence={evidence}
+        blocked={paused ? "Monitoring paused" : undefined} stale={stale}
+        indicators={[
+          { name: "Scan gaps", value: d.current?.scan?.windows_pending?.toString() ?? "—",
+            warn: !!d.current?.scan?.windows_pending || !!d.current?.scan?.error,
+            open: () => open(investigation("Last scan", d)) },
+          { name: "Notices owed", value: d.current?.scan?.notices_owed?.toString() ?? "—",
+            warn: !!d.current?.scan?.notices_owed || !!d.current?.scan?.notices_failed || !!d.current?.scan?.notices_nobody_to_send_to,
+            open: () => open(investigation("Notice failures", d)) },
+          ...(worker ? [{ name: "Edge", value: worker.status, warn: worker.attention || worker.delays,
+            open: () => open(investigation("Cloudflare", d)) }] : []),
+        ]}
+        actions={[
+          ["Investigate", inspectEvidence], ["Audit integrity", () => props.onInspect("audit")],
+          ["Findings", () => props.onInspect("findings")], ["24 h replay", () => onSwitch(urgent ? replayKey(urgent) : undefined)],
+        ]}
+        routes={[
+          [["Audit triggers", "Evidence protection"], ["Open trail health", () => props.onInspect("health")]],
+          [["Latest scan coverage"], ["Inspect scan", () => open(investigation("Last scan", d))]],
+          [["Notice routing", "Failed notices"], ["Review notices", () => open(investigation("Notice failures", d))]],
+        ]} />
       <div className="body">
         <Metrics {...panel} />
         <div className="matrix">

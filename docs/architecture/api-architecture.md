@@ -924,6 +924,20 @@ The routes that cover, decline, record an outcome, move stock, decline or delete
 
 Three signed-in routes in [account](../../backend/routes/account.py): `GET /api/alerts` (the caller's 30 newest, with `unread` and `next`, the cursor to pass as `before` for the next page, or null on the last), `GET /api/alerts/unread` (one count) and `POST /api/alerts/read` (`ids`, at most 100, or `{}` for every unread one). All three cover only the caller's own alerts about dealerships they reach now (`tenancy.dealership_scope`, one lookup per request; review of #1288). The preferences catalogue replaces `cover_outcome` with `cover_accepted` and `cover_lost` (push and email) and adds `valuation_declined` and `outside_reply` (push only); PUT ignores keys outside the catalogue, `cover_outcome` included. The decline in [admin submissions](../../backend/routes/admin_submissions.py) now uses `send_push_gated` with `valuation_declined`; the accepted ([deal](../../backend/routes/submission_edits.py)), declined ([cover](../../backend/routes/cover.py)), condition-cancelled ([condition covers](../../backend/core/condition_covers.py)) and outside-reply ([guest](../../backend/routes/outside_guest.py)) pushes carry their switch as `pref`. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
+`GET /api/push/events/{id}` (the details behind a phone notification) applies the same rule: trading news returns 404 unless the recipient still reaches the dealership it names, and also 404 when that dealership is unknown (review of #1288).
+
+## Desktop diagnostic endpoints (#1286)
+
+All routes require an administrator and return private, non-cacheable responses. POST /api/operations/diagnostics/{area} accepts only operations, security or billing. The response carries a Unix timestamp and a list of label, value, state and advice fields. Each state is ok, bad or unknown. The server shares concurrent checks per area and reuses the result for ten seconds. Provider messages never enter the response.
+
+POST /api/backups/check runs the development reader check and refreshes offsite evidence. A second request within 15 seconds returns 429. GET /api/backups/overview includes the latest diagnostic and available actions. POST /api/backups/controls accepts repair with the reviewed plan digest or copy with the passing check timestamp as target. Both require incident reason, explicit confirmation, fresh operator authentication and server-side revalidation. Requested, submitted, blocked and unconfirmed are control outcomes. Only worker receipts establish recovery. See the [backup route](../../backend/routes/backup_noc.py).
+
+### Backup source checks (#1289)
+
+The existing admin-only POST /api/backups/check accepts an optional source query. Omit it or use vault for the reader and offsite receipts. Only web, storage, requests, db, ops, billing, redis and kit can be read individually. Each uses a separate shared one-minute claim before provider I/O. A busy claim returns 429. Invalid source names return 422. This uses the [collector](../../backend/core/backup_monitor.py) without changing its heartbeat or schedule. A source response identifies the completed poll. Fetch the overview for its outcome, including denied or unavailable. No provider response body, URL, query text or recovery command is accepted from the caller.
+
+The [reader report](../../backend/core/backup_preflight.py) projects counts into fixed checks. Its POST result omits the repair plan. Only an overview requested by a security operator with recent strong authentication can include registered object labels and the plan revision. The control endpoint checks authority again. Test both the allowlist and the denied cases in [diagnostic tests](../../backend/tests_docstore/test_noc_diagnostics.py).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1032,7 +1046,8 @@ Three signed-in routes in [account](../../backend/routes/account.py): `GET /api/
 | 2026-12-16 | 3.91 | Small fixes: permission flags, the billing feature flag, retired audit events, the unused alert (#1089, #924, #638, #1075). |
 | 2026-12-16 | 3.92 | Named events commit inside the change's transaction on the changed routes (#326). Only this section was checked. |
 | 2026-12-16 | 3.93 | Vercel removed: the deployments route and the gateway's Vercel route (#1265). Only this section was checked. |
-| 2026-12-17 | 3.94 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.94 | Documented per-source recheck limits and restricted repair-plan responses (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
+| 2026-12-17 | 3.95 | Alert centre and a switch for every push (#449, #1282); a push's details follow the dealership rule (review of #1288). Only this section was checked. |
 
 ## Private cost dashboard · #1169
 
@@ -1045,9 +1060,3 @@ The manager directory uses GET and POST on /api/external-dealers and versioned P
 The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
-
-## Desktop diagnostic endpoints (#1286)
-
-All routes require an administrator and return private, non-cacheable responses. POST /api/operations/diagnostics/{area} accepts only operations, security or billing. The response carries a Unix timestamp and a list of label, value, state and advice fields. Each state is ok, bad or unknown. The server shares concurrent checks per area and reuses the result for ten seconds. Provider messages never enter the response.
-
-POST /api/backups/check runs the development reader check and refreshes offsite evidence. A second request within 15 seconds returns 429. GET /api/backups/overview includes the latest diagnostic and available actions. POST /api/backups/controls accepts repair with the reviewed plan digest or copy with the passing check timestamp as target. Both require incident reason, explicit confirmation, fresh operator authentication and server-side revalidation. Requested, submitted, blocked and unconfirmed are control outcomes. Only worker receipts establish recovery. See the [backup route](../../backend/routes/backup_noc.py).

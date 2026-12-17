@@ -374,7 +374,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/backups/check` | admin | Re-read the database catalogue and the offsite receipts without advancing the collector heartbeat. |
+| POST | `/api/backups/check` | admin | Recheck the reader and vault or one fixed backup source without advancing the collector heartbeat. |
 | POST | `/api/backups/controls` | security operator, recent step-up | Acknowledge a finding, change thresholds or submit a confirmed development action. |
 | POST | `/api/backups/export` | admin | Record a filtered export and return its CSV content. |
 | GET | `/api/backups/logs` | admin | A descending page of dedicated backup journal entries. |

@@ -755,10 +755,15 @@ Every `catch` in `mobile/src` and `mobile/app` that hides an error either report
 
 Desktop: Alerts sits under Valuation History in the [sidebar](../../mobile/src/redesign/DealerSidebar.tsx), with an amber unread count; it opens the [panel](../../mobile/src/redesign/AlertsPanel.tsx), 440 px wide at the sidebar's edge over a veil on the page. Phones: a bell beside Help in the logo bar ([HeaderActions](../../mobile/src/redesign/TopBar.tsx)) opens the same list full screen. The count ([alerts](../../mobile/src/features/alerts/alerts.ts), `useUnreadAlerts`) is one request at start, on returning to the front, on a push (the service worker's `tradeapp-push` message) and when the panel opens; never on a timer. Rows are grouped by SAST day, 30 at a time; opening one marks it read and opens its app path. Profile shows the new switches from the server's catalogue with no app change. The owner approved the mockup on 17 Dec 2026. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
 
+## A screen whose code belongs to an older web version (#1284)
+
+The web app loads some screens' code only when they open. When a newer web version is published while a tab is open, that tab can ask for a file of its own version. The publisher keeps earlier versions' files for 14 days, so the file is normally still there. If it is missing or comes from another build, the [error screen](../../mobile/src/components/feedback/ErrorBoundary.tsx) recognises the loading error (`isStaleCode`) and reloads the page once onto the current version instead of showing "Something went wrong". The reload is noted in the tab's session storage and happens at most once a minute, so it can't loop; without session storage it never reloads and shows the error as before. Each such reload is reported as an unhandled error with its action named. Any other error shows the error screen as before. Cost: none until it happens; then one page load.
+
 ## Revision history
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-17 | #1284 | A screen whose code belongs to an older web version reloads once onto the current one. |
 | 2026-12-17 | #1280 | Added make collections, profile feedback and the Waiting make menu. |
 | 2026-12-17 | #1274 | Separated ranking from capped recommendation badges for Waiting. |
 | 2026-12-16 | #1262 | Recorded the shared Meiya badge and how to keep the web index aligned. |

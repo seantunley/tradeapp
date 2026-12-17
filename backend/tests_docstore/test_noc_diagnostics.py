@@ -26,6 +26,102 @@ def test_reader_plan_is_select_only_and_bound_to_objects(monkeypatch):
     assert reader.classify([dict(row, readable=True)])["status"] == "ok"
 
 
+def test_report_does_not_forward_collector_fields_or_ordinary_admin_plans(monkeypatch):
+    monkeypatch.setattr(reader.runtime, "COLLECTIONS", {"accounts"})
+    monkeypatch.setattr(reader.runtime, "AUDIT", set())
+    data = {"status": "missing", "at": 123, "tables": [0, 1], "revision": "a"*64,
+            "detail": "private", "missing": [{"table": "accounts", "kind": "table", "raw": "private"}]}
+    report = reader.report(data)
+    assert set(report) == {"at", "status", "checks"} and report["checks"][1]["value"] == "0 of 1"
+    allowed = reader.report(data, allow_plan=True)
+    assert allowed["missing"] == [{"table": "accounts", "kind": "table"}]
+    assert "private" not in str(allowed) and allowed["revision"] == data["revision"]
+    data["missing"][0]["table"] = "unregistered"
+    assert reader.report(data, allow_plan=True) == report
+
+
+@pytest.mark.parametrize("operator,recent", [(False, True), (True, False), (True, True)])
+def test_only_recent_operators_receive_the_plan(monkeypatch, operator, recent):
+    from contextlib import asynccontextmanager
+    from unittest.mock import MagicMock
+
+    @asynccontextmanager
+    async def session():
+        yield MagicMock()
+
+    monkeypatch.setattr(backup_monitor, "enabled", lambda: True)
+    monkeypatch.setattr(backup_noc, "session", session)
+    monkeypatch.setattr(backup_noc.ops_operator, "claims_of", lambda _: {})
+    monkeypatch.setattr(backup_noc.ops_operator, "strong", lambda _: recent)
+    monkeypatch.setattr(reader.runtime, "COLLECTIONS", {"accounts"})
+    state = {"status": "missing", "at": int(time.time()), "revision": "c"*64,
+             "missing": [{"table": "accounts", "kind": "table"}]}
+    monkeypatch.setattr(backup_noc.db, "states", AsyncMock(return_value={"preflight": state}))
+    monkeypatch.setattr(backup_noc.db, "timeline", AsyncMock(return_value=[]))
+    monkeypatch.setattr(backup_noc.db, "logs", AsyncMock(return_value={"events": []}))
+    result = asyncio.run(backup_noc.overview({"security_operator": operator}, None))
+    assert ("missing" in result["diagnostic"]) == ("revision" in result["diagnostic"]) == (operator and recent)
+
+
+def test_quiet_transfers_are_not_a_failed_request_feed():
+    now = 1_800_000_000
+    data = {"AllRequests": [[now-300, 5]], "BytesUploaded": [[now-4500, 100]], "4xxErrors": []}
+    values = {"requests": {"code": "ok", "at": now, "data": data}}
+    assert "requests" not in backup_monitor.issues(values, now)
+    data["AllRequests"] = []
+    assert backup_monitor.issues(values, now)["requests"]["severity"] == "warning"
+    values["requests"]["code"] = "denied"
+    assert "denied" in backup_monitor.issues(values, now)["requests"]["problem"]
+    assert not any(item["id"] == "backup_requests" for item in backup_monitor.signals(values, now))
+
+
+def test_missing_storage_metrics_are_separate_from_a_failed_copy():
+    now = 1_800_000_000
+    data = {"NumberOfObjects": [[now-86400, 1]]}
+    values = {"storage": {"code": "ok", "at": now, "data": data},
+              "vault": {"code": "ok", "at": now, "data": {"status": "failed", "source": "Copy failed",
+                                                            "recovery": {"action": "Inspect capture"}}}}
+    issues = backup_monitor.issues(values, now)
+    assert issues["storage"]["severity"] == "warning" and issues["vault"]["severity"] == "critical"
+    data["BucketSizeBytes"] = [[now-72*3600, 0]]
+    assert "storage" not in backup_monitor.issues(values, now)
+    assert "storage" in backup_monitor.issues(values, now+1)
+
+
+def test_source_recheck_is_admin_only_bounded_and_does_not_run_recovery(monkeypatch):
+    from contextlib import asynccontextmanager
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    @asynccontextmanager
+    async def session():
+        yield None
+
+    app = FastAPI()
+    app.include_router(backup_noc.router)
+    client = TestClient(app)
+    poll, probe, claim = AsyncMock(), AsyncMock(), AsyncMock(return_value=True)
+    monkeypatch.setattr(backup_noc, "session", session)
+    monkeypatch.setattr(backup_noc.db, "claim", claim)
+    monkeypatch.setattr(backup_monitor, "poll", poll)
+    monkeypatch.setattr(reader, "probe", probe)
+    path = "/backups/check?source="
+    assert client.post(path + "web").status_code in (401, 403)
+    app.dependency_overrides[backup_noc.require_admin] = lambda: {"id": "admin"}
+    for source in ("repair", "copy", "deploy", "verify", "https://example.invalid"):
+        assert client.post(path + source).status_code == 422
+    poll.assert_not_awaited()
+    for source in ("web", "storage", "requests", "db", "ops", "billing", "redis", "kit"):
+        result = client.post(path + source)
+        assert result.json() == {"source": source} and "no-store" in result.headers["cache-control"]
+        claim.assert_awaited_with(None, "diagnose-" + source, 60)
+        assert poll.await_args.args[0] == source and poll.await_args.kwargs == {"manual": True}
+    claim.return_value = False
+    assert client.post(path + "storage").status_code == 429
+    assert poll.await_count == 8
+    probe.assert_not_awaited()
+
+
 def test_missing_grant_raises_alert_before_copy():
     now = int(time.time())
     source = {"code": "ok", "at": now, "data": {"status": "healthy", "recovery": {"point": now}}}
