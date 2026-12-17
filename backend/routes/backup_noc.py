@@ -73,6 +73,7 @@ async def overview(current: dict = Depends(require_admin), authorization: Option
         history = await db.timeline(conn, now)
         feed = await db.logs(conn, limit=5)
     operator = bool(current.get("security_operator"))
+    strong = operator and ops_operator.strong(ops_operator.claims_of(authorization))
     sources = {k: {**values[k], "fresh": monitor.fresh(k, values[k], now)}
                for k in monitor.INTERVAL if k in values}
     if check := values.get("preflight"):
@@ -80,12 +81,12 @@ async def overview(current: dict = Depends(require_admin), authorization: Option
                                 "fresh": 0 <= now-check["at"] <= 21900, "code": check["status"], "data": {}}
     return {"enabled": True, "now": now, "sources": sources, "alerts": monitor.status(values, now),
             "settings": values.get("settings", {"limits": monitor.DEFAULTS, "revision": 0}),
-            "diagnostic": backup_preflight.report(values["preflight"]) if values.get("preflight") else None,
+            "diagnostic": backup_preflight.report(check, allow_plan=strong) if check else None,
             "integrity": values.get("integrity"), "heartbeat": values.get("heartbeat", {}).get("at"),
             "history": [{k: r[k] for k in ("occurred", "source", "kind", "result", "run", "detail")} for r in history],
             "spend_limit": monitor.spend_limit(),
             "history_limited": len(history) == 750, "feed": feed["events"], "actions": actions(),
-            "operator": operator, "strong": operator and ops_operator.strong(ops_operator.claims_of(authorization))}
+            "operator": operator, "strong": strong}
 
 
 class Filters(BaseModel):
@@ -132,8 +133,16 @@ async def export(filters: Filters, current: dict = Depends(require_admin)):
 
 
 @router.post("/check")
-async def check(current: dict = Depends(require_admin)):
-    """Re-read the database catalogue and the offsite receipts without advancing the collector heartbeat."""
+async def check(current: dict = Depends(require_admin),
+                source: Literal["vault", "web", "storage", "requests", "db", "ops", "billing", "redis", "kit"] = "vault"):
+    """Recheck the reader and vault or one fixed backup source without advancing the collector heartbeat."""
+    if source != "vault":
+        async with session() as conn:
+            if not await db.claim(conn, "diagnose-" + source, 60):
+                raise HTTPException(429, "A check recently started for this source. Wait one minute.")
+        await monitor.poll(source, int(time.time()), asyncio.Semaphore(1), manual=True)
+        # A completed poll may have recorded a provider error. Read its outcome from the protected overview.
+        return {"source": source}
     async with session() as conn:
         if not await db.claim(conn, "diagnose", 15):
             raise HTTPException(429, "Another check just started. Wait 15 seconds.")

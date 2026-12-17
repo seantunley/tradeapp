@@ -9,6 +9,7 @@ import { type Nav, Metrics, Attention, Chart, Feed, Details, Points, Status, Tag
 import { BackupMap, CoverageMenu, RouteDetails } from "./BackupMap";
 import { backupRoutes, type RouteId } from "./routes";
 import { overviewFinding, overviewProgress, overviewState } from "./overview";
+import { backupPerformance, responsePlan, type Probe } from "./response";
 import { BackupDiagnostic } from "./BackupDiagnostic";
 import { attentionFinding } from "./overview";
 import { mapStyles } from "./mapStyles";
@@ -27,7 +28,7 @@ type Props = {
   dom?: DOMProps;
   input: { data: Summary | null; disabled: boolean; failing: boolean; manual: boolean; web: boolean; beat?: number };
   onLogs: (filters: Filters) => Promise<Journal>;
-  onCheck?: () => Promise<void>;
+  onCheck?: (source?: Probe) => Promise<void>;
   onControl: (command: Command) => Promise<{ result: string; request?: string }>;
   onExport: (filters: Filters) => Promise<{ csv: string }>;
   onRefresh: () => Promise<void>;
@@ -176,8 +177,11 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
     }
   }
   const active =
-    sheet?.type === "alert" ? s?.alerts.find((a) => a.source === sheet.item.source && a.id === sheet.item.id) : null;
+    sheet?.type === "alert" ? s?.alerts.find((a) => a.source === sheet.item.source && a.id === sheet.item.id && a.problem === sheet.item.problem) : null;
+  const performance = snapshot && page === "overview" && !showingDemo ? backupPerformance(snapshot, paused) : null;
+  const plan = s && finding ? responsePlan(s, finding) : null;
   const alertCount = s?.alerts.length ?? 0;
+  const checksOnly = !!s && alertCount > 0 && s.alerts.every(item => responsePlan(s, item).color === "blue" && item.severity !== "critical");
   return (
     <div ref={root} className={"backup-noc" + (wall ? " wall" : "") + (page === "overview" ? " map-open" : "")}>
       <style>{css}</style>
@@ -196,7 +200,7 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
             >
               <Icon name={ic} />
               {t}
-              {p === "alerts" && alertCount > 0 && <span className="count">{alertCount}</span>}
+              {p === "alerts" && alertCount > 0 && <span className="count" style={checksOnly ? { background: "#203344", color: "#95cfff" } : undefined}>{alertCount}</span>}
             </button>
           ))}
         </nav>
@@ -231,10 +235,11 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                     unavailable
                       ? "Check data"
                       : alertCount
-                        ? alertCount + (alertCount === 1 ? " finding" : " findings")
+                        ? checksOnly ? alertCount + (alertCount === 1 ? " check" : " checks") + " to review"
+                          : alertCount + (alertCount === 1 ? " finding" : " findings")
                         : manual ? "Snapshot" : "Current"
                   }
-                  color={paused || alertCount ? "amber" : "green"}
+                  color={paused ? "amber" : checksOnly ? "blue" : alertCount ? "amber" : "green"}
                 />
               )}
             </div>
@@ -314,13 +319,23 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
             {page === "overview" && (
               <div className="stack bm-overview">
                 <Metrics s={snapshot ?? s} nav={nav} progress={overviewProgress(live, paused)} />
-                {finding && (
-                  <section className={"banner notice bm-finding " + (finding.severity === "critical" ? "red" : "amber")} role="status">
+                {performance && <div className="panel spread wrap" style={{ padding: "9px 14px", gap: 8 }}>
+                  <b>Offsite performance</b>
+                  <button className={"link " + (performance.ageing ? "amber" : "")} onClick={nav.points}>{performance.clock}</button>
+                  <small>Last pass / warning</small>
+                  {(["copy", "restore"] as const).map(k => <button key={k} className={"link " + (performance[k].warning ? "amber" : "")}
+                    onClick={() => nav.logs(performance[k].run ? { run: performance[k].run } : { source: "aws", kind: k })}>
+                    {k === "copy" ? "Copy" : "Scheduled restore"} · {performance[k].text}
+                  </button>)}
+                  <button className="btn" onClick={() => open({ type: "limits" })}>Targets</button>
+                </div>}
+                {finding && plan && (
+                  <section className={"banner notice bm-finding " + plan.color} role="status">
                     <Icon name="TriangleAlert" />
                     <div>
-                      <b>{labels[finding.source] ?? finding.source} · {finding.problem}</b>
+                      <b>{plan.category} · {labels[finding.source] ?? finding.source} · {finding.problem}</b>
                       {finding.ack && <small> · Acknowledged</small>}
-                      <p>{finding.action}</p>
+                      <p>{plan.impact} {plan.next}</p>
                     </div>
                     <button className="link" onClick={() => go("alerts")}>View findings ({alertCount})</button>
                   </section>
@@ -397,6 +412,9 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                     <Investigate
                       s={s}
                       a={active}
+                      key={active.source + active.problem}
+                      check={onCheck}
+                      overview={() => go("overview")}
                       apply={apply}
                       retry={() => open({ type: "retry", id: active.source })}
                       logs={() => nav.logs(active.id ? { run: active.id } : { source: active.source })}
