@@ -151,6 +151,67 @@ async def prepare(db) -> None:
             await lock.execute("SELECT pg_advisory_unlock(hashtext($1))", key)
 
 
+_BACKUP_SCHEMA = "tradeapp"
+_BACKUP_READER = "tradeapp_backup"
+
+
+def _development_backup(db):
+    # Hosted development uses production app safety settings. APP_STAGE takes precedence.
+    stage = (os.getenv("APP_STAGE") or os.getenv("APP_ENV") or "").strip().lower()
+    return stage == "development" and db._schema == _BACKUP_SCHEMA
+
+
+async def _backup_access(conn, schema, *, repair=False):
+    """Check the same two schemas as the writer. Only the owner may repair registered objects (#1283)."""
+    reader = _BACKUP_READER
+    safe = await conn.fetchval("""
+        SELECT rolcanlogin AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)
+            AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
+            AND 'default_transaction_read_only=on'=ANY(rolconfig)
+            AND has_schema_privilege(r.oid,$1,'USAGE') AND NOT has_schema_privilege(r.oid,$1,'CREATE')
+            AND has_schema_privilege(r.oid,'docstore_internal','USAGE')
+            AND NOT has_schema_privilege(r.oid,'docstore_internal','CREATE')
+        FROM pg_roles r WHERE rolname=$2 AND rolname<>current_user AND rolname<>session_user
+    """, schema, reader)
+    if not safe or reader == runtime.app_role():
+        raise runtime.MigrationNeeded("Development backup login missing or unsafe. Review recovery provisioning.")
+    # Query the full dump inventory, including objects unknown to this build. Never extend access to
+    # an unrelated table or a free-standing sequence just because it shares a schema.
+    rows = await conn.fetch("""
+        SELECT n.nspname, c.relname, c.relkind::text AS kind,
+            CASE WHEN c.relkind='S' THEN has_sequence_privilege(r.oid,c.oid,'SELECT')
+                 ELSE has_table_privilege(r.oid,c.oid,'SELECT') END AS readable,
+            CASE WHEN c.relkind='S' THEN has_sequence_privilege(r.oid,c.oid,'USAGE,UPDATE')
+                 ELSE has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')
+                      OR has_any_column_privilege(r.oid,c.oid,'INSERT,UPDATE') END AS writable,
+            c.relowner=current_user::regrole AS owned,
+            CASE WHEN c.relkind='S' THEN parent.relname ELSE c.relname END AS collection
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        JOIN pg_roles r ON r.rolname=$2
+        LEFT JOIN pg_depend d ON c.relkind='S' AND d.classid='pg_class'::regclass AND d.objid=c.oid
+            AND d.refclassid='pg_class'::regclass AND d.deptype IN ('a','i') AND d.refobjsubid>0
+        LEFT JOIN pg_class parent ON parent.oid=d.refobjid AND parent.relnamespace=n.oid
+        WHERE n.nspname IN ($1,'docstore_internal') AND c.relkind IN ('r','S')
+        ORDER BY n.nspname,c.relname
+    """, schema, reader)
+    if any(r["writable"] for r in rows):
+        raise runtime.MigrationNeeded("Development backup login has write access. Review grants before capture.")
+    missing = [r for r in rows if not r["readable"]]
+    registered = runtime.COLLECTIONS | runtime.AUDIT
+    if missing and not repair:
+        raise runtime.MigrationNeeded(f"Backup SELECT missing on {len(missing)} objects. Run owner preparation, "
+                                      "or review any unregistered object.")
+    for row in missing:
+        if not row["owned"] or row["nspname"] != schema or row["collection"] not in registered:
+            raise runtime.MigrationNeeded("Unregistered or externally owned backup object needs owner review.")
+        kind = "SEQUENCE" if row["kind"] == "S" else "TABLE"
+        target = docstore._ident(schema) + "." + docstore._ident(row["relname"])
+        await conn.execute(f"GRANT SELECT ON {kind} {target} TO {docstore._ident(reader)}")
+    if missing:
+        return await _backup_access(conn, schema)
+    return len(rows)
+
+
 async def _prepare(db, pool) -> None:
     role = docstore._ident(runtime.app_role())
     schema = docstore._ident(db._schema)
@@ -184,6 +245,8 @@ async def _prepare(db, pool) -> None:
                 if not seq:
                     raise RuntimeError("Missing sequence on " + name)
                 await conn.execute(f"GRANT USAGE ON SEQUENCE {seq} TO {role}")
+        if _development_backup(db):
+            await _backup_access(conn, db._schema, repair=True)
     # Complete only when every required object is in the catalogue, valid and built as the code says: a contended
     # lock or a failed build leaves query indexes out, and a same-named old definition is not rebuilt (dropping it
     # here would race the app's builds and break an older build rolled back to). The record says incomplete.
@@ -222,6 +285,10 @@ async def _check(db) -> dict:
     if missing_query := await missing_query_indexes(db):  # required, not optional: they are in the shape
         raise runtime.MigrationNeeded("Required query indexes are missing or invalid: " + ", ".join(missing_query[:12])
                                       + ". Run the owner job (database_roles.py prepare) before this deploy.")
+    coverage = {}
+    if _development_backup(db):
+        async with docstore._pooled(await db.client._pool.get()) as conn:
+            coverage["backup_objects_checked"] = await _backup_access(conn, db._schema)
     now = datetime.now(timezone.utc).isoformat()
     last = await db.migrations.find_one({"_id": RECORD}, {"_id": 0})
     shown = _shown(last) if last else None
@@ -232,7 +299,7 @@ async def _check(db) -> dict:
                 f"{shown['commit'][:8]}, {shown['environment']}, {shown['prepared_at']}, {shown['result']}): "
                 + ", ".join(missing[:12]) + ". Run the owner job (database_roles.py prepare) before this deploy.")
         await db.migrations.update_one({"_id": RECORD}, {"$set": {"verified_at": now, "verified_commit": _stamp()["commit"]}})
-    return {"checked_at": now, "runtime_login": "verified", "owner_job": shown or "not recorded",
+    return {**coverage, "checked_at": now, "runtime_login": "verified", "owner_job": shown or "not recorded",
             "missing_query_indexes": [],
             "tables": len(runtime.COLLECTIONS | runtime.AUDIT), "audit_guard": audit_integrity.STATE["guard"],
             "audit_privilege_problems": audit_integrity.STATE["privilege_problems"]}

@@ -362,6 +362,10 @@ Runtime startup reads catalogues and checks required unique keys and predicates.
 - **Not evidence:** the runtime login can write this table, so the record is operational metadata, not evidence.
 - **The CI check:** the `schema-migration` check compares the shape of a PR with its base. It requires the body to declare the owner job for this head's fingerprint; that is a declaration, which the reviewer confirms from the `check` output.
 
+**Development backup reader (#1283).** On the development tradeapp schema the [owner job](../../backend/scripts/database_roles.py) also checks the existing backup reader separately from the API login. It repairs missing SELECT grants on registered, owner-held tables and their owned sequences. It checks again inside the grants transaction. It creates no login and sets no default privileges. The reader must already have schema usage, a read-only login default and no privileged role or membership.
+
+The restricted check inspects the table and sequence inventory across tradeapp and docstore_internal before recording verification. An unreadable object outside the registry requires owner review. An unsafe reader also stops verification. [Role tests](../../backend/tests_docstore/test_database_roles.py) cover revoked reads, repeat preparation and refusal to grant access to an unrelated table.
+
 The release steps are in [deployment and release](deployment-and-release.md#schema-changes-and-the-owner-job-1103).
 
 ## 9. Configuration and resource limits

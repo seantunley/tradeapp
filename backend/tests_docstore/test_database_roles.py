@@ -108,6 +108,65 @@ def test_restricted_login_starts_appends_and_advances_but_cannot_change_evidence
     run(monkeypatch, scenario)
 
 
+def test_development_reader_follows_registered_tables_and_sequences(monkeypatch):
+    from docstore import runtime
+    from scripts import database_roles as roles
+
+    async def scenario(owner, governance):
+        app, reader = ("rt_" + uuid.uuid4().hex for _ in range(2))
+        monkeypatch.setenv("AUDIT_APP_ROLE", app)
+        monkeypatch.setenv("AUDIT_SEAL_KEY", "fixture" * 7)
+        monkeypatch.setenv("APP_ENV", "production")
+        monkeypatch.setenv("APP_STAGE", "production")
+        monkeypatch.setattr(roles, "_BACKUP_SCHEMA", owner._schema)
+        monkeypatch.setattr(roles, "_BACKUP_READER", reader)
+        assert not roles._development_backup(owner)
+        monkeypatch.setenv("APP_STAGE", "development")
+        assert roles._development_backup(owner)
+        schema = f'"{owner._schema}"'
+        pool = await owner.client._pool.get()
+        await owner.migrations.insert_one({"_id": "billing_removed_v1"})
+        async with pool.acquire() as conn:
+            for role in (app, reader):
+                await conn.execute(f'CREATE ROLE "{role}" LOGIN')
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute(f'ALTER ROLE "{reader}" SET default_transaction_read_only=on')
+                await conn.execute(f'GRANT USAGE ON SCHEMA {schema}, docstore_internal TO "{reader}"')
+            await roles.prepare(owner)
+            table = f'{schema}.users'
+            async with pool.acquire() as conn:
+                seq = await conn.fetchval("SELECT pg_get_serial_sequence($1,'seq')", table)
+                assert await conn.fetchval("SELECT has_table_privilege($1,$2,'SELECT')", reader, table)
+                assert await conn.fetchval("SELECT has_sequence_privilege($1,$2,'SELECT')", reader, seq)
+                assert not await conn.fetchval("SELECT has_sequence_privilege($1,$2,'USAGE,UPDATE')", reader, seq)
+                await conn.execute(f'REVOKE SELECT ON SEQUENCE {seq} FROM "{reader}"')
+                await conn.execute(f'REVOKE SELECT ON TABLE {table} FROM "{reader}"')
+                async with conn.transaction():
+                    await conn.execute(f'SET LOCAL SESSION AUTHORIZATION "{app}"')
+                    with pytest.raises(runtime.MigrationNeeded, match="SELECT missing on 2"):
+                        await roles._backup_access(conn, owner._schema)
+            await roles.prepare(owner)
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    await conn.execute(f'SET LOCAL SESSION AUTHORIZATION "{app}"')
+                    assert await roles._backup_access(conn, owner._schema) > 0
+                await conn.execute(f'CREATE TABLE {schema}.unregistered_test (id int)')
+                with pytest.raises(runtime.MigrationNeeded, match="Unregistered"):
+                    await roles._backup_access(conn, owner._schema, repair=True)
+                assert not await conn.fetchval("SELECT has_table_privilege($1,$2,'SELECT')", reader,
+                                               f'{schema}.unregistered_test')
+                await conn.execute(f'GRANT INSERT ON {table} TO "{reader}"')
+                with pytest.raises(runtime.MigrationNeeded, match="write access"):
+                    await roles._backup_access(conn, owner._schema, repair=True)
+        finally:
+            async with pool.acquire() as conn:
+                for role in (reader, app):
+                    await conn.execute(f'DROP OWNED BY "{role}"')
+                    await conn.execute(f'DROP ROLE "{role}"')
+    run(monkeypatch, scenario)
+
+
 def test_owner_job_is_serial_never_drops_and_refuses_definitions_that_differ_from_the_code(monkeypatch):
     from docstore import runtime
     from query_indexes import changed_query_indexes, index_specs
