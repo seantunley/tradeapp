@@ -20,6 +20,27 @@ type Props = {
 };
 type State = { failed: boolean; round: number; retried: boolean; stuck: boolean };
 
+const RELOAD_KEY = "tradeapp.staleCodeReload";
+
+/** Metro's on-demand screen code failed to load, or loaded from another build. */
+export function isStaleCode(error: unknown): boolean {
+  const e = error as { name?: string; message?: string } | null;
+  return e?.name === "AsyncRequireError"
+    || /^(?:Loading module .* failed|Requiring unknown module|Failed to fetch dynamically imported module)/.test(e?.message ?? "");
+}
+
+/** True, and noted for this tab, when no such reload happened in the last minute. */
+export function reloadAllowed(now = Date.now()): boolean {
+  try {
+    const last = Number(window.sessionStorage.getItem(RELOAD_KEY) || 0);
+    if (now - last < 60_000) return false;
+    window.sessionStorage.setItem(RELOAD_KEY, String(now));
+    return true;
+  } catch {
+    return false;  // no storage: never risk a loop; show the screen's error instead
+  }
+}
+
 export class ErrorBoundary extends React.Component<Props, State> {
   state: State = { failed: false, round: 0, retried: false, stuck: false };
 
@@ -28,6 +49,13 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: unknown) {
+    // A screen whose code can't load (a newer web version was published while this tab was open, #1284): load the
+    // current version once instead of showing the error. At most once a minute, so it can never loop.
+    if (Platform.OS === "web" && typeof window !== "undefined" && isStaleCode(error) && reloadAllowed()) {
+      reportError("unhandled", error, { action: "reload onto the current web version" });
+      window.location.reload();
+      return;
+    }
     reportError("crash", error);
   }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { createOrigin } from "./origin.mjs";
-import { config, workerModule, previousChunks, startUpload, releaseTag } from "./publish.mjs";
+import { config, workerModule, previousChunks, startUpload, releaseTag, chunkIndex } from "./publish.mjs";
 
 test("the release tag changes with the web sign-in setting alone and repeats for the same inputs (#71)", () => {
   const trees = "a\nb\nc\n";
@@ -18,23 +18,37 @@ const video = "/media/tradeapp-intro.12345678.mp4";
 const contract = JSON.parse(await readFile(new URL("./policy.json",import.meta.url),"utf8"));
 const {policy,assets} = config(contract,{[video]:{size:10}});
 const origin = createOrigin(policy);
-test("a new release retains one prior generation of lazy chunks, never the previous shell or private paths", async ()=>{
+test("a release keeps earlier releases' lazy chunks for 14 days, never the previous shell or private paths (#1284)", async ()=>{
   const item = {hash:"a".repeat(32),size:100};
   const old = "/_expo/static/js/web/Market-" + "1".repeat(32) + ".js";
   const next = "/_expo/static/js/web/Home-" + "2".repeat(32) + ".js";
+  const later = "/_expo/static/js/web/Cover-" + "3".repeat(32) + ".js";
+  const day = 24 * 3600 * 1000, t0 = 1_800_000_000_000;
+  // An index from before #1284 has no times: its chunks count from now.
   const source = await workerModule("/* source */",policy,{
     [old]:item, "/index.html":item, "/api/data":item, "/_expo/static/js/web/app.js":item,
     [next]:{hash:"bad",size:100}
   }).text();
-  const prior = previousChunks("--part\r\n"+source+"\r\n--part--");
-  assert.deepEqual({...prior},{[old]:item});
+  const prior = previousChunks("--part\r\n"+source+"\r\n--part--", t0);
+  assert.deepEqual({...prior},{[old]:{...item,since:t0}});
+  // Release 2: its own chunk plus the kept one; the upload manifest carries no times.
   const current = {[next]:{...item,hash:"b".repeat(32)}};
   const session = await startUpload(current,prior,async manifest=>({manifest,buckets:[]}));
   assert.deepEqual(session.manifest,{...current,[old]:item});
-  assert.deepEqual({...previousChunks(await workerModule("",policy,current).text())},current);
+  const index2 = await workerModule("",policy,chunkIndex(current,session.kept,t0 + day)).text();
+  // Release 3, a day later: both earlier generations are still served (one generation back was the bug).
+  const third = {[later]:{...item,hash:"d".repeat(32)}};
+  const prior3 = previousChunks(index2, t0 + 2 * day);
+  assert.deepEqual(Object.keys(prior3).sort(),[old,next].sort());
+  const s3 = await startUpload(third,prior3,async manifest=>({manifest,buckets:[]}));
+  assert.deepEqual(Object.keys(s3.manifest).sort(),[old,next,later].sort());
+  const index3 = await workerModule("",policy,chunkIndex(third,s3.kept,t0 + 2 * day)).text();
+  // 14 days after a chunk was last built, it ages out; the newer ones stay.
+  assert.deepEqual(Object.keys(previousChunks(index3, t0 + 14 * day + 1)).sort(),[next,later].sort());
   assert.deepEqual(previousChunks("no previous index"),{});
   const changed = {[old]:{...item,hash:"c".repeat(32)}};
-  assert.deepEqual(await startUpload(changed,prior,async manifest=>manifest),changed);
+  const same = await startUpload(changed,prior,async manifest=>manifest);
+  assert.deepEqual({...same,kept:undefined},{...changed,kept:undefined});
 });
 
 test("evicted prior chunks are removed before upload while retained chunks remain",async ()=>{

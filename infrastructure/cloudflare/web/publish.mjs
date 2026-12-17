@@ -74,41 +74,61 @@ export function config(policy, manifest) {
   };
 }
 
-// A tab can request a lazy chunk long after it downloaded the entry module. Remember only
-// this export's public hashed chunks, never the union, so old releases age out automatically.
+// A tab can request a lazy chunk long after it downloaded the entry module, across many releases (#1284: about ten
+// went out on 16 Dec, and one generation back crashed older tabs). The index lists every public hashed chunk this
+// release serves, each with the time it was last part of a build; a chunk no build has used for 14 days ages out.
 const marker = "// tradeapp-public-chunks-v1 ";
+export const KEEP_MS = 14 * 24 * 3600 * 1000;
 function chunks(manifest) {
   const out = Object.create(null);
   for (const [path, value] of Object.entries(manifest)) {
     if (!/^\/_expo\/static\/(?:js|css)\/web\/(?:[A-Za-z0-9_-]+-)?[a-f0-9]{32}\.(?:js|css)$/.test(path)
         || path.length > 250 || !/^[a-f0-9]{32}$/.test(value?.hash) || typeof value.hash !== "string"
         || !Number.isSafeInteger(value.size) || value.size <= 0 || value.size > 25 * 1024 * 1024) continue;
-    out[path] = { hash: value.hash, size: value.size };
+    out[path] = { hash: value.hash, size: value.size, ...(Number.isSafeInteger(value.since) ? { since: value.since } : {}) };
   }
   return out;
 }
 
-export function previousChunks(source) {
+/** The previous release's chunks still inside the 14 days. An index from before #1284 has no times: from now. */
+export function previousChunks(source, now = Date.now()) {
   const line = source.split(/\r?\n/).find(s => s.startsWith(marker));
-  if (!line || line.length > 512000) return {};
-  try { return chunks(JSON.parse(line.slice(marker.length))); }
+  if (!line || line.length > 4000000) return {};
+  let all;
+  try { all = chunks(JSON.parse(line.slice(marker.length))); }
   catch { return {}; }
+  const out = Object.create(null);
+  for (const [path, item] of Object.entries(all)) {
+    const since = item.since ?? now;
+    if (since > now - KEEP_MS) out[path] = { hash: item.hash, size: item.size, since };
+  }
+  return out;
 }
 
+/** What the new release's index records: this build's chunks as of now, and the earlier ones it kept, as they were. */
+export function chunkIndex(manifest, kept, now = Date.now()) {
+  const own = Object.fromEntries(Object.entries(chunks(manifest)).map(([path, item]) => [path, { ...item, since: now }]));
+  return { ...kept, ...own };
+}
+
+const bare = (m) => Object.fromEntries(Object.entries(m).map(([path, { hash, size }]) => [path, { hash, size }]));
+
+/** Starts the upload with this build plus the earlier chunks still kept. `kept` on the result: the earlier chunks the
+ *  release really serves (with their times), for the next index. */
 export async function startUpload(manifest, previous, start) {
   const extra = Object.entries(previous).filter(([path]) => !Object.hasOwn(manifest, path));
-  if (!extra.length) return start(manifest);
-  const combined = { ...Object.fromEntries(extra), ...manifest };
+  if (!extra.length) return Object.assign(await start(manifest), { kept: {} });
+  const kept = Object.fromEntries(extra);
   const current = new Set(Object.values(manifest).map(item => item.hash));
-  const session = await start(combined);
+  const session = await start(bare({ ...kept, ...manifest }));
   // A provider may evict an old object. Never publish a reference to bytes we cannot supply.
   const missing = new Set(session.buckets.flat().filter(hash => !current.has(hash)));
-  if (!missing.size) return session;
-  for (const [path, item] of extra) if (missing.has(item.hash)) delete combined[path];
+  if (!missing.size) return Object.assign(session, { kept });
+  for (const [path, item] of extra) if (missing.has(item.hash)) delete kept[path];
   console.warn("Some previous public chunks expired. Rechecking the upload without them.");
-  const retry = await start(combined);
+  const retry = await start(bare({ ...kept, ...manifest }));
   if (retry.buckets.flat().some(hash => !current.has(hash))) throw new Error("Missing asset bytes");
-  return retry;
+  return Object.assign(retry, { kept });
 }
 
 export function workerModule(code, policy, manifest = {}) {
@@ -183,7 +203,7 @@ async function publish() {
   const code = await readFile(new URL("./origin.mjs", import.meta.url));
   const form = new FormData();
   form.set("metadata", new Blob([JSON.stringify(meta)], { type:"application/json" }), "metadata.json");
-  form.set("origin.mjs", workerModule(code, settings.policy, manifest), "origin.mjs");
+  form.set("origin.mjs", workerModule(code, settings.policy, chunkIndex(manifest, session.kept)), "origin.mjs");
   // The repository is private (owner, 17 Dec 2026): read main's tip with the job's own token, passed through git's
   // environment config so it is never on a command line.
   const auth = process.env.GITHUB_TOKEN ? { GIT_CONFIG_COUNT:"1", GIT_CONFIG_KEY_0:"http.https://github.com/.extraheader",
@@ -193,7 +213,8 @@ async function publish() {
   if (head !== sha) throw new Error("A newer main commit exists. Refusing a stale deployment.");
   await request(script, "PUT", form);
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, "published=true\n");
-  console.log("Published", worker, sha, Object.keys(manifest).length, "assets");
+  console.log("Published", worker, sha, Object.keys(manifest).length, "assets, keeping", Object.keys(session.kept).length,
+    "earlier screen files");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await publish();
