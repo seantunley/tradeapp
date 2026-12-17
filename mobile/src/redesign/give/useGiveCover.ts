@@ -65,15 +65,14 @@ export function useGiveCover() {
   type Snapshot = NonNullable<typeof data>;
   type Pages = { base: Snapshot; lists: Snapshot["lists"]; next: Snapshot["next"]; saved: GiveCar[] };
   const [pages, setPages] = useState<Pages | null>(null);
-  const [fetching, setFetching] = useState(false);
-  const [pageError, setPageError] = useState<string | null>(null);
-  // Every focus, change or scope replacement supersedes the old continuation and all its cards.
-  useEffect(() => {
-    setPages(null);
-    setFetching(false);
-    setPageError(null);
-    return () => { flight.current?.abort(); flight.current = null; };
-  }, [data]);
+  const [pending, setPending] = useState<Snapshot | null>(null);
+  const [failed, setFailed] = useState<{ base: Snapshot; tab: typeof active } | null>(null);
+  // A new first page or a scope change immediately supersedes the previous continuation.
+  const fetching = !!pending && pending === data;
+  const pageError = failed && failed.base === data && failed.tab === active ? "Couldn’t load more cars. Try again." : null;
+  if (pages && pages.base !== data) setPages(null);
+  if (failed && failed.base !== data) setFailed(null);
+  useEffect(() => () => { flight.current?.abort(); flight.current = null; }, [data]);
   const extra = pages && pages.base === data ? pages : null;
   const lists = extra?.lists ?? data?.lists;
   const next = extra?.next ?? data?.next;
@@ -83,8 +82,9 @@ export function useGiveCover() {
     if (!data || !lists || !next || start == null || flight.current) return;
     const controller = new AbortController();
     flight.current = controller;
-    setFetching(true);
-    setPageError(null);
+    setPending(data);
+    setFailed(null);
+    controller.signal.addEventListener("abort", () => setPending(null), { once: true });
     try {
       const result = await readDealerList(pathFor(active, false, start), "thumbnail", controller.signal,
         active === "saved" ? "shared" : active);
@@ -103,14 +103,18 @@ export function useGiveCover() {
     } catch (e: any) {
       if (!controller.signal.aborted) {
         if ([401, 403, 404].includes(e?.status)) { setPages(null); reload(); }
-        else setPageError("Couldn’t load more cars. Try again.");
+        else setFailed({ base: data, tab: active });
       }
     } finally {
-      if (flight.current === controller) { flight.current = null; setFetching(false); }
+      if (flight.current === controller) { flight.current = null; setPending(null); }
     }
   }, [active, data, lists, next, extra, reload]);
   useEffect(() => {
-    if (savedOnly && next?.saved === 0 && !pageError) void loadMore();
+    if (!savedOnly || next?.saved !== 0 || pageError) return;
+    // Let a superseding scope or tab cancel the automatic Saved request before it starts.
+    let cancelled = false;
+    void Promise.resolve().then(() => { if (!cancelled) return loadMore(); });
+    return () => { cancelled = true; };
   }, [savedOnly, next, pageError, loadMore]);
   const [tuning, tune] = useState<string | null>(null);
   const [editing, edit] = useState(false);
