@@ -38,13 +38,24 @@ export async function loadAlerts(before?: string): Promise<AlertPage> {
   return r;
 }
 
-/** The ones given, or every unread one. */
+/** The ones given (unread ones only), or every unread one. The count drops at once; the server's count then replaces
+ * it, or, if the write fails, the old count comes back and the error goes to the caller. */
 export async function markRead(ids?: string[]): Promise<void> {
-  const r = await apiFetch("/api/alerts/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) }) as { unread: number };
-  set(r.unread);
+  const before = unread;
+  set(ids ? Math.max(0, unread - ids.length) : 0);
+  try {
+    const r = await apiFetch("/api/alerts/read", { method: "POST", body: JSON.stringify(ids ? { ids } : {}) }) as { unread: number };
+    set(r.unread);
+  } catch (e) {
+    set(before);
+    throw e;
+  }
 }
 
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+
+/** The unread count across all alerts, not only the ones loaded; no reads of its own. */
+export const useUnreadCount = (): number => useSyncExternalStore(subscribe, () => unread, () => unread);
 
 /** The unread count. The first user on screen starts the reads on focus and on a push (the service worker's message). */
 export function useUnreadAlerts(): number {
@@ -56,5 +67,5 @@ export function useUnreadAlerts(): number {
     sw?.addEventListener?.("message", onMessage);
     return () => { stop(); sw?.removeEventListener?.("message", onMessage); };
   }, []);
-  return useSyncExternalStore(subscribe, () => unread, () => unread);
+  return useUnreadCount();
 }

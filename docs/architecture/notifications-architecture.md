@@ -141,8 +141,10 @@ Extend `_deliver(row, token)` with a versioned dispatch path for these rows. Kee
 Every notification a dealer is sent by push is also kept in their alert centre for 90 days, whatever their switches say (owner, 17 Dec 2026). [alerts](../../backend/core/alerts.py) `record(user_ids, data, key)` writes one row per dealer in `alerts`; its `_id` is `<user>:<key>`, so a second copy or a retry of the same notice adds nothing. It is called before any switch is read, in three places:
 
 - `notify_outbox.enqueue` for the `push` channel, in the same savepoint as the outbox row, keyed by the outbox key: covers repriced after a decline, declined, accepted, cancelled after a condition change, and an outside buyer's reply;
-- `core.notifications.send_push` and `send_push_gated`, with a fresh key (a direct send is never retried): new, raised and reduced covers, and a declined valuation;
-- the saved-search push sender, keyed `search:<car>`, so retries of one match add one alert.
+- `core.notifications.send_push` and `send_push_gated`, with a fresh key (a direct send is never retried): new, raised and reduced covers, and a declined valuation. If `send_push_gated` can't read the switches it pushes nobody (fails closed); the alert is already kept (review of #1288);
+- the saved-search scan (`queue_alerts`), keyed `search:<car>`, for every dealer who may see the car (`may_see`: a live, unlocked cover agent outside the car's dealership or group) and has a matching search with alerts on, whatever `cover_wanted` or the search's channels say. Only then does the scan read `cover_wanted` and queue a message per channel; the sender reads it again (`may_receive`) before sending, so a switch turned off in between stops the message, not the alert (review of #1288).
+
+The count, the list and "Mark all read" all read only the last 90 days, and every one of them registers the 90-day expiry before it reads, so a restarted server that reads before it writes still purges old rows. The panel shows "Mark all read" from the server's unread total, not from the 30 rows loaded; the count drops at once, and a failed write puts back the old count and reloads the list.
 
 The weekly summary is not an alert. A row holds `user_id`, `kind` (`cover`, `up`, `down`, `accepted`, `lost`, `valuation`, `match`, `outside`; the app picks the icon), `title`, `message`, `action_url`, `created_at` (UTC, a datetime for the 90-day expiry) and `read`. The text is the push's own, already sent to that dealer. The app opens only an app path (`/…`), and the screen it opens checks access again.
 
@@ -154,7 +156,7 @@ flowchart LR
   Q -->|recorded first| A[(alerts, 90 days)]
   Q --> S{Dealer's switch on?}
   S -->|yes| P[Web push to the PWA]
-  S -->|no| N[No push, no email]
+  S -->|no, or unreadable| N[No push, no email]
   P -->|service worker message| C[App reads the unread count]
   A --> L[Alerts panel: list, mark read]
 ```
@@ -486,3 +488,4 @@ The delivery policy deliberately favours investigation over a possible second ch
 | 2026-12-15 | Counted message refusals separately from provider failures without changing send outcomes. | #1141 |
 | 2026-12-16 | Applicant events: `application_received`, `application_needs_info`, `application_resume`, `application_email_code`; applicant recipients beyond declined; applicant links in the URL fragment. | #724, #727 |
 | 2026-12-17 | Alert centre: every push kept 90 days in `alerts`, three `/api/alerts` routes, the sidebar item and phone bell. Every push has its own switch: `cover_accepted`, `cover_lost`, `valuation_declined`, `outside_reply` (replacing `cover_outcome`). | #449, #1282 |
+| 2026-12-17 | Review fixes: a saved-search match is kept as an alert at the scan, whatever `cover_wanted` says; `send_push_gated` fails closed when switches can't be read; count, list and Mark all read share the 90-day cutoff and register the expiry first; the panel follows the server's unread total. | PR #1288 review |

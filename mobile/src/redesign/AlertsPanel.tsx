@@ -15,7 +15,7 @@ import Search from "lucide-react-native/icons/search";
 import User from "lucide-react-native/icons/user";
 import X from "lucide-react-native/icons/x";
 
-import { loadAlerts, markRead, type Alert } from "@/src/features/alerts/alerts";
+import { loadAlerts, markRead, useUnreadCount, type Alert } from "@/src/features/alerts/alerts";
 import { parseTime, sastDate, sastParts } from "@/src/utils/sast";
 import { dayMonth } from "./format";
 import { body, heading } from "./fonts";
@@ -72,6 +72,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
   const [more, setMore] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [older, setOlder] = useState(false);
+  const unreadTotal = useUnreadCount();
   const opener = useRef<Element | null>(typeof document !== "undefined" ? document.activeElement : null);
   const headRef = useRef<View>(null);
 
@@ -113,7 +114,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
   const open = (a: Alert) => {
     if (!a.read) {
       setItems(list => list.map(i => i.id === a.id ? { ...i, read: true } : i));
-      void markRead([a.id]).catch(() => undefined);  // silent-ok: it shows read now and is read again next time
+      void markRead([a.id]).catch(() => void load());  // failed: show the server's state again
     }
     if (a.action_url && a.action_url.startsWith("/") && !a.action_url.startsWith("//")) {
       onClose();
@@ -123,7 +124,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
 
   const readAll = () => {
     setItems(list => list.map(i => ({ ...i, read: true })));
-    void markRead().catch(() => undefined);  // silent-ok: as above
+    void markRead().catch(() => void load());  // as above
   };
 
   const groups: [string, Alert[]][] = [];
@@ -133,7 +134,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
     if (last && last[0] === label) last[1].push(a);
     else groups.push([label, [a]]);
   }
-  const anyUnread = items.some(i => !i.read);
+  const anyUnread = unreadTotal > 0;  // the server's total: an unread alert may be past the loaded page
 
   return (
     <Layer onRequestClose={onClose}>

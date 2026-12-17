@@ -65,6 +65,78 @@ def test_alerts_keep_every_push_and_only_the_owner_reads_them(monkeypatch):
 
 
 @db_only
+def test_a_switched_off_match_or_an_unreadable_switch_keeps_the_alert_and_sends_nothing(monkeypatch):
+    """Review of #1288: the saved-search switch stops the push, never the alert, whether it is off when the car is
+    scanned or turned off before the push goes; a switch that can't be read sends nothing."""
+    from test_api_core import RECENT
+    pushes = []
+
+    async def scenario(api, tokens, db):
+        import push_direct
+        from core import alerts, notifications, notify_outbox, saved_searches
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+
+        async def fake_send(_db, users, data, tokens=None):
+            pushes.append((tuple(users), data.get("title")))
+            return {"delivered": len(users)}
+        monkeypatch.setattr(push_direct, "send", fake_send)
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True,
+                                                         "notification_preferences": {"cover_wanted": False}}})
+        await db.saved_searches.insert_one({"id": "s1", "user_id": "ua", "name": "Polos", "filters": {"q": "polo"},
+                                            "channels": ["Push"], "alerts": True})
+        car = {"dealership_id": "DB", "model_name": "Polo", "created_at": RECENT}
+        await db.submissions.insert_many([{**car, "id": "m1"}, {**car, "id": "m2"}])
+        out = {"off": await saved_searches.queue_alerts("m1")}
+        await notify_outbox.drain()
+        await db.users.update_one({"id": "ua"}, {"$set": {"notification_preferences.cover_wanted": True}})
+        out["on"] = await saved_searches.queue_alerts("m2")
+        await db.users.update_one({"id": "ua"}, {"$set": {"notification_preferences.cover_wanted": False}})
+        await notify_outbox.drain()  # turned off between queueing and sending
+        out["matches"] = sorted(i["id"] for i in await db[alerts.COLL].find({"user_id": "ua"}).to_list(None))
+
+        async def broken(*_a):
+            raise RuntimeError("database away")
+        monkeypatch.setattr(notifications, "filter_recipients_by_pref", broken)
+        await notifications.send_push_gated(["ua"], "cover_lost", {"title": "Lost one", "kind": "lost"})
+        out["unreadable"] = await db[alerts.COLL].count_documents({"user_id": "ua", "title": "Lost one"})
+        return out
+
+    out = with_governance(monkeypatch, scenario)
+    assert out["off"] == 0 and out["on"] == 1  # nothing queued while off; one push queued while on
+    assert out["matches"] == ["ua:search:m1", "ua:search:m2"]  # one alert per car either way
+    assert out["unreadable"] == 1
+    assert pushes == []  # no push for any of the three
+
+
+@db_only
+def test_an_expired_unread_alert_counts_for_nothing_before_any_new_alert(monkeypatch):
+    """Review of #1288: a 91-day-old unread alert, in a process that has written no alert yet, is not in the count, the
+    list or Mark all read, and the first read purges it."""
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario(api, tokens, db):
+        import docstore
+        from core import alerts
+        coll = db[alerts.COLL]
+        coll._ttl.clear()  # as a fresh process: no expiry registered yet
+        coll._last_purge = float("-inf")
+        old = datetime.now(timezone.utc) - timedelta(days=91)
+        async with docstore.transaction(db):
+            await coll.insert_one({"_id": "ua:old", "id": "ua:old", "user_id": "ua", "kind": "cover", "title": "Old",
+                                   "message": "", "created_at": old, "read": False})
+        a = auth(tokens["a"])
+        unread = (await api.get("/api/alerts/unread", headers=a)).json()
+        listed = (await api.get("/api/alerts", headers=a)).json()
+        left = await db[alerts.COLL].count_documents({"id": "ua:old"})
+        return unread, listed, left
+
+    unread, listed, left = with_governance(monkeypatch, scenario)
+    assert unread == {"unread": 0}
+    assert listed == {"items": [], "unread": 0, "more": False}
+    assert left == 0  # purged by the first read, with no write first
+
+
+@db_only
 def test_the_old_cover_outcome_email_choice_carries_over(monkeypatch):
     async def scenario(api, tokens, db):
         from routes.account import carry_over_cover_outcome

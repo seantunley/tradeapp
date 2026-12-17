@@ -6,9 +6,13 @@ import { Text } from "react-native";
 
 const mockCalls: { path: string; body?: string }[] = [];
 let mockPages: Record<string, any> = {};
+let mockReadFails = false;
 const mockApi = jest.fn(async (path: string, opts?: { body?: string }): Promise<any> => {
   mockCalls.push({ path, body: opts?.body });
-  if (path === "/api/alerts/read") return { unread: 0 };
+  if (path === "/api/alerts/read") {
+    if (mockReadFails) throw new Error("offline");
+    return { unread: 0 };
+  }
   if (path === "/api/alerts/unread") return { unread: 4 };
   return mockPages[path] ?? { items: [], unread: 0, more: false };
 });
@@ -28,6 +32,7 @@ beforeEach(() => {
   mockCalls.length = 0;
   mockPush.mockClear();
   mockPages = {};
+  mockReadFails = false;
 });
 
 describe("alert centre (#449)", () => {
@@ -76,6 +81,27 @@ describe("alert centre (#449)", () => {
     await render(<AlertsPanel desk={false} left={0} onClose={() => undefined} onProfile={() => undefined} />);
     await act(async () => {});
     expect(screen.getByTestId("alerts-empty")).toBeTruthy();
+  });
+
+  test("an unread alert past the first page still offers Mark all read; a failed write shows the server's state", async () => {
+    // The newest 30 are read; the 31st (not loaded) is unread, so the server's total is 1.
+    const page = Array.from({ length: 30 }, (_, i) => A("R" + i, { read: true }));
+    mockPages["/api/alerts"] = { items: page, unread: 1, more: true };
+    await render(<AlertsPanel desk left={200} onClose={() => undefined} onProfile={() => undefined} />);
+    await act(async () => {});
+    expect(screen.queryAllByTestId("alert-unread-dot")).toHaveLength(0);
+    expect(screen.getByTestId("alerts-read-all")).toBeTruthy();
+    // The write fails: the count comes back and the list is read again from the server.
+    mockReadFails = true;
+    const reads = () => mockCalls.filter(c => c.path === "/api/alerts").length;
+    const before = reads();
+    await act(async () => { fireEvent.press(screen.getByTestId("alerts-read-all")); });
+    expect(reads()).toBe(before + 1);
+    expect(screen.getByTestId("alerts-read-all")).toBeTruthy();
+    // It works the second time: the server's count is 0 and the link goes.
+    mockReadFails = false;
+    await act(async () => { fireEvent.press(screen.getByTestId("alerts-read-all")); });
+    expect(screen.queryByTestId("alerts-read-all")).toBeNull();
   });
 
   test("the badge reads one small count", async () => {

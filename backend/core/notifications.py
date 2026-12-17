@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import List
 
+from core import alerts
 from core.config import logger
 from core.db import db
 
@@ -17,7 +18,6 @@ async def send_push(recipients: List[str], data: dict) -> None:
 
 async def _record(recipients: List[str], data: dict) -> None:
     try:
-        from core import alerts
         await alerts.record(recipients, data)
     except Exception as e:
         logger.warning(f"Alert record error: {e}")
@@ -55,16 +55,15 @@ async def filter_recipients_by_pref(user_ids: List[str], pref_key: str) -> List[
 
 
 async def send_push_gated(user_ids: List[str], pref_key: str, data: dict) -> None:
-    """Convenience wrapper: filter by preference, then send. Non-blocking
-    on preference-lookup errors — if the filter query fails we fall back
-    to the raw send so a DB hiccup never silently kills notifications. The alert centre keeps it for everyone, switch
-    on or off (#449)."""
+    """Record the alert for everyone, switch on or off (#449), then push only to those whose switch is on. If the
+    switches can't be read, nobody is pushed: a dealer who turned this off is never pushed by mistake, and the alert
+    is already in their alert centre (review of #1288)."""
     await _record(user_ids, data)
     try:
         allowed = await filter_recipients_by_pref(user_ids, pref_key)
     except Exception as e:
-        logger.warning(f"Push preference lookup failed for '{pref_key}': {e}")
-        allowed = user_ids
+        logger.warning(f"Push preference lookup failed for '{pref_key}'; push skipped: {e}")
+        return
     if not allowed:
         return
     await _send(allowed, data)
