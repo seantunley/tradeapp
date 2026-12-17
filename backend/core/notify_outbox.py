@@ -9,8 +9,10 @@ the change it reports, then delivered by a worker, so a crash between the two ca
   most an hour); after MAX_ATTEMPTS the row is marked dead and kept, never dropped, and SUPPORT_EMAIL is emailed once with its
   key and last error (_tell_support, #241); no admin screen lists dead rows.
   Delivery is at least once, not exactly once: a worker that dies after a provider accepted a message but before
-  marking the row sent sends it again when the lease runs out, and a send that times out may already have reached
-  the provider and is still retried (push providers take no idempotency key). A provider that refuses a notice for
+  marking the row sent sends it again when the lease runs out, and a push that times out may already have reached
+  the provider and is still retried (push providers take no idempotency key). An email sender marks the point where
+  the provider may have its message (may_have_sent, #1297): a timeout or unexpected error after it holds the row as
+  failed ("held: ..."), so an email is never sent twice by a retry. A provider that refuses a notice for
   good (Failed) marks the row `failed`: kept for the console, not retried, never counted as delivered.
 - **Channels** are registered by name (push and email here; the saved-search channels in core.saved_searches), each
   `async (to, payload) -> bool`. A sender returns False or raises to retry, or raises Retry to retry with a narrower
@@ -42,6 +44,17 @@ SENDERS: dict[str, Sender] = {}
 ON_DEAD: dict[str, Callable[[dict, str], Awaitable[None]]] = {}
 _BACKGROUND: set = set()
 _ATTEMPT: contextvars.ContextVar[int] = contextvars.ContextVar("notify_outbox_attempt", default=0)
+# One dict per try, shared with the send task wait_for starts (it copies the context, not the dict).
+_SENDING: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("notify_outbox_sending", default=None)
+
+
+def may_have_sent() -> None:
+    """Inside a sender, just before a provider may take the message. From then on the worker deadline or an
+    unexpected error holds the row as failed ("held: ..."), never retried, so a message that may have gone isn't sent
+    twice. Email senders call it (notifications.dispatch); push doesn't, its retries are by design (module note)."""
+    state = _SENDING.get()
+    if state is not None:
+        state["started"] = True
 
 
 def attempt() -> int:
@@ -109,7 +122,7 @@ async def _push(to, payload: dict) -> bool:
 
 async def _email(to, payload: dict) -> bool:
     from core.util import send_email
-    return await send_email(to=str(to), subject=payload["subject"], html=payload["html"])
+    return await send_email(to=str(to), subject=payload["subject"], html=payload["html"], queued=True)
 
 
 SENDERS.update(push=_push, email=_email)
@@ -120,6 +133,8 @@ async def _deliver(row: dict, token: str) -> bool:
     ok, error, payload, refused = False, None, None, False
     attempts = int(row.get("attempts") or 0) + 1  # the claim counted this try; `row` was read before the claim
     marker = _ATTEMPT.set(attempts)  # copied into the send task that wait_for starts
+    sending = {"started": False}
+    sending_marker = _SENDING.set(sending)
     try:
         sender = SENDERS.get(row["channel"])
         if sender is None:
@@ -136,8 +151,12 @@ async def _deliver(row: dict, token: str) -> bool:
     except Failed as f:
         error, refused = str(f), True
     except Exception as e:  # noqa: BLE001 - any failure (a timeout too) is retried  # silent-ok: the error is kept on the outbox row; giving up is logged and e-mailed
-        error = f"{type(e).__name__}: {e}"[:300]
+        if sending["started"]:  # the provider may have it (may_have_sent): held, never sent twice
+            error, refused = f"held: {type(e).__name__}", True
+        else:
+            error = f"{type(e).__name__}: {e}"[:300]
     finally:
+        _SENDING.reset(sending_marker)
         _ATTEMPT.reset(marker)
     if ok:
         update = {"status": "sent", "sent_at": _now().isoformat(), "lease_until": None}

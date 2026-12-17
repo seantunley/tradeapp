@@ -481,13 +481,14 @@ class RegionalAccount(BaseModel):
 async def create_regional_manager(payload: RegionalAccount, request: Request,
                                   current: dict = Depends(require_admin)):
     """Create a dedicated regional account with no dealership reach until assigned."""
-    from email_direct import resend_configured, send_via_resend
+    from core.util import send_email
+    from notifications.dispatch import email_ready
     from routes.auth import _app_base_url_from_request, issue_password_link
 
     if required := step_up(request):
         return required
     base = _app_base_url_from_request(None)
-    if not base or not resend_configured():
+    if not base or not await email_ready():
         raise HTTPException(503, "Configure the application URL and invitation email service first.")
     # The account has no known password until the recipient sets their own.
     hashed = await asyncio.to_thread(hash_password, secrets.token_urlsafe(32))
@@ -514,12 +515,18 @@ async def create_regional_manager(payload: RegionalAccount, request: Request,
         await governance.record("regional_manager.created", "Dedicated Regional Manager account created with empty scope",
                                 entity_type="users", entity_id=uid, db=db, must_commit_with_change=True)
         _, token = await issue_password_link({"id": uid, "email": email}, request, invitation=True)
-    link = html.escape(f"{base}/reset-password?token={token}", quote=True)
-    sent = await send_via_resend(to=email, subject="Your TradeAPP regional manager invitation", from_name="TradeAPP",
-                                 html=f'<p>You have been invited to TradeAPP as a regional manager.</p>'
-                                      f'<p><a href="{link}">Set your password</a> within 30 minutes. '
-                                      'The link works once. Set up two-factor authentication when you sign in.</p>'
-                                      '<p>If you did not expect this invitation, ignore it.</p>')
+    url = f"{base}/reset-password?token={token}"
+    link = html.escape(url, quote=True)
+    # The text part carries the same link: a client that shows only text must still be able to set the password.
+    sent = await send_email(to=email, subject="Your TradeAPP regional manager invitation",
+                            html=f'<p>You have been invited to TradeAPP as a regional manager.</p>'
+                                 f'<p><a href="{link}">Set your password</a> within 30 minutes. '
+                                 'The link works once. Set up two-factor authentication when you sign in.</p>'
+                                 '<p>If you did not expect this invitation, ignore it.</p>',
+                            text="You have been invited to TradeAPP as a regional manager.\n\n"
+                                 f"Set your password within 30 minutes: {url}\n"
+                                 "The link works once. Set up two-factor authentication when you sign in.\n\n"
+                                 "If you did not expect this invitation, ignore it.")
     return {"id": uid, "email": email, "scope_version": 0, "invitation_sent": sent}
 
 

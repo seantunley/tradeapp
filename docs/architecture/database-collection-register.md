@@ -83,6 +83,8 @@ The [directory](../../backend/routes/regional_managers.py) reads pending records
 
 [Provisioning](../../backend/routes/regional_managers.py) writes scope_version zero and invitation_pending on the new users row. The password_resets entry marks the invitation. Password setup clears the pending flag. Session revocation and audit writes use the existing collections.
 
+The invitation email reads `notification_settings` for the email provider chosen in the cockpit ([#1297](https://github.com/seantunley/tradeapp/issues/1297)); so does every other email sent at once. It writes no row of its own: the password_resets entry is the invitation's record.
+
 ## Regional reporting indexes
 
 The [query index builder](../../backend/query_indexes.py) adds a valuation date lookup and a dealership plus date lookup on submissions. Both use created_at with submitted_at as a fallback. They add no new collection or stored copy of a vehicle. The backend applies live membership before counting outcomes.
@@ -219,6 +221,7 @@ Every collection in this register is written only with the audit hook installed,
 | 2026-12-17 | 3.35 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.36 | `outside_sales.sending_at`, the invitation's send claim (#991, #1277 review). Only the outside sales paragraph was checked. |
 | 2026-12-17 | 3.37 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.38 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## Outside purchase records (#991)
 

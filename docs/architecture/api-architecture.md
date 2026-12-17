@@ -239,6 +239,8 @@ GET binary resources often cannot attach bearer headers (browser image/open-tab)
 
 The optional `startup=1` query applies to POST /api/auth/login, /api/auth/mfa/verify, /api/auth/mfa/enrol/confirm and /api/auth/passkey/verify. An unfinished challenge still returns only its next step. On success the user matches GET /api/auth/me?startup=1, with province and available dealerships. The final account check supplies the home dealership without another lookup. Omitting the flag keeps the original pictures and legacy null fields.
 
+POST /api/auth/forgot-password, the sign-in lock notice and POST /api/admin/regional-managers send their emails through the notification layer's email provider (`notifications.dispatch.send_email_now`, [#1297](https://github.com/seantunley/tradeapp/issues/1297)). The regional invitation answers 503 while email is switched off, paused or not set up. The forgot-password answer is the same whether or not the email went.
+
 ## 5. Authorization and tenant scoping
 
 ```mermaid
@@ -1049,6 +1051,7 @@ The [reader report](../../backend/core/backup_preflight.py) projects counts into
 | 2026-12-17 | 3.94 | Documented per-source recheck limits and restricted repair-plan responses (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
 | 2026-12-17 | 3.95 | External dealer confirmations: `enabled` in the directory and status replies means both Notifications channels can send now (#991). Only that section was checked. |
 | 2026-12-17 | 3.96 | Alert centre and a switch for every push (#449, #1282); a push's details follow the dealership rule (review of #1288). Only this section was checked. |
+| 2026-12-17 | 3.97 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## Private cost dashboard · #1169
 

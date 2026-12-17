@@ -24,21 +24,33 @@ def test_team_scope_and_projection(monkeypatch):
 def test_manager_invitation_and_access_preview(monkeypatch):
     async def scenario(api, tokens, db):
         await db.dealer_groups.insert_one({"id": "G", "name": "North", "dealership_ids": ["DA", "DB"]})
-        import email_direct
         import governance
         import secrets
+        from core import util
+        from notifications import dispatch, settings
         monkeypatch.setattr(governance, "_db", db)
         monkeypatch.setenv("APP_BASE_URL", "https://example.invalid")
-        monkeypatch.setattr(email_direct, "resend_configured", lambda: True)
+        real_send = util.send_email
+        ready_now = [False]
+
+        async def ready():
+            return ready_now[0]
+
+        monkeypatch.setattr(dispatch, "email_ready", ready)
+        path = "/api/admin/regional-managers"
+        admin = auth(tokens["admin"])
+        # Email off, paused or its settings unreadable: 503 before any account is made.
+        early = await api.post(path, headers=admin, json={"group_id": "G", "email": "early@example.com",
+                                                          "first_name": "E", "last_name": "Arly"})
+        assert early.status_code == 503 and not await db.users.find_one({"email": "early@example.com"})
+        ready_now[0] = True
         mail = []
 
         async def send(**kwargs):
             mail.append(kwargs)
             return True
 
-        monkeypatch.setattr(email_direct, "send_via_resend", send)
-        path = "/api/admin/regional-managers"
-        admin = auth(tokens["admin"])
+        monkeypatch.setattr(util, "send_email", send)
         details = {"group_id": "G", "email": "manager@example.com", "first_name": "Regional", "last_name": "Test"}
         assert (await api.post(path, headers=admin, json={**details, "password": "unused"})).status_code == 422
         reply = await api.post(path, headers=admin, json=details)
@@ -51,6 +63,8 @@ def test_manager_invitation_and_access_preview(monkeypatch):
         assert preview.json() == {"dealership_count": 1}
         assert (await db.users.find_one({"id": uid}))["managed_dealership_ids"] == []
         token = mail[0]["html"].split("token=")[1].split('"')[0]
+        # The plain-text part carries the same working link, not only the HTML's href.
+        assert f"https://example.invalid/reset-password?token={token}" in mail[0]["text"]
         body = {"token": token, "new_password": secrets.token_urlsafe(25)}
         assert (await api.post("/api/auth/reset-password", json=body)).status_code == 200
         assert (await api.post("/api/auth/reset-password", json=body)).status_code == 400
@@ -59,11 +73,23 @@ def test_manager_invitation_and_access_preview(monkeypatch):
         async def fail_delivery(**kwargs):
             return False
 
-        monkeypatch.setattr(email_direct, "send_via_resend", fail_delivery)
+        monkeypatch.setattr(util, "send_email", fail_delivery)
         failed = await api.post(path, headers=admin, json={**details, "email": "undelivered@example.com"})
         assert failed.status_code == 201 and not failed.json()["invitation_sent"]
         pending = await db.users.find_one({"id": failed.json()["id"]})
         assert pending["invitation_pending"] and pending["reporting_mode"] == "none"
+        # The check before the account passes, then the settings read for the send fails after it is saved: a
+        # controlled answer with the account's id, not a 500 that a retry would turn into 409.
+        monkeypatch.setattr(util, "send_email", real_send)
+        monkeypatch.setenv("NOTIFICATIONS_ENABLED", "true")  # so the send reaches the settings read
+
+        async def unreadable():
+            raise RuntimeError("settings store down")
+
+        monkeypatch.setattr(settings, "load", unreadable)
+        late = await api.post(path, headers=admin, json={**details, "email": "late@example.com"})
+        assert late.status_code == 201 and late.json()["invitation_sent"] is False, late.text
+        assert (await db.users.find_one({"id": late.json()["id"]}))["invitation_pending"]
         assert login.json()["mfa_required"] and login.json()["method"] == "enrol"
 
     run(monkeypatch, scenario)

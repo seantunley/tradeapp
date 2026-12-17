@@ -174,6 +174,8 @@ key, also end all sessions: set a new `JWT_SECRET` and do not keep the old one i
 
 After restoring regional accounts, verify that [startup](../../backend/core/startup.py) can initialise password_resets before testing invitation recovery. A manager whose link expired can request password recovery for the original account. Check that the account remains unassigned until an administrator confirms access.
 
+Before testing invitation or password recovery after a restore, check the email provider under Notifications in the cockpit: every email goes through it ([#1297](https://github.com/seantunley/tradeapp/issues/1297)), and nothing is sent while the layer is off, sending is paused or email is switched off.
+
 ## Recon link recovery (#609, in review)
 
 Recover the original bytes, display objects, manifest line stamps and corresponding submission together. A client link is a temporary session grant. Obtain fresh links after recovery and test the authorized image and its conditional GET. A line moved to a different position or carrying inline replacement photos must not resolve its displaced image. [Binding tests](../../backend/tests_docstore/test_recon_photos.py) cover the fallback and revocation cases.
@@ -333,6 +335,7 @@ A database restored from before #1275 has no `list-photo-front-quarter` row, so 
 | 2026-12-17 | 3.33 | List photo refresh after a restore (#1275). Only this section was checked. |
 | 2026-12-17 | 3.34 | A recovered frontend archive clears separately from a pending restore test (#1294). Only this section was checked. |
 | 2026-12-17 | 3.35 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+| 2026-12-17 | 3.36 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
 ## Private cost dashboard · #1169

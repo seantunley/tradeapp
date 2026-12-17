@@ -51,7 +51,6 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `MIN_APP_VERSION` | Review classification | Private | 0.0.0 | See source and feature-specific reference. |
 | `IOS_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `ANDROID_STORE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
-| `RESEND_API_KEY` | Yes / protect | Private | Secret / withheld | Email (Resend) |
 | `EMAIL_FROM_ADDRESS` | Review classification | Private | noreply@tradeapp.co.za | See source and feature-specific reference. |
 | `EMAIL_FROM_NAME` | Review classification | Private | TradeAPP | See source and feature-specific reference. |
 | `WHATSAPP_TOKEN` | Yes / protect | Private | Secret / withheld | WhatsApp alerts for saved Give cover searches (Meta WhatsApp Cloud API; #211). Until both are set, WhatsApp alerts are skipped and logged. WHATSAPP_TEMPLATE is an approved template taking two values: search name, car. |
@@ -266,7 +265,7 @@ The [submission reader](../../backend/routes/submissions.py) offers recon links 
 | `POSTMARK_SERVER_TOKEN` | Yes / protect | Private | Secret / withheld | Postmark server API token, the default email provider (#1127). Used only when Postmark was never installed in the cockpit, or an admin switched to the Railway settings. Normally installed in the cockpit instead (sealed in the database). |
 | `POSTMARK_MESSAGE_STREAM`, `POSTMARK_REPLY_TO` | No | Private | Blank | Optional. The stream defaults to `outbound`. |
 
-`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. `RESEND_API_KEY` is not used by the notification layer; the legacy `send_email` path reads it until stage 4 retires that path.
+`EMAIL_FROM_ADDRESS` and `EMAIL_FROM_NAME` complete the SMTP set and the Postmark set. `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET` serve the notification layer's SMS the same way, and still serve the scan-link SMS until stage 4. Emails sent at once use the same provider settings (#1297).
 
 ## Recon photo uploads (#1029)
 
@@ -492,6 +491,7 @@ Removed settings: `VERCEL_GIT_COMMIT_SHA`, `VERCEL_REGION`, `OPS_VERCEL_TOKEN`, 
 | 2026-12-16 | 2.39 | `features.billing` reported to the app (#924). Only that section was checked. |
 | 2026-12-16 | 2.40 | Vercel settings removed (#1265). Only this section was checked. |
 | 2026-12-17 | 2.41 | The buyer-confirmation Worker holds the gate secret too; the confirmation origin and secret are set in development (#991). Only those two entries were checked. |
+| 2026-12-17 | 2.42 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
 ## Private cost dashboard · #1169

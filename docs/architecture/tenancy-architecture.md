@@ -249,6 +249,8 @@ A photo link is the only download link a regional manager can use. It is tied to
 
 `backend/routes/auth.py` checks a dealer before returning an MFA ticket. A password-only sign-in proceeds directly to the session path, which checks eligibility before issuance and again against the re-read account before returning a profile. The final dealership read supplies the startup view. A new grouped dealer session still begins at the home dealership. The performance change introduces no shared dealer or permission cache.
 
+The emails these routes send ([#1297](https://github.com/seantunley/tradeapp/issues/1297)) go only to the account's own stored address, through the cockpit's email provider. Sending them changes no tenancy check.
+
 ## Dealership changes during password verification (#1255, in review)
 
 The initial home dealership determines lock order only. The locked user row must still name that dealership and role or issuance fails with 409. A suspension committed before the dealership lock is visible to the eligibility check. The final profile continues to use the checked dealership projection. This path adds no shared account or dealership cache.
@@ -302,3 +304,4 @@ The header selects a dealership within the manager's current reach. The server r
 | 2026-12-16 | 3.27 | Reply and resume links carry no dealer rights (#724, #727). Only that paragraph was checked. |
 | 2026-12-17 | 3.28 | Reviewed vehicle-specific buyer reads and group membership checks for outside sales (#991). |
 | 2026-12-17 | 3.29 | Applications and Performance became tabs of Cockpit > Accounts; who may read them is unchanged (#1290). Only the pre-membership paragraph was checked. |
+| 2026-12-17 | 3.30 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |

@@ -144,7 +144,6 @@ def test_text_that_looks_like_a_value_is_recognised():
 def test_the_register_is_admin_only_audited_and_never_holds_a_value(monkeypatch):
     marker = "S3cretValue-do-not-show-9f2c7a1b"
     monkeypatch.setenv("POSTMARK_SERVER_TOKEN", marker)
-    monkeypatch.delenv("RESEND_API_KEY", raising=False)
 
     async def scenario(api, tokens, db):
         path = "/api/admin/secrets-register"
@@ -208,7 +207,7 @@ def test_the_register_is_admin_only_audited_and_never_holds_a_value(monkeypatch)
     assert set(first) == {e["id"] for e in register.ENTRIES} and out["first"]["revision"] == 0
     assert all(e["owner"] == "" and e["last_changed"] is None for e in first.values()), "nothing is invented"
     assert first["postmark"]["set_here"] == {"POSTMARK_SERVER_TOKEN": True}
-    assert first["resend"]["set_here"] == {"RESEND_API_KEY": False}
+    assert "resend" not in first and "acct-resend" not in first
     assert first["bulksms"]["installed_in_cockpit"] is True and first["bulksms"]["installed_at"] == "2026-12-14T09:00:00+00:00"
     assert first["postmark"]["installed_in_cockpit"] is False and first["jwt-signing"]["installed_in_cockpit"] is None
     assert not {"value", "secret", "token"} & {k for e in first.values() for k in e}

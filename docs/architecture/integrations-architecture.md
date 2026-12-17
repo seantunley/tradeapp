@@ -34,7 +34,7 @@ For each active integration maintain owner, purpose, request schema, data classi
 | BMW | services/bimmervin_client | BIMMERVIN_API_BASE, BIMMERVIN_CLIENT_ID, BIMMERVIN_CLIENT_SECRET | Credential and paid lookup control |
 | Mercedes | services/mbtools_client | MBTOOLS_API_BASE, MBTOOLS_API_KEY | Provider-specific response validation |
 | Market listings | services/live_listings, market_listings | LIVE_LISTINGS_ENABLED, MARKET_LISTINGS_STORE | Reading and retaining separately authorized; default store off |
-| Email | core/util, notify_outbox | RESEND_API_KEY, EMAIL_FROM_ADDRESS, EMAIL_FROM_NAME, SUPPORT_EMAIL | Durable delivery and retries where queued |
+| Email | notifications (Postmark or SMTP), core/util, notify_outbox | The cockpit's sealed provider settings or POSTMARK_SERVER_TOKEN / the SMTP set, EMAIL_FROM_ADDRESS, EMAIL_FROM_NAME, SUPPORT_EMAIL | Durable delivery and retries where queued |
 | WhatsApp | core/saved_searches | WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE | Approved template, skipped/logged if unconfigured |
 | SMS | scan links | BULKSMS_TOKEN_ID, BULKSMS_TOKEN_SECRET | Scan link shown if unavailable |
 | Push | push_direct, web_push | FCM_SERVICE_ACCOUNT_FILE, APNS_KEY_FILE/KEY_ID/TEAM_ID/BUNDLE_ID/SANDBOX, WEB_PUSH_VAPID_PRIVATE_KEY/CONTACT | Device preferences and scoped payload |
@@ -195,7 +195,7 @@ Only explicit cover requests contribute to platform make totals. Public enquirie
 
 ## Notification providers (#866, stage 1)
 
-The notification layer (`backend/notifications/`) sends email through Postmark's HTTPS API by default, or through the owner's outgoing mail server over SMTP when an admin picks it (#1127; Railway blocks SMTP below Pro), and SMS through BulkSMS. Each channel sends through one account at a time, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The Postmark adapter checks its server token by reading the server record (`GET /server`) without sending, posts one message per request and holds any request that may have reached Postmark. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Until stage 4 moves them, the rows above for Email (Resend, through `core/util`) and SMS (the scan link) describe the current senders.
+The notification layer (`backend/notifications/`) sends email through Postmark's HTTPS API by default, or through the owner's outgoing mail server over SMTP when an admin picks it (#1127; Railway blocks SMTP below Pro), and SMS through BulkSMS. Each channel sends through one account at a time, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The Postmark adapter checks its server token by reading the server record (`GET /server`) without sending, posts one message per request and holds any request that may have reached Postmark. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Emails sent at once (`core/util.send_email`) use the same provider (#1297). Until stage 4 moves it, the SMS row above (the scan link) describes its current sender.
 
 The Home deal picker reuses the dealer's current summary when switching between the
 last 30 days and this month. The server selects earlier completions from the same scoped
@@ -301,6 +301,7 @@ The ownership report order, its automatic re-order and the accident and claim hi
 | 2026-12-16 | 3.21 | Supplier orders record their named event with the stored order (#326). Only this section was checked. |
 | 2026-12-16 | 3.22 | The automatic re-order keeps an accepted guid when storing it fails, and treats a lost commit answer as stored (#326 review 3). Only this paragraph was checked. |
 | 2026-12-16 | 3.23 | The re-order logs an accepted guid at once, retries the whole recovery, keeps the guid on cancellation, and opens its tables before dispatch (#326 review 4). Only this paragraph was checked. |
+| 2026-12-17 | 3.24 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 ## Private cost dashboard · #1169
 

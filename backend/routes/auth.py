@@ -6,7 +6,7 @@ final) proof-of-concept in the Phase 2 route-splitting effort.
 Owns 7 routes:
     * POST  /auth/register             (403 — public registration disabled)
     * POST  /auth/login
-    * POST  /auth/forgot-password      (email magic link via Resend)
+    * POST  /auth/forgot-password      (email magic link)
     * POST  /auth/reset-password
     * GET   /auth/me
     * PATCH /auth/me                   (403 — self-edits disabled)
@@ -237,7 +237,7 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
 
 
 # ==================================================================
-# Password reset via email magic link (Resend)
+# Password reset via email magic link
 # ------------------------------------------------------------------
 # Flow:
 #   1. Dealer taps "Forgot password?" on the sign-in screen.
@@ -305,15 +305,11 @@ def _app_base_url_from_request(request: Optional[Request]) -> str:
 async def _send_password_reset_email(
     to_email: str, reset_link: str, display_name: Optional[str] = None
 ) -> None:
-    """Fire-and-forget dispatch of the reset email via Resend (your own
-    account; see email_direct.py). Failures are logged but do not raise —
-    the caller's response must be identical regardless (to avoid email
+    """Fire-and-forget dispatch of the reset email through the email provider
+    chosen in the cockpit. Failures are logged but do not raise — the
+    caller's response must be identical regardless (to avoid email
     enumeration)."""
-    from email_direct import resend_configured, send_via_resend
-    from_name = (os.environ.get("EMAIL_FROM_NAME") or "TradeAPP").strip()
-    if not resend_configured():
-        logger.error("RESEND_API_KEY / EMAIL_FROM_ADDRESS not configured — cannot send reset email")
-        return
+    from core.util import send_email
 
     import html as _html
     greeting = f"Hi {_html.escape(display_name)}," if display_name else "Hi,"
@@ -359,8 +355,8 @@ async def _send_password_reset_email(
       </tr>
     </table>
     """
-    if not await send_via_resend(to=to_email, subject="Reset your TradeAPP password", html=html, from_name=from_name):
-        logger.error("Password-reset email send failed via Resend")
+    if not await send_email(to=to_email, subject="Reset your TradeAPP password", html=html):
+        logger.error("Password-reset email was not sent")
 
 
 _RESET_MAILS: set = set()  # sends under way: held so the tasks aren't garbage-collected mid-send

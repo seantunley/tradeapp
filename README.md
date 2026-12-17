@@ -29,7 +29,7 @@ API_REFERENCE.md    endpoint reference
 | App | Expo Router, React Native, React Native Web |
 | Auth | JWT |
 | AI | OpenAI (text), Google Gemini (licence-disc reading) |
-| Email | Resend |
+| Email | Postmark (or a mail server), through the notification layer |
 | Push | Firebase Cloud Messaging, Apple Push Notification service |
 | Files | PostgreSQL for now (development); Cloudflare R2 planned (SEC-04) |
 | Vehicle data | Kredo, CarTrust, OutVIN, BimmerVIN, MBTools |

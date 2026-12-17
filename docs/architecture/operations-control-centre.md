@@ -442,6 +442,8 @@ flowchart LR
 
 Open **Email** in the wall footer, then **Postmark sends** for the current server's five-minute history and p95. When the window is idle, the link shows the last acceptance in SAST or “None since startup”. Each submission counts once, including a test send or retry. Accepted requires a valid acknowledgement. Known recipient or message refusals count separately. Unconfirmed includes configuration errors, throttling, timeouts and invalid replies. Check the notification log before taking action.
 
+Postmark sends include emails sent at once ([#1297](https://github.com/seantunley/tradeapp/issues/1297): resets, invitations, the older outbox's email). Those have no delivery-log row; the outbox row or the caller's log line is their record.
+
 A successful **Postmark connection check** measures access only. If there are no sends, a successful check alone leaves Email unmeasured. Failed checks, earlier email providers and configured probe failures still contribute to service health. The wall uses the worst measured status and the existing sample rules for incident escalation.
 
 The [send adapter](../../backend/notifications/channels/email/postmark.py) records the attempt after validation and marks its request to skip duplicate HTTP measurement. The [meter](../../backend/core/ops_telemetry.py) keeps aggregate timings and counts, never addresses, message identifiers, credentials or content. A restart clears local counters. The existing admin snapshot, data flows and collector consume these readings with no extra polling or provider traffic. Reverting both changes restores the previous grouping. Tests cover ambiguous replies, refusals, throttling, transport failures, duplicate counts, inactive periods and server-specific readings in `test_notifications_postmark.py` and `operationsNoc.test.tsx`.
@@ -615,6 +617,7 @@ flowchart TD
 | 2026-12-16 | 3.37 | Vercel release list and cost row removed (#1265). Only this section was checked. |
 | 2026-12-17 | 3.38 | Added the desktop NOC response standard, diagnostic strip and recovery verification flow (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
 | 2026-12-17 | 3.39 | `backup_web` reports archive health and `backup_web_verify` restore evidence; handed-over web incidents show their last observation (#1294, [PR #1295](https://github.com/seantunley/tradeapp/pull/1295)). |
+| 2026-12-17 | 3.40 | Resend removed: emails sent at once go through the cockpit's email provider (#1297). Only this change was checked. |
 
 
 ## Private cost dashboard · #1169
