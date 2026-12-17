@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime
 from typing import Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -35,13 +36,19 @@ NOTIFICATION_PREF_KEYS = {
         "roles": ["dealer"],
         "channels": ["push", "email"],
     },
-    "cover_outcome": {
-        "label": "My covers: accepted, declined or cancelled",
-        "description": "When a dealer sells you a car you covered, declines your cover, or cancels it after a "
-                       "condition change.",
+    # Every push has its own switch (owner, 17 Dec 2026, #1282). The two cover outcomes replace `cover_outcome`, an
+    # email-only switch: a dealer who had turned it off keeps those emails off (carry_over_cover_outcome).
+    "cover_accepted": {
+        "label": "My cover was accepted",
+        "description": "When a dealer sells you a car you covered.",
         "roles": ["dealer"],
-        "channels": ["email"],
-        "always": ["push"],
+        "channels": ["push", "email"],
+    },
+    "cover_lost": {
+        "label": "My cover was declined or cancelled",
+        "description": "When a dealer declines your cover, or it is cancelled because the car changed.",
+        "roles": ["dealer"],
+        "channels": ["push", "email"],
     },
     "cover_wanted": {
         "label": "Vehicles waiting for my cover",
@@ -65,7 +72,28 @@ NOTIFICATION_PREF_KEYS = {
         "channels": ["push", "email"],
         "linked": True,
     },
+    "valuation_declined": {
+        "label": "Valuation declined",
+        "description": "When TradeAPP can't make an offer on one of your cars.",
+        "roles": ["dealer"],
+        "channels": ["push"],
+    },
+    "outside_reply": {
+        "label": "Outside buyer responded",
+        "description": "When a buyer answers your request to confirm a sale outside TradeAPP.",
+        "roles": ["dealer"],
+        "channels": ["push"],
+    },
 }
+
+
+async def carry_over_cover_outcome() -> None:
+    """Once a dealer's choice is copied it is theirs, so this is safe at every start: it only fills email switches
+    that aren't set, for dealers who had turned the old `cover_outcome` email off."""
+    for key in ("cover_accepted", "cover_lost"):
+        await db.users.update_many({"notification_preferences.cover_outcome": False,
+                                    f"notification_email.{key}": {"$exists": False}},
+                                   {"$set": {f"notification_email.{key}": False}})
 
 
 def _own_email(key: str) -> bool:
@@ -195,6 +223,34 @@ async def update_notification_preferences(
     fresh = await db.users.find_one({"id": current["id"]}, {"_id": 0, "notification_preferences": 1,
                                                             "notification_email": 1}) or {}
     return _view(fresh)
+
+
+# ============ The alert centre (#449) ============
+@router.get("/alerts")
+async def list_alerts(before: Optional[datetime] = None, current: dict = Depends(get_current_user)):
+    """The caller's alerts, newest first, 30 at a time (`before`: the last one's `created_at`), and the unread count."""
+    from core import alerts
+    items = await alerts.page(current["id"], before)
+    return {"items": items, "unread": await alerts.unread(current["id"]),
+            "more": len(items) == alerts.PAGE}
+
+
+@router.get("/alerts/unread")
+async def unread_alerts(current: dict = Depends(get_current_user)):
+    """One count, for the badge: read when the app opens, comes back to the front, or receives a push."""
+    from core import alerts
+    return {"unread": await alerts.unread(current["id"])}
+
+
+class AlertsRead(BaseModel):
+    ids: Optional[list[str]] = Field(None, max_length=100)  # none: every unread alert
+
+
+@router.post("/alerts/read")
+async def read_alerts(body: AlertsRead, current: dict = Depends(get_current_user)):
+    from core import alerts
+    await alerts.mark_read(current["id"], body.ids)
+    return {"unread": await alerts.unread(current["id"])}
 
 
 # ============ The dealer's dealership ============

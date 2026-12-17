@@ -809,7 +809,7 @@ async def place_cover_offer(
                     await notify_outbox.enqueue(f"cover-repriced:{existing['id']}:{now_iso}", "push", [car["dealer_id"]], {
                         "title": "New cover after a condition change" if was_cancelled else "New price on a cover you declined",
                         "message": f"{who} gave a new cover of R{price:,} on {car.get('reference') or 'your vehicle'}",
-                        "action_url": f"/vehicle/{sub_id}", "pref": "cover_offer_received"})
+                        "action_url": f"/vehicle/{sub_id}", "pref": "cover_offer_received", "kind": "cover"})
                 # The owner's email, queued in this transaction (review of PR 1138): it exists only if the cover
                 # does, and its key is the cover's locked version, so a retry never sends a second one. A renewal
                 # after a decline or a cancellation is a new offer, even at the same price; otherwise a changed price.
@@ -869,7 +869,7 @@ async def place_cover_offer(
                 await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
                     "title": "Cover reduced",
                     "message": f"A cover on {sub.get('reference') or 'your vehicle'} was reduced from R{was:,} to R{price:,}",
-                    "action_url": f"/vehicle/{sub_id}"})
+                    "action_url": f"/vehicle/{sub_id}", "kind": "down"})
             except Exception:
                 logger.warning("Cover reduction push failed (non-blocking)", exc_info=True)
         if isinstance(was, int) and price != was and sub.get("dealer_id"):
@@ -879,7 +879,7 @@ async def place_cover_offer(
                     await send_push_gated([sub["dealer_id"]], "cover_offer_received", data={
                         "title": "Cover raised",
                         "message": f"A cover on {sub.get('reference') or 'your vehicle'} was raised from R{was:,} to R{price:,}",
-                        "action_url": f"/vehicle/{sub_id}"})
+                        "action_url": f"/vehicle/{sub_id}", "kind": "up"})
                 except Exception:
                     logger.warning("Cover raise push failed (non-blocking)", exc_info=True)
         owner = {f"d:{sub.get('dealership_id')}"}  # the car's owner sees the changed cover, once committed (#332)
@@ -907,6 +907,7 @@ async def place_cover_offer(
                 "title": "New Cover Offer",
                 "message": f"{agent_label} placed a cover of R{price:,} on {sub.get('reference') or 'your vehicle'}",
                 "action_url": f"/vehicle/{sub_id}",
+                "kind": "cover",
             },
         )
     except Exception as e:
@@ -1112,7 +1113,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
                 "message": f"Your cover of R{cover.get('price_zar') or 0:,} on {_car_title(sub)} was declined. "
                            + ("You can give another price while it's in the live feed." if open_for_cover(sub)
                               else "It has left the live feed, so its price can't change now."),
-                "action_url": f"/cover/{sub_id}",
+                "action_url": f"/cover/{sub_id}", "kind": "lost", "pref": "cover_lost",
             })
             await notifications.email("cover_declined", user_id=cover["agent_user_id"], dealership_id=cover.get("agent_dealership_id"),
                                       key=f"cover-declined:{cover_id}:{version}", data={

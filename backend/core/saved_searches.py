@@ -205,8 +205,10 @@ async def _deliver(channel: str, user_id, payload: dict) -> bool:
     if channel == "push":
         from core import notify_outbox
         import push_direct
-        result = await push_direct.send(db, [user["id"]], {"title": f"New match · {name}", "message": car, "action_url": "/cover"},
-                                        tokens=payload.get("tokens"))
+        from core import alerts
+        data = {"title": f"New match · {name}", "message": car, "action_url": "/cover", "kind": "match"}
+        await alerts.record([user["id"]], data, key="search:" + sub["id"])  # once per car, retries included (#449)
+        result = await push_direct.send(db, [user["id"]], data, tokens=payload.get("tokens"))
         if result and result.get("retry"):
             raise notify_outbox.Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})
         return True

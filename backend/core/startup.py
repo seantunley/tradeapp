@@ -264,6 +264,8 @@ async def _seed_and_migrate():
     # records are deleted.
     from core.billing_removal import remove_billing_data
     await remove_billing_data(db)
+    from routes.account import carry_over_cover_outcome
+    await carry_over_cover_outcome()  # #1282: the old cover-outcome email choice moves to its two new switches
     # Seed admin
     existing_admin = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
     if not existing_admin:

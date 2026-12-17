@@ -133,21 +133,21 @@ EVENTS.update({
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
     "cover_won": {
-        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_accepted", "link": "app",
         "variables": ("name", "amount", "car"),
         "email": {"subject": "Your cover was accepted: {car}", "heading": "Your cover was accepted",
                   "text": "Hello {name},\n\n{car} is yours at {amount}. Call the dealer to arrange it.",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_declined": {
-        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_lost", "link": "app",
         "variables": ("name", "amount", "car", "next"),
         "email": {"subject": "Your cover was declined: {car}", "heading": "Your cover was declined",
                   "text": "Hello {name},\n\nYour cover of {amount} on {car} was declined. {next}",
                   "button": "Open the car", "footer": _AGENT_FOOTER},
     },
     "cover_cancelled_condition": {
-        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_outcome", "link": "app",
+        "channels": ("email",), "expires_s": 2 * DAY, "pref": "cover_lost", "link": "app",
         "variables": ("name", "amount", "car", "change"),
         # {change}: "condition" (condition, recon or panels) or "details" (edited and loaded again, #1117)
         "email": {"subject": "Vehicle {change} changed: {car}", "heading": "The car changed after you covered it",

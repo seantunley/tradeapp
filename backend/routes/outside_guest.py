@@ -183,7 +183,8 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
                 result["register"] = url + "#purchase=" + grant
             response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
             await notify_outbox.enqueue("outside-reply:" + rid, "push", [row["actor"]],
-                {"title": "Outside sale", "body": "A buyer responded. Open TradeApp to review the sale."})
+                {"title": "Outside sale", "body": "A buyer responded. Open TradeApp to review the sale.",
+                 "action_url": "/vehicle/" + row["id"], "kind": "outside", "pref": "outside_reply"})
         if "state" in change:
             change["revision"] = secrets.token_hex(16)
         updated = await db.outside_sales.update_one({**selector, "_id": row["id"], "revision": row["revision"]},

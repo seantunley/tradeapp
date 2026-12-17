@@ -1,0 +1,88 @@
+/** #449 alert centre: rows grouped by SAST day with the unread ones marked; opening one marks it read and goes to its
+ *  car (app paths only); "Mark all read"; older pages; the badge count. Backend mocked. */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Text } from "react-native";
+
+const mockCalls: { path: string; body?: string }[] = [];
+let mockPages: Record<string, any> = {};
+const mockApi = jest.fn(async (path: string, opts?: { body?: string }): Promise<any> => {
+  mockCalls.push({ path, body: opts?.body });
+  if (path === "/api/alerts/read") return { unread: 0 };
+  if (path === "/api/alerts/unread") return { unread: 4 };
+  return mockPages[path] ?? { items: [], unread: 0, more: false };
+});
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, opts?: any) => mockApi(path, opts) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("@/src/redesign/Layer", () => ({ Layer: ({ children }: any) => children }));
+
+import { AlertsPanel, dayLabel } from "@/src/redesign/AlertsPanel";
+import { refreshUnread, useUnreadAlerts } from "@/src/features/alerts/alerts";
+
+const at = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+const A = (id: string, over: object) => ({ id, kind: "cover", title: id, message: "m " + id, action_url: "/vehicle/s1",
+  created_at: at(60_000), read: false, ...over });
+
+beforeEach(() => {
+  mockCalls.length = 0;
+  mockPush.mockClear();
+  mockPages = {};
+});
+
+describe("alert centre (#449)", () => {
+  test("days are SAST calendar days", () => {
+    const now = new Date("2026-12-17T08:00:00Z");  // 10:00 SAST
+    expect(dayLabel("2026-12-16T22:30:00Z", now)).toBe("Today");      // 00:30 SAST on the 17th
+    expect(dayLabel("2026-12-16T21:30:00Z", now)).toBe("Yesterday");  // 23:30 SAST on the 16th
+    expect(dayLabel("2026-12-03T10:00:00Z", now)).toBe("3 Dec");
+  });
+
+  test("lists, opens one, marks all read and loads older ones", async () => {
+    const first = [A("New cover", {}), A("Declined", { kind: "lost", read: true, action_url: "https://evil.example/x" })];
+    mockPages["/api/alerts"] = { items: first, unread: 1, more: true };
+    mockPages[`/api/alerts?before=${encodeURIComponent(first[1].created_at)}`] =
+      { items: [A("Old", { created_at: at(5 * 86_400_000), read: true })], unread: 1, more: false };
+    const onClose = jest.fn();
+    await render(<AlertsPanel desk left={200} onClose={onClose} onProfile={() => undefined} />);
+    await act(async () => {});
+    expect(screen.getByText("Today")).toBeTruthy();
+    expect(screen.getAllByTestId("alert-unread-dot")).toHaveLength(1);
+    // Older alerts come after the last one shown.
+    await act(async () => { fireEvent.press(screen.getByTestId("alerts-older")); });
+    expect(screen.getByText("Old")).toBeTruthy();
+    expect(screen.queryByTestId("alerts-older")).toBeNull();
+    // A link that isn't an app path is never followed; it is only marked read if unread (this one was read).
+    await act(async () => { fireEvent.press(screen.getByTestId("alert-Declined")); });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockCalls.some(c => c.path === "/api/alerts/read")).toBe(false);
+    // Opening an unread one marks it read and goes to its car.
+    await act(async () => { fireEvent.press(screen.getByTestId("alert-New cover")); });
+    expect(mockCalls.find(c => c.path === "/api/alerts/read")?.body).toBe(JSON.stringify({ ids: ["New cover"] }));
+    expect(mockPush).toHaveBeenCalledWith("/vehicle/s1");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  test("mark all read, and the empty state", async () => {
+    mockPages["/api/alerts"] = { items: [A("One", {}), A("Two", {})], unread: 2, more: false };
+    const view = await render(<AlertsPanel desk={false} left={0} onClose={() => undefined} onProfile={() => undefined} />);
+    await act(async () => {});
+    await act(async () => { fireEvent.press(screen.getByTestId("alerts-read-all")); });
+    expect(mockCalls.find(c => c.path === "/api/alerts/read")?.body).toBe("{}");
+    expect(screen.queryAllByTestId("alert-unread-dot")).toHaveLength(0);
+    expect(screen.queryByTestId("alerts-read-all")).toBeNull();
+    await view.unmount();
+    mockPages["/api/alerts"] = { items: [], unread: 0, more: false };
+    await render(<AlertsPanel desk={false} left={0} onClose={() => undefined} onProfile={() => undefined} />);
+    await act(async () => {});
+    expect(screen.getByTestId("alerts-empty")).toBeTruthy();
+  });
+
+  test("the badge reads one small count", async () => {
+    function Shown() { return <Text testID="n">{String(useUnreadAlerts())}</Text>; }
+    await render(<Shown />);
+    await act(async () => { await refreshUnread(); });
+    expect(screen.getByTestId("n").props.children).toBe("4");
+    expect(mockCalls.every(c => c.path === "/api/alerts/unread")).toBe(true);
+  });
+});

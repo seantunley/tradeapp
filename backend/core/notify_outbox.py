@@ -81,6 +81,9 @@ async def enqueue(key: str, channel: str, to, payload: dict) -> bool:
     try:
         async with docstore.transaction(db):  # a savepoint inside the caller's transaction
             await db[COLL].insert_one(doc)
+            if channel == "push":  # the alert centre keeps it whatever the dealer's switches say (#449)
+                from core import alerts
+                await alerts.record(to or [], payload, key)
         docstore.after_commit(_nudge)  # the worker wakes once the caller's change (and this row) is committed
         return True
     except DuplicateKeyError:

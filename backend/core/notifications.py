@@ -8,8 +8,22 @@ from core.db import db
 
 
 async def send_push(recipients: List[str], data: dict) -> None:
+    """Keep it in the recipients' alert centre (#449), then push it."""
     if not recipients:
         return
+    await _record(recipients, data)
+    await _send(recipients, data)
+
+
+async def _record(recipients: List[str], data: dict) -> None:
+    try:
+        from core import alerts
+        await alerts.record(recipients, data)
+    except Exception as e:
+        logger.warning(f"Alert record error: {e}")
+
+
+async def _send(recipients: List[str], data: dict) -> None:
     try:
         import push_direct  # Firebase (Android) / Apple (iOS)
         await push_direct.send(db, recipients, data)
@@ -43,7 +57,9 @@ async def filter_recipients_by_pref(user_ids: List[str], pref_key: str) -> List[
 async def send_push_gated(user_ids: List[str], pref_key: str, data: dict) -> None:
     """Convenience wrapper: filter by preference, then send. Non-blocking
     on preference-lookup errors — if the filter query fails we fall back
-    to the raw send so a DB hiccup never silently kills notifications."""
+    to the raw send so a DB hiccup never silently kills notifications. The alert centre keeps it for everyone, switch
+    on or off (#449)."""
+    await _record(user_ids, data)
     try:
         allowed = await filter_recipients_by_pref(user_ids, pref_key)
     except Exception as e:
@@ -51,4 +67,4 @@ async def send_push_gated(user_ids: List[str], pref_key: str, data: dict) -> Non
         allowed = user_ids
     if not allowed:
         return
-    await send_push(allowed, data)
+    await _send(allowed, data)
