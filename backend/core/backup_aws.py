@@ -73,6 +73,14 @@ def job(row, now):
     if not isinstance(data, dict) or data.get("backup_event") != 1:
         raise ValueError()
     mode, outcome, attempt = data["job"], data["outcome"], data["attempt"]
+    if mode == "dispatch":
+        stage = data.get("stage")
+        if (stage not in ("copy_dispatch", "restore_dispatch") or outcome not in ("submitted", "failed", "blocked")
+                or not re.fullmatch("[a-f0-9]{32}", attempt)):
+            raise ValueError()
+        return event("aws", "dispatch", outcome, at=timestamp(row["timestamp"]//1000, now),
+                     key=fingerprint("logs", row["eventId"]), run=attempt, attempt=attempt,
+                     actor="dispatcher", stage=stage)
     if (mode not in {"copy", "restore", "verify", "collect"} or
             outcome not in {"started", "passed", "busy", "failed"} or not re.fullmatch("[a-f0-9]{32}", attempt)):
         raise ValueError()

@@ -56,12 +56,7 @@ def issues(values, now, *, include_drills=True):
         data = item["data"]
         if key == "vault":
             info = data["recovery"]
-            check = values.get("preflight")
-            if check and (check["status"] != "ok" or not 0 <= now-check["at"] <= 21900):
-                add(key, {"missing": "Backup reader missing SELECT", "unsafe": "Backup role requires review",
-                          "review": "Backup schema requires review"}.get(check["status"], "Backup preflight unavailable"),
-                    "Run Check now and review the reader before the next scheduled capture.")
-            elif data["status"] != "healthy":
+            if data["status"] != "healthy":
                 add(key, data["source"], info["action"], "warning" if data["status"] == "degraded" else "critical")
             elif info.get("point"):
                 measure(key, (now-info["point"])/3600, "age", "Recovery point is ageing",
@@ -127,10 +122,18 @@ def issues(values, now, *, include_drills=True):
             if any(not points or now-points[-1][0] > age for points in data.values()):
                 add(key, "CloudWatch samples missing or delayed",
                     "Confirm bucket dimensions and reporting delay. Request metrics require a matching filter.", "warning")
+    # Each condition owns its own incident and acknowledgement. A failed probe is not vault evidence.
+    check = values.get("preflight")
+    if check and (check["status"] != "ok" or not 0 <= now-check["at"] <= 21900):
+        add("preflight", {"missing": "Backup reader missing SELECT", "unsafe": "Backup role requires review",
+                          "review": "Backup schema requires review"}.get(check["status"], "Backup preflight unavailable"),
+            "Run Check now and review the reader before the next scheduled capture.")
+    vault = values.get("vault", {})
+    failed_receipt = fresh("vault", vault, now) and vault["data"]["status"] == "failed"
     for job, item in values.get("durations", {}).items():
         # The CloudWatch event and the vault receipt can describe the same failed attempt.
         evidence = values.get("vault", {}).get("data", {}).get("recovery", {})
-        if (job in ("copy", "restore") and item["result"] == "failed" and "vault" in found
+        if (job in ("copy", "restore") and item["result"] == "failed" and failed_receipt
                 and evidence.get("job") == job and item.get("stage") and item["stage"] == evidence.get("stage")
                 and abs(item["at"] - evidence.get("attempted", 0)) <= 60):
             continue
@@ -190,13 +193,13 @@ def signals(values, now):
     result = []
     # A drill warning must neither page Operations nor block clearance of a recovered archive.
     active = issues(values, now, include_drills=False)
-    for key in [*INTERVAL, "copy", "verify", "restore", "collect", "journal", "collector"]:
+    for key in [*INTERVAL, "preflight", "copy", "verify", "restore", "collect", "journal", "collector"]:
         problem = active.get(key)
         record = (values.get("heartbeat") if key == "collector" else values.get("integrity") if key == "journal"
-                  else values.get("events") if key not in INTERVAL else values.get(key)) or {}
+                  else values.get(key) if key in INTERVAL or key == "preflight" else values.get("events")) or {}
         if (problem and problem["severity"] == "gap") or record.get("code") == "disabled" or not record:
             continue
-        if key not in INTERVAL and key not in ("collector", "journal"):
+        if key not in INTERVAL and key not in ("collector", "journal", "preflight"):
             if key not in values.get("durations", {}) or not fresh("events", record, now):
                 continue
             if not problem and values["durations"][key]["result"] != "passed":
@@ -207,8 +210,7 @@ def signals(values, now):
         result.append({"id": "backup_monitor" if key == "collector" else "backup_"+key,
                        "status": "failed" if failed else "healthy",
                        "source": ("Backup NOC · "+key+" · "+problem["problem"]) if failed else "Backup NOC",
-                       "checked_at": (max(record.get("at", 0), values.get("preflight", {}).get("at", 0)) if key == "vault"
-                                      else now//60 if failed and "stale" in problem["problem"] else record.get("at") or now),
+                       "checked_at": now//60 if failed and "stale" in problem["problem"] else record.get("at") or now,
                        "recovery": {"action": "Inspect the Backup NOC."}})
     return result
 
@@ -266,6 +268,8 @@ async def poll(key, now, gate, *, manual=False):
         if key == "events" and events:
             durations = {}
             for e in sorted(events, key=lambda x: x["occurred"]):
+                if e["kind"] == "dispatch":
+                    continue  # Journal a launch outcome, never count it as a worker result.
                 durations[e["kind"]] = {"seconds": e["detail"]["duration"], "at": e["occurred"],
                                         "result": e["result"], "stage": e["detail"]["stage"]}
         else:

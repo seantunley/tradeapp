@@ -104,8 +104,12 @@ async def probe(actor="collector"):
         previous = await store.state(conn, "preflight")
         if previous.get("at", 0) > at:
             return previous
+        if data["status"] == "ok":
+            data["success"] = at
+        elif previous.get("success"):
+            data["success"] = previous["success"]
         await store.put(conn, "preflight", data)
-        await store.append(conn, [store.event("vault", "preflight", data["status"], actor=actor,
+        await store.append(conn, [store.event("preflight", "preflight", data["status"], actor=actor,
                                               tables=data.get("tables"), sequences=data.get("sequences"))])
     return data
 
@@ -127,8 +131,15 @@ async def scheduled(now):
     async with store.connection() as conn:
         prior = await store.state(conn, "preflight")
         recent = prior and not due and 0 <= now - prior["at"] < (900 if prior["status"] != "ok" else 21600)
-        if recent:
-            if now - prior["at"] < 300 or not await store.claim(conn, "preflight-marker", 300):
+        # The marker touches the application database. Leave room for idle compute to suspend.
+        # Operations requires two distinct observations. Confirm one failed daily probe
+        # before the scheduled copy without polling the primary throughout the day.
+        if due and prior.get("status") in ("missing", "review", "unsafe", "unavailable") and (
+                81900 <= prior["at"] % 86400 < 82800 and 300 <= now-prior["at"] < 900):
+            if not await store.claim(conn, "preflight-confirm", 1800):
+                return
+        elif recent:
+            if now - prior["at"] < 3600 or not await store.claim(conn, "preflight-marker", 3600):
                 return
         elif not await store.claim(conn, "preflight-daily" if due else "preflight-auto", 1800 if due else 300):
             return

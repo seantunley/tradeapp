@@ -1,8 +1,10 @@
 """Bounded diagnostic results for the desktop consoles. Never return queries or provider messages."""
 import asyncio
+import logging
 import time
 
 # One small, short-lived aggregate per area per API process. No user data in these reports.
+_log = logging.getLogger(__name__)
 _cache = {}
 _inflight = {}
 
@@ -90,6 +92,7 @@ async def _run(area):
         async with asyncio.timeout(8):
             checks = await {"operations": operations, "security": security, "billing": billing}[area]()
     except Exception:
+        _log.warning("Diagnostic unavailable for %s. Check service health and retry.", area)
         checks = [test("Diagnostic", "Unavailable", None,
                        "The check failed or timed out. Review service health and try again.")]
     result = {"at": int(time.time()), "checks": checks}

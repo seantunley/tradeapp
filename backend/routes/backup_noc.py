@@ -73,8 +73,12 @@ async def overview(current: dict = Depends(require_admin), authorization: Option
         history = await db.timeline(conn, now)
         feed = await db.logs(conn, limit=5)
     operator = bool(current.get("security_operator"))
-    return {"enabled": True, "now": now, "sources": {k: {**values[k], "fresh": monitor.fresh(k, values[k], now)}
-            for k in monitor.INTERVAL if k in values}, "alerts": monitor.status(values, now),
+    sources = {k: {**values[k], "fresh": monitor.fresh(k, values[k], now)}
+               for k in monitor.INTERVAL if k in values}
+    if check := values.get("preflight"):
+        sources["preflight"] = {"at": check["at"], "success": check.get("success"),
+                                "fresh": 0 <= now-check["at"] <= 21900, "code": check["status"], "data": {}}
+    return {"enabled": True, "now": now, "sources": sources, "alerts": monitor.status(values, now),
             "settings": values.get("settings", {"limits": monitor.DEFAULTS, "revision": 0}),
             "diagnostic": backup_preflight.report(values["preflight"]) if values.get("preflight") else None,
             "integrity": values.get("integrity"), "heartbeat": values.get("heartbeat", {}).get("at"),

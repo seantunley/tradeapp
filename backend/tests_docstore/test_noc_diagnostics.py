@@ -30,9 +30,9 @@ def test_missing_grant_raises_alert_before_copy():
     now = int(time.time())
     source = {"code": "ok", "at": now, "data": {"status": "healthy", "recovery": {"point": now}}}
     values = {"vault": source, "preflight": {"at": now, "status": "missing"}}
-    assert "SELECT" in backup_monitor.issues(values, now)["vault"]["problem"]
+    assert "SELECT" in backup_monitor.issues(values, now)["preflight"]["problem"]
     values["preflight"]["status"] = "ok"
-    assert "vault" not in backup_monitor.issues(values, now)
+    assert "preflight" not in backup_monitor.issues(values, now)
 
 
 def test_preflight_claim_before_next_copy(monkeypatch):
@@ -184,19 +184,40 @@ def test_diagnostic_route_is_fixed_admin_only_and_uncached(monkeypatch):
         noc.diagnose.assert_awaited_with(area)
 
 
+def test_daily_failure_gets_one_distinct_confirmation(monkeypatch):
+    now = 86400 * 20000 + 81900
+    conn = AsyncMock()
+    monkeypatch.setattr(reader.store, "connection", lambda: conn)
+    monkeypatch.setattr(reader.store, "state", AsyncMock(return_value={"status": "missing", "at": now}))
+    claim = AsyncMock(side_effect=[True, False])
+    monkeypatch.setattr(reader.store, "claim", claim)
+    probe = AsyncMock()
+    monkeypatch.setattr(reader, "probe", probe)
+    asyncio.run(reader.scheduled(now + 300))
+    asyncio.run(reader.scheduled(now + 360))
+    probe.assert_awaited_once()
+    assert claim.await_args.args[1:] == ("preflight-confirm", 1800)
+
+
 def test_owner_job_triggers_early_probe(monkeypatch):
     now = 86400 * 20000 + 10000
     conn = AsyncMock()
     monkeypatch.setattr(reader.store, "connection", lambda: conn)
     monkeypatch.setattr(reader.store, "state", AsyncMock(return_value={"status": "ok", "at": now - 301}))
-    monkeypatch.setattr(reader.store, "claim", AsyncMock(return_value=True))
+    claim = AsyncMock(return_value=True)
+    monkeypatch.setattr(reader.store, "claim", claim)
     marker = AsyncMock(side_effect=[False, True])
     monkeypatch.setattr(reader, "migration_due", marker)
     probe = AsyncMock()
     monkeypatch.setattr(reader, "probe", probe)
     asyncio.run(reader.scheduled(now))
     probe.assert_not_awaited()
-    asyncio.run(reader.scheduled(now + 301))
+    marker.assert_not_awaited()
+    claim.assert_not_awaited()
+    asyncio.run(reader.scheduled(now + 3300))
+    assert claim.await_args.args[1:] == ("preflight-marker", 3600)
+    probe.assert_not_awaited()
+    asyncio.run(reader.scheduled(now + 6901))
     probe.assert_awaited_once()
 
 
@@ -211,3 +232,47 @@ def test_matching_vault_and_worker_failures_share_one_incident():
     assert "vault" in issues and "copy" not in issues
     values["durations"]["copy"]["at"] -= 600
     assert "copy" in backup_monitor.issues(values, now)
+
+
+@pytest.mark.parametrize("status", ["missing", "unavailable", "unsafe", "review", "ok"])
+@pytest.mark.parametrize("vault_status", ["failed", "degraded", "healthy"])
+def test_reader_problem_never_hides_vault_or_age(status, vault_status):
+    now = 1800000000
+    stage = "database_snapshot"
+    data = {"status": vault_status, "source": "Copy failed", "recovery": {
+        "point": now-27*3600, "job": "copy", "attempted": now, "stage": stage, "action": "Check now"}}
+    values = {"vault": {"at": now, "code": "ok", "data": data},
+              "preflight": {"at": now-22000 if status == "ok" else now, "status": status},
+              "durations": {"copy": {"at": now, "stage": stage, "result": "failed"}}}
+    issues = backup_monitor.issues(values, now)
+    assert issues["preflight"]["severity"] == "critical"
+    assert issues["vault"]["problem"] == ("Recovery point is ageing" if vault_status == "healthy" else "Copy failed")
+    assert ("copy" in issues) == (vault_status != "failed")
+    values["vault"]["code"] = "denied"
+    assert {"vault", "copy", "preflight"} <= backup_monitor.issues(values, now).keys()
+
+
+def test_vault_and_preflight_have_distinct_evidence():
+    now = 1800000000
+    values = {"vault": {"at": now-60, "code": "ok", "data": {
+        "status": "healthy", "recovery": {"point": now-100}}},
+        "preflight": {"at": now, "status": "unavailable"}}
+    rows = {row["id"]: row for row in backup_monitor.signals(values, now)}
+    assert rows["backup_vault"]["status"] == "healthy"
+    assert rows["backup_vault"]["checked_at"] == now-60
+    assert rows["backup_preflight"]["status"] == "failed"
+    assert rows["backup_preflight"]["checked_at"] == now
+
+
+def test_dispatch_logs_are_bounded_and_distinct_from_worker_success():
+    token = "a"*32
+    event = {"job": "dispatch", "stage": "restore_dispatch", "attempt": token, "backup_event": 1,
+             "outcome": "submitted", "reason": "sensitive"}
+    def parse():
+        return backup_aws.job({"message": json.dumps(event), "timestamp": 1800000000000, "eventId": "id"}, 1800000000)
+    row = parse()
+    assert row["kind"] == "dispatch" and row["run"] == token and row["result"] == "submitted"
+    assert "sensitive" not in str(row)
+    event["outcome"] = "passed"
+    with pytest.raises(ValueError):
+        parse()

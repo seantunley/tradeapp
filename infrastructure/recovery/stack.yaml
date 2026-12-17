@@ -620,9 +620,8 @@ Resources:
           - Effect: Allow
             Action: lambda:InvokeFunction
             Resource: !GetAtt Drill.Arn
-  ManualCopyLogs:
-    Type: AWS::Logs::LogGroup
-    Properties: {RetentionInDays: 14}
+  # A manual launch only starts the capture. Its STOPPED event triggers a separate,
+  # verify-only function. Neither a long capture nor a scheduled task consumes a waiter.
   ManualCopyRole:
     Type: AWS::IAM::Role
     Properties:
@@ -633,26 +632,21 @@ Resources:
             Principal: {Service: lambda.amazonaws.com}
             Action: sts:AssumeRole
       Policies:
-        - PolicyName: CopyAndVerify
+        - PolicyName: StartCopy
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
-                Resource: !GetAtt ManualCopyLogs.Arn
+                Resource: !GetAtt Logs.Arn
               - Effect: Allow
                 Action: ecs:RunTask
-                Resource: [!Ref CopyTask, !Ref VerifyTask]
-                Condition:
-                  ArnEquals: {ecs:cluster: !GetAtt Cluster.Arn}
-              - Effect: Allow
-                Action: ecs:DescribeTasks
-                Resource: !Sub arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${Cluster}/*
+                Resource: !Ref CopyTask
                 Condition:
                   ArnEquals: {ecs:cluster: !GetAtt Cluster.Arn}
               - Effect: Allow
                 Action: iam:PassRole
-                Resource: [!GetAtt CopyExecution.Arn, !GetAtt CopyIdentity.Arn, !GetAtt VerifyExecution.Arn, !GetAtt VerifyIdentity.Arn]
+                Resource: [!GetAtt CopyExecution.Arn, !GetAtt CopyIdentity.Arn]
                 Condition:
                   StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
   ManualCopy:
@@ -660,48 +654,42 @@ Resources:
     Properties:
       Runtime: python3.12
       Handler: index.handler
-      Timeout: 900
+      Timeout: 30
       Role: !GetAtt ManualCopyRole.Arn
       LoggingConfig:
-        LogGroup: !Ref ManualCopyLogs
+        LogGroup: !Ref Logs
+        LogFormat: Text
       Environment:
         Variables:
-          CLUSTER: !Ref Cluster
-          COPY: !Ref CopyTask
-          VERIFY: !Ref VerifyTask
+          CLUSTER: !GetAtt Cluster.Arn
+          TASK: !Ref CopyTask
           GROUP: !GetAtt Network.GroupId
           SUBNET: !Ref PublicSubnet
       Code:
         ZipFile: |
-          import boto3, os, re, time
+          import boto3, json, os, re
           def handler(event, context):
+              env = os.environ
               token = event["request"]
               if set(event) != {"request"} or not re.fullmatch("[0-9a-f]{32}", token):
                   raise ValueError("Invalid request")
-              env = os.environ
-              ecs = boto3.client("ecs")
-              def start(job):
-                  result = ecs.run_task(
-                      cluster=env["CLUSTER"], taskDefinition=env[job], launchType="FARGATE",
-                      count=1, clientToken=job+token, startedBy=token,
+              outcome = "failed"
+              try:
+                  result = boto3.client("ecs").run_task(
+                      cluster=env["CLUSTER"], taskDefinition=env["TASK"], launchType="FARGATE",
+                      count=1, clientToken="COPY"+token, startedBy=token, group="noc-copy-"+token,
                       overrides={"containerOverrides":[{"name":"recovery","environment":[
                           {"name":"BACKUP_COPY_REQUEST","value":token}]}]},
                       networkConfiguration={"awsvpcConfiguration":{"assignPublicIp":"ENABLED",
                           "subnets":[env["SUBNET"]],"securityGroups":[env["GROUP"]]}})
                   if result.get("failures") or len(result["tasks"]) != 1:
                       raise RuntimeError("Launch failed")
-                  return result["tasks"][0]["taskArn"]
-              arn = start("COPY")
-              while context.get_remaining_time_in_millis() > 30000:
-                  time.sleep(10)
-                  result = ecs.describe_tasks(cluster=env["CLUSTER"], tasks=[arn])
-                  if result["tasks"] and result["tasks"][0]["lastStatus"] == "STOPPED":
-                      task = result["tasks"][0]
-                      if any(c["name"] == "recovery" and c.get("exitCode") == 0 for c in task["containers"]):
-                          start("VERIFY")
-                          return
-                      raise RuntimeError("Capture failed")
-              raise RuntimeError("Inspect capture before verification")
+                  outcome = "submitted"
+              except Exception:
+                  raise RuntimeError("Manual copy launch unconfirmed") from None
+              finally:
+                  print(json.dumps({"backup_event":1,"job":"dispatch","attempt":token,
+                                    "outcome":outcome,"stage":"copy_dispatch"}))
   ManualCopyDelivery:
     Type: AWS::Lambda::EventInvokeConfig
     Properties:
@@ -709,6 +697,113 @@ Resources:
       Qualifier: '$LATEST'
       MaximumRetryAttempts: 0
       MaximumEventAgeInSeconds: 60
+  ManualVerifyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StartVerify
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref VerifyTask
+                Condition:
+                  ArnEquals: {ecs:cluster: !GetAtt Cluster.Arn}
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: [!GetAtt VerifyExecution.Arn, !GetAtt VerifyIdentity.Arn]
+                Condition:
+                  StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
+  ManualVerify:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      Role: !GetAtt ManualVerifyRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref Logs
+        LogFormat: Text
+      Environment:
+        Variables:
+          CLUSTER: !GetAtt Cluster.Arn
+          TASK: !Ref VerifyTask
+          SOURCE_TASK: !Ref CopyTask
+          GROUP: !GetAtt Network.GroupId
+          SUBNET: !Ref PublicSubnet
+      Code:
+        ZipFile: |
+          import boto3, json, os, re
+          def handler(event, context):
+              env = os.environ
+              task = event["detail"]
+              match = re.fullmatch("noc-copy-([0-9a-f]{32})", task.get("group", ""))
+              if (event.get("source") != "aws.ecs" or event.get("detail-type") != "ECS Task State Change"
+                      or task.get("clusterArn") != env["CLUSTER"] or task.get("lastStatus") != "STOPPED"
+                      or task.get("taskDefinitionArn") != env["SOURCE_TASK"] or not match):
+                  return
+              token = match.group(1)
+              outcome = "failed"
+              try:
+                  if not any(c.get("name") == "recovery" and c.get("exitCode") == 0 for c in task.get("containers", [])):
+                      outcome = "blocked"
+                      return
+                  result = boto3.client("ecs").run_task(
+                      cluster=env["CLUSTER"], taskDefinition=env["TASK"], launchType="FARGATE",
+                      count=1, clientToken="VERIFY"+token, startedBy=token, group="noc-verify-"+token,
+                      overrides={"containerOverrides":[{"name":"recovery","environment":[
+                          {"name":"BACKUP_COPY_REQUEST","value":token}]}]},
+                      networkConfiguration={"awsvpcConfiguration":{"assignPublicIp":"ENABLED",
+                          "subnets":[env["SUBNET"]],"securityGroups":[env["GROUP"]]}})
+                  if result.get("failures") or len(result["tasks"]) != 1:
+                      raise RuntimeError("Launch failed")
+                  outcome = "submitted"
+              except Exception:
+                  raise RuntimeError("Manual verify launch unconfirmed") from None
+              finally:
+                  print(json.dumps({"backup_event":1,"job":"dispatch","attempt":token,
+                                    "outcome":outcome,"stage":"restore_dispatch"}))
+  ManualVerifyDelivery:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref ManualVerify
+      Qualifier: '$LATEST'
+      MaximumRetryAttempts: 2
+      MaximumEventAgeInSeconds: 600
+  ManualCopyStopped:
+    Type: AWS::Events::Rule
+    Properties:
+      EventPattern:
+        source: [aws.ecs]
+        detail-type: [ECS Task State Change]
+        detail:
+          clusterArn: [!GetAtt Cluster.Arn]
+          taskDefinitionArn: [!Ref CopyTask]
+          lastStatus: [STOPPED]
+          group: [{prefix: noc-copy-}]
+      Targets:
+        - Id: VerifyManualPoint
+          Arn: !GetAtt ManualVerify.Arn
+          RetryPolicy:
+            MaximumEventAgeInSeconds: 600
+            MaximumRetryAttempts: 5
+  AllowManualCopyStopped:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ManualVerify
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ManualCopyStopped.Arn
   ManualCopyInvoke:
     Type: AWS::IAM::ManagedPolicy
     Properties:
