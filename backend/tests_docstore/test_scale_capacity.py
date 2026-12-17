@@ -123,6 +123,11 @@ def test_indexed_page_and_full_offer_membership():
             assert first == [str(i) for i in range(20000, 19959, -1)]
             assert second[0] == first[-1] and not set(first[:-1]).intersection(second)
             pages = time.monotonic() - start
+            await db.submissions.insert_many([
+                {"id": "mine", "dealership_id": "me"}, {"id": "closed", "dealership_id": "them", "retracted": True},
+                {"id": "open", "dealership_id": "them"}])
+            eligible = {"dealership_id": {"$nin": ["me"]}, "retracted": {"$ne": True}}
+            assert await cover_picks.page_ids(db, eligible, "other", "waiting", 0, 1) == ["open"]
             ids = [str(i) for i in range(1, 20001)]
             flt = {"submission_id": {"$in": ids}}
             assert isinstance(_for_recheck(flt)["submission_id"]["$in"], frozenset)

@@ -100,7 +100,7 @@ async def heartbeat(role: str):
         try:
             await redis_client().set(key("worker:" + role), "1", ex=30)
             failed = False
-        except Exception:
+        except Exception:  # silent-ok: log once per outage, worker presence expires until the next success
             if not failed:
                 logging.getLogger(__name__).warning("Worker heartbeat unavailable for %s", role)
             failed = True

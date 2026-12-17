@@ -112,6 +112,8 @@ def test_the_client_ignores_proxy_settings_and_hosts_are_kept_by_kind():
 
 def test_admission_failures_remembered_and_cancellation(monkeypatch):
     monkeypatch.setattr(ll, "MAX_SEARCHES_IN_FLIGHT", 1)
+    # Exercise refusal with all capacity occupied. The normal waiting room can now take the second search.
+    monkeypatch.setattr(ll, "MAX_SEARCHES_WAITING", 0)
     started, cancelled, calls = [], [], []
 
     async def slow(make, model, c):

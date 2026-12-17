@@ -184,7 +184,7 @@ export function useGiveCover() {
     },
     f, lastVisit, sideShut, setSideShut, saved, savedCars,
     savedOnly, setSavedOnly, savedN, savedLabel, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
-    cut: data && Object.values(data.next).some(n => n != null) ? null : savedOnly && data ? Object.values(data.cut).find(Boolean) ?? null : data?.cut[tab] ?? null,
+    cut: data?.next && Object.values(data.next).some(n => n != null) ? null : savedOnly && data ? Object.values(data.cut).find(Boolean) ?? null : data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),
     setAll: (x: Filters) => setF(x),
     set: (p: Partial<Filters>) => setF((x) => ({ ...x, ...p })),

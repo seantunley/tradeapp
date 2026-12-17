@@ -213,6 +213,14 @@ async def page_ids(db, flt, user_id, tab, start, size, picks=None, learned=None)
     cars = db.submissions
     w = cars._where()
     where = w.filter(flt)
+    # The generic SQL prefilter intentionally leaves $nin and boolean $ne to Python.
+    # Remove ineligible sellers and retractions before counting the lookahead as well.
+    excluded = (flt.get("dealership_id") or {}).get("$nin")
+    if excluded is not None:
+        where = (f"({where or 'true'}) AND jsonb_typeof(doc->'dealership_id') = 'string' "
+                 f"AND NOT ((doc->>'dealership_id') = ANY({w.arg(excluded)}::text[]))")
+    if flt.get("retracted") == {"$ne": True}:
+        where = f"({where or 'true'}) AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb"
     owner = w.arg(json.dumps({"agent_user_id": user_id}))
     # Collapse each agent's own events before joining against the live pool. Even legacy
     # duplicates must not displace a different car or repeat it across page boundaries.

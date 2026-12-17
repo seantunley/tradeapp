@@ -36,7 +36,7 @@ async function flush() {
       for (const request of group) if (request.id === row.id) request.deliver(row.thumbnail);
     }
   } catch {
-    // Keep the placeholder. A remount or refreshed row retries under fresh authorisation.
+    // silent-ok: apiFetch reports the error. A remount or refreshed row retries under fresh authorisation.
   } finally {
     running--;
     group.clear();

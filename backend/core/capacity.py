@@ -4,8 +4,8 @@ import os
 from core import scale_store
 
 
-def _number(name: str, default: int, minimum=1) -> int:
-    raw = os.environ.get(name, str(default)).strip()
+def _number(name: str, value: str, minimum=1) -> int:
+    raw = value.strip()
     if not raw.isascii() or not raw.isdecimal() or len(raw) > 6 or int(raw) < minimum:
         raise RuntimeError(f"{name} must be a whole number of at least {minimum}")
     return int(raw)
@@ -13,11 +13,12 @@ def _number(name: str, default: int, minimum=1) -> int:
 
 def validate_capacity() -> dict:
     """Count every API and dedicated process at the same configured pool ceiling, plus reserved slots."""
-    processes = _number("TRADEAPP_API_PROCESSES", 1)
-    workers = _number("TRADEAPP_WORKER_PROCESSES", 0, 0)
-    reserve = _number("TRADEAPP_DB_RESERVE", 5, 1)
-    pool = _number("DB_POOL_SIZE", 10, 2)  # startup holds an advisory lock while seeding uses another slot
-    budget = _number("TRADEAPP_DB_BUDGET", 0) if "TRADEAPP_DB_BUDGET" in os.environ else None
+    processes = _number("TRADEAPP_API_PROCESSES", os.getenv("TRADEAPP_API_PROCESSES", "1"))
+    workers = _number("TRADEAPP_WORKER_PROCESSES", os.getenv("TRADEAPP_WORKER_PROCESSES", "0"), 0)
+    reserve = _number("TRADEAPP_DB_RESERVE", os.getenv("TRADEAPP_DB_RESERVE", "5"))
+    pool = _number("DB_POOL_SIZE", os.getenv("DB_POOL_SIZE", "10"), 2)
+    allocation = os.getenv("TRADEAPP_DB_BUDGET", "")
+    budget = _number("TRADEAPP_DB_BUDGET", allocation) if allocation else None
     mode = os.getenv("TRADEAPP_NOTIFY_MODE", "embedded")
     market = os.getenv("MARKET_QUEUE_ENABLED", "0")
     if market not in ("0", "1") or mode not in ("embedded", "external"):
