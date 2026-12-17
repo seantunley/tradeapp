@@ -127,8 +127,11 @@ async def _send(channel: str, user_id, payload: dict) -> bool:
         items = [f"Your group: {_plural(len(ids), 'dealership', 'dealerships')}", *items]
     if channel == "push":
         import push_direct
+        # Built now, from today's reach. Own figures are personal. A manager's dealership or group totals name whose
+        # they are, and opening the push later checks that the reader still has that view (routes/account.push_event).
+        whose = {"personal": True} if kind == "own" else {"audience": {"kind": kind, "ids": ids}}
         result = await push_direct.send(db, [user["id"]], {"title": "Your week on TradeAPP", "message": " · ".join(items),
-                                                           "action_url": "/history", "personal": True},  # built now, from today's reach
+                                                           "action_url": "/history", **whose},
                                          tokens=payload.get("tokens"))
         if result and result.get("retry"):
             raise notify_outbox.Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})

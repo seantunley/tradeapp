@@ -171,7 +171,12 @@ async def push_event(event_id: str, current: dict = Depends(get_current_user)):
     if not ev or current["id"] not in (ev.get("user_ids") or []):
         raise HTTPException(404, "Notification not found")
     data = ev.get("data") or {}
-    if data.get("personal") is not True:
+    audience = data.get("audience")
+    if audience:  # a manager's weekly totals: only while they still have that same view (review of #1288)
+        from core.weekly_summary import scope_of
+        if scope_of(current) != (audience.get("kind"), audience.get("ids")):
+            raise HTTPException(404, "Notification not found")
+    elif data.get("personal") is not True:
         scope, about = await dealership_scope(current), data.get("dealership_id")
         if not about or (scope is not None and about not in scope):
             raise HTTPException(404, "Notification not found")
