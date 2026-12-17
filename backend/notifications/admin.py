@@ -21,7 +21,7 @@ from core.auth import require_admin
 from core.db import db
 from routes.security_operators import operator_transaction, step_up
 import notifications
-from notifications import catalogue, deliveries, dispatch, settings, templates
+from notifications import catalogue, deliveries, dispatch, layout, settings, templates
 from routes.auth import setup_origin
 from notifications.channels.base import ConfigError, NotSubmitted, SendFailure
 
@@ -427,7 +427,10 @@ def _sample(event: str, channel: str, parts: dict) -> dict:
     data = dict(catalogue.META[event]["sample"])
     if catalogue.EVENTS[event].get("link"):
         data["link"] = (setup_origin() or "https://app.tradeapp.co.za") + "/"
-    return catalogue.render(event, channel, data, parts)
+    sample = catalogue.render(event, channel, data, parts)
+    if channel == "email":
+        sample["html"] = layout.preview(sample["html"])
+    return sample
 
 
 @router.get("/templates")

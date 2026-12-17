@@ -224,6 +224,10 @@ The five-minute estimate snapshot is derived data. Saving it can replace up to 5
 
 For VIN reports, vehicle reports and the accident and claim history lookup, the stored answer, its charge (`billing_capture.atomic`) and the `report.ordered` event now commit in one transaction (`business_events.change()` around the billing block). The supplier is still called before it, never inside. A charge is still recorded only for what the dealer received, once. If only the event can't be written, the delivery and its charge still commit, because a rollback would lose what the supplier was paid for and a retry would pay again; the event is owed through the outbox in the same transaction and written to the trail after the commit, once (`business_events.emit_paid`, #326 review). The ownership report records its event with the stored order. Every billing table a capture touches (`billing_capture.tables()`) is opened before that transaction and before the supplier is called, so a cold table never needs a second connection inside it (#326 review 3).
 
+## Billing email presentation
+
+The billing queue still stores invoice wording and payment instructions as escaped paragraphs. At dispatch the shared email layout adds the logo and signs both versions as The TradeApp Team. Older queued notices ending with the standalone TradeAPP paragraph receive just one signature. Recipients, due dates, account holds and deduplication keys are unchanged.
+
 ## Revision history
 
 | Date | Change | Scope |

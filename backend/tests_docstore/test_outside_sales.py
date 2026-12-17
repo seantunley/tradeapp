@@ -72,7 +72,8 @@ async def invite(api, db, monkeypatch):
     async def send(channel, to, text, **kwargs):
         if channel == "sms":
             return await sms(channel, to, text, **kwargs)
-        assert to == PERSON["email"] and kwargs["ref"] and kwargs["html_body"].count("#") == 1
+        assert to == PERSON["email"] and kwargs["ref"] and kwargs["html_body"].count("/api/outside-guest/#") == 1
+        assert "The TradeApp Team" in text and "The TradeApp Team" in kwargs["html_body"]
         emails.append(kwargs["html_body"])
         return "accepted"
 
@@ -82,7 +83,7 @@ async def invite(api, db, monkeypatch):
     assert await sales.deliver(job["to"], job["payload"])
     assert await sales.deliver(job["to"], job["payload"])
     assert len(emails) == 1 and "485000" not in emails[0]
-    token = emails[0].split("#")[1].split('"')[0]
+    token = emails[0].split("/api/outside-guest/#")[1].split('"')[0]
     assert token not in str(await db.outside_sales.find_one({}))
     landing = await api.get(GUEST)
     assert landing.status_code == 200 and "no-store" in landing.headers["cache-control"]

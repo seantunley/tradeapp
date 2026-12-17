@@ -15,7 +15,6 @@ Order (design section 9, "The 30 s worker deadline"):
 from __future__ import annotations
 
 import asyncio
-import html as html_lib
 import re
 import logging
 import uuid
@@ -25,7 +24,7 @@ from typing import Optional
 from core import notify_outbox
 from core.db import db
 from core.notify_outbox import Defer, Failed, Retry
-from notifications import catalogue, deliveries, recipients, settings, templates
+from notifications import catalogue, deliveries, layout, recipients, settings, templates
 from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
 from notifications.channels.email import postmark, smtp
 from notifications.channels.sms import bulksms
@@ -118,16 +117,6 @@ class _Unavailable(Exception):
     or not set up."""
 
 
-def plain_text(body: str) -> str:
-    """The text part when a caller gives none: a link keeps its address ("Set your password (https://...)"), tags go
-    and entities are decoded, so the text copy works as well as the HTML one."""
-    def link(m: re.Match) -> str:
-        label = re.sub(r"<[^>]+>", "", m.group(2)).strip()
-        return f"{label} ({m.group(1)})" if label and label != m.group(1) else m.group(1)
-    body = re.sub(r"<a\s[^>]*?href=\"([^\"]*)\"[^>]*>(.*?)</a>", link, body, flags=re.I | re.S)
-    return html_lib.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body))).strip()
-
-
 async def _prepare(to: str, subject: str, html: str, text: Optional[str]):
     """(provider, its settings, the settings row, the message). Raises _Unavailable, or whatever reading the
     settings raised. The same checks a queued message passes, so the cockpit's switches cover every email."""
@@ -142,8 +131,10 @@ async def _prepare(to: str, subject: str, html: str, text: Optional[str]):
     cfg, _ = settings.active(provider, doc)
     if cfg is None:
         raise _Unavailable()
-    message = Message(delivery_id="direct-" + uuid.uuid4().hex, to=to, text=text or plain_text(html),
-                      subject=subject, html=html)
+    # The branded page and its signed text part (#1298); a caller's own text part is signed the same way.
+    plain, page = layout.direct(subject, html)
+    message = Message(delivery_id="direct-" + uuid.uuid4().hex, to=to, text=layout.signed(text) if text else plain,
+                      subject=subject, html=page)
     return provider, cfg, doc, message
 
 

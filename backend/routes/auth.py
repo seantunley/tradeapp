@@ -314,47 +314,12 @@ async def _send_password_reset_email(
     import html as _html
     greeting = f"Hi {_html.escape(display_name)}," if display_name else "Hi,"
     reset_link = _html.escape(reset_link, quote=True)
-    html = f"""
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0B0F14;padding:32px 0;font-family:Arial,Helvetica,sans-serif;color:#E5E7EB;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="520" cellpadding="0" cellspacing="0" style="background:#111827;border:1px solid #1F2937;border-radius:14px;padding:32px;">
-            <tr>
-              <td style="font-size:20px;font-weight:800;color:#F9FAFB;padding-bottom:8px;">Reset your TradeAPP password</td>
-            </tr>
-            <tr>
-              <td style="font-size:14px;color:#D1D5DB;line-height:1.5;padding-bottom:20px;">
-                {greeting}<br><br>
-                We received a request to reset the password for your TradeAPP account. Click the button below to choose a new one. This link is valid for 30 minutes and can only be used once.
-              </td>
-            </tr>
-            <tr>
-              <td align="center" style="padding:8px 0 20px 0;">
-                <a href="{reset_link}"
-                   style="display:inline-block;background:#F59E0B;color:#111827;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:800;letter-spacing:.3px;">
-                  Reset password
-                </a>
-              </td>
-            </tr>
-            <tr>
-              <td style="font-size:12px;color:#9CA3AF;line-height:1.5;">
-                If the button doesn't work, copy and paste this link into your browser:<br>
-                <span style="color:#93C5FD;word-break:break-all;">{reset_link}</span>
-              </td>
-            </tr>
-            <tr>
-              <td style="font-size:11px;color:#6B7280;padding-top:24px;border-top:1px solid #1F2937;margin-top:24px;">
-                Didn't ask for this? You can safely ignore this email — your current password will keep working.
-              </td>
-            </tr>
-          </table>
-          <div style="font-size:11px;color:#6B7280;padding-top:16px;">
-            © TradeAPP
-          </div>
-        </td>
-      </tr>
-    </table>
-    """
+    html = (f"<p>{greeting}</p><p>We received a request to reset your TradeApp password. "
+            "Use this link once within the next 30 minutes to choose a new password.</p>"
+            f'<p><a href="{reset_link}">Reset password</a></p>'
+            "<p>If you didn’t ask for a reset, ignore this email. Your current password will keep working.</p>"
+            f'<p>If the button doesn’t work, copy this link into your browser.<br>'
+            f'<span style="word-break:break-all;">{reset_link}</span></p>')
     if not await send_email(to=to_email, subject="Reset your TradeAPP password", html=html):
         logger.error("Password-reset email was not sent")
 

@@ -74,6 +74,10 @@ Before merging, run the development owner preparation and restricted check for t
 
 Quota checks discard attempts outside the rolling 24 hours when a key is used. The daily [retention job](../../backend/routes/access_requests.py) also removes keys with no attempts in that window, even when invitations are disabled. Email opt-outs remain in force. A failed SMS counts towards the three attempts on a link. The buyer sees how many attempts remain or when to ask the seller for another link.
 
+## Purchase invitation email (#1298)
+
+The buyer receives a branded email naming the selling dealership. It explains the 48-hour deadline, how to report an unexpected request or stop further requests, and that no account or payment is needed. The single review link appears once in each format. No price or vehicle details appear in the invitation. The logo travels with the email and the security code stays on its separate channel.
+
 ## Verification
 
 [Postgres integration tests](../../backend/tests_docstore/test_outside_sales.py) exercise isolation, mismatches, simultaneous responses, replay, sender configuration, changed price, archiving, expiry, replacement, opt-out, lockout, stale corrections, re-verification and an accepted application using simulated providers. [Navigation tests](../../mobile/__tests__/redesignNav.test.tsx) check the manager-only tools. The previous and revised monthly reports use the same synthetic fixtures at [390](../design/outside-sales/compare-390.jpg), [1280](../design/outside-sales/compare-1280.jpg) and [1440](../design/outside-sales/compare-1440.jpg). The product uses native dealer sheets and an isolated browser document for guests. A hosted test must still verify proxy rules, real inbox handling, sender acceptance and the registration destination.
