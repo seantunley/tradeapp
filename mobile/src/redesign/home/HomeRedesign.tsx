@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { body, TYPE } from "../fonts";
 import { km, plateMatches, rand } from "../format";
+import { CoverPicture, useCoverPicture } from "../give/CoverPicture";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
@@ -34,7 +35,6 @@ import { AccountHold } from "../billing/Billing";
 export { NO_AGENT, dealershipLabel } from "./useHome";
 
 const sand = { ...TYPE.textSm, color: C.sand };
-const photo = (s: Record<string, any>) => s.front_photo ?? s.thumbnail ?? null;
 
 /** `.th` / `.dthumb`: the car's photo, slate while there is none. */
 function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r: number }) {
@@ -127,7 +127,7 @@ function HomeAction({ row, onPress }: { row: Todo; onPress: () => void }) {
 }
 
 function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: number; width: number; onPress: () => void }) {
-  const uri = photo(row.s);
+  const uri = useCoverPicture(row.s);
   const state = feedState(row, now);
   const covers = row.s.open_cover_count ?? row.s.cover_count ?? 0;
   const note = row.k === "call" ? <><Text style={s.coverCount}>{covers} cover{covers === 1 ? "" : "s"}</Text>{"  ·  "}{coverRange(row.s, h.data?.covers[row.id], h.data?.detailsPending)}{row.isNew ? "  ·  New covers" : ""}</>
@@ -185,9 +185,9 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
   const identifiers = vehicleIdentityColumns<Todo>(row => row.s);
   const columns: Col<Todo>[] = [
     { key: "car", label: "Vehicle", flex: 3, minWidth: compact ? 245 : 300, sortValue: row => titleOf(row.s), render: row => (
-      <CoverVehicle target="home" photo={photo(row.s)} car={row.s} plate={compact && sort.key !== "plate" ? null : row.s.license_number} compact={compact}>
+      <CoverPicture car={row.s}>{photo => <CoverVehicle target="home" photo={photo} car={row.s} plate={compact && sort.key !== "plate" ? null : row.s.license_number} compact={compact}>
         {row.k === "mine" && needsSubmissionCheck(row.s) ? <SubmissionAttention /> : null}
-      </CoverVehicle>
+      </CoverVehicle>}</CoverPicture>
     ) },
     { key: "status", label: "Status", align: "center", minWidth: 106, sortValue: row => worklistStatus(row).label, render: row => <CoverStatus {...worklistStatus(row)} /> },
     { key: "feed", label: "Feed ends", minWidth: 98, sortValue: row => row.at,
@@ -331,11 +331,11 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
           accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.queue, pressed && { opacity: 0.85 }]}>
           {h.agent && waiting.length ? (
             <View style={{ flexDirection: "row" }}>
-              {waiting.slice(0, 4).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><Thumb uri={photo(t.s)} w={40} h={54} r={8} /></View>)}
+              {waiting.slice(0, 4).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><CoverPicture car={t.s}>{uri => <Thumb uri={uri} w={40} h={54} r={8} />}</CoverPicture></View>)}
             </View>
           ) : null}
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[TYPE.displaySm, { color: C.white }]}>{!h.agent ? "Give cover" : !h.data ? (h.error ? "Couldn't check" : "Checking…") : waiting.length ? `${waiting.length}${h.data.queueCut ? "+" : ""} car${waiting.length === 1 && !h.data.queueCut ? "" : "s"} waiting` : "Queue clear"}</Text>
+            <Text style={[TYPE.displaySm, { color: C.white }]}>{!h.agent ? "Give cover" : !h.data ? (h.error ? "Couldn't check" : "Checking…") : waiting.length ? `${waiting.length}${h.data.queueCut ? "+" : ""} car${waiting.length === 1 && !h.data.queueCut ? "" : "s"} waiting` : h.data.queueCut ? "More cars to check" : "Queue clear"}</Text>
             <Text style={sand}>{!h.agent ? NO_AGENT : waiting.length ? "Place your cover, one car at a time" : "New cars appear here as dealers submit them"}</Text>
           </View>
           {h.agent ? <NavIcon name="chevron" size={22} color={C.white} /> : null}
@@ -352,6 +352,7 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
 function CutNote({ h }: { h: Home }) {
   return <>
     {h.data?.mineCut ? <Text style={[sand, { marginBottom: 8 }]} testID="home-cut">Only your newest cars are listed here. Open My Valuations for the rest.</Text> : null}
+    {h.data?.queueCut ? <Text style={[sand, { marginBottom: 8 }]}>More cars are waiting. Open Give cover to see the full queue.</Text> : null}
     {h.data?.standingCut ? <Text style={[sand, { marginBottom: 8 }]}>Only your newest placed covers are listed here. Open Give cover to see the Given list.</Text> : null}
   </>;
 }
@@ -380,12 +381,12 @@ function PhoneCars({ h }: { h: Home }) {
       {shown.length ? (
         <View style={coverList.cards}>
           {shown.map(t => (
-            <VehicleListCard key={homeRowKey(t)} target="home" car={t.s} photo={photo(t.s)} plate={t.s.license_number}
+            <CoverPicture key={homeRowKey(t)} car={t.s}>{photo => <VehicleListCard target="home" car={t.s} photo={photo} plate={t.s.license_number}
               status={worklistStatus(t)} feed={<CoverDeadline showFeedLabel until={t.at} now={now} ended={feedState(t, now) === "out"} />}
               footer={sub(t)} action={homeActions[t.k].label} testID={`home-row-${t.id}`}
               onPress={() => router.push(homeVehiclePath(t) as never)}>
               {t.k === "mine" && needsSubmissionCheck(t.s) ? <SubmissionAttention /> : null}
-            </VehicleListCard>
+            </VehicleListCard>}</CoverPicture>
           ))}
         </View>
       ) : (

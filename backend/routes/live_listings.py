@@ -5,6 +5,7 @@ import asyncio
 import logging
 import re
 from datetime import date
+from functools import partial
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -40,6 +41,7 @@ async def get_live_listings(
     current: dict = Depends(get_current_user),
     card: bool = False,
     card_year: Optional[int] = None,
+    poll: bool = False,
 ):
     """`year` (to `year_to`): the derivative's production years. `fuel` and `transmission` as the vehicle records
     them; they are normalised (Petrol, Diesel, Hybrid, Electric; Automatic, Manual) and anything else is ignored.
@@ -65,7 +67,7 @@ async def get_live_listings(
                 raise HTTPException(403, "Not authorized")
         # Saved for re-checking only by the car's own dealership (or an admin): its make and model are chosen by the
         # app, so nobody else (a cover agent from another dealership) can change what is re-checked for the car.
-        remember = (market_listings.storing() and source not in market_listings.link_only() and deal_open(sub)
+        remember = (not poll and market_listings.storing() and source not in market_listings.link_only() and deal_open(sub)
                     and await owns(current, sub, write=True))
 
     async def save():
@@ -77,9 +79,13 @@ async def get_live_listings(
 
     # Do not make the catalogue and provider wait for an independent, already authorised recheck write.
     saving = asyncio.create_task(save()) if remember else None
-    drive = None
+    drive = lazy_drive = None
     try:
-        if sub and source not in live_listings.LINK_ONLY and live_listings.enabled():
+        if sub and live_listings.net.queued():
+            # A poll always repeats authorisation, but a pending answer needs no catalogue read.
+            scope = (current["id"], current.get("dealership_id"), submission_id)
+            lazy_drive = partial(_catalogue_drive, sub, scope=scope)
+        elif sub and not poll and source not in live_listings.LINK_ONLY and live_listings.enabled():
             scope = (current["id"], current.get("dealership_id"), submission_id)
             # The site uses public search criteria. The catalogue drive is needed only when matching
             # the returned adverts. Start both after authorisation, with the same per-source budgets.
@@ -88,7 +94,8 @@ async def get_live_listings(
             return await live_listings.search(
                 source, make.strip(), model.strip(), c, derivative, user_id=current["id"],
                 dealership_id=current.get("dealership_id"), submission_id=submission_id,
-                car_model=model_name, drive_lookup=drive, card=card, card_year=card_year)
+                car_model=model_name, drive_lookup=drive, card=card, card_year=card_year,
+                defer=True, poll=poll, lazy_drive=lazy_drive)
     finally:
         if drive is not None:
             # Drain even a completed exception when the search returned early.

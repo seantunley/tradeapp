@@ -8,7 +8,6 @@ the admin's photo editor and the valuation PDF get the originals back exactly (`
 """
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import logging
@@ -16,6 +15,7 @@ from typing import Optional
 
 from core import photo_store as ps
 from core.db import db
+from core.media_execution import images as image_pool
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +39,11 @@ async def save(user_id: str, **media) -> None:
         return
     # Only a whole image, or a web link kept as a reference, becomes a stored original (#587 review): the way back
     # restores and certifies what is stored, so nothing else may ever be stored.
-    bad = await asyncio.to_thread(lambda: [f for f, v in media.items() if v not in (None, "") and not _storable(v)])
+    bad = await image_pool.run(lambda: [f for f, v in media.items() if v not in (None, "") and not _storable(v)])
     if bad:
         raise ValueError(f"not a picture that can be stored: {', '.join(bad)}")
     await ps.tables()
-    prepared = await asyncio.to_thread(_prepare, media)
+    prepared = await image_pool.run(_prepare, media)
     async with docstore.transaction(db):
         await docstore.lock(ps.SWEEP_LOCK)  # a sweep never sees these blobs without the manifest naming them
         for key, (data, typ) in prepared["blobs"].items():
@@ -131,7 +131,7 @@ def stored_ok(originals_: dict) -> list:
 
 async def judged(values: dict, originals_: dict, fields=FIELDS) -> dict:
     """{field: judge(...)} for `fields`, off the event loop."""
-    return await asyncio.to_thread(lambda: {f: judge(values.get(f), originals_.get(f)) for f in fields})
+    return await image_pool.run(lambda: {f: judge(values.get(f), originals_.get(f)) for f in fields})
 
 
 async def with_originals(user: dict, fields=FIELDS) -> dict:
@@ -275,7 +275,7 @@ async def restore_inline(batch: int = 50) -> dict:
         for user_id in ids:
             try:
                 stored = await _rebuild(await db[COLL].find_one({"id": user_id}, {"_id": 0}), strict=True)
-                if bad := await asyncio.to_thread(stored_ok, stored):  # never restore or certify a damaged original
+                if bad := await image_pool.run(stored_ok, stored):  # never restore or certify a damaged original
                     raise RuntimeError(f"picture restore: {user_id}'s stored {bad} isn't a whole picture")
                 await docstore.prepare(db, ["users"])
                 async with docstore.transaction(db):
@@ -309,7 +309,7 @@ async def restore_inline(batch: int = 50) -> dict:
             for part in entry["bundle"]:
                 for doc in part.get("documents") or [] if part.get("collection") == "users" else []:
                     stored = await _rebuild(manifests.get(doc.get("id")), strict=True)
-                    if bad := await asyncio.to_thread(stored_ok, stored):
+                    if bad := await image_pool.run(stored_ok, stored):
                         raise RuntimeError(f"picture restore: a trashed user's stored {bad} isn't a whole picture")
                     verdict = await judged(doc, stored, tuple(stored))  # as live
                     if UNVERIFIABLE in verdict.values():
@@ -337,7 +337,7 @@ async def uncovered() -> list:
     async def short(rec: dict, m: dict) -> bool:
         named = tuple(f for f in FIELDS if m.get(f))
         stored = await _rebuild(m, named)
-        if await asyncio.to_thread(stored_ok, stored):  # a damaged stored original certifies nothing
+        if await image_pool.run(stored_ok, stored):  # a damaged stored original certifies nothing
             return True
         verdict = await judged(rec, stored, named)
         return any(v != OK for v in verdict.values())

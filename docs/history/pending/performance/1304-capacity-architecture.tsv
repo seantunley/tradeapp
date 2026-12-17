@@ -1,0 +1,23 @@
+docs/architecture/technical-reference.md	| 2026-12-17 | {version} | Indexing the capacity guide (#1304). |
+docs/architecture/deployment-and-release.md	| 2026-12-17 | {version} | Deploying independent processes (#1304). |
+docs/architecture/testing-and-quality.md	| 2026-12-17 | {version} | Capacity regression checks (#1304). |
+docs/architecture/api-architecture.md	| 2026-12-17 | {version} | Bounded lists and status reads (#1304). |
+docs/architecture/security-architecture.md	| 2026-12-17 | {version} | Cross-process request limits (#1304). |
+docs/architecture/tenancy-architecture.md	| 2026-12-17 | {version} | Dealer visibility across API instances (#1304). |
+docs/architecture/performance-architecture.md	| 2026-12-17 | {version} | Measuring admission and completion (#1304). |
+docs/architecture/background-processing.md	| 2026-12-17 | {version} | Worker separation and drain (#1304). |
+docs/architecture/disaster-recovery.md	| 2026-12-17 | {version} | Restoring coordinated services (#1304). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-17 | Readiness and service presence (#1304). |
+docs/architecture/workflow-architecture.md	| 2026-12-17 | {version} | Reading paged worklists (#1304). |
+docs/architecture/operations-control-centre.md	| 2026-12-17 | {version} | Inspecting shared capacity (#1304). |
+docs/architecture/media-architecture.md	| 2026-12-17 | {version} | Image execution bounds (#1304). |
+docs/architecture/reporting-architecture.md	| 2026-12-17 | {version} | Opening stored reports under load (#1304). |
+docs/architecture/bot-protection.md	| 2026-12-17 | Distributed enforcement windows (#1304). |
+docs/architecture/database-architecture.md	| 2026-12-17 | {version} | Rechecking long membership lists (#1304). |
+docs/architecture/database-collection-register.md	| 2026-12-17 | {version} | Coordination and durable records (#1304). |
+docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-17 | {version} | Bounding image decoding (#1304). |
+docs/architecture/integrations-architecture.md	| 2026-12-17 | {version} | Shared provider limits (#1304). |
+docs/architecture/billing.md	| 2026-12-17 | Preserving order boundaries (#1304). | Existing orders and file reads |
+docs/architecture/configuration-register.md	| 2026-12-17 | {version} | Shared capacity settings (#1304). |
+docs/architecture/frontend-architecture.md	| 2026-12-17 | {version} | Loading cards and market results (#1304). |
+docs/architecture/notifications-architecture.md	| 2026-12-17 | Operating a separate delivery worker | #1304 |

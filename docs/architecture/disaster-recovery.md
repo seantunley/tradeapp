@@ -291,6 +291,10 @@ A database restored from before #1275 has no `list-photo-front-quarter` row, so 
 
 After a restore, open one saved dealer copy and one changed vehicle. The rebuild requires the display objects referenced by the restored manifest, including repair photos. An empty process cache is valid. A corrupt object must fail verification. The new covering fingerprint may cause a rebuild after rollback as well. Use a full Performance snapshot for client detail, since wall and compact snapshots intentionally return an empty timing list.
 
+## Restoring coordinated services (#1304)
+
+Keep outbound reads paused after lost admission state until all outstanding provider restrictions have been honoured. Restore the authoritative database and private files first. Fence old schedulers and senders, reconcile leased and uncertain deliveries, then restore coordination before adding replicas. Discard untrusted result caches. Verify a protected report and a changed list after restoring service.
+
 ## Revision history
 
 | Date | Version | Change |

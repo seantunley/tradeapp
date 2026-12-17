@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { AppState, Platform } from "react-native";
 
+import { useCoverPicture } from "@/src/redesign/give/CoverPicture";
 import { sortGive } from "@/src/redesign/give/filters";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
 
@@ -53,6 +54,111 @@ beforeEach(() => {
   mockApiFetch.mockClear();
   mockUser = { id: "u1" };
   mockActing = null;
+});
+
+const baseline = "2026-12-01T10:00:00+00:00";
+const windowPage = (ids: string[], extra: object = {}) => ({
+  submissions: ids.map(id => ({ id })), total: 81, unfiltered_total: 81, fresh_total: 19, next_start: 40,
+  last_visit_at: baseline, change_version: "aa.bb", provinces: ["Gauteng"], years: [2019, 2024],
+  makes: [{ make: "Toyota", n: 40 }, { make: "VW", n: 41 }], ...extra,
+});
+async function openWindows() {
+  const hook = await renderHook(() => useGiveCover());
+  const batch = mockReplies.splice(0);
+  await act(async () => {
+    batch.forEach((reply, i) => reply.resolve(windowPage([["first", "given", "hidden"][i]], {
+      saved_ids: ["first", "beyond", "gone"], personalised: i === 0, picks: { toyota: 2 },
+    })));
+  });
+  return hook;
+}
+
+describe("whole-feed Give queries", () => {
+  it("debounces typing, cancels the previous query and sends the visit baseline without recording a visit", async () => {
+    jest.useFakeTimers();
+    try {
+      const { result } = await openWindows();
+      expect(result.current.counts.waiting).toBe(81);
+      expect(result.current.freshTotal).toBe(19);
+      expect(result.current.makes[1]).toEqual({ make: "VW", n: 41 });
+      await act(() => result.current.set({ q: "M" }));
+      await act(() => result.current.set({ q: "M3", newOnly: true, mil: [2], reports: "with" }));
+      expect(result.current.res).toHaveLength(0);
+      await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      expect(mockReplies).toHaveLength(0);
+      await act(async () => { await jest.advanceTimersByTimeAsync(100); });
+      expect(mockReplies).toHaveLength(1);
+      const stale = mockReplies.shift()!;
+      const params = new URL("https://app.test" + stale.path).searchParams;
+      expect(params.has("visit")).toBe(false);
+      expect(params.get("since")).toBe(baseline);
+      expect(params.get("month")).toMatch(/^\d{4}-\d{2}$/);
+      expect(JSON.parse(params.get("filters")!)).toEqual({ q: "M3", newOnly: true, mil: [2], reports: "with" });
+      const old = (mockApiFetch.mock.calls[3][1] as { signal: AbortSignal }).signal;
+      await act(() => result.current.set({ q: "M4" }));
+      expect(old.aborted).toBe(true);
+      await act(async () => { await jest.advanceTimersByTimeAsync(300); });
+      await act(async () => {
+        mockReplies.shift()!.resolve(windowPage(["outside-first-page"], { total: 1, next_start: null }));
+        stale.resolve(windowPage(["old"]));
+      });
+      expect(result.current.res.map(c => c.id)).toEqual(["outside-first-page"]);
+      expect(result.current.total).toBe(1);
+      expect(result.current.counts.waiting).toBe(81);
+      expect(result.current.more).toBe(false);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it("preserves the server order across pages, including manual sorting and a return to For you", async () => {
+    mockDesktop = true;
+    const { result } = await openWindows();
+    expect(mockApiFetch.mock.calls[0][0]).toContain("&sort_key=left&sort_dir=1&auto_sort=1");
+    await act(() => result.current.sortBy("km"));
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    const first = mockReplies.shift()!;
+    expect(first.path).toContain("&sort_key=km&sort_dir=1");
+    expect(first.path).not.toContain("auto_sort");
+    await act(async () => first.resolve(windowPage(["z", "a"])));
+    await act(() => { void result.current.loadMore(); void result.current.loadMore(); });
+    expect(mockReplies.map(r => r.path)).toEqual([first.path + "&start=40"]);
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["a", "f"], { next_start: null })));
+    expect(result.current.res.map(c => c.id)).toEqual(["z", "a", "f"]);
+    await act(() => result.current.restoreOrder());
+    expect(result.current.forYou).toBe(true);
+    expect(result.current.res.map(c => c.id)).toEqual(["first"]);
+  });
+
+  it.each(["given", "declined", "saved"] as const)("filters all %s cars using just that tab's endpoint", async tab => {
+    const { result } = await openWindows();
+    await act(() => {
+      result.current.set({ prov: "Gauteng" });
+      if (tab === "saved") result.current.setSavedOnly(true);
+      else result.current.setTab(tab);
+    });
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    const first = mockReplies.shift()!;
+    expect(first.path).toContain(tab === "saved" ? "saved_only=1" : tab === "given" ? "/mine?" : "/declined-submissions?");
+    if (tab !== "saved") expect(first.path).toContain("&sort_key=created&sort_dir=-1");
+    expect(first.path).not.toContain("visit=1");
+    expect(decodeURIComponent(first.path)).toContain('filters={"prov":"Gauteng"}');
+    await act(async () => first.resolve(windowPage(["beyond"], {
+      total: 1, next_start: null, saved_total: 2, unavailable_saved_ids: tab === "saved" ? ["gone"] : [],
+    })));
+    expect(result.current.res.map(c => c.id)).toEqual(["beyond"]);
+    if (tab === "saved") {
+      expect(result.current.savedN).toBe(2);
+      expect(result.current.unavailable).toEqual(["gone"]);
+    }
+  });
+
+  it("never joins two snapshots when the list changes during pagination", async () => {
+    const { result } = await openWindows();
+    await act(() => { void result.current.loadMore(); });
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["changed"], { change_version: "aa.cc" })));
+    expect(result.current.res.map(c => c.id)).toEqual(["first"]);
+    expect(mockReplies).toHaveLength(3);
+    expect(mockReplies[0].path).not.toContain("visit=1");
+  });
 });
 
 describe("Give cover refresh", () => {
@@ -116,10 +222,10 @@ describe("Give cover refresh", () => {
     await settle(["e1.aa", "e1.aa", "e1.aa"]);
     expect(mockApiFetch).toHaveBeenCalledTimes(3);
     await act(() => mockFocus());
-    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1&window=40");
     await act(async () => mockWatch("e1.bb"));
     await settle(["e1.bb", "e1.aa", "e1.bb"]);
-    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1&window=40");
     await settle(["e1.bb", "e1.bb", null]);
     await act(async () => mockWatch("e1.bb"));
     await settle(["e1.bb", "e1.bb", "e1.bb"]);
@@ -157,13 +263,13 @@ describe("Give cover refresh", () => {
   it("loads on focus as a visit, and again on every return to the tab", async () => {
     const { result } = await renderHook(() => useGiveCover());
     expect(result.current.loading).toBe(true);
-    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1");
+    expect(mockApiFetch.mock.calls[0][0]).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1&window=40");
     await answer("first");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["first-w"]);
     expect(result.current.lastVisit).toBe("2026-12-01T10:00:00+00:00");
 
     await act(() => mockFocus()); // the dealer comes back to the mounted tab
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1");
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&personal=1&visit=1&window=40");
     await answer("second");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["second-w"]);
   });
@@ -177,7 +283,7 @@ describe("Give cover refresh", () => {
     await act(() => result.current.sortBy("status"));
     expect(shown()).toEqual([["a", false], ["b", false]]);
     await act(() => result.current.reload()); // b was opened without a cover, then Refresh
-    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1");
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1&window=40");
     await answer("x", queue(["b"]));
     expect(shown()).toEqual([["b", true], ["a", false]]);
   });
@@ -205,7 +311,7 @@ describe("Give cover refresh", () => {
     expect(result.current.countLine).toBe("");
 
     await act(() => result.current.reload());
-    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&personal=1"); // Retry is not a new visit
+    expect(mockApiFetch.mock.calls[3][0]).toBe("/api/cover/submissions?worklist=1&personal=1&window=40"); // Retry is not a new visit
     await answer("ok");
     expect(result.current.error).toBeNull();
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["ok-w"]);
@@ -230,6 +336,58 @@ describe("Give cover refresh", () => {
     expect(result.current.loading).toBe(true); // the old scope's answer is ignored
     await answer("u2");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["u2-w"]);
+  });
+
+  it("requests only mounted thumbnails, batches duplicate IDs and keeps unauthorised IDs blank", async () => {
+    const first = { id: "one", thumbnail_pending: true };
+    const second = { id: "two", thumbnail_pending: true };
+    const image = "data:image/jpeg;base64,example";
+    const { result, unmount } = await renderHook(() => [
+      useCoverPicture(first), useCoverPicture(second), useCoverPicture(first), useCoverPicture({ id: "legacy", thumbnail: image }),
+    ]);
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    expect(mockReplies[0].path).toBe("/api/cover/thumbnails?ids=one&ids=two");
+    await act(async () => {
+      mockReplies.shift()!.resolve({ submissions: [{ id: "one", thumbnail: image }] });
+    });
+    expect(result.current).toEqual([image, null, image, image]);
+    await unmount();
+  });
+
+  it("continues after a filtered-out page without recording a visit, duplicating rows or loading other tabs", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    await answer("one", { submissions: [{ id: "old", body_type: "Sedan" }], next_start: 40, truncated: true, limit: 40 });
+    await act(() => result.current.set({ body: "SUV" }));
+    expect(result.current.res).toEqual([]);
+    expect(result.current.more).toBe(true);
+    await act(() => { void result.current.loadMore(); void result.current.loadMore(); });
+    expect(mockReplies).toHaveLength(1);
+    expect(mockReplies[0].path).toBe("/api/cover/submissions?worklist=1&personal=1&window=40&start=40");
+    await act(async () => {
+      mockReplies.shift()!.resolve({ submissions: [{ id: "old", body_type: "Sedan" }, { id: "found", body_type: "SUV" }],
+        next_start: null, has_more: false });
+    });
+    expect(result.current.res.map(row => row.id)).toEqual(["found"]);
+    expect(result.current.more).toBe(false);
+    expect(result.current.counts.waiting).toBe(2);
+  });
+
+  it("loads Saved on demand and ignores a late continuation from another dealership", async () => {
+    const { result, rerender } = await renderHook(() => useGiveCover());
+    await answer("one", { saved_ids: ["outside"], next_start: 40 });
+    expect(mockReplies).toHaveLength(0);
+    await act(async () => { result.current.setSavedOnly(true); });
+    expect(mockReplies).toHaveLength(1);
+    const saved = mockReplies.shift()!;
+    expect(saved.path).toBe("/api/cover/submissions?worklist=1&saved_only=1&window=40");
+    expect(result.current.fetching).toBe(true);
+    mockActing = "another-dealer";
+    await rerender({});
+    await answer("two");
+    await act(async () => { saved.resolve({ submissions: [{ id: "outside" }] }); });
+    expect(result.current.fetching).toBe(false);
+    expect(result.current.listedCar("outside")).toBeUndefined();
+    expect(result.current.listedCar("two-w")).toBeDefined();
   });
 
   it("says when the server cut a list at its limit", async () => {

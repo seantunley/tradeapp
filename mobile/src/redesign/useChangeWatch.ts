@@ -1,7 +1,8 @@
 /**
  * New cars and covers without a manual refresh (#332). While a list screen has focus and the app is visible, one
  * shared watcher asks the server every ~5 s (with jitter) whether anything this account's lists show has changed
- * (GET /api/changes, answered from memory: the database still sleeps), and the focused lists reload when it has.
+ * (GET /api/changes), and the focused lists reload when it has. A single API can answer from memory.
+ * Shared mode checks the live session and dealership in PostgreSQL before reading Redis revisions.
  *
  * - The version is "<epoch>.<digest>", opaque and scoped to this account's own dealership(s) and, for cover agents,
  *   the cover queue (backend core/live_changes). `null`: no signal for this session yet; the lists rely on their own

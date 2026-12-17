@@ -134,6 +134,10 @@ A scanned disc that can't be read back from storage on the form that asked for i
 
 Check the encoded length before requesting a decoder slot. Decode the data URI and extract the barcode on the same bounded worker. This avoids a second large buffer per queued request on the API loop. A failed barcode still follows the existing text-reading policy. Test malformed base64, oversized photos, saturation and cancellation.
 
+## Bounding image decoding (#1304)
+
+Licence-disc decoding shares the bounded image executor with other image transformations. A burst can produce a temporary busy response before decoding. Check the image queue and rejection counts alongside scan outcomes. Preserve the existing input checks and avoid duplicate paid requests on retry.
+
 ## Revision history
 
 | Date | Version | Change |

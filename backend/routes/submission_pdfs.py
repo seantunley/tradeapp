@@ -5,7 +5,6 @@ submission): run for the request, and again by core/stored_documents, with the u
 or new copy is served (#383)."""
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import re
 from functools import partial
@@ -14,6 +13,8 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from billing import capture as billing_capture
+from core.media_execution import checks as check_pool
+from core.media_execution import reports as report_pool
 from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
@@ -134,7 +135,7 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
         {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1})
     submitter, dealership = submitter or {}, dealership or {}
     inputs, person, originals = await photo_store.pdf_inputs(sub, submitter_id, submitter)
-    fp = await asyncio.to_thread(_compute_valuation_pdf_etag, inputs, reports, cover_offers,
+    fp = await check_pool.run(_compute_valuation_pdf_etag, inputs, reports, cover_offers,
                                  expired=expired, submitter=person, dealership=dealership)
     if edition:
         fp = fingerprint(edition, valuation=fp, **extras)
@@ -186,10 +187,10 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
         return fingerprint("cover-display-v1", projection=COVER_VIEW_CODE, valuation=valuation,
                            media=media, inline=inline)
 
-    fp = await asyncio.to_thread(identity)
+    fp = await check_pool.run(identity)
 
     async def build():
-        pdf_sub = await asyncio.to_thread(project, await load())
+        pdf_sub = await report_pool.run(project, await load())
         return await _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True)
 
     return audience(False, user), fp, build, {"reference": sub.get("reference")}

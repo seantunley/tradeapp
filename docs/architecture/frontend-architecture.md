@@ -772,6 +772,10 @@ Home and Give Cover share thumbnail fingerprints within the current sign-in and 
 
 History builds its search fields once per dataset. The trading desk shares the next deadline timer. Superseded vehicle reads are cancelled and a cover control refresh can request metadata only. The session warning countdown updates while visible. Incomplete dashboard totals carry a lower-bound marker even when the current vehicle list fits.
 
+## Loading cards and market results (#1304)
+
+Give Cover and Home ask for 40 cards per list. Mounted cards request authorised images in groups of up to twelve with two active batches. More extends the loaded list. The updated Give Cover API filters and sorts across all eligible cars, including Saved. Text input waits 280 ms. Changing tabs, session or query cancels obsolete reads. Earlier servers retain the loaded-card fallback. A pending market tile or dialog polls only in the foreground, retains a validated site link and cancels on a session change.
+
 ## Revision history
 
 | Date | Version | Change |

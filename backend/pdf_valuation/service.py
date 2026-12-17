@@ -7,6 +7,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import KeepTogether, Paragraph, Spacer, Table, TableStyle
 
+from core.media_execution import reports as report_pool
 from core.pdf_support import _compute_service_gap, _fmt_zar
 from .theme import (
     BLACK, CONTENT_W_MM, DANGER, HALF_W_MM, INK, MUTED, OK, PAPER, WARN, body, esc, fmt_date, kv_table, section,
@@ -105,7 +106,7 @@ async def add_service_and_reconditioning(ctx: PdfContext) -> None:
             thumbs: list = []
             for uri in raw_photos[:5]:
                 raw = await ctx.images.fetch(uri)
-                img = as_rlimage(raw, thumb_w - 2, (thumb_w - 2) * 0.75, fill=True) if raw else None
+                img = await report_pool.run(as_rlimage, raw, thumb_w - 2, (thumb_w - 2) * 0.75, fill=True) if raw else None
                 thumbs.append(img or Paragraph("", small))
             while len(thumbs) < 5:  # five cells always, so the thumbnails keep one size
                 thumbs.append(Paragraph("", small))

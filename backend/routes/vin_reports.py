@@ -23,7 +23,7 @@ lightweight flow.
 """
 
 from __future__ import annotations
-import asyncio
+from core.media_execution import reports as report_pool
 
 import uuid
 from typing import Any, Optional
@@ -629,7 +629,7 @@ async def get_order_pdf(
     # build that keeps its slot until it ends, 503 when busy), review of #437.
     from core.stored_documents import _build
     try:
-        pdf_bytes = await _build(lambda: asyncio.to_thread(_build_vin_report_pdf, build_row))
+        pdf_bytes = await _build(lambda: report_pool.run(_build_vin_report_pdf, build_row))
     except HTTPException:
         raise
     except Exception:  # pragma: no cover

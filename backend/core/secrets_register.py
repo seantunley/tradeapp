@@ -136,6 +136,13 @@ ENTRIES: tuple = (
            "Reset the role's password in Neon, put the new connection string in the Railway variable and redeploy. "
            "It must end with ?sslmode=verify-full in production.",
            variables=("DATABASE_URL",), also=("DB_NAME", "AUDIT_APP_ROLE"), provider="Neon"),
+    _entry("scale-store", "data", "Shared coordination connection",
+           "Authenticated private connection for shared limits, change signals and market dispatch.",
+           ("railway", "account"),
+           "Issue a replacement credential for the same store, update all API and worker services, check "
+           "readiness and worker presence, then retire the previous credential.",
+           variables=("TRADEAPP_SCALE_REDIS_URL",), also=("TRADEAPP_SCALE_NAMESPACE",),
+           confirmed=False, unconfirmed="Optional. Provisioning and active access need verification per environment."),
     _entry("database-owner", "data", "Database owner login (Neon)",
            "The schema owner's login, used only by the owner job that prepares tables and indexes before a deploy "
            "(scripts/database_roles.py prepare). It is never given to the API.",
@@ -556,6 +563,8 @@ LOOKS_SECRET_BUT_IS_NOT = {
 # Every other setting in backend/.env.example: switches, limits, names and addresses. The test keeps this list and the
 # entries above an exact partition of that file, so a new setting is classified in the pull request that adds it.
 NOT_SECRET = frozenset(_PLAIN_ADDRESSES) | frozenset((
+    "TRADEAPP_API_PROCESSES", "TRADEAPP_WORKER_PROCESSES", "TRADEAPP_DB_RESERVE", "TRADEAPP_DB_BUDGET",
+    "TRADEAPP_SCHEDULES", "TRADEAPP_NOTIFY_MODE", "MARKET_QUEUE_ENABLED",
     "BACKUP_NOC", "BACKUP_LOG_GROUP", "BACKUP_NEON_DB_PROJECT", "BACKUP_NEON_DB_BRANCH",
     "BACKUP_NEON_OPS_PROJECT", "BACKUP_NEON_OPS_BRANCH", "BACKUP_RAILWAY_BILLING_VOLUME",
     "BACKUP_RAILWAY_REDIS_VOLUME", "BACKUP_S3_FILTER_ID", "BACKUP_AWS_BILLING", "BACKUP_SPEND_LIMIT_USD",

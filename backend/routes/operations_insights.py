@@ -80,8 +80,12 @@ async def endpoints(response: Response, minutes: int = Query(5, ge=1, le=ops_tel
     from core.operations_store import IDENTITY
     result["instance"] = IDENTITY["id"]
     if market_timings and _admin.get("security_operator"):
+        from core import media_execution, scale_store
+        from core.capacity import validate_capacity
         from services import live_listings
         result["market_timings"] = live_listings.stages.summary(minutes)
+        result["capacity"] = {**validate_capacity(), "media": media_execution.snapshot(),
+                              "workers": await scale_store.workers()}
     return result
 
 

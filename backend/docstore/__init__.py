@@ -49,7 +49,7 @@ from pymongo.results import DeleteResult, InsertManyResult, InsertOneResult, Upd
 from core import ops_telemetry
 
 from .aggregation import _aggregate
-from .query import NUL_ROWS, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
+from .query import NUL_ROWS, _for_recheck, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
 from .updates import _apply_update, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
 from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's API)
@@ -231,6 +231,24 @@ async def _run_committed(callbacks: list) -> None:
                 await result
         except Exception:
             logging.getLogger(__name__).exception("An after-commit step failed; the transaction itself is committed")
+
+
+@contextlib.asynccontextmanager
+async def _write_connection(pool):
+    """A standalone write has its own transaction even without transaction(db).
+    Keep audit-hook callbacks behind commit and pool release. Inside an outer
+    transaction, pass successful callbacks up and discard failed savepoints."""
+    parent, pending = _AFTER_COMMIT.get(), []
+    token = _AFTER_COMMIT.set(pending)
+    try:
+        async with _acquire(pool) as conn:
+            yield conn
+    finally:
+        _AFTER_COMMIT.reset(token)
+    if parent is not None:
+        parent.extend(pending)
+    elif pending:
+        await _run_committed(pending)
 
 
 @contextlib.asynccontextmanager
@@ -946,6 +964,7 @@ class Collection:
                 rows = await c.fetch(sql, *w.args)
         else:
             rows = await conn.fetch(sql, *w.args)
+        flt = _for_recheck(flt)
         out = []
         for r in rows:
             d = _load(r["raw"])
@@ -958,6 +977,7 @@ class Collection:
         w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, None, w.args, self._flags_tbl)
+        flt = _for_recheck(flt)
         n = len(w.args)
         batch = max(need * 2, 200)
         sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
@@ -1027,6 +1047,7 @@ class Collection:
         batch = max(need, 32) if media else max(need * 2, 200)
         args = list(args)
         col = _read_col(proj, flt, spec, args, tbl)
+        flt = _for_recheck(flt)
         out: list[dict] = []
         offset = 0
         while len(out) < need:
@@ -1312,7 +1333,7 @@ class Collection:
         the caller lets all errors escape its transaction, including audit hook failures."""
         if join_transaction and (_TX_CONN.get() is None or not _TX_CONN.get().is_in_transaction()):
             raise RuntimeError("join_transaction requires docstore.transaction()")
-        async with _acquire(await self._conn_pool()) as conn:
+        async with _write_connection(await self._conn_pool()) as conn:
             if join_transaction or (single_statement and not conn.is_in_transaction()):
                 yield conn
             else:
@@ -1337,7 +1358,7 @@ class Collection:
         pool = await self._conn_pool()
         documents = [_derived(self.name, d) for d in given]  # as stored
         first_err = None
-        async with _acquire(pool) as conn:
+        async with _write_connection(pool) as conn:
             rows = []
             for d in documents:
                 raw = _dump(d)
@@ -1400,7 +1421,7 @@ class Collection:
     async def _update(self, filter, update, *, many: bool, upsert: bool, sort=None, return_doc=None, projection=None):
         """Shared engine for update_one / update_many / find_one_and_update. Locks only the target rows."""
         pool = await self._conn_pool()
-        async with _acquire(pool) as conn:
+        async with _write_connection(pool) as conn:
             async with conn.transaction():
                 rows = await self._lock_targets(conn, filter, many, sort)
                 if not rows and upsert:
@@ -1563,7 +1584,7 @@ class Collection:
         if audited:
             await self.database[AUDIT_COLLECTION]._conn_pool()  # the audit table exists before the transaction
         pool = await self._pool.get()
-        async with _acquire(pool) as conn:
+        async with _write_connection(pool) as conn:
             async with conn.transaction():
                 count = None
                 if audited and await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None:

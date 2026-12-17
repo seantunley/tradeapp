@@ -443,6 +443,20 @@ Removed settings: `VERCEL_GIT_COMMIT_SHA`, `VERCEL_REGION`, `OPS_VERCEL_TOKEN`, 
 
 CLIENT_PERF_ENABLED controls admission at the API. EXPO_PUBLIC_CLIENT_PERF_ENABLED is a web build input. Both require the string true for end-to-end sampling. New event names use the existing limits. The market card year and Operations client_timings choices are request parameters. Timing headers require a gateway release and use no separate credential, cache binding or feature switch.
 
+## Shared capacity settings (#1304)
+
+Single API defaults are one owner, embedded notifications and local limits. Apply matching settings across processes. The [capacity guide](../modules/capacity.md) describes sequencing and rollback.
+
+| Setting | Contract |
+| --- | --- |
+| `TRADEAPP_SCALE_REDIS_URL`, `TRADEAPP_SCALE_NAMESPACE` | Secret authenticated TLS endpoint outside loopback. Namespace starts with a lowercase letter or digit, followed by lowercase letters, digits or hyphens, up to 48 characters total. Use a different namespace per environment. |
+| `TRADEAPP_API_PROCESSES`, `TRADEAPP_WORKER_PROCESSES` | Peak concurrent process counts including overlap. Defaults 1 and 0. Include each enabled external worker. |
+| `DB_POOL_SIZE`, `TRADEAPP_DB_RESERVE`, `TRADEAPP_DB_BUDGET` | Default 10 per process and 5 reserved. Total budget is mandatory above one process. Startup rejects a planned total above the allocation. |
+| `TRADEAPP_SCHEDULES` | Explicit `owner` on exactly one API and `replica` on others for multi-process service. Set on worker deployments too when declaring multiple APIs. |
+| `MARKET_QUEUE_ENABLED` | Default 0. Use 1 across API and market workers with shared coordination. Required for multiple APIs with live sources enabled. Existing source permissions and store switches still apply. |
+| `TRADEAPP_NOTIFY_MODE` | Default `embedded`. Use `external` for a dedicated sender, mandatory with multiple APIs. |
+| `TEST_SCALE_REDIS_URL`, `TEST_MARKET_HOP_MS` | Test-only isolated service and synthetic hop delay. The CI delay defaults to 5 ms. |
+
 ## Revision history
 
 | Date | Version | Change |

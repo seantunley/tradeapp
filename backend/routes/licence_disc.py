@@ -23,6 +23,7 @@ from core.db import db
 from core.tenancy import owns
 from core.dealerships import _get_user_dealership_id
 from core.licence_disc_parser import _parse_license_disk_string, LicenseDiskDecodeRequest
+from core.media_execution import images as image_pool
 from core.storage import store_image
 from core.vin import clean_vin, wmi_matches_make
 from routes import scan_events
@@ -117,7 +118,7 @@ async def _in_decoder(fn, *args):
         raise HTTPException(503, "The disc reader is busy. Try again in a moment.")
     finally:
         _waiting -= 1
-    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    work = asyncio.ensure_future(image_pool.run(fn, *args))
     work.add_done_callback(lambda _: _slots.release())
     return await asyncio.shield(work)
 

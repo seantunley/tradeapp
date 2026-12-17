@@ -232,6 +232,10 @@ The billing queue still stores invoice wording and payment instructions as escap
 
 A small VIN order reply changes the fields read after delivery. The transaction still writes the full answer, charge and paid event, using the saved dealership ID. Replay still uses the original request ID and cannot create another purchase. The covering report optimisation leaves the owner billing decision and audience boundary in the route. A photo cache hit has no effect on charge eligibility.
 
+## Preserving order boundaries (#1304)
+
+Shared market dispatch handles public comparisons only. Chargeable report orders remain on the authenticated order flow. A saturated render pool can defer opening a completed file. Retry the authorised document read against the existing order and reconcile the original charge before considering any new purchase.
+
 ## Revision history
 
 | Date | Change | Scope |

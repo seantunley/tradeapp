@@ -8,7 +8,8 @@ import { Image } from "expo-image";
 import * as WebBrowser from "expo-web-browser";
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { formatZAR } from "@/src/utils/format";
 import { spacing, radius } from "@/src/theme";
 import { SITE_META, SITE_SEARCH, safeListingPhoto, safeListingUrl, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
@@ -192,10 +193,11 @@ export function LiveListingsResults({
   const toYear = yearTo && year && yearTo >= year ? yearTo : year;
   const years = year && toYear && toYear !== year ? `${year}–${toYear}` : `${year ?? ""}`;
   // One search for one car: another vehicle (even with the same search) or site is a new key.
+  const generation = authGeneration();
   const key = names && year
-    ? `${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}|${model || ""}|${carYear ?? ""}|${submissionId ?? ""}`
+    ? `${generation}|${site}|${names.make}|${names.model}|${year}|${toYear}|${fuel || ""}|${transmission || ""}|${derivative || ""}|${model || ""}|${carYear ?? ""}|${submissionId ?? ""}`
     : null;
-  const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; result?: Result; error?: string; pending?: boolean; link?: string } | null>(null);
   const [attempt, setAttempt] = useState(0); // "Try again" re-runs the search
   // The filters chosen belong to one search; a new vehicle or site starts on the default view (this car, exact).
   // The pop-up unmounts this when closed, so each opening starts there too.
@@ -205,19 +207,26 @@ export function LiveListingsResults({
   useEffect(() => {
     if (!key || !names || !year) return;
     const controller = new AbortController();
-    const { signal } = controller;
+    let live = true;
+    const isCurrent = () => live && generation === authGeneration();
     const qs = new URLSearchParams({
       source: site, make: names.make, model: names.model, year: String(year), year_to: String(toYear ?? year),
       fuel: fuel || "", transmission: transmission || "", derivative: derivative || "", model_name: model || "",
     });
     if (submissionId) qs.set("submission_id", submissionId);
-    apiFetch(`/api/live-listings?${qs}`, { signal })
-      .then((r: Result) => !signal.aborted && setLoaded({ key, result: r }))
-      .catch((e: Error) => !signal.aborted && setLoaded({ key, error: e?.message || "Could not load listings" }));
-    return () => controller.abort();
+    let link: string | undefined;
+    readLiveListings<Result>(`/api/live-listings?${qs}`, controller, generation, (url) => {
+      link = safeListingUrl(url, site) || SITE_SEARCH[site];
+      if (isCurrent()) setLoaded({ key, pending: true, link });
+    }).then(result => {
+      if (isCurrent()) setLoaded({ key, result, link });
+    }).catch((e: Error) => {
+      if (isCurrent()) setLoaded({ key, link, error: e?.message || "Could not load listings" });
+    });
+    return () => { live = false; controller.abort(); };
     // names/derivative are folded into `key`
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, attempt]);
+  }, [key, attempt, generation]);
 
   const header = (sub: string) => (
     <View style={styles.header}>
@@ -235,19 +244,22 @@ export function LiveListingsResults({
     return <Text style={styles.note}>This vehicle has no make, model or year to search with.</Text>;
   }
   const current = loaded?.key === key ? loaded : null;
-  if (!current) {
+  const r = current?.result;
+  const siteUrl = safeListingUrl(r?.search_url, site) || current?.link || SITE_SEARCH[site];
+  if (!current || current.pending) {
     return (
       <View style={styles.block}>
         {header(`Searching ${meta.label}…`)}
         <View style={styles.loading} testID="live-listings-loading">
           <TradeAppLoading color={colors.primary} />
-          <Text style={styles.note}>Reading live listings on {meta.label}…</Text>
+          <Text style={styles.note} accessibilityLiveRegion="polite">
+            {current?.pending ? "We’re checking for matching adverts. Results will appear here." : `Reading live listings on ${meta.label}…`}
+          </Text>
         </View>
+        {current?.pending ? <ViewOnSite url={siteUrl} site={site} styles={styles} colors={colors} /> : null}
       </View>
     );
   }
-  const r = current.result;
-  const siteUrl = safeListingUrl(r?.search_url, site) || SITE_SEARCH[site];
   if (r?.status === "link") {
     return (
       <View style={styles.block} testID="live-listings-link-only">
@@ -259,16 +271,16 @@ export function LiveListingsResults({
       </View>
     );
   }
-  if (current.error || !r || r.status !== "ok") {
+  if (current.error || !r || r.status !== "ok" || !Array.isArray(r.listings)) {
     return (
       <View style={styles.block} testID="live-listings-unavailable">
         {header(meta.label)}
-        <Text style={styles.note}>{current.error || r?.message}</Text>
+        <Text style={styles.note}>{current.error || r?.message || "We couldn’t load these listings."}</Text>
         {r?.status === "disabled" ? null : <Text testID="live-listings-retry" accessibilityRole="button" style={[styles.note, { color: colors.primary, fontWeight: "600" }]}
           onPress={() => { setLoaded(null); setAttempt((n) => n + 1); }}>
           Try again
         </Text>}
-        <SiteLink url={safeListingUrl(r?.search_url, site) || SITE_SEARCH[site]} site={site} styles={styles} colors={colors} />
+        <SiteLink url={siteUrl} site={site} styles={styles} colors={colors} />
       </View>
     );
   }

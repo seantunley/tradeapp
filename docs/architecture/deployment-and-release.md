@@ -548,6 +548,10 @@ No setting and no migration. The server installs the hook at start-up as before.
 
 Release the API before enabling the expanded client sample so the event validator recognises the new dimensions. Old clients can still request full VIN orders, listing rows and snapshot detail. The web bundle and API have separate opt-in switches. Deploy the reviewed gateway independently and check Server-Timing on one private API response. Confirm the session cookies, cache directives and response body are unchanged. Roll back each component independently if eligibility, rendering or transfer checks fail.
 
+## Deploying independent processes (#1304)
+
+Release compatible API and phone clients before activating queued reads. Drain old processes between local and shared admission modes. Start exactly one scheduler owner and verify its readiness before starting API replicas. The market and notification workers use separate commands. Follow the [capacity guide](../modules/capacity.md) for process counts, fault tests and reverse-order rollback.
+
 ## Revision history
 
 | Date | Version | Change |

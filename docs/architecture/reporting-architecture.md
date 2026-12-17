@@ -241,6 +241,10 @@ The covering dealer's first copy is separate from the owner's editions. The serv
 
 The VIN list and order form use a summary projection. A successful order still stores the complete answer before returning its confirmation. A repeated request ID still identifies the original order. Only the individual report view needs the contents and records a view.
 
+## Opening stored reports under load (#1304)
+
+PDF rendering and image preparation have separate bounded executors. Integrity checks and fingerprint work use their own slot so an unchanged private report avoids the full render queue. Authorisation and matching still run. Changed builder code can invalidate earlier fingerprints once. Compare the first authorised open with a repeat on identical inputs, then change an input and verify the previous version is withheld.
+
 ## Revision history
 
 | Date | Version | Change |

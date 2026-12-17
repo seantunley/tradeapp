@@ -559,7 +559,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Scope by dealership so ALL users of a dealership see the same list.
-    version = live_changes.list_version(current)
+    version = await live_changes.read_version(current)
     query = await my_submissions_scope(current)
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
@@ -666,7 +666,7 @@ async def home_analytics(months_back: int = Query(0, ge=0, le=5), current: dict 
     from services.home_analytics import dashboard_summary
     if current.get("role") != "dealer":
         raise HTTPException(403, "Dealer access required.")
-    version = live_changes.list_version(current, dealer_only=True)
+    version = await live_changes.read_version(current, dealer_only=True)
     summary = await dashboard_summary(db, await my_submissions_scope(current), datetime.now(SAST), months_back)
     return {**summary, "change_version": version}
 
@@ -738,7 +738,9 @@ async def _activity_rows(now, start, limit, today):
 
 async def _today_rows(now, start):
     async with _activity_lock:
-        signal = live_changes.activity_version()
+        signal = await live_changes.read_activity()
+        if signal is None:
+            return signal, await _activity_rows(now, start, 50, True)
         key = (start.date(), signal)
         if _activity_cache.get("key") != key or time.monotonic() >= _activity_cache.get("expires", 0):
             rows = await _activity_rows(now, start, 50, True)
@@ -836,7 +838,7 @@ async def submission_history(
     - `since` (#556): only cars loaded from then on (a day earlier, for any time zone), for a screen showing a
       timeframe; `oldest` then says when the first car of all was loaded, for choosing other months.
     """
-    version = live_changes.list_version(current)
+    version = await live_changes.read_version(current)
     if current["role"] == "admin":
         query: dict = {}
     else:

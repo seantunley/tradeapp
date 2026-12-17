@@ -35,6 +35,8 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from core.db import db
+from core.media_execution import images as image_pool
+from core.media_execution import reports as report_pool
 from core.media_refs import (HOLD_PREFIX, MEDIA, ROW_REFS, UPLOADS, USER_MEDIA, blob_key as _key, is_hold,
                              keys as _keys)
 from core.storage import BLOBS, list_photo as storage_list_photo, thumbnail
@@ -237,7 +239,7 @@ async def prepare(media: dict, uploads=None) -> dict:
     made off the event loop. Done before a write's transaction; `put` then stores the result inside it. Photos sent
     as `upload:<id>` references use their upload (`uploaded`), processed when it arrived."""
     await tables()
-    return await asyncio.to_thread(_prepare, {k: v for k, v in media.items() if k in (*FIELDS, PANEL_PHOTOS)}, uploads)
+    return await image_pool.run(_prepare, {k: v for k, v in media.items() if k in (*FIELDS, PANEL_PHOTOS)}, uploads)
 
 
 _TTL_SET = [False]
@@ -398,7 +400,7 @@ async def prepare_values(values: dict, display: bool = True, edge: Optional[int]
     def run():
         blobs: dict = {}
         return {"set": {k: _entry(v, blobs, uploads, display=display, edge=edge) for k, v in values.items()}, "blobs": blobs}
-    return await asyncio.to_thread(run)
+    return await image_pool.run(run)
 
 
 async def store_blobs(blobs: dict) -> None:
@@ -527,7 +529,7 @@ async def accept_upload(raw: bytes, user_id: str, dealership_id: Optional[str]) 
     finally:
         _upload_waiting[0] -= 1
     processing = time.monotonic()
-    work = asyncio.ensure_future(asyncio.to_thread(process_upload, raw))
+    work = asyncio.ensure_future(image_pool.run(process_upload, raw))
     work.add_done_callback(lambda _: _upload_slots.release())  # freed when the thread ends, even if the caller left
     try:
         p = await asyncio.shield(work)
@@ -723,7 +725,7 @@ async def cover_pdf_inputs(sub: dict) -> tuple:
                               for i, item in enumerate(items)]
             return car
 
-        car = await asyncio.to_thread(restore)
+        car = await report_pool.run(restore)
         # Only after every content hash and type has passed verification, back on the event loop.
         for key in keys:
             _remember(key, blobs[key])
@@ -1066,7 +1068,7 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
             return car, person
 
         # Hash the actual legacy values the same way a move will, including record-over-manifest precedence.
-        canonical = await asyncio.to_thread(_map_pdf_photos, car, person, lambda v: _entry(v, {}, display=False))
+        canonical = await report_pool.run(_map_pdf_photos, car, person, lambda v: _entry(v, {}, display=False))
         return *canonical, loaded
 
     async def load():
@@ -1079,7 +1081,7 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
                 raise Incomplete("A PDF original is missing or has changed")
             return _map_pdf_photos(car, person, lambda e: _rebuilt(e, blobs))
 
-        return await asyncio.to_thread(rebuild)
+        return await report_pool.run(rebuild)
 
     return car, person, load
 
@@ -1271,7 +1273,7 @@ async def _move_one(sub_id: str) -> bool:
     prepared = await prepare(media)
     photos = media.get("photos") if isinstance(media.get("photos"), dict) else {}
     remake = "thumbnail" not in rec or bool(photos.get("front") and photos.get("front_quarter"))
-    thumb = await asyncio.to_thread(thumbnail, media.get("photos")) if remake else None  # None: the old one stays
+    thumb = await image_pool.run(thumbnail, media.get("photos")) if remake else None  # None: the old one stays
     await tables()
     await docstore.prepare(db, ["submissions", "report_orders", "vin_report_orders"])
     async with docstore.transaction(db):
@@ -1431,7 +1433,7 @@ async def refresh_list_photos(batch: int = MOVE_BATCH) -> int:
                 got = await BLOBS.get(quarter["display"]["key"])
                 if got is None:
                     raise LookupError("its Front Quarter display copy is missing")
-                small = await asyncio.to_thread(storage_list_photo, got[0])
+                small = await image_pool.run(storage_list_photo, got[0])
             res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
                                                   {"$set": {"thumbnail": small}})
             changed += res.modified_count

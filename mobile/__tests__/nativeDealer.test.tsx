@@ -368,7 +368,9 @@ it("restores confirmed thumbnails across all three fresh Give lists before prepa
     }));
     const result = await loadGive(signal, first);
     expect(mockFetch.mock.calls.slice(-3).map(([path]) => path)).toEqual([
-      "/api/cover/submissions?worklist=1&personal=1" + (first ? "&visit=1" : ""), "/api/cover/mine", "/api/cover/declined-submissions",
+      "/api/cover/submissions?worklist=1&personal=1" + (first ? "&visit=1" : "") + "&window=40",
+      "/api/cover/mine?window=40&sort_key=created&sort_dir=-1",
+      "/api/cover/declined-submissions?window=40&sort_key=created&sort_dir=-1",
     ]);
     mockFetch.mock.calls.slice(-3).forEach(([, init], i) => {
       expect(init.headers.Accept).toBe(first ? mode : mode + "." + keys[i]);

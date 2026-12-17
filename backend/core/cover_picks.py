@@ -168,22 +168,7 @@ async def ranked_window(db, flt, fields, picks, learned, need, user_id, *, scope
     pool = await coll._conn_pool()
     w = coll._where()
     where = w.filter(flt)
-    explicit = {f"{category(key)}:{key}": vote for key, vote in picks.items()}
-    votes = w.arg(json.dumps({**explicit, **{"0:" + k: picks.get(v, 0) for k, v in ALIASES.items()}}))
-    scores = w.arg(SCORES)
-    # Use numeric only when the stored JSON value is numeric. Missing and negative readings are neutral.
-    band = """CASE WHEN jsonb_typeof(doc->'mileage') = 'number' THEN
-        CASE WHEN (doc->>'mileage')::numeric >= 0 THEN
-        'km' || least(4, floor((doc->>'mileage')::numeric / 50000))::text END END"""
-    keys = ["lower(btrim(doc->>'make_name'))", "lower(btrim(doc->>'body_type'))", band]
-    values = ", ".join(f"coalesce({votes}::jsonb ->> ('{i}:' || {key}), '0')" for i, key in enumerate(keys))
-    points = f"({scores}::jsonb ->> concat_ws(',', {values}))::int"
-    order = f"{points} DESC NULLS LAST, "
-    if learned:
-        weights = w.arg(json.dumps({**learned, **{"0:" + k: learned.get("0:" + v, 0) for k, v in ALIASES.items()}}))
-        bonus = " + ".join(f"coalesce(({weights}::jsonb ->> ('{i}:' || {key}))::int, 0)" for i, key in enumerate(keys))
-        order += f"({bonus}) DESC, "
-    order += """(doc->>'created_at') COLLATE "C" DESC NULLS LAST"""
+    order = _rank_order(w, picks, learned)
     # A high-scoring car already dealt with must not consume a slot ahead of a lower-scoring eligible car.
     owner = w.arg(json.dumps({"agent_user_id": user_id}))
     base = f"""FROM {coll._tbl} AS car WHERE ({where or 'true'})
@@ -198,3 +183,80 @@ async def ranked_window(db, flt, fields, picks, learned, need, user_id, *, scope
     if cache_key is not None:
         _remember(_window_cache, cache_key, tuple(row["id"] for row in projected), 64)
     return projected
+
+
+def rank_scores(w, picks, learned):
+    explicit = {f"{category(key)}:{key}": vote for key, vote in picks.items()}
+    votes = w.arg(json.dumps({**explicit, **{"0:" + k: picks.get(v, 0) for k, v in ALIASES.items()}}))
+    scores = w.arg(SCORES)
+    # Use numeric only when the stored JSON value is numeric. Missing and negative readings are neutral.
+    band = """CASE WHEN jsonb_typeof(doc->'mileage') = 'number' THEN
+        CASE WHEN (doc->>'mileage')::numeric >= 0 THEN
+        'km' || least(4, floor((doc->>'mileage')::numeric / 50000))::text END END"""
+    keys = ["lower(btrim(doc->>'make_name'))", "lower(btrim(doc->>'body_type'))", band]
+    values = ", ".join(f"coalesce({votes}::jsonb ->> ('{i}:' || {key}), '0')" for i, key in enumerate(keys))
+    points = f"({scores}::jsonb ->> concat_ws(',', {values}))::int"
+    bonus = None
+    if learned:
+        weights = w.arg(json.dumps({**learned, **{"0:" + k: learned.get("0:" + v, 0) for k, v in ALIASES.items()}}))
+        bonus = " + ".join(f"coalesce(({weights}::jsonb ->> ('{i}:' || {key}))::int, 0)" for i, key in enumerate(keys))
+    return points, bonus
+
+
+def _rank_order(w, picks, learned):
+    points, bonus = rank_scores(w, picks, learned)
+    order = f"{points} DESC NULLS LAST, "
+    if bonus:
+        order += f"({bonus}) DESC, "
+    order += """(doc->>'created_at') COLLATE "C" DESC NULLS LAST"""
+    return order
+
+
+async def page_ids(db, flt, user_id, tab, start, size, picks=None, learned=None):
+    """Select only the keys of one page and one lookahead. Never sort photos or expose
+    candidate rows. The route rechecks exact membership and eligibility on the selected cars.
+    """
+    await docstore.prepare(db, ["cover_declines", "cover_offers", "submissions"])
+    cars = db.submissions
+    w = cars._where()
+    where = w.filter(flt)
+    # The generic SQL prefilter intentionally leaves $nin and boolean $ne to Python.
+    # Remove ineligible sellers and retractions before counting the lookahead as well.
+    excluded = (flt.get("dealership_id") or {}).get("$nin")
+    if excluded is not None:
+        where = (f"({where or 'true'}) AND jsonb_typeof(doc->'dealership_id') = 'string' "
+                 f"AND NOT ((doc->>'dealership_id') = ANY({w.arg(excluded)}::text[]))")
+    if flt.get("retracted") == {"$ne": True}:
+        where = f"({where or 'true'}) AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb"
+    owner = w.arg(json.dumps({"agent_user_id": user_id}))
+    # Collapse each agent's own events before joining against the live pool. Even legacy
+    # duplicates must not displace a different car or repeat it across page boundaries.
+    joined = f"""
+        WITH mine AS (
+            SELECT doc->>'submission_id' AS offered,
+                   bool_or(coalesce(doc->>'status', 'active') NOT IN ('declined','cancelled')) AS placed,
+                   bool_or(coalesce(doc->>'status', 'active') = 'active') AS standing,
+                   max(doc->>'created_at') AS given_at
+            FROM {db.cover_offers._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1
+        ), skipped AS (
+            SELECT doc->>'submission_id' AS hidden, max(doc->>'declined_at') AS skipped_at
+            FROM {db.cover_declines._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1
+        )
+        SELECT doc #>> '{{id}}' AS sid FROM {cars._tbl}
+        LEFT JOIN mine ON offered = doc #>> '{{id}}'
+        LEFT JOIN skipped ON hidden = doc #>> '{{id}}'
+    """
+    if tab == "waiting":
+        eligible = "hidden IS NULL AND NOT coalesce(placed, false)"
+        rank_by = _rank_order(w, picks or {}, learned) if picks or learned else "(doc->>'created_at') DESC NULLS LAST"
+        order = f"(offered IS NOT NULL) DESC, {rank_by}"
+    elif tab == "given":
+        eligible, order = "standing", "given_at DESC NULLS LAST"
+    else:
+        eligible, order = "hidden IS NOT NULL AND offered IS NULL", "skipped_at DESC NULLS LAST"
+    # Match the submissions.uniq_id partial expression, particularly for sparse agent histories.
+    sql = f"""{joined} WHERE ({where or 'true'}) AND {eligible} AND jsonb_typeof(doc #> '{{id}}') = 'string'
+              ORDER BY {order}, seq LIMIT {w.arg(size + 1)} OFFSET {w.arg(start)}"""
+    async with docstore._acquire(await cars._conn_pool()) as conn:
+        rows = await conn.fetch(sql, *w.args)
+    return [row["sid"] for row in rows]

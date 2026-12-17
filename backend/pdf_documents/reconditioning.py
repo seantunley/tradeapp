@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from core.car_name import model_label
 from core.sast import sast_date  # every time shown is SAST (#671)
-import asyncio
+from core.media_execution import reports as report_pool
 from datetime import datetime, timezone
 from typing import Optional
 
+from fastapi import HTTPException
 from core.config import logger
 from core.pdf_support import _fmt_zar, _pdf_http, _prefetch_pdf_images
 
@@ -51,13 +52,15 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
         try:
             if uri.startswith("data:"):
                 _, _, b64part = uri.partition(",")
-                return _b64.b64decode(b64part)
+                return await report_pool.run(_b64.b64decode, b64part)
             if uri.startswith("http://") or uri.startswith("https://"):
                 if uri in _prefetched:
                     return _prefetched[uri]
                 r = await _pdf_http().get(uri)
                 r.raise_for_status()
                 return r.content
+        except HTTPException:
+            raise  # backpressure must never produce an incomplete report
         except Exception as e:
             logger.warning("recon PDF image fetch failed for %s: %s", uri[:80], e)
         return None
@@ -192,7 +195,7 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
                 thumbs: list = []
                 for uri in raw_photos[:5]:
                     raw = await _fetch(uri)
-                    img = _thumb(raw, max_w_mm=34, max_h_mm=26) if raw else None
+                    img = await report_pool.run(_thumb, raw, max_w_mm=34, max_h_mm=26) if raw else None
                     thumbs.append(img or Paragraph("", small))
                 while len(thumbs) < 5:
                     thumbs.append(Paragraph("", small))
@@ -281,5 +284,5 @@ async def _build_reconditioning_pdf(sub: dict) -> bytes:
         small,
     ))
 
-    await asyncio.to_thread(doc.build, story)  # ReportLab layout is CPU-bound
+    await report_pool.run(doc.build, story)  # ReportLab layout is CPU-bound
     return buf.getvalue()

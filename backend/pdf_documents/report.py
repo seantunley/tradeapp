@@ -4,11 +4,15 @@ from __future__ import annotations
 from core.car_name import model_name
 from core.sast import sast_date, sast_datetime  # every time shown is SAST (#671)
 from core.pdf_support import tradeapp_logo  # the logo in the header (#677)
-import asyncio
+from core.media_execution import reports as report_pool
 from typing import Any
 
 
 async def _build_report_pdf(sub: dict, order: dict) -> bytes:
+    return await report_pool.run(_render_report, sub, order)
+
+
+def _render_report(sub: dict, order: dict) -> bytes:
     """Render a single VIN report as a stand-alone PDF.
 
     Layout is deliberately provider-styled for the Car Vertical case (dark
@@ -28,8 +32,8 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
     report_type = order.get("type") or "report"
     from pdf_valuation.factory_options import OPTIONS_REPORTS, options_report_pdf
     if report_type in OPTIONS_REPORTS:  # the Trust Report's design and options section (#840)
-        return await asyncio.to_thread(
-            options_report_pdf, report_type, order.get("result_data") or {},
+        return options_report_pdf(
+            report_type, order.get("result_data") or {},
             vehicle=" ".join(str(x) for x in (sub.get("year"), sub.get("make_name"),
                                               model_name(sub.get("model_name"), sub.get("derivative_name"),
                                                          sub.get("make_name"))) if x),
@@ -461,5 +465,5 @@ async def _build_report_pdf(sub: dict, order: dict) -> bytes:
         small,
     ))
 
-    await asyncio.to_thread(doc.build, story)  # ReportLab layout is CPU-bound
+    doc.build(story)  # ReportLab layout is CPU-bound
     return buf.getvalue()
