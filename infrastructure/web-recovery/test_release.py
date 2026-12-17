@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 from pathlib import Path
@@ -8,7 +9,7 @@ from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from bundle import ALTERNATE, PRIMARY, sha, pack, recovery_for_site, restore, verify
-from release import archive, inventory, select, stage, activate, run
+from release import archive, inventory, require_main_tip, select, stage, activate, run
 
 REV = "c" * 40
 ENTRY = "_expo/static/js/web/entry-" + "a"*32 + ".js"
@@ -192,6 +193,17 @@ class Recovery(unittest.TestCase):
             collect.assert_not_called()
             self.assertEqual(vault.objects, before)
             self.assertEqual(select(inventory(vault, "vault"), "latest"), latest)
+
+    def test_private_repository_tip_uses_the_job_token_outside_the_command_line(self):
+        token = "ghs_" + "x" * 36
+        with patch.dict("os.environ", GITHUB_TOKEN=token), \
+                patch("release.subprocess.check_output", return_value=REV + "\trefs/heads/main\n") as call:
+            require_main_tip(REV)
+        argv, env = call.call_args.args[0], call.call_args.kwargs["env"]
+        self.assertNotIn(token, " ".join(argv))
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")
+        self.assertEqual(env["GIT_CONFIG_VALUE_0"],
+                         "AUTHORIZATION: basic " + base64.b64encode(("x-access-token:" + token).encode()).decode())
 
     def test_archive_reports_s3_error_and_propagates_to_the_job(self):
         vault = Vault()

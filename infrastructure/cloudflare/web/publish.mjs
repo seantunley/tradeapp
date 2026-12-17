@@ -184,7 +184,12 @@ async function publish() {
   const form = new FormData();
   form.set("metadata", new Blob([JSON.stringify(meta)], { type:"application/json" }), "metadata.json");
   form.set("origin.mjs", workerModule(code, settings.policy, manifest), "origin.mjs");
-  const head = execFileSync("git", ["ls-remote", "https://github.com/seantunley/tradeapp.git", "refs/heads/main"], { encoding:"utf8" }).split("\t")[0];
+  // The repository is private (owner, 17 Dec 2026): read main's tip with the job's own token, passed through git's
+  // environment config so it is never on a command line.
+  const auth = process.env.GITHUB_TOKEN ? { GIT_CONFIG_COUNT:"1", GIT_CONFIG_KEY_0:"http.https://github.com/.extraheader",
+    GIT_CONFIG_VALUE_0:"AUTHORIZATION: basic " + Buffer.from("x-access-token:" + process.env.GITHUB_TOKEN).toString("base64") } : {};
+  const head = execFileSync("git", ["ls-remote", "https://github.com/seantunley/tradeapp.git", "refs/heads/main"],
+    { encoding:"utf8", env:{ ...process.env, GIT_TERMINAL_PROMPT:"0", ...auth } }).split("\t")[0];
   if (head !== sha) throw new Error("A newer main commit exists. Refusing a stale deployment.");
   await request(script, "PUT", form);
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, "published=true\n");
