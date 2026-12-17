@@ -485,23 +485,28 @@ To revert the dashboard, unset the switch and redeploy the development API. Wait
 
 The [web publisher](../../infrastructure/cloudflare/web/publish.mjs) reserves header rules for the shell, scripts, manifest and versioned media. Remaining rules go to the largest fingerprinted assets first: fonts, images, MP4 and WAV sounds (#1267). Each file type has its own MIME type, and WAV is sent as `audio/wav`. Inspect the generated rules before publishing. From the public host, check that a conditional navigation can return a bodyless 304 with the original policy, and that a changed release returns fresh HTML. An export only updates the web service. Review the gateway diff and bindings separately before releasing the private photo policy. A browser must still contact the API for each access decision.
 
-## Web chunk continuity (#1201, #1202)
+## Web chunk continuity (#1201, #1202, #1284)
 
-A page may load a second JavaScript file after a web release has replaced the first one. The [publisher](../../infrastructure/cloudflare/web/publish.mjs) includes the previous export's exact hashed JavaScript and CSS paths when the corresponding bytes remain available. It stores only this export's list for next time. A first release seeds the index. Missing old bytes are removed and the upload session is retried once. Unknown file paths still return 404. No active tab is forcibly reloaded.
+A page may load a second JavaScript file after a web release has replaced the first one. The [publisher](../../infrastructure/cloudflare/web/publish.mjs) includes earlier exports' exact hashed JavaScript and CSS paths when the corresponding bytes remain available. Each path in the public chunk index carries the time it was first published (`since`). A path stays in the index for 14 days (`KEEP_MS`), across any number of releases, and is dropped after that. An index written before #1284 has no times, so its paths count from the first publish that reads it. A first release seeds the index. Missing old bytes are removed and the upload session is retried once. Unknown file paths still return 404.
+
+Until #1284 the index held only the current export, so each release kept exactly one earlier generation. On 16 December about ten releases went out, and a tab opened before the previous release failed to load its next screen ("Loading module … failed"). About 60 such crash reports were logged from 15 to 17 December.
+
+If a code file is still missing (a tab older than 14 days, or a failed fetch), the app's [error boundary](../../mobile/src/components/feedback/ErrorBoundary.tsx) recognises the stale-code error, reports it, and reloads the page once onto the current version. A `sessionStorage` marker allows one such reload a minute, so a genuinely broken release shows the error screen instead of looping.
 
 ```mermaid
 flowchart TD
-  W[Last published web module] --> I[Read public chunk index]
-  I --> M[Combine with current manifest]
+  W[Last published web module] --> I[Read public chunk index with first-published times]
+  I --> K[Keep paths published in the last 14 days]
+  K --> M[Combine with current manifest]
   C[Checked current export] --> M
   M --> U[Request upload session]
   U -->|Old bytes unavailable| R[Drop missing old files and retry once]
   U -->|Available| F[Supply new bytes]
   R --> F
-  F --> P[Publish with current index only]
+  F --> P[Publish with current and kept paths]
 ```
 
-Verify using two successive builds. Leave a tab on the first build, publish the next and open a previously unused lazy screen without reloading. Confirm that the prior shell and source maps are absent. The archive still contains the current export only.
+Verify using three successive builds. Leave a tab on the first build, publish the next two and open a previously unused lazy screen without reloading; it must load. Confirm that the prior shell and source maps are absent. The archive still contains the current export only. Cost: the index in the Worker module grows to the chunk paths of 14 days of releases; the file bytes were already stored, so no extra upload.
 
 ## Container rehearsal for a restricted login (#1103)
 
@@ -616,6 +621,7 @@ No setting and no migration. The server installs the hook at start-up as before.
 | 2026-12-16 | 3.61 | WAV sounds served as `audio/wav` with the fingerprinted asset cache (#1267). Only the cache release check paragraph was checked. |
 | 2026-12-16 | 3.62 | Release note for the audit hook refusal (#324). Only this section was checked. |
 | 2026-12-17 | 3.63 | The web publisher reads main's tip with the job token now the repository is private (#1279). Only that paragraph was checked. |
+| 2026-12-17 | 3.64 | Web chunk continuity keeps earlier screen files for 14 days and the app reloads once on a stale-code error (#1284). Only that section was checked. |
 
 
 ## Private cost dashboard · #1169
