@@ -968,6 +968,8 @@
         "infrastructure/cloudflare/web/validate.mjs",
         ".github/scripts/web-export-needed.sh",
         ".github/scripts/web-export-needed.test.mjs",
+        ".github/scripts/ci-changes.sh",
+        ".github/scripts/ci-changes.test.mjs",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",

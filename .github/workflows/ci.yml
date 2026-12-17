@@ -22,38 +22,30 @@ concurrency:
 jobs:
   changes:
     # Whether this change needs the backend tests (#667): not when every changed file is app code, i.e. under mobile/
-    # except mobile/assets/ (the backend's PDFs read the logo and make icons there). Fails closed: a push to main, a
-    # manual run, a diff that can't be worked out or is empty, or any other file runs them.
+    # except mobile/assets/ (the backend's PDFs read the logo and make icons there). Neither the backend nor the app
+    # tests run when every changed file is under docs/: no test, build or running code reads that folder
+    # (API_REFERENCE.md, which a backend test checks, sits outside it), and the documentation workflow checks it.
+    # Fails closed: a push to main, a manual run, a diff that can't be worked out or is empty, or any other file runs them.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.diff.outputs.backend }}
+      app: ${{ steps.diff.outputs.app }}
       web: ${{ steps.diff.outputs.web }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Web export rule tests (a move out of mobile/ or a failed comparison must never skip the export)
-        run: node --test .github/scripts/web-export-needed.test.mjs
+      - name: Change rule tests (a move out of code, a deletion or a failed comparison must never skip a job)
+        run: node --test .github/scripts/web-export-needed.test.mjs .github/scripts/ci-changes.test.mjs
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          backend=true; web=true; files=""
-          if [ "$EVENT" = pull_request ] && files=$(git diff --name-only "$BASE...$HEAD") && [ -n "$files" ]; then
-            if ! printf '%s\n' "$files" | grep -qvE '^mobile/' && ! printf '%s\n' "$files" | grep -qE '^mobile/assets/'; then
-              backend=false
-            fi
-            # The web export (#1171) is skipped only on a proven empty diff under mobile/. A path-scoped diff, not
-            # the name list above: a file moved out of mobile/ is listed there under its new folder only.
-            web=$(sh .github/scripts/web-export-needed.sh "$BASE" "$HEAD")
-            if ! git diff --quiet "$BASE...$HEAD" -- infrastructure/cloudflare/web/ .github/workflows/ci.yml; then web=true; fi
-          fi
-          echo "backend=$backend" >> "$GITHUB_OUTPUT"
-          echo "web=$web" >> "$GITHUB_OUTPUT"
-          echo "backend tests needed: $backend; web export needed: $web"; printf '%s\n' "$files"
+          if [ "$EVENT" != pull_request ]; then BASE=""; HEAD=""; fi
+          sh .github/scripts/ci-changes.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
 
   backend:
     # The one stable "backend" check (#666 review): green when the changes job succeeded and said app-only (#667), else
@@ -69,7 +61,7 @@ jobs:
           SHARDS: ${{ needs.backend-shards.result }}
         run: |
           echo "changes: $CHANGES (backend tests needed: $NEEDED); shards: $SHARDS"
-          if [ "$CHANGES" = success ] && [ "$NEEDED" = false ]; then echo "app-only change: backend tests skipped"; exit 0; fi
+          if [ "$CHANGES" = success ] && [ "$NEEDED" = false ]; then echo "app-only or docs-only change: backend tests skipped"; exit 0; fi
           test "$SHARDS" = success
 
   backend-shards:
@@ -178,11 +170,12 @@ jobs:
           exit $rc
 
   mobile:
-    # Runs even when the changes job failed (not cancelled), so this required check is never skipped: the web export
-    # then runs, because only an explicit "false" from a successful changes job skips it. A cancelled run releases
-    # its runner instead of finishing the app build.
+    # Runs even when the changes job failed (not cancelled): the web export then runs, because only an explicit "false"
+    # from a successful changes job skips it. The one skip is a docs-only change, again only on an explicit "false" from
+    # a successful changes job; GitHub counts a job skipped by its condition as passing this required check. A cancelled
+    # run releases its runner instead of finishing the app build.
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.app == 'false') }}
     # Only pull requests use the self-hosted runner: main pushes and dispatches build the web release that the
     # publish job ships, so that build always comes from a clean GitHub runner.
     runs-on: ${{ github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
