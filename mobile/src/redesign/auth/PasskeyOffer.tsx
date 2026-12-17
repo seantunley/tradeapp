@@ -6,6 +6,7 @@
  */
 import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import ScanFace from "lucide-react-native/icons/scan-face";
 
 import { apiFetch } from "@/src/api";
@@ -16,12 +17,11 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { answerOffer, offerAnswered } from "@/src/features/auth/passkeyOffer";
 import { popupBackdrop } from "@/src/theme/popup";
 import { createPasskey, deviceName, passkeyAlreadyHere, passkeyCancelled, platformPasskeys } from "@/src/utils/webauthn";
-import { body, heading } from "../fonts";
-import { useTokens } from "../tokens";
-import { Btn } from "../ui";
+import { body, TYPE } from "../fonts";
+import { C } from "../tokens";
+import { MINT, SignInAction } from "./SignInAction";
 
 export function PasskeyOffer() {
-  const t = useTokens();
   const { user, passkeyOffer, endPasskeyOffer } = useAuth();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,33 +84,36 @@ export function PasskeyOffer() {
   return (
     <PopupModal visible={open} transparent animationType="fade" onRequestClose={() => { if (!flight.current) close("declined"); }}>
       <View style={popupBackdrop}>
-        <View style={[s.pop, { backgroundColor: t.bg, borderColor: t.divider }]} testID="passkey-offer">
-          <View style={{ padding: 20, gap: 14 }}>
+        {/* The sign-in panel's look (SignInRedesign): metal rim, dark card, display heading, mint and dark buttons. */}
+        <LinearGradient colors={["#eef6fb", "#788790", "#343b40", "#69777e"]} locations={[0, 0.18, 0.55, 1]}
+          start={{ x: 0.06, y: 0 }} end={{ x: 0.85, y: 1 }} style={s.rim} testID="passkey-offer">
+          <LinearGradient colors={["#262c30", "#15191b", "#0e1012"]} locations={[0, 0.48, 1]}
+            start={{ x: 0, y: 0 }} end={{ x: 0.96, y: 0.68 }} style={s.panel}>
             <View style={s.head}>
-              <ScanFace size={28} color={t.text} />
-              <Text style={[heading(700), s.title, { color: t.text }]} accessibilityRole="header">Sign in faster next time?</Text>
+              <ScanFace size={34} color={MINT} />
+              <Text style={[TYPE.displayMd, s.title]} accessibilityRole="header">SIGN IN FASTER</Text>
             </View>
-            <Text style={[body(400), s.note, { color: t.muted }]}>
+            <Text style={s.note}>
               Set up a passkey on this device. Next time, sign in with Face ID, your fingerprint or your screen lock instead
               of your password and code.
             </Text>
-            {message ? <Text role="status" style={[body(400), s.note, { color: t.text }]} testID="passkey-offer-message">{message}</Text> : null}
-            <View style={s.row}>
-              <Btn label="Not now" kind="link" onPress={() => close("declined")} disabled={busy} testID="passkey-offer-later" />
-              <Btn label={busy ? "Setting up…" : "Set up now"} kind="primary" onPress={() => { void setUp(); }} disabled={busy}
-                accessibilityLabel="Set up a passkey on this device" testID="passkey-offer-setup" />
-            </View>
-          </View>
-        </View>
+            {message ? <Text role="status" style={[s.note, { color: C.white }]} testID="passkey-offer-message">{message}</Text> : null}
+            <SignInAction label={busy ? "Setting up…" : "Set up now"} onPress={() => { void setUp(); }} disabled={busy}
+              testID="passkey-offer-setup" />
+            <SignInAction passkey icon={false} label="Not now" onPress={() => close("declined")} disabled={busy}
+              testID="passkey-offer-later" />
+          </LinearGradient>
+        </LinearGradient>
       </View>
     </PopupModal>
   );
 }
 
+
 const s = StyleSheet.create({
-  pop: { width: "100%", maxWidth: 440, borderRadius: 14, borderWidth: 1, overflow: "hidden" },
-  head: { flexDirection: "row", alignItems: "center", gap: 10 },
-  title: { fontSize: 20, flexShrink: 1 },
-  note: { fontSize: 14, lineHeight: 20 },
-  row: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 10, marginTop: 4, flexWrap: "wrap" },
+  rim: { width: "100%", maxWidth: 440, borderRadius: 20, padding: 1.5 },
+  panel: { borderRadius: 19, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 20, gap: 14 },
+  head: { flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderColor: "#838e93", paddingBottom: 12 },
+  title: { color: C.white, fontSize: 32, lineHeight: 38, flexShrink: 1 },
+  note: { ...TYPE.textSm, ...body(400), fontSize: 15, lineHeight: 22, color: "#d2d8da" },
 });

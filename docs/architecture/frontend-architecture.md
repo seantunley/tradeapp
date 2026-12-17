@@ -762,7 +762,7 @@ The web app loads some screens' code only when they open. When a newer web versi
 
 ## Passkey offer after sign-in (#1308)
 
-`AuthContext` exposes `passkeyOffer` and `endPasskeyOffer`. `finishSignIn(data, withPasskey)` raises the flag for a sign-in without a passkey and clears it on sign-out, expiry or a rejected session. The root layout mounts [PasskeyOffer](../../mobile/src/redesign/auth/PasskeyOffer.tsx) beside `DialogHost`: a Car Feed pop-up using the theme tokens, so it follows Night and Day. The sign-in screen shows a status hint under Use Face ID / passkey when the browser prompt ends without a passkey. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
+`AuthContext` exposes `passkeyOffer` and `endPasskeyOffer`. `finishSignIn(data, withPasskey)` raises the flag for a sign-in without a passkey and clears it on sign-out, expiry or a rejected session. The root layout mounts [PasskeyOffer](../../mobile/src/redesign/auth/PasskeyOffer.tsx) beside `DialogHost`: it uses the sign-in panel's look (metal rim, dark card, display heading) and its buttons from the shared [SignInAction](../../mobile/src/redesign/auth/SignInAction.tsx): mint Set up now, dark Not now. Like the sign-in screen, it is dark in Night and Day. The sign-in screen shows a status hint under Use Face ID / passkey when the browser prompt ends without a passkey. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
 ## Revision history
 
