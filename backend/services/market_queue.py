@@ -267,6 +267,14 @@ async def process_one(site):
             and os.getenv("MARKET_LISTINGS_STORE", "").strip().lower() in ("1", "true", "yes")):
         from services import market_listings
         if market_listings.storing():
+            if os.getenv("MARKET_LOCAL_READS") == "1":
+                from services import market_snapshots
+                try:
+                    async with asyncio.timeout(2):
+                        await market_snapshots.save(site, make, model, criteria, public)
+                except Exception as exc:
+                    market_snapshots.stats["write_error"] += 1
+                    logger.warning("Market snapshot write deferred (%s)", type(exc).__name__)
             market_listings.store_soon(site, make, model, criteria, public["listings"],
                                        complete=data["_complete"], observed_at=data["fetched_at"])
     return True

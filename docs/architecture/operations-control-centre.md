@@ -577,6 +577,10 @@ The Performance view reads full local timing rows. Other non-wall views send cli
 
 A security operator requesting endpoint timings with `market_timings=true` receives `capacity` with process counts, planned database slots, local media counts and worker readings. Missing shared measurements report unavailable. Market reservations can temporarily outlive aborted work. Compare heartbeat presence with queue progress and completion time. Additional APIs refresh operational switches every ten seconds. The market consumer checks the authoritative setting before each site request.
 
+## Reviewing market index counters (#1306)
+
+With local reads configured, security operators receive `capacity.market_index.active` and `instance_counts` when requesting market timings. Counts reset per process. Compare hit, older, expired, miss and read error counters on the same instance over the same interval. Inspect worker logs for failed writes and compare the source queue before expanding capacity.
+
 ## Revision history
 
 | Date | Version | Change |

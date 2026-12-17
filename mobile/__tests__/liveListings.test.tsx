@@ -238,14 +238,15 @@ describe("live listings: review hardening (PR #60)", () => {
   test("only the site's own HTTPS adverts are opened, and freshness is shown", async () => {
     const good = { ...row("1.8 Prestige", 206900, 83115, "White", true), url: "https://www.cars.co.za/for-sale/1" };
     const bad = { ...row("1.8 Prestige", 199900, 90000, "Silver", true), url: "javascript:alert(1)" };
-    mockApiFetch.mockResolvedValue({ ...OK, fetched_at: 1764576000, listings: [bad, good] });
+    mockApiFetch.mockResolvedValue({ ...OK, older_observation: true, fetched_at: 1764576000, listings: [bad, good] });
     await render(<LiveListingsResults site="carscoza" {...props} />);
     const rows = await screen.findAllByTestId("live-listings-row");
     await fireEvent.press(rows[0]);
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();               // a bad link is never opened
     await fireEvent.press(rows[1]);
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://www.cars.co.za/for-sale/1");
-    expect(screen.getByText(/as at .* \(refreshed every 30 minutes\)/)).toBeTruthy();
+    expect(screen.getByText(/as at .* SAST/)).toBeTruthy();
+    expect(screen.getByTestId("market-observation-age")).toBeTruthy();
     expect(screen.getByText(/not sold prices or a valuation/)).toBeTruthy();
   });
 

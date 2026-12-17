@@ -209,6 +209,10 @@ The capacity tests use simulated providers. The separate PostgreSQL fixture crea
 
 Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
 
+## Warm comparison and dealer budgets (#1306)
+
+The authenticated synthetic API checks enforce p95 below 300 ms for indexed comparisons and Give Cover, 250 ms for Home, 150 ms for session checks, 100 ms for an authorised display photo, 1,000 ms for an existing Trust Report and 800 ms for login. The separate simultaneous read test times 200 distinct saved searches. Measure actual display and network times on mobile too. These thresholds describe test acceptance, not achieved service levels.
+
 ## Revision history
 
 | Date | Version | Change |

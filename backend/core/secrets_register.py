@@ -563,6 +563,7 @@ LOOKS_SECRET_BUT_IS_NOT = {
 # Every other setting in backend/.env.example: switches, limits, names and addresses. The test keeps this list and the
 # entries above an exact partition of that file, so a new setting is classified in the pull request that adds it.
 NOT_SECRET = frozenset(_PLAIN_ADDRESSES) | frozenset((
+    "MARKET_LOCAL_READS",
     "TRADEAPP_API_PROCESSES", "TRADEAPP_WORKER_PROCESSES", "TRADEAPP_DB_RESERVE", "TRADEAPP_DB_BUDGET",
     "TRADEAPP_SCHEDULES", "TRADEAPP_NOTIFY_MODE", "MARKET_QUEUE_ENABLED",
     "BACKUP_NOC", "BACKUP_LOG_GROUP", "BACKUP_NEON_DB_PROJECT", "BACKUP_NEON_DB_BRANCH",

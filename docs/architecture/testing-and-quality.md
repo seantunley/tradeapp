@@ -467,6 +467,10 @@ For [Give cover preferences](../modules/cover-picks.md), exercise a missing badg
 
 Backend shards run with disposable Redis and PostgreSQL. The synthetic workload verifies one upstream read for equivalent requests and full completion for 200 distinct criteria at a maximum of two concurrent reads per site. It exercises overflow, expired ownership, revocation, outage handling and the indexed lookup over 40,000 offers. The [capacity guide](../modules/capacity.md) includes a slower replay command. CI asserts invariants instead of depending on shared runner wall time.
 
+## Dealer API latency checks (#1306)
+
+CI serialises the market burst and authenticated journey tests to reduce interference from concurrent integration tests. The nearest-rank p95 uses at least twenty successful samples. The gate rejects missing measurements, failures and results at or above the threshold. The negative fixture proves a deliberately slow market sample fails. Device timing remains a separate release exercise.
+
 ## Revision history
 
 | Date | Version | Change |

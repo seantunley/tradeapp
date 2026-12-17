@@ -4,6 +4,35 @@ This is the implementation contract for #1304. All new distributed services are 
 
 ## Request flow
 
+### Local market comparisons (#1306)
+
+The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request.
+
+```mermaid
+flowchart TD
+  Request[Dealer opens comparisons] --> Access[Check vehicle access and source permissions]
+  Access --> Index[Read exact public search key]
+  Index --> Fresh[Under 30 minutes]
+  Index --> Older[Nonempty and under six hours]
+  Index --> Miss[No usable result]
+  Fresh --> Match[Apply private match]
+  Older --> Match
+  Older --> Queue[Check shared queue and budgets]
+  Miss --> Queue
+  Saved[Scheduled open car checks] --> Queue
+  Queue --> Worker[Approved source worker]
+  Worker --> IndexWrite[Update public observation]
+  Match --> Screen[Show prices and observation time]
+```
+
+The scheduler processes at most six unique saved criteria per five-minute pass. It reads the least recently checked eligible searches first and drops closed cars. An observation older than 30 minutes can be shown with a warning while an asynchronous refresh is requested. A source pause, failed refresh or exhausted budget can leave that observation unchanged. Never use a saved empty response after 30 minutes. The six-hour limit applies at read time. The retention task removes up to 500 rows older than 24 hours per pass, even when local reads are off. Stopped workers or a backlog can delay physical deletion. Original historical advert retention is separate.
+
+The initial deployment still needs the owner migration in development. Keep `MARKET_LOCAL_READS=0` until the approved sources, retention permission, restricted role, Redis, queue and worker are verified. Enable `MARKET_LOCAL_READS=1` on the API and market worker with `MARKET_QUEUE_ENABLED=1`, `MARKET_LISTINGS_STORE=1` and live searches allowed. Missing source permission prevents active indexing. Use the operator's capacity response to distinguish the configured flag from the active state. Disable local reads on all roles to revert to ordinary shared dispatch. Leave the table in place through rollback.
+
+### Performance checks
+
+CI runs `test_market_snapshots.py` and `test_dealer_latency.py` in the serial backend group. The market burst fixture contains 200 populated responses of 25 synthetic adverts each, plus 19,800 padding rows. It checks all prices, rejects provider work and measures time from common release to each result. The API test separately uses the authenticated application fixture. It checks status and meaningful results before timing 20 successful reads per operation following warm-up. A missing series or p95 at the limit fails. Route latency excludes browser, network and device rendering. Benchmark a real installed phone app separately.
+
 ```mermaid
 flowchart TD
   Phone[Phone or desktop] --> API[Authenticated API]

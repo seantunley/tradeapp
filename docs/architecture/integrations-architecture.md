@@ -289,6 +289,10 @@ The security operator can compare queue_wait and queue_full with source_read in 
 
 Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. Search results exclude seller details, free-form notes and photo links. The optional trends archive omits vehicle associations on queued reads. Link-only sources remain link-only.
 
+## Refreshing saved market searches (#1306)
+
+The scheduler reuses saved searches for still-open cars, prioritising the oldest checks and grouping identical criteria within a pass. Six distinct refreshes per five minutes share the existing site, global and job-user budgets. A lease winner publishes to Redis before persisting the approved public projection. An audience-specific match is never reused across requests. No new source access is enabled.
+
 ## Revision history
 
 | Date | Version | Change |
