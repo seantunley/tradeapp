@@ -6,3 +6,4 @@ docs/architecture/tenancy-architecture.md	| 2026-12-17 | {version} | Passkey off
 docs/architecture/testing-and-quality.md	| 2026-12-17 | {version} | No checks on a draft pull request; marking it ready runs them (#1310). |
 docs/architecture/deployment-and-release.md	| 2026-12-17 | {version} | Draft pull requests skip the runner jobs (#1310). |
 docs/modules/development-recovery.md	| 2026-12-17 | {version} | Image rehearsal skipped on a draft pull request (#1310). |
+docs/architecture/bot-protection.md	| 2026-12-17 | {version} | Sign-in answer carries the passkey offer flag (#1308). |
