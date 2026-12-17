@@ -41,7 +41,7 @@ async def _fetch_group(database, group):
             for future in futures:
                 if not future.done():
                     future.set_result(found.get(key))
-    except Exception as exc:
+    except Exception as exc:  # silent-ok: forward to every waiter. lookup logs and counts the read failure.
         for futures in group.values():
             for future in futures:
                 if not future.done():

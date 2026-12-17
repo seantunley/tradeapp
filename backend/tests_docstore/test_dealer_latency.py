@@ -6,6 +6,7 @@ device timings still have to cover the gateway, transfers, image decoding and PD
 import base64
 import io
 import math
+import os
 import time
 
 import pytest
@@ -17,24 +18,31 @@ from test_market_snapshots import CAR, SITE, configure, observation
 LIMIT_MS = {"market": 300, "give_cover": 300, "home": 250, "trust": 1000, "photo": 100, "session": 150, "login": 800}
 
 
-def check_limits(measurements):
+def check_limits(measurements, summary=None):
     assert measurements.keys() == LIMIT_MS.keys()
     failures = []
+    rows = ["### Warm dealer API timings (in-process, ms)", "",
+            "| Request | Samples | p50 | p95 | Limit |", "|---|---:|---:|---:|---:|"]
     for name, limit in LIMIT_MS.items():
         values = sorted(measurements[name])
         assert len(values) >= 20 and all(math.isfinite(x) and x >= 0 for x in values), name
         p95 = values[math.ceil(len(values) * 0.95) - 1]
-        print(f"{name} n={len(values)} p50={values[(len(values)-1)//2]:.1f} p95={p95:.1f} ms budget={limit}")
+        rows.append(f"| {name} | {len(values)} | {values[(len(values)-1)//2]:.1f} | {p95:.1f} | {limit} |")
         if p95 >= limit:
             failures.append(f"{name} p95 {p95:.1f} ms exceeded the {limit} ms budget")
+    print("\n".join(rows))
+    if summary:
+        with open(summary, "a", encoding="utf-8") as report:
+            report.write("\n".join(rows) + "\n\n")
     assert not failures, failures
 
 
-def test_gate_rejects_regression_and_incomplete_data():
+def test_gate_rejects_regression_and_incomplete_data(tmp_path):
     samples = {name: [1] * 20 for name in LIMIT_MS}
     samples["market"][-2:] = [300, 450]
     with pytest.raises(AssertionError, match="market p95"):
-        check_limits(samples)
+        check_limits(samples, tmp_path / "timings.md")
+    assert "| market | 20 | 1.0 | 300.0 | 300 |" in (tmp_path / "timings.md").read_text()
     samples["market"] = [1] * 19
     with pytest.raises(AssertionError):
         check_limits(samples)
@@ -94,7 +102,7 @@ def test_dealer_api_latency(monkeypatch):
                 samples["login"].append((time.perf_counter() - start) * 1000)
                 assert response.status_code == 200 and response.json().get("token")
                 await asyncio.sleep(0)
-            check_limits(samples)
+            check_limits(samples, os.getenv("GITHUB_STEP_SUMMARY"))
         finally:
             await home_rollups.close()
             await scale_store.close()
