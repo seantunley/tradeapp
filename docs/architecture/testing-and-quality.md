@@ -459,8 +459,8 @@ For [Give cover preferences](../modules/cover-picks.md), exercise a missing badg
 
 ## Where the heavy CI jobs run (self-hosted runner)
 
-The four backend shards, the app job and container validation run on the self-hosted runner `tradeapp-pc` when the repository variable `CI_RUNNER` is set, and on GitHub's runners when it isn't ([deployment reference](deployment-and-release.md#self-hosted-ci-runner-owner-17-december-2026)). The tests, commands and pass rules are the same on both. Two differences matter when reading a result:
-- **Timing:** jobs queue and run one at a time on the PC (they share Postgres port 5432). A green run takes longer to finish, but `--durations` figures are measured per job and stay comparable.
+The four backend shards and the app job run on the self-hosted runner `tradeapp-pc` when the repository variable `CI_RUNNER` is set, and on GitHub's runners when it isn't ([deployment reference](deployment-and-release.md#self-hosted-ci-runner-owner-17-december-2026)). The tests, commands and pass rules are the same on both. Two differences matter when reading a result:
+- **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
 
 ## Revision history
