@@ -76,7 +76,7 @@ jobs:
     name: backend shard ${{ matrix.shard }}
     needs: changes
     if: ${{ needs.changes.outputs.backend == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}  # CI_RUNNER=tradeapp-pc: the self-hosted runner; unset: GitHub
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
     # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one.
     # The checks before the tests are cheap and run on each.
@@ -180,7 +180,7 @@ jobs:
     # then runs, because only an explicit "false" from a successful changes job skips it.
     needs: changes
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}  # CI_RUNNER=tradeapp-pc: the self-hosted runner; unset: GitHub
     timeout-minutes: 30
     defaults:
       run:

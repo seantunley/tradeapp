@@ -623,6 +623,7 @@ No setting and no migration. The server installs the hook at start-up as before.
 | 2026-12-17 | 3.63 | The web publisher reads main's tip with the job token now the repository is private (#1279). Only that paragraph was checked. |
 | 2026-12-17 | 3.64 | Web chunk continuity keeps earlier screen files for 14 days and the app reloads once on a stale-code error (#1284). Only that section was checked. |
 | 2026-12-17 | 3.65 | The buyer-confirmation Worker in development, deployed by hand, tested in CI (#991). Only the external dealer section was checked. |
+| 2026-12-17 | 3.66 | Heavy CI jobs can run on the self-hosted runner (CI_RUNNER). Only the new section was checked. |
 
 
 ## Private cost dashboard · #1169
@@ -640,3 +641,16 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 ## Development NOC review and rollout (#1287)
 
 The example configuration leaves BACKUP_COPY_FUNCTION empty and BACKUP_REPAIR_REQUESTS off. Before enabling manual capture, drain outstanding manual tasks. The completion rule matches the deployed task revision. Update the development [recovery stack](../../infrastructure/recovery/stack.yaml) with the matching worker digest and preserve schedule and retention settings. Verify the copy-only and verify-only roles, the scoped stop rule and the recovery log group before granting optional invoke permission. An authorised rehearsal should show both launch records and both worker outcomes for the same request. Remove the optional permission and unset the settings to roll back. Leave the completion rule in place until the last active copy and verification finish.
+
+## Self-hosted CI runner (owner, 17 December 2026)
+
+The heavy CI jobs can run on the owner's PC instead of GitHub's runners, so they don't use paid Actions minutes. Those jobs are `backend-shards` and `mobile` in [ci.yml](../../.github/workflows/ci.yml), and `container` in [container.yml](../../.github/workflows/container.yml): about 24 of the roughly 29 job-minutes a full push uses. Each of them reads `runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}`.
+
+- **Switch:** the repository variable `CI_RUNNER`. Set to `tradeapp-pc`, the jobs go to the self-hosted runner. Unset or empty, they go back to GitHub's runners with no other change. Delete the variable whenever the PC will be off for long. A job waiting for an offline runner queues; it does not fail over by itself.
+- **Small jobs stay on GitHub:** `changes`, the `backend` aggregate, `secrets`, both audits, the deploy jobs and the documentation workflows. Gating jobs never queue behind a long one. Jobs that install Python with `setup-python` keep the Ubuntu 24.04 builds that action provides.
+- **The machine:** an i7-7700 (4 cores, 8 threads) with 32 GB, Windows 10 Pro. It runs Ubuntu 26.04 under WSL 2 on drive E: (`E:\wsl\Ubuntu`), with systemd and Docker Engine. The runner `tradeapp-pc` (labels `self-hosted`, `Linux`, `X64`, `tradeapp-pc`) is a systemd service for the `runner` user, in `/home/runner/actions-runner`. `%USERPROFILE%\.wslconfig` sets `vmIdleTimeout=-1` and `instanceIdleTimeout=-1`, and a start-up task keeps Ubuntu running with no one signed in.
+- **One job at a time:** every backend shard and the container check map the Postgres service to host port 5432, so two of them can't share one machine. Shards run one after another, about 25 minutes for a full push against about 6 on GitHub. A second runner instance needs per-job service ports first.
+- **Caches:** uv, Yarn and the `postgres:18` image stay on the machine between jobs, so installs after the first run are faster. `actions/checkout` still cleans the workspace on every job.
+- **Failure:** a power cut or reboot fails the running job; re-run it. The PC lost power about five times between September and November 2026. Set "Restore on AC power loss" in the BIOS so it restarts by itself.
+- **Security:** the repository is private and takes no fork pull requests, so only its own branches run on the machine. The runner holds no deployment secrets. Jobs get only the job token and the secrets their workflow passes.
+- **Rollback:** delete `CI_RUNNER`. To retire the machine, remove the runner under Settings, Actions, Runners and run `./svc.sh uninstall` in `/home/runner/actions-runner`.

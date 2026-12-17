@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   container:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}  # CI_RUNNER=tradeapp-pc: the self-hosted runner; unset: GitHub
     timeout-minutes: 30
     services:
       postgres:
