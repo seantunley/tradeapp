@@ -1,0 +1,2 @@
+docs/architecture/deployment-and-release.md	| 2026-12-17 | {version} | Docs-only PRs skip backend, mobile, web export and container validation. Only the CI workflow paragraph was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-17 | {version} | Docs-only pull requests: what they skip, and history rows in pending files folded by fold_history.py. Only the new section was checked. |

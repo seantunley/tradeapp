@@ -28,7 +28,7 @@ Use these suggested sections when applicable; see the [module template](docs/tem
 | Deployment and recovery | Dependencies, migration order, compatibility, rollback, key/data recovery and measured or unknown RPO/RTO |
 | Testing | Real test paths/commands, positive and negative cases, fixtures, acceptance, actual results and limitations |
 | Known limitations and decisions | Explicit unknowns, gaps, risks, proposals, deferred work, issues and relevant ADRs |
-| Revision history | Date/version/change/source PR and reviewer evidence; historical observations preserved |
+| Revision history | Date/version/change/source PR and reviewer evidence; historical observations preserved. A pull request adds its rows as lines of `docs/history/pending/<branch>.tsv` (a slash in the branch name makes a folder; `<document path><TAB><table row>`, `{version}` for the next version), not at the table's end; a later docs-only pull request folds them in with `python scripts/documentation/fold_history.py` |
 
 ## Diagrams and source evidence
 
