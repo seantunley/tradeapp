@@ -5,6 +5,8 @@
  * Tab one, Dealer network: groups and independent dealerships on the left; a dealership's people on the right, grouped
  * by dealership when a whole group is open. Choosing a person opens their one page with every action (PersonPage).
  * Tab two, Admins and platform users: the admins, and the signed-in admin's own sign-in.
+ * Tabs three and four (owner, 17 Dec 2026, #1290): Applications (access requests) and Performance (the network's
+ * valuations and outcomes). Each reads only while its tab is open.
  *
  * Reads stay bounded: the network a page at a time, people 40 at a time, a person's dealership roster only when
  * their page opens, and the full dealer list only while the Dealer groups editor is open.
@@ -87,13 +89,13 @@ function FindPerson({ close, open }: { close: () => void; open: (org: Organisati
 }
 
 type Page =
-  | { kind: "find" } | { kind: "applications" } | { kind: "performance" } | { kind: "add" }
+  | { kind: "find" } | { kind: "add" }
   | { kind: "person"; person: Person } | { kind: "reporting"; person: Person | "new" };
 
 export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   const { c } = useAdminUi();
   const dlg = useDialog();
-  const [tab, setTab] = useState<"network" | "admins">("network");
+  const [tab, setTab] = useState<"network" | "admins" | "applications" | "performance">("network");
   const [selected, setSelected] = useState<Organisation>();
   const [branch, setBranch] = useState<Site>();
   const [choosing, setChoosing] = useState(false);
@@ -180,8 +182,6 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
   </>;
 
   if (page?.kind === "find") return <>{modals}<FindPerson close={() => setPage(undefined)} open={(o, p) => { choose(o); open(p); }} /></>;
-  if (page?.kind === "applications") return <Applications back={() => setPage(undefined)} />;
-  if (page?.kind === "performance") return <RegionalAnalytics onClose={() => setPage(undefined)} />;
   if (page?.kind === "person") {
     const home = sites.find(s => s.id === page.person.dealership_id);
     return <>{modals}<PersonPage key={page.person.id} person={page.person} site={home} onChanged={changed}
@@ -324,16 +324,15 @@ export default function AdminUsersScreen({ onExit }: { onExit?: () => void }) {
     {modals}
     <PageHeader title="Accounts" description="Dealerships, the people in them, and the platform's admins."
       actions={<>{onExit && <Button label="Back" onPress={onExit} />}
-        {tab === "network" && <>
-          <Button label="Find a person" testID="accounts-find-person" onPress={() => setPage({ kind: "find" })} />
-          <Button label="Applications" testID="accounts-applications-link" onPress={() => setPage({ kind: "applications" })} />
-          <Button label="Performance" testID="accounts-performance" onPress={() => setPage({ kind: "performance" })} />
-        </>}</>} />
+        {tab === "network" && <Button label="Find a person" testID="accounts-find-person" onPress={() => setPage({ kind: "find" })} />}</>} />
     <View onLayout={e => setWidth(e.nativeEvent.layout.width)} style={{ marginBottom: 18 }}>
       <Tabs label="Accounts" value={tab} onChange={setTab}
-        options={[{ value: "network", label: "Dealer network", testID: "accounts-tab-network" }, { value: "admins", label: "Admins and platform users", testID: "accounts-tab-admins" }]} />
+        options={[{ value: "network", label: "Dealer network", testID: "accounts-tab-network" }, { value: "admins", label: "Admins and platform users", testID: "accounts-tab-admins" },
+          { value: "applications", label: "Applications", testID: "accounts-tab-applications" }, { value: "performance", label: "Performance", testID: "accounts-tab-performance" }]} />
     </View>
     {tab === "admins" ? <View style={{ gap: 32 }}><PlatformAdmins /><YourSignIn /></View> :
+      tab === "applications" ? <Applications /> :
+      tab === "performance" ? <RegionalAnalytics /> :
       <View style={{ flexDirection: narrow ? "column" : "row", alignItems: "flex-start", gap: 18 }}>
         {narrow && <Button label={choosing ? "Close dealer network" : "Choose group or dealership"} onPress={() => setChoosing(!choosing)} />}
         {(!narrow || choosing || !org) && networkPanel}

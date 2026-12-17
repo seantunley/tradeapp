@@ -462,7 +462,7 @@ The old dealer management screen and its dealer cards were removed in #1081. The
 
 ## Regional invitations and account settings
 
-[Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081) opens a dealer network with group offices, branch users and external reporting readers, grouped by dealership; each dealer opens one [person page](../../mobile/src/features/admin-users/PersonPage.tsx) with every action on them. Admins and platform users have their own tab, with the signed-in admin's own password and sign-in factors. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [reporting overview](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile (`/regional`), with dealer navigation; its dealerships, team and results are on that one page (#972). The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
+[Accounts](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) (#1081) opens a dealer network with group offices, branch users and external reporting readers, grouped by dealership; each dealer opens one [person page](../../mobile/src/features/admin-users/PersonPage.tsx) with every action on them. Admins and platform users have their own tab, with the signed-in admin's own password and sign-in factors. Applications and Performance are the third and fourth tabs (#1290); Find a person stays a button on the dealer network tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [reporting overview](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile (`/regional`), with dealer navigation; its dealerships, team and results are on that one page (#972). The dealer and admin views share the [report request and cancellation logic](../../mobile/src/features/dealers/useRegionalPerformance.ts). Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
 [Users and permissions](../../mobile/src/features/admin-users/AdminUsersScreen.tsx) opens a dealer network with group offices, branch users and external reporting readers. Platform admins retain their own tab. The admin home shortcut opens the same controls. The editor separates day-to-day permissions and read-only reporting, previews matching branches and protects suspension. Dealers with reporting access open the [regional page](../../mobile/src/redesign/regional/RegionalOverview.tsx) from Profile, beside the dealer menu. Find any user searches across the network, including accounts without a current home. Public support and privacy pages remain accessible.
 
@@ -470,7 +470,7 @@ A regional manager's sign-in mounts [its own workspace](../../mobile/src/redesig
 
 ## Regional network performance
 
-The administrator's [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only when opened from the directory. It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
+The administrator's [performance screen](../../mobile/src/features/admin-dealers/RegionalAnalytics.tsx) loads only while the Accounts Performance tab is open (#1290). It cancels a pending fetch on blur or period change, clears previous data and displays current and previous valuation totals with explicit decisions and unanswered outcomes. The directory and account security views remain available independently.
 
 ## Recon photos in vehicle details (#609, in review)
 
@@ -756,6 +756,7 @@ Every `catch` in `mobile/src` and `mobile/app` that hides an error either report
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-17 | #1290 | Made Applications and Performance tabs of Accounts beside Dealer network. |
 | 2026-12-17 | #1280 | Added make collections, profile feedback and the Waiting make menu. |
 | 2026-12-17 | #1274 | Separated ranking from capped recommendation badges for Waiting. |
 | 2026-12-16 | #1262 | Recorded the shared Meiya badge and how to keep the web index aligned. |
