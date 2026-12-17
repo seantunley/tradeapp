@@ -68,7 +68,9 @@ jobs:
     name: backend shard ${{ matrix.shard }}
     needs: changes
     if: ${{ needs.changes.outputs.backend == 'true' }}
-    runs-on: ubuntu-latest
+    # Only pull requests use the self-hosted runner (CI_RUNNER=tradeapp-pc): main pushes and dispatches gate the deploys,
+    # so their results always come from a clean GitHub runner, never from the machine that runs pull request code.
+    runs-on: ${{ github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
     # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one.
     # The checks before the tests are cheap and run on each.
@@ -79,7 +81,7 @@ jobs:
     services:
       redis:
         image: redis:7.4-alpine
-        ports: ["6379:6379"]
+        ports: ["127.0.0.1::6379"]  # a private, free port per shard on the shared runner
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
       postgres:
@@ -87,12 +89,11 @@ jobs:
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: tradeapp_test
-        ports: ["5432:5432"]
+        ports: ["127.0.0.1::5432"]  # a free loopback-only host port per job (read below), so jobs can run side by side
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/tradeapp_test
-      TEST_SCALE_REDIS_URL: redis://127.0.0.1:6379/0
       DB_NAME: tradeapp_ci
       JWT_SECRET: ci-only-not-a-real-secret-ci-only-not-a-real-secret-0000000000
       ADMIN_PASSWORD: ci-only-admin-password
@@ -144,6 +145,9 @@ jobs:
         # recursive, its naming rules, conftest), in name order; every 4th from this shard, so each file runs on exactly
         # one runner. Serial files stay serial here (each runner has its own database). Fails closed: a collection
         # error, no files at all, or a shard with nothing to run fails the step (#666 review).
+        env:  # this job's own Postgres port: two jobs can share the self-hosted runner's machine
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/tradeapp_test
+          TEST_SCALE_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/0
         run: |
           set -euo pipefail
           SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
@@ -174,12 +178,15 @@ jobs:
           exit $rc
 
   mobile:
-    # Runs even when the changes job failed (always): the web export then runs, because only an explicit "false" from a
-    # successful changes job skips it. The one skip is a docs-only change, again only on an explicit "false" from a
-    # successful changes job; GitHub counts a job skipped by its condition as passing this required check.
+    # Runs even when the changes job failed (not cancelled): the web export then runs, because only an explicit "false"
+    # from a successful changes job skips it. The one skip is a docs-only change, again only on an explicit "false" from
+    # a successful changes job; GitHub counts a job skipped by its condition as passing this required check. A cancelled
+    # run releases its runner instead of finishing the app build.
     needs: changes
-    if: ${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.app == 'false') }}
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.app == 'false') }}
+    # Only pull requests use the self-hosted runner: main pushes and dispatches build the web release that the
+    # publish job ships, so that build always comes from a clean GitHub runner.
+    runs-on: ${{ github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
       run:
@@ -189,7 +196,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: yarn
+          # GitHub's cache only on GitHub's runners: the self-hosted runner keeps its own Yarn cache between jobs, and
+          # downloading GitHub's copy (several hundred MB) each time flooded the owner's internet connection.
+          cache: ${{ runner.environment == 'github-hosted' && 'yarn' || '' }}
           cache-dependency-path: mobile/yarn.lock
       - run: yarn install --frozen-lockfile
       # Every Expo-managed package must be the version the installed SDK expects (Dependabot policy, issue #51).
@@ -214,7 +223,9 @@ jobs:
           if [ "$n" -gt "$max" ]; then echo "$out"; fi
           test "$n" -le "$max"
       - name: Screen smoke tests
-        run: npx jest --ci
+        # 3 workers, as Jest picks on GitHub's 4-core runners; on the 8-thread self-hosted runner its default (7) beside a
+        # backend shard starved slow tests past the 30 s timeout.
+        run: npx jest --ci --maxWorkers=3
       - name: SAST on a device in another zone (#672)
         # The same SAST tests on a device set to New York: dates, months and request bounds must not follow the device.
         run: TZ=America/New_York npx jest --ci __tests__/sast.test.ts __tests__/sastBoundaries.test.ts

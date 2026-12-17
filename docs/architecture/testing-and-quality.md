@@ -466,6 +466,13 @@ For [Give cover preferences](../modules/cover-picks.md), exercise a missing badg
 ## Capacity regression checks (#1304)
 
 Backend shards run with disposable Redis and PostgreSQL. The synthetic workload verifies one upstream read for equivalent requests and full completion for 200 distinct criteria at a maximum of two concurrent reads per site. It exercises overflow, expired ownership, revocation, outage handling and the indexed lookup over 40,000 offers. The [capacity guide](../modules/capacity.md) includes a slower replay command. CI asserts invariants instead of depending on shared runner wall time.
+Each shard uses its own loopback port for Redis as well as Postgres.
+
+## Where the heavy CI jobs run (self-hosted runner)
+
+On pull requests, the four backend shards and the app job run on the self-hosted runner `tradeapp-pc` when the repository variable `CI_RUNNER` is set, and on GitHub's runners when it isn't. `main` pushes and dispatches always run on GitHub, because their results gate the deploys and their app job builds the web release ([deployment reference](deployment-and-release.md#self-hosted-ci-runner-owner-17-december-2026)). The tests, commands and pass rules are the same on both. Two differences matter when reading a result:
+- **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
+- **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
 
 ## Revision history
 
@@ -499,3 +506,4 @@ Backend shards run with disposable Redis and PostgreSQL. The synthetic workload 
 | 2026-12-16 | 3.19 | App dependency updates (#976): what covers them, and one real disc scan after deployment (#1256). Only the new section was checked. |
 | 2026-12-17 | 3.20 | Release tests cover the job token on the private repository's main tip check (#1279). Only that paragraph was checked. |
 | 2026-12-17 | 3.21 | CI runs the buyer-confirmation Worker tests (#991). Only the Cloudflare Worker paragraph was checked. |
+| 2026-12-17 | 3.22 | Where the heavy CI jobs run: the self-hosted runner and the `CI_RUNNER` switch. Only the new section was checked. |
