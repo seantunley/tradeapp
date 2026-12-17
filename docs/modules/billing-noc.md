@@ -124,16 +124,6 @@ A register is fixed at the displayed read time. **Recheck wall** drops that regi
 
 The existing queue query also calculates the minimum capture timestamp for refused charges. Only selected invoices in the on-demand register add `settlement_pending` and `check_pending`. Older responses with missing flags show an evidence warning. No new database round trip, provider request or polling interval is introduced.
 
-## Revision history
-
-| Date | Version | Change |
-| --- | --- | --- |
-| 2026-12-14 | 1.0 | Billing wall, calculations, monitoring and recovery for #1066. In review. |
-| 2026-12-14 | 1.1 | Flag stale billing records, preserve known balances and record the 503 exception class (#1068). |
-| 2026-12-15 | 1.2 | Updated the Billing NOC shortcut and return path (#1082). |
-| 2026-12-15 | 1.3 | Linked exceptions to invoice records and worker evidence (#1148). |
-| 2026-12-15 | 1.4 | Added scope, invoice differences, pending work and safe verification steps (#1154). |
-
 ## Check the current cycle (#1286)
 
 The desktop **Check now** action reads the current local ledger summary and worker evidence. It checks sync and account workers, circuit state, seller and webhook configuration, rejected and exhausted charges, conflicts and failed outbound mail. Historical cycles and paused readings cannot initiate a live check. A disabled service or absent worker reading remains unconfirmed.
@@ -145,3 +135,14 @@ Open **Exceptions** for affected records, **Sync queue** for the last success an
 The [performance strip](../../mobile/src/features/operations/billingWall/BillingSurface.tsx) shows waiting captures, held sites and payers approaching a hold. Select a measure to inspect its scope. Use the last successful worker times, oldest queued or refused capture and last webhook to see whether work is progressing. The refusal backlog spans months. A worker success cannot prove acceptance by Lago.
 
 The [response plan](../../mobile/src/features/operations/billingWall/evidence.ts) directs operators to the relevant queue, job, configuration evidence or outbox. Check linked dealership access after payment and confirm each refused charge was accepted once before considering the issue resolved. History, disabled billing and paused walls cannot start a current check. Navigation preserves existing register permissions. The strip adds no provider polling, retry or payment action.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-14 | 1.0 | Billing wall, calculations, monitoring and recovery for #1066. In review. |
+| 2026-12-14 | 1.1 | Flag stale billing records, preserve known balances and record the 503 exception class (#1068). |
+| 2026-12-15 | 1.2 | Updated the Billing NOC shortcut and return path (#1082). |
+| 2026-12-15 | 1.3 | Linked exceptions to invoice records and worker evidence (#1148). |
+| 2026-12-15 | 1.4 | Added scope, invoice differences, pending work and safe verification steps (#1154). |
+| 2026-12-17 | 1.5 | Distinguished dealership holds from invoice risk and added checks for queue progress and reconciliation (#1289, [PR #1291](https://github.com/seantunley/tradeapp/pull/1291)). |
