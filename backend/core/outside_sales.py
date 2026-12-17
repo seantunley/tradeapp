@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import html
 import json
+import logging
 import os
 import re
 import secrets
@@ -13,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 
 import docstore
-import email_direct
 from core import field_crypto, notify_outbox, tenancy
 from core.auth import is_manager
 from core.car_fields import car_fields, TITLE
@@ -24,6 +24,7 @@ COLLECTIONS = ("outside_contacts", "outside_sales", "outside_limits", "outside_b
 FIELDS = car_fields(*TITLE, "vin", "deal.done", "deal.sold", "deal.buyer.kind", "deal.sale_price_zar",
                     "deal.sold_at", "deal.purchased_at", "deal.updated_at", "deleted_at", "archived_at")
 CHANNEL = "outside_purchase"
+logger = logging.getLogger(__name__)
 REASONS = ("Better price", "Existing relationship", "No suitable cover", "Faster transaction",
            "Location", "Other")
 
@@ -42,9 +43,46 @@ def origin():
 
 
 def enabled():
-    return bool(origin() and len(key()) >= 32 and os.getenv("OUTSIDE_CONFIRMATION_ENABLED") == "true"
-                and email_direct.resend_configured() and os.getenv("BULKSMS_TOKEN_ID")
-                and os.getenv("BULKSMS_TOKEN_SECRET"))
+    """Configured here: the guest page's address, its key and the switch. Sending also needs ready()."""
+    return bool(origin() and len(key()) >= 32 and os.getenv("OUTSIDE_CONFIRMATION_ENABLED") == "true")
+
+
+async def ready():
+    """Configured, and both channels can send now through the providers an admin set up in Notifications (email by
+    Postmark or SMTP, SMS by BulkSMS). Until SMS is set up, no request can be sent and sales are saved without one."""
+    import notifications
+    return enabled() and await notifications.ready("email") and await notifications.ready("sms")
+
+
+async def send(channel, to, text, *, subject="", html_body=None, ref=""):
+    """One message now, to an address that is not a TradeAPP account, through the channel's current provider.
+    Returns "accepted", "uncertain" (the provider may have it: never resent), "refused" or "retry". The notification
+    queue isn't used: it would hold a live link or code. Failures follow the dispatcher's rules (base.py)."""
+    import notifications
+    from notifications import dispatch, settings
+    from notifications.channels.base import ConfigError, Message, NotSubmitted, Refused, Uncertain
+    if not await notifications.ready(channel):
+        return "retry"
+    doc = await settings.load()
+    provider = settings.provider_for(channel, doc)
+    cfg, _ = settings.active(provider, doc)
+    if cfg is None:
+        return "retry"
+    try:
+        await dispatch.ADAPTERS[provider].send(cfg, Message(delivery_id=ref, to=to, text=text, subject=subject,
+                                                           html=html_body))
+    except (NotSubmitted, ConfigError) as e:
+        if isinstance(e, ConfigError) and await settings.record_health(provider, "needs_attention", e.code):
+            await dispatch.alert(provider, e.code)
+        return "retry"
+    except Refused:
+        return "refused"
+    except Uncertain:
+        return "uncertain"
+    except Exception:  # noqa: BLE001 - unknown means it may have been sent  # silent-ok: logged, never resent
+        logger.exception("outside sales: unexpected %s error for %s", channel, ref)
+        return "uncertain"
+    return "accepted"
 
 
 def digest(purpose, value):
@@ -130,7 +168,7 @@ async def blocked(person):
 
 
 async def issue(row, user):
-    if not enabled():
+    if not await ready():
         raise HTTPException(503, "Confirmation is unavailable. Save the sale without sending.")
     person = read(row, "buyer_enc")
     own_phone = re.sub(r"\D", "", str((user.get("dealer_info") or {}).get("phone") or ""))[-9:]
@@ -281,10 +319,15 @@ async def deliver(sub_id, payload):
             f'<p><a href="{link}">Review purchase or report an unexpected request</a></p>'
             "<p>TradeApp uses your response to record the sale and for aggregate reporting. "
             "If you were contacted in error, you can stop these requests on the review page.</p>")
-    ok = await email_direct.send_via_resend(to=read(row, "buyer_enc")["email"],
-        subject="Please confirm a vehicle purchase", html=body, from_name="TradeApp", idempotency_key=request_id)
-    await db.outside_sales.update_one(query, {"$set": {"delivery": "accepted" if ok else "retrying"}})
-    return ok
+    text = (f"{live[1].get('name') or 'The selling dealership'} supplied your details to confirm one vehicle "
+            f"purchase. No payment or account is required. Review it within 48 hours: {link} "
+            "Never share a security code.")
+    outcome = await send("email", read(row, "buyer_enc")["email"], text, subject="Please confirm a vehicle purchase",
+                         html_body=body, ref=request_id)
+    # The dealer sees sent or failed; a send the provider may have taken counts as sent and is never repeated.
+    delivery = {"retry": "retrying", "refused": "failed"}.get(outcome, "accepted")
+    await db.outside_sales.update_one(query, {"$set": {"delivery": delivery}})
+    return outcome != "retry"
 
 
 notify_outbox.SENDERS[CHANNEL] = deliver

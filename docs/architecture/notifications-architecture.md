@@ -457,3 +457,4 @@ The delivery policy deliberately favours investigation over a possible second ch
 | 2026-12-15 | Review fixes: `email_follows` in the preferences reply and the app keeping following email switches in step with push; `cover_wanted` shown as one switch for every saved-search alert. | PR #1140 review |
 | 2026-12-15 | Counted message refusals separately from provider failures without changing send outcomes. | #1141 |
 | 2026-12-16 | Applicant events: `application_received`, `application_needs_info`, `application_resume`, `application_email_code`; applicant recipients beyond declined; applicant links in the URL fragment. | #724, #727 |
+| 2026-12-17 | The outside-sale purchase confirmation sends its email and SMS code through these providers, directly and outside the queue, only while `ready()` holds for both channels. | #991 |

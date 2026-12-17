@@ -17,7 +17,6 @@ import docstore
 import governance
 from core import field_crypto, outside_sales as sales, notify_outbox
 from core.db import db
-from routes.scan_links import _sms
 
 router = APIRouter(prefix="/outside-guest")
 COOKIE = "__Host-outside"
@@ -192,8 +191,9 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
             raise HTTPException(410, GONE)
 
     if step == "sms":
-        if not await _sms(person["mobile"], f"TradeApp purchase confirmation code {code}. "
-                          "Expires in 5 minutes. Never share this code. Ignore if unexpected."):
+        if await sales.send("sms", person["mobile"], f"TradeApp purchase confirmation code {code}. "
+                            "Expires in 5 minutes. Never share this code. Ignore if unexpected.",
+                            ref=rid) not in ("accepted", "uncertain"):
             left = SMS_LIMIT - access["count"]
             retry = (f"{left} attempt{'s' if left != 1 else ''} left. Wait a minute and try again."
                      if left else SMS_EXHAUSTED)

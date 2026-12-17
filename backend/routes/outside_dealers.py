@@ -43,7 +43,7 @@ async def directory(q: str = Query("", max_length=80), offset: int = Query(0, ge
         query["name"] = {"$regex": re.escape(q.strip()), "$options": "i"}
     rows = await db.outside_contacts.find(query, {"id": 1, "version": 1, "contact_enc": 1, "active": 1}) \
         .sort("name", 1).skip(offset).limit(21).to_list(21)
-    return {"items": [contact_view(r) for r in rows[:20]], "more": len(rows) > 20, "enabled": sales.enabled()}
+    return {"items": [contact_view(r) for r in rows[:20]], "more": len(rows) > 20, "enabled": await sales.ready()}
 
 
 @router.post("/external-dealers")
@@ -176,9 +176,9 @@ async def status(sub_id: str, current: dict = Depends(get_current_user)):
         raise HTTPException(404, "Outside sale unavailable.")
     row = await db.outside_sales.find_one({"_id": sub_id, "tenant": owner, "active": True})
     if not row or row["binding"] != sales.binding(sub, sub["deal"]):
-        return {"state": "unrequested", "enabled": sales.enabled(), "revision": row and row["revision"]}
+        return {"state": "unrequested", "enabled": await sales.ready(), "revision": row and row["revision"]}
     failed = await failed_jobs([row])
-    return {"state": sales.state(row), "phase": progress(row, failed), "enabled": sales.enabled(),
+    return {"state": sales.state(row), "phase": progress(row, failed), "enabled": await sales.ready(),
             "delivery": "failed" if failed else row["delivery"], "sale_reason": row.get("sale_reason"),
             "buyer": sales.read(row, "buyer_enc") if row.get("buyer_enc") else None,
             "revision": row["revision"], "request_id": row["request_id"],
