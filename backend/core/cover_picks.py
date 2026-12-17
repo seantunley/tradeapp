@@ -168,6 +168,24 @@ async def ranked_window(db, flt, fields, picks, learned, need, user_id, *, scope
     pool = await coll._conn_pool()
     w = coll._where()
     where = w.filter(flt)
+    order = _rank_order(w, picks, learned)
+    # A high-scoring car already dealt with must not consume a slot ahead of a lower-scoring eligible car.
+    owner = w.arg(json.dumps({"agent_user_id": user_id}))
+    base = f"""FROM {coll._tbl} AS car WHERE ({where or 'true'})
+        AND NOT EXISTS (SELECT 1 FROM {db.cover_declines._tbl} d WHERE d.doc @> {owner}::jsonb
+                        AND d.doc->>'submission_id' = car.doc->>'id')
+        AND NOT EXISTS (SELECT 1 FROM {db.cover_offers._tbl} o WHERE o.doc @> {owner}::jsonb
+                        AND o.doc->>'submission_id' = car.doc->>'id'
+                        AND coalesce(o.doc->>'status','') NOT IN ('declined','cancelled'))"""
+    async with docstore._pooled(pool) as conn:
+        rows = await coll._read_sorted(conn, flt, base, w.args, order, need, fields, tbl=coll._flags_tbl)
+    projected = [docstore._project(row, fields) for row in rows]
+    if cache_key is not None:
+        _remember(_window_cache, cache_key, tuple(row["id"] for row in projected), 64)
+    return projected
+
+
+def _rank_order(w, picks, learned):
     explicit = {f"{category(key)}:{key}": vote for key, vote in picks.items()}
     votes = w.arg(json.dumps({**explicit, **{"0:" + k: picks.get(v, 0) for k, v in ALIASES.items()}}))
     scores = w.arg(SCORES)
@@ -184,17 +202,46 @@ async def ranked_window(db, flt, fields, picks, learned, need, user_id, *, scope
         bonus = " + ".join(f"coalesce(({weights}::jsonb ->> ('{i}:' || {key}))::int, 0)" for i, key in enumerate(keys))
         order += f"({bonus}) DESC, "
     order += """(doc->>'created_at') COLLATE "C" DESC NULLS LAST"""
-    # A high-scoring car already dealt with must not consume a slot ahead of a lower-scoring eligible car.
+    return order
+
+
+async def page_ids(db, flt, user_id, tab, start, size, picks=None, learned=None):
+    """Select only the keys of one page and one lookahead. Never sort photos or expose
+    candidate rows. The route rechecks exact membership and eligibility on the selected cars.
+    """
+    await docstore.prepare(db, ["cover_declines", "cover_offers", "submissions"])
+    cars = db.submissions
+    w = cars._where()
+    where = w.filter(flt)
     owner = w.arg(json.dumps({"agent_user_id": user_id}))
-    base = f"""FROM {coll._tbl} AS car WHERE ({where or 'true'})
-        AND NOT EXISTS (SELECT 1 FROM {db.cover_declines._tbl} d WHERE d.doc @> {owner}::jsonb
-                        AND d.doc->>'submission_id' = car.doc->>'id')
-        AND NOT EXISTS (SELECT 1 FROM {db.cover_offers._tbl} o WHERE o.doc @> {owner}::jsonb
-                        AND o.doc->>'submission_id' = car.doc->>'id'
-                        AND coalesce(o.doc->>'status','') NOT IN ('declined','cancelled'))"""
-    async with docstore._pooled(pool) as conn:
-        rows = await coll._read_sorted(conn, flt, base, w.args, order, need, fields, tbl=coll._flags_tbl)
-    projected = [docstore._project(row, fields) for row in rows]
-    if cache_key is not None:
-        _remember(_window_cache, cache_key, tuple(row["id"] for row in projected), 64)
-    return projected
+    # Collapse each agent's own events before joining against the live pool. Even legacy
+    # duplicates must not displace a different car or repeat it across page boundaries.
+    joined = f"""
+        WITH mine AS (
+            SELECT doc->>'submission_id' AS offered,
+                   bool_or(coalesce(doc->>'status', 'active') NOT IN ('declined','cancelled')) AS placed,
+                   bool_or(coalesce(doc->>'status', 'active') = 'active') AS standing,
+                   max(doc->>'created_at') AS given_at
+            FROM {db.cover_offers._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1
+        ), skipped AS (
+            SELECT doc->>'submission_id' AS hidden, max(doc->>'declined_at') AS skipped_at
+            FROM {db.cover_declines._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1
+        )
+        SELECT doc #>> '{{id}}' AS sid FROM {cars._tbl}
+        LEFT JOIN mine ON offered = doc #>> '{{id}}'
+        LEFT JOIN skipped ON hidden = doc #>> '{{id}}'
+    """
+    if tab == "waiting":
+        eligible = "hidden IS NULL AND NOT coalesce(placed, false)"
+        rank_by = _rank_order(w, picks or {}, learned) if picks or learned else "(doc->>'created_at') DESC NULLS LAST"
+        order = f"(offered IS NOT NULL) DESC, {rank_by}"
+    elif tab == "given":
+        eligible, order = "standing", "given_at DESC NULLS LAST"
+    else:
+        eligible, order = "hidden IS NOT NULL AND offered IS NULL", "skipped_at DESC NULLS LAST"
+    # Match the submissions.uniq_id partial expression, particularly for sparse agent histories.
+    sql = f"""{joined} WHERE ({where or 'true'}) AND {eligible} AND jsonb_typeof(doc #> '{{id}}') = 'string'
+              ORDER BY {order}, seq LIMIT {w.arg(size + 1)} OFFSET {w.arg(start)}"""
+    async with docstore._acquire(await cars._conn_pool()) as conn:
+        rows = await conn.fetch(sql, *w.args)
+    return [row["sid"] for row in rows]

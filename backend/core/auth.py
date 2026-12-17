@@ -439,15 +439,22 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     if expected_family and expected_family != session[1].get("fid"):
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     await _billing_hold(session[0], request)
-    _request_budget(session[0], request)
+    await _request_budget(session[0], request)
     return session
 
 
-def _request_budget(user: dict, request: Request) -> None:
+async def _request_budget(user: dict, request: Request) -> None:
     """Several dependencies may resolve the same authenticated request. Admit it once."""
     if request.scope.get("_budget_charged"):
         return
-    wait = read_budget.work_budgets.charge(user, request.method, request.url.path, time.monotonic())
+    from core import threat
+    wait, hourly, finding = await read_budget.work_budgets.admit(
+        user, request.method, request.url.path, time.monotonic(), count_reads=threat.ENABLED)
+    if finding and (ctx := governance._request.get()):
+        await threat._safe_act(db, ctx, user["id"], "budget", detail={
+            "kind": finding, "budget": read_budget.BUDGETS[finding], "window_s": read_budget.WINDOW_S})
+    if hourly:
+        raise HTTPException(429, read_budget.message(hourly), headers={"Retry-After": str(hourly)})
     if wait:
         raise HTTPException(429, "Too many requests. Please try again in a minute.", headers={"Retry-After": str(wait)})
     request.scope["_budget_charged"] = True
@@ -494,7 +501,7 @@ async def get_user_flexible(
     else:
         raise HTTPException(401, SESSION_ENDED)
     await _billing_hold(user, request)
-    _request_budget(user, request)
+    await _request_budget(user, request)
     return user
 
 

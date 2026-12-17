@@ -180,6 +180,10 @@ Cars made before the change get their list photo again once: `photo_store.refres
 
 In a running server, the post-commit signal and the explicit delivery request wake the same tracked worker. Its event clears before each pass. A full batch asks for another pass immediately. The ordered cursor requests only the due batch and the idle check requests one time. Database leases still arbitrate across workers. A process without a registered worker retains immediate dispatch. Track age of the oldest pending notice, especially when a provider responds slowly. The test harness waits for outstanding fallback tasks before dropping its private schema.
 
+## Worker separation and drain (#1304)
+
+`TRADEAPP_SCHEDULES=replica` keeps request handling and governance but skips primary scheduled jobs. One owner handles periodic checks, retention and the collector. The external notification process drains the existing leased outbox and stops taking new claims on termination. Market search leases expire after 30 seconds and a late writer loses publication rights. Monitor each service separately.
+
 ## Revision history
 
 | Date | Version | Change |

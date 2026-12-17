@@ -623,6 +623,10 @@ No step or outcome changes. Before its push, a declined valuation ([admin submis
 
 Standing-only reads exclude concluded cars before card preparation. The visible list still follows the original offer sequence. Thumbnail sanitisation overlaps the report and standing-count reads, which run serially with one another. Both branches must succeed. This preserves transaction ordering and prevents an incomplete card from being presented as a confirmed result.
 
+## Reading paged worklists (#1304)
+
+First visits mark the Waiting baseline once. Following pages preserve it. New work, previous offers and declines are rechecked before returning each card. A saved item outside the current page can be requested separately. Committed writes publish scoped change signals after releasing the transaction connection. A failed publish cannot undo a dealer action and the minute version boundary forces a refresh.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -8,7 +8,7 @@ sign-in starts a FAMILY, a row here, and the tokens of that sign-in belong to it
   or that ran past its idle deadline authorizes nothing, not an ordinary call, not a sensitive action, not a download grant,
   even though its token has not expired. A request that WRITES asks the database every time; a read trusts a "live" answer
   for LIVE_CACHE_S seconds per server (a revoke clears the cache of the server that handled it, so a sign-out is immediate
-  there and at most LIVE_CACHE_S seconds late for a READ on another instance; never for a write).
+  there). Shared mode bypasses that cache on every read, including grants and change polls.
 - A renewal must present the family's current token, or its predecessor for a short grace (a second tab, a request in flight):
   the predecessor gets the current token again, signed again from the family's own record of how it signed in (nothing
   rotates, no throttle), so two tabs never fight over tokens and an older step-up never overwrites a newer one. Any older token
@@ -36,6 +36,7 @@ import docstore
 
 from fastapi import HTTPException
 
+from core import scale_store
 from core.db import db
 
 GRACE_S = 120          # the token before the current one may still renew this long after a rotation
@@ -90,7 +91,7 @@ def _recent(fid: str, user_id: str) -> bool:
 async def check_live(fid: str, user_id: str, refused: str, *, fresh: bool = False) -> None:
     """Every authenticated request: the family exists, is the person's, has not been revoked and has not run past its idle
     deadline. Raises 401. Writes and transaction-bound rechecks always use their own database connection."""
-    if fresh or docstore._TX_CONN.get() is not None:
+    if fresh or scale_store.enabled() or docstore._TX_CONN.get() is not None:
         # Never wait behind a reader that might need the connection or a row lock this transaction holds.
         await _check_row(fid, user_id, refused)
         return
@@ -109,7 +110,7 @@ async def _check_row(fid: str, user_id: str, refused: str) -> None:
     if not _live_enough(row, _now()) or row.get("user_id") != user_id:
         _forget(fid)
         raise HTTPException(401, refused)
-    if marker is _cache_epoch and docstore._TX_CONN.get() is None:
+    if not scale_store.enabled() and marker is _cache_epoch and docstore._TX_CONN.get() is None:
         if len(_live) > 5000:
             _live.clear()
         _live[fid] = (started, user_id, float(row.get("deadline") or 0))

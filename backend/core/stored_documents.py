@@ -50,6 +50,7 @@ import docstore
 from core.auth import reload_user
 from core.config import logger
 from core.db import db
+from core.media_execution import checks as check_pool
 from core.storage import load_pdf, pdfs_in_r2, store_pdf
 from core.util import now_utc
 
@@ -143,7 +144,7 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
         pdf = await load_pdf(row["stored"])
     except Exception:  # silent-ok: an unreadable copy fails the integrity check, logged as an ERROR just below
         pdf = None
-    if pdf is not None and hashlib.sha256(pdf).hexdigest() == row.get("sha256"):
+    if pdf is not None and (await check_pool.run(hashlib.sha256, pdf)).hexdigest() == row.get("sha256"):
         return latest, pdf
     logger.error("stored_documents: version %s of %s for %s failed its integrity check; building a new one",
                  latest.get("version"), where["kind"], where["submission_id"])
@@ -225,7 +226,7 @@ async def _build(build: Callable[[], Awaitable[bytes]]) -> bytes:
     """One build, once a slot is free: at most MAX_BUILDS run at once and at most MAX_WAITING wait for a slot (more,
     or no slot within ADMISSION_WAIT: 503). The build runs as its own task, shielded from the caller: a caller that
     times out (BUILD_TIMEOUT: 503) or goes away leaves it running, and its slot is held until the build really ends,
-    worker threads included (a builder's asyncio.to_thread can't be stopped), so timeouts and disconnects can never
+    worker threads included (a running render can't be stopped), so timeouts and disconnects can never
     start more than MAX_BUILDS at once. A late failure is collected, never left unretrieved (review of #430)."""
     state = _slots.setdefault(asyncio.get_running_loop(), {"sem": asyncio.Semaphore(MAX_BUILDS), "waiting": 0})
     sem = state["sem"]
@@ -275,6 +276,7 @@ async def _commit(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: di
 
 
 async def _store(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dict, recheck: Recheck) -> bytes:
+    digest = (await check_pool.run(hashlib.sha256, pdf)).hexdigest()
     async with docstore.transaction(db):
         # The submission's row, locked until this commits. Every store for the car, in any process, takes this lock
         # first, so the version read next is the latest. An admin delete locks it too: it waits for this (and then
@@ -293,7 +295,7 @@ async def _store(where: dict, fp: str, pdf: bytes, key: tuple, requested_by: dic
             "id": row_id, **where, "version": version, "fingerprint": fp,
             "dealership_id": parent[0].get("dealership_id"), "dealer_id": parent[0].get("dealer_id"),
             "created_at": now_utc(), "requested_by": {"id": requested_by.get("id"), "role": requested_by.get("role")},
-            "size_bytes": len(pdf), "sha256": hashlib.sha256(pdf).hexdigest(),
+            "size_bytes": len(pdf), "sha256": digest,
             "stored": await store_pdf(pdf),  # R2: uploaded here, under TOTAL_LOCK, which sweep_r2 takes too
         })
         await prune(where["submission_id"])

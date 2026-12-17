@@ -1,5 +1,7 @@
 # TradeAPP living technical reference
 
+The [capacity and worker guide](../modules/capacity.md) describes the optional shared store, API roles, queue deadlines, test workloads and rollback. Use the single API defaults until deployment checks pass (#1304).
+
 The [Give cover preferences module](../modules/cover-picks.md) describes the per-user preferences, mileage bands and optional history-based order in the Waiting feed (#1159).
 
 > **Historical baseline — 9 December 2026; not yet re-verified against current main (12 December 2026).** Do not treat this reference as a current deployment or business-rule certification. Reconciliation is tracked in [#909](https://github.com/seantunley/tradeapp/issues/909).

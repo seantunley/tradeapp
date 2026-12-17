@@ -9,7 +9,9 @@ from PIL import Image as PILImage, ImageOps
 from reportlab.lib.units import mm
 from reportlab.platypus import Image as RLImage
 
+from fastapi import HTTPException
 from core.config import logger
+from core.media_execution import reports as report_pool
 from core.pdf_support import _pdf_http
 
 
@@ -27,7 +29,7 @@ class PdfImages:
         try:
             if uri.startswith("data:"):
                 _, _, b64part = uri.partition(",")
-                return _b64.b64decode(b64part)
+                return await report_pool.run(_b64.b64decode, b64part)
             if uri.startswith("http://") or uri.startswith("https://"):
                 if uri in self._prefetched:
                     return self._prefetched[uri]
@@ -37,6 +39,8 @@ class PdfImages:
                 r = await _pdf_http().get(uri)
                 r.raise_for_status()
                 return r.content
+        except HTTPException:
+            raise  # backpressure must never produce an incomplete report
         except Exception as e:
             logger.warning("PDF image fetch failed for %s: %s", uri[:80], e)
         return None

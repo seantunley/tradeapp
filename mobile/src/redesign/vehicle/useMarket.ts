@@ -1,7 +1,7 @@
 /** Live listings for the Market tab: one summary per site (price and count), from the existing /api/live-listings. */
 import { useEffect, useState } from "react";
 
-import { apiFetch } from "@/src/api";
+import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { authGeneration } from "@/src/context/authGeneration";
 import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
 import { siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
@@ -62,7 +62,7 @@ function readCard(path: string, key: string, generation: number, signal: AbortSi
   let flight = flights.get(id);
   if (!flight) {
     const controller = new AbortController();
-    const answer = apiFetch(path, { signal: controller.signal, generation });
+    const answer = readLiveListings(path, controller, generation);
     const entry = { controller, answer, readers: 0 };
     flight = entry;
     const forget = () => { if (flights.get(id) === entry) flights.delete(id); };
@@ -117,7 +117,7 @@ export function useMarket(sub: any, enabled: boolean): SiteSummary[] {
           // Compatibility during rolling deployments and for cars with a range but no own year.
           // The listings pop-up's default view: the confirmed exact adverts of this car's year only (#377). Without
           // the car's own reading (an older server), nothing: the broad summary is never shown as this car's figure.
-          const all = r?.status === "ok" && r.car ? r.listings || [] : null;
+          const all = r?.status === "ok" && r.car && Array.isArray(r.listings) ? r.listings : null;
           const year = defaultFilters(sub?.year_of_production ?? sub?.year);
           const rows = all ? applyFilters(all, year) : null;
           // Close (#662): the same year's "Same trim, not confirmed" view less the exact ones.

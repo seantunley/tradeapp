@@ -8,6 +8,7 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 
 from core.config import logger
 from core.db import db
+from core.media_execution import reports as report_pool
 from core.pdf_support import _fmt_zar
 from models.submission import area_word
 from .theme import (
@@ -31,7 +32,7 @@ async def add_photos(ctx: PdfContext) -> None:
     tiles = []
     for key in PHOTO_KEYS:
         raw = await ctx.images.fetch(photos.get(key))
-        img = as_rlimage(raw, w, h, fill=True) if raw else None
+        img = await report_pool.run(as_rlimage, raw, w, h, fill=True) if raw else None
         if img:
             tiles.append(img)
     if not tiles:

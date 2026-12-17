@@ -472,6 +472,10 @@ The server downsizes the packaged app logo once per process. Postmark carries th
 
 An empty feed-expiry pass finishes before querying delivery history. Commits wake the existing notification worker. Multiple commits can share that wake-up because the durable rows retain the individual notices, leases and retry state. Verify by committing during a send, then inspecting each row’s delivery outcome.
 
+## Operating a separate delivery worker (#1304)
+
+The external worker registers all senders and the failed-delivery hook before claiming work. API commits keep their transactional outbox record. A process boundary prevents an in-memory wake, so external delivery sweeps every 15 seconds. Allow the current delivery to finish during shutdown, then inspect uncertain sends before replaying anything.
+
 ## Revision history
 
 | Date | Change | Source |

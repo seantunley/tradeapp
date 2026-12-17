@@ -205,6 +205,10 @@ Use 100 dealerships with 200 cars each and two offers per car as a planning case
 
 The capacity tests use simulated providers. The separate PostgreSQL fixture creates 20,000 synthetic submissions and 40,000 offers in a disposable schema and checks Home and Waiting reads. Run a separate staged workload with realistic media and multiple clients before setting capacity targets. Measure median, p95, failure rate and transferred bytes by operation and include concurrency, sample count, cache state and build. Before adding API replicas, coordinate any process-local budgets and paid lookup claims across instances.
 
+## Measuring admission and completion (#1304)
+
+Record queue acceptance, elapsed time until usable data, successful completions, expired jobs and alternate-link opens separately. Confirm the database index plan on representative rows before increasing pool ceilings. The [capacity guide](../modules/capacity.md) specifies the distinct-search burst, warm cache test, 20,000-car workload and failure drills. A user opening an unchanged Trust Report still incurs permission, input freshness, integrity, download and device rendering time.
+
 ## Revision history
 
 | Date | Version | Change |

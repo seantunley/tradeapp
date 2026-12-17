@@ -12,9 +12,8 @@ limits, and no session). Signed-out requests are not counted here (core/threat.p
 
 Cost: in-process counters, a dict lookup and an add per request, no database read or write on the request path. One
 finding row per account, kind and window when a budget is first passed (core/threat.py, signal "budget"; shown in the
-Operations console under Security). The API runs ONE worker, so the counters are exact; with more workers or replicas
-each would count its own share (an account could read N times the budget before being stopped) and the windows would
-reset on every restart. That is the same scope as core/threat.py: move both to the database or Redis together.
+Operations console under Security). In shared mode the hourly and minute allowances are checked together
+after authentication and before the handler runs, in a single remote call.
 
 READ_BUDGETS_MODE: "observe" (default: only record the finding), "enforce" (answer 429) or "off". Observe first: the
 budgets are a guess until a week of findings from real use shows no dealer near them (#897).
@@ -25,6 +24,8 @@ import json
 import math
 import os
 import re
+
+from core import scale_store
 
 WINDOW_S = 3600
 MAX_KEYS = 50000  # (account, kind) windows held; the oldest window goes first
@@ -52,6 +53,7 @@ if MODE not in ("enforce", "observe", "off"):
 
 # Every kind's paths, first match wins (a list before a record: /submissions/my is not a car). GET only.
 _RULES = tuple((kind, re.compile(rx)) for kind, rx in (
+    ("photos", r"^/api/cover/thumbnails$"),
     ("photos", r"^/api/submissions/[^/]+/(photos/[^/]+|panel-photos|people/[^/]+/photos/[^/]+)$"),
     ("reports", r"^/api/(submissions/[^/]+/(reports(/[^/]+)?|[a-z-]+\.pdf)|cover/submissions/[^/]+/trust-report\.pdf"
                 r"|kredo/cartrust/pdf/[^/]+|vin-reports/(?!makes$|available$|mine$|request/)[^/]+(/pdf)?)$"),
@@ -200,8 +202,33 @@ class RequestBudgets:
             self.peaks[category][slot] = max(self.peaks[category][slot], n)
         return 0
 
+    async def admit(self, user, method, path, now, *, count_reads):
+        """Returns minute wait, hourly wait, first hourly finding (kind or None)."""
+        if not scale_store.enabled():
+            return self.charge(user, method, path, now), 0, None
+        from core import shared_limits
+        keys = []
+        if (self.mode != "off" and user.get("role") == "dealer"
+                and not path.startswith(("/api/auth/", "/api/operations/", "/api/billing/"))):
+            work = work_kind(method, path)
+            keys = [(category, slot, value) for category in (("all", work) if work else ("all",))
+                    for slot, value in enumerate((user["id"], user.get("dealership_id"))) if value]
+        kind = None
+        if count_reads and MODE != "off" and method == "GET" and user.get("role") != "admin":
+            kind = classify(path)
+        if not keys and not kind:
+            return 0, 0, None
+        wait, over, full, hourly, first, *counts = await shared_limits.admit(
+            self, keys, MAX_KEYS, user["id"], kind, BUDGETS.get(kind, 0), MODE, WINDOW_S)
+        self.over += over
+        self.full += full
+        for (category, slot, _), n in zip(keys, counts):
+            self.peaks[category][slot] = max(self.peaks[category][slot], n)
+        return wait, hourly if MODE == "enforce" else 0, kind if first else None
+
     def summary(self):
-        return {"scope": "local instance since start, fixed minute windows", "mode": self.mode,
+        where = "shared windows, local observations since start" if scale_store.enabled() else "local instance since start"
+        return {"scope": where + ", fixed minute windows", "mode": self.mode,
                 "order": ["account", "dealership"], "limits": self.limits, "peaks": self.peaks,
                 "over_limit": self.over, "capacity_exceeded": self.full}
 

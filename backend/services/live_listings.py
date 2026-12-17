@@ -80,8 +80,9 @@ CACHE_MAX = 500        # searches kept; the least recently used goes first
 DEADLINE_S = 25        # a whole site search, all pages
 PRICE_ZAR = (1_000, 50_000_000)
 MILEAGE_KM = (0, 2_000_000)
-# ponytail: per-process cache and in-flight map; move to a shared store if the backend runs more than one replica.
+# Single-process mode only. Shared mode always consults Redis, even on a local hit.
 _cache: "OrderedDict[tuple, tuple[float, dict]]" = OrderedDict()
+_queued_names: "OrderedDict[tuple, tuple[float, None]]" = OrderedDict()
 _inflight: dict[tuple, asyncio.Task] = {}
 _waiters: dict[tuple, int] = {}  # callers awaiting each in-flight search: the last to leave cancels it
 _failed: dict[tuple, tuple[float, str]] = {}  # key: (when, message)
@@ -647,7 +648,8 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
     make = _alnum(sub.get("make_name") or "")
     ours = _words(f"{_UNBRACKETED.sub(' ', sub.get('model_name') or '')} {sub.get('derivative_name') or ''}")
     now, best = time.monotonic(), None
-    for (src, site_make, site_model, crit), (at, _) in list(_cache.items()):
+    names = _queued_names if net.queued() else _cache
+    for (src, site_make, site_model, crit), (at, _) in list(names.items()):
         theirs = _words(site_model)
         if (src == source and now - at < CACHE_TTL_S and crit == c and _alnum(site_make) == make and theirs
                 and theirs <= ours and (best is None or len(theirs) > len(_words(best[1])))):
@@ -710,7 +712,8 @@ def _remember(key, fetched: dict) -> None:
         _cache.popitem(last=False)
 
 
-async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id: Optional[str] = None) -> dict:
+async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id: Optional[str] = None,
+                 *, archive: bool = True) -> dict:
     with timed("source_read"):
         got = await asyncio.wait_for(_FETCH[source](make, model, c), DEADLINE_S)
     fetched_at = time.time()  # when the site answered: the observation's time, whenever it is stored
@@ -728,18 +731,18 @@ async def _fetch(source: str, make: str, model: str, c: Criteria, submission_id:
             left_out["fuel_or_gearbox"] += 1
         else:
             kept.append({**x, "verified": criteria_verified(x, c)})
-    if on_fresh_read is not None:
+    complete = exact and len(read) == total and left_out["other_vehicle"] == 0
+    if archive and on_fresh_read is not None:
         try:  # storing is best effort: it never costs the dealer this answer
             # complete: authoritative proof that an advert missing from this read is missing from the site. The
             # site's own total (not a fallback count), every one of its results read and parsed (a malformed or
             # unlinked row is dropped by the parser, so the count falls short), and none of them another vehicle.
-            complete = exact and len(read) == total and left_out["other_vehicle"] == 0
             on_fresh_read(source, make, model, c, kept, submission_id, complete=complete, observed_at=fetched_at)
         except Exception:
             logging.getLogger(__name__).exception("A fresh %s read could not be handed to storage", source)
     # The site's own total is reported as the site gave it; what we read, kept and left out is said beside it.
     return {"listings": kept, "total_on_site": total, "read": len(read), "left_out": left_out,
-            "fetched_at": fetched_at}
+            "fetched_at": fetched_at, **({} if archive else {"_complete": complete})}
 
 
 async def _admitted(source, make, model, c, submission_id, user_id, dealership_id, card):
@@ -781,7 +784,8 @@ def _finished(task, key, owner):
 async def search(source: str, make: str, model: str, c: Criteria, derivative: str = "", user_id: str = "",
                  dealership_id: Optional[str] = None, submission_id: Optional[str] = None, car_model: str = "",
                  drive_code: Optional[str] = None, *, card: bool = False, card_year: Optional[int] = None,
-                 drive_lookup: Optional[asyncio.Task] = None) -> dict:
+                 drive_lookup: Optional[asyncio.Task] = None, defer: bool = False, poll: bool = False,
+                 lazy_drive: Optional[Callable] = None) -> dict:
     """Listings for the vehicle on one site (make, model and the criteria), summarised for all of them
     (`summary`), the exact ones (`derivative_summary`) and the exact plus the unconfirmed same trim (`wider_summary`;
     see with_trim). `car_model`: the car's own model name as recorded, read for its generation, drive and body.
@@ -795,8 +799,31 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
         return {**down, "status": "disabled", "message": "Live listings are switched off on this server "
                 f"(LIVE_LISTINGS_ENABLED). Open the search on {SITE_NAMES[source]} instead."}
     key = (source, make.lower(), model.lower(), c)
-    fetched = _cached(key)
-    cached = fetched is not None  # an answer from the 30-minute cache: fetched_at says when the site was read
+    if net.queued():
+        # Never use a local hit or a local supplier fallback when shared coordination is selected.
+        try:
+            from services import market_queue
+            with timed("market_dispatch"):
+                state, fetched = await market_queue.dispatch(source, make, model, c, user_id, dealership_id,
+                                                              poll=poll, defer=defer)
+        except Exception as exc:
+            logger.warning("Shared listings unavailable (%s)", type(exc).__name__)
+            state, fetched = "unavailable", None
+        if state == "pending":
+            return {**down, "status": "pending", "retry_after_ms": 1250}
+        if state != "ok" or fetched is None:
+            return {**down, "reason": state, "message": "Live listings are unavailable right now. Try again shortly."}
+        # The shared store controls expiry. Remember only the public site spelling for site_names().
+        age = max(0, time.time() - fetched["fetched_at"])
+        _queued_names[key] = (time.monotonic() - age, None)
+        _queued_names.move_to_end(key)
+        while len(_queued_names) > CACHE_MAX:
+            _queued_names.popitem(last=False)
+    elif poll:
+        return {**down, "message": "This search is no longer available."}
+    else:
+        fetched = _cached(key)
+    cached = fetched is not None and not fetched.get("_fresh")
     if fetched is None:
         failed = _failed.get(key)
         if failed and time.monotonic() - failed[0] < FAILED_TTL_S:  # just failed: don't hammer the site
@@ -847,12 +874,14 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             while len(_failed) > CACHE_MAX:
                 _failed.pop(next(iter(_failed)))
             return {**down, "message": message}
-    if drive_lookup is not None:
+    if lazy_drive is not None:
+        drive_code = await lazy_drive()
+    elif drive_lookup is not None:
         drive_code = await drive_lookup
     car = describe(derivative, make, model, car_model, drive_code)
     listings = [with_trim(x, make, model, car, c) for x in fetched["listings"]]
     if card:
-        # Shared cache entries contain the full provider rows. Only narrow this caller's response.
+        # Narrow only this caller's response, keeping common observations intact.
         if card_year:
             return {"status": "ok", "cached": cached, "fetched_at": fetched["fetched_at"],
                     "figures": _card_figures(listings, card_year)}

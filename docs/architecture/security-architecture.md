@@ -466,6 +466,10 @@ A shared credential lookup expires at the next microtask and is fenced by sessio
 
 Same-family read misses on one event loop can share a recent live check within the existing five-second validity window. The user and idle deadline must still match. A local invalidation fences older in-flight cache writes. Writes and checks inside a transaction read fresh state. The change does not lengthen sessions or remove password, passkey or second-factor checks.
 
+## Cross-process request limits (#1304)
+
+In shared mode the database confirms the session family on each protected read. An atomic admission script counts opaque identities across replicas. Store failure prevents new shared admissions. Sign-out can still reach database revocation. Verify revocation on a second process with the first token and verify a failover cannot create a fresh bucket. Administrative security events remain the source for investigating more than one node.
+
 ## Revision history
 
 | Date | Version | Change |

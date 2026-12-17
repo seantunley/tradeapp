@@ -1,0 +1,55 @@
+# Capacity and worker operations
+
+This is the implementation contract for #1304. All new distributed services are opt-in. Run the review build with the ordinary single API first. The PostgreSQL schema and the private document store remain authoritative. A successful queue submission says nothing about completion time.
+
+## Request flow
+
+```mermaid
+flowchart TD
+  Phone[Phone or desktop] --> API[Authenticated API]
+  API --> DB[(PostgreSQL)]
+  API --> Store[(Redis)]
+  API --> Images[Image pool]
+  API --> Reports[Report and check pools]
+  Store --> Market[Market consumers]
+  Market --> Gate[Check switch and hop budget]
+  Gate --> Site[Approved site]
+  Market --> Store
+  DB --> Outbox[Notification worker]
+  Outbox --> DB
+```
+
+The API resolves dealership reach, checks the session, and performs private matching. Shared keys have an environment prefix and version. Home retains private aggregates only in process memory. Source searches use a digest of site, make, model, years, fuel and transmission. The shared result drops tracking parameters, photos, seller and free-text notes. The worker can archive permitted observations, without attaching the requester or vehicle ID. Per-car recheck scheduling stays with authorised API calls.
+
+## Startup and process layout
+
+1. Deploy the compatible API and web application first. Verify the installed phone app can show pending results and keep its safe site link available. Confirm current schema, audit enforcement, runtime role and security settings on each service. Retain the existing development authentication controls.
+2. Choose a dedicated, persistent, **noeviction** Redis service near the application. Use one writable primary supporting transactions, Lua scripts, TIME, expiry, sorted sets, hashes and multi-key reads. Cluster cross-slot operation is unsupported. Require authenticated TLS outside loopback. Limit credentials and network reach to this environment. Monitor memory and denied writes. The service stores rate windows and cooldowns too. Never routinely flush it.
+3. Declare peak process counts and the application connection allocation on every process. Count deployment overlap, migrations, standby and other consumers in the plan. Allow at least two connections per process for startup. The application validates the declared envelope only. It cannot discover unrelated pools or enforce a platform replica count. Verify the effective ceiling against the database, pooler and other clients.
+4. Use the [configuration register](../architecture/configuration-register.md). Deploy a single scheduler owner. Drain any prior workers and pause new live reads before switching modes. Avoid running local and shared budgets in parallel. Preserve existing source cooldowns and wait for outstanding local limits to lapse before resuming. Launch `python -m services.market_queue` from `backend` with the same environment, permissions and source switches. Check worker presence and a synthetic queue read, then resume permitted traffic. No additional sites are enabled.
+5. Launch `python -m notification_worker` with the same restricted runtime database and delivery configuration. Verify sender registration, queue age, claim expiry and delivery to a controlled test recipient before switching traffic. External delivery checks every 15 seconds even in economy mode. This can prevent database suspension. Allow longer than the delivery lease for shutdown. Preserve the existing delivery keys and audit trail.
+6. Only after the scheduler owner has seeded the application and passed readiness, add API-only processes in a separate service with `TRADEAPP_SCHEDULES=replica`. Use exactly one process in the owner service. Role selection is explicit and has no automatic failover. Replace a failed owner only after fencing the old process. Keep the deployment's existing restricted runtime checks in place. Monitor job progress separately from worker presence.
+
+## Capacity signals
+
+The security operator's endpoint timing request with `market_timings=true` includes declared SQL slots, per-process media counts and, with shared storage, worker presence and market reservations. Workers announce every ten seconds with a thirty-second expiry. A reservation can linger until the next admission or expiry after a crash. Presence measures event-loop activity. Cross-check completed searches, aged outbox rows and failed jobs. Readiness uses an expiring write. On store failure, protected requests can return 503 and shared listings degrade to the site link. Never let an additional API use a fresh local budget.
+
+The market queue permits 200 outstanding distinct source searches across the deployment. Duplicate keys join. The per-user allowance is 20 fresh requests per ten minutes, per-dealership 60, and a user with four outstanding jobs cannot take another waiting slot when at least 12 are outstanding. Each site has two active slots. Across sources each page or redirect consumes one of 600 hourly hops. A search may need several hops. Each queued item has 65 seconds to start, 25 seconds to read and a 30-second exclusive lease once started. A late worker cannot replace a newer result. Successful results expire after 30 minutes and failure suppression after two. An expired job requires a deliberate new request. The mobile reader issues at most 13 foreground status requests over 100 seconds. A user can open the site immediately.
+
+## Repeatable verification
+
+Use isolated loopback services with synthetic accounts only. From `backend` install the development lock. Set `APP_ENV=test`, a disposable `DATABASE_URL` and `TEST_SCALE_REDIS_URL`, then run the focused checks below. The test runner creates a temporary database schema and unique expiring Redis namespaces. All provider responses are local test doubles.
+
+```sh
+python -m pytest -q -s tests_docstore/test_scale_capacity.py tests_docstore/test_market_queue.py tests_docstore/test_distributed_limits.py
+python -m pytest -q tests_docstore/test_home_rollups.py tests_docstore/test_media_execution.py tests_docstore/test_notification_worker.py
+TEST_MARKET_HOP_MS=500 python -m pytest -q -s tests_docstore/test_market_queue.py -k different
+```
+
+The tests require the existing submission-id index for the analysed sample, two consecutive bounded ID pages over 20,000 cars, and lossless membership across 40,000 offers. The queue check admits 200 distinct queries from separate identities with one simulated site, refuses overflow, requires all 200 results, checks the number of hops and caps simultaneous reads at two. At half a second per hop the theoretical floor for this unusually concentrated batch is 50 seconds. Adding API replicas cannot remove this floor. Prefer a licensed bulk feed or scheduled authorised refresh of common keys if measured demand exceeds the source allowance.
+
+Before rollout measure cold and warm p50/p95/p99 at device, edge, API and database separately. Test 200 daily sessions and 200 concurrent requests separately. Include group changes, logout on another node, in-flight cancellation, worker loss, store failover, a cold Trust Report and an unchanged report, browser and installed app. Check for cross-account exposure, duplicate sends, chargeable calls, slow queries, pool waits and incomplete cards. Compare the same region, release, population and traffic mix. Synthetic results exclude network, authentication and real site variability.
+
+## Rollback
+
+Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.

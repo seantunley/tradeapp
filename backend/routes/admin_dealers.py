@@ -22,6 +22,7 @@ from core.auth import end_sessions, hash_password, require_admin, validate_new_p
 from core.tenancy import recheck_admin
 from core.config import logger
 from core.db import db
+from core.media_execution import images as image_pool
 from core.storage import store_image
 from core.util import now_utc
 
@@ -548,7 +549,7 @@ async def admin_upload_dealer_photos(
     # back restores and certifies, so a damaged upload never replaces a good one.
     from core import user_photos as _pictures
     for name, value in (("profile picture", payload.profile_pic), ("cover photo", payload.cover_photo)):
-        if value and not await asyncio.to_thread(_pictures._image_ok, value):
+        if value and not await image_pool.run(_pictures._image_ok, value):
             raise HTTPException(422, f"The {name} isn't a picture that can be used. Upload a JPEG, PNG, WebP or GIF.")
     updates: dict = {}
     folder = f"fourbuy/dealers/{dealer_id}"

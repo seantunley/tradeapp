@@ -21,6 +21,7 @@ import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "
 import { AppFilters, AppliedFilters } from "./AppFilters";
 import { CoverCar } from "./CoverCar";
 import { NO_FILTERS, timeLeft, type GiveCar } from "./filters";
+import { CoverPicture } from "./CoverPicture";
 import { ListStatus } from "./ListStatus";
 import { carTitle } from "./OpenCar";
 import { SaveSearch } from "./SavedSearches";
@@ -89,7 +90,6 @@ function Waiting({
   const tag = rowTag(car, g.tab);
   const left = timeLeft(car, now);
   const again = car.my_cover?.status === "declined" || car.my_cover?.status === "cancelled";
-  const nextPhoto = ahead && inlineThumbnail(ahead);
   return (
     <View testID="give-feed">
       <Pager index={index} total={g.res.length} go={go} />
@@ -101,11 +101,16 @@ function Waiting({
             accessibilityLabel={"View " + carTitle(car)}
             onPress={() => open(car, "details")}
           >
-            {!car.thumbnail ? <Hatch /> : null}
-            {car.thumbnail ? <Image key={car.id} source={{ uri: car.thumbnail }} fadeDuration={0}
-              style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : null}
-            {ahead && nextPhoto ? <Image key={ahead.id} source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
-              style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover" testID="next-feed-photo" /> : null}
+            {/* The warmed next image becomes current by key, without another thumbnail request. */}
+            {[car, ahead].map(item => item ? (
+              <CoverPicture key={item.id} car={item}>{uri => {
+                if (item.id === car.id) return uri ? <Image source={{ uri }} fadeDuration={0}
+                  style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : <Hatch />;
+                const nextPhoto = inlineThumbnail({ ...item, thumbnail: uri });
+                return nextPhoto ? <Image source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
+                  style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover" testID="next-feed-photo" /> : null;
+              }}</CoverPicture>
+            ) : null)}
           </Pressable>
           <View pointerEvents="box-none" style={[p.row, s.deadline]}>
             <View pointerEvents="none" style={[p.row, { gap: 6 }]}>
@@ -236,7 +241,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
     g.loading || (!g.hasData && g.error) ? null : (
       <Empty
         text={
-          g.on
+          g.more ? "No matches in the cars loaded so far." : g.on
             ? "No cars match."
             : g.savedOnly
               ? "Save a car to find it here."
@@ -295,7 +300,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
               <Text style={[p.meta, active && { color: C.white }]}>
                 {label}{" "}
                 <Text style={{ color: active ? C.sky : HOME.hint }}>
-                  {saved ? (g.hasData ? g.savedN : "–") : g.counts[key]}
+                  {saved ? (g.hasData ? g.savedLabel ?? g.savedN : "–") : g.counts[key]}
                 </Text>
               </Text>
             </Pressable>
@@ -317,6 +322,8 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           {notice}
           {current ? <Waiting car={current} g={g} index={index} go={go} open={open}
             ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
+          {g.more && current && index === ids.length - 1 ?
+            <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
           {g.on || g.saved.rows.length ? (
             <View style={{ marginTop: 12, gap: 10 }}>
               <SaveSearch g={g} showChips={false} />
@@ -331,10 +338,10 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           ListHeaderComponent={notice}
           ListEmptyComponent={empty}
           renderItem={({ item: c }) => (
-            <PhoneRow
+            <CoverPicture car={c}>{photo => <PhoneRow
               title={carTitle(c)}
               testID={`car-${c.id}`}
-              photo={c.thumbnail}
+              photo={photo}
               meta={[km(c.mileage), c.dealership_province, c.reference].filter(Boolean).join(" · ")}
               onPress={() => open(c, "details")}
             >
@@ -343,7 +350,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
               </Text>
               <CoverDeadline showFeedLabel until={c.open_until} now={now} ended={!takesCovers(c)} />
               {c.has_trust_report ? <Text style={[p.meta, { color: C.reportGold }]}>Trust Report</Text> : null}
-            </PhoneRow>
+            </PhoneRow>}</CoverPicture>
           )}
         />
       )}

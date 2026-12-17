@@ -25,6 +25,7 @@ from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
 
 import docstore
+from core import scale_store, shared_limits
 from core.config import logger
 from core.db import db
 
@@ -100,7 +101,11 @@ async def _count(**match) -> int:
 async def reserve(key: str, ip: str) -> str:
     """Admit this attempt as a pending row and return its id; over a limit, refused (429) and nothing is kept.
     Key lock before address lock, always, so two attempts can't wait on each other."""
-    _admit()
+    if scale_store.enabled():
+        if not await shared_limits.login(MAX_ADMISSIONS):
+            raise HTTPException(429, BUSY)
+    else:
+        _admit()
     await _ready()
     attempt = uuid.uuid4().hex
     async with docstore.transaction(db):

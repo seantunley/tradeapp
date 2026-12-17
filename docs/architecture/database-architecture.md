@@ -593,6 +593,10 @@ A car's list photo (`submissions.thumbnail`) is now made in the app's photo orde
 
 A sorted projection that requests a thumbnail starts with the requested window, with a minimum of 32 candidates. The adapter rechecks each candidate against the original document. If some fail, it advances by the number examined and refills in the same order with the same tie-break. For a clean 501-row window the first request fell from 1,002 candidates to 501. This limits transferred rows. Check the plan separately for sorting and filtering costs.
 
+## Rechecking long membership lists (#1304)
+
+The SQL builder still receives the original filter. Each result batch reuses a prepared set for string-only `$in` or `$nin` lists of at least 32 entries. This removes repeated linear searches without changing mixed, array or missing-value rules. The capacity test analyses 40,000 offers, verifies the existing submission ID index and checks two bounded pages of cars. Deep offsets and personalised scoring still require measurement.
+
 ## Revision history
 
 | Date | Version | Change |

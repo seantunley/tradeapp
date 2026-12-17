@@ -7,6 +7,7 @@ from time import monotonic
 
 import docstore
 from anyio.lowlevel import RunVar
+from core import scale_store
 from core.config import MAX_FEED_DAYS
 from core.cover_activity import PROJECTION
 from core.cover_versions import cover_time, latest_revision, valid_cover_price
@@ -198,6 +199,16 @@ def _changes(cover, today, now):
 
 
 async def dashboard_summary(db, scope, now, offset):
+    # The caller has already authenticated the dealer and resolved their exact visibility.
+    if not scale_store.enabled() or docstore._TX_CONN.get() is not None:
+        return await _compute(db, scope, now, offset)
+    from services.home_rollups import read
+    return await read(db, scope, now, offset)
+
+
+async def _compute(db, scope, now, offset, *, expanded=False):
+    car_limit = 20000 if expanded else CAR_LIMIT
+    offer_limit = 50000 if expanded else COVER_LIMIT
     selected, prior = _periods(now, offset)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     # On 1 March a 30-day window can reach January. Reuse the same scoped read.
@@ -212,23 +223,30 @@ async def dashboard_summary(db, scope, now, offset):
 
     async def read_cars():
         return await db.submissions.find({"$and": [scope, ELIGIBLE, {"$or": candidates}]},
-                                         CAR_FIELDS).limit(CAR_LIMIT + 1).to_list(CAR_LIMIT + 1)
+                                         CAR_FIELDS).limit(car_limit + 1).to_list(car_limit + 1)
 
     cars, makes = await home_reads(db, read_cars, lambda: _makes(db, today.replace(day=1), now + timedelta(microseconds=1)))
     cars = [car for car in cars if car.get("id")]
     result = {"day": today.date().isoformat(), "month": selected[0].strftime("%Y-%m"), "makes": makes}
-    if len(cars) > CAR_LIMIT:
+    if len(cars) > car_limit:
         return {**result, "partial": True}
     # Decode each date once for both periods. The rest of last month after its comparison
     # cut-off contributes no placements, but relisted cars can still have changes today.
-    dated = [(car, _listed(car), _outcome_at(car)) for car in cars]
+    dated = []
+    for i, car in enumerate(cars):
+        if i and i % 512 == 0:
+            await asyncio.sleep(0)
+        dated.append((car, _listed(car), _outcome_at(car)))
     by_id = {car["id"]: car for car in cars}
     ids = [car["id"] for car, at, _ in dated if at and (prior[0] <= at < prior[1] or selected[0] <= at < selected[1])]
     placements = defaultdict(list)
-    if ids:
-        rows = await db.cover_offers.find({"submission_id": {"$in": ids}},
-            {"_id": 0, "submission_id": 1, "created_at": 1}).limit(COVER_LIMIT + 1).to_list(COVER_LIMIT + 1)
-        if len(rows) > COVER_LIMIT:
+    remaining = offer_limit
+    # Bound the size of each IN predicate and keep the guard across the entire scope.
+    for pos in range(0, len(ids), 5000):
+        rows = await db.cover_offers.find({"submission_id": {"$in": ids[pos:pos + 5000]}},
+            {"_id": 0, "submission_id": 1, "created_at": 1}).limit(remaining + 1).to_list(remaining + 1)
+        remaining -= len(rows)
+        if remaining < 0:
             return {**result, "partial": True}
         for i, row in enumerate(rows):
             if i and i % 512 == 0:
@@ -239,11 +257,11 @@ async def dashboard_summary(db, scope, now, offset):
     revisions, incomplete = [], False
     recent = [car["id"] for car, listed, _ in dated if (at := _fed(car, listed))
               and today - timedelta(days=feed_days(car)) <= at <= now]
-    if recent:
-        rows = await db.cover_offers.find({"submission_id": {"$in": recent}, "updated_at": _window(today, now)},
-            {**PROJECTION, "submission_id": 1}).limit(COVER_LIMIT + 1).to_list(COVER_LIMIT + 1)
-        incomplete = len(rows) > COVER_LIMIT
-        for i, row in enumerate(rows[:COVER_LIMIT]):
+    remaining = COVER_LIMIT
+    for pos in range(0, len(recent), 5000):
+        rows = await db.cover_offers.find({"submission_id": {"$in": recent[pos:pos + 5000]}, "updated_at": _window(today, now)},
+            {**PROJECTION, "submission_id": 1}).limit(remaining + 1).to_list(remaining + 1)
+        for i, row in enumerate(rows[:remaining]):
             if i and i % 128 == 0:
                 await asyncio.sleep(0)  # each revision can contain up to 50 versions
             updated = cover_time(row.get("updated_at"))
@@ -254,6 +272,10 @@ async def dashboard_summary(db, scope, now, offset):
             for at, (before, after) in events.items():
                 revisions.append({**_identity(by_id[row["submission_id"]]), "at": at.isoformat(),
                                   "before": before, "after": after})
+        remaining -= len(rows)
+        if remaining < 0:
+            incomplete = True
+            break
     return {**result, "partial": False, "revisions_partial": incomplete,
             "revisions": sorted(revisions, key=lambda r: r["at"], reverse=True),
             "current": _performance(dated, placements, *selected, True, rolling_start),

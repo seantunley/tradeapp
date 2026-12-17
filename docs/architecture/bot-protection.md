@@ -200,6 +200,10 @@ After the existing reset request checks succeed, the email explains the 30-minut
 
 On a forwarded API response, ta_admit covers the limiter checks and request preparation. ta_upstream starts immediately before forwarding and ends at response headers. Both durations are in milliseconds and use fixed labels. A rejected request stops before the origin. Rate ceilings, client identity handling and denial behaviour remain unchanged.
 
+## Distributed enforcement windows (#1304)
+
+Shared mode applies minute counters and hourly read budgets atomically by authenticated identity. A thumbnail batch is classified as a photo request. Missing store access yields temporary unavailability on protected paths instead of allocating another allowance. The blocked-address screen remains process-local. Use persisted security events to correlate activity across replicas.
+
 ## Revision history
 
 | Date | Change |

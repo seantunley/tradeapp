@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from core.car_name import car_name
-import asyncio
+from core.media_execution import reports as report_pool
 import os
 from io import BytesIO
 
@@ -215,7 +215,7 @@ async def render(ctx: PdfContext) -> bytes:
     footer = ("TradeAPP  ·  " + ("Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
               + ("Digitally sealed  ·  " if sealed else "") + "Values are indicative and subject to physical inspection.")
     canvas = page_canvas(f"{REPORT_NAME.upper()}  ·  {ref}", make_model, footer, dealer_file=ctx.dealer_file)
-    await asyncio.to_thread(doc.build, story, canvasmaker=canvas)  # ReportLab layout is CPU-bound
+    await report_pool.run(doc.build, story, canvasmaker=canvas)  # ReportLab layout is CPU-bound
     pdf = buf.getvalue()
     # Vendor PDFs are never appended (client, Feb 2027): the ownership timeline is printed natively above.
     if panel is not None:

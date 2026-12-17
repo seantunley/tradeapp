@@ -526,6 +526,11 @@ app.add_middleware(OriginGuardMiddleware, settings=OriginGuardSettings.from_env(
 async def seed_data():
     from core.keyrings import validate_keys
     validate_keys()  # fail before any background work, database access or traffic
+    from core import scale_store
+    from core.capacity import validate_capacity
+    capacity = validate_capacity()
+    if not await scale_store.available():
+        raise RuntimeError("Shared coordination unavailable at startup")
     if READ_STANDBY:
         from core.config import MFA_TEST_OFF
         if not IS_PRODUCTION or not db._runtime_only or MFA_TEST_OFF or os.getenv("AUDIT_GUARD_REQUIRED") != "true":
@@ -542,6 +547,19 @@ async def seed_data():
         return
     for _task in governance._tasks:  # the trail's own workers are jobs like any other: a stopped one shows (#288)
         register_job(_task.get_name().replace("-", "_"), _task)
+    if capacity["api_processes"] > 1:
+        _BACKGROUND_TASKS.add(asyncio.create_task(kill_switches.refresh(db), name="refresh-switches"))
+    if capacity["schedules"] == "replica":
+        # Start replicas only after the owner has finished seeding. Serve the same guarded API,
+        # without duplicating commercial jobs, report purchases, sweeps or the operations collector.
+        from unique_indexes import ensure_unique_indexes
+        if await ensure_unique_indexes(db):
+            raise RuntimeError("Missing required unique indexes on API replica")
+        _report_configuration()
+        ops_readiness.STATE["started"] = True
+        return
+    if scale_store.enabled():
+        _BACKGROUND_TASKS.add(asyncio.create_task(scale_store.heartbeat("schedules"), name="schedules-heartbeat"))
     from core import audit_integrity
     audit_integrity.start(db, _BACKGROUND_TASKS)  # seals every minute, verifies daily (#284)
     from core import log_scans
@@ -608,9 +626,10 @@ async def seed_data():
     _BACKGROUND_TASKS.add(asyncio.create_task(_list_until_backfill(), name="list-until-backfill"))
     # Durable notices to dealers (core/notify_outbox.py, #231): delivered here, written with the change they report.
     from core import notify_outbox
-    outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
-    _BACKGROUND_TASKS.add(outbox_task)
-    register_job("notify_outbox", outbox_task)
+    if notify_outbox.embedded():
+        outbox_task = asyncio.create_task(notify_outbox.run_forever(), name="notify-outbox")
+        _BACKGROUND_TASKS.add(outbox_task)
+        register_job("notify_outbox", outbox_task)
     from routes.access_requests import purge_loop as _access_request_purge  # stored requests' retention (#241)
     purge_task = asyncio.create_task(_access_request_purge(), name="access-request-retention")
     _BACKGROUND_TASKS.add(purge_task)
@@ -657,9 +676,13 @@ async def shutdown_db_client():
     for task in _BACKGROUND_TASKS:
         task.cancel()
     await asyncio.gather(*_BACKGROUND_TASKS, return_exceptions=True)
-    from services import live_listings_net, market_listings
+    from core import media_execution, scale_store
+    from services import home_rollups, live_listings_net, market_listings
+    await home_rollups.close()
     await market_listings.shutdown()  # stores under way cancelled and joined: each advert rolls back whole (#345)
     await live_listings_net.aclose()
+    await media_execution.shutdown()
+    await scale_store.close()
     await client._pool.close()
 
 

@@ -187,6 +187,10 @@ cover_pdf_inputs binds main display slots and matching repair lines to their con
 
 A covering dealer’s detail view reads its media references together. Each image grant still checks the viewer and the current manifest. Authorised cover profiles share one manifest lookup per page. Successful uploads and verified report reads can populate the bounded local display cache. A cold process still reads storage. Do not count warm cache hits as proof of cold storage speed.
 
+## Image execution bounds (#1304)
+
+Image decodes, photo transformations and profile checks use the image executor. It admits four waiting jobs per configured image slot. A cancelled request holds its place until submitted work really ends. Report rendering and stored-file checks have separate limits. The private storage and dealer visibility rules apply before serving an image on any replica.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -285,6 +285,10 @@ The initiating request sets the shared job's queue deadline. A direct search can
 
 The security operator can compare queue_wait and queue_full with source_read in market timings. The 429 measurement denotes refused work inside the service. The route may still return HTTP 200 with an unavailable result. Count both. These limits are local to one API process. Larger deployments need shared admission and source allowances before increasing replica count.
 
+## Shared provider limits (#1304)
+
+Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. Search results exclude seller details, free-form notes and photo links. The optional trends archive omits vehicle associations on queued reads. Link-only sources remain link-only.
+
 ## Revision history
 
 | Date | Version | Change |

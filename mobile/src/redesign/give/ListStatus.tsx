@@ -20,6 +20,12 @@ export function ListStatus({ g, headerRefresh }: { g: Give; headerRefresh?: bool
           <Btn label="Retry" size={13} onPress={g.reload} testID="give-retry" />
         </View>
       ) : null}
+      {g.more ? (
+        <View style={s.row} testID="give-pages">
+          {line(g.pageError ?? (g.on ? "Filters apply to loaded cars. More are available." : "More cars available."), "give-page-note")}
+          <Btn label={g.fetching ? "Loading…" : "Load more"} disabled={g.fetching} kind="link" size={13} onPress={g.loadMore} testID="give-more" />
+        </View>
+      ) : null}
       {g.cut ? line(g.personalised ? `Showing up to ${g.cut} cars in preference order, plus cars returned for another price. More cars are available.` : `Showing the newest ${g.cut} only. There are more than the list can hold.`, "give-cut") : null}
       {g.unavailable.length ? (
         <View style={s.row} testID="give-saved-gone">

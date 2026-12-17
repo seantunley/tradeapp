@@ -96,7 +96,29 @@ def _eq_match(values: list, target: Any) -> bool:
     return any(_eq(v, target) for v in _expand(values))
 
 
+class _StringSet(frozenset):
+    """Only for the in-memory recheck of large, entirely string membership lists."""
+
+
+def _for_recheck(flt):
+    if not isinstance(flt, dict):
+        return flt
+    prepared = dict(flt)
+    for field, spec in flt.items():
+        if field in ("$and", "$or", "$nor") and isinstance(spec, (list, tuple)):
+            prepared[field] = [_for_recheck(child) for child in spec]
+        elif not field.startswith("$") and isinstance(spec, dict):
+            for op in ("$in", "$nin"):
+                values = spec.get(op)
+                if isinstance(values, (list, tuple)) and len(values) >= 32 and all(type(x) is str for x in values):
+                    prepared[field] = {**prepared[field], op: _StringSet(values)}
+    return prepared
+
+
 def _op_match(values: list, op: str, arg: Any, spec: dict) -> bool:
+    if op in ("$in", "$nin") and isinstance(arg, _StringSet):
+        found = any(isinstance(v, str) and v in arg for v in _expand(values))
+        return found if op == "$in" else not found
     if op == "$eq":
         return _eq_match(values, arg)
     if op == "$ne":

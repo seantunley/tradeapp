@@ -954,6 +954,10 @@ GET /api/live-listings with card=1 and card_year returns figures for the request
 
 The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its revision and the current permission to place a cover. The full detail remains the default. The administrator’s dealer list accepts `group_choices=1` for non-archived IDs and emails. VIN recovery by request ID accepts the `application/json; view=summary` Accept header within the requesting user’s scope. Full replies remain available to older clients.
 
+## Bounded lists and status reads (#1304)
+
+Give Cover accepts `window` from 1 through 60 and nonnegative `start`. Use the returned `next_start` even if a stale candidate produced an empty page. `GET /api/cover/thumbnails` accepts up to twelve repeated `ids` and checks eligibility again. A pending live listing includes `retry_after_ms`. Repeat the same request with `poll=1` to check status without starting another search. Access to a referenced vehicle is checked on each call.
+
 ## Revision history
 
 | Date | Version | Change |

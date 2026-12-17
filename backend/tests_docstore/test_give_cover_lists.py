@@ -312,3 +312,62 @@ def test_cover_list_keeps_active_first_and_counts_beyond_the_page(monkeypatch):
     assert len(body["covers"]) == 100
     assert all(row["status"] == "active" for row in body["covers"])
     assert [row["price_zar"] for row in body["covers"]] == list(range(204, 104, -1))
+
+
+def test_give_pages_prioritise_redo_and_reauthorise_thumbnails(monkeypatch):
+    import routes.cover as cover
+
+    # Even with a legacy cap of one, every new page can be reached.
+    monkeypatch.setattr(cover, "WAITING_CAP", 1)
+    image = io.BytesIO()
+    Image.new("RGB", (32, 32), "red").save(image, "JPEG")
+    picture = "data:image/jpeg;base64," + base64.b64encode(image.getvalue()).decode()
+
+    async def scenario(api, tokens, db):
+        headers = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await db.cover_preferences.insert_one({"_id": "ua", "picks": {"ford": 2}})
+        cars = ["redo", "again", "favourite", "hidden", "placed", "closed", "own", "normal"]
+        await db.submissions.insert_many([{
+            "id": sid, "status": "pending", "created_at": RECENT, "thumbnail": picture,
+            "dealership_id": "DA" if sid == "own" else "DB", "retracted": sid == "closed",
+            "make_name": "Ford" if sid in ("favourite", "placed", "hidden") else "VW",
+        } for sid in cars])
+        await db.cover_offers.insert_many([{"id": "o-" + sid, "submission_id": sid, "agent_user_id": "ua",
+                                            "status": status, "price_zar": 10000, "created_at": RECENT}
+                                           for sid, status in (("redo", "declined"), ("again", "cancelled"),
+                                                               ("placed", "active"))])
+        await db.cover_declines.insert_one({"submission_id": "hidden", "agent_user_id": "ua", "declined_at": RECENT})
+        await db.saved_cars.insert_one({"submission_id": "normal", "user_id": "ua", "saved_at": RECENT})
+
+        async def get(path):
+            response = await api.get("/api/cover/" + path, headers=headers)
+            response.raise_for_status()
+            return response.json()
+
+        path = "submissions?worklist=1&personal=1&window=2"
+        first = await get(path + "&visit=1")
+        second = await get(path + "&start=2")
+        third = await get(path + "&start=4")
+        assert [p["next_start"] for p in (first, second, third)] == [2, 4, None]
+        rows = first["submissions"] + second["submissions"] + third["submissions"]
+        assert [r["id"] for r in rows] == ["redo", "again", "favourite", "sub-b", "normal"]
+        assert all(r["needs_new_cover"] for r in rows[:2]) and rows[1]["my_cover"] is None
+        assert all(r["thumbnail_pending"] and not r["thumbnail"] for r in rows)
+        assert [r["id"] for r in (await get("mine?window=2"))["submissions"]] == ["placed"]
+        assert [r["id"] for r in (await get("declined-submissions?window=2"))["submissions"]] == ["hidden"]
+        assert [r["id"] for r in (await get(path + "&saved_only=1"))["submissions"]] == ["normal"]
+        assert (await get("submissions"))["limit"] == 1
+
+        thumbs = "thumbnails?ids=favourite&ids=own&ids=closed&ids=favourite&ids=placed&ids=missing"
+        images = (await get(thumbs))["submissions"]
+        assert [r["id"] for r in images] == ["favourite", "placed"]
+        assert all(set(r) == {"id", "thumbnail"} and r["thumbnail"].startswith("data:image/") for r in images)
+        await db.submissions.update_one({"id": "favourite"}, {"$set": {"dealership_id": "DA"}})
+        assert [r["id"] for r in (await get(thumbs))["submissions"]] == ["placed"]
+        assert (await api.get("/api/cover/" + thumbs)).status_code == 401
+        assert (await api.get("/api/cover/" + thumbs, headers=auth(tokens["b"]))).status_code == 403
+        assert (await api.get("/api/cover/thumbnails?" + "&".join(["ids=x"] * 13), headers=headers)).status_code == 422
+        assert (await api.get("/api/cover/submissions?window=61", headers=headers)).status_code == 422
+
+    run(monkeypatch, scenario)

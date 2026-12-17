@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Optional
@@ -202,7 +203,7 @@ async def _tell_support(key: str, error: str) -> None:
         logger.error("notify_outbox: support could not be told that %s is dead", key)
 
 
-async def drain(limit: int = BATCH) -> int:
+async def drain(limit: int = BATCH, *, stop: Optional[asyncio.Event] = None) -> int:
     """Send what is due; returns how many were sent."""
     now = _now().isoformat()
     due = await db[COLL].find(
@@ -211,6 +212,8 @@ async def drain(limit: int = BATCH) -> int:
     ).sort("next_at", 1).limit(limit).to_list(limit)
     sent = 0
     for row in due:
+        if stop is not None and stop.is_set():
+            break  # let the current lease finish on shutdown and claim no more
         token = uuid.uuid4().hex
         claim = await db[COLL].update_one(  # the lease runs from this claim, not from when the batch was read
             {"id": row["id"], "status": "pending", "lease_token": row.get("lease_token")},
@@ -224,8 +227,18 @@ async def drain(limit: int = BATCH) -> int:
     return sent
 
 
+def embedded() -> bool:
+    """External delivery uses the same durable rows, with no local fallback sender."""
+    mode = os.environ.get("TRADEAPP_NOTIFY_MODE", "embedded").strip().lower()
+    if mode not in ("embedded", "external"):
+        raise RuntimeError("TRADEAPP_NOTIFY_MODE must be embedded or external")
+    return mode == "embedded"
+
+
 def kick() -> None:
     """Deliver soon after a commit, without waiting for the next sweep (best effort; the sweep is the guarantee)."""
+    if not embedded():
+        return
     if _wake is not None:
         # Coalesce a burst of commits. The registered worker clears this event *before* each
         # pass, so even a notice committed during delivery will trigger another pass.
@@ -263,13 +276,18 @@ async def _next_wait() -> float:
     return wait
 
 
-async def run_forever() -> None:
-    """The worker, started once at server start (server.py)."""
+async def run_forever(*, stop: Optional[asyncio.Event] = None) -> None:
+    """The API starts the embedded worker. A separate process supplies its own stop signal."""
     global _wake
     from core import job_loop
     _wake = asyncio.Event()  # a notice queued while a pass runs, or after it, wakes the next wait (_nudge)
     # A tracked job: a failed pass is logged and the worker lives on. The wait is _next_wait's answer.
     try:
-        await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)
+        if stop is None:
+            await job_loop.run_tracked("notify_outbox", EVERY_S, drain, logger, next_wait=_next_wait, wake=_wake)
+        else:
+            # API commits cannot nudge another process. Keep polling even on an idle system.
+            await job_loop.run_tracked("notify_outbox", EVERY_S, lambda: drain(stop=stop), logger,
+                                       schedule="always", wake=_wake, stop=stop)
     finally:
         _wake = None

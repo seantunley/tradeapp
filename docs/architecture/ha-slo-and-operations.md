@@ -223,6 +223,10 @@ Treat one API process as the current boundary for admission, change signals and 
 4. Reserve separate bounded capacity for interactive requests, hash work, PDF rendering, provider jobs and scheduled copies. Budget connections as replicas × workers × pool size plus separate workers, maintenance and operator reserve. Measure pool queue time before changing that budget.
 5. Rehearse 200 visits spread across a workday, 20 arrivals together and an exceptional 200-way burst. Include slow sources, uneven dealers, cold caches, real-sized images and a worker restart. Compare p50, p95, errors, refusals, incomplete results, bytes and unit costs. A second instance must not double supplier allowances, miss a logout or expose another dealer's data.
 
+## Readiness and service presence (#1304)
+
+Readiness checks an expiring shared write when configured. The result is shared for two seconds within an event loop. Worker heartbeats use a separate thirty-second expiry. A healthy API can coexist with a dead outbox consumer. Alert on missing expected workers, retained reservations, aged deliveries and sustained pool waits. Only one scheduling owner is supported. Failover requires explicit fencing.
+
 ## Revision history
 
 | Date | Change |
