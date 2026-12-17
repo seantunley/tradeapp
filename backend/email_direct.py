@@ -20,14 +20,13 @@ def resend_configured() -> bool:
     return bool(os.environ.get("RESEND_API_KEY", "").strip() and os.environ.get("EMAIL_FROM_ADDRESS", "").strip())
 
 
-async def send_via_resend(*, to: str, subject: str, html: str, from_name: str, idempotency_key: str | None = None) -> bool:
+async def send_via_resend(*, to: str, subject: str, html: str, from_name: str) -> bool:
     """True on success. One recipient, HTML body, no attachments."""
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(
                 "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY'].strip()}",
-                         **({"Idempotency-Key": idempotency_key} if idempotency_key else {})},
+                headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY'].strip()}"},
                 json={
                     "from": f"{from_name} <{os.environ['EMAIL_FROM_ADDRESS'].strip()}>",
                     "to": [to],

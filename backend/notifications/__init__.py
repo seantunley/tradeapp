@@ -130,12 +130,17 @@ async def ready(channel: str) -> bool:
     its provider has readable settings and is not suspended. A feature with a manual fallback (accepting an
     application shows a one-time password instead) asks this first, so it never relies on a message that would only
     wait. Sending still checks everything again."""
-    if not enabled():
-        return False
-    doc = await settings.load()
+    return enabled() and usable(channel, await settings.load()) is not None
+
+
+def usable(channel: str, doc: dict):
+    """(provider, settings) a message on this channel would go out with now, judged from one settings read `doc`, or
+    None: sending paused, the channel off, its provider suspended, or no readable settings. A caller that sends itself
+    (outside sales, #991) decides and sends from the same read, so a pause between the two can't slip through."""
     provider = settings.provider_for(channel, doc)  # the admin's choice now (#1127)
     if doc.get("dispatch_paused") or not ((doc.get("channels") or {}).get(channel) or {}).get("enabled"):
-        return False
+        return None
     if settings.suspended(provider, doc):
-        return False
-    return settings.active(provider, doc)[0] is not None
+        return None
+    cfg = settings.active(provider, doc)[0]
+    return (provider, cfg) if cfg is not None else None

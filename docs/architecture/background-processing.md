@@ -192,10 +192,11 @@ Cars made before the change get their list photo again once: `photo_store.refres
 | 2026-12-17 | 3.12 | One-time list photo refresh at start-up (#1275). Only this section was checked. |
 | 2026-12-17 | 3.13 | The photo move makes the list photo again for a car moved after the run (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.14 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
+| 2026-12-17 | 3.15 | Outside-sale invitations are claimed before their send and never sent twice (#991, #1277 review). Only the external dealer section was checked. |
 
 ## External dealer confirmations (#991)
 
-The outside_purchase outbox channel carries a submission ID and a random request ID. The worker rechecks the active sale and destination before deriving the link signature. It supplies the same provider idempotency key across retries and only records acceptance on a successful provider response. SMS runs after a user gesture and a committed quota claim, outside the database lock.
+The outside_purchase outbox channel carries a submission ID and a random request ID. The worker rechecks the active sale and destination before deriving the link signature. It sends through the provider an admin chose in Notifications, directly, so the link never waits in the queue. It first resolves the settings, from one read covering email and SMS, and the buyer's address; a failed read or a channel that can't send holds the invitation with no claim. Only then, right before the provider call, it claims the invitation on the sale record (`sending_at`). A refusal is final. Only a send the provider proved it never took releases the claim and retries through the outbox. A claim found on a later try means an earlier one was cut off after it may have reached the provider (a crash, the outbox's 30 s deadline, or a failed status write), so it counts as sent and the email is never sent twice (#1277 review). SMS runs after a user gesture and a committed quota claim, outside the database lock.
 
 The daily access_request_retention job also deletes outside_limits rows whose newest attempt has left the rolling 24-hour window. This runs after the access request transaction and leaves email suppressions intact.
 

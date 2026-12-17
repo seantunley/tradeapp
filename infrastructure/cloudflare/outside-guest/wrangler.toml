@@ -1,0 +1,17 @@
+# Development buyer-confirmation origin (#991). Secret binding, set with `wrangler secret put` from Railway's value,
+# never committed: TRADEAPP_ORIGIN_SECRET (the same value the gateway and the API hold).
+name = "tradeapp-outside-dev"
+main = "worker.mjs"
+compatibility_date = "2026-12-03"
+workers_dev = true
+preview_urls = false
+
+# Off: request logs would hold the buyer's cookie and steps.
+[observability]
+enabled = false
+
+# Per visitor IP, before the API. The API keeps its own SMS, address and dealership limits.
+[[ratelimits]]
+name = "GUEST_LIMITER"
+namespace_id = "991"
+simple = { limit = 30, period = 60 }
