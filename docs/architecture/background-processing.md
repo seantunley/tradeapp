@@ -147,7 +147,7 @@ Boot/shutdown ordering and registered jobs in [server.py](../../backend/server.p
 
 [Startup](../../backend/core/startup.py) prepares password_resets before the service accepts invitation transactions. The request commits the new account and a one-time setup token together. Email dispatch follows commit and adds no recurring worker.
 
-The outbox's older email rows (saved-search matches, weekly summaries, billing notices, the dead-notice alert to support) send through `send_email_now` and the provider chosen in the cockpit ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). While the layer is off, sending is paused or email is switched off, the send returns false: the outbox tries the row again and marks it dead after its last attempt, as for any failed send.
+The outbox's older email rows (saved-search matches, weekly summaries, billing notices, the dead-notice alert to support) send through `send_email_now` and the provider chosen in the cockpit ([#1297](https://github.com/seantunley/tradeapp/issues/1297)). They get the provider's outcome in the outbox's terms (`send_email_queued`). Not sent (email off, paused or not set up, settings unreadable, a known non-submission, or a configuration error, which also suspends the provider and alerts once): retried, and dead after the tenth attempt. The nine waits before it add up to 11,010 s, about three hours, so an email never goes out days late. Refused: failed. An unknown outcome, the 30 s worker deadline or an unexpected error once the provider call has started: held as failed ("held: ..."), never sent again.
 
 ## Independent scheduler observations (#1192)
 

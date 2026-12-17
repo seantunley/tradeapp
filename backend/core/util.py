@@ -11,11 +11,15 @@ from pydantic import BaseModel
 from core.config import KREDO_SPECS_PATH
 
 
-async def send_email(*, to: str, subject: str, html: str) -> bool:
-    """Send one email now through the email provider chosen in the cockpit (notifications.dispatch.send_email_now).
-    No attachments: link a PDF in the HTML instead. True when the provider took it; never raises."""
-    from notifications.dispatch import send_email_now
-    return await send_email_now(to=to, subject=subject, html=html)
+async def send_email(*, to: str, subject: str, html: str, text: Optional[str] = None, queued: bool = False) -> bool:
+    """Send one email through the email provider chosen in the cockpit. No attachments: link a PDF in the HTML
+    instead. `text` is the plain-text part (default: the HTML's text, links kept).
+    - Default: True when the provider took it, else False; never raises (notifications.dispatch.send_email_now).
+    - queued=True, for an outbox sender: the outcome in the outbox's terms, Retry, Failed or held
+      (notifications.dispatch.send_email_queued), so an email that may have gone is never sent twice."""
+    from notifications import dispatch
+    send = dispatch.send_email_queued if queued else dispatch.send_email_now
+    return await send(to=to, subject=subject, html=html, text=text)
 
 
 def now_utc() -> str:

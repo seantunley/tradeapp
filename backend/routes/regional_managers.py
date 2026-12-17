@@ -515,12 +515,18 @@ async def create_regional_manager(payload: RegionalAccount, request: Request,
         await governance.record("regional_manager.created", "Dedicated Regional Manager account created with empty scope",
                                 entity_type="users", entity_id=uid, db=db, must_commit_with_change=True)
         _, token = await issue_password_link({"id": uid, "email": email}, request, invitation=True)
-    link = html.escape(f"{base}/reset-password?token={token}", quote=True)
+    url = f"{base}/reset-password?token={token}"
+    link = html.escape(url, quote=True)
+    # The text part carries the same link: a client that shows only text must still be able to set the password.
     sent = await send_email(to=email, subject="Your TradeAPP regional manager invitation",
                             html=f'<p>You have been invited to TradeAPP as a regional manager.</p>'
                                  f'<p><a href="{link}">Set your password</a> within 30 minutes. '
                                  'The link works once. Set up two-factor authentication when you sign in.</p>'
-                                 '<p>If you did not expect this invitation, ignore it.</p>')
+                                 '<p>If you did not expect this invitation, ignore it.</p>',
+                            text="You have been invited to TradeAPP as a regional manager.\n\n"
+                                 f"Set your password within 30 minutes: {url}\n"
+                                 "The link works once. Set up two-factor authentication when you sign in.\n\n"
+                                 "If you did not expect this invitation, ignore it.")
     return {"id": uid, "email": email, "scope_version": 0, "invitation_sent": sent}
 
 
