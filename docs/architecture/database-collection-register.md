@@ -204,3 +204,7 @@ Every collection in this register is written only with the audit hook installed,
 | 2026-12-16 | 3.31 | Legacy dealer link writes (#363 review). Only this section was checked. |
 | 2026-12-16 | 3.32 | Writes to registered collections need the audit hook or a named opt-out (#324). Only this section was checked. |
 | 2026-12-16 | 3.33 | Dealer application records: `needs_info`, questions and answers, the draft's one-time link and code fields (#724, #727). Only that section was checked. |
+
+## Outside purchase records (#991)
+
+[Runtime table inventory](../../backend/docstore/runtime.py) prepares four collections for [outside sales](../modules/outside-sales.md). outside_contacts holds each dealership's private, versioned contacts with sealed contact details. outside_sales holds the current purchase snapshot, request state, limited correction history and optional onboarding attribution by submission. outside_limits stores keyed rolling quotas. outside_blocks stores keyed email suppressions independent of the invitation signing key. Prepare and check the shape before deploying a build that reads these tables.

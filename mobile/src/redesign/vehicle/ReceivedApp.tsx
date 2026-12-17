@@ -1,6 +1,7 @@
 /** Receiving dealer. Only open offers compete for the highest figure. Closed deals keep their results. */
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { BuyerStatus } from "../ExternalDealers";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
@@ -178,7 +179,11 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
             />
           </View>
         ) : null}
-        {x.committed && x.canEdit ? (
+        {x.committed && x.canEdit && x.outcome.outsideSale ?
+          <BuyerStatus id={x.sub.id} vehicleDealershipId={x.sub.dealership_id}
+            key={x.sub.id + x.sub.deal.updated_at} reopen={x.outcome.reopenOutside}
+            choose={(revision, reason) => x.sheet.reviewBuyer(x.sub.deal.sale_price_zar, revision, reason)} /> : null}
+        {x.committed && x.canEdit && !x.outcome.outsideSale ? (
           <Btn
             kind="link"
             label="Change outcome"

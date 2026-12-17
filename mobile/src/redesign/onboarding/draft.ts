@@ -99,11 +99,11 @@ export type DocumentsFor = "draft" | "reply";
 /** A one-time link's secret (#724, #727). It travels in the URL fragment, which the browser never sends to a server,
  *  so no server log, proxy or analytics sees it. Read once and then wiped from the address bar and history, so a
  *  shared screen or a reload never shows or reuses it. "" when the fragment holds none. */
-export function grantFromHash(hash: string, name: "resume" | "token"): string {
+export function grantFromHash(hash: string, name: "resume" | "token" | "purchase"): string {
   const found = new RegExp(`(?:^#|&)${name}=([a-f0-9]{64})(?:&|$)`).exec(hash || "");
   return found ? found[1] : "";
 }
-export function readGrant(name: "resume" | "token"): string {
+export function readGrant(name: "resume" | "token" | "purchase"): string {
   if (Platform.OS !== "web" || typeof window === "undefined") return "";
   return grantFromHash(window.location.hash, name);
 }

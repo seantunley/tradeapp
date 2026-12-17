@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useAuth } from "@/src/context/AuthContext";
 import { useRouter } from "expo-router";
 import { dayMonth, dayMonthTime, km, rand, vehicleMatchesSearch } from "../format";
 import { body, TYPE } from "../fonts";
@@ -16,6 +17,7 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
   filter: Filter; title: string; rows: Row[]; partial: boolean; active: Set<string>; standingCut: boolean; onClose: () => void;
 }) {
   const router = useRouter();
+  const { user } = useAuth();
   const [query, search] = useState("");
   const [tab, setTab] = useState("all");
   const [limit, setLimit] = useState(25);
@@ -28,6 +30,8 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
   const go = (path: string) => { onClose(); router.push(path as never); };
   return <Sheet open title={title} onClose={onClose} testID="dashboard-details">
     <View style={{ gap: 12 }}>
+      {filter === "outside" && user?.role === "dealer" && (user.is_manager ?? user.is_pricing_agent) &&
+        <Btn label="Monthly outside sales & confirmations" onPress={() => go("/external-dealers?view=sales")} />}
       {partial && <Text style={s.note}>{covered ? "Showing loaded vehicles. See History → Covers given for earlier records." : "Only part of the list is available. Counts are minimums."}</Text>}
       {covered && !standingCut && <Seg options={[{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "closed", label: "Closed" }]}
         value={tab} onChange={v => { setTab(v); setLimit(25); }} testID="dashboard-status" />}

@@ -16,6 +16,7 @@ const tools: Tool[] = [
   ["history", "History", "View past valuations and outcomes", "history"],
   ["vin-reports", "VIN reports", "Order a report or view results", "vinReports"],
   ["suppliers", "Recon suppliers", "Manage suppliers and contact details", "phone"],
+  ["external-dealers", "External dealers", "Buyers and outside sales", "user"],
   ["rewards", "Rewards", "Check points and redeem vouchers", "rewards"],
 ];
 
@@ -145,7 +146,7 @@ export function MoreApp() {
           </Pressable>
         </View>
       </PhoneCard>
-      <Group title="Dealer tools" rows={tools.filter(([path]) => path !== "rewards" || rewards)} />
+      <Group title="Dealer tools" rows={tools.filter(([path]) => path === "external-dealers" ? user?.role === "dealer" && (user.is_manager ?? user.is_pricing_agent) : path !== "rewards" || rewards)} />
       <Group
         title="Help centre"
         rows={[["support", "Support & FAQs", "Search guides or contact support", "help"]]}

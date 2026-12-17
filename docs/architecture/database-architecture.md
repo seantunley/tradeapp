@@ -617,3 +617,7 @@ The [ranked window](../../backend/core/cover_picks.py) excludes agent-declined a
 | 2026-12-16 | 2.34 | A legacy dealer's first dealership: one conditional update matching every identity field (#363 review). Only this section was checked. |
 | 2026-12-16 | 2.35 | Writes refused with no audit hook; the owner job's named opt-out (#324). Only this section was checked. |
 | 2026-12-16 | 2.36 | Locks for needs information, the applicant's answer and the draft email commands (#724, #727). Only that paragraph was checked. |
+
+## Outside sale corrections (#991)
+
+The [outcome transaction](../../backend/routes/submission_edits.py) opens the audit and notification tables before taking the dealership and vehicle locks. The guest reply and the seller's corrections use the same per-vehicle lock. A separate evidence revision prevents a stale seller form replacing a buyer reply even when the submission timestamp has stayed unchanged. The [outside sale record](../../backend/core/outside_sales.py) retains previous answers on correction. Reports join by submission and dealership and discard stale bindings. The restricted API needs all four collections prepared before rollout.

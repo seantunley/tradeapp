@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 import docstore
 import notifications
-from core import business_events, notify_outbox
+from core import business_events, notify_outbox, outside_sales, tenancy
 from core.vin import VIN_RE, VIN_RULE, typed_vin, vin_unknown
 from core.auth import get_current_user, is_manager
 from core.cover_view import without_vendor_report
@@ -66,8 +66,13 @@ async def update_submission_deal(
 
     # The outcome and its covers change together or not at all, one change per car at a time (the same lock as cover
     # placement and expiry), and the winner's notice is queued in the same transaction, sent after it commits (#231).
-    await docstore.prepare(db, ["submissions", "cover_offers", *notifications.TABLES])  # the winner's push and email (#1130)
-    async with business_events.change():  # with the outcome's named events, submission.deal_recorded and cover.accepted (#326)
+    owner = outside_sales.tenant(current) if "outside" in payload else None
+    tables = ("cover_offers", *notifications.TABLES, "submissions", "outside_sales")
+    if owner:
+        await business_events.prepare(*tables, *outside_sales.COLLECTIONS)
+    async with (tenancy.write_guard(owner, current) if owner else business_events.change(*tables)):
+        if owner:
+            await outside_sales.recheck(current)
         await docstore.lock(cover_state_lock(sub_id))
         result = await _save_deal(sub_id, payload, current)
     notify_outbox.kick()
@@ -81,7 +86,7 @@ def cover_state_lock(sub_id: str) -> str:
 
 async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     """The deal update itself: read under the lock, check, write."""
-    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE, "dealer_offer_zar"))  # the deal, its state and the push (#555)
+    sub = await db.submissions.find_one({"id": sub_id}, car_fields(*DEAL, *TITLE, "dealer_offer_zar", "vin", "deleted_at", "archived_at"))  # the deal, its state and the push (#555)
     if not sub:
         raise HTTPException(404, "Valuation not found")
     # An edit being saved as a new version holds the car (#1117 review): no outcome or offer is recorded meanwhile, so
@@ -196,6 +201,9 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
         raise HTTPException(400, "Mark the vehicle as sold before recording recon cost or sale price.")
 
     await _apply_outcome_fields(sub, deal, payload, prev)
+
+    if "outside" in payload or outside_sales.active(prev) or outside_sales.active(deal):
+        await outside_sales.sync(sub, prev, deal, payload, current)
 
     deal["updated_at"] = now_iso
     deal["updated_by_user_id"] = current.get("id")

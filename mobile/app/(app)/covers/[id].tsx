@@ -47,6 +47,6 @@ function Screen({ id, fromDesk, focus }: { id: string; fromDesk: boolean; focus?
   const deskBack = fromDesk ? backToDesk : undefined;
   return <>
     {Platform.OS === "web" && width >= COLUMN.wideFrom ? <CoversDesktop x={x} deskBack={deskBack} /> : <CoversMobile x={x} deskBack={deskBack} />}
-    {x.sheet.which === "nodeal" && <OutcomeSheets x={{ outcome: x.outcome, title: titleOf(x.sub) }} which="nodeal" onClose={x.sheet.close} />}
+    {x.sheet.which === "nodeal" && <OutcomeSheets x={{ outcome: x.outcome, title: titleOf(x.sub), sub: x.sub }} which="nodeal" onClose={x.sheet.close} />}
   </>;
 }

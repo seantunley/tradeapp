@@ -511,3 +511,7 @@ The [billing recovery workflow](../modules/backup-noc.md#independent-billing-rec
 | AWS identity stack | `RecoveryBucket`, `RecoveryJobLogGroup` | Use the corresponding development recovery stack outputs for the reader policy and boundary. Keep the web archive bucket separate. |
 | AWS billing stack | `PostgresDigest`, `RedisDigest` | Required approved engine digests. Passed to the verifier as `POSTGRES_DIGEST` and `REDIS_DIGEST`. Tags are rejected. |
 | AWS verifier | `BILLING_BUCKET`, `BILLING_KEY`, `REPORT_BUCKET` | Stack outputs and report destination. The project uses a service role. No static key or source database password belongs here. |
+
+## External purchase settings (#991)
+
+The [outside sale feature](../modules/outside-sales.md) defaults to record-only operation. The API reads OUTSIDE_CONFIRMATION_ENABLED and OUTSIDE_REGISTRATION_ENABLED as independent opt-ins. A trusted bare HTTPS OUTSIDE_CONFIRMATION_ORIGIN isolates the guest page. Provision OUTSIDE_CONFIRMATION_SECRET privately as a dedicated random signing key of at least 32 bytes. Rotation invalidates open links, application grants and sessions. The optional application needs the ordinary APP_BASE_URL. No setting here confirms provider activation.

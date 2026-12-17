@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-356 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+366 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -423,6 +423,14 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | DELETE | `/api/drafts/{draft_id}` | signed in |  |
 | GET | `/api/drafts/{draft_id}` | signed in | One draft, its data exactly as saved: photos (and the disc) rebuilt from the store, for the dealer who drafted it only. Every app reads it as before. |
 
+## external-dealers
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/external-dealers` | signed in |  |
+| POST | `/api/external-dealers` | signed in |  |
+| PUT | `/api/external-dealers/{contact_id}` | signed in |  |
+
 ## history
 
 | Method | Path | Access | Summary |
@@ -507,6 +515,21 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/operations/thresholds` | security operator, recent step-up | Changes only the measures named; null puts one back to its default. |
 | GET | `/api/operations/thresholds/history` | admin | Read only the last ten threshold events, on explicit operator request. |
 | GET | `/api/operations/topology` | admin | Every declared service (core.operations_catalogue) with its live or planned status, the edges between them, and the measured traffic on the API's outbound flows |
+
+## outside-guest
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/outside-guest/` | no session |  |
+| GET | `/api/outside-guest/fonts/antonio-latin.woff2` | no session |  |
+| GET | `/api/outside-guest/fonts/schibsted-grotesk-latin.woff2` | no session |  |
+| POST | `/api/outside-guest/{step}` | no session |  |
+
+## outside-sales
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/outside-sales` | signed in | Outside transactions by sale month, or one buyer's lifetime history in this dealership. |
 
 ## partner
 
@@ -639,6 +662,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/submissions/{sub_id}/market-values` | signed in | Only the car's market values, for the "Fetching" card's poll (#551): a few hundred bytes instead of the whole record every 3 s. get_submission's access check an |
 | POST | `/api/submissions/{sub_id}/market-values/refresh` | signed in | Trigger a Kredo Vehicle Values fetch — but ONLY when we don't already hold a successful snapshot. |
 | GET | `/api/submissions/{sub_id}/media` | signed in | A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the submitter's pictures (shown to every viewer, SD-7), with |
+| GET | `/api/submissions/{sub_id}/outside-confirmation` | signed in |  |
+| POST | `/api/submissions/{sub_id}/outside-confirmation` | signed in |  |
 | GET | `/api/submissions/{sub_id}/panel-photos` | signed in | Private links to inspection photos, keyed by body panel, for the submitting dealership and admins. |
 | GET | `/api/submissions/{sub_id}/people/{user_id}/photos/{digest}` | signed in, or a download grant for this path | A person's picture shown with a car (#585): its submitter's profile picture and cover photo (to every viewer of the car, SD-7), or the profile picture of a deal |
 | GET | `/api/submissions/{sub_id}/photos/{digest}` | signed in, or a download grant for this path | One display copy (#546), for an <img> with a photo grant (/media signs the link). The same access check as the record, on every request; a cover agent from anot |

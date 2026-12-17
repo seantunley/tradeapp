@@ -123,7 +123,7 @@ def fill(path):
         for prefix, rid in B_IDS.items():
             if path.startswith(prefix):
                 return rid
-        return {"dealership_id": "DB", "user_id": "ub", "dealer_id": "ub", "report_type": "kredo_cartrust",
+        return {"step": "exchange", "dealership_id": "DB", "user_id": "ub", "dealer_id": "ub", "report_type": "kredo_cartrust",
                 "index": "0", "invoice_id": "inv-b", "order_id": "vro-b", "vin": "WVWZZZ1KZAW000002"}.get(name, "x")
     return re.sub(r"{(\w+)(?::\w+)?}", one, path)
 
@@ -296,6 +296,9 @@ def test_no_dealer_reaches_another_dealers_data(monkeypatch):
     async def scenario(api, tokens, db):
         before = await snapshot_b(db)
         body, results = bodies(), []
+        body["PUT", "/api/external-dealers/{contact_id}"] = {
+            "name": "West Motors", "person": "Test Buyer", "email": "buyer@example.org",
+            "mobile": "0821234567", "permission": True, "version": "other"}
         for method, path in all_routes():
             if not path.startswith("/api/") or path.startswith("/api/admin") or "/partner/" in path:
                 continue

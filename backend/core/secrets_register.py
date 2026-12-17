@@ -268,6 +268,9 @@ ENTRIES: tuple = (
            "those too.",
            variables=("BULKSMS_TOKEN_ID", "BULKSMS_TOKEN_SECRET"), sealed=("notifications:bulksms",),
            provider="BulkSMS"),
+    _entry("outside-confirmation", "messages", "Outside purchase confirmation key",
+           "Signs buyer links and temporary sessions. Rotation ends outstanding links and sessions.",
+           ("railway",), _NEW_KEY, variables=("OUTSIDE_CONFIRMATION_SECRET",)),
     _entry("resend", "messages", "Resend API key",
            "Sends the older emails that have not moved to the notification layer yet (#866 stage 4). Keep it until "
            "then.",
@@ -537,6 +540,9 @@ WORKER_NOT_SECRET = frozenset((
 _PLAIN_ADDRESSES = {
     "ANDROID_STORE_URL": "the public store page",
     "IOS_STORE_URL": "the public store page",
+    "OUTSIDE_CONFIRMATION_ENABLED": "allow purchase confirmation requests",
+    "OUTSIDE_CONFIRMATION_ORIGIN": "isolated purchase confirmation website",
+    "OUTSIDE_REGISTRATION_ENABLED": "offer dealer registration after a confirmed purchase",
     "APP_BASE_URL": "the public address of the web app",
     "PUBLIC_BASE_URL": "the public address of the web app",
     "PUSH_IMAGE_URL": "a public image",

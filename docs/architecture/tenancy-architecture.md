@@ -257,6 +257,12 @@ The initial home dealership determines lock order only. The locked user row must
 
 `tenancy.WRITE_COLLECTIONS` includes `audit_events`, so `write_guard` opens the trail before its transaction and the named events written inside it commit with the dealer's change. The reach check and the dealership lock are unchanged.
 
+## Outside sales in All dealerships (#991)
+
+A group manager can view cars across the group, but each buyer directory belongs to one dealership. The desktop and phone vehicle screens pass the submission's dealership to [the status card and buyer picker](../../mobile/src/redesign/ExternalDealers.tsx). Only in All dealerships do these reads set X-Dealership-Id explicitly. Switching cars discards the previous dealership's directory results. The standalone directory and report still require a single selection.
+
+The header selects a dealership within the manager's current reach. The server rejects an unscoped group read and checks group membership again on each request. [Integration tests](../../backend/tests_docstore/test_outside_sales.py) cover reading both endpoints, reopening the sale and losing access after removal from the group.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -294,3 +300,4 @@ The initial home dealership determines lock order only. The locked user row must
 | 2026-12-16 | 3.25 | A first dealership is not linked when an identity value fails verification; every identity field is matched (#363 review). Only the record identity section was checked. |
 | 2026-12-16 | 3.26 | write_guard opens the audit table for named events (#326). Only this section was checked. |
 | 2026-12-16 | 3.27 | Reply and resume links carry no dealer rights (#724, #727). Only that paragraph was checked. |
+| 2026-12-17 | 3.28 | Reviewed vehicle-specific buyer reads and group membership checks for outside sales (#991). |

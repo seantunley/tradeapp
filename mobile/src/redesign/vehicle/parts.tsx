@@ -5,6 +5,8 @@
 import React, { useState } from "react";
 import { Alert, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { reasons } from "../outsideMetrics";
+import { DirectoryList } from "../ExternalDealers";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { body, heading, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
@@ -178,24 +180,66 @@ export function CoverGauge({ x, compact }: { x: VehicleScreen; compact?: boolean
 }
 
 /** Deal done (app.js outcomeSheet) and No deal: the outcome saved as before (useOutcome), in the shared dialog. */
-export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title">; which: "sale" | "nodeal" | null; onClose: () => void }) {
+export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "outcome" | "title" | "sub">; which: "sale" | "nodeal" | null; onClose: () => void }) {
   const desk = useDesk();
   const o = x.outcome;
   // Not returned to the press: the dialog closes when the save answers, whichever layout is showing by then.
   const save = () => { void o.save().then((ok) => { if (ok) onClose(); }); };
+  const outside = o.chosen?.key === "outside";
+  const buyer = o.selection?.buyer;
+  const priceField = <Labelled label="Agreed price" style={{ marginTop: 12 }} hint={outside ? "Whole rand including VAT where applicable. Exclude separate fees." : "Change the price if you agreed a different amount."}>
+          <Field testID="agreed-price" prefix="R" value={o.final ? group(o.final) : ""} placeholder="Enter price" keyboardType="number-pad"
+            onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
+        </Labelled>;
+  const submit = (send: boolean) => { void o.saveOutside(send).then(ok => { if (ok) onClose(); }); };
   const btn = desk ? { minWidth: 140 } : null;
   return (
     <>
-      <Sheet open={which === "sale"} onClose={onClose} title="Close the trade" testID="sale-sheet" accent={C.green} icon="check"
-        actions={<>
+      <Sheet key={o.review ? "review" : "details"} open={which === "sale"} onClose={onClose} title={o.review ? "Review outside sale" : "Close the trade"} testID="sale-sheet" accent={C.green} icon="check"
+        actions={outside ? <>
+          {o.review ? <>
+            <Btn small label="Edit details" disabled={o.saving} onPress={() => o.setReview(false)} />
+            <Btn kind={o.selection?.enabled ? "ghost" : "success"} label={o.selection?.enabled ? "Save only" : "Save sale"} disabled={!o.saleReason || !o.canSave || o.saving || (o.outsideSale && !buyer)} onPress={() => submit(false)} />
+            {o.selection?.enabled ? <Btn kind="success" label="Save & send" disabled={!o.canSave || o.saving} onPress={() => submit(true)} testID="outside-send" /> : null}
+          </> : <Btn kind="success" block={!desk} label="Review sale" testID="outside-review" disabled={!o.saleReason || !o.canSave || o.saving || (o.outsideSale && !buyer)}
+              onPress={() => o.setReview(true)} />}
+        </> : <>
           <Btn kind="success" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
             onPress={save} disabled={!o.canSave || o.saving} testID="save-outcome" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
         <Text style={[TYPE.textMd, { color: C.sand }]}>{x.title}</Text>
-        <Text nativeID="buyer-label" style={sand}>Who bought it?</Text>
+        {o.review && outside ? <View style={{ gap: 14 }}>
+          <View style={{ padding: 14, borderWidth: 1, borderRadius: 12, borderColor: C.mist, backgroundColor: C.head, gap: 7 }}>
+          <Text style={sand}>Buying dealership</Text>
+          <Text style={[body(700), { fontSize: 19, color: C.white }]}>{buyer?.name || "Outside TradeApp · no contact"}</Text>
+          <Text style={sand}>Agreed sale price</Text>
+          <Text style={[body(700), { fontSize: 24, color: C.green }]}>{rand(o.final)}</Text>
+          </View>
+          <Text style={sand}>Reason · {o.saleReason}</Text>
+          {buyer ? <Text style={sand}>{buyer.person} · {buyer.email} · {buyer.mobile}</Text> : null}
+          <Text style={sand}>{o.outsideSale ? "Saving cancels the previous link. Any earlier reply stays in the record." : "Saving closes the open covers."}</Text>
+          <Text style={sand}>{o.selection?.enabled ? "If you send a request, the buyer will verify their mobile and enter the price independently. The link expires in 48 hours." :
+            buyer ? "Invitations are unavailable. You can save the buyer and request confirmation later." : "No invitation will be sent."}</Text>
+        </View> : <>
+        {!outside && <Text nativeID="buyer-label" style={[...sand, { marginVertical: 8 }]}>Who bought it?</Text>}
         {o.stale ? <Text testID="buyer-stale" role="alert" style={[TYPE.textSm, { color: C.amber }]}>The cover you picked is no longer open or has changed. Choose again.</Text> : null}
-        <View role="radiogroup" aria-labelledby="buyer-label" style={{ gap: 8 }}>
+        {outside ? <View style={{ gap: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={[TYPE.textMd, { color: C.green }]}>Outside TradeApp</Text>
+            {!o.outsideSale ? <Btn small label="Change" onPress={() => o.setDraft({ buyer: null, final: null })} /> : null}
+          </View>
+          {priceField}
+          <Text style={[body(600), { color: C.white }]}>Why did you sell outside TradeApp?</Text>
+          <Chips>{reasons.map(reason => <Chip key={reason} label={reason} on={o.saleReason === reason}
+            onPress={() => o.setSaleReason(reason)} />)}</Chips>
+          {!buyer && !o.outsideSale && <Text style={sand}>Link a buyer for confirmation and purchase history, or review the sale without one.</Text>}
+          {buyer ? <View style={[s.choice, { borderColor: C.green, backgroundColor: C.greenTint }]}>
+            <View style={{ flex: 1 }}><Text style={[TYPE.textMd, { color: C.white }]}>{buyer.name}</Text>
+              <Text style={sand}>{buyer.person} · {buyer.email}</Text></View>
+            <Btn small label="Change buyer" onPress={() => o.select(null)} />
+          </View> : <DirectoryList vehicleDealershipId={x.sub?.dealership_id} pick={(b, enabled) => o.select({ buyer: b, enabled })} />}
+        </View> : <View role="radiogroup" aria-labelledby="buyer-label" style={{ gap: 8 }}>
           {o.options.map((b) => {
             const on = b.key === o.chosen?.key;
             return (
@@ -211,11 +255,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
               </Pressable>
             );
           })}
-        </View>
-        <Labelled label="Agreed price" hint="Change the price if you agreed a different amount.">
-          <Field testID="agreed-price" prefix="R" value={o.final ? group(o.final) : ""} placeholder="Enter price" keyboardType="number-pad"
-            onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
-        </Labelled>
+        </View>}
+        {!outside && priceField}
+        </>}
       </Sheet>
       <Sheet open={which === "nodeal"} onClose={onClose} title={SUBMISSION_STATUS.nodeal.label} testID="nodeal-sheet" accent={C.amber} icon="info"
         actions={<>
@@ -223,8 +265,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>
         <Text style={[TYPE.textMd, { color: C.sand }]}>{`What happened with the ${x.title}?`}</Text>
+        <Text style={sand}>If your dealership bought the car, choose Deal done to record stock or an outside sale.</Text>
         <View role="radiogroup" aria-label="What happened">
-          <Chips>{NO_DEAL_REASONS.map((r) => <Chip key={r} label={r} on={o.draft.reason === r} onPress={() => o.setDraft({ outcome: "nodeal", reason: r })} testID={`reason-${r}`} />)}</Chips>
+          <Chips>{NO_DEAL_REASONS.filter(r => r !== "Kept it for stock").map((r) => <Chip key={r} label={r === "Sold to a dealer elsewhere" ? "Customer sold elsewhere" : r} on={o.draft.reason === r} onPress={() => o.setDraft({ outcome: "nodeal", reason: r })} testID={`reason-${r}`} />)}</Chips>
         </View>
       </Sheet>
     </>

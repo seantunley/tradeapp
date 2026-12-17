@@ -181,3 +181,11 @@ The running-cost refresh no longer reads Vercel's billing export: one less suppl
 | 2026-12-16 | 3.9 | Legacy dealer link at startup skips a dealer whose stored ID number fails verification (#363 review). |
 | 2026-12-16 | 3.10 | Background photo uploads retry after a definite refusal (#1023). Only that section was checked. |
 | 2026-12-16 | 3.11 | Vercel cost and release reads removed (#1265). Only this section was checked. |
+
+## External dealer confirmations (#991)
+
+The outside_purchase outbox channel carries a submission ID and a random request ID. The worker rechecks the active sale and destination before deriving the link signature. It supplies the same provider idempotency key across retries and only records acceptance on a successful provider response. SMS runs after a user gesture and a committed quota claim, outside the database lock.
+
+The daily access_request_retention job also deletes outside_limits rows whose newest attempt has left the rolling 24-hour window. This runs after the access request transaction and leaves email suppressions intact.
+
+See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
