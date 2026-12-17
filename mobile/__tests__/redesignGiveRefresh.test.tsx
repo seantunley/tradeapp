@@ -267,6 +267,24 @@ describe("Give cover refresh", () => {
     expect(result.current.counts.waiting).toBe(2);
   });
 
+  it("loads Saved on demand and ignores a late continuation from another dealership", async () => {
+    const { result, rerender } = await renderHook(() => useGiveCover());
+    await answer("one", { saved_ids: ["outside"], next_start: 40 });
+    expect(mockReplies).toHaveLength(0);
+    await act(async () => { result.current.setSavedOnly(true); });
+    expect(mockReplies).toHaveLength(1);
+    const saved = mockReplies.shift()!;
+    expect(saved.path).toBe("/api/cover/submissions?worklist=1&saved_only=1&window=40");
+    expect(result.current.fetching).toBe(true);
+    mockActing = "another-dealer";
+    await rerender({});
+    await answer("two");
+    await act(async () => { saved.resolve({ submissions: [{ id: "outside" }] }); });
+    expect(result.current.fetching).toBe(false);
+    expect(result.current.listedCar("outside")).toBeUndefined();
+    expect(result.current.listedCar("two-w")).toBeDefined();
+  });
+
   it("says when the server cut a list at its limit", async () => {
     const { result } = await renderHook(() => useGiveCover());
     await answer("big", { truncated: true, limit: 500 });
