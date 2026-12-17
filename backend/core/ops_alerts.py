@@ -23,7 +23,7 @@ CONFIRM = 2  # distinct consecutive readings that must agree before an incident 
 CERT_FRESH = 2 * 3600  # seconds a certificate reading stays usable
 EVIDENCE_FRESH = 900  # seconds after which an unrepeated reading no longer counts towards opening or closing
 FRESH_FOR = {"certificates": CERT_FRESH, **{
-    "backup_" + k: 1800 for k in ("db", "ops", "billing", "redis", "web", "points")
+    "backup_" + k: 1800 for k in ("db", "ops", "billing", "redis", "web", "web_verify", "points")
 }, "backup_preflight": 21900, "backup_kit": 7200, "backup_spend": 46800, "backup_storage": 46800, "backup_journal": 7200}  # measures read less often than every few minutes keep evidence longer
 
 
@@ -141,7 +141,7 @@ def evaluate(*, db: dict, api: dict, probes: list[dict], jobs: list[dict], flows
 class Evidence:
     """Opens an incident only after CONFIRM distinct failing readings in a row, and confirms it cleared only after
     CONFIRM distinct good readings in a row. A reading seen again (the same observation) doesn't count twice; a
-    service with no reading keeps its count except for the jobs sampled on every pass."""
+    service with no reading keeps its count except for jobs and frontend recovery checks."""
 
     def __init__(self, needed: int = CONFIRM) -> None:
         self.needed = needed
@@ -159,11 +159,10 @@ class Evidence:
 
     def update(self, incidents: list[dict], clear: dict[str, str]) -> tuple[list[dict], list[str]]:
         """(the incidents confirmed open, the services confirmed clear)."""
-        # Every pass samples all local jobs. Missing, disabled or unknown breaks
-        # the streak for that job, including between two successful readings.
+        # Unknown or in-progress work cannot bridge two good samples.
         observed = clear.keys() | {i["service"] for i in incidents}
         for key in list(self.state):
-            if key.startswith(JOB_PREFIX) and key not in observed:
+            if (key.startswith(JOB_PREFIX) or key in ("backup_web", "backup_web_verify")) and key not in observed:
                 del self.state[key]
         confirmed = [i for i in incidents if self._see(i["service"], "failing", i["observation"]) >= self.needed]
         cleared = [s for s, obs in clear.items() if self._see(s, "clear", obs) >= self.needed]

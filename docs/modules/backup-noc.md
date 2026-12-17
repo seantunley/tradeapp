@@ -144,6 +144,12 @@ Daily size and object counts each have a 72-hour window. A successful request re
 
 Use the fixed source recheck for supported readers. Each read can incur provider request costs. The poll refreshes stored evidence, never the collector heartbeat. Research a stale collector independently. To check a newer frontend archive, open Development frontend recovery on main, choose verify and latest, then recheck web receipts. Match commit, digest and success before relying on the release. Deployment is separate. Only a recently authenticated security operator can see a registered reader repair plan. Reverting the client removes these controls. Revert the server only after removing source-specific clients to prevent a legacy general check being mistaken for a source refresh.
 
+### Frontend archive and restore evidence (#1294)
+
+A successful archive confirms that the release was copied and read back. It can clear an archive incident even while **Latest build awaits a restore test** remains visible. Only a passing test for the same commit and digest within eight days confirms recovery readiness. A missing, older or mismatched test cannot resolve a previous test failure. A failed isolated deployment stays a drill warning.
+
+If Operations shows an earlier failure, compare **Last observed** with the archive time in Backup diagnostics. Recheck the web receipts. The collector normally checks every 15 minutes. Two distinct successful observations resolve the corresponding incident automatically. Refreshing the screen only retrieves the stored readings. Keep the last tested release available until verification succeeds.
+
 ## Verification and history
 
 16 December 2026. Removed the retired deployment inventory from polling, status and alerts (#1174). The eight active coverage rows are unchanged. Photos and documents show the source and destination. The offsite archive includes brand assets, which are excluded from the standby mirror. While waiting for daily storage samples, the chart shows the last retention scan separately. Its archive and standby counts exclude some bucket overhead and must never fill missing CloudWatch samples.

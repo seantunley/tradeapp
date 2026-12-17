@@ -48,6 +48,14 @@ export const RUNBOOKS: Runbook[] = [
     "Check the transport result for the affected API server. Distinguish an unmeasured connection from failed verification.",
     "Escalate failed verification to the database owner. Check the endpoint, trust chain and hostname without relaxing verification.",
     "Confirm a new verified encrypted connection from the affected server." ] },
+  { id: "web-archive", title: "Frontend recovery copy", seen: "Archive failed or its receipt is missing", view: "protection", steps: [
+    "Open backup diagnostics and recheck Frontend recovery. Compare the archive time and build with the last successful publication.",
+    "If the archive failed, check the archive job in GitHub Actions. Keep the last tested copy. A pending restore test is a separate check.",
+    "Two separate successful archive readings clear this incident. A dashboard refresh alone cannot confirm recovery." ] },
+  { id: "web-verify", title: "Frontend restore test", seen: "Restore test failed or did not finish", view: "protection", steps: [
+    "Open backup diagnostics and compare the latest archive with the restore test. Check the last run before retrying.",
+    "After fixing the failed step, run Development frontend recovery on main with verify and latest. Leave deploy unselected.",
+    "Two separate readings must confirm a recent passing test for the same build and digest." ] },
   { id: "backup", title: "Backup missed or old", seen: "Backups: last good backup older than its schedule", view: "protection", steps: [
     "Open Encryption & backups and distinguish a missing status report from a failed copy. Compare the copy time with the last verified recovery point.",
     "Keep the last good copy. Ask the backup owner to check the reported stage, source read access and task schedule before rerunning the affected job.",
@@ -96,6 +104,7 @@ export const RUNBOOKS: Runbook[] = [
 
 /** The runbook for an incident's service (operations snapshot service ids). */
 const services: Record<string, string> = {
+  backup_web: "web-archive", backup_web_verify: "web-verify",
   database: "database", database_tls: "tls", database_pool: "pool", certificates: "certificate", disk: "capacity",
   heartbeat: "heartbeat", api: "api", background_jobs: "jobs", replication: "failover", secondary_host: "failover",
   backups: "backup", email: "email", push: "email", storage: "storage", webhooks: "webhooks",

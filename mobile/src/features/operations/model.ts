@@ -206,14 +206,19 @@ function jobDetails(i: StoredIncident, data?: Snapshot) {
   return { service: "background_jobs", jobId, jobState, title: titles[jobState], message };
 }
 
+export const isWebRecovery = (service: string) => service === "backup_web" || service === "backup_web_verify";
+
 export function fromStored(i: StoredIncident, data?: Snapshot): Issue {
   const previous = i.service === "api" && i.handed_over_at && !i.resolved_at;
+  const pending = isWebRecovery(i.service) && !i.resolved_at && (i.handed_over_at || i.unconfirmed_since) &&
+    !data?.incidents.some(o => o.service === i.service && o.message === i.message);
   const last = parseTime(i.last_seen);
   return {
     key: i.id,
     service: i.service,
-    title: previous ? "API · previous server" : issueTitle(i.service, i.message),
-    message: previous ? "Last observed" + (last == null ? "" : " " + formatDateTime(last) + " SAST") +
+    title: pending ? (i.service === "backup_web" ? "Frontend archive" : "Frontend restore test") + " · awaiting confirmation"
+      : previous ? "API · previous server" : issueTitle(i.service, i.message),
+    message: previous || pending ? "Last observed" + (last == null ? "" : " " + formatDateTime(last) + " SAST") +
       " · " + i.message.replace(/^In the last minute[, ]*/i, "") : i.message,
     severity: i.severity,
     openedAt: parseTime(i.opened_at),

@@ -1,4 +1,4 @@
-import { formatClock, formatSpan, parseTime } from "../model";
+import { formatClock, formatSpan, isWebRecovery, parseTime } from "../model";
 import { runbookFor } from "../noc/runbooks";
 import { count, jobFailed, ms, names, type Frame, type Wall } from "./readings";
 
@@ -35,6 +35,8 @@ export function diagnosis(service: string, w: Wall): Guidance {
   if (!w.live) return result("Only the last known evidence is available.",
     w.held ? "Resume monitoring and check the server and time." : "Refresh and confirm that a new server reading arrives.",
     "Use recent successful activity to confirm recovery.");
+  if (isWebRecovery(service))
+    return result("This check covers website recovery. It does not establish a live site outage or a database backup failure.");
   if (service === "api") {
     const route = f.api?.slowest_route?.key;
     if (f.api?.isolated_slow && !f.api.errors) {

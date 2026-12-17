@@ -478,7 +478,9 @@ The existing recovery probe remains in Operations for continuity. The separate b
 
 ## Frontend archive incidents (#1176)
 
-`backup_web` uses a 30-minute window for the 15-minute collector. Operations requires two distinct failures to open and two distinct healthy readings to clear. Re-reading the same receipt snapshot cannot advance the counter. Trouble on the isolated drill site stays in the Backup NOC.
+The [backup collector](../../backend/core/backup_monitor.py) reports archive health under the existing `backup_web` key and restore evidence under `backup_web_verify` (#1294). Both use a 30-minute window for the 15-minute collector. Two distinct failures open an incident and two distinct successes clear it. Repeated snapshots do not advance the count. An unknown result breaks the relevant streak. A replacement server can resolve a handed-over archive incident through the normal shared incident lifecycle, including one resolution event.
+
+The Operations wall dates an earlier report awaiting confirmation and directs operators to the shared Backup diagnostics. The archive check can pass while restore proof is outstanding. The restore incident requires a passing test for the same commit and digest within eight days. A test still running after 20 minutes without a final receipt is a failure. The isolated drill stays in the Backup NOC. None of these signals measures live site availability.
 
 ## Desktop investigation views · #1180
 
