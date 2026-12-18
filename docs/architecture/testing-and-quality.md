@@ -409,7 +409,7 @@ Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_
 
 ## Web export check (#1171, in review)
 
-The required `mobile` job in [ci.yml](../../.github/workflows/ci.yml) runs `yarn build:web`, checks the exported scanner WASM, measures the bundle and validates the Cloudflare asset policy before publication.
+The `mobile-build` job in [ci.yml](../../.github/workflows/ci.yml), whose result the required `mobile` check reads (#1310), runs `yarn build:web`, checks the exported scanner WASM, measures the bundle and validates the Cloudflare asset policy before publication.
 
 The `changes` job checks the [mobile tree](../../.github/scripts/web-export-needed.sh), the Cloudflare web directory and the CI workflow. PRs skip export only when all three are unchanged. Moving files out of the mobile tree triggers export. A failed comparison, a push to main or a manual run also triggers export. [The tests](../../.github/scripts/web-export-needed.test.mjs) cover the mobile path checks.
 
@@ -473,6 +473,23 @@ Each shard uses its own loopback port for Redis as well as Postgres.
 On pull requests, the four backend shards and the app job run on the self-hosted runner `tradeapp-pc` when the repository variable `CI_RUNNER` is set, and on GitHub's runners when it isn't. `main` pushes and dispatches always run on GitHub, because their results gate the deploys and their app job builds the web release ([deployment reference](deployment-and-release.md#self-hosted-ci-runner-owner-17-december-2026)). The tests, commands and pass rules are the same on both. Two differences matter when reading a result:
 - **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
+- **Speed gates run on GitHub, always (#1324):** `test_dealer_latency.py` and `test_market_snapshots.py` assert wall-clock limits (p95 under 300 ms), which a loaded PC misses with no code change. They run in a fifth matrix shard, `latency`, pinned to `ubuntu-latest` on pull requests too, one file at a time; the four numbered shards skip them. It costs about 2 to 3 GitHub minutes per push.
+
+## Only the cheap gates on a draft pull request (#1310)
+
+A batch PR collects many small fixes, and each push used to run every check. While a pull request is a draft, the CI, documentation, container, schema-migration and recovery-image workflows skip their test, build and audit jobs. Each of those workflows also runs on `ready_for_review`, so marking the PR ready runs the full set once on its head, and every push after that runs them as before. Pushes to `main`, manual runs and the merge queue are unchanged.
+
+What does run on a draft:
+
+- **`secrets`**, as usual, so a leaked key is still caught as soon as it is pushed.
+- **The three required summary jobs: `backend`, `mobile` and `documentation-governance`.** They run under their real names on every pull request event and, on a draft, fail at once with "Draft pull request: the full checks run when it is marked ready". A job skipped by its condition would count as a passing required check, so they never skip. A draft's commit therefore never carries a passing required check: the PR shows these three as failed until it is marked ready.
+- **On `converted_to_draft` too.** Converting a ready PR back to a draft runs them again on the same commit, so an earlier pass there is replaced by the failure at once. Only a run on a ready PR, after the real jobs it reads have passed, turns them green again.
+
+On a ready PR each summary job reads the real results: `backend` reads the shards, `mobile` reads the `mobile-build` job (a docs-only change passes both without the heavy work), and `documentation-governance` reads `validate`. A cancelled or failed ready run leaves them failed. If the `ready_for_review` event is lost (GitHub sometimes drops pull request events), the draft failures stay, which blocks the merge; dispatch `ci.yml` and `container.yml` on the branch as for any dropped event.
+
+The other checks (`audit-python`, `audit-mobile`, schema migration, container, recovery image) are not required by the ruleset. On a draft they show as skipped, and marking the PR ready runs them again on its head, so the merge rule's "green CI on the reviewed head" reads their fresh results.
+
+A draft push costs `secrets` plus three one-minute summary jobs on GitHub's runners.
 
 ## Dealer API latency checks (#1306)
 

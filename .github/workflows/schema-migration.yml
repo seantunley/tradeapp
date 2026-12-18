@@ -10,7 +10,7 @@ name: Schema migration
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]  # a draft runs no checks until it is ready (#1310)
 
 permissions:
   contents: read
@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   schema-migration:
+    if: ${{ github.event.pull_request.draft != true }}  # a draft runs no checks; marking it ready runs them (#1310)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

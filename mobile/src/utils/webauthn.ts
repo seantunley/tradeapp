@@ -46,5 +46,30 @@ export async function getPasskey(o: any) {
   };
 }
 
-/** The browser's "cancelled / timed out" error, which needs no error message. */
+/** The browser's "cancelled / timed out" error, which needs no error message. Browsers give the same answer when the
+ *  device has no passkey for the site, on purpose, so the two can't be told apart. */
 export const passkeyCancelled = (e: any) => e?.name === "NotAllowedError" || e?.name === "AbortError";
+
+/** Creating a passkey this device already holds for the account (the server lists existing ones to exclude). */
+export const passkeyAlreadyHere = (e: any) => e?.name === "InvalidStateError";
+
+/** A built-in authenticator (Face ID, fingerprint, Windows Hello, screen lock), not only a security key. */
+export async function platformPasskeys(): Promise<boolean> {
+  if (!passkeysAvailable()) return false;
+  try {
+    return !!(await (window as any).PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.());
+  } catch {
+    return false;
+  }
+}
+
+/** A plain name for the passkey this device makes, shown in Profile's list ("iPhone", "Windows computer"). */
+export function deviceName(agent: string = typeof navigator === "undefined" ? "" : navigator.userAgent): string {
+  if (/iPhone/.test(agent)) return "iPhone";
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && typeof navigator !== "undefined" && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Android/.test(agent)) return /Mobile/.test(agent) ? "Android phone" : "Android tablet";
+  if (/Macintosh|Mac OS X/.test(agent)) return "Mac";
+  if (/Windows/.test(agent)) return "Windows computer";
+  if (/CrOS/.test(agent)) return "Chromebook";
+  return "This device";
+}

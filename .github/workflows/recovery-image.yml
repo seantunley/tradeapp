@@ -2,6 +2,7 @@ name: Recovery image rehearsal
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]  # a draft runs no checks until it is ready (#1310)
     paths:
       - '.github/workflows/recovery-image.yml'
       - 'infrastructure/recovery/Dockerfile*'
@@ -20,6 +21,7 @@ concurrency:
 
 jobs:
   rehearsal:
+    if: ${{ github.event.pull_request.draft != true }}  # a draft runs no checks; marking it ready runs them (#1310)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
