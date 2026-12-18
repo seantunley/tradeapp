@@ -16,7 +16,7 @@ TEXT = {
     "claude-haiku-5-5": (.10, .01, .50, .125, .20),
 }
 COUNTS = ("input", "cached", "output", "write5", "write60")
-PURPOSES = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb", "licence_disc")
+PURPOSES = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb", "licence_disc", "inspection_conditions", "inspection_photo")
 _current = contextvars.ContextVar("cost_capture", default=None)
 log = logging.getLogger(__name__)
 
