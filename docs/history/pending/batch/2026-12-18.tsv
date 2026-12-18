@@ -4,3 +4,4 @@ docs/architecture/testing-and-quality.md	| 2026-12-18 | {version} | Run the raw-
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Vehicle page Condition & recon: no edit buttons; unseen cars show only Subject to View (#1330). |
 docs/architecture/workflow-architecture.md	| 2026-12-18 | {version} | Covering dealers and the shared link get the unseen flag, for "Subject to View" (#1330). |
 docs/architecture/notifications-architecture.md	| 2026-12-18 | {version} | Phone alert centre padded by the safe-area insets so its header clears the status bar (#1336). |
+docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Deal log label for a change of days reads "Open for covers until" (#1339). |
