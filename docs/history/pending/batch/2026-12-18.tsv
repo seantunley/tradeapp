@@ -8,3 +8,7 @@ docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Deal log label 
 docs/architecture/security-architecture.md	| 2026-12-18 | {version} | Share links: "open for covers" wording replaces "live feed" (#1339). |
 docs/modules/cover-picks.md	| 2026-12-18 | {version} | Dealer wording "open for covers"; desktop back button "All vehicles" (#1339). |
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Phone sections: mint open state, gunmetal card, 0.6s reveal; fact blocks replace Identity & mileage (#1342). |
+
+docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Scoped iOS selection and callout styles to Give Cover picker gestures (#1341). |
+docs/modules/cover-picks.md	| 2026-12-18 | {version} | Documented Hold to pass during bubble replacement and catalogue search (#1341). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Explained how make slots preserve the active web gesture during replacement (#1341). |

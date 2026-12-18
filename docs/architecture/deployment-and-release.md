@@ -232,6 +232,8 @@ Deploy the [API](../../backend/routes/submissions.py) before enabling newly buil
 backend release, variable or migration. `mobile/__tests__/pwa.test.tsx` checks the ring and keeps the file under 10 000
 bytes. To roll back, redeploy the previous web build.
 
+The same stylesheet prevents text selection, image dragging and iOS callouts on the Give Cover bubble area and make rows (#1341). The selectors rely on the web render of `pick-area` and `make-row-*`. If those identifiers change, update the selectors and check a long press in the installed app and Safari.
+
 ## Content-hashed public media (#1109)
 
 `mobile/public/media/` holds the shared page's introduction video, captions and poster. Each name ends in the first
