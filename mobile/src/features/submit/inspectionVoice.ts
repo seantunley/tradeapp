@@ -2,7 +2,7 @@
 import { apiFetch } from "@/src/api";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
-export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string) => void };
+export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string) => void; pauseForPhoto: () => boolean; resumeAfterPhoto: () => Promise<boolean> };
 
 class VoiceStartupError extends Error {}
 const permissionError = "Microphone access was blocked. Allow microphone access in your phone or browser settings, then try again.";
@@ -51,6 +51,8 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   let dc: RTCDataChannel | undefined;
   let closed = false, finalized = false, listening = false, acknowledging = false, stopping = false;
   let ticket: string | undefined;
+  let photoPaused = false;
+  let photoPauseTimer: ReturnType<typeof setTimeout> | undefined;
   let photoEvent = 0;
   let terminalMessage: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +60,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const cleanup = () => {
     if (closed) return;
     closed = true;
-    clearTimeout(timer); clearTimeout(deadline);
+    clearTimeout(timer); clearTimeout(deadline); clearTimeout(photoPauseTimer);
     local.abort();
     media?.getTracks().forEach(t => t.stop());
     dc?.close(); pc.close(); audio.pause(); audio.srcObject = null;
@@ -74,6 +76,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const stop = () => {
     if (closed || stopping) return;
     stopping = true;
+    clearTimeout(photoPauseTimer);
     media?.getTracks().forEach(t => t.stop());
     if (dc?.readyState === "open") {
       try { dc.send(JSON.stringify({ type: "session.close" })); } catch { ended(); return; }
@@ -82,7 +85,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     } else ended();
   };
   const resumeAudio = async () => {
-    if (closed || !audio.srcObject) return false;
+    if (closed || photoPaused || !audio.srcObject) return false;
     try { await audio.play(); if (!closed) onPlaybackBlocked(false); return !closed; }
     catch { if (!closed) onPlaybackBlocked(true); return false; }
   };
@@ -93,9 +96,11 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     pc.ontrack = e => {
       if (closed) return;
       audio.srcObject = e.streams[0] ?? new MediaStream([e.track]);
-      void resumeAudio();
+      if (!photoPaused) void resumeAudio();
     };
-    pc.onconnectionstatechange = () => { if (["failed", "closed", "disconnected"].includes(pc.connectionState)) ended(); };
+    pc.onconnectionstatechange = () => {
+      if (["failed", "closed"].includes(pc.connectionState) || (pc.connectionState === "disconnected" && !photoPaused)) ended();
+    };
     dc.onclose = () => ended();
     dc.onmessage = e => {
       if (closed) return;
@@ -160,6 +165,54 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
         dc.send(JSON.stringify({ type: "session.instructions.append", event_id: "inspection-photo-" + (++photoEvent), delegation_id: null, content: message.slice(0, 300) }));
       } catch { /* The on-screen photo workflow remains authoritative. */ } // silent-ok: A failed context update cannot accept a photo or break the local capture flow.
     };
-    return { stop, close: cleanup, isClosed: () => closed, resumeAudio, photoUpdate };
+    // An explicit photo picker may hide the PWA briefly. Keep this same paid session
+    // alive only while its microphone track sends silence and output is muted.
+    const pauseForPhoto = () => {
+      if (closed || stopping || !listening || photoPaused || !media) return false;
+      const tracks = media.getAudioTracks();
+      if (!tracks.length || tracks.some(track => track.readyState !== "live")) return false;
+      photoPaused = true;
+      tracks.forEach(track => { track.enabled = false; });
+      audio.muted = true;
+      // Independent of visibility events; the existing five-minute server cap still applies.
+      photoPauseTimer = setTimeout(stop, 60_000);
+      photoUpdate("The dealer opened the camera or gallery. Wait for the app's next photo status. Do not speak while the picker is open.");
+      return true;
+    };
+    const resumeAfterPhoto = async () => {
+      if (closed || stopping || !photoPaused || document.visibilityState !== "visible") return false;
+      // Mobile camera handoff sometimes causes a temporary ICE disconnect. Give the
+      // original connection a bounded chance to recover; never allocate another session.
+      const recovered = await new Promise<boolean>(resolve => {
+        const done = (ok: boolean) => {
+          clearTimeout(wait); pc.removeEventListener("connectionstatechange", check);
+          document.removeEventListener("visibilitychange", check);
+          local.signal.removeEventListener("abort", cancel); resolve(ok);
+        };
+        const cancel = () => done(false);
+        const check = () => {
+          if (closed || stopping || local.signal.aborted || document.visibilityState !== "visible" ||
+              ["failed", "closed"].includes(pc.connectionState)) { done(false); return; }
+          if (pc.connectionState === "connected" && dc?.readyState === "open") done(true);
+        };
+        const wait = setTimeout(cancel, 8000);
+        pc.addEventListener("connectionstatechange", check);
+        document.addEventListener("visibilitychange", check);
+        local.signal.addEventListener("abort", cancel, { once: true });
+        check();
+      });
+      const tracks = media?.getAudioTracks() ?? [];
+      if (!recovered || closed || stopping || local.signal.aborted || document.visibilityState !== "visible" ||
+          !tracks.length || tracks.some(track => track.readyState !== "live")) {
+        stop(); return false;
+      }
+      clearTimeout(photoPauseTimer);
+      photoPaused = false;
+      tracks.forEach(track => { track.enabled = true; });
+      audio.muted = false;
+      if (audio.srcObject) void resumeAudio();
+      return true;
+    };
+    return { stop, close: cleanup, isClosed: () => closed, resumeAudio, photoUpdate, pauseForPhoto, resumeAfterPhoto };
   } catch (error) { cleanup(); throw terminalMessage ? new VoiceStartupError(terminalMessage) : error; }
 }
