@@ -293,6 +293,12 @@ Shared market workers recheck the database switch and the lease before each auth
 
 The scheduler reuses searches an owning dealer opened in the past day for still-open cars, prioritising the oldest checks and grouping identical criteria within a pass. It runs every two hours from 05:00 to 19:00 SAST. Up to two distinct searches per pass share the existing site, global and job-user budgets, for a maximum of 16 scheduled searches per day. Dealer requests remain available overnight. A lease winner publishes to Redis before persisting the approved public projection. An audience-specific match is never reused across requests. No new source access is enabled.
 
+## Comparing repeated advert trims (#1317)
+
+Within one search the service compares each pair of advert and vehicle trim labels once. It still checks each advert’s fuel, transmission and vehicle attributes separately, including when two adverts use identical trim wording. Private comparisons never enter the public snapshot. The full result, wider matches and exact matches preserve the original advert order before summarising. Each narrower set is a subset of the one before it, so identical counts allow those sets to share read-only summary figures for the response. Similar matches keep their own figures.
+
+Compare mixed fuel and transmission results, conflicting body types and different derivatives against the same saved observation. Run the 200 concurrent indexed lookups with the original data and threshold. Expect less benefit from adverts with distinct trims. An uncached external search still depends on provider throughput.
+
 ## Revision history
 
 | Date | Version | Change |

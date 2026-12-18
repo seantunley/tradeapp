@@ -462,6 +462,10 @@ Single API defaults are one owner, embedded notifications and local limits. Appl
 
 `MARKET_LOCAL_READS` is a non-secret boolean switch, default `0`. Set `1` only with shared market dispatch and a prepared database. Active reads also require approved listing reads and storage. A disabled source or storage permission prevents local lookups. The process counts and connection envelope from #1304 remain in force.
 
+## Scope of comparison work (#1317)
+
+Each market search can reuse the comparison of two trim labels for its own result set. The temporary table of comparisons lives only for that call and is bounded by the number of adverts in the response. The same logic applies with local reads enabled or disabled. There is no new setting or shared storage. Existing permissions, provider budgets, expiry and the 300 ms indexed-read check remain in force.
+
 ## Revision history
 
 | Date | Version | Change |
