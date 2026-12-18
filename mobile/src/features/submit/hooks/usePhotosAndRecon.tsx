@@ -188,8 +188,11 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
       if (proposed.panel !== panel) return false;
       try {
         // Evidence consent is for the condition, not an unreviewed repair cost or reading.
-        const { recon_zar: _cost, tread_mm: _tread, ...condition } = proposed;
-        verified = validateInspectionMarks([condition])[0];
+        verified = validateInspectionMarks([{
+          panel: proposed.panel, state: proposed.state, additional_states: proposed.additional_states ?? [],
+          ...(proposed.other ? { other: proposed.other } : {}),
+          ...(proposed.note ? { note: proposed.note } : {}),
+        }])[0];
       } catch { return false; } // silent-ok: The guide shows the existing manual-edit fallback.
       if (verified.state === "No issues found") return false;
     }

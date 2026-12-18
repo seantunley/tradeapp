@@ -132,6 +132,14 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const damageChoice = damageCondition ?? damageSuggestion?.state ?? null;
   const evidenceCount = damagePanel ? photoSlots(damagePanel).filter(slot => !!vm.panelPhotos?.[slot]).length : 0;
   const nextRef = useRef(next);
+  useEffect(() => {
+    if (!summaryRequested) return;
+    const timer = setTimeout(() => {
+      setSummaryRequested(false);
+      setMessage("If the guide has not recapped, ask for a summary aloud or end voice to review.");
+    }, 20_000);
+    return () => clearTimeout(timer);
+  }, [summaryRequested]);
   useLayoutEffect(() => { nextRef.current = next; }, [next]);
   const photoKey = next?.key;
   const photoState = nextCheck?.status;

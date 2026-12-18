@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { Platform } from "react-native";
+import { useState } from "react";
+import type { MarkedPanel } from "@/src/features/submit/options";
 
 const mockCamera = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockLibrary = jest.fn<(...a: unknown[]) => Promise<unknown>>();
@@ -174,5 +176,52 @@ test("a dealership change while the quality check is pending discards the result
   const done = h.result.current.pickPhoto("front");
   await act(async () => { release(picked); await started; bumpAuthGeneration(); finish(null); await done; });
   expect(h.setPhotos).not.toHaveBeenCalled();
+  expect(mockUpload).not.toHaveBeenCalled();
+});
+
+/** Exercise actual evidence staging, not just the guide's modal callback. */
+async function evidenceForm(initialMarks: MarkedPanel[] = [], initialPhotos: Record<string,string> = {}) {
+  const epoch = { current: 0 };
+  const view = await renderHook(() => {
+    const [markedPanels, setMarkedPanels] = useState(initialMarks);
+    const [panelPhotos, setPanelPhotos] = useState(initialPhotos);
+    const hook = usePhotosAndRecon({ photos: {}, reconItems: [], markedPanels, setMarkedPanels,
+      panelPhotos, setPanelPhotos, formEpoch: epoch } as never);
+    return { ...hook, markedPanels, panelPhotos };
+  });
+  Object.defineProperty(Platform, "OS", { get: () => "web", configurable: true });
+  return { ...view, epoch };
+}
+const damage: MarkedPanel = { panel: "bonnet", state: "Scratches", microns: null, recon_zar: 1500 };
+test("guided damage evidence adds only the confirmed condition and uses the next unoccupied part slot", async () => {
+  const view = await evidenceForm([], { bonnet: "existing" });
+  const done = view.result.current.pickGuidedPartPhoto("bonnet", damage, "camera");
+  await act(async () => { release(picked); expect(await done).toBe(true); });
+  expect(view.result.current.markedPanels).toEqual([expect.objectContaining({ panel: "bonnet", state: "Scratches" })]);
+  expect(view.result.current.markedPanels[0].recon_zar).toBeUndefined();
+  expect(view.result.current.panelPhotos).toEqual({ bonnet: "existing", bonnet__2: "data:image/jpeg;base64,LATE" });
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  expect(mockCheck).not.toHaveBeenCalled();
+});
+test("guided evidence cancellation and stale form result do not mark, attach or upload", async () => {
+  const view = await evidenceForm();
+  let done = view.result.current.pickGuidedPartPhoto("bonnet", damage, "gallery");
+  await act(async () => { release({ canceled: true }); expect(await done).toBe(false); });
+  expect(view.result.current.markedPanels).toEqual([]);
+  expect(view.result.current.panelPhotos).toEqual({});
+  let finish!: (value: unknown) => void;
+  mockLibrary.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  done = view.result.current.pickGuidedPartPhoto("bonnet", damage, "gallery");
+  view.epoch.current += 1;
+  await act(async () => { finish(picked); expect(await done).toBe(false); });
+  expect(view.result.current.markedPanels).toEqual([]);
+  expect(view.result.current.panelPhotos).toEqual({});
+  expect(mockUpload).not.toHaveBeenCalled();
+});
+test("guided evidence refuses a mismatched part and full evidence slots without opening a picker", async () => {
+  const view = await evidenceForm([damage], { bonnet: "a", bonnet__2: "b", bonnet__3: "c" });
+  expect(await view.result.current.pickGuidedPartPhoto("bonnet", null, "camera")).toBe(false);
+  expect(await view.result.current.pickGuidedPartPhoto("left_front_door", damage, "camera")).toBe(false);
+  expect(mockCamera).not.toHaveBeenCalled();
   expect(mockUpload).not.toHaveBeenCalled();
 });
