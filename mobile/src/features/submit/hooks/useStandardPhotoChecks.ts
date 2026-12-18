@@ -69,11 +69,13 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
           }
           // Bounded per-form attempt history. Refuse further paid checks after 24 unique captures in a slot;
           // still accept photos manually. The backend has shared quotas and identical-input caching as well.
+          const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join("");
+          if (!current(job)) continue;
           const seen = attempted.current.get(key) ?? new Set<string>();
-          if (seen.has(uri) || seen.size >= 24) {
+          if (seen.has(digest) || seen.size >= 24) {
             publish(job, { uri, status: "unavailable", message: unavailableMessage }); continue;
           }
-          seen.add(uri); attempted.current.set(key, seen);
+          seen.add(digest); attempted.current.set(key, seen);
           timer = setTimeout(() => controller.abort(), REQUEST_MS);
           const res = await apiFetch("/api/inspection/photo/" + key, { method: "POST", generation: job.generation,
             signal: controller.signal, headers: { "Content-Type": "image/jpeg" }, body: blob });
