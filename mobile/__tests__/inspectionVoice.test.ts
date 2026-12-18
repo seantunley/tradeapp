@@ -105,6 +105,9 @@ describe("inspection voice browser transport", () => {
       expect(status.mock.calls.map(([state]) => state)).toEqual(["permission", "connecting", "waiting", "listening"]);
       connection.photoUpdate("The next required photo is rear.");
       expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.instructions.append", event_id: "inspection-photo-1", delegation_id: null, content: "The next required photo is rear." }));
+      b.emit("error", { error: { client_event_id: "inspection-photo-1" } });
+      expect(connection.isClosed()).toBe(false);
+      expect(status.mock.calls.at(-1)?.[0]).toBe("listening");
       connection.stop();
       b.emit("session.input_transcript.delta", { delta: "Final scratch", start_ms: 100, end_ms: 400 });
       expect(heard).toHaveBeenCalledWith("dealer", "Final scratch", { startMs: 100, endMs: 400 });

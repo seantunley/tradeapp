@@ -100,6 +100,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const lastPrepared = useRef("");
   const lastPhotoUpdate = useRef("");
   const overflow = useRef(false);
+  const stopIntent = useRef<"review" | "pause" | "none">("none");
   const current = () => !abort.current.signal.aborted && session.current === authGeneration() && form.current === vm.formEpoch.current;
   const next = nextRequiredPhoto(vm.photos);
   const nextCheck = next ? vm.photoCheckFor?.(next.key) : undefined;
@@ -124,13 +125,16 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     const cancel = () => { voice.current?.stop(); abort.current.abort(); voice.current?.close(); voice.current = null; };
     const changed = () => {
       cancel(); lock.current = false; setBusy(false); setStage(null); setStatus("idle");
-      fragments.current = []; transcriptRef.current = ""; editedPrefix.current = ""; guideTail.current = ""; lastPrepared.current = ""; overflow.current = false; extraction.current = false;
+      fragments.current = []; transcriptRef.current = ""; editedPrefix.current = ""; guideTail.current = ""; lastPrepared.current = ""; overflow.current = false; extraction.current = false; stopIntent.current = "none";
       setTranscript(""); setGuide(""); setMarks(null); setUnresolved([]); setPreparing(false); setPhotoOpen(false); setApplied(false); setTranscriptLimit(false); setMessage(""); setPlaybackBlocked(false); setAvailability("loading");
     };
     const hidden = () => {
       if (document.visibilityState !== "hidden") return;
-      if (voice.current) { setStatus("ending"); voice.current.stop(); }
-      else if (lock.current) {
+      if (voice.current) {
+        // Camera/gallery and ordinary backgrounding stop microphone audio without triggering paid extraction.
+        if (stopIntent.current !== "review") stopIntent.current = "pause";
+        setStatus("ending"); voice.current.stop();
+      } else if (lock.current) {
         cancel(); abort.current = new AbortController(); lock.current = false;
         setBusy(false); setStatus("idle"); setMessage("Voice paused when the app went into the background. Start again when ready.");
       }
@@ -155,7 +159,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     checkAvailability();
   };
   const close = () => {
-    if (voice.current) { setStatus("ending"); voice.current.stop(); return; }
+    if (voice.current) { stopIntent.current = "review"; setStatus("ending"); voice.current.stop(); return; }
     if (preparing || lock.current) { setMessage("Please finish or cancel the current inspection action first."); return; }
     // Collapse the guide, but retain the observations and proposals for this form.
     setPhotoOpen(false); setStage(null); setStatus("idle"); setPlaybackBlocked(false);
@@ -166,7 +170,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     if (availability !== "enabled") { setMessage("Voice guidance is not available. Continue manually."); return; }
     if (overflow.current) { setMessage("Your observations are at the review limit. Apply or correct them before starting again."); return; }
     lock.current = true; setBusy(true); setStatus("permission"); setMessage(""); setPlaybackBlocked(false);
-    voiceSequence.current += 1; guideTail.current = ""; lastPhotoUpdate.current = ""; photoCue.current = "";
+    voiceSequence.current += 1; guideTail.current = ""; lastPhotoUpdate.current = ""; photoCue.current = ""; stopIntent.current = "none";
     const signal = abort.current.signal;
     try {
       const sequence = voiceSequence.current;
@@ -185,7 +189,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         fragments.current.push(fragment);
         const full = [editedPrefix.current, formatInspectionConversation(fragments.current)].filter(Boolean).join("\n");
         if (full.length > INSPECTION_TRANSCRIPT_MAX || fragments.current.length > 2000) {
-          fragments.current.pop(); overflow.current = true; setTranscriptLimit(true);
+          fragments.current.pop(); overflow.current = true; setTranscriptLimit(true); stopIntent.current = "review";
           setMessage("Observation review limit reached. Voice is ending so you can review the captured findings.");
           if (voice.current) { setStatus("ending"); voice.current.stop(); }
           return;
@@ -198,8 +202,12 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         if (detail) setMessage(detail);
         if (state === "ended" || state === "unconfirmed") {
           voice.current = null; setPlaybackBlocked(false);
-          if (transcriptRef.current.trim() && fragments.current.some(f => f.speaker === "dealer" && f.delta.trim()))
+          const intent = stopIntent.current;
+          stopIntent.current = "none";
+          if (intent === "review" && transcriptRef.current.trim() && (editedPrefix.current.trim() || fragments.current.some(f => f.speaker === "dealer" && f.delta.trim())))
             void prepareObservations(transcriptRef.current, false);
+          else if (intent === "pause") setMessage("Voice paused for your phone activity. Observations are retained. Continue taking photos, then finish and review.");
+          else if (transcriptRef.current.trim()) setMessage("Voice stopped. Your observations are retained; prepare them for review when ready.");
         }
       }, blocked => { if (!signal.aborted && current()) setPlaybackBlocked(blocked); });
       if (!current() || signal.aborted) { conn.stop(); conn.close(); }
@@ -214,7 +222,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     } finally { if (!signal.aborted && current()) { lock.current = false; setBusy(false); } }
   };
   const endVoice = () => {
-    if (voice.current) { setStatus("ending"); voice.current.stop(); }
+    if (voice.current) { stopIntent.current = "review"; setStatus("ending"); voice.current.stop(); }
     else {
       abort.current.abort(); abort.current = new AbortController(); lock.current = false;
       setStatus("idle"); setBusy(false); setPlaybackBlocked(false); setMessage("Connection cancelled. You can start again.");
@@ -244,6 +252,12 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     }
   }
   const extract = () => { void prepareObservations(transcriptRef.current, true); };
+  const finishPhotos = () => {
+    setPhotoOpen(false);
+    if (next) return;
+    if (voice.current) { stopIntent.current = "review"; setStatus("ending"); voice.current.stop(); }
+    else if (!lock.current && transcriptRef.current.trim()) void prepareObservations(transcriptRef.current, false);
+  };
   const changeTranscript = (value: string) => {
     transcriptRef.current = value;
     // Keep edited speaker labels intact; never turn the guide's suggestions into dealer evidence.
@@ -361,9 +375,9 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
               {nextCheck ? <Text accessibilityLiveRegion="polite" style={[s.hint, { color: nextCheck.status === "rejected" || nextCheck.status === "duplicate" ? C.red : MINT }]}>{nextCheck.message}</Text> : null}
               <GuideButton primary icon="camera" label="Take photo" testID="inspection-photo-camera" onPress={() => { void vm.pickPhoto(next.key, "camera", true); }} disabled={nextCheck?.status === "checking"} />
               <GuideButton icon="gallery" label="Choose from gallery" testID="inspection-photo-gallery" onPress={() => { void vm.pickPhoto(next.key, "gallery", true); }} disabled={nextCheck?.status === "checking"} />
-              <Text style={s.hint}>Use landscape. A rejected image stays on this view. If the camera backgrounds the app, restart voice afterwards.</Text>
+              <Text style={s.hint}>Use landscape. A rejected image stays on this view. If the camera backgrounds the app, your observations are kept. Complete the photos before reviewing; restart voice only if needed.</Text>
             </> : <Text style={s.mintText}>All required photographs are present. Return to review your inspection.</Text>}
-            <GuideButton label={next ? "Continue inspection" : "Done"} onPress={() => setPhotoOpen(false)} />
+            <GuideButton label={next ? "Continue inspection" : "Finish photos and review"} onPress={finishPhotos} />
           </View>
         </ScrollView>
       </View>

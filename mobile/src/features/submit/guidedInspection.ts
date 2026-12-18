@@ -96,7 +96,7 @@ export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]
 }
 /** Only a request for the current known slot can open the photo card. Never executes the camera. */
 export function requestsPhoto(text: string, slot: PhotoKey): boolean {
-  const label: Record<PhotoKey,string> = { front_quarter: "front(?: three)?[ -]quarter", front: "front", driver_side: "driver(?:'s|s)? side", passenger_side: "passenger(?:'s|s)? side", rear: "rear", interior: "interior" };
+  const label: Record<PhotoKey,string> = { front_quarter: "front(?: three)?[ -]quarter", front: "front", driver_side: "driver(?:['’]s|s)? side", passenger_side: "passenger(?:['’]s|s)? side", rear: "rear", interior: "interior" };
   return new RegExp("\\b(?:please\\s+)?(?:take|capture)\\s+(?:the|a)\\s+" + label[slot] + "\\s+(?:photo(?:graph)?|picture)\\b", "i").test(text);
 }
 

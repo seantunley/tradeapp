@@ -6,3 +6,7 @@ docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Preserve c
 docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Preserve compatible existing panel findings, conflict review and transcript bounds (#1356). |
 docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Preserve compatible existing panel findings, conflict review and transcript bounds (#1356). |
 docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Preserve compatible existing panel findings, conflict review and transcript bounds (#1356). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Avoid repeated extraction on camera/background, preserve voice on context errors and combine duplicate findings (#1356). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Avoid repeated extraction on camera/background, preserve voice on context errors and combine duplicate findings (#1356). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Avoid repeated extraction on camera/background, preserve voice on context errors and combine duplicate findings (#1356). |
+docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Avoid repeated extraction on camera/background, preserve voice on context errors and combine duplicate findings (#1356). |

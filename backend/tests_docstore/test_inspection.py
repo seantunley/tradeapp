@@ -102,3 +102,17 @@ def test_condition_result_preserves_detailing_and_body_panels_when_another_obser
     assert {m["panel"] for m in result["marks"]} == {"left_front_door", "detail_valet", "detail_other"}
     assert next(m for m in result["marks"] if m["panel"] == "detail_valet")["note"] == "Full interior clean"
     assert len(result["unresolved"]) == 2
+
+def test_condition_result_combines_compatible_duplicate_parts_without_overwriting_conflicts():
+    result = inspection.condition_result({"marks": [
+        {"panel": "left_front_door", "state": "Scratches", "recon_zar": 400},
+        {"panel": "left_front_door", "state": "Dents"},
+        {"panel": "left_front_door", "state": "Scratches", "recon_zar": 900},
+        {"panel": "detail_polish", "state": "Required"},
+    ], "unresolved": []})
+    door = next(m for m in result["marks"] if m["panel"] == "left_front_door")
+    assert door["state"] == "Scratches"
+    assert door["additional_states"] == ["Dents"]
+    assert door["recon_zar"] == 400
+    assert len(result["marks"]) == 2
+    assert len(result["unresolved"]) == 1

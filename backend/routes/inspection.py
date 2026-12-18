@@ -348,15 +348,30 @@ def condition_result(answer):
         raise ValueError("Invalid clarification list")
     pending = [minimise(item.strip()).replace("<", "‹").replace(">", "›") for item in unresolved]
     marks = []
-    occupied = set()
+    occupied = {}
     for item in raw:
         panel = item.get("panel") if isinstance(item, dict) else None
         try:
             clean = proposal([item])
-            if not clean or panel in occupied:
-                raise ValueError("Missing or duplicate part")
-            marks.extend(clean)
-            occupied.add(panel)
+            if not clean:
+                raise ValueError("Missing part")
+            mark = clean[0]
+            if panel not in occupied:
+                occupied[panel] = len(marks)
+                marks.append(mark)
+                continue
+            prior = marks[occupied[panel]]
+            states = list(dict.fromkeys([prior["state"], *prior.get("additional_states", []),
+                                         mark["state"], *mark.get("additional_states", [])]))
+            fields = ("note", "other", "recon_zar", "tread_mm")
+            if any(field in prior and field in mark and prior[field] != mark[field] for field in fields):
+                raise ValueError("Conflicting duplicate finding")
+            merged = {**prior, **mark, "state": states[0], "additional_states": states[1:]}
+            # clean_panels normalises order and validates the merged assessment.
+            combined = clean_panels([merged])
+            if not combined:
+                raise ValueError("Missing combined finding")
+            marks[occupied[panel]] = combined[0]
         except (TypeError, ValueError):
             name = panel_name(panel) if isinstance(panel, str) and panel in PART_STATES else "An unidentified part"
             pending.append(name + ": review the spoken observation and select the condition manually.")

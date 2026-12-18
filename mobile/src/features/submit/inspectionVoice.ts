@@ -117,7 +117,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
         if (data.type === "session.input_transcript.delta" && typeof data.delta === "string") onText("dealer", data.delta, timing);
         if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta, timing);
         if (data.type === "session.closed") { finalized = true; ended(); }
-        if (data.type === "error" && !String(data.client_event_id ?? "").startsWith("inspection-photo-")) ended("The voice service reported a connection problem. Try again or continue manually.");
+        if (data.type === "error" && !String(data.error?.client_event_id ?? data.client_event_id ?? "").startsWith("inspection-photo-")) ended("The voice service reported a connection problem. Try again or continue manually.");
       } catch { /* malformed event has no effect */ } // silent-ok: Malformed events are ignored; the connection deadline still bounds the session.
     };
     onStatus("permission");
@@ -155,7 +155,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
     deadline = setTimeout(stop, 295_000);
     const photoUpdate = (message: string) => {
-      if (closed || stopping || dc?.readyState !== "open") return;
+      if (closed || stopping || dc?.readyState !== "open" || photoEvent >= 24) return;
       try {
         dc.send(JSON.stringify({ type: "session.instructions.append", event_id: "inspection-photo-" + (++photoEvent), delegation_id: null, content: message.slice(0, 300) }));
       } catch { /* The on-screen photo workflow remains authoritative. */ } // silent-ok: A failed context update cannot accept a photo or break the local capture flow.

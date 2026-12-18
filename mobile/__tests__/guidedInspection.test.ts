@@ -56,6 +56,8 @@ it("only recognizes an explicit request for the current required view", () => {
   expect(requestsPhoto("Please take the front quarter photo.", "front_quarter")).toBe(true);
   expect(requestsPhoto("Please take the front quarter photo.", "front")).toBe(false);
   expect(requestsPhoto("Please take the driver's side photo.", "driver_side")).toBe(true);
+  expect(requestsPhoto("Please take the driver’s side photo.", "driver_side")).toBe(true);
+  expect(requestsPhoto("Please take the passenger’s side photo.", "passenger_side")).toBe(true);
   expect(requestsPhoto("The rear photo looks nice.", "rear")).toBe(false);
 });
 
