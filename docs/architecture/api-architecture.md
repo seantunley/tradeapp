@@ -849,6 +849,12 @@ In this mode the overview returns `actions.retry=false`. A native retry submitte
 
 In the Operations snapshot, `services` continues to report overall `background_jobs` coverage. A scheduler failure in `incidents` now uses `job:<id>`. Match it to `jobs[].id` on the reporting instance. Use the incident ID for acknowledgement and history. The previous grouped service can still appear in stored records. Per-job confirmation counters stay in the collector. The response includes job health, previous success and next run without another request.
 
+## Dashboard windows (#1312)
+
+[Cover routes](../../backend/routes/cover.py) accept `dashboard=1` on the first ordinary window for `GET /api/cover/submissions` with `worklist=1` and `GET /api/cover/mine`. The client asks for 40 rows. The existing maximum is 60. The compact response has `submissions`, `change_version` and `truncated`. It omits totals, continuation offsets, filter choices, pictures and saved selections. A truncated result is a lower bound. Personalised visits, searches, explicit sorts and subsequent windows keep the full protocol. Old clients omit the flag and old servers return a compatible superset.
+
+Both reads require cover-agent permission. Candidate selection precedes a fresh dealership, offer and deal check. The extra candidate is only a truncation signal. No rejected row is replaced or exposed. [Window tests](../../backend/tests_docstore/test_give_cover_lists.py) compare ordered rows with the ordinary responses and check that anonymous and non-agent access still fail.
+
 ## Sign-in and cover list reads (#1196)
 
 [issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and the caller’s own reservation, leaving other pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
@@ -943,6 +949,10 @@ The [reader report](../../backend/core/backup_preflight.py) projects counts into
 ## Email previews
 
 The admin notification preview returns HTML with the TradeApp logo embedded as PNG data. The sandbox can display it without calling a public endpoint. Test sends use the same renderer with an inline image attachment. No recipient data is included in the image.
+
+## Passkey offer after sign-in (#1308)
+
+No new route. Every sign-in answer (`/api/auth/login`, the code and set-up steps, `/api/auth/passkey/verify`) carries `passkey_offer`: true after the account's full sign-in, false after a test account skipped its code or after a passkey sign-in. The offer after a full sign-in uses the existing `POST /api/auth/passkeys/register/options` and `/register/verify`, which still need a sign-in in the last 10 minutes (428 otherwise) and still list the account's passkeys in `excludeCredentials`. The passkey is named for the device (for example "iPhone"), within the 60-character limit. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
 ## Smaller responses for repeat reads (#1302)
 

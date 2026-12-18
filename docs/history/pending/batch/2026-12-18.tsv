@@ -1,3 +1,1 @@
 docs/architecture/testing-and-quality.md	| 2026-12-18 | {version} | Quick local check before every push (#1322). |
-docs/architecture/testing-and-quality.md	| 2026-12-18 | {version} | Speed-gate tests run in their own shard on a GitHub runner (#1324). |
-docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Speed-gate tests run in their own shard on a GitHub runner (#1324). |

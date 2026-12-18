@@ -409,7 +409,7 @@ Run [the onboarding API scenarios](../../backend/tests_docstore/test_onboarding_
 
 ## Web export check (#1171, in review)
 
-The required `mobile` job in [ci.yml](../../.github/workflows/ci.yml) runs `yarn build:web`, checks the exported scanner WASM, measures the bundle and validates the Cloudflare asset policy before publication.
+The `mobile-build` job in [ci.yml](../../.github/workflows/ci.yml), whose result the required `mobile` check reads (#1310), runs `yarn build:web`, checks the exported scanner WASM, measures the bundle and validates the Cloudflare asset policy before publication.
 
 The `changes` job checks the [mobile tree](../../.github/scripts/web-export-needed.sh), the Cloudflare web directory and the CI workflow. PRs skip export only when all three are unchanged. Moving files out of the mobile tree triggers export. A failed comparison, a push to main or a manual run also triggers export. [The tests](../../.github/scripts/web-export-needed.test.mjs) cover the mobile path checks.
 
@@ -486,6 +486,22 @@ CI is the full check, but a push that fails a cheap check costs a whole CI run a
 - the documentation validator.
 
 It takes about a minute. Any failure refuses the push; `SKIP_PREPUSH=1` skips it once, with the reason given in the PR. It doesn't run every test that imports a changed file: shared files such as sign-in pull in most of the suite, and that is CI's job. Enable it once per clone with `git config core.hooksPath .githooks` (relative, so each worktree runs its own branch's checks; a branch without the script is pushed unchecked). Worktrees use the main checkout's backend `.venv`, and need `mobile/node_modules` linked to the main checkout's. Run on #1309's head before its last two fixes, it reported all four problems that CI later found: three lint errors and the silent-catch rule.
+
+## Only the cheap gates on a draft pull request (#1310)
+
+A batch PR collects many small fixes, and each push used to run every check. While a pull request is a draft, the CI, documentation, container, schema-migration and recovery-image workflows skip their test, build and audit jobs. Each of those workflows also runs on `ready_for_review`, so marking the PR ready runs the full set once on its head, and every push after that runs them as before. Pushes to `main`, manual runs and the merge queue are unchanged.
+
+What does run on a draft:
+
+- **`secrets`**, as usual, so a leaked key is still caught as soon as it is pushed.
+- **The three required summary jobs: `backend`, `mobile` and `documentation-governance`.** They run under their real names on every pull request event and, on a draft, fail at once with "Draft pull request: the full checks run when it is marked ready". A job skipped by its condition would count as a passing required check, so they never skip. A draft's commit therefore never carries a passing required check: the PR shows these three as failed until it is marked ready.
+- **On `converted_to_draft` too.** Converting a ready PR back to a draft runs them again on the same commit, so an earlier pass there is replaced by the failure at once. Only a run on a ready PR, after the real jobs it reads have passed, turns them green again.
+
+On a ready PR each summary job reads the real results: `backend` reads the shards, `mobile` reads the `mobile-build` job (a docs-only change passes both without the heavy work), and `documentation-governance` reads `validate`. A cancelled or failed ready run leaves them failed. If the `ready_for_review` event is lost (GitHub sometimes drops pull request events), the draft failures stay, which blocks the merge; dispatch `ci.yml` and `container.yml` on the branch as for any dropped event.
+
+The other checks (`audit-python`, `audit-mobile`, schema migration, container, recovery image) are not required by the ruleset. On a draft they show as skipped, and marking the PR ready runs them again on its head, so the merge rule's "green CI on the reviewed head" reads their fresh results.
+
+A draft push costs `secrets` plus three one-minute summary jobs on GitHub's runners.
 
 ## Dealer API latency checks (#1306)
 

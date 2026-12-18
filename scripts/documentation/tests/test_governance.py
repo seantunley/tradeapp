@@ -417,6 +417,9 @@ class Utilities(unittest.TestCase):
         workflow = Path(__file__).resolve().parents[3] / '.github/workflows/documentation.yml'
         text = workflow.read_text()
         self.assertIn('if: ${{ always() }}', text)
+        # On a draft it runs and fails, so a draft's commit never carries a passing check of this name (#1310).
+        self.assertIn('if [ "$DRAFT" = true ]; then echo "::error::Draft pull request', text)
+        self.assertIn('converted_to_draft', text)
         self.assertIn('test "$RESULT" = success', text)
         self.assertNotIn('continue-on-error', text)
         self.assertNotIn('pull_request_target:', text)

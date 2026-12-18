@@ -112,6 +112,7 @@ def test_passkey_registration_and_sign_in(monkeypatch):
     assert reused_reg.status_code == 400
     assert [p["name"] for p in listed] == ["Laptop"] and "public_key" not in listed[0]
     assert ok.status_code == 200 and ok.json()["user"]["id"] == "ua" and me.json()["user"]["id"] == "ua"
+    assert ok.json()["passkey_offer"] is False  # signed in with a passkey: never offered another (#1308)
     assert replay.status_code == 400
     assert bad_origin.status_code == 401 and bad_rp.status_code == 401
     assert cloned.status_code == 401 and unknown.status_code == 401
@@ -158,6 +159,7 @@ def test_admin_enrols_then_signs_in_with_code_and_recovery_code(monkeypatch):
     assert second["method"] == "totp" and "token" not in second
     assert replayed.status_code == 401  # the code used at set-up can't be used again
     assert signed_in.status_code == 200 and signed_in.json()["user"]["role"] == "admin"
+    assert signed_in.json()["passkey_offer"] is True  # password and code: may be offered a passkey (#1308)
     assert ticket_again.status_code == 401
     assert with_recovery.status_code == 200 and recovery_again.status_code == 401  # single use
     assert status == {"required": True, "totp": True, "recovery_codes_left": 9, "passkeys": 0}

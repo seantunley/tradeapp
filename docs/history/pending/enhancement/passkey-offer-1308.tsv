@@ -1,0 +1,11 @@
+docs/architecture/security-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in, and a hint when no passkey is found (#1308). |
+docs/architecture/api-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |
+docs/architecture/frontend-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |
+docs/architecture/pwa-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |
+docs/architecture/tenancy-architecture.md	| 2026-12-17 | {version} | Passkey offer after a full sign-in (#1308). |
+docs/architecture/testing-and-quality.md	| 2026-12-17 | {version} | Only the cheap gates on a draft pull request; the required checks fail on a draft; marking it ready runs them (#1310). |
+docs/architecture/deployment-and-release.md	| 2026-12-17 | {version} | Draft pull requests skip the runner jobs (#1310). |
+docs/modules/development-recovery.md	| 2026-12-17 | {version} | Image rehearsal skipped on a draft pull request (#1310). |
+docs/architecture/bot-protection.md	| 2026-12-17 | {version} | Sign-in answer carries the passkey offer flag (#1308). |
+docs/architecture/testing-and-quality.md	| 2026-12-18 | {version} | Speed-gate tests run in their own shard on a GitHub runner (#1324). |
+docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Speed-gate tests run in their own shard on a GitHub runner (#1324). |

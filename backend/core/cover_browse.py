@@ -232,16 +232,21 @@ def _joins(db, w, key, request, user_id, reach):
     return joins
 
 
-def _waiting_stock(table):
+def _waiting_stock(table, *, dashboard=False):
     # Apply the cheap rejection before the projection fence. The two containment
     # tests can use the existing jsonb_path_ops index. Include an extra calendar
     # day for ISO offsets and legacy naive times. The exact feed deadline below
     # still decides membership, including short feeds and newly relisted cars.
-    return f"""(SELECT seq, doc - ARRAY['thumbnail','photos','license_disk_photo','reports',
-                'reconditioning_items','submitter_profile_pic','submitter_cover_photo'] AS doc
-                FROM {table}
-                WHERE (doc @> '{{"status":"pending"}}'::jsonb OR doc @> '{{"status":"priced"}}'::jsonb)
-                  AND doc #>> '{{deal,done}}' IS NULL
+    projected = """doc - ARRAY['thumbnail','photos','license_disk_photo','reports',
+                'reconditioning_items','submitter_profile_pic','submitter_cover_photo']"""
+    status = """(doc @> '{"status":"pending"}'::jsonb OR doc @> '{"status":"priced"}'::jsonb)"""
+    if dashboard:
+        # Home reads no facets. Strip media once after the indexable status check,
+        # before the remaining predicates repeatedly decompress a large JSONB row.
+        table = f"(SELECT seq, {projected} AS doc FROM {table} WHERE {status} OFFSET 0) compact"
+        projected, status = "doc", "true"
+    return f"""(SELECT seq, {projected} AS doc FROM {table}
+                WHERE {status} AND doc #>> '{{deal,done}}' IS NULL
                   AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
                   AND coalesce(doc->>'resubmit_in_progress','') = ''
                   AND greatest(doc->>'cover_relisted_at', coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at'))
@@ -249,7 +254,8 @@ def _waiting_stock(table):
                 OFFSET 0) stock"""
 
 
-async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned):
+async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned,
+               dashboard=False):
     """Apply scope, tab, filters and order before LIMIT. Keep the materialised set to scalar keys and facet values."""
     personalised = tab == "waiting" and bool(picks or learned)
     key = None if request.auto and personalised else request.key
@@ -296,7 +302,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     saved_ids = "ARRAY(SELECT sid FROM eligible)" if tab == "saved" else "ARRAY[]::text[]"
     # Waiting examines the full pool. Strip heavy fields once before using the scalar
     # columns repeatedly. Keep sparse tabs on their ID index.
-    source = _waiting_stock(cars._tbl) if tab == "waiting" else cars._tbl
+    source = _waiting_stock(cars._tbl, dashboard=dashboard) if tab == "waiting" else cars._tbl
     sql = f"""
         WITH mine AS (
             SELECT doc->>'submission_id' AS offered,
@@ -348,7 +354,23 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             WHERE doc->>'status' IS DISTINCT FROM 'priced' OR relisted + duration >= now()
                OR coalesce(made, {_date("doc->>'priced_at'")}, now()) + interval '{ARCHIVE_AFTER_DAYS * 24} hours' >= now()
             OFFSET 0
-        ), labels AS (
+        )
+    """
+    if dashboard:
+        # Home requests only the first unfiltered, unranked Waiting or Given page.
+        # Share the exact eligibility and order above. One extra key proves truncation
+        # without materialising all matches for totals, makes, years and provinces.
+        sql += f"""
+            SELECT sid, (offered IS NOT NULL AND NOT standing) AS redo, 0 AS score, 0 AS affinity
+              FROM live_cars WHERE {live}
+             ORDER BY {order}, seq LIMIT {w.arg(size + 1)}
+        """
+        async with docstore._acquire(await cars._conn_pool()) as conn:
+            rows = await conn.fetch(sql, *w.args)
+        return [r["sid"] for r in rows[:size]], {"truncated": len(rows) > size}
+
+    sql += f"""
+        , labels AS (
             SELECT *, {title} AS title, {plate} AS plate, {_code("reference",30)} AS ref,
                 CASE WHEN doc->>'body_type' IN ('Hatchback','Sedan','SUV','Bakkie') THEN doc->>'body_type' END AS body
               FROM live_cars WHERE {live} OFFSET 0
