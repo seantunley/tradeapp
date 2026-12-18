@@ -1,9 +1,10 @@
 /** Give cover browse (#211, review #233): refresh on focus and foreground, per user and dealership, errors with Retry. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, renderHook, waitFor } from "@testing-library/react-native";
+import React from "react";
+import { act, render, renderHook, waitFor } from "@testing-library/react-native";
 import { AppState, Platform } from "react-native";
 
-import { useCoverPicture } from "@/src/redesign/give/CoverPicture";
+import { CoverPicture, useCoverPicture } from "@/src/redesign/give/CoverPicture";
 import { sortGive } from "@/src/redesign/give/filters";
 import { useGiveCover } from "@/src/redesign/give/useGiveCover";
 
@@ -336,6 +337,23 @@ describe("Give cover refresh", () => {
     expect(result.current.loading).toBe(true); // the old scope's answer is ignored
     await answer("u2");
     expect(result.current.res.map((c: { id: string }) => c.id)).toEqual(["u2-w"]);
+  });
+
+  it("hands a lazy thumbnail only to its mounted row, even when the new row has the same ID", async () => {
+    const previews = new WeakMap<object, string>();
+    const row = { id: "car", thumbnail_pending: true };
+    const replacement = { ...row };
+    const image = "data:image/jpeg;base64,example";
+    const view = (car: typeof row) => <CoverPicture car={car} previews={previews}>{() => null}</CoverPicture>;
+    const page = await render(view(row));
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    await act(async () => mockReplies.shift()!.resolve({ submissions: [{ id: row.id, thumbnail: image }] }));
+    expect(previews.get(row)).toBe(image);
+    expect(previews.get(replacement)).toBeUndefined();
+    await page.rerender(view(replacement));
+    expect(previews.has(row)).toBe(false);
+    expect(previews.has(replacement)).toBe(false);
+    await page.unmount();
   });
 
   it("requests only mounted thumbnails, batches duplicate IDs and keeps unauthorised IDs blank", async () => {

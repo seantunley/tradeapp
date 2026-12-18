@@ -958,6 +958,10 @@ GET /api/live-listings with card=1 and card_year returns figures for the request
 
 The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its revision and the current permission to place a cover. The full detail remains the default. The administrator’s dealer list accepts `group_choices=1` for non-archived IDs and emails. VIN recovery by request ID accepts the `application/json; view=summary` Accept header within the requesting user’s scope. Full replies remain available to older clients.
 
+## First picture on the Waiting page (#1312)
+
+`GET /api/cover/submissions` accepts `first_picture=1` for a first-page, personal worklist visit with a window. It is ignored on saved-only reads and continuation pages. The service reads the first candidate with the thumbnail projection, rechecks the dealer and cover state and sanitises the permitted picture. Only a checked thumbnail within 128 KiB clears `thumbnail_pending`. Matching image keys still use the existing negotiation. A missing or oversized thumbnail follows the batch path. No new grant or public cache entry is created.
+
 ## Bounded lists and status reads (#1304)
 
 Give Cover accepts `window` from 1 through 60 and nonnegative `start`. For paged Give Cover requests, pass URL-encoded JSON `filters`, `sort_key`, `sort_dir` (1 or -1), `auto_sort`, `month` (YYYY-MM) and the original `last_visit_at` as `since` when relevant. The server selects across all eligible cars and reports `total`, `unfiltered_total`, `fresh_total`, `years`, `makes` and `provinces`. Use the returned `next_start` even if a stale candidate produced an empty page. `GET /api/cover/thumbnails` accepts up to twelve repeated `ids` and checks eligibility again. A pending live listing includes `retry_after_ms`. Repeat the same request with `poll=1` to check status without starting another search. Access to a referenced vehicle is checked on each call.

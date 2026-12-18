@@ -193,7 +193,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const dial = desk ? clamp(90, w * .07, dialLimit) : clamp(78, w * .28, 146);
   const titleSize = clamp(12, w * .036, 18);
   const iconSize = clamp(48, w * .15, 80);
-  const count = (n: number, cut?: boolean) => !data ? (h.error ? "—" : "…") : `${n}${cut ? "+" : ""}`;
+  const count = (n: number, cut?: boolean, ready = !!data) => !ready ? (h.error ? "—" : "…") : `${n}${cut ? "+" : ""}`;
   const cut = { mine: !!data?.mineCut, available: !!data?.queueCut, today: !!data?.queueCut,
     covered: !!(data?.givenCut || !data?.given) };
   const metric = metrics.find(m => m.key === filter);
@@ -204,7 +204,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const group = breakdown.groups.find(g => g.key === filter);
   const give = () => router.push("/cover" as never);
   const get = () => router.push("/get-cover" as never);
-  const total = count(breakdown.deals.length, dealsCut);
+  const dealsReady = !!data || (!desk && !h.error && !!full);
+  const total = count(breakdown.deals.length, dealsCut, dealsReady);
   const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
   const myValuations = () => router.push("/submissions" as never);
@@ -213,7 +214,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   function stats(list: readonly typeof metrics[number][]) {
     return <View style={[s.row, { gap }]}>{list.map(({ key, icon: Icon, label }) => {
       const pending = key === "covered" && data?.detailsPending;
-      const value = pending ? "…" : count(cars[key].length, cut[key]);
+      const early = !desk && key === "mine" ? h.earlyMine : null;
+      const value = pending ? "…" : early ? count(early.count, early.cut, true) : count(cars[key].length, cut[key]);
       const size = desk ? 17 : 20;
       const space = desk ? 5 : 7;
       return <Card key={key} id={"dashboard-" + key} disabled={!data || pending} onPress={() => open(key)}
@@ -293,7 +295,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
             onPress={() => open(key)} style={({ pressed }) => [s.segment, { gap: small ? 5 : 9, minHeight: desk ? 32 : 44 }, pressed && s.pressed]}>
             <View style={[s.swatch, { backgroundColor: color }]} />
             <Text style={[s.label, s.flex, { fontSize: desk || small ? 13 : 14 }]}>{label}</Text>
-            <Text style={[s.number, { fontSize: 17 }]}>{count(rows.length, dealsCut)}</Text>
+            <Text style={[s.number, { fontSize: 17 }]}>{count(rows.length, dealsCut, dealsReady)}</Text>
             {!small && !desk && <NavIcon name="chevron" size={16} color={HOME.hint} />}
           </Pressable>)}
       </View>
