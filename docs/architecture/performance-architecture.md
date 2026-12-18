@@ -191,6 +191,12 @@ For the photo exercise, storage was in memory and only preparation and sanitisat
 
 Measure first and repeated opens separately with the same car, account and device. Include data saver, stale grants, a price edit, a dealership switch, slow external calls and lost connectivity. Report median and tail timings with counts and bytes. A fresh deployment can cause the first request for each covering dealer to rebuild its copy.
 
+## Password sign-in availability (#1320)
+
+Separate password and passkey outcomes and count errors alongside successful request durations. On 18 December 2026 nine consecutive development password requests failed in 16 to 86 ms. The browser security check could not establish HTTPS trust. The readiness probe and passkeys still succeeded. Including those fast failures as successful latency samples would hide the outage. The first confirmed password success after restoring public trust took 1,076 ms at Railway. This is a single recovery observation.
+
+The [Redis change](../modules/capacity.md#redis-certificate-rollout-1320) in review decodes a private trust certificate at pool construction. It adds no network call on sign-in. Exercise both the command and wake pools independently of the browser verification path.
+
 ## Capacity checks for 20,000 cars (#1302)
 
 Use 100 dealerships with 200 cars each and two offers per car as a planning case. Test concentrated stock separately. Daily active users measure reach. Use concurrent starts and the rate of new searches to size bursts.
