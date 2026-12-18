@@ -84,7 +84,8 @@ export function useUnreadAlerts(): number {
   useEffect(() => { if (readGen !== gen) void refreshUnread(); }, [gen]);
   useEffect(() => {
     if (++badges === 1) stopWatch = watch();
-    return () => { if (--badges === 0) { stopWatch?.(); stopWatch = null; } };
+    // The last badge gone: nothing hears focus or pushes until the next one mounts, so that one reads again (review of #1346).
+    return () => { if (--badges === 0) { stopWatch?.(); stopWatch = null; readGen = -1; } };
   }, []);
   return useUnreadCount();
 }

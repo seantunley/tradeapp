@@ -15,13 +15,29 @@ const mockApi = jest.fn(async (path: string, opts?: { body?: string }): Promise<
     if (mockReadFails) throw new Error("offline");
     return { unread: 0 };
   }
-  if (path === "/api/alerts/unread") return { unread: 4 };
+  if (path === "/api/alerts/unread") {
+    if (mockUnreadFails) throw new Error("offline");
+    return { unread: 4 };
+  }
   return mockPages[path] ?? { items: [], unread: 0, next: null };
 });
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, opts?: any) => mockApi(path, opts) }));
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/src/redesign/Layer", () => ({ Layer: ({ children }: any) => children }));
+const mockVisible = new Set<() => void>();  // focus watchers: firing them stands for the app coming back to the front
+jest.mock("@/src/utils/appVisible", () => ({
+  isAppVisible: () => true,
+  onAppVisible: (fn: () => void) => { mockVisible.add(fn); return () => { mockVisible.delete(fn); }; },
+}));
+let mockUnreadFails = false;
+const swListeners = new Set<(e: { data: unknown }) => void>();  // the service worker's message listeners
+(globalThis as any).navigator = { ...(globalThis as any).navigator, serviceWorker: {
+  addEventListener: (_t: string, fn: any) => { swListeners.add(fn); },
+  removeEventListener: (_t: string, fn: any) => { swListeners.delete(fn); },
+} };
+const focus = () => act(async () => { mockVisible.forEach(fn => fn()); });
+const push = () => act(async () => { swListeners.forEach(fn => fn({ data: { type: "tradeapp-push" } })); });
 
 import { AlertsPanel, dayLabel } from "@/src/redesign/AlertsPanel";
 import { refreshUnread, useUnreadAlerts } from "@/src/features/alerts/alerts";
@@ -37,6 +53,7 @@ beforeEach(() => {
   mockPages = {};
   mockReadFails = false;
   mockReadHold = null;
+  mockUnreadFails = false;
 });
 
 describe("alert centre (#449)", () => {
@@ -139,6 +156,51 @@ describe("alert centre (#449)", () => {
     expect(mockCalls.length).toBe(1);
     await act(async () => { bumpAuthGeneration(); });
     expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread", "/api/alerts/unread"]);
+  });
+
+  test("badges share one focus and push watch: one read per event, and none left once the last badge goes (#1346)", async () => {
+    await act(async () => { bumpAuthGeneration(); });
+    function Shown() { return <Text>{String(useUnreadAlerts())}</Text>; }
+    const view = await render(<><Shown /><Shown /><Shown /></>);
+    await act(async () => {});
+    expect(mockVisible.size).toBe(1);
+    expect(swListeners.size).toBe(1);
+    mockCalls.length = 0;
+    await focus();
+    expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread"]);
+    await push();
+    expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread", "/api/alerts/unread"]);
+    await view.unmount();
+    expect(mockVisible.size).toBe(0);
+    expect(swListeners.size).toBe(0);
+  });
+
+  test("a badge mounting after a stretch with none reads again, since pushes then went unheard (#1346)", async () => {
+    await act(async () => { bumpAuthGeneration(); });
+    function Shown() { return <Text>{String(useUnreadAlerts())}</Text>; }
+    const first = await render(<Shown />);
+    await act(async () => {});
+    await first.unmount();
+    mockCalls.length = 0;
+    await push();  // nobody listening: missed
+    await focus();
+    expect(mockCalls).toHaveLength(0);
+    await render(<Shown />);
+    await act(async () => {});
+    expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread"]);
+  });
+
+  test("a failed read is tried again by the next badge to mount (#1346)", async () => {
+    await act(async () => { bumpAuthGeneration(); });
+    mockUnreadFails = true;
+    function Shown() { return <Text>{String(useUnreadAlerts())}</Text>; }
+    const view = await render(<Shown />);
+    await act(async () => {});
+    mockUnreadFails = false;
+    mockCalls.length = 0;
+    await view.rerender(<><Shown /><Shown /></>);
+    await act(async () => {});
+    expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread"]);
   });
 
   test("the badge reads one small count", async () => {
