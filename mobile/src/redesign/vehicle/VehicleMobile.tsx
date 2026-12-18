@@ -11,12 +11,11 @@ import { PHOTO_ORDER } from "@/src/types/vehicle";
 import { resolvePhoto } from "@/src/utils/vehicle-detail";
 import { EstimateTag } from "../InfoTip";
 import { valueTip } from "../keyTerms";
-import { km, rand, reconRand } from "../format";
+import { rand, reconRand } from "../format";
 import { body } from "../fonts";
 import { Disclosure, Figures, PhoneHeader, phone as p } from "../Phone";
 import { C, HOME } from "../tokens";
 import { useNow } from "../useNow";
-import { KV, Panel } from "../ui";
 import { Overlays } from "./Overlays";
 import { OutcomeSheets } from "./parts";
 import { ReceivedApp } from "./ReceivedApp";
@@ -52,7 +51,7 @@ function VinReports({ rows }: { rows: ReportRow[] }) {
   const reports = rows.filter(r => r.key !== "pdf");
   const ready = reports.filter(r => r.ready && !r.disabled).length;
   return (
-    <Disclosure title="VIN reports" testID="tab-reports" highlightOpen
+    <Disclosure title="VIN reports" testID="tab-reports"
       summary={reports.length ? `${ready} of ${reports.length} ready` : "None available"}>
       {!reports.length ? <Text style={p.small}>No VIN reports available for this vehicle.</Text> : (
         <LinearGradient colors={HOME.surfaces.normal} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.reports}>
@@ -94,26 +93,18 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
     <View style={p.page}>
       <View>
         <Text accessibilityRole="header" style={[p.sub, p.edge, { paddingBottom: 7 }]}>Vehicle details</Text>
-        <Disclosure title="Market & listings" summary="Compare" onExpand={x.requestMarket} testID="tab-market">
+        <Disclosure card title="Market & listings" summary="Compare" onExpand={x.requestMarket} testID="tab-market">
           <SiteButtons sites={x.market} onOpen={site => x.openListings(site.site)} />
         </Disclosure>
-        <Disclosure title="Condition & recon" testID="tab-recon"
+        <Disclosure card title="Condition & recon" testID="tab-recon"
           summary={x.sub?.unseen ? "Subject to View" : [x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}>
-          <VehicleRecon x={x} />
+          <VehicleRecon x={x} noFacts />
         </Disclosure>
-        <Disclosure title="Photos" testID="tab-photos" summary={`${photoCount} photo${photoCount === 1 ? "" : "s"}`}>
+        <Disclosure card title="Photos" testID="tab-photos" summary={`${photoCount} photo${photoCount === 1 ? "" : "s"}`}>
           <PhotosTab photos={photos} onOpen={x.openPhoto} />
         </Disclosure>
         <VinReports rows={x.reportRows} />
-        {/* No Offer history on the phone (owner, 16 Dec 2026, #1216). */}
-        <Disclosure title="Identity & mileage" summary={km(x.sub?.mileage)} testID="vehicle-identity">
-          <Panel>
-            <KV items={[
-              ...x.specs.map(sp => [sp.k, sp.v] as [string, string]),
-              ...(x.sub?.vin ? [["VIN", x.sub.vin, "mono"] as [string, string, "mono"]] : []),
-            ]} />
-          </Panel>
-        </Disclosure>
+        {/* No Offer history on the phone (owner, 16 Dec 2026, #1216). Identity & mileage moved into the fact blocks under the title (#1342). */}
       </View>
     </View>
   );

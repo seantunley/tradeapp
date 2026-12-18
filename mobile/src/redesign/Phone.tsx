@@ -15,6 +15,7 @@ export const phone = StyleSheet.create({
   frame: { flex: 1, backgroundColor: HOME.canvas },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   grow: { flex: 1, minWidth: 0 },
+  openCard: { borderRadius: 14, borderColor: HOME.edge, borderWidth: 1, padding: 12, gap: 12, overflow: "hidden" },
   edge: { borderBottomColor: HOME.divider, borderBottomWidth: 1 },
   card: { borderRadius: 16, borderColor: HOME.edge, borderWidth: 1, padding: 14, gap: 10 },
   title: { ...heading(700), color: C.white, fontSize: 32, lineHeight: 40 },
@@ -109,7 +110,7 @@ export function Disclosure({
   summary,
   initiallyOpen = false,
   onExpand,
-  highlightOpen,
+  card,
   children,
   testID,
 }: {
@@ -117,7 +118,8 @@ export function Disclosure({
   summary?: string;
   initiallyOpen?: boolean;
   onExpand?: () => void;
-  highlightOpen?: boolean;
+  /** Sit the open content in the gunmetal card VIN reports uses (owner, 18 Dec 2026, #1342). */
+  card?: boolean;
   children: React.ReactNode;
   testID?: string;
 }) {
@@ -135,10 +137,17 @@ export function Disclosure({
         style={[phone.row, { minHeight: 48, paddingVertical: 8 }]}
       >
         <Text style={[phone.label, phone.grow]}>{title}</Text>
-        {summary ? <Text style={[phone.meta, { maxWidth: "46%", textAlign: "right" }, highlightOpen && open && { color: HOME.tiles.get.light }]}>{summary}</Text> : null}
-        <NavIcon name={open ? "chevUp" : "down"} size={16} color={highlightOpen && open ? HOME.tiles.get.light : HOME.muted} />
+        {/* Mint summary and chevron mark an open section, as on VIN reports (#1342). */}
+        {summary ? <Text style={[phone.meta, { maxWidth: "46%", textAlign: "right" }, open && { color: HOME.tiles.get.light }]}>{summary}</Text> : null}
+        <NavIcon name={open ? "chevUp" : "down"} size={16} color={open ? HOME.tiles.get.light : HOME.muted} />
       </Pressable>
-      <Reveal open={open} style={{ gap: 12, paddingBottom: 14 }}>{children}</Reveal>
+      <Reveal open={open} style={{ gap: 12, paddingBottom: 14 }}>
+        {card ? (
+          <LinearGradient colors={HOME.surfaces.normal} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={phone.openCard} testID={testID ? `${testID}-card` : undefined}>
+            {children}
+          </LinearGradient>
+        ) : children}
+      </Reveal>
     </View>
   );
 }

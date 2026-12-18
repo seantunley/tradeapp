@@ -14,7 +14,7 @@ import { Gallery } from "../give/OpenCar";
 import { TrustReportButton } from "../TrustReportButton";
 import { Contact, MyOffer, StateCallout, Timeline } from "./parts";
 import { PhoneMark } from "../PhoneMark";
-import { feedBanner, isOpen, type Cover } from "./model";
+import { feedBanner, isOpen, mmCodeOf, type Cover } from "./model";
 import { coverDealerName, coverAgentName, coverStatus } from "./view";
 import type { VehicleScreen } from "./useVehicleScreen";
 
@@ -88,12 +88,30 @@ export function CoverItem({
   );
 }
 
+type Fact = readonly [label: string, value: string, flex: number, mono?: boolean];
+
+/** One strip of fact blocks under the car's title: values wrap rather than cut off on narrow phones. */
+function FactRow({ items, testID }: { items: readonly Fact[]; testID: string }) {
+  return (
+    <View style={[p.card, p.row, { gap: 0, alignItems: "stretch", paddingHorizontal: 0, paddingVertical: 10 }]} testID={testID}>
+      {items.map(([k, v, flex, mono], i) => (
+        <View key={k} style={[{ flex, minWidth: 0, paddingHorizontal: 8, gap: 2 }, i > 0 && { borderLeftColor: HOME.edge, borderLeftWidth: 1 }]}>
+          <Text style={[p.meta, { fontSize: 12, lineHeight: 16 }]}>{k}</Text>
+          <Text style={[p.label, { fontSize: 13, lineHeight: 18 }, mono && { letterSpacing: 0.6 }]}>{v}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function ReceivedApp({ x, now, canClose, figures }: { x: VehicleScreen; now: number; canClose: boolean; figures?: React.ReactNode }) {
   const [zoom, setZoom] = useState(false);
   const decided = !!x.committed || x.sub?.deal?.done != null;
   const current = decided ? [] : x.covers.filter(isOpen);
   const past = decided ? x.covers : x.covers.filter((c) => !isOpen(c));
   const banner = feedBanner(x.sub?.feed_until, now);
+  const spec = (k: string) => x.specs.find((sp) => sp.k === k)?.v || "—";
+  const mm = mmCodeOf(x.sub);
   const limited = x.coverActivity?.truncated || x.v.totalCoverOffers > x.covers.length;
   const row = (c: Cover) => (
     <CoverItem
@@ -134,14 +152,12 @@ export function ReceivedApp({ x, now, canClose, figures }: { x: VehicleScreen; n
         </View>
         {/* Four facts from Identity & mileage where the status and plate were (owner, 16 Dec 2026, #1220). */}
         {/* Widths follow the usual lengths (Fuel is short) and values wrap rather than cut off on narrow phones. */}
-        <View style={[p.card, p.row, { gap: 0, alignItems: "stretch", paddingHorizontal: 0, paddingVertical: 10 }]} testID="vehicle-facts">
-          {([["Condition", 1], ["Mileage", 1.1], ["Fuel", 0.85], ["Transmission", 1.15]] as const).map(([k, flex], i) => (
-            <View key={k} style={[{ flex, minWidth: 0, paddingHorizontal: 8, gap: 2 }, i > 0 && { borderLeftColor: HOME.edge, borderLeftWidth: 1 }]}>
-              <Text style={[p.meta, { fontSize: 12, lineHeight: 16 }]}>{k}</Text>
-              <Text style={[p.label, { fontSize: 13, lineHeight: 18 }]}>{x.specs.find((sp) => sp.k === k)?.v || "—"}</Text>
-            </View>
-          ))}
-        </View>
+        <FactRow testID="vehicle-facts" items={([["Condition", 1], ["Mileage", 1.1], ["Fuel", 0.85], ["Transmission", 1.15]] as const)
+          .map(([k, flex]) => [k, spec(k), flex])} />
+        {/* Colour, service history, the M&M code when known, and the VIN replace Identity & mileage (owner, 18 Dec 2026, #1342). */}
+        <FactRow testID="vehicle-facts-more" items={[["Colour", spec("Colour"), 1], ["Service history", spec("Service history"), 1.3],
+          ...(mm ? [["M&M code", mm, 1, true] as Fact] : [])]} />
+        {x.sub?.vin ? <FactRow testID="vehicle-vin" items={[["VIN", String(x.sub.vin), 1, true]]} /> : null}
         {/* TransUnion trade and retail sit straight under the four facts (owner, 18 Dec 2026, #1339). */}
         {figures}
         {decided || x.stage === "await" ? <StateCallout x={x} /> : null}
@@ -234,7 +250,7 @@ export function ReceivedApp({ x, now, canClose, figures }: { x: VehicleScreen; n
           >
             <MyOffer x={x} />
           </Disclosure>
-          <Disclosure title="Timeline" summary={x.statusBadge.label}>
+          <Disclosure card title="Timeline" summary={x.statusBadge.label}>
             <Timeline track={x.track} />
           </Disclosure>
         </View>

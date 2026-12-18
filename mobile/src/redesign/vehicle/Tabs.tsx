@@ -85,7 +85,7 @@ export const reconCost = (items: { amount_zar?: unknown }[]) =>
   items.reduce((a, r) => a + (Number(r?.amount_zar) || 0), 0);
 
 export function ReconTab({ items, condition, service, extras, panels, unseen, compact, owner, panelsEditedAt, photoIds, photoSubId }: {
-  items: any[]; condition: string | null; service: string | null; extras: string;
+  items: any[]; condition?: string | null; service?: string | null; extras: string;
   panels?: MarkedPanel[] | null; unseen?: boolean; compact?: boolean; owner?: ConditionOwner; panelsEditedAt?: string;
   photoIds?: string[]; photoSubId?: string;
 }) {
@@ -93,8 +93,9 @@ export function ReconTab({ items, condition, service, extras, panels, unseen, co
   const long = (v: string) => <Text style={[s.longValue, compact && s.compactText]}>{v || "—"}</Text>;
   return (
     <Rows>
-      <Row compact={compact} label="Overall" value={condition || "—"} />
-      <Row compact={compact} label="Service history" value={service || "—"} />
+      {/* Left out (undefined) where the fact blocks above already show them (phone vehicle page, #1342). */}
+      {condition !== undefined ? <Row compact={compact} label="Overall" value={condition || "—"} /> : null}
+      {service !== undefined ? <Row compact={compact} label="Service history" value={service || "—"} /> : null}
       {!compact || (extras && extras !== "—") ? <Row compact={compact} label="Extras fitted" value={long(extras)} testID="recon-extras" /> : null}
       <BodyPanels valet={manualValet(items)} compact={compact} panels={panels} unseen={unseen} owner={owner} editedAt={panelsEditedAt}
         photoIds={photoIds} photoSubId={photoSubId} />
@@ -163,15 +164,15 @@ export function HistoryTab({ history }: { history: any[] }) {
 
 /** Condition & recon on the vehicle page. No edit buttons (owner, 18 Dec 2026, #1330); a car loaded as "Vehicle unseen" shows
  *  only "Subject to View". */
-export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
+export function VehicleRecon({ x, compact, heading, noFacts }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode; noFacts?: boolean }) {
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
   const edited = photoSubId && x.sub?.condition_edited_at && !x.sub.unseen;
   return <>
     {heading}
     {edited ? <Text style={s.editNote}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}
     {x.sub?.unseen ? <Text style={s.unseen} testID="recon-unseen">Subject to View</Text> : (
-      <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
-        service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
+      <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={noFacts ? undefined : x.condition}
+        service={noFacts ? undefined : x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
         panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}
         photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     )}

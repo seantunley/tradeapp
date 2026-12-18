@@ -140,6 +140,7 @@ export function AppDetail({
           {feed?.declined && !d.mine ? <Text style={p.meta}>Previously declined by you</Text> : null}
           <View>
             <Disclosure
+              card
               title="Condition & recon"
               summary={sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ")}
               testID="condition-recon"
@@ -172,15 +173,15 @@ export function AppDetail({
             </PhoneCard>
           </View>
           <View>
-            <Disclosure title="Identity & mileage" summary={km(sub.mileage)}>
+            <Disclosure card title="Identity & mileage" summary={km(sub.mileage)}>
               <Identity sub={sub} columns={2} />
               <MileageIndicator sub={sub} />
             </Disclosure>
-            <Disclosure title="Service & recalls" summary={serviceLabel(sub) ?? undefined}>
+            <Disclosure card title="Service & recalls" summary={serviceLabel(sub) ?? undefined}>
               <ConditionService sub={sub} compact section="service" />
               <Recalls sub={sub} />
             </Disclosure>
-            <Disclosure title="Market & listings" summary="Compare">
+            <Disclosure card title="Market & listings" summary="Compare">
               <TuValues sub={sub} />
               {listings}
             </Disclosure>

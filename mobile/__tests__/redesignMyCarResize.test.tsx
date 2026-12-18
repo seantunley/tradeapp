@@ -85,6 +85,7 @@ describe("Covers received on phones", () => {
     const v = view({ covers: [] });
     Object.assign(v.sub, {
       mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good", license_number: "CA 123 456", reference: "TA-000014", fuel_type: "Diesel", transmission: "Automatic",
+      colour: "Silver", vin: "WDD2050422R214104", mm_code: "05012345",
       reconditioning_items: [{ amount_zar: 599.5 }, { amount_zar: 0.5 }],
       photos: { front: "front.jpg", side_left: "old.jpg", passenger_side: "new.jpg", side_right: "right.jpg" },
     });
@@ -108,7 +109,14 @@ describe("Covers received on phones", () => {
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
     expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);
-    expect(screen.getByTestId("vehicle-identity")).toHaveTextContent(/128 400 km$/);
+    // Identity & mileage is gone: colour, service history, M&M code and VIN sit in fact blocks under the four facts (#1342).
+    expect(screen.queryByTestId("vehicle-identity")).toBeNull();
+    expect(screen.getByTestId("vehicle-facts-more")).toHaveTextContent(/^ColourSilverService history.+M&M code05012345$/);
+    expect(screen.getByTestId("vehicle-vin")).toHaveTextContent("VINWDD2050422R214104");
+    expect(at("vehicle-vin")).toBeLessThan(at("covers-reference-figures"));
+    await fireEvent.press(screen.getByTestId("tab-recon"));
+    expect(screen.queryByText("Overall")).toBeNull();
+    expect(screen.queryByText("Service history", { exact: true })).toBeTruthy(); // only the fact block
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, false);
     await fireEvent.press(screen.getByTestId("tab-market"));
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
