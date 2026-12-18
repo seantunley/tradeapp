@@ -11,6 +11,8 @@ import { NavIcon } from "../NavIcon";
 import { C, radius, useDesk } from "../tokens";
 import { Box, Grid, Pill, PillRow, Pills } from "./controls";
 import { PanelMap } from "./PanelMap";
+import { GuidedInspection } from "./GuidedInspection";
+import { nextRequiredPhoto, PHOTO_GUIDANCE } from "@/src/features/submit/guidedInspection";
 import { AREAS, type Area, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "./model";
 
 /** The design's photo names ("Driver's side"), keyed as the form stores them. */
@@ -44,12 +46,15 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
   const animatePhotos = !desk && phoneMotion();
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
   const touch = isTouchScreen();
+  const next = nextRequiredPhoto(vm.photos);
+  const phoneWeb = Platform.OS === "web" && !desk && touch;
   const yesNo = (label: string, v: boolean, set: (b: boolean) => void, id: string) => (
     <Box label={label}><Pills label={label} options={["No", "Yes"]} value={v ? "Yes" : "No"} onChange={(x) => set(x === "Yes")} testID={id} /></Box>
   );
   const two = cols === 1 ? 1 : 2;
   return (
     <View style={{ gap: 16 }}>
+      {phoneWeb && !vm.unseen ? <GuidedInspection key={String(vm.formEpoch.current)} vm={vm} /> : null}
       {vm.unseen ? null : (
         <>
           <Box label="Overall condition">
@@ -73,6 +78,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
         {Platform.OS === "web" ? <Text style={[TYPE.textSm, { color: C.sand }]}>{touch ? "Turn your phone sideways for each photo. Keep the vehicle in focus and well lit." : "Choose landscape photos that are clear and well lit."}</Text> : null}
+        {phoneWeb && next ? <Text style={[TYPE.textSm, { color: C.sand }]}>Next: {next.label}. {PHOTO_GUIDANCE[next.key]}</Text> : null}
         <Grid cols={cols === 1 ? 3 : 6} gap={10}>
           {PHOTO_ORDER.map(({ key }) => {
             const uri = vm.photos[key];
