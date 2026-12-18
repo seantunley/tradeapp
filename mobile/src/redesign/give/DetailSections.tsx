@@ -243,7 +243,7 @@ export function Recalls({ sub, compact }: { sub: any; compact?: boolean }) {
 
 /** A car loaded as "Vehicle unseen": its condition and recon sections hold only this (owner, 18 Dec 2026, #1330). */
 export function SubjectToView({ title, compact }: { title?: string; compact?: boolean }) {
-  const note = <Text style={[s.summaryText, s.summaryValue]} testID="subject-to-view">Subject to View</Text>;
+  const note = <Text style={[s.summaryText, s.subjectToView]} testID="subject-to-view">Subject to View</Text>;
   return title ? <Section title={title} compact={compact} defaultOpen>{note}</Section> : note;  // no title: inside a section already
 }
 
@@ -348,6 +348,7 @@ const s = StyleSheet.create({
     borderBottomWidth: 1, borderColor: C.mist },
   summaryText: { ...body(400), color: C.white, fontSize: 15, lineHeight: 20, flexShrink: 1 },
   summaryValue: { ...body(500), textAlign: "right" },
+  subjectToView: { ...body(700), fontSize: 16, lineHeight: 24, paddingVertical: 6 },
   score: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 3 },
   notice: { flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6 },
   compactPanel: { paddingHorizontal: 14, paddingVertical: 10, gap: 6, flexGrow: 1, borderColor: C.fog },
