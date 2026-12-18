@@ -8,6 +8,7 @@ import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
 import { getPasskey } from "@/src/utils/webauthn";
+import { answerOffer } from "@/src/features/auth/passkeyOffer";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
 
 export type User = {
@@ -38,6 +39,8 @@ export type User = {
 
 /** Admins and managers: the password was right, but a code (or setting up an authenticator app) comes next. */
 export type SecondStep = { method: "totp" | "enrol"; ticket: string };
+/** A finished sign-in from the server. `passkey_offer`: this sign-in may be offered a passkey (#1308). */
+export type SignedIn = { token: string | null; user: User; passkey_offer?: boolean };
 
 type AuthContextType = {
   user: User | null;
@@ -49,7 +52,10 @@ type AuthContextType = {
   login: (email: string, password: string, headers?: Record<string, string>) => Promise<SecondStep | null>;
   passkeyLogin: () => Promise<void>;
   /** Store a session the server issued (after the code step) and enter the app. */
-  finishSignIn: (data: { token: string; user: User }) => Promise<void>;
+  finishSignIn: (data: SignedIn, withPasskey?: boolean) => Promise<void>;
+  /** The server said this sign-in may be offered a passkey (`passkey_offer`, #1308): the app may offer to set one up. */
+  passkeyOffer: boolean;
+  endPasskeyOffer: () => void;
   register: (payload: any) => Promise<void>;
   logout: () => Promise<void>;
   /** The session ended without the person choosing it (idle, after the warning): back to the sign-in screen with the
@@ -99,6 +105,8 @@ async function releasePendingPush(): Promise<void> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [passkeyOffer, setPasskeyOffer] = useState(false);
+  const endPasskeyOffer = useCallback(() => setPasskeyOffer(false), []);
 
   const registerForPush = useCallback(async () => {
     // Web: never prompts here (a browser asks only after a tap: the banner or Profile). A browser that already
@@ -156,16 +164,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const said = endedNotice(reason);
       void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
       setNotice(said);
+      setPasskeyOffer(false);
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);
   }, []);
 
-  const finishSignIn = useCallback(async (data: { token: string | null; user: User }) => {
+  // The server says whether this sign-in may be offered a passkey (#1308): one completed the account's full way (a
+  // dealer's password; an admin's or manager's password and code), never a test account that skipped its code, never a
+  // passkey sign-in. A passkey sign-in also means this device has one, so it is never offered another.
+  const finishSignIn = useCallback(async (data: SignedIn, withPasskey = false) => {
     await keepSession(data.token);
     dropUnfinished(data.user.id);
     setNotice(null);
     if (data.user?.role === "regional_manager") setActingDealership(null);
+    if (withPasskey) await answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
+    setPasskeyOffer(!withPasskey && data.passkey_offer === true);
     setUser(data.user);
     if (data.user?.role !== "regional_manager") registerForPush();
   }, [registerForPush]);
@@ -187,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await finishSignIn(await apiFetch("/api/auth/passkey/verify", {
       method: "POST",
       body: JSON.stringify({ challenge_id, credential }),
-    }));
+    }), true);
   }, [finishSignIn]);
 
   const register = useCallback(async (payload: any) => {
@@ -218,6 +232,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await storage.secureRemove(PUSH_DEVICE_KEY);
     await storage.secureRemove(PUSH_SECRET_KEY);
     if (Platform.OS === "web") await unsubscribeWebPush();
+    setPasskeyOffer(false);
     try {
       await endSession();
     } catch (e: any) {
@@ -242,12 +257,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const said = endedNotice(reason);
     void endSession().catch((e: any) => setNotice(e?.message || "Could not clear your sign-in."));
     setNotice(said);
+    setPasskeyOffer(false);
     setUser(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser }),
-    [user, loading, notice, login, passkeyLogin, finishSignIn, register, logout, expireSession, refreshUser],
+    () => ({ user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
+      expireSession, refreshUser }),
+    [user, loading, notice, login, passkeyLogin, finishSignIn, passkeyOffer, endPasskeyOffer, register, logout,
+      expireSession, refreshUser],
   );
 
   return (
