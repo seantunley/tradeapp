@@ -9,6 +9,8 @@ import { GuidedInspection } from "@/src/redesign/submit/GuidedInspection";
 const mockApi = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockConnect = jest.fn<typeof connectInspectionVoice>();
 const mockPick = jest.fn<(...args: unknown[]) => Promise<void>>();
+const mockDamage = jest.fn<(...args: unknown[]) => Promise<boolean>>();
+let contextSent: Parameters<typeof connectInspectionVoice>[5];
 jest.mock("@/src/api", () => ({ apiFetch: (...args: unknown[]) => mockApi(...args) }));
 jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: async () => ({ features: { guided_inspection: true } }) }));
 jest.mock("@/src/features/submit/inspectionVoice", () => ({
@@ -30,11 +32,11 @@ function Form({ photos = empty, checking = false }: { photos?: Record<PhotoKey,s
   const [marks, setMarks] = useState<MarkedPanel[]>([{ panel: "left_front_door", state: "Dents", microns: 110, recon_zar: 600 }]);
   React.useEffect(() => { accepted = marks; }, [marks]);
   return <GuidedInspection vm={{ formEpoch: epoch, photos, markedPanels: marks, setMarkedPanels: setMarks,
-    pickPhoto: mockPick, photoCheckFor: () => checking ? { status: "checking", uri: "", message: "Checking vehicle photo…" } : undefined } as unknown as SubmitVehicleVM} />;
+    pickPhoto: mockPick, pickGuidedPartPhoto: mockDamage, panelPhotos: {}, photoCheckFor: () => checking ? { status: "checking", uri: "", message: "Checking vehicle photo…" } : undefined } as unknown as SubmitVehicleVM} />;
 }
 beforeEach(() => {
   accepted = []; visibilityState = "visible"; visibility.clear();
-  mockApi.mockReset(); mockConnect.mockReset(); mockPick.mockReset();
+  mockApi.mockReset(); mockConnect.mockReset(); mockPick.mockReset(); mockDamage.mockReset(); mockDamage.mockResolvedValue(true);
   mockPick.mockResolvedValue(undefined);
   documentBefore = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", { configurable: true, value: {
@@ -42,8 +44,8 @@ beforeEach(() => {
     addEventListener: (type: string, listener: () => void) => { if (type === "visibilitychange") visibility.add(listener); },
     removeEventListener: (type: string, listener: () => void) => { if (type === "visibilitychange") visibility.delete(listener); },
   } });
-  mockConnect.mockImplementation(async (_generation, _signal, onText, onStatus) => {
-    heard = onText; status = onStatus;
+  mockConnect.mockImplementation(async (_generation, _signal, onText, onStatus, _blocked, context) => {
+    heard = onText; status = onStatus; contextSent = context;
     stopped = jest.fn(() => status("ended"));
     paused = jest.fn<() => boolean>(() => true);
     resumed = jest.fn<() => Promise<boolean>>().mockResolvedValue(true);
@@ -143,4 +145,32 @@ it("hides both sides of the conversation by default, including at review", async
   expect(screen.queryByLabelText("Inspection observations")).toBeNull();
   await fireEvent.press(screen.getByTestId("inspection-transcript-toggle"));
   expect(screen.getByLabelText("Inspection observations").props.value).toContain("The bonnet is scratched");
+});
+
+it("moves the actual walkthrough via completed spoken cues, shows corrected provisional recon and requires a tap for evidence", async () => {
+  await start();
+  await act(async () => { heard("guide", "Noted: bonnet, scratches, R800. Correction: bonnet, scratches, R1500."); });
+  expect(screen.getByTestId("inspection-spoken-total").props.children).toBe("R 1 500");
+  expect(accepted).not.toEqual(expect.arrayContaining([expect.objectContaining({ panel: "bonnet" })]));
+  await act(async () => { heard("guide", "Would you like a damage photo of the bonnet?"); });
+  expect(mockDamage).not.toHaveBeenCalled();
+  await fireEvent.press(await screen.findByTestId("inspection-damage-camera"));
+  expect(mockDamage).toHaveBeenCalledWith("bonnet", expect.objectContaining({ panel: "bonnet", state: "Scratches" }), "camera");
+  await fireEvent.press(screen.getByText("Back to inspection"));
+  await act(async () => { heard("guide", "Reviewed Bodywork. Moving to Interior. Skipping Interior for now. Moving to Tyres and rims."); });
+  await fireEvent.press(screen.getByTestId("inspection-coverage-toggle"));
+  expect(screen.getByText("1 of 5 sections reviewed · 0 of 6 photos")).toBeTruthy();
+  expect(screen.getByText("Skipped")).toBeTruthy();
+});
+it("pauses the same session and resumes without another supplier request, then seeds explicit replacement with retained context", async () => {
+  await start();
+  await fireEvent.press(screen.getByTestId("inspection-pause-voice"));
+  expect(paused).toHaveBeenCalledWith("break");
+  await fireEvent.press(screen.getByTestId("inspection-resume-paused"));
+  expect(resumed).toHaveBeenCalledTimes(1);
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+  expect(mockApi).not.toHaveBeenCalled();
+  await act(async () => { status("unconfirmed"); });
+  await fireEvent.press(screen.getByTestId("inspection-start-voice"));
+  expect(contextSent?.history).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", text: expect.stringContaining("bonnet") })]));
 });

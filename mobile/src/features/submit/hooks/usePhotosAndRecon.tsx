@@ -1,18 +1,19 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { vinProblem, vinUnknown } from "@/src/utils/vin";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { authGeneration } from "@/src/context/authGeneration";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { checkVehiclePhoto, PHOTO_PROBLEMS } from "@/src/features/submit/photoQuality";
 import * as ImagePicker from "expo-image-picker";
-import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
+import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS, type MarkedPanel, photoSlots, statesFor, PANELS } from "@/src/features/submit/options";
 import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import { useStandardPhotoChecks } from "@/src/features/submit/hooks/useStandardPhotoChecks";
+import { mergeReviewedInspectionMarks, validateInspectionMarks } from "@/src/features/submit/guidedInspection";
 
 /** Photos, reconditioning items and form validation. */
 export type PhotoSource = "camera" | "gallery";
@@ -126,6 +127,9 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   const photoDialog = useDialog();
   const standardChecks = useStandardPhotoChecks(formEpoch, photos);
   const alive = useRef(true);
+  const guidedEvidence = useRef({ marks: markedPanels, photos: prev.panelPhotos });
+  const evidenceBusy = useRef(false);
+  useLayoutEffect(() => { guidedEvidence.current = { marks: markedPanels, photos: prev.panelPhotos }; }, [markedPanels, prev.panelPhotos]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   /** A photo counts only for the session, form and screen that asked for it: one coming back from the camera or the
    * gallery after a sign-out, a dealership switch, a form reset or leaving the screen is dropped, never kept or
@@ -171,6 +175,46 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     if (!photo) return;
     setPanelPhotos(previous => ({ ...previous, [panel]: photo }));
     uploadInBackground(photo);
+  };
+  /** Explicitly confirmed damage evidence uses the ordinary marked-part slots.
+   * A cancelled/late picker cannot create a mark, upload, or overwrite an existing photo.
+   */
+  const pickGuidedPartPhoto = async (panel: string, proposed: MarkedPanel | null, source: PhotoSource): Promise<boolean> => {
+    if (evidenceBusy.current || !PANELS.some(([key]) => key === panel)) return false;
+    const generation = authGeneration(), epoch = formEpoch.current;
+    const sameForm = () => alive.current && generation === authGeneration() && epoch === formEpoch.current;
+    let verified: MarkedPanel | null = null;
+    if (proposed) {
+      if (proposed.panel !== panel) return false;
+      try {
+        // Evidence consent is for the condition, not an unreviewed repair cost or reading.
+        const { recon_zar: _cost, tread_mm: _tread, ...condition } = proposed;
+        verified = validateInspectionMarks([condition])[0];
+      } catch { return false; } // silent-ok: The guide shows the existing manual-edit fallback.
+      if (verified.state === "No issues found") return false;
+    }
+    const eligible = (marks: MarkedPanel[]) => {
+      const prior = marks.find(mark => mark.panel === panel);
+      if (prior?.state && statesFor(panel).includes(prior.state) && prior.state !== "No issues found") return marks;
+      if (!verified) return null;
+      const merged = mergeReviewedInspectionMarks(marks, [verified]);
+      return merged.conflicts.length ? null : merged.marks;
+    };
+    if (!eligible(guidedEvidence.current.marks) || !photoSlots(panel).some(slot => !guidedEvidence.current.photos[slot])) return false;
+    evidenceBusy.current = true;
+    try {
+      const photo = await pickForThisForm(source);
+      if (!photo || !sameForm()) return false;
+      const latest = guidedEvidence.current;
+      if (!eligible(latest.marks)) return false;
+      const slot = photoSlots(panel).find(key => !latest.photos[key]);
+      if (!slot) return false;
+      // A functional merge preserves a manual assessment added while the picker was open.
+      setMarkedPanels(marks => sameForm() ? eligible(marks) ?? marks : marks);
+      setPanelPhotos(photos => sameForm() && !photos[slot] ? { ...photos, [slot]: photo } : photos);
+      uploadInBackground(photo);
+      return true;
+    } finally { evidenceBusy.current = false; }
   };
   const removePanelPhoto = (panel: string) => {
     setPanelPhotos(previous => {
@@ -293,6 +337,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     pickPhoto,
     photoCheckFor: standardChecks.photoCheckFor,
     pickPanelPhoto,
+    pickGuidedPartPhoto,
     removePanelPhoto,
     addReconItem,
     updateReconItem,
