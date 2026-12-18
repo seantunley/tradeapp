@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import ArrowDown from "lucide-react-native/icons/arrow-down";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
 import Check from "lucide-react-native/icons/check";
@@ -69,6 +70,7 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
   desk: boolean; left: number; onClose: () => void; onProfile: () => void;
 }) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();  // the phone panel is full screen: clear the status bar and home bar (#1336)
   const [items, setItems] = useState<Alert[]>([]);
   const [next, setNext] = useState<string | null>(null);  // the server's cursor for older alerts
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -142,7 +144,8 @@ export function AlertsPanel({ desk, left, onClose, onProfile }: {
     <Layer onRequestClose={onClose}>
       {desk ? <Pressable accessibilityLabel="Close alerts" testID="alerts-veil" onPress={onClose} style={[s.veil, { left }]} /> : null}
       <View role="dialog" aria-modal aria-label="Alerts" testID="alerts-panel"
-        style={[s.panel, desk ? [s.panelDesk, { left, width: ALERTS_PANEL_WIDTH }] : s.panelPhone]}>
+        style={[s.panel, desk ? [s.panelDesk, { left, width: ALERTS_PANEL_WIDTH }]
+          : [s.panelPhone, { paddingTop: insets.top, paddingBottom: insets.bottom }]]}>
         <View style={[s.head, !desk && s.headPhone]}>
           <Text ref={headRef as never} accessibilityRole="header" {...{ tabIndex: -1 } as object}
             style={[s.h, { fontSize: desk ? 20 : 24 }]}>Alerts</Text>
