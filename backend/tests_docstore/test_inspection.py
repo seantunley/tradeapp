@@ -91,3 +91,14 @@ def test_photo_rejects_invalid_and_oversize_before_provider(monkeypatch):
                            headers={"Content-Type": "image/jpeg"}).status_code == 400
         assert client.post("/inspection/photo/front", content=b"x" * (inspection.PHOTO_MAX + 1),
                            headers={"Content-Type": "image/jpeg"}).status_code == 413
+
+def test_condition_result_preserves_detailing_and_body_panels_when_another_observation_is_invalid():
+    result = inspection.condition_result({"marks": [
+        {"panel": "left_front_door", "state": "Scratches"},
+        {"panel": "detail_valet", "state": "Required", "note": "Full interior clean"},
+        {"panel": "detail_other", "state": "Other", "other": "General detailing requested; confirm service"},
+        {"panel": "engine", "state": "Dents"},
+    ], "unresolved": ["Which bumper has the scratch?"]})
+    assert {m["panel"] for m in result["marks"]} == {"left_front_door", "detail_valet", "detail_other"}
+    assert next(m for m in result["marks"] if m["panel"] == "detail_valet")["note"] == "Full interior clean"
+    assert len(result["unresolved"]) == 2

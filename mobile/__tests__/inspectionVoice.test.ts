@@ -36,7 +36,7 @@ function browser(allowed = true, startEvent = true) {
     onmessage: null as ((e: { data: string }) => void) | null,
     onclose: null as (() => void) | null,
   };
-  const emit = (type: string) => dc.onmessage?.({ data: JSON.stringify({ type }) });
+  const emit = (type: string, extra: Record<string,unknown> = {}) => dc.onmessage?.({ data: JSON.stringify({ type, ...extra }) });
   const pc = {
     iceGatheringState: "complete", connectionState: "connected",
     localDescription: { sdp: "v=0" }, createDataChannel: () => dc, addTrack: jest.fn(),
@@ -97,12 +97,17 @@ describe("inspection voice browser transport", () => {
     const status = jest.fn();
     const ctrl = new AbortController();
     try {
-      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), status);
+      const heard = jest.fn();
+      const connection = await connectInspectionVoice(7, ctrl.signal, heard, status);
       await Promise.resolve();
       expect(b.microphone).toHaveBeenCalledWith({ audio: { echoCancellation: true }, video: false });
       expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/inspection/voice", "/api/inspection/voice/ready"]);
       expect(status.mock.calls.map(([state]) => state)).toEqual(["permission", "connecting", "waiting", "listening"]);
+      connection.photoUpdate("The next required photo is rear.");
+      expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.instructions.append", event_id: "inspection-photo-1", delegation_id: null, content: "The next required photo is rear." }));
       connection.stop();
+      b.emit("session.input_transcript.delta", { delta: "Final scratch", start_ms: 100, end_ms: 400 });
+      expect(heard).toHaveBeenCalledWith("dealer", "Final scratch", { startMs: 100, endMs: 400 });
       expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.close" }));
       expect(b.track.stop).toHaveBeenCalled();
       b.emit("session.closed");

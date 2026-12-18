@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE } from "../src/features/submit/guidedInspection";
+import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, requestsPhoto, validateInspectionResult } from "../src/features/submit/guidedInspection";
 import { PHOTO_ORDER } from "../src/features/submit/options";
 
 describe("guided inspection", () => {
@@ -34,4 +34,27 @@ describe("guided inspection", () => {
     const existing = [{ panel: "engine", state: "Smoke", microns: null, recon_zar: 700 }];
     expect(appendNewInspectionMarks(existing, [{ panel: "engine", state: "Oil leak" }])).toEqual(existing);
   });
+});
+
+it("keeps guide questions and dealer answers in separate timed turns", () => {
+  expect(formatInspectionConversation([
+    { speaker: "guide", delta: "Does the left front door have scratches?", startMs: 0, endMs: 1000, session: 1 },
+    { speaker: "dealer", delta: "Yes,", startMs: 1200, endMs: 1400, session: 1 },
+    { speaker: "dealer", delta: " and a valet.", startMs: 1400, endMs: 1800, session: 1 },
+  ])).toBe("Guide: Does the left front door have scratches?\nDealer: Yes, and a valet.");
+});
+it("maps confirmed scratches and detailing to the real form, preserving notes", () => {
+  const result = validateInspectionResult({ marks: [
+    { panel: "left_front_door", state: "Scratches" },
+    { panel: "detail_valet", state: "Required", note: "Full clean" },
+  ], unresolved: ["Which bumper?"] });
+  expect(appendNewInspectionMarks([], result.marks.map(({ microns, ...m }) => m))).toEqual(result.marks);
+  expect(result.marks[1].note).toBe("Full clean");
+  expect(result.unresolved).toEqual(["Which bumper?"]);
+});
+it("only recognizes an explicit request for the current required view", () => {
+  expect(requestsPhoto("Please take the front quarter photo.", "front_quarter")).toBe(true);
+  expect(requestsPhoto("Please take the front quarter photo.", "front")).toBe(false);
+  expect(requestsPhoto("Please take the driver's side photo.", "driver_side")).toBe(true);
+  expect(requestsPhoto("The rear photo looks nice.", "rear")).toBe(false);
 });
