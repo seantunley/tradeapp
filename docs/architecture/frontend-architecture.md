@@ -774,7 +774,9 @@ History builds its search fields once per dataset. The trading desk shares the n
 
 ## Phone dashboard and gallery readiness (#1312)
 
-The first own-car count can appear while the cover lists load. It uses the ordinary worklist projection, including the plus sign for a partial list. It is scoped to the user, role, dealership, sign-in generation and active request. A complete period summary can supply deal counts independently. Opening details still requires the corresponding worklist. Failed reads never supply zeroes.
+[DealerDashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) reserves the phone number lines on first open and announces loading to screen readers. It shows the four figures, review count and deal breakdown together when the Home lists, cover history and selected analytics have settled. Get Cover, Give Cover and navigation work immediately. The one-second limit starts on mount and adds no wait once the results are ready. A Home failure shows the error immediately. A failed analytics read allows the labelled partial breakdown from loaded valuations. The first display never repeats during an ordinary refresh or period change. Switching dealership mounts a fresh dashboard. Desktop keeps its original behaviour.
+
+After one slow second, each available figure can appear independently. The own-car count uses the ordinary worklist projection, including the plus sign for a partial list. It is scoped to the user, role, dealership, sign-in generation and active request. A complete period summary can supply deal counts independently. Opening details still requires the corresponding worklist. Failed reads never supply zeroes. [Home tests](../../mobile/__tests__/redesignHome.test.tsx) exercise the queue arriving last, delayed analytics, the time limit and a dealership switch.
 
 A mounted feed row can supply its inline picture on opening. Its exact object must still be listed. The phone gallery keeps the visible picture's number during a short decode. After 250 ms it names the requested picture as loading. A new selection cancels that timer. A failed transfer still exposes the retry control.
 

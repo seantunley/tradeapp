@@ -97,6 +97,15 @@ Hosted development uses `APP_ENV=production` for safeguards, `APP_STAGE=developm
 5. Launch `python -m notification_worker` with the same restricted runtime database and delivery configuration. Verify sender registration, queue age, claim expiry and delivery to a controlled test recipient before switching traffic. External delivery checks every 15 seconds even in economy mode. This can prevent database suspension. Allow longer than the delivery lease for shutdown. Preserve the existing delivery keys and audit trail.
 6. Only after the scheduler owner has seeded the application and passed readiness, add API-only processes in a separate service with `TRADEAPP_SCHEDULES=replica`. Use exactly one process in the owner service. Role selection is explicit and has no automatic failover. Replace a failed owner only after fencing the old process. Keep the deployment's existing restricted runtime checks in place. Monitor job progress separately from worker presence.
 
+### Redis certificate rollout (#1320)
+
+On 18 December 2026 a cache-only certificate file overrode public HTTPS trust for password verification. The development recovery command combines public and private certificates. This is a temporary bridge. Readiness alone passed during the incident.
+
+1. Deploy the version that reads `CACHE_CERT_B64` on both Redis pools. Keep the combined bundle during this step. Use a base64-encoded PEM certificate for a private issuer. Hostname and chain verification stay enabled.
+2. Once each service runs compatible code, remove the cache wrapper and its `SSL_CERT_FILE` and `SSL_CERT_DIR` overrides from that service. Keep its existing launch command, Redis settings and certificate variable. Roll one service at a time. An older worker still needs the combined bundle.
+3. Check the Redis write probe, worker heartbeats and a queue wake-up. Verify a browser password sign-in through the security check. Passkey success alone does not exercise that call.
+4. For rollback restore the combined bundle before switching to an older image. Never replace public trust with a cache-only file or disable verification.
+
 ## Capacity signals
 
 The security operator's endpoint timing request with `market_timings=true` includes declared SQL slots, per-process media counts and, with shared storage, worker presence and market reservations. Workers announce every ten seconds with a thirty-second expiry. A reservation can linger until the next admission or expiry after a crash. Presence measures event-loop activity. Cross-check completed searches, aged outbox rows and failed jobs. Readiness uses an expiring write. On store failure, protected requests can return 503 and shared listings degrade to the site link. Never let an additional API use a fresh local budget.
