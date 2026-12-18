@@ -5,3 +5,5 @@ docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Vehicle pa
 docs/architecture/workflow-architecture.md	| 2026-12-18 | {version} | Covering dealers and the shared link get the unseen flag, for "Subject to View" (#1330). |
 docs/architecture/notifications-architecture.md	| 2026-12-18 | {version} | Phone alert centre padded by the safe-area insets so its header clears the status bar (#1336). |
 docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Deal log label for a change of days reads "Open for covers until" (#1339). |
+docs/architecture/security-architecture.md	| 2026-12-18 | {version} | Share links: "open for covers" wording replaces "live feed" (#1339). |
+docs/modules/cover-picks.md	| 2026-12-18 | {version} | Dealer wording "open for covers"; desktop back button "All vehicles" (#1339). |
