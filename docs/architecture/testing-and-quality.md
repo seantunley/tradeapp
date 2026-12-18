@@ -510,6 +510,14 @@ A draft push costs `secrets` plus three one-minute summary jobs on GitHub's runn
 
 CI serialises the market burst and authenticated journey tests to reduce interference from concurrent integration tests. The nearest-rank p95 uses at least twenty successful samples. The gate rejects missing measurements, failures and results at or above the threshold. The negative fixture proves a deliberately slow market sample fails. Device timing remains a separate release exercise.
 
+## Guided inspection release acceptance (#1352)
+
+The first-party microphone permission test checks both published header configuration and the origin's actual HTML response. The remaining camera, geolocation, payment, USB, frame and content-security restrictions are compared to the existing contract. A recovery shell remains microphone-disabled. Browser transport fixtures exercise denial before media allocation, device denial without a provider request, one explicit startup followed by readiness acknowledgement, confirmed closure, late acquisition after cancellation, and cancellation before readiness. They do not assert that real provider credentials or phone audio are working. Check that the pending microphone stream releases all tracks, cancellation is identified as a user action rather than a network failure, and no second session starts automatically.
+
+Before a visual merge, capture the actual branch UI on a 390 × 844 phone viewport in the closed hero, listening and required-photo stages. Compare each with the approved mint/gunmetal mockup, recording differences in typography, hierarchy, colour, CTA position and spacing; fix material deviations. A mock HTML reconstruction is not evidence of the actual app. After development deployment, perform authenticated browser and installed-PWA microphone permission, audio playback, backgrounding and photo-rejection smoke tests. Record CI, screenshot comparison and real-device evidence separately; a green unit test is not evidence of an audible two-way session.
+
+Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same-origin microphone header in both the emitted asset policy and served HTML without changing other restrictions; `inspectionVoice.test.ts` covers permission/error wording, cancellation and bounded browser promises. Exercise first permission, denial, cancellation, network loss, playback unlock, close, background and the combined photo gate on real iOS and Android browsers/PWAs after rollout.
+
 ## Revision history
 
 | Date | Version | Change |

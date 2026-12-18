@@ -16,7 +16,8 @@ import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { feedDaysConfirmed, useFeatures } from "@/src/utils/features";
 import { FEED_DAYS, feedDaysOf } from "../carStatus";
-import { TYPE } from "../fonts";
+import { TYPE, body as bodyFont } from "../fonts";
+import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { rand } from "../format";
 import { Page, PageHead } from "../Page";
 import { advanceCapture } from "../nav";
@@ -203,9 +204,10 @@ export function SubmitRedesign() {
       onAnother={() => { vm.setSubmittedModalOpen(false); setStep(1); }} />;
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }
+  const mintInspection = Platform.OS === "web" && !desk && isTouchScreen() && step === 3;
   const title = (
     <View style={{ flexShrink: 1 }}>
-      <Text accessibilityRole="header" style={[phone.title, { color: C.white }]}>{steps[step - 1]}</Text>
+      <Text accessibilityRole="header" style={[phone.title, { color: C.white }, mintInspection && { ...bodyFont(700), fontSize: 29, lineHeight: 34, letterSpacing: -.7 }]}>{steps[step - 1]}</Text>
       <Text style={[TYPE.textMd, { color: C.sand, marginTop: 2 }]}>{`Step ${step} of ${last}`}</Text>
     </View>
   );
@@ -257,7 +259,7 @@ export function SubmitRedesign() {
       } />
       <ScrollView key={step} testID="submit-phone" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         contentContainerStyle={[phone.page, { paddingBottom: 24 }]}>
-        <View><Bars step={step} />{title}</View>
+        <View><Bars step={step} mint={mintInspection} />{title}</View>
         {body}
         <View style={s.foot}>
           <Btn label="Back" disabled={busy} onPress={previous} testID="back" />

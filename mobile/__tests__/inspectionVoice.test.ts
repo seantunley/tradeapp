@@ -1,0 +1,149 @@
+
+import { describe, expect, it, jest } from "@jest/globals";
+import { apiFetch } from "@/src/api";
+jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
+import { voiceFailureMessage, waitForVoice, connectInspectionVoice } from "@/src/features/submit/inspectionVoice";
+
+describe("inspection voice startup", () => {
+  it("maps browser permission and server failures into dealer-safe guidance", () => {
+    expect(voiceFailureMessage({ name: "NotAllowedError" })).toContain("Allow microphone access");
+    expect(voiceFailureMessage({ name: "NotReadableError" })).toContain("microphone is busy");
+    expect(voiceFailureMessage({ status: 429 })).toContain("usage limit");
+    expect(voiceFailureMessage({ status: 502, message: "private provider detail" })).not.toContain("private provider");
+  });
+  it("bounds an unresolved permission promise and gives a clear error", async () => {
+    const signal = new AbortController().signal;
+    await expect(waitForVoice(new Promise(() => undefined), signal, 1, "Permission timed out.")).rejects.toThrow("Permission timed out.");
+    await expect(waitForVoice(Promise.resolve("ready"), signal, 100, "timeout")).resolves.toBe("ready");
+  });
+  it("settles immediately when cancelled, including already-aborted signals", async () => {
+    const ctrl = new AbortController();
+    const wait = waitForVoice(new Promise(() => undefined), ctrl.signal, 1000, "timeout");
+    ctrl.abort();
+    await expect(wait).rejects.toThrow("cancelled");
+    await expect(waitForVoice(Promise.resolve("late"), ctrl.signal, 1000, "timeout")).rejects.toThrow("cancelled");
+    await expect(connectInspectionVoice(0, ctrl.signal, jest.fn(), jest.fn())).rejects.toThrow("cancelled");
+  });
+});
+
+/** A deterministic browser boundary: real transport control flow, no microphone or paid provider request. */
+function browser(allowed = true, startEvent = true) {
+  const track = { stop: jest.fn() };
+  const stream = { getTracks: () => [track] };
+  const microphone = jest.fn<() => Promise<unknown>>().mockResolvedValue(stream);
+  const dc = {
+    readyState: "open", send: jest.fn(), close: jest.fn(),
+    onmessage: null as ((e: { data: string }) => void) | null,
+    onclose: null as (() => void) | null,
+  };
+  const emit = (type: string) => dc.onmessage?.({ data: JSON.stringify({ type }) });
+  const pc = {
+    iceGatheringState: "complete", connectionState: "connected",
+    localDescription: { sdp: "v=0" }, createDataChannel: () => dc, addTrack: jest.fn(),
+    addEventListener: jest.fn(), removeEventListener: jest.fn(), close: jest.fn(),
+    createOffer: async () => ({ type: "offer", sdp: "v=0" }),
+    setLocalDescription: async () => undefined,
+    setRemoteDescription: async () => { if (startEvent) emit("session.started"); },
+  };
+  const audio = { autoplay: false, srcObject: null, setAttribute: jest.fn(), pause: jest.fn(), play: async () => undefined };
+  const values = {
+    navigator: { mediaDevices: { getUserMedia: microphone } },
+    document: { createElement: () => audio, permissionsPolicy: { allowsFeature: () => allowed } },
+    RTCPeerConnection: jest.fn(() => pc),
+  };
+  const previous = Object.entries(values).map(([name, value]) => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    return { name, descriptor };
+  });
+  const restore = () => {
+    for (const { name, descriptor } of previous) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  };
+  return { track, stream, microphone, dc, pc, audio, emit, restore };
+}
+
+describe("inspection voice browser transport", () => {
+  it("does not open a microphone or request a session when the document denies permission", async () => {
+    const b = browser(false);
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    try {
+      await expect(connectInspectionVoice(7, new AbortController().signal, jest.fn(), jest.fn())).rejects.toThrow("Microphone access was blocked");
+      expect(b.microphone).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally { b.restore(); }
+  });
+
+  it("reports microphone denial, cleans up and never makes a paid request", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    b.microphone.mockRejectedValueOnce({ name: "NotAllowedError" });
+    try {
+      await expect(connectInspectionVoice(7, new AbortController().signal, jest.fn(), jest.fn())).rejects.toMatchObject({ name: "NotAllowedError" });
+      expect(request).not.toHaveBeenCalled();
+      expect(b.pc.close).toHaveBeenCalledTimes(1);
+    } finally { b.restore(); }
+  });
+
+  it("requests and acknowledges a single voice session, then stops tracks on confirmed close", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+    const status = jest.fn();
+    const ctrl = new AbortController();
+    try {
+      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), status);
+      await Promise.resolve();
+      expect(b.microphone).toHaveBeenCalledWith({ audio: { echoCancellation: true }, video: false });
+      expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/inspection/voice", "/api/inspection/voice/ready"]);
+      expect(status.mock.calls.map(([state]) => state)).toEqual(["permission", "connecting", "waiting", "listening"]);
+      connection.stop();
+      expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.close" }));
+      expect(b.track.stop).toHaveBeenCalled();
+      b.emit("session.closed");
+      expect(status.mock.calls.at(-1)?.[0]).toBe("ended");
+      expect(connection.isClosed()).toBe(true);
+      expect(b.pc.close).toHaveBeenCalledTimes(1);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it("shows a cancellation message rather than a startup failure when the dealer cancels readiness", async () => {
+    const b = browser(true, false);
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" });
+    const ctrl = new AbortController();
+    const status = jest.fn();
+    try {
+      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), status);
+      connection.stop();
+      b.emit("session.closed");
+      expect(status.mock.calls.at(-1)).toEqual(["ended", "Connection cancelled. You can start again."]);
+      expect(b.track.stop).toHaveBeenCalled();
+      expect(connection.isClosed()).toBe(true);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it("releases microphone tracks if permission resolves after cancellation", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    let deliver!: (value: unknown) => void;
+    b.microphone.mockImplementationOnce(() => new Promise(resolve => { deliver = resolve; }));
+    const ctrl = new AbortController();
+    try {
+      const connection = connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      ctrl.abort();
+      await expect(connection).rejects.toThrow("cancelled");
+      deliver(b.stream);
+      await Promise.resolve();
+      expect(b.track.stop).toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+    } finally { ctrl.abort(); b.restore(); }
+  });
+});
