@@ -157,7 +157,7 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
       {passkeysAvailable() && <SignInAction passkey label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} />}
       {x.hint ? (
         <Text role="status" style={[TYPE.textSm, { color: silver }]} testID="login-passkey-hint">
-          No passkey on this device yet? Sign in with your password and we'll offer to set one up.
+          {"No passkey on this device yet? Sign in with your password and we'll offer to set one up."}
         </Text>
       ) : null}
       <View style={[s.row, s.access]}>

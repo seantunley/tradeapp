@@ -22,42 +22,40 @@ import { C } from "../tokens";
 import { MINT, SignInAction } from "./SignInAction";
 
 export function PasskeyOffer() {
-  const { user, passkeyOffer, endPasskeyOffer } = useAuth();
+  const { user, passkeyOffer } = useAuth();
+  // The session generation goes up on every sign-in, sign-out and session switch (a group manager changing
+  // dealership included), so it also changes whenever the account does.
+  const [gen, setGen] = useState(authGeneration);
+  useEffect(() => subscribeAuthGeneration(() => setGen(authGeneration())), []);
+  if (!passkeyOffer || !user?.id) return null;
+  // A fresh offer per account and session (#1308 review): nothing of an earlier one (open, busy, a message, a device
+  // prompt in flight) carries over, and the pop-up is never left stuck or busy.
+  return <Offer key={`${user.id}:${gen}`} userId={user.id} gen={gen} />;
+}
+
+function Offer({ userId, gen }: { userId: string; gen: number }) {
+  const { endPasskeyOffer } = useAuth();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const flight = useRef(false);
-  const userId = user?.id;
-  // The offer belongs to one account and one session (#1308 review): `shown` is that pair. A sign-out, an account
-  // switch or a new sign-in replaces it, and nothing still running for the old one (the capability check, the device
-  // prompt, the server's answer) may open, toast, close or record anything afterwards.
+  // `shown` is this offer's account and session. Once it is replaced or gone, nothing still running for it (the
+  // capability check, the device prompt, the server's answer) may open, toast, close or record anything.
   type Fence = { userId: string; gen: number };
   const shown = useRef<Fence | null>(null);
-  const latestUser = useRef(userId);
-  latestUser.current = userId;
-  const still = (f: Fence) => shown.current === f && latestUser.current === f.userId && f.gen === authGeneration();
-  // A new session generation with the same user and offer (a group manager switching dealership) also starts over:
-  // the effect below resets the pop-up and asks again under the new generation, so it is never left stuck or busy.
-  const [gen, setGen] = useState(authGeneration);
-  useEffect(() => subscribeAuthGeneration(() => setGen(authGeneration())), []);
+  const still = (f: Fence) => shown.current === f && f.gen === authGeneration();
 
   useEffect(() => {
-    shown.current = null;
-    flight.current = false;
-    setOpen(false);
-    setBusy(false);
-    setMessage(null);
-    if (!passkeyOffer || !userId) return;
-    const f: Fence = { userId, gen: authGeneration() };
+    const f: Fence = { userId, gen };
     shown.current = f;
     (async () => {
       const show = (await platformPasskeys()) && !(await offerAnswered(userId).catch(() => true));  // silent-ok: unreadable answer means don't ask
-      if (!still(f)) return;
+      if (shown.current !== f || f.gen !== authGeneration()) return; // still(f), inline for the effect's dependencies
       if (show) setOpen(true);
       else { shown.current = null; endPasskeyOffer(); }
     })();
     return () => { if (shown.current === f) shown.current = null; };
-  }, [passkeyOffer, userId, endPasskeyOffer, gen]);
+  }, [userId, gen, endPasskeyOffer]);
 
   const close = (f: Fence, answer: "added" | "declined") => {
     void answerOffer(f.userId, answer).catch(() => undefined);  // silent-ok: at worst asked once more
