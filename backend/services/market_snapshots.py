@@ -140,7 +140,7 @@ async def save(site, make, model, criteria, data):
     if not 0 <= time.time() - observed < MAX_AGE:
         return
     features = [ll.advert_features(row, make, model) for row in public["listings"]]
-    payload = json.dumps({**public, "features": features}, separators=(",", ":"), allow_nan=False)
+    payload = queue.encode_result({**public, "features": features})
     if len(payload) > queue.MAX_RESULT:
         return
     await docstore.prepare(db, ["market_snapshots"])
