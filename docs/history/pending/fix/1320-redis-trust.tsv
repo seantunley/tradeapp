@@ -1,1 +1,3 @@
 docs/architecture/configuration-register.md	| 2026-12-18 | {version} | Scope private Redis certificate trust to both Redis pools (#1320). |
+docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Sequence API and worker trust changes and rollback (#1320). |
+docs/architecture/performance-architecture.md	| 2026-12-18 | {version} | Separate failed password timings from successful sign-ins and passkeys (#1320). |
