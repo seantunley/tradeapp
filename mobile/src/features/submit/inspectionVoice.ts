@@ -66,7 +66,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const ended = (message?: string) => {
     if (closed) return;
     const status = finalized ? "ended" : "unconfirmed";
-    terminalMessage = message ?? (!listening ? "Voice connection did not become ready. Try again or continue manually." : undefined);
+    terminalMessage = message ?? (stopping && !listening ? "Connection cancelled. You can start again." : !listening ? "Voice connection did not become ready. Try again or continue manually." : undefined);
     cleanup();
     onStatus(status, terminalMessage);
   };

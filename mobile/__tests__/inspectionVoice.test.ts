@@ -27,7 +27,7 @@ describe("inspection voice startup", () => {
 });
 
 /** A deterministic browser boundary: real transport control flow, no microphone or paid provider request. */
-function browser(allowed = true) {
+function browser(allowed = true, startEvent = true) {
   const track = { stop: jest.fn() };
   const stream = { getTracks: () => [track] };
   const microphone = jest.fn<() => Promise<unknown>>().mockResolvedValue(stream);
@@ -43,7 +43,7 @@ function browser(allowed = true) {
     addEventListener: jest.fn(), removeEventListener: jest.fn(), close: jest.fn(),
     createOffer: async () => ({ type: "offer", sdp: "v=0" }),
     setLocalDescription: async () => undefined,
-    setRemoteDescription: async () => { emit("session.started"); },
+    setRemoteDescription: async () => { if (startEvent) emit("session.started"); },
   };
   const audio = { autoplay: false, srcObject: null, setAttribute: jest.fn(), pause: jest.fn(), play: async () => undefined };
   const values = {
@@ -109,6 +109,23 @@ describe("inspection voice browser transport", () => {
       expect(status.mock.calls.at(-1)?.[0]).toBe("ended");
       expect(connection.isClosed()).toBe(true);
       expect(b.pc.close).toHaveBeenCalledTimes(1);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it("shows a cancellation message rather than a startup failure when the dealer cancels readiness", async () => {
+    const b = browser(true, false);
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" });
+    const ctrl = new AbortController();
+    const status = jest.fn();
+    try {
+      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), status);
+      connection.stop();
+      b.emit("session.closed");
+      expect(status.mock.calls.at(-1)).toEqual(["ended", "Connection cancelled. You can start again."]);
+      expect(b.track.stop).toHaveBeenCalled();
+      expect(connection.isClosed()).toBe(true);
     } finally { ctrl.abort(); b.restore(); }
   });
 

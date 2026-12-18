@@ -1015,3 +1015,5 @@ Confirmed non-vehicle feedback takes precedence over all advisory issues and use
 
 ### Guided inspection interface and startup (#1352)
 Phone web/PWA only: use the gunmetal/mint hero with lightweight vector scan artwork, mint CTA and progress, readable voice states, prominent permission/connection feedback, manual fallback, explicit audio playback recovery and shared required-photo checks. No new asset downloads, dependencies, continuous motion or paid calls on render. Starting is opt-in; close/background/auth cancellation stops microphone tracks. Browser calls and HTTP startup have bounded waits, and a late permission response releases tracks. A cancelled connection does not submit or alter observations. The confirmed non-vehicle gate from #1354 remains shared with ordinary capture. Device and live voice verification remain outstanding.
+
+Cancelling before voice readiness now reports a dealer-initiated cancellation rather than a connection failure. The same connection teardown, scope guard, track release and provider-side expiry rules continue to apply.

@@ -685,3 +685,5 @@ PR #1349 introduces a development-only inspection beta and a separate Railway se
 
 ### Inspection microphone policy (#1352)
 The development Cloudflare static origin now allows the microphone on the app's own origin (`microphone=(self)`) rather than blocking it everywhere. Browser permission remains mandatory; frames, other restricted permissions, and the CSP are unchanged. The frontend requests audio only on an explicit voice-start press. Production's web configuration is unchanged. After merge, verify the returned development HTML header, phone permission prompt, authenticated voice startup and finalization; a successful deploy does not establish provider entitlement.
+
+The independent S3 static recovery copy intentionally retains `microphone=()` in `infrastructure/web-recovery/site.yaml`. In recovery mode the voice guide is unavailable, shows the microphone permission message, and the ordinary manual inspection remains available. Do not relax the recovery policy as part of this development-only fix.
