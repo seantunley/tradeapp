@@ -103,8 +103,9 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ## CI and testing
 
-- CI is the check. Don't run the full test suites, the full type check (`tsc`) or lint locally before pushing; push and read CI's result, then fix the specific failure (1 Dec 2026).
-- Exceptions: a quick syntax check of a changed file (pyflakes) when it costs seconds; and a test file that is new or changed in this push may be run on its own locally before pushing (7 Dec 2026).
+- CI is the full check. Don't run the full test suites or the full type check (`tsc`) locally before pushing; push and read CI's result, then fix the specific failure (1 Dec 2026).
+- **Every push first passes the quick local check** (owner, 18 Dec 2026, #1322; replaces the 1 Dec "no lint locally" rule). `.githooks/pre-push` runs `scripts/prepush.sh` on what the branch changes against `main`: lint errors on changed app files, the changed app test files and the rule tests (no AI wording, no data-source names, silent catches, dependency boundary), pyflakes on changed server code, a compile of changed server tests, and the documentation check. About a minute. A failure refuses the push. Enable it once per clone with `git config core.hooksPath .githooks`. Skip only with `SKIP_PREPUSH=1` and say why in the PR.
+- A test file that is new or changed in this push may also be run on its own locally (7 Dec 2026); set `PREPUSH_DATABASE_URL` to a disposable test database and the check runs changed server test files too..
 - Never wait for CI before handing back (7 Dec 2026). After a review fix: push, post the per-point reply on the PR, and tell the owner at once that it is ready for re-review, with the commit. At most, start a background watch. Fix CI failures when they show up.
 - Merging still needs green CI on the reviewed head.
 

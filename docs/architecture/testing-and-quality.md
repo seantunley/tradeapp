@@ -474,6 +474,18 @@ On pull requests, the four backend shards and the app job run on the self-hosted
 - **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
 
+## Quick local check before every push (#1322)
+
+CI is the full check, but a push that fails a cheap check costs a whole CI run and a review round. [`.githooks/pre-push`](../../.githooks/pre-push) runs [`scripts/prepush.sh`](../../scripts/prepush.sh) before every push, on the files the branch changes against `origin/main`:
+
+- ESLint errors on changed app `.ts` and `.tsx` files (the CI lint ratchet counts errors);
+- the changed app test files, plus the rule tests that scan the whole app: no AI wording, no data-source names, silent catches, dependency boundary;
+- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused);
+- changed server test files, only when `PREPUSH_DATABASE_URL` names a disposable test database;
+- the documentation validator.
+
+It takes about a minute. Any failure refuses the push; `SKIP_PREPUSH=1` skips it once, with the reason given in the PR. It doesn't run every test that imports a changed file: shared files such as sign-in pull in most of the suite, and that is CI's job. Enable it once per clone with `git config core.hooksPath .githooks` (relative, so each worktree runs its own branch's checks; a branch without the script is pushed unchecked). Worktrees use the main checkout's backend `.venv`, and need `mobile/node_modules` linked to the main checkout's. Run on #1309's head before its last two fixes, it reported all four problems that CI later found: three lint errors and the silent-catch rule.
+
 ## Dealer API latency checks (#1306)
 
 CI serialises the market burst and authenticated journey tests to reduce interference from concurrent integration tests. The nearest-rank p95 uses at least twenty successful samples. The gate rejects missing measurements, failures and results at or above the threshold. The negative fixture proves a deliberately slow market sample fails. Device timing remains a separate release exercise.
