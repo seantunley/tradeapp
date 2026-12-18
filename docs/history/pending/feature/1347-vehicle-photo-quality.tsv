@@ -1,0 +1,23 @@
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Shared mobile standard and live-guided inspection photo checks (#1347, #1350, PR #1349 in review); provider and device verification outstanding. |
+docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Local quality gate and automatic advisory mobile photo view checks (#1347, #1350, PR #1349 in review). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Bound browser readiness and sideband recovery, terminal voice usage capture (#1350, PR #1349 in review). |
+docs/modules/running-costs.md	| 2026-12-18 | {version} | Separate confirmed inspection voice duration from token groups, unverified price and missing usage visible (#1350, PR #1349 in review). |
+docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
+docs/architecture/configuration-register.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
+docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
+docs/architecture/operations-control-centre.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
+docs/architecture/workflow-architecture.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
+docs/modules/running-costs.md	| 2026-12-18 | {version} | Published audio-only 1.2 duration rate; conservative total-only estimate (#1350). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/configuration-register.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/integrations-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Inspection CI correction: typed Jest globals, documented optional browser fallbacks (#1350). |
+docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Correct React render/ref lifecycle in guided inspection and photo queue (#1350, PR #1349). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Correct React render/ref lifecycle in guided inspection and photo queue (#1350, PR #1349). |

@@ -77,7 +77,10 @@ describe("History: Covers given", () => {
     expect(given.getByText("Polo")).toBeTruthy();
     expect(given.getByTestId("vehicle-list-make-logo", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.queryByTestId("given-b")).toBeNull(); // placed 400 days ago: not this month
+    await fireEvent.press(screen.getByTestId("history-period"));
     await fireEvent.press(screen.getByTestId("history-tf-all"));
+    expect(screen.queryByTestId("history-tf-this")).toBeNull();
+    expect(screen.getByLabelText("Timeframe, All time")).toBeTruthy();
     expect(screen.getByTestId("given-b")).toBeTruthy();
     expect(screen.getByText("Expired")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("covers-given-more"));

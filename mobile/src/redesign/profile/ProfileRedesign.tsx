@@ -16,12 +16,13 @@ import { useBillingAccount, useInvoices, type Invoices } from "../billing/useBil
 import { DetailCard, NotificationsCard, SecurityCard } from "./cards";
 import { cards, fullName } from "./model";
 import { useDetails } from "./useDetails";
+import { PhoneProfile } from "./PhoneProfile";
 
 /** `account`: null for anyone who isn't a manager, and while billing is off (#887). */
-type V = ProfileVM & ReturnType<typeof useDetails> & { account: Account | null; invoices: Invoices };
+export type ProfileView = ProfileVM & ReturnType<typeof useDetails> & { account: Account | null; invoices: Invoices };
 
 /** The sections in the prototype's order; the last (Danger zone) spans both columns on the desktop. */
-function sections(v: V) {
+function sections(v: ProfileView) {
   const c = cards(v.user!, v.dealership);
   // Only after a fresh load for this dealership, and never in a group's "all" view (useDetails).
   const edit = v.canEdit ? [{ label: "Edit", onPress: () => v.setInvoiceOpen(true) }] : [];
@@ -47,7 +48,7 @@ function sections(v: V) {
   ];
 }
 
-function Danger({ v }: { v: V }) {
+function Danger({ v }: { v: ProfileView }) {
   return (
     <Panel testID="profile-danger">
       <Text accessibilityRole="header" style={[heading(600), { fontSize: 18, lineHeight: 21, color: C.red }]}>Danger zone</Text>
@@ -64,7 +65,7 @@ const PROFILE_TABS = [
   { key: "security", label: "Security" },
 ];
 
-function Desktop({ v, embedded, reporting }: { v: V; embedded: boolean; reporting: React.ReactNode }) {
+function Desktop({ v, embedded, reporting }: { v: ProfileView; embedded: boolean; reporting: React.ReactNode }) {
   const [tab, setTab] = useState("personal");
   const [contact, invoice, address, banking, security, notifications, referral] = sections(v);
   const identity = [fullName(v.user!), v.dealership?.name || v.user?.dealership?.name].filter(Boolean).join(" · ");
@@ -92,20 +93,6 @@ function Desktop({ v, embedded, reporting }: { v: V; embedded: boolean; reportin
   return embedded ? <View style={s.modal} testID="profile-desktop">{contents}</View> : <Page testID="profile-desktop">{contents}</Page>;
 }
 
-function Phone({ v, reporting }: { v: V; reporting: React.ReactNode }) {
-  return (
-    <Page testID="profile-phone">
-      <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{fullName(v.user!)}</Text>
-      <HoldBanner account={v.account} />
-      {reporting}
-      {sections(v)}
-      {v.account ? <BillingPanel account={v.account} invoices={v.invoices} /> : null}
-      <Danger v={v} />
-      <Btn block label="Sign out" onPress={v.handleLogout} testID="profile-sign-out" />
-    </Page>
-  );
-}
-
 /** Remounted per user and acting dealership (review of #228): a switch closes the editor and loads afresh. */
 /** `onLeave`: closes the dialog it is embedded in, before another page opens. */
 export function ProfileRedesign({ embedded = false, onLeave }: { embedded?: boolean; onLeave?: () => void } = {}) {
@@ -117,7 +104,7 @@ export function ProfileRedesign({ embedded = false, onLeave }: { embedded?: bool
 function Screen({ acting, embedded, onLeave }: { acting: string | null; embedded: boolean; onLeave?: () => void }) {
   const account = useBillingAccount().data;
   const invoices = useInvoices(outstandingStamp(account));
-  const v: V = { ...useProfile({ details: false }), ...useDetails(acting), account, invoices };
+  const v: ProfileView = { ...useProfile({ details: false }), ...useDetails(acting), account, invoices };
   const desk = useDesk();
   const router = useRouter();
   if (!v.user) return null;
@@ -126,7 +113,9 @@ function Screen({ acting, embedded, onLeave }: { acting: string | null; embedded
     onPress={() => { onLeave?.(); router.push("/regional" as never); }} testID="profile-reporting" />;
   return (
     <>
-      {desk || embedded ? <Desktop v={v} embedded={embedded} reporting={reporting} /> : <Phone v={v} reporting={reporting} />}
+      {desk || embedded ? <Desktop v={v} embedded={embedded} reporting={reporting} /> : (
+        <PhoneProfile v={v} reporting={reporting} danger={<Danger v={v} />} />
+      )}
       <ProfileModals view={v} />
     </>
   );

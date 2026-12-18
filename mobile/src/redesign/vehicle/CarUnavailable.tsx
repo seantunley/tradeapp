@@ -1,17 +1,34 @@
-/**
- * A car a dealer can't open (#621), in the Car Feed's page-not-found form (app.js notFound: the title, the line, the
- * buttons): an expired car keeps the snapshot download (the Trust Report stamped "VALUATION EXPIRED") and Re-submit;
- * a failed load says why, with Retry. Back on both.
- */
+/** Expired vehicles retain snapshot download and re-submission. Ordinary load failures keep Retry. */
 import React from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 
 import { Page, PageHead } from "../Page";
+import { NavIcon } from "../NavIcon";
+import { phone as p, PhoneCard } from "../Phone";
+import { HOME, useDesk } from "../tokens";
 import { Back, Btn } from "../ui";
 
 export function CarUnavailable({ expired, error, onBack, onRetry, onDownload, onResubmit }: {
   expired: boolean; error: string | null; onBack: () => void; onRetry: () => void; onDownload: () => void; onResubmit: () => void;
 }) {
+  const desk = useDesk();
+  if (expired && !desk) return (
+    <Page testID="submission-expired-state" style={p.page}>
+      <Back label="Back" onPress={onBack} />
+      <Text accessibilityRole="header" style={p.title}>This car has expired</Text>
+      <PhoneCard>
+        <View style={p.row}>
+          <NavIcon name="clock" size={24} color={HOME.tiles.get.light} />
+          <Text style={[p.label, p.grow]}>Last saved valuation</Text>
+        </View>
+        <Text style={p.small}>This record was archived or reached the end of its retention period. You can still download the last snapshot as a PDF.</Text>
+        <Btn kind="success" style={[p.btn, p.primary]} block icon="download" label="Download snapshot" onPress={onDownload} testID="expired-download-pdf" />
+        <View style={[p.edge, { marginVertical: 5 }]} />
+        <Text style={p.label}>Need a new cover?</Text>
+        <Btn kind="graphite" style={p.btn} block icon="getCover" iconColor={HOME.tiles.get.light} label="Re-submit the car" onPress={onResubmit} testID="expired-resubmit" />
+      </PhoneCard>
+    </Page>
+  );
   return (
     <Page testID={expired ? "submission-expired-state" : "car-load-error"}>
       <Back label="Back" onPress={onBack} />

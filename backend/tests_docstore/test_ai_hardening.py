@@ -513,3 +513,31 @@ def test_status_says_when_a_renewal_is_due_or_the_sign_in_cannot_be_read(monkeyp
 
     due, rotated, lost = run(monkeypatch, scenario)
     assert due == "renewal_due" and rotated == "connected" and lost == "unreadable"
+
+
+def test_inspection_hourly_quota_is_isolated(monkeypatch):
+    from services import ai_guard
+    from services.ai_settings import AiUnavailable
+
+    async def scenario(api, tokens, db):
+        monkeypatch.setenv("AI_LIMIT_USER_HOUR", "1")
+        monkeypatch.setitem(ai_guard.INSPECTION_LIMITS, "inspection_api", (2, 3, 4))
+        monkeypatch.setitem(ai_guard.INSPECTION_LIMITS, "inspection_voice", (1, 2, 3))
+        hour = int(time.time() // 3600)
+        # Exercise atomic reservations on the real test database; no provider calls.
+        for _ in range(2):
+            await ai_guard._reserve("quota-u", "quota-d", hour, "inspection_api")
+        with pytest.raises(AiUnavailable):
+            await ai_guard._reserve("quota-u", "quota-d", hour, "inspection_api")
+        await ai_guard._reserve("quota-u", "quota-d", hour, "inspection_voice")
+        with pytest.raises(AiUnavailable):
+            await ai_guard._reserve("quota-u", "quota-d", hour, "inspection_voice")
+        await ai_guard._reserve("quota-u", "quota-d", hour, "chatgpt")
+        with pytest.raises(AiUnavailable):
+            await ai_guard._reserve("quota-u", "quota-d", hour, "openai_api")
+        for prefix, expected in (("inspection_api:", 2), ("inspection_voice:", 1), ("", 1)):
+            for scope in ("user:quota-u", "dealership:quota-d", "total:all"):
+                row = await db.ai_usage.find_one({"id": f"{prefix}{scope}:{hour}"})
+                assert row["n"] == expected
+
+    run(monkeypatch, scenario)

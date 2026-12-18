@@ -20,12 +20,12 @@ export function coverTime(c: Cover, now: number) {
 }
 export function feedCountdown(until: string | null | undefined, now: number, format: "remaining" | "open-for-cover" = "remaining") {
   const time = parseTime(until)?.getTime();
-  if (time == null || !Number.isFinite(time)) return "Feed time unavailable";
-  if (time <= now) return "Feed ended";
+  if (time == null || !Number.isFinite(time)) return "Closing time unavailable";
+  if (time <= now) return "Covers closed";
   const minutes = Math.ceil((time - now) / 60000);
   const hours = Math.floor(minutes / 60);
   const duration = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h ${minutes % 60}m`;
-  return format === "open-for-cover" ? `Open for cover for ${duration}` : `${duration} left in feed`;
+  return format === "open-for-cover" ? `Open for cover for ${duration}` : `${duration} left open for covers`;
 }
 export function coverPosition(covers: Cover[], trade?: number | null) {
   const prices = covers.filter(isOpen).map(c => c.price_zar).filter(p => Number.isFinite(p) && p > 0);
@@ -62,7 +62,7 @@ export function submissionTimeline(sub: any, now: number) {
     { label: "Submitted", detail: detailTime(sub?.created_at), complete: !!sub?.created_at, current: false },
     // This is the submission's valuation check, not a claim that optional purchased reports are delivered.
     { label: priced ? "Checks completed" : "Valuation checks", detail: priced ? detailTime(sub?.priced_at) : "In progress", complete: priced, current: !priced },
-    { label: ended ? "Feed ended" : "Live feed", detail: sub?.feed_until ? `Until ${detailTime(sub.feed_until)}` : "—", complete: closed || ended, current: priced && !closed && !ended },
+    { label: ended ? "Covers closed" : "Open for covers", detail: sub?.feed_until ? `Until ${detailTime(sub.feed_until)}` : "—", complete: closed || ended, current: priced && !closed && !ended },
     { label: "Outcome recorded", detail: closed ? detailTime(sub.deal.updated_at) : "—", complete: closed, current: false },
   ];
 }

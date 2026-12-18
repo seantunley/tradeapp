@@ -269,7 +269,7 @@ The existing `summary` and event pagination contracts stay unchanged.
 
 ### Deal log reads (#829, #1101)
 
-[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
+[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow. A change to a car's days reads "Open for covers until" with the new date ([deal_log.py](../../backend/core/deal_log.py) `list_until`; owner, 18 Dec 2026, #1339, was "In the live feed until").
 
 ### Admin queue states and a car's records (#1126)
 
@@ -849,6 +849,16 @@ In this mode the overview returns `actions.retry=false`. A native retry submitte
 
 In the Operations snapshot, `services` continues to report overall `background_jobs` coverage. A scheduler failure in `incidents` now uses `job:<id>`. Match it to `jobs[].id` on the reporting instance. Use the incident ID for acknowledgement and history. The previous grouped service can still appear in stored records. Per-job confirmation counters stay in the collector. The response includes job health, previous success and next run without another request.
 
+## Dashboard windows (#1312)
+
+[Cover totals](../../backend/core/deals.py) group only the owner’s already scoped vehicle IDs. The result includes the total number of covers, number open and highest open amount. An unusual ID, status, price or document representation sends the entire calculation through the existing projected document reader. Full activity and sale selection still read individual covers.
+
+For the dealer’s own vehicles, [My Submissions](../../backend/routes/submissions.py) accepts `GET /api/submissions/my?dashboard=1` (#1302). The normal authenticated scope and list version apply. Home receives the usual envelope and ordered rows with vehicle identity, search fields, status, dates, deal outcome and offer inputs, cover counts, highest open amount and feed eligibility. It skips images, estimates, recon detail and agent names. Requests for activity, worklist facets, a limit, a nonzero offset or a specific outcome retain the full contract. An older API safely returns full rows.
+
+[Cover routes](../../backend/routes/cover.py) accept `dashboard=1` on the first ordinary window for `GET /api/cover/submissions` with `worklist=1` and `GET /api/cover/mine`. The client asks for 40 rows. The existing maximum is 60. The compact response has `submissions`, `change_version` and `truncated`. It omits totals, continuation offsets, filter choices, pictures and saved selections. A truncated result is a lower bound. Personalised visits, searches, explicit sorts and subsequent windows keep the full protocol. Old clients omit the flag and old servers return a compatible superset.
+
+Both reads require cover-agent permission. Candidate selection precedes a fresh dealership, offer and deal check. The extra candidate is only a truncation signal. No rejected row is replaced or exposed. [Window tests](../../backend/tests_docstore/test_give_cover_lists.py) compare ordered rows with the ordinary responses and check that anonymous and non-agent access still fail.
+
 ## Sign-in and cover list reads (#1196)
 
 [issue_session](../../backend/routes/auth.py) calls clear_sign_in after the final account check. One deletion targets both completed failure buckets and the caller’s own reservation, leaving other pending attempts in place. No client contract changes. [Cover lists](../../backend/routes/cover.py) count offers for the visible submission IDs using the existing string index. Each card still receives open_cover_count, including zero. Missing and null status count as standing, as does active.
@@ -957,6 +967,12 @@ GET /api/live-listings with card=1 and card_year returns figures for the request
 ## Smaller responses on existing endpoints (#1302)
 
 The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its revision and the current permission to place a cover. The full detail remains the default. The administrator’s dealer list accepts `group_choices=1` for non-archived IDs and emails. VIN recovery by request ID accepts the `application/json; view=summary` Accept header within the requesting user’s scope. Full replies remain available to older clients.
+
+## First picture on the Waiting page (#1312)
+
+The indexed vehicle read selects the preview and the remaining text rows in one statement. The picture is tied to the first requested ID, even if the database returns the rows in another order. Eligibility and photo checks run before the response is built. The agent still receives a pending thumbnail if the first ID is unavailable or the image is too large.
+
+`GET /api/cover/submissions` accepts `first_picture=1` for a first-page, personal worklist visit with a window. It is ignored on saved-only reads and continuation pages. The service reads the first candidate with the thumbnail projection, rechecks the dealer and cover state and sanitises the permitted picture. Only a checked thumbnail within 128 KiB clears `thumbnail_pending`. Matching image keys still use the existing negotiation. A missing or oversized thumbnail follows the batch path. No new grant or public cache entry is created.
 
 ## Bounded lists and status reads (#1304)
 
@@ -1092,3 +1108,10 @@ The buyer directory and confirmation status require one dealership. A group mana
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Development inspection assistance · #1350 (PR #1349 in review)
+
+The development inspection routes in [inspection.py](../../backend/routes/inspection.py) require an active dealer acting in their own dealership and the dedicated server credential. `POST /api/inspection/voice` accepts bounded audio-only SDP; the response contains SDP, a session duration cap and opaque readiness ticket. `POST /api/inspection/voice/ready` accepts that ticket under the same identity, and returns 409 after expiry or mismatch. `POST /api/inspection/conditions` accepts bounded reviewed text and returns validated marks without writing the submission. `POST /api/inspection/photo/{slot}` accepts a bounded JPEG and returns advisory status/issue codes. Production returns unavailable, with no supplier call. See [Inspection assistance](../modules/inspection-assistance.md).
+
+
+Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.

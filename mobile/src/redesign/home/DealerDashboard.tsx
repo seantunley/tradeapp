@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -6,7 +6,9 @@ import Layers from "lucide-react-native/icons/layers";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CarFront from "lucide-react-native/icons/car-front";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { sastLocaleDateString, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { AccountHold } from "../billing/Billing";
@@ -21,7 +23,7 @@ import { useNow } from "../useNow";
 import { ActionArt, DealRing } from "./DashboardArt";
 import { DashboardDetails } from "./DashboardDetails";
 import { dashboardCars, dealBreakdown, type Filter } from "./dashboardModel";
-import { PlatformActivity } from "./PlatformActivity";
+import { ActivityStrip, usePlatformFeed } from "./PlatformActivity";
 import { HomeAnalytics } from "./HomeAnalytics";
 import { useHomeAnalytics } from "./dashboardAnalytics";
 import type { LookupForm } from "./TuLookupSheet";
@@ -127,6 +129,23 @@ function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
   </Card>;
 }
 
+// DealerDashboard is keyed by Home scope. Group only its first phone paint. A slow
+// source gets at most one second before we show the independent results (#1312).
+// Returning from the worklist remounts the dashboard in the same scope: that is not a
+// first paint, so it never brings the opening mark back. A new sign-in starts afresh.
+const openedScopes = new Set<string>();
+function useFirstFigures(desk: boolean, settled: boolean, home: string) {
+  const scope = `${authGeneration()}|${home}`;
+  const [released, release] = useState(() => desk || settled || openedScopes.has(scope));
+  if (!released && (desk || settled)) release(true);
+  useEffect(() => {
+    if (released) { openedScopes.add(scope); return; }
+    const timer = setTimeout(() => release(true), 1000);
+    return () => clearTimeout(timer);
+  }, [released, scope]);
+  return released;
+}
+
 export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; worklist: () => void; coversView?: boolean }) {
   const router = useRouter();
   const desk = useDesk();
@@ -171,6 +190,16 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const { data, agent } = h;
   const cars = dashboardCars(h.items, data?.given ?? null, now);
   const analytics = useHomeAnalytics(now, month, offset, h.scope);
+  const activity = usePlatformFeed();
+  const showFigures = useFirstFigures(desk, !!h.error ||
+    (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)), h.scope);
+  // A dashboard full of empty cards followed by one simultaneous update still flashes.
+  // Keep the app's opening mark until the first phone dashboard can paint as a unit.
+  // The deadline still releases navigation if a single read stalls. Never re-enter on refresh.
+  if (!showFigures) return <View testID="home-opening" accessibilityState={{ busy: true }}
+    style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: HOME.canvas }}>
+    <TradeAppLoading size="large" accessibilityLabel="Opening Home" />
+  </View>;
   const monthly = analytics.snapshot && !analytics.snapshot.partial ? analytics.snapshot.current : null;
   // An older API may only have monthly results. Keep the partial warning until the full period is available.
   const full = rolling ? monthly?.earlier_deals && monthly.deals.concat(monthly.earlier_deals) : monthly?.deals;
@@ -193,7 +222,9 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const dial = desk ? clamp(90, w * .07, dialLimit) : clamp(78, w * .28, 146);
   const titleSize = clamp(12, w * .036, 18);
   const iconSize = clamp(48, w * .15, 80);
-  const count = (n: number, cut?: boolean) => !data ? (h.error ? "—" : "…") : `${n}${cut ? "+" : ""}`;
+  const count = (n: number, cut?: boolean, ready = !!data) =>
+    !ready ? (h.error || !desk ? "—" : "…") : `${n}${cut ? "+" : ""}`;
+  const spoken = (value: string) => !desk && !h.error && value === "—" ? "Loading" : value;
   const cut = { mine: !!data?.mineCut, available: !!data?.queueCut, today: !!data?.queueCut,
     covered: !!(data?.givenCut || !data?.given) };
   const metric = metrics.find(m => m.key === filter);
@@ -204,7 +235,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const group = breakdown.groups.find(g => g.key === filter);
   const give = () => router.push("/cover" as never);
   const get = () => router.push("/get-cover" as never);
-  const total = count(breakdown.deals.length, dealsCut);
+  const dealsReady = !!data || (!desk && !h.error && !!full);
+  const total = count(breakdown.deals.length, dealsCut, dealsReady);
   const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
   const myValuations = () => router.push("/submissions" as never);
@@ -213,11 +245,13 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   function stats(list: readonly typeof metrics[number][]) {
     return <View style={[s.row, { gap }]}>{list.map(({ key, icon: Icon, label }) => {
       const pending = key === "covered" && data?.detailsPending;
-      const value = pending ? "…" : count(cars[key].length, cut[key]);
+      const early = !desk && key === "mine" ? h.earlyMine : null;
+      const value = early ? count(early.count, early.cut, true) : count(cars[key].length, cut[key], !!data && !pending);
+      const review = key === "mine" && h.calls > 0;
       const size = desk ? 17 : 20;
       const space = desk ? 5 : 7;
       return <Card key={key} id={"dashboard-" + key} disabled={!data || pending} onPress={() => open(key)}
-        label={label + ", " + value + (key === "mine" && h.calls ? ", " + h.reviewLine : "")} style={{ flex: 1, justifyContent: "center", minHeight: desk ? (compact || snug ? 74 : 95) : 91,
+        label={label + ", " + spoken(value) + (review ? ", " + h.reviewLine : "")} style={{ flex: 1, justifyContent: "center", minHeight: desk ? (compact || snug ? 74 : 95) : 91,
           paddingHorizontal: desk ? compact ? 8 : 10 : 11, paddingVertical: snug ? 3 : desk ? 7 : 9, gap: desk ? 2 : 4 }}>
         <View style={[s.inline, { gap: space, minHeight: desk ? 32 : 34 }]}>
           <Icon size={size} color={C.paper} strokeWidth={1.65} />
@@ -226,7 +260,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         </View>
         <View style={[s.inline, { marginLeft: size + space, gap: 9 }]}>
           <Text style={[s.number, { fontSize: desk ? 32 : 28 }]}>{value}</Text>
-          {key === "mine" && h.calls > 0 && <Text style={[s.label, s.flex, { fontSize: 13, color: C.green }]}>
+          {review && <Text style={[s.label, s.flex, { fontSize: 13, color: C.green }]}>
             {`${h.calls}${cut.mine ? "+" : ""} to review`}
           </Text>}
         </View>
@@ -258,7 +292,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)} {...FOCUS_ROOM}
         style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 34 : 45, marginTop: snug ? 2 : 6 }, (pressed || hovered) && s.tint]}>
         <NavIcon name="clock" size={16} color={due.rows.length ? C.amber : HOME.muted} />
-        <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Leaving the feed within 24h</Text>
+        <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Closing for covers within 24h</Text>
         <Text style={[s.number, { fontSize: 17, color: due.rows.length ? C.amber : C.white }]}>{count(due.rows.length, cut[source])}</Text>
         <NavIcon name="chevron" size={15} color={HOME.hint} />
       </Pressable>
@@ -278,7 +312,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     {!full && data && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
     <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: snug ? 2 : 6, alignItems: "center" }}>
       <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: desk ? 4 : 12 }}>
-        <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${dealLabel}, ${total}`}
+        <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${dealLabel}, ${spoken(total)}`}
           disabled={!data} onPress={() => open("deals")} style={({ pressed }) => [s.dial, { width: dial }, pressed && s.pressed]}>
           <DealRing {...breakdown} size={dial} />
           <View style={[StyleSheet.absoluteFill, s.centre]}>
@@ -290,10 +324,11 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       <View style={s.flex}>
         {breakdown.groups.map(({ key, label, color, rows }) =>
           <Pressable key={key} accessibilityRole="button" testID={"dashboard-" + key} disabled={!data} {...FOCUS_ROOM}
+            accessibilityLabel={!desk && !dealsReady && !h.error ? label + ", Loading" : undefined}
             onPress={() => open(key)} style={({ pressed }) => [s.segment, { gap: small ? 5 : 9, minHeight: desk ? 32 : 44 }, pressed && s.pressed]}>
             <View style={[s.swatch, { backgroundColor: color }]} />
             <Text style={[s.label, s.flex, { fontSize: desk || small ? 13 : 14 }]}>{label}</Text>
-            <Text style={[s.number, { fontSize: 17 }]}>{count(rows.length, dealsCut)}</Text>
+            <Text style={[s.number, { fontSize: 17 }]}>{count(rows.length, dealsCut, dealsReady)}</Text>
             {!small && !desk && <NavIcon name="chevron" size={16} color={HOME.hint} />}
           </Pressable>)}
       </View>
@@ -376,7 +411,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </View>}
     <HomeAnalytics key={h.scope} wide={wide} now={now} month={month} mine={cars.mine} ready={!!data}
       cut={cut.mine} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
-    <PlatformActivity onOpenDetails={clearShortcut} />
+    <ActivityStrip feed={activity} onOpenDetails={clearShortcut} />
     {period && <Sheet open title="Deal period" onClose={() => showPeriod(false)}>
       {dealPeriods.map(i => <Pressable key={i} accessibilityRole="button" testID={"dashboard-period-" + i}
         accessibilityState={{ selected: choice === i }} style={[s.segment, { minHeight: 46 }]} onPress={() => { select(i); showPeriod(false); }}>

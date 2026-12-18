@@ -191,6 +191,12 @@ For the photo exercise, storage was in memory and only preparation and sanitisat
 
 Measure first and repeated opens separately with the same car, account and device. Include data saver, stale grants, a price edit, a dealership switch, slow external calls and lost connectivity. Report median and tail timings with counts and bytes. A fresh deployment can cause the first request for each covering dealer to rebuild its copy.
 
+## Password sign-in availability (#1320)
+
+Separate password and passkey outcomes and count errors alongside successful request durations. On 18 December 2026 nine consecutive development password requests failed in 16 to 86 ms. The browser security check could not establish HTTPS trust. The readiness probe and passkeys still succeeded. Including those fast failures as successful latency samples would hide the outage. The first confirmed password success after restoring public trust took 1,076 ms at Railway. This is a single recovery observation.
+
+The [Redis change](../modules/capacity.md#redis-certificate-rollout-1320) in review decodes a private trust certificate at pool construction. It adds no network call on sign-in. Exercise both the command and wake pools independently of the browser verification path.
+
 ## Capacity checks for 20,000 cars (#1302)
 
 Use 100 dealerships with 200 cars each and two offers per car as a planning case. Test concentrated stock separately. Daily active users measure reach. Use concurrent starts and the rate of new searches to size bursts.
@@ -212,6 +218,12 @@ Shared foreground change checks trade three SQL reads and one Redis MGET for liv
 ## Warm comparison and dealer budgets (#1306)
 
 The authenticated synthetic API checks enforce p95 below 300 ms for indexed comparisons and Give Cover, 250 ms for Home, 150 ms for session checks, 100 ms for an authorised display photo, 1,000 ms for an existing Trust Report and 800 ms for login. The separate simultaneous read test times 200 distinct saved searches. Measure actual display and network times on mobile too. These thresholds describe test acceptance, not achieved service levels.
+
+## Thumbnail cost in detailed market results (#1331)
+
+In a local synthetic AutoTrader search with 25 adverts, adding 25 thumbnail links grew the uncompressed Redis result JSON from 6,750 to 8,575 bytes. Median decode and validation time across 200 repetitions rose from 0.110 to 0.152 ms, excluding Redis transport. Link lengths vary. The existing card response stays compact. The detailed view also incurs the image requests on the device.
+
+In a separate disposable PostgreSQL run with 200 simultaneous indexed searches of 25 adverts each, every result retained its expected first thumbnail and p95 was 171.3 ms. This measures local service work only. Measure marketplace image delivery separately on a device.
 
 ## Revision history
 

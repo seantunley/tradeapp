@@ -85,6 +85,18 @@ describe("billing model", () => {
 });
 
 describe("billing in Profile", () => {
+  it("shows phone contact details and keeps the dealership read-only when editing is unavailable", async () => {
+    mockUser = { ...dealer, is_manager: false };
+    await render(<ProfileRedesign />);
+    expect(screen.getByTestId("profile-phone")).toBeTruthy();
+    expect(screen.getByText(dealer.email)).toBeTruthy();
+    expect(screen.queryByText("Province")).toBeNull();
+    await fireEvent.press(screen.getByTestId("profile-address"));
+    expect(screen.getByText("Province")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
+    expect(screen.queryByText("Add")).toBeNull();
+  });
+
   it("lists a manager's invoices with their totals, and opens one with its lines and VAT", async () => {
     mockUser = { ...dealer, is_manager: true };
     await render(<ProfileRedesign />);

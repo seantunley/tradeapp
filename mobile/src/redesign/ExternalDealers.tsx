@@ -12,11 +12,15 @@ import { toast } from "@/src/components/feedback/toast";
 import { body, heading, TYPE } from "./fonts";
 import { metrics, needsAttention, type Report } from "./outsideMetrics";
 import { rand, signed, dayMonthYear, dayMonthTime } from "./format";
-import { C, useDesk } from "./tokens";
+import { C, HOME, useDesk } from "./tokens";
 import { Sheet } from "./Sheet";
 import { Page, PageHead } from "./Page";
 import { Btn, Chip, Chips, Field, Labelled } from "./ui";
 import { useScopeKey } from "./useScopeKey";
+import Archive from "lucide-react-native/icons/archive";
+import { phone as p, PhoneCard } from "./Phone";
+import { NavIcon } from "./NavIcon";
+import { AddContact, DirectoryEmpty, DirectoryHead, DirectorySearch, d, mint } from "./PhoneDirectory";
 
 export type Buyer = { id: string; version: string; name: string; person: string; email: string; mobile: string; active: boolean };
 type Directory = { items: Buyer[]; more: boolean; enabled: boolean };
@@ -104,24 +108,65 @@ function Edit({ buyer, close, saved }: { buyer?: Buyer; close: () => void; saved
   </Sheet>;
 }
 
+function DealerCard({ buyer, history, edit }: { buyer: Buyer; history: () => void; edit: () => void }) {
+  const initials = buyer.name.trim().split(/\s+/).slice(0, 2).map(n => n[0]).join("").toUpperCase();
+  return <PhoneCard>
+    <Pressable accessibilityRole="button" accessibilityLabel={`History for ${buyer.name}, ${buyer.person}`}
+      onPress={history} style={({ pressed }) => [p.row, pressed && { opacity: 0.7 }]}>
+      <View style={d.avatar}><Text style={[p.label, { color: mint }]}>{initials}</Text></View>
+      <View style={[p.grow, { gap: 3 }]}>
+        <Text style={d.name}>{buyer.name}</Text>
+        <Text style={p.small}>{buyer.person}</Text>
+      </View>
+      <NavIcon name="chevron" color={HOME.hint} size={18} />
+    </Pressable>
+    <View style={d.foot}>
+      <View style={[p.grow, { gap: 6 }]}>
+        <View style={p.row}><NavIcon name="mail" color={mint} size={16} />
+          <Text selectable style={[p.meta, p.grow]}>{buyer.email}</Text></View>
+        <View style={p.row}><NavIcon name="phone" color={mint} size={16} />
+          <Text style={p.meta}>••• {buyer.mobile.slice(-4)}</Text></View>
+      </View>
+      <Btn small kind="graphite" icon="edit" iconColor={mint} label="Edit" accessibilityLabel={"Edit " + buyer.name} onPress={edit} />
+    </View>
+  </PhoneCard>;
+}
+
 export function DirectoryList({ pick, vehicleDealershipId }: {
   pick?: (buyer: Buyer, enabled: boolean) => void; vehicleDealershipId?: string | null;
 }) {
+  const desk = useDesk();
+  const phone = !desk && !pick;
   const [q, search] = useState("");
   const [offset, page] = useState(0);
   const [archived, archive] = useState(false);
+  const switchArchive = () => { archive(!archived); page(0); search(""); };
   const [profile, show] = useState<Buyer>();
   const [editor, edit] = useState<Buyer | "new" | null>(null);
   const { data, reload, error } = useRead<Directory>(endpoint + "?archived=" + archived + "&offset=" + offset +
     "&q=" + encodeURIComponent(q.trim()), q ? 250 : 0, vehicleDealershipId);
   return <View style={s.stack}>
+    {phone ? <>
+      <View style={p.row}>
+        <Text accessibilityRole="header" style={[p.sub, p.grow]}>{archived ? "Archived dealers" : "Saved dealers"}</Text>
+        {!archived ? <AddContact onPress={() => edit("new")} /> : null}
+      </View>
+      <DirectorySearch label="Search dealers" testID="external-search" value={q} maxLength={80}
+        change={v => { search(v); page(0); }} />
+    </> : <>
     <View style={s.row}>
       <Text style={[s.heading, s.grow]}>{pick ? "Buying dealership" : archived ? "Archived dealers" : "Saved dealers"}</Text>
       {!archived ? <Btn small kind="success" label="+ Add dealer" testID="add-external" onPress={() => edit("new")} /> : null}
     </View>
     <Field accessibilityLabel="Search dealers" placeholder="Search by dealership name" value={q} maxLength={80}
       onChangeText={v => { search(v); page(0); }} />
+    </>}
     {error ? <Btn label="Couldn’t load dealers · Retry" onPress={reload} /> : !data ? <Text style={s.hint}>Loading dealers…</Text> :
+      phone ? data.items.length ? data.items.map(b =>
+        <DealerCard key={b.id} buyer={b} history={() => show(b)} edit={() => edit(b)} />) :
+        <DirectoryEmpty title={q ? "No matching dealers" : archived ? "No archived dealers" : offset ? "No more dealers" : "No saved dealers yet"}
+          hint={q ? "Try a different dealership name." : archived ? "Dealers you archive will appear here." :
+            offset ? "Return to the previous page." : "Save a buyer here to select them when you record an outside sale."} /> :
       !data.items.length ? <Text style={s.hint}>{q ? "No dealers match your search." : archived ? "No archived dealers." :
         "Add a dealership here to select it when recording an outside sale."}</Text> :
         <View style={s.grid}>{data.items.map(b => <View key={b.id} style={[s.card, pick ? { width: "100%" } : s.tile]}>
@@ -136,13 +181,17 @@ export function DirectoryList({ pick, vehicleDealershipId }: {
           </View>
         </View>)}</View>}
     {profile && <Profile id={profile.id} name={profile.name} close={() => show(undefined)} />}
-    <View style={s.row}>
-      {offset > 0 ? <Btn small label="Previous" onPress={() => page(offset - 20)} /> : null}
-      {data?.more ? <Btn small label="Next" onPress={() => page(offset + 20)} /> : null}
-      {!pick ? <Btn small kind="link" label={archived ? "Show active" : "Show archived"} onPress={() => {
-        archive(!archived); page(0); search("");
-      }} /> : null}
-    </View>
+    {!phone || offset > 0 || data?.more ? <View style={s.row}>
+      {offset > 0 ? <Btn small kind={phone ? "graphite" : "ghost"} label="Previous" onPress={() => page(offset - 20)} /> : null}
+      {data?.more ? <Btn small kind={phone ? "graphite" : "ghost"} label="Next" onPress={() => page(offset + 20)} /> : null}
+      {!pick && !phone ? <Btn small kind="link" label={archived ? "Show active" : "Show archived"} onPress={switchArchive} /> : null}
+    </View> : null}
+    {phone ? <Pressable accessibilityRole="button" testID="external-archive" onPress={switchArchive}
+      style={({ pressed }) => [p.row, s.archive, pressed && { backgroundColor: HOME.base }]}>
+      {archived ? <NavIcon name="back" color={mint} size={18} /> : <Archive color={mint} size={18} />}
+      <Text style={[p.label, p.grow]}>{archived ? "Show active" : "Show archived"}</Text>
+      <NavIcon name="chevron" color={HOME.hint} size={17} />
+    </Pressable> : null}
     {editor ? <Edit buyer={editor === "new" ? undefined : editor} close={() => edit(null)} saved={buyer => {
       edit(null); search(""); page(0); reload();
       if (pick) pick(buyer, !!data?.enabled);
@@ -161,7 +210,8 @@ function Badge({ phase }: { phase: string }) {
 }
 
 function Stat({ name, value, note, color = C.white }: { name: string; value: string; note: string; color?: string }) {
-  return <View style={[s.card, { flex: 1, minWidth: 130, padding: 11, gap: 4 }]}>
+  const desk = useDesk();
+  return <View style={[s.card, !desk && s.metal, { flex: 1, minWidth: 130, padding: 11, gap: 4 }]}>
     <Text style={s.hint}>{name}</Text>
     <Text style={[heading(600), { fontSize: 24, color }]}>{value}</Text>
     <Text style={s.small}>{note}</Text>
@@ -190,10 +240,10 @@ function Sales({ contactId, close }: { contactId?: string; close?: () => void })
   const count = data.items.length;
   return <View style={s.stack}>
     {contactId ? <Text style={s.hint}>All recorded purchases · {count ? "Last sale " + dayMonthYear(data.items[0].date) : "No purchases yet"}</Text> :
-      <View style={s.row}><Btn small label="Previous" onPress={() => move(-1)} />
+      <View style={s.row}><Btn small kind={desk ? "ghost" : "graphite"} label="Previous" onPress={() => move(-1)} />
         <Text style={s.heading}>{date.toLocaleDateString("en-ZA", { month: "short", year: "numeric", timeZone: "UTC" })}</Text>
-        <Btn small label="Next" disabled={data.month >= data.current_month} onPress={() => move(1)} /></View>}
-    {!count ? <View style={s.card}><Text style={s.heading}>No outside sales</Text>
+        <Btn small kind={desk ? "ghost" : "graphite"} label="Next" disabled={data.month >= data.current_month} onPress={() => move(1)} /></View>}
+    {!count ? <View style={[s.card, !desk && s.metal]}><Text style={s.heading}>No outside sales</Text>
       <Text style={s.hint}>{contactId ? "Select this dealer when you record a sale to build their history." : "Choose another month or record a sale from Deal done."}</Text></View> : <>
     <View style={[s.row, { alignItems: "stretch" }]}>
       <Stat name={contactId ? "Vehicles purchased" : "Outside sales"} value={String(count)}
@@ -204,9 +254,9 @@ function Sales({ contactId, close }: { contactId?: string; close?: () => void })
         color={m.difference == null ? C.sand : m.difference < 0 ? C.amber : C.green}
         note={m.comparable + " comparable sales"} />
     </View>
-    {!contactId && !desk && <Btn small label={expanded ? "Hide breakdown" : "Buyers, reasons & applications"}
+    {!contactId && !desk && <Btn small kind="graphite" label={expanded ? "Hide breakdown" : "Buyers, reasons & applications"}
       expanded={expanded} onPress={() => expand(!expanded)} />}
-    {!contactId && (desk || expanded) && <View style={[s.card, s.row, { alignItems: "flex-start", gap: 18 }]}>
+    {!contactId && (desk || expanded) && <View style={[s.card, !desk && s.metal, s.row, { alignItems: "flex-start", gap: 18 }]}>
       <View style={s.column}><Text style={s.heading}>Frequent buyers</Text>
         {!m.buyers.length && <Text style={s.hint}>No linked dealers</Text>}
         {m.buyers.map(({ id, name, count: n }) => <Pressable key={id} accessibilityRole="button" style={s.row}
@@ -227,9 +277,10 @@ function Sales({ contactId, close }: { contactId?: string; close?: () => void })
       </View>
     </View>}
     <Chips>{[["all", "All " + count], ["attention", "Follow up " + m.attention], ["pending", "Waiting"], ["matched", "Confirmed"]].map(([id, name]) =>
-      <Chip key={id} label={name} style={desk ? undefined : narrow ? { flexBasis: "47%", flexGrow: 1 } : { paddingHorizontal: 9, flexGrow: 1 }}
+      <Chip key={id} label={name} style={desk ? undefined : [filter === id ? p.primary : s.metal,
+        narrow ? { flexBasis: "47%", flexGrow: 1 } : { paddingHorizontal: 9, flexGrow: 1 }]}
         on={filter === id} onPress={() => { setFilter(id); setLimit(20); }} />)}</Chips>
-    <View style={[s.card, { paddingVertical: 0, gap: 0 }]}>
+    <View style={[s.card, !desk && s.metal, { paddingVertical: 0, gap: 0 }]}>
       {!shown.length && <Text style={[s.hint, { paddingVertical: 18 }]}>No sales match this filter.</Text>}
       {shown.slice(0, limit).map((r, i) => <Pressable key={r.id} accessibilityRole="button" style={({ pressed }) =>
         [s.sale, i > 0 && s.divider, pressed && { backgroundColor: C.wash }]}
@@ -264,11 +315,24 @@ export function ExternalDealers() {
   const acting = useActingDealership();
   const { view } = useLocalSearchParams<{ view?: string }>();
   const [report, setReport] = useState(view === "sales");
-  return <Page testID="external-dealers">
-    <PageHead title="External dealers" sub="Private buyers and sales outside TradeApp." />
+  const desk = useDesk();
+  return <Page testID="external-dealers" style={!desk && p.page}>
+    {desk ? <PageHead title="External dealers" sub="Private buyers and sales outside TradeApp." /> :
+      <DirectoryHead title="External dealers" hint="Private to your dealership." privateList />}
     {!access || acting === "all" ? <Text style={s.hint}>{access ? "Select one dealership first." : "Manager access required."}</Text> : <>
-      <Chips><Chip label="Directory" on={!report} onPress={() => setReport(false)} />
-        <Chip label="Outside sales" on={report} onPress={() => setReport(true)} /></Chips>
+      {desk ? <Chips><Chip label="Directory" on={!report} onPress={() => setReport(false)} />
+        <Chip label="Outside sales" on={report} onPress={() => setReport(true)} /></Chips> :
+        <View accessibilityRole="tablist" accessibilityLabel="External dealers" style={s.segments}>
+          {(["Dealer list", "Sales history"] as const).map((name, i) => {
+            const active = report === (i === 1);
+            const color = active ? mint : HOME.muted;
+            return <Pressable key={name} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected: active }}
+              onPress={() => setReport(i === 1)} style={[p.row, p.grow, s.segment, active && s.active]}>
+              <NavIcon name={i ? "history" : "user"} color={color} size={17} />
+              <Text style={[p.label, { color, fontSize: 14, flexShrink: 1 }]}>{name}</Text>
+            </Pressable>;
+          })}
+        </View>}
       {report ? <Sales key={scope} /> : <DirectoryList key={scope} />}
     </>}
   </Page>;
@@ -324,6 +388,11 @@ export function BuyerStatus({ id, vehicleDealershipId, choose, reopen }: {
 }
 
 const s = StyleSheet.create({
+  metal: { backgroundColor: HOME.panel, borderColor: HOME.edge, borderRadius: 14 },
+  segments: { ...p.row, gap: 4, padding: 4, borderWidth: 1, borderColor: HOME.edge, borderRadius: 14, backgroundColor: C.ink },
+  segment: { minHeight: 44, borderRadius: 10, gap: 7, paddingHorizontal: 4, justifyContent: "center", borderWidth: 1, borderColor: "transparent" },
+  active: { backgroundColor: HOME.tiles.get.inset, borderColor: HOME.actions.get.edge },
+  archive: { minHeight: 52, paddingHorizontal: 14, borderWidth: 1, borderColor: HOME.edge, borderRadius: 13, backgroundColor: HOME.panel },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   tile: { flexGrow: 1, flexBasis: 330, maxWidth: "100%" },
   column: { flexGrow: 1, flexBasis: 205, gap: 7, maxWidth: "100%" },

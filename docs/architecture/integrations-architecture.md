@@ -287,11 +287,19 @@ The security operator can compare queue_wait and queue_full with source_read in 
 
 ## Shared provider limits (#1304)
 
-Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. Search results exclude seller details, free-form notes and photo links. The optional trends archive omits vehicle associations on queued reads. Link-only sources remain link-only.
+Shared market workers recheck the database switch and the lease before each authorised hop, including redirects. Two concurrent reads per site and 600 hops per hour apply across the deployment. Shared results exclude seller details and free-form notes. The optional trends archive omits photo links and, on queued reads, vehicle associations. Link-only sources remain link-only.
+
+For detailed adverts, [market_queue.py](../../backend/services/market_queue.py) checks each optional photo against the source's HTTPS image hosts on publication and again on read (#1331). AutoTrader uses `img.autotrader.co.za` and WeBuyCars uses `photos.webuycars.co.za`. The temporary result keeps a printable ASCII URL with a nonempty path, limited to 512 characters after removing the query and fragment. The client checks the host again before displaying the photo. Missing photos cause no extra marketplace search.
 
 ## Refreshing saved market searches (#1306)
 
 The scheduler reuses searches an owning dealer opened in the past day for still-open cars, prioritising the oldest checks and grouping identical criteria within a pass. It runs every two hours from 05:00 to 19:00 SAST. Up to two distinct searches per pass share the existing site, global and job-user budgets, for a maximum of 16 scheduled searches per day. Dealer requests remain available overnight. A lease winner publishes to Redis before persisting the approved public projection. An audience-specific match is never reused across requests. No new source access is enabled.
+
+## Comparing repeated advert trims (#1317)
+
+Within one search the service compares each pair of advert and vehicle trim labels once. It still checks each advert’s fuel, transmission and vehicle attributes separately, including when two adverts use identical trim wording. Private comparisons never enter the public snapshot. The full result, wider matches and exact matches preserve the original advert order before summarising. Each narrower set is a subset of the one before it, so identical counts allow those sets to share read-only summary figures for the response. Similar matches keep their own figures.
+
+Compare mixed fuel and transmission results, conflicting body types and different derivatives against the same saved observation. Run the 200 concurrent indexed lookups with the original data and threshold. Expect less benefit from adverts with distinct trims. An uncached external search still depends on provider throughput.
 
 ## Revision history
 
@@ -330,3 +338,8 @@ The scheduler reuses searches an owning dealer opened in the past day for still-
 ## Private cost dashboard · #1169
 
 [Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+
+## Inspection provider admission (#1350, in review)
+
+Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.

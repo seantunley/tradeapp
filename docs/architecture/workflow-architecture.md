@@ -122,6 +122,8 @@ Opening the worklist still requires the owner's vehicles and, for an eligible ag
 ## 6. Exact business rules and state boundaries
 Four inspected ratings 1–10; service history required; unseen bypasses inspection requirement and clears marked panels. Rounded weighted condition = 30% mechanical + 25% cosmetic + 25% interior + 20% history. Reconditioning total is rounded sum of amount_zar. Panel names unique, state Scratches/Dents/Resprayed/Needs replacing, whole-number paint readings 1–5000 microns. Extras are normalized to known options. Manual entry uses FREETEXT M&M code; catalogue path requires verified catalogue. Registration and manufacture year are distinct.
 
+An unseen car's `unseen` flag is in the covering dealer's view and the shared link's fields ([cover_view](../../backend/core/cover_view.py), #1330), so every screen that draws its condition and recon shows only "Subject to View" (owner, 18 Dec 2026).
+
 TU quote freshness 24 h, future skew 120 s, default TU_LOOKUPS_PER_HOUR 40. Accepted quote must match vehicle/user context; invalid accepted quote 409, not silently no-value. The accepted trade can be TransUnion's own estimated figure, when its normal prices are 0; the car then has `tu_values_estimated: true` beside the figures (#1013). Reference counter increments atomically; skip duplicate, TA-prefix; old FB references remain. POST uses unique idempotency key; a retry after unknown response must recover authoritative result, not create a new key.
 
 Resubmit (the dealer's Edit, #1117) is allowed on an owned record whose deal is still open (pending or priced, no outcome, not archived), not already retracted, no sold stock, from the dealership that loaded it. Active covers need the dealer's confirmation as in a condition change (#873): under the cover-state lock the record is read again and the covers are bound to a token. The confirmed covers are cancelled (reason "vehicle details changed") in the same transaction that inserts the new version, with one logged event each and one push and email per covering dealer, linking to the new version. First claim under cover-state lock marks old record retracted/in-progress. Subsequent work builds the next -vN reference and the TransUnion value outside any transaction. Then one transaction, under the cover-state lock again, re-checks the claim, dealership, open outcome, exact confirmed covers and unsold stock. It inserts the new version and its media, cancels the covers, removes the stock item and finalises the original, conditional on its own claim. The stock item is the one the car links at that moment, locked; it is trashed only while unsold and linked to this car, and the stock routes take the same locks, so a sale and an edit never both succeed. An error before that commit releases the claim. While a claim is held, deal and offer writes are refused. A claim with no new version older than 15 minutes (a request that died) is released on the next edit.
@@ -561,6 +563,12 @@ Open Operations → Incidents and select the job. For a current failure, compare
 
 ## Home and Give cover counters (#1196)
 
+Reopening Give Cover within a visit uses the baseline on the user record read during authentication. A missing, malformed, future or expired timestamp requires the locked check. Concurrent clients starting a new visit see the same previous visit. The first candidate’s picture travels with the vehicle lookup. Later candidates still request thumbnails separately.
+
+Home selects the owner’s text fields during the scoped date scan, ordered by creation time and ID (#1302). It widens the scan if legacy rows leave gaps and keeps one eligible row beyond the cap to signal truncation. Cover counts include all offers. The follow-up comparison uses the highest open amount and the dealer’s offer, including the nested deal value. Opening Worklist still requests full vehicle cards and cover activity. The agent’s offers and declines now share one database read before the existing vehicle checks.
+
+For the Home dashboard, `GET /api/cover/submissions?worklist=1&window=40&dashboard=1` and `GET /api/cover/mine?window=40&dashboard=1` return `submissions`, `change_version` and `truncated`. Both require cover access and repeat the ordinary window membership check for the acting dealership. Waiting includes the feed deadline, open cover count and personal view status. Given keeps the agent's own offer. Both preserve plate and VIN search through the existing disclosure rules. The dashboard omits images, price guides, province and report checks. Historical cover activity remains a separate paged read. The existing partial count markers still apply.
+
 [List enrichment](../../backend/routes/cover.py) requests one standing count per visible car with offers. With no standing offers the card receives zero. Legacy offers without a status still count, declined and cancelled offers do not. A row requiring a legacy string recheck uses the previous exact projection. The queue ordering, visit tracking, saved cars and ability to submit an offer remain independent of this count.
 
 ## Refreshing Give Cover and moving to the next car (#1237, #1240)
@@ -622,6 +630,10 @@ No step or outcome changes. Before its push, a declined valuation ([admin submis
 ## Building the visible cover list (#1302)
 
 Standing-only reads exclude concluded cars before card preparation. The visible list still follows the original offer sequence. Thumbnail sanitisation overlaps the report and standing-count reads, which run serially with one another. Both branches must succeed. This preserves transaction ordering and prevents an incomplete card from being presented as a confirmed result.
+
+## From Waiting to the first photo (#1312)
+
+Test a fresh visit and a later page. Open a row as soon as its thumbnail appears. The preview should remain visible while the authorised detail and first display photo arrive. Change dealerships or replace the row with the same car ID during loading and verify the earlier handoff disappears. Skip two pictures quickly and deliver the middle picture last. The selected picture and its number must agree. Check a failed image still offers a retry.
 
 ## Reading paged worklists (#1304)
 
@@ -703,3 +715,7 @@ First visits mark the Waiting baseline once. Following pages preserve it. New wo
 The seller can record a sale immediately, then request purchase confirmation separately. A response updates only the buyer evidence and deal log. It cannot change cover settlement, move a sale into another month or change the seller’s price. Selecting a different buyer replaces the request. Editing an address book contact invalidates pending requests without rerouting them.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Development inspection assistance · #1350 (PR #1349 in review)
+
+Standard take-on remains the default inspection form. In phone browser/PWA development, newly accepted required photos are checked automatically in either inspection mode. An optional guided session records observations for dealer review; extraction proposes allowed condition marks, and explicit apply adds only new parts to the draft. Existing marks are not overwritten; the ordinary form and submission remain authoritative. No inspection-assistance endpoint creates a vehicle, changes a cover or submits a report. See [Inspection assistance](../modules/inspection-assistance.md).

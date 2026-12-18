@@ -9,7 +9,7 @@ import { TrustReportButton } from "../TrustReportButton";
 import { Btn } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
-import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
+import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
 import { Gallery } from "./OpenCar";
 import type { CarDetail } from "./useCarDetail";
@@ -133,19 +133,22 @@ export function AppDetail({
         >
           <View style={p.row}>
             <Text style={[p.meta, p.grow]}>{sub.reference}</Text>
-            <Text style={p.meta}>{left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}</Text>
+            <Text style={p.meta}>{left.endsWith(" left") ? "Covers close in " + left.slice(0, -5) : left}</Text>
             {left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
           </View>
           <IdentityHeading car={sub} />
           {feed?.declined && !d.mine ? <Text style={p.meta}>Previously declined by you</Text> : null}
           <View>
             <Disclosure
+              card
               title="Condition & recon"
-              summary={[conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ")}
+              summary={sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ")}
               testID="condition-recon"
             >
-              <ConditionService sub={sub} compact section="condition" />
-              <Recon sub={sub} />
+              {sub.unseen ? <SubjectToView /> : <>
+                <ConditionService sub={sub} compact section="condition" />
+                <Recon sub={sub} />
+              </>}
             </Disclosure>
             <TrustReportButton
               block
@@ -170,15 +173,15 @@ export function AppDetail({
             </PhoneCard>
           </View>
           <View>
-            <Disclosure title="Identity & mileage" summary={km(sub.mileage)}>
+            <Disclosure card title="Identity & mileage" summary={km(sub.mileage)}>
               <Identity sub={sub} columns={2} />
               <MileageIndicator sub={sub} />
             </Disclosure>
-            <Disclosure title="Service & recalls" summary={serviceLabel(sub) ?? undefined}>
+            <Disclosure card title="Service & recalls" summary={serviceLabel(sub) ?? undefined}>
               <ConditionService sub={sub} compact section="service" />
               <Recalls sub={sub} />
             </Disclosure>
-            <Disclosure title="Market & listings" summary="Compare">
+            <Disclosure card title="Market & listings" summary="Compare">
               <TuValues sub={sub} />
               {listings}
             </Disclosure>

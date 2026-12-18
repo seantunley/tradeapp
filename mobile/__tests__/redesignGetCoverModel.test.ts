@@ -47,7 +47,7 @@ describe("live feed column", () => {
   it("counts down, then says the car is out of the feed", () => {
     expect(feedLeft("2026-12-13T12:00:00Z", now)).toBe("6d 0h left");
     expect(feedLeft("2026-12-07T17:30:00Z", now)).toBe("5h left");
-    expect(feedLeft("2026-12-07T11:00:00Z", now)).toBe("Out of the feed");
+    expect(feedLeft("2026-12-07T11:00:00Z", now)).toBe("Covers closed");
     expect(feedLeft(null, now)).toBe("—");
   });
 });

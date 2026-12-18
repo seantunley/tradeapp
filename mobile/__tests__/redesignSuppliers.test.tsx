@@ -67,6 +67,20 @@ describe("who may edit", () => {
 });
 
 describe("Recon suppliers", () => {
+  it("filters the loaded phone list by service and contact and clears both without a new request", async () => {
+    await open();
+    const reads = mockApi.mock.calls.length;
+    await fireEvent.press(screen.getByLabelText("Filter by Bodywork"));
+    await fireEvent.changeText(screen.getByTestId("suppliers-search"), "sipho");
+    expect(screen.getByTestId("supplier-row-s1")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("suppliers-search"), "missing");
+    expect(screen.queryByTestId("supplier-row-s1")).toBeNull();
+    await fireEvent.press(screen.getByText("Clear filters"));
+    expect(screen.getByTestId("supplier-row-s1")).toBeTruthy();
+    expect(screen.queryByLabelText("Clear service filter")).toBeNull();
+    expect(mockApi.mock.calls.length).toBe(reads);
+  });
+
   it("a manager sees the list with Add, Edit and Delete", async () => {
     await open();
     expect(screen.getByText("Recon suppliers")).toBeTruthy();

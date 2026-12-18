@@ -13,6 +13,7 @@ import { followUps } from "@/src/redesign/home/dashboardAnalytics";
 import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
 import { afterScan } from "@/src/redesign/home/DealerDashboard";
 import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
@@ -162,15 +163,16 @@ describe("Home model", () => {
 async function answer(mine: number, queue: number, cut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
-    batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
+    batch.forEach((p) => p.resolve(["/api/submissions/my?cover_activity=1", "/api/submissions/my?dashboard=1"].includes(p.path)
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
-      : p.path === "/api/cover/submissions?worklist=1&window=40" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
-        : p.path === "/api/cover/mine?window=40" ? { submissions: [] } : { covers: [] }));
+      : p.path.startsWith("/api/cover/submissions?worklist=1&window=40") ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
+        : p.path.startsWith("/api/cover/mine?window=40") ? { submissions: [] } : { covers: [] }));
   });
   if (mockPending.length) await answer(0, 0); // the covers on the cars ready to sell
 }
 
 beforeEach(() => {
+  bumpAuthGeneration(); // each test is a fresh sign-in, so phone Home opens anew
   mockView = undefined;
   mockSetParams.mockClear();
   mockPreferences.clear();
@@ -181,6 +183,80 @@ beforeEach(() => {
 });
 
 describe("Home dashboard", () => {
+  it("opens phone Home with the figures already in the first cards when the queue is last", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const page = await render(<HomeRedesign />);
+      const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
+      const batch = mockPending.splice(0);
+      expect(batch.filter(p => p.path.includes("recent-submissions-ticker"))).toHaveLength(1);
+      const queue = batch.find(p => p.path.startsWith("/api/cover/submissions"))!;
+      const day = sastDay(NOW);
+      await act(async () => {
+        batch.filter(p => p !== queue).forEach(p => p.resolve(p.path.includes("home-analytics")
+          ? { day, month: day.slice(0, 7), partial: true, makes: [] }
+          : p.path.includes("recent-submissions-ticker") ? { day, entries: [], covers_today: 3 } : { submissions: [] }));
+      });
+      expect(screen.getByTestId("home-opening")).toBeTruthy();
+      expect(screen.queryByTestId("home-page")).toBeNull();
+      for (const id of ["mine", "available", "today", "covered", "deals", "stock", "cover", "outside"]) {
+        expect(screen.queryByTestId("dashboard-" + id)).toBeNull();
+      }
+      await act(async () => queue.resolve({ submissions: [{ id: "open" }], truncated: true }));
+      expect(screen.queryByTestId("home-opening")).toBeNull();
+      expect(within(screen.getByTestId("platform-activity")).getByText("3 covers placed across TradeApp today.")).toBeTruthy();
+      expect(mockApiFetch.mock.calls.filter(([path]) => path.includes("recent-submissions-ticker"))).toHaveLength(1);
+      expect(label("mine")).toBe("Valuations in progress, 0");
+      expect(label("available")).toBe("Cars available for cover, 1+");
+      expect(label("covered")).toBe("Cars covered this month, 0");
+      expect(label("deals")).toBe("Deals done, Last 30 days, 0+");
+      await fireEvent.press(screen.getByTestId("dashboard-action-give"));
+      expect(mockPush).toHaveBeenCalledWith("/cover");
+      await page.unmount();
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
+  });
+
+  it("keeps partial deal totals off the phone while the first analytics request is pending", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const page = await render(<HomeRedesign />);
+      const batch = mockPending.splice(0);
+      const analytics = batch.find(p => p.path.includes("home-analytics"))!;
+      await act(async () => batch.filter(p => p !== analytics).forEach(p => p.resolve({ submissions: [] })));
+      expect(screen.queryByText(/Partial results · loaded valuations only/)).toBeNull();
+      expect(screen.queryByTestId("dashboard-mine")).toBeNull();
+      await act(async () => analytics.reject(new Error("Offline")));
+      expect(screen.getByText(/Partial results · loaded valuations only/)).toBeTruthy();
+      expect(screen.getByTestId("dashboard-mine").props.accessibilityLabel).toMatch(/, 0$/);
+      await page.unmount();
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
+  });
+
+  it("releases the own count after one slow second and resets it on a dealership switch", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const page = await render(<HomeRedesign />);
+      const mine = mockPending.find(p => p.path.startsWith("/api/submissions/my"))!;
+      await act(async () => mine.resolve({ submissions: [car("early", 1), car("old", 1, { retracted: true })], truncated: true }));
+      const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
+      await act(async () => { jest.advanceTimersByTime(999); });
+      expect(screen.queryByTestId("dashboard-mine")).toBeNull();
+      await act(async () => { jest.advanceTimersByTime(1); });
+      expect(label("mine")).toBe("Valuations in progress, 1+");
+      expect(label("available")).toBe("Cars available for cover, Loading");
+      expect(screen.getByTestId("dashboard-action-give")).toBeTruthy();
+      mockActing = "D2";
+      await page.rerender(<HomeRedesign />);
+      expect(screen.queryByTestId("dashboard-mine")).toBeNull();
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      expect(label("mine")).toBe("Valuations in progress, Loading");
+      await page.unmount();
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
+  });
+
   it("compares only positive open prices with saved offers and waits a full day for a first cover", () => {
     const sample = { dealer_offer_zar: 200, top_cover_zar: 150, highest_cover_zar: 300 };
     const result = followUps([
@@ -201,9 +277,11 @@ describe("Home dashboard", () => {
   it("skips unchanged dealer analytics, ignores queue activity and remembers collapse across visits", async () => {
     const view = await render(<HomeRedesign />);
     const day = sastDay(Date.now());
-    const item = mockPending.find(p => p.path.includes("home-analytics"))!;
-    await act(async () => item.resolve({ day, month: day.slice(0, 7), partial: true, change_version: "aa.bb" }));
-    mockPending = [];
+    const batch = mockPending.splice(0);
+    expect(batch.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
+    await act(async () => batch.forEach(p => p.resolve(p.path.includes("home-analytics")
+      ? { day, month: day.slice(0, 7), partial: true, change_version: "aa.bb" }
+      : { submissions: [] })));
     await act(async () => { mockWatch("aa.cc"); mockDealer("aa.bb"); });
     expect(mockPending.some(p => p.path.includes("home-analytics"))).toBe(false);
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
@@ -216,8 +294,9 @@ describe("Home dashboard", () => {
     await view.unmount();
     mockPending = [];
     await render(<HomeRedesign />);
-    expect(screen.getByText("Show analytics")).toBeTruthy();
     expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
+    await answer(0, 0);
+    expect(screen.getByText("Show analytics")).toBeTruthy();
   });
 
   it("marks the ring as a lower bound when analytics are capped without refetching History", async () => {
@@ -256,6 +335,7 @@ describe("Home dashboard", () => {
       await fireEvent.press(screen.getByTestId("dashboard-month"));
       await fireEvent.press(screen.getByTestId("dashboard-period-rolling"));
       expect(total()).toBe("Deals done, Last 30 days, 2");
+      expect(mockApiFetch.mock.calls.filter(([path]) => path.includes("recent-submissions-ticker"))).toHaveLength(1);
       expect(mockPending).toHaveLength(0);
       await view.unmount();
     } finally { jest.useRealTimers(); }
@@ -263,6 +343,7 @@ describe("Home dashboard", () => {
 
   it("keeps archived deals in an earlier month's ring and detail after a collapsed reload", async () => {
     const initial = await render(<HomeRedesign />);
+    await answer(0, 0);
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
     await initial.unmount();
     mockPending = [];
@@ -492,12 +573,17 @@ describe("Home dashboard", () => {
 
   it("shows reviews and current-month statuses without reading the received batch", async () => {
     await render(<HomeRedesign />);
+    expect(mockPending.filter(p => p.path.startsWith("/api/submissions/my")).map(p => p.path))
+      .toEqual(["/api/submissions/my?dashboard=1"]);
+    expect(mockPending.map(p => p.path).filter(path => path.includes("window=")).sort()).toEqual([
+      "/api/cover/mine?window=40&dashboard=1", "/api/cover/submissions?worklist=1&window=40&dashboard=1",
+    ]);
     const active = { id: "live", my_cover: cover("a", 300000, 0), make_name: "Ford" };
     const closed = { id: "past", my_cover: cover("b", 290000, 0, "closed"), make_name: "Kia" };
     for (const row of [active, closed]) row.my_cover.created_at = iso(Date.now());
     await act(async () => {
       mockPending.splice(0).forEach(p => p.resolve({ submissions: p.path.includes("/submissions/my") ? [car("one", 1)]
-        : p.path === "/api/cover/mine?window=40" ? [active] : p.path.includes("all=1") ? [active, closed] : [] }));
+        : p.path === "/api/cover/mine?window=40&dashboard=1" ? [active] : p.path.includes("all=1") ? [active, closed] : [] }));
     });
     expect(screen.getByLabelText(/Valuations in progress, 1, 1 car with covers to review/)).toBeTruthy();
     expect(mockApiFetch.mock.calls.some(([path]) => path.includes("received-batch"))).toBe(false);

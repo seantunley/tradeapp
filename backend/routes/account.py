@@ -58,8 +58,8 @@ NOTIFICATION_PREF_KEYS = {
         "linked": True,  # one switch for every channel a saved search alerts by (core/saved_searches.PREF)
     },
     "feed_ending": {
-        "label": "My car is leaving the live feed",
-        "description": "The day before one of your cars leaves the live feed.",
+        "label": "My car is closing for covers",
+        "description": "The day before one of your cars closes for covers.",
         "roles": ["dealer"],
         "channels": ["email"],
     },

@@ -163,9 +163,9 @@ EVENTS.update({
     "feed_ending": {
         "channels": ("email",), "expires_s": DAY, "pref": "feed_ending", "link": "app", "recheck": "feed_ending",
         "variables": ("name", "car", "until", "covers"),
-        "email": {"subject": "{car} leaves the live feed soon", "heading": "Your car leaves the live feed soon",
-                  "text": "Hello {name},\n\n{car} will stop receiving new covers when it leaves the live feed.\n\nIn "
-                          "the feed until {until}\n\n{covers} Existing covers stay valid. You can still accept one or "
+        "email": {"subject": "{car} closes for covers soon", "heading": "Your car closes for covers soon",
+                  "text": "Hello {name},\n\n{car} will stop receiving new covers soon.\n\nOpen for "
+                          "covers until {until}\n\n{covers} Existing covers stay valid. You can still accept one or "
                           "record the outcome.",
                   "button": "Open the car", "footer": _COVER_FOOTER},
     },
@@ -218,7 +218,7 @@ META = {
                       "sample": {**_COVER_SAMPLE, "was": "R180,000", "direction": "raised"}},
     "cover_declined": {"group": "Covers", "label": "Cover declined",
                        "when": "The car's dealer declines a cover. Goes to the covering dealer.",
-                       "sample": {**_COVER_SAMPLE, "next": "You can give another price while it's in the live feed."}},
+                       "sample": {**_COVER_SAMPLE, "next": "You can give another price while it's open for covers."}},
     "cover_won": {"group": "Covers", "label": "Cover accepted",
                   "when": "The car's dealer sells to this cover. Goes to the covering dealer.",
                   "sample": _COVER_SAMPLE},
@@ -226,8 +226,8 @@ META = {
                                   "when": "The car's dealer confirms a material condition change. Goes to the "
                                           "covering dealer.",
                                   "sample": {**_COVER_SAMPLE, "change": "condition"}},
-    "feed_ending": {"group": "Cars", "label": "Car leaving the live feed",
-                    "when": "The day before a car leaves the live feed. Goes to the car's dealer.",
+    "feed_ending": {"group": "Cars", "label": "Car closing for covers",
+                    "when": "The day before a car closes for covers. Goes to the car's dealer.",
                     "sample": {"name": "Ann", "car": "2020 VW Polo", "until": "Wednesday 16 December at 14:00",
                                "covers": "It has 2 active covers."}},
 }

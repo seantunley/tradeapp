@@ -45,6 +45,17 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
     return uri ? [{ uri, label: p.label }] : [];
   });
 
+// Mounted only for a pending visible selection. Changing the selection restarts the delay.
+function SlowPhoto({ enlarged }: { enlarged: boolean }) {
+  const [slow, setSlow] = useState(false);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 700);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? <Text style={[s.count, s.detailCount, s.slowPhoto, enlarged && s.slowLarge]}
+    accessibilityLiveRegion="polite" testID="photo-pending">Loading…</Text> : null;
+}
+
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
 export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
   thumbnail?: string | null; warmNext?: boolean;
@@ -56,24 +67,22 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const [i, setI] = useState(0);
   const [ahead, setAhead] = useState(0);
   const [stepped, setStepped] = useState(false);
-  const [firstReady, setFirstReady] = useState<string | null>(null);
-  const firstLoaded = !!firstReady && firstReady === list[0]?.uri;
   // The photo and the enlarged window each load their own copy, so each says what it has on show (#943).
   const [hero, setHero] = useState<StageState>("ready");
   const [large, setLarge] = useState<StageState>("ready");
+  const [priorLarge, setPriorLarge] = useState<string>();
   const [frameRatio, setFrameRatio] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
-  // Use decoded dimensions when the platform supplies them. Older web events still need getSize.
+  // Use decoded dimensions when the platform supplies them. On a phone keep contain if unavailable.
   const learn = (uri: string, width?: number, height?: number) => {
     if (!preview?.arrowsOnPhoto || ratios[uri]) return;
     const remember = (w: number, h: number) => {
       if (w > 0 && h > 0) setRatios(known => known[uri] ? known : { ...known, [uri]: w / h });
     };
     if (width && height) remember(width, height);
-    else Image.getSize(uri, remember, () => {});
+    else if (!warmNext) Image.getSize(uri, remember, () => {});
   };
   // Signed URLs can rotate while a gallery stays mounted.
-  if (firstReady && !firstLoaded) setFirstReady(null);
   if (Object.keys(ratios).some(uri => !list.some(p => p.uri === uri))) {
     setRatios(Object.fromEntries(Object.entries(ratios).filter(([uri]) => list.some(p => p.uri === uri))));
   }
@@ -81,15 +90,16 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
-  const loaded = (uri: string, width?: number, height?: number) => {
-    learn(uri, width, height);
-    if (uri === list[0].uri && !firstLoaded && (warmNext || thumbnail)) setFirstReady(uri);
-  };
   // Keep the vehicle in frame on tall phone shots and narrower laptops.
   const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
   const nav = (d: number) => { setStepped(true); setAhead(d); setI((at + d + list.length) % list.length); };
   const uris = list.map(p => p.uri);
-  const stage = { photos: uris, photo: cur.uri, ...photoAhead(uris, at, ahead, stepped, !!warmNext && firstLoaded && at === 0), label: `${title}, ${cur.label}` };
+  const stage = {
+    photos: uris, photo: cur.uri, label: `${title}, ${cur.label}`,
+    ...photoAhead(uris, at, ahead, stepped, !!warmNext && at === 0, !!warmNext),
+    pendingCue: warmNext ? <SlowPhoto key={cur.uri} enlarged={!!preview?.open} /> : null,
+  };
+  const largeIndex = priorLarge ? uris.indexOf(priorLarge) : -1;
   const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
     <Pressable onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
@@ -115,17 +125,18 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       <View style={box} onLayout={preview?.arrowsOnPhoto ? ({ nativeEvent: { layout } }) => {
         if (layout.height) setFrameRatio(layout.width / layout.height);
       } : undefined}>
-        {thumbnail && at === 0 && !firstLoaded && hero !== "failed" ? (
-          <Image source={{ uri: thumbnail }} resizeMode="contain" fadeDuration={0} aria-hidden style={StyleSheet.absoluteFill} />
-        ) : null}
-        <PhotoStage {...stage} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={loaded} onState={setHero} />
+        <PhotoStage {...stage} poster={thumbnail} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={learn} onState={setHero}
+          renderCounter={preview?.arrowsOnPhoto ? previous => (
+            <Text style={[s.count, s.detailCount]} accessibilityState={{ busy: !!previous }}>
+              {previous && !warmNext ? `Loading ${cur.label}…` : `${(previous ? uris.indexOf(previous) : at) + 1} / ${list.length}`}
+            </Text>
+          ) : undefined} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
             {arrow(1, [s.round, preview && s.roundDark, { right: 10 }])}
           </>
         ) : null}
-        {preview?.arrowsOnPhoto ? <Text style={[s.count, s.detailCount]}>{hero === "loading" ? `Loading ${cur.label}…` : `${at + 1} / ${list.length}`}</Text> : null}
         {preview ? <Pressable style={s.zoom} onPress={() => preview.setOpen(true)} accessibilityRole="button" accessibilityLabel="Enlarge vehicle photos">
           <Maximize size={16} color={C.white} aria-hidden />
         </Pressable> : <Text style={s.count}>{caption(hero)}</Text>}
@@ -140,11 +151,14 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       {preview ? (
         <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
           <View style={s.largePhoto}>
-            <PhotoStage {...stage} visible={preview.open} resizeMode="contain" onState={setLarge} />
+            <PhotoStage {...stage} visible={preview.open} resizeMode="contain" onState={setLarge}
+              poster={preview.open && warmNext ? thumbnail : undefined} onPrevious={warmNext ? setPriorLarge : undefined} />
           </View>
           <View style={s.lightboxNav}>
             {list.length > 1 ? arrow(-1, s.arrow) : null}
-            <Text style={s.factLabel}>{caption(large)}</Text>
+            <Text style={s.factLabel} accessibilityState={{ busy: large === "loading" }}>
+              {warmNext && largeIndex >= 0 ? `${largeIndex + 1} of ${list.length} · ${list[largeIndex].label}` : caption(large)}
+            </Text>
             {list.length > 1 ? arrow(1, s.arrow) : null}
           </View>
         </Sheet>
@@ -194,7 +208,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   } else if (!sub) {
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
   } else if (!open) { // out of the live feed or concluded: the server's can_place_cover (#454)
-    action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{cancelled ? "Your cover was cancelled when the vehicle changed." : mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
+    action = <Callout tone="dim" lead="No longer open for covers" testID="open-off-feed">{cancelled ? "Your cover was cancelled when the vehicle changed." : mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (declinedByYou && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
   } else if (mine && !declinedMine && !editing) {
@@ -207,7 +221,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = (
       <>
         {cancelled ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your previous cover was cancelled. Review the updated vehicle condition before giving a new price.</Text>
-          : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
+          : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is open for covers.`}</Text> : null}
         <CoverBox app={app} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
       </>
     );
@@ -338,6 +352,8 @@ const s = StyleSheet.create({
   detailFilmstrip: { justifyContent: "center", gap: 7, paddingHorizontal: 4, paddingBottom: 7 },
   previewThumb: { flexShrink: 1, minWidth: 0 },
   detailThumb: { flex: 1, minWidth: 0, maxWidth: "20%", height: "auto", aspectRatio: 1.36, opacity: 1 },
+  slowLarge: { top: 10, bottom: "auto" },
+  slowPhoto: { left: "auto", right: 10 },
   detailCount: { top: "auto", bottom: 9, fontSize: 15, lineHeight: 20 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },

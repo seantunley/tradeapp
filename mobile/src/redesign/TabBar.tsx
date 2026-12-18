@@ -1,6 +1,6 @@
 /** Five dealer tabs above the safe area on every phone. */
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,8 +16,10 @@ export function TabBar() {
   const path = usePathname() || "/";
   const active = activeTab(path);
   if (hidesTabBar(path)) return null;
+  // Count the home indicator towards the bar's normal spacing, keeping a 56pt tap row.
+  const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
   return (
-    <View style={[s.bar, { height: LAYOUT.tab + insets.bottom, paddingBottom: insets.bottom }]} accessibilityRole="tablist">
+    <View nativeID="dealer-phone-tabs" style={[s.bar, { height, paddingBottom: insets.bottom }]} accessibilityRole="tablist">
       {TABS.map((i) => {
         const on = i.key === active;
         const color = on ? C.white : C.dusk;

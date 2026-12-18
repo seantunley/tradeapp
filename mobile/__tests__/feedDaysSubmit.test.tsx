@@ -54,7 +54,7 @@ it("sends nothing and says so when the server doesn't confirm it", async () => {
   await submit();
   expect(mockSend).not.toHaveBeenCalled();
   expect(screen.getByTestId("submit-error").props.children)
-    .toBe("We couldn't confirm the days in the live feed. Check them below and submit again.");
+    .toBe("We couldn't confirm the days open for covers. Check them below and submit again.");
 });
 
 it("asks nothing for the usual 14", async () => {

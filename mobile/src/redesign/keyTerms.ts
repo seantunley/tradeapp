@@ -28,9 +28,9 @@ export const MATCH_TIP = tip("tip-match", "About match",
 export const COVERS_TIP = tip("tip-covers", "About covers",
   "A cover is a price another dealer has given for this car. Covers have no timer: each stays open until the owner records the outcome, and any one of them can be accepted, not only the highest.");
 
-export const FEED_TIP = tip("tip-feed", "About the live feed",
-  `The dealer who loads a car chooses how many days it stays in the live feed: 7, ${FEED_DAYS} or 21, or any number from 1 to ${MAX_FEED_DAYS} (${FEED_DAYS} unless changed). `
-  + "Sending it again after an edit starts the days again. After they end the car leaves the feed and takes no new covers, but covers already given stay open until the outcome is recorded.");
+export const FEED_TIP = tip("tip-feed", "About the days open for covers",
+  `The dealer who loads a car chooses how many days it is open for covers: 7, ${FEED_DAYS} or 21, or any number from 1 to ${MAX_FEED_DAYS} (${FEED_DAYS} unless changed). `
+  + "Sending it again after an edit starts the days again. After they end the car closes for covers and takes no new ones, but covers already given stay open until the outcome is recorded.");
 
 /** Trade or retail value's ⓘ: an estimate is not TransUnion's value, so it gets the estimate's own explanation. */
 export const valueTip = (what: "trade" | "retail", estimate = false, answered = true): TermTip =>

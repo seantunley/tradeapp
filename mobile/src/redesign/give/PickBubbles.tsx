@@ -138,7 +138,7 @@ function Sphere({ a, step, index, vote, still, choose, label }: {
     const motion = Animated.spring(arrive, { toValue: 1, useNativeDriver: false, tension: 115, friction: 9 });
     motion.start();
     return () => { motion.stop(); arrive.setValue(1); };
-  }, [arrive, step, still]);
+  }, [arrive, label, step, still]);
   return <Animated.View {...pan.panHandlers} style={[s.ball, vote === 2 && !step && s.glow, { width: size, height: size,
     transform: [{ translateX: a.dx }, { translateY: a.dy }, { perspective: 460 },
       { rotateY: a.tilt.interpolate({ inputRange: [-16, 16], outputRange: ["-16deg", "16deg"] }) }, { scale: a.scale }, { scale: arrive }],
@@ -220,7 +220,10 @@ export function PickBubbles({ names, step, picks, onPick }: {
   }}>
     {balls.map((a, index) => {
       const key = pickKey(names[index]);
-      return <Sphere key={key} label={names[index]} a={a} step={step} index={index} vote={picks[key] || 0}
+      // Keep the web press responder alive until finger-up. A new responder would
+      // treat the click after a long press as a like for the replacement make.
+      const slot = Platform.OS === "web" && step === 0 ? index : key;
+      return <Sphere key={slot} label={names[index]} a={a} step={step} index={index} vote={picks[key] || 0}
         still={still} choose={pass => onPick(key, pass)} />;
     })}
   </View>;

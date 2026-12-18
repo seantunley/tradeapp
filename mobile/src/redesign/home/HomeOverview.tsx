@@ -209,7 +209,7 @@ export function HomeOverview({ h, now, onReady, onExpiring, onCheck, embedded = 
   const since = h.since;
   const fresh = since != null ? received(h).filter(c => (parseTime(c.created_at)?.getTime() ?? 0) > since).length : 0;
   const priorities: { label: string; hint: string; count: number; icon: IconName; color: string; background: string; action: () => void }[] = [];
-  if (expiring) priorities.push({ label: "Expiring soon", hint: "Vehicles leaving the feed within 24h", count: expiring,
+  if (expiring) priorities.push({ label: "Expiring soon", hint: "Vehicles closing for covers within 24h", count: expiring,
     icon: "clock", color: PRIORITY_YELLOW, background: "rgba(244,206,101,0.14)", action: onExpiring });
   if (fresh || h.calls) priorities.push({ label: fresh ? "Review new covers" : "Choose a cover", count: fresh || h.calls,
     hint: fresh ? "See the offers received since your last visit" : "Review offers on your vehicles",

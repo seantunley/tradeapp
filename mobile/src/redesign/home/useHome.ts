@@ -8,11 +8,12 @@ import { useEffect, useMemo, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { useAuth, type User } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
-import { readMyVehicles } from "../submissions/readMyVehicles";
+import { DASHBOARD_VEHICLES, readMyVehicles } from "../submissions/readMyVehicles";
 import { readDealerList } from "../submissions/listThumbnails";
 import { measurePhase } from "@/src/utils/performancePhases";
 import { readyCars, todo, type Row } from "./model";
@@ -107,6 +108,11 @@ export function useHome(worklist = true) {
   const { user } = useAuth();
   const acting = useActingDealership();
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
+  const scope = JSON.stringify([user?.id, acting, agent]);
+  const generation = authGeneration();
+  const [early, setEarly] = useState<{
+    scope: string; generation: number; signal: AbortSignal; count: number; cut: boolean;
+  } | null>(null);
   const since = useLastVisit(worklist ? `${user?.id ?? ""}|${acting ?? ""}` : "");
   const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
@@ -114,9 +120,16 @@ export function useHome(worklist = true) {
       (error: unknown) => ({ value: null, error })) : null;
     // Only the owner list determines the bounded amount batch. It can overlap the giving queue.
     // Settle an early failure even if another core request fails first. All reads share cancellation.
-    const owned = readMyVehicles(signal, auto).then(mineR => {
+    // Worklist keeps the full activity and photo contract. A full read can satisfy
+    // Home, but readMyVehicles never lets the smaller response fill a full list.
+    const owned = readMyVehicles(signal, auto, worklist ? undefined : DASHBOARD_VEHICLES).then(mineR => {
       if (signal.aborted) throw new Error("Cancelled");
       const mine = list(mineR).filter((s) => !s.retracted);
+      // The dashboard can count the dealer's own cars independently. Never
+      // publish a partial worklist or invent zeroes for the outstanding lists.
+      if (agent && !worklist && auto && generation === authGeneration()) {
+        setEarly({ scope, generation, signal, count: todo(mine, [], {}, null).length, cut: !!mineR.truncated });
+      }
       const ready = worklist ? readyCars(mine) : [];
       const amounts = receivedCovers(ready.slice(0, COVER_READS), signal).then(
         value => ({ value }), (error: unknown) => ({ error, value: {} as Record<string, Cover[]> }));
@@ -124,9 +137,14 @@ export function useHome(worklist = true) {
     });
     const [{ mineR, mine, ready, amounts }, queueR, standingR] = await Promise.all([
       owned,
-      // Share image keys with Give cover. Its personal ranking, visit and saved cars still need a fresh read.
-      agent ? readDealerList("/api/cover/submissions?worklist=1&window=40", "thumbnail", signal, "waiting") : null,
-      agent ? readDealerList("/api/cover/mine?window=40", "thumbnail", signal, "given") : null,
+      // Only Worklist needs full cards and shares thumbnail keys with Give Cover.
+      // A previous API ignores dashboard=1 and returns a compatible superset.
+      !agent ? null : worklist
+        ? readDealerList("/api/cover/submissions?worklist=1&window=40", "thumbnail", signal, "waiting")
+        : apiFetch("/api/cover/submissions?worklist=1&window=40&dashboard=1", { signal }),
+      !agent ? null : worklist
+        ? readDealerList("/api/cover/mine?window=40", "thumbnail", signal, "given")
+        : apiFetch("/api/cover/mine?window=40&dashboard=1", { signal }),
     ]);
     const core = { mine, queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
@@ -163,7 +181,9 @@ export function useHome(worklist = true) {
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
-    dealership: dealershipLabel(user, acting), scope: JSON.stringify([user?.id, acting, agent]), agent, since, data, error, loading, reload, items, now,
+    dealership: dealershipLabel(user, acting), scope, agent, since, data, error, loading, reload, items, now,
+    earlyMine: !data && !error && early?.scope === scope && early.generation === generation && !early.signal.aborted
+      ? early : null,
     calls, gives,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */
     unreadLine: data?.detailsPending ? "Checking cover activity…" : data?.unread

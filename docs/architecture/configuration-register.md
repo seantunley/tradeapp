@@ -450,6 +450,7 @@ Single API defaults are one owner, embedded notifications and local limits. Appl
 | Setting | Contract |
 | --- | --- |
 | `TRADEAPP_SCALE_REDIS_URL`, `TRADEAPP_SCALE_NAMESPACE` | Secret authenticated TLS endpoint outside loopback. Namespace starts with a lowercase letter or digit, followed by lowercase letters, digits or hyphens, up to 48 characters total. Use a different namespace per environment. |
+| `CACHE_CERT_B64` | Optional base64-encoded PEM trust certificate for a private Redis TLS endpoint. Use the same certificate on the API and both workers. Leave empty for standard public trust. Never supply a private key. See [capacity](../modules/capacity.md#redis-certificate-rollout-1320). |
 | `TRADEAPP_API_PROCESSES`, `TRADEAPP_WORKER_PROCESSES` | Peak concurrent process counts including overlap. Defaults 1 and 0. Include each enabled external worker. |
 | `DB_POOL_SIZE`, `TRADEAPP_DB_RESERVE`, `TRADEAPP_DB_BUDGET` | Default 10 per process and 5 reserved. Total budget is mandatory above one process. Startup rejects a planned total above the allocation. |
 | `TRADEAPP_SCHEDULES` | Explicit `owner` on exactly one API and `replica` on others for multi-process service. Set on worker deployments too when declaring multiple APIs. |
@@ -460,6 +461,14 @@ Single API defaults are one owner, embedded notifications and local limits. Appl
 ## Local market read setting (#1306)
 
 `MARKET_LOCAL_READS` is a non-secret boolean switch, default `0`. Set `1` only with shared market dispatch and a prepared database. Active reads also require approved listing reads and storage. A disabled source or storage permission prevents local lookups. The process counts and connection envelope from #1304 remain in force.
+
+## Scope of comparison work (#1317)
+
+Each market search can reuse the comparison of two trim labels for its own result set. The temporary table of comparisons lives only for that call and is bounded by the number of adverts in the response. The same logic applies with local reads enabled or disabled. There is no new setting or shared storage. Existing permissions, provider budgets, expiry and the 300 ms indexed-read check remain in force.
+
+## Market thumbnail rollout (#1331)
+
+Update the API and market worker together. No switch, migration or cache flush is needed. Older results lack thumbnail links until a successful refresh replaces them. Redis results expire after 30 minutes and saved comparisons stop serving after six hours. Reopen a freshly fetched detailed comparison to verify the image. Rolling back either reader or writer can restore the placeholder.
 
 ## Revision history
 
@@ -550,3 +559,10 @@ Both options default to off and apply only to the enabled development Backup NOC
 | BACKUP_COPY_REQUEST | Development task override | The dispatcher supplies one 32-character hexadecimal token to both tasks. Leave unset for scheduled runs. |
 
 The action principal needs no direct ECS, database, vault or key administration grants. The [offline procedure](../modules/development-recovery.md) uses separate verified connections and keeps the owner login outside the application.
+
+## Development inspection assistance · #1350 (PR #1349 in review)
+
+`OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses inspection requests outside development even if the variable exists. The admin Cockpit reports presence only, not validity or model entitlement. Unset the value and redeploy the development service to disable the provider beta; the local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
+
+
+Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.

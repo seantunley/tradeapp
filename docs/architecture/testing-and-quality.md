@@ -474,6 +474,22 @@ On pull requests, the four backend shards and the app job run on the self-hosted
 - **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
 
+**Backfill isolation (#1327).** Run `test_raw_only.py` in the serial phase of its assigned shard. PostgreSQL reports open writes across tables. Parallel inserts can keep the backfill waiting after the test closes its own transaction. Keep the half-second deadline and both assertions intact.
+
+**Speed gates run on GitHub, always (#1324).** `test_dealer_latency.py` and `test_market_snapshots.py` assert wall-clock limits (p95 under 300 ms), which a loaded PC misses with no code change. They run in a fifth matrix shard, `latency`, pinned to `ubuntu-latest` on pull requests too, one file at a time; the four numbered shards skip them. It costs about 2 to 3 GitHub minutes per push.
+
+## Quick local check before every push (#1322)
+
+CI is the full check, but a push that fails a cheap check costs a whole CI run and a review round. [`.githooks/pre-push`](../../.githooks/pre-push) runs [`scripts/prepush.sh`](../../scripts/prepush.sh) before every push, on the files the branch changes against `origin/main`:
+
+- ESLint errors on changed app `.ts` and `.tsx` files (the CI lint ratchet counts errors);
+- the changed app test files, plus the rule tests that scan the whole app: no AI wording, no data-source names, silent catches, dependency boundary;
+- pyflakes on changed server code, and a compile of changed server test files (they import shared fixtures on purpose, which pyflakes reports as unused);
+- changed server test files, only when `PREPUSH_DATABASE_URL` names a disposable test database;
+- the documentation validator.
+
+It takes about a minute. Any failure refuses the push; `SKIP_PREPUSH=1` skips it once, with the reason given in the PR. It doesn't run every test that imports a changed file: shared files such as sign-in pull in most of the suite, and that is CI's job. Enable it once per clone with `git config core.hooksPath .githooks` (relative, so each worktree runs its own branch's checks; a branch without the script is pushed unchecked). Worktrees use the main checkout's backend `.venv`, and need `mobile/node_modules` linked to the main checkout's. Run on #1309's head before its last two fixes, it reported all four problems that CI later found: three lint errors and the silent-catch rule.
+
 ## Only the cheap gates on a draft pull request (#1310)
 
 A batch PR collects many small fixes, and each push used to run every check. While a pull request is a draft, the CI, documentation, container, schema-migration and recovery-image workflows skip their test, build and audit jobs. Each of those workflows also runs on `ready_for_review`, so marking the PR ready runs the full set once on its head, and every push after that runs them as before. Pushes to `main`, manual runs and the merge queue are unchanged.

@@ -581,6 +581,8 @@
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
         "mobile/src/redesign/Phone.tsx",
+        "mobile/src/redesign/PhoneDirectory.tsx",
+        "mobile/src/redesign/PhoneFilters.tsx",
         "mobile/src/redesign/PhoneMark.tsx",
         "mobile/src/redesign/phoneMotion.ts",
         "mobile/src/redesign/Reveal.tsx",
@@ -1006,6 +1008,8 @@
         ".github/scripts/web-export-needed.test.mjs",
         ".github/scripts/ci-changes.sh",
         ".github/scripts/ci-changes.test.mjs",
+        ".githooks/pre-push",
+        "scripts/prepush.sh",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
@@ -1092,6 +1096,19 @@
       "globs": [
         "infrastructure/web-recovery/**",
         ".github/workflows/web-recovery.yml"
+      ]
+    },
+    {
+      "id": "inspection-assistance",
+      "doc": "docs/modules/inspection-assistance.md",
+      "globs": [
+        "backend/routes/inspection.py",
+        "mobile/src/features/submit/guidedInspection.ts",
+        "mobile/src/features/submit/inspectionVoice.ts",
+        "mobile/src/features/submit/standardPhotoChecks.ts",
+        "mobile/src/features/submit/hooks/useStandardPhotoChecks.ts",
+        "mobile/src/features/submit/photoQuality.ts",
+        "mobile/src/redesign/submit/GuidedInspection.tsx"
       ]
     }
   ]

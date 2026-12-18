@@ -1,7 +1,6 @@
 /**
  * VIN reports (Car Feed #482, prototype `#vin`: app.js vVin, desktop.css `.vin-two`). Desktop: the reports table with
- * its search beside the New VIN report form (400 wide), filling the window. Phone: title, search, the reports as
- * cards, then the form. Reports are the dealer's own orders; a missing field is said under that field only. A report
+ * its search beside the New VIN report form (400 wide), filling the window. Phones separate ordering and saved reports. Reports are the dealer's own orders; a missing field is said under that field only. A report
  * opens in the report sheet (app.js `reportSheet`, #623), from its row or from a link to the order (`?orderId=`).
  */
 import React, { useEffect, useRef, useState } from "react";
@@ -14,8 +13,9 @@ import { Page, PageControls, PageHead } from "../Page";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Select } from "../submit/controls";
 import { DTable, type Col } from "../Table";
-import { C, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, Tag } from "../ui";
+import { phone as p, PhoneCard } from "../Phone";
+import { C, HOME, radius, useDesk } from "../tokens";
+import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
 import { GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
 import { useVinReports, type VinReports } from "./useVinReports";
@@ -33,8 +33,9 @@ const failText = (o: Order) => (o.status === "failed" && o.error ? withoutSource
 
 /** A ready report's button: as in the prototype (`viewreport`), it opens the report sheet, which has the PDF. */
 function Pdf({ o, v }: { o: Order; v: VinReports }) {
+  const desk = useDesk();
   if (o.status !== "completed") return null;
-  return <Btn small label="View report" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`View ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
+  return <Btn small kind={desk ? "ghost" : "graphite"} icon={desk ? undefined : "eye"} iconColor={HOME.tiles.get.light} label="View report" onPress={() => v.open(o.id)} testID={`vin-pdf-${o.id}`} accessibilityLabel={`View ${reportOf(o)} for ${o.vin ?? "this VIN"}`} />;
 }
 
 const GONE = "This report isn't available.";
@@ -92,11 +93,11 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
         setBusyN((b) => (b === mine ? -1 : b));
       });
   };
-  const btn = desk ? { minWidth: 140 } : null;
+  const btn = desk ? { minWidth: 140 } : p.btn;
   const close = <Btn key="close" block={!desk} style={btn} label="Close" onPress={v.close} testID="vin-sheet-close" />;
-  const get = ready ? <Btn key="pdf" kind="info" icon="download" block={!desk} style={btn} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
+  const get = ready ? <Btn key="pdf" kind={desk ? "info" : "success"} icon="download" block={!desk} style={desk ? btn : [p.btn, p.primary]} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
   return (
-    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet" accent={C.sky} icon="vinReports"
+    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet" accent={desk ? C.sky : HOME.tiles.get.light} icon="vinReports"
       actions={op.open ? (desk ? <>{close}{get}</> : <>{get}{close}</>) : undefined}>
       <View style={{ gap: 12 }}>
         {known ? <Text style={[TYPE.textMd, { color: C.sand }]} testID="vin-sheet-car">{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}
@@ -151,23 +152,30 @@ const columns = (v: VinReports): Col<Order>[] => [
 ];
 
 /** `.rcard`: one report on the phone. */
-function Card({ o, v, last }: { o: Order; v: VinReports; last: boolean }) {
-  return (
-    <View style={[s.card, !last && s.line]} testID={`vin-order-${o.id}`}>
-      <View style={[s.th, { height: 56, borderRadius: 12 }]} />
-      <View style={s.cardInfo}>
-        <Text style={[TYPE.displaySm, { color: C.white }]}>{o.make || "Vehicle"}</Text>
-        <Text style={sand}>{[o.vin, reportOf(o), o.ordered_at && dayMonthYear(o.ordered_at)].filter(Boolean).join(" · ")}</Text>
-        {failText(o) ? <Text style={[TYPE.textSm, { color: C.red }]}>{failText(o)}</Text> : null}
+function Card({ o, v }: { o: Order; v: VinReports }) {
+  return <View testID={`vin-order-${o.id}`}>
+    <PhoneCard>
+      <View style={p.row}>
+        <NavIcon name="vinReports" size={23} color={HOME.tiles.get.light} />
+        <View style={p.grow}>
+          <Text style={p.label}>{o.make || "Vehicle"}</Text>
+          <Text style={p.meta}>{o.vin}</Text>
+        </View>
       </View>
-      <View style={s.cardEnd}><Tag {...statusOf(o)} /><Pdf o={o} v={v} /></View>
-    </View>
-  );
+      <Text style={p.small}>{[reportOf(o), o.ordered_at && dayMonthYear(o.ordered_at)].filter(Boolean).join(" · ")}</Text>
+      {failText(o) ? <Text style={[p.small, { color: C.red }]}>{failText(o)}</Text> : null}
+      <View style={[p.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
+        <Tag {...statusOf(o)} />
+        <Pdf o={o} v={v} />
+      </View>
+    </PhoneCard>
+  </View>;
 }
 
 function Reports({ v, q, desk, status }: { v: VinReports; q: string; desk: boolean; status?: string }) {
   const shown = matching(v.orders, q).filter(order => !status || order.status === status);
-  const none = q.trim() || status ? "No reports match. Try a make or part of the VIN." : "No reports yet. Order your first one with New VIN report.";
+  const none = q.trim() || status ? "No reports match. Try a make or part of the VIN." :
+    desk ? "No reports yet. Order your first one with New VIN report." : "No reports yet. Choose New report to order one.";
   return (
     <>
       {v.refreshError ? (
@@ -186,8 +194,9 @@ function Reports({ v, q, desk, status }: { v: VinReports; q: string; desk: boole
         <DTable label="Your VIN reports" columns={columns(v)} rows={shown} rowKey={(o) => o.id} onOpen={o => v.open(o.id)} testID="vin-table" style={s.hug}
           empty={v.loading ? null : <Empty text={none} />} />
       ) : (
-        <View>
-          {shown.map((o, i) => <Card key={o.id} o={o} v={v} last={i === shown.length - 1} />)}
+        <View style={{ gap: 10 }}>
+          {shown.map(o => <Card key={o.id} o={o} v={v} />)}
+          {v.loading && !shown.length ? <Text style={p.small}>Loading reports…</Text> : null}
           {!v.loading && !shown.length ? <Empty text={none} /> : null}
         </View>
       )}
@@ -243,21 +252,22 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
     </Labelled>
   );
   return (
-    <Panel title="New VIN report" testID="vin-form">
+    <Panel flat={!desk} title={desk ? "New VIN report" : undefined} testID="vin-form">
+      {!desk ? <Btn block kind="success" style={[p.btn, p.primary]} icon="getCover" label="Scan disc" onPress={v.scan} testID="vin-scan" /> : null}
       <Labelled label="VIN" error={err("vin")}>
         {/* The VIN is kept exactly as typed or pasted (#457, review on #499): no upper-casing and no length cut here,
             so the shared rule (utils/vin.ts, in missing()) checks the raw text and the order sends typedVin(raw). */}
         <Field value={v.vin} onChangeText={v.setVin} placeholder="Enter VIN" autoCapitalize="characters" autoCorrect={false}
           testID="vin-input" style={{ letterSpacing: 1 }} />
       </Labelled>
-      <Btn icon="getCover" label="Scan disc" onPress={v.scan} testID="vin-scan" />
+      {desk ? <Btn icon="getCover" label="Scan disc" onPress={v.scan} testID="vin-scan" /> : null}
       {desk ? <View style={s.pair}>{plate}{mileage}</View> : <>{plate}{mileage}</>}
       <Labelled label="Make" error={err("make")}><MakeSelect v={v} bad={at === "make"} /></Labelled>
       <View style={{ gap: 6 }}>
         <Text nativeID="vin-report-label" style={sand}>Report</Text>
         {v.reports.length ? (
           <View role="group" aria-labelledby="vin-report-label">
-            <Chips>{v.reports.map((r) => <Chip key={r.id} label={r.label} on={v.pick === r.id} onPress={() => v.setPick(r.id)} testID={`vin-report-${r.id}`} />)}</Chips>
+            <Chips>{v.reports.map((r) => <Chip key={r.id} label={r.label} style={desk ? undefined : [s.choice, v.pick === r.id && p.primary]} on={v.pick === r.id} onPress={() => v.setPick(r.id)} testID={`vin-report-${r.id}`} />)}</Chips>
           </View>
         ) : null}
         {v.reportsFailed ? (
@@ -282,7 +292,7 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
           </View>
         </Callout>
       ) : (
-        <Btn kind="primary" block label={v.busy ? "Ordering…" : "Order report"} disabled={v.busy} onPress={v.order} testID="vin-order" />
+        <Btn kind={desk ? "primary" : "graphite"} style={!desk && p.btn} block label={v.busy ? "Ordering…" : "Order report"} disabled={v.busy} onPress={v.order} testID="vin-order" />
       )}
     </Panel>
   );
@@ -295,9 +305,13 @@ export function VinReportsRedesign({ orderPage = false }: { orderPage?: boolean 
 
 const filters = [["", "All reports"], ["completed", "Ready"], ["pending", "Pending"], ["failed", "Failed"]] as const;
 function Screen({ orderPage }: { orderPage: boolean }) {
-  const v = useVinReports();
   const desk = useDesk();
   const [q, setQ] = useState("");
+  const [phoneTab, setPhoneTab] = useState<string | null>(null);
+  const v = useVinReports(desk ? undefined : () => {
+    setQ("");
+    setPhoneTab("reports");
+  });
   const [status, setStatus] = useState("");
   const [ordering, setOrdering] = useState(orderPage && !v.openId);
   const searchLabel = "Search car, VIN or report";
@@ -336,12 +350,27 @@ function Screen({ orderPage }: { orderPage: boolean }) {
       </Page>
     );
   }
+  // Keep the form and request key in the hook when moving between the two views.
+  // An empty loading list is not evidence that this is the dealer’s first order.
+  const firstOrder = !v.loading && !v.error && !v.orders.length;
+  const formStarted = v.vin || v.plate || v.km || v.make;
+  const tab = phoneTab ?? (orderPage || firstOrder || formStarted ? "new" : "reports");
   return (
-    <Page>
-      <PageHead title="VIN reports" sub={SUB} />
-      <Field value={q} onChangeText={setQ} placeholder={searchLabel} accessibilityLabel={searchLabel} autoCorrect={false} testID="vin-search" />
-      <Reports v={v} q={q} desk={false} />
-      <Form v={v} desk={false} />
+    <Page style={p.page}>
+      <Text accessibilityRole="header" style={p.title}>VIN reports</Text>
+      <TabsBar mint label="VIN reports" value={tab} onChange={key => setPhoneTab(key)} testID="vin-tab"
+        tabs={[{ key: "new", label: "New report" }, { key: "reports", label: "My reports" }]} />
+      {tab === "reports" && (v.failed || v.unsure || v.busy) ? (
+        <Text role="status" style={p.small}>{v.busy ? "Checking your order…" : "Open New report to check your last order."}</Text>
+      ) : null}
+      {tab === "new" ? (
+        <PhoneCard>
+          <Form v={v} desk={false} />
+        </PhoneCard>
+      ) : <>
+        <Field value={q} onChangeText={setQ} placeholder={searchLabel} accessibilityLabel={searchLabel} autoCorrect={false} testID="vin-search" />
+        <Reports v={v} q={q} desk={false} />
+      </>}
       <ReportSheet id={v.openId} v={v} />
     </Page>
   );
@@ -351,11 +380,7 @@ const s = StyleSheet.create({
   orderLayout: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 14 },
   orderForm: { flex: 1, minWidth: 350 },
   orderSummary: { flexBasis: 285, flexGrow: 0 },
-  card: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 14, paddingVertical: 16 },
-  line: { borderBottomWidth: 1, borderBottomColor: C.mist },
-  th: { width: 72, backgroundColor: C.slate },
-  cardInfo: { flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 },
-  cardEnd: { flexDirection: "row", alignItems: "center", gap: 8 },
+  choice: { paddingHorizontal: 10, maxWidth: "100%", borderRadius: 10, borderColor: HOME.edge, backgroundColor: HOME.panel },
   inline: { flexDirection: "row", alignItems: "center", gap: 10 },
   pair: { flexDirection: "row", gap: 14 },
   chevron: { position: "absolute", right: 14, pointerEvents: "none" },

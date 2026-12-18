@@ -145,9 +145,9 @@ export function feedBanner(feedUntil: string | null | undefined, now = Date.now(
   const t = feedUntil ? Date.parse(feedUntil) : NaN;
   if (Number.isNaN(t)) return null;
   return t > now
-    ? { title: `In the live feed until ${dayMonth(feedUntil)}`,
+    ? { title: `Open for covers until ${dayMonth(feedUntil)}`,
         sub: "Dealers can give and change covers until then. The covers you have stay open until you record the outcome." }
-    : { title: "No longer in the live feed",
+    : { title: "No longer open for covers",
         sub: "No new covers come in now. The covers you have stay open until you record the outcome." };
 }
 

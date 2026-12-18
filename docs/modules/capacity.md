@@ -4,6 +4,14 @@ This is the implementation contract for #1304. All new distributed services are 
 
 ## Request flow
 
+### Phone first response (#1312)
+
+For the Home dashboard, [the page query](../../backend/core/cover_browse.py) reads the first 40 ordered keys and at most one more to detect truncation. This bounds the result sent to the API. Waiting can still scan the live pool. The dashboard drops media after the indexed status predicate to avoid repeatedly decompressing the same record. Ordinary Give Cover keeps its earlier historical rejection and its full filter calculations.
+
+Measure both the active pool and a mostly expired pool. Compare the ordered IDs, truncation, compressed bytes and time with the ordinary window. [Route tests](../../backend/tests_docstore/test_give_cover_lists.py) also check the detail fields and authorisation. Remove the two dashboard query flags from the client to revert to ordinary windows. No cache or migration is required.
+
+Budget one additional indexed lookup on the existing database connection for the first candidate on an opted-in personalised visit. Up to 128 KiB of checked inline image text can accompany the response. All remaining rows keep the compact projection. An empty page has no picture lookup. Measure time to the first visible picture as well as response size and server duration. To return to mounted thumbnail batches alone, remove `first_picture=1` from the Waiting request in `mobile/src/redesign/give/useGiveCover.ts` and redeploy the client, or revert this change. There is no runtime switch.
+
 ### Local market comparisons (#1306)
 
 The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request.
@@ -22,7 +30,7 @@ flowchart TD
   Saved[Scheduled open car checks] --> Queue
   Queue --> Worker[Approved source worker]
   Worker --> IndexWrite[Update public observation]
-  Match --> Screen[Show prices and observation time]
+  Match --> Screen[Show prices, observation time and available thumbnails in details]
 ```
 
 With local reads off, the original daily job checks up to 18 searches and cleans up historical adverts. It keeps its shared economy wake-up and never touches the snapshot table.
@@ -54,7 +62,9 @@ flowchart TD
   Outbox --> DB
 ```
 
-The API resolves dealership reach, checks the session, and performs private matching. Shared keys have an environment prefix and version. Home retains private aggregates only in process memory. Source searches use a digest of site, make, model, years, fuel and transmission. The shared result drops tracking parameters, photos, seller and free-text notes. The worker can archive permitted observations, without attaching the requester or vehicle ID. Per-car recheck scheduling stays with authorised API calls.
+The API resolves dealership reach, checks the session, and performs private matching. Shared keys have an environment prefix and version. Home retains private aggregates only in process memory. Source searches use a digest of site, make, model, years, fuel and transmission. The shared result drops tracking parameters, seller names and free-text notes. The worker can archive permitted observations without attaching the requester or vehicle ID. Per-car recheck scheduling stays with authorised API calls.
+
+Redis and local market snapshots can carry one approved thumbnail URL per advert for detailed comparisons (#1331). The client downloads the image directly from the marketplace. Neither store holds image bytes. The trends archive and compact card responses omit the link. If a result would exceed 384 KiB, the writer retries encoding without thumbnail links before applying the same size limit. Missing or invalid links leave the advert and its price in place.
 
 ## List freshness and measured costs
 
@@ -88,6 +98,15 @@ Hosted development uses `APP_ENV=production` for safeguards, `APP_STAGE=developm
 4. Use the [configuration register](../architecture/configuration-register.md). Deploy a single scheduler owner. Drain any prior workers and pause new live reads before switching modes. Avoid running local and shared budgets in parallel. Preserve existing source cooldowns and wait for outstanding local limits to lapse before resuming. Launch `python -m services.market_queue` from `backend` with the same environment, permissions and source switches. Check worker presence and a synthetic queue read, then resume permitted traffic. No additional sites are enabled.
 5. Launch `python -m notification_worker` with the same restricted runtime database and delivery configuration. Verify sender registration, queue age, claim expiry and delivery to a controlled test recipient before switching traffic. External delivery checks every 15 seconds even in economy mode. This can prevent database suspension. Allow longer than the delivery lease for shutdown. Preserve the existing delivery keys and audit trail.
 6. Only after the scheduler owner has seeded the application and passed readiness, add API-only processes in a separate service with `TRADEAPP_SCHEDULES=replica`. Use exactly one process in the owner service. Role selection is explicit and has no automatic failover. Replace a failed owner only after fencing the old process. Keep the deployment's existing restricted runtime checks in place. Monitor job progress separately from worker presence.
+
+### Redis certificate rollout (#1320)
+
+On 18 December 2026 a cache-only certificate file overrode public HTTPS trust for password verification. The development recovery command combines public and private certificates. This is a temporary bridge. Readiness alone passed during the incident.
+
+1. Deploy the version that reads `CACHE_CERT_B64` on both Redis pools. Keep the combined bundle during this step. Use a base64-encoded PEM certificate for a private issuer. Hostname and chain verification stay enabled.
+2. Once each service runs compatible code, remove the cache wrapper and its `SSL_CERT_FILE` and `SSL_CERT_DIR` overrides from that service. Keep its existing launch command, Redis settings and certificate variable. Roll one service at a time. An older worker still needs the combined bundle.
+3. Check the Redis write probe, worker heartbeats and a queue wake-up. Verify a browser password sign-in through the security check. Passkey success alone does not exercise that call.
+4. For rollback restore the combined bundle before switching to an older image. Never replace public trust with a cache-only file or disable verification.
 
 ## Capacity signals
 

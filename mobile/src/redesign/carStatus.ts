@@ -24,13 +24,13 @@ export function feedUntil(s: Record<string, any> | null | undefined): number | n
   return Number.isNaN(made) ? null : made + (s?.feed_days ?? FEED_DAYS) * 86_400_000;
 }
 
-/** "In the live feed until 12 Dec 2026" or "No longer in the live feed" (prototype `feedLine`). A server that says the
+/** "Open for covers until 12 Dec 2026" or "No longer open for covers" (prototype `feedLine`). A server that says the
  *  car takes no covers now (`can_place_cover` false) is believed over the date. */
 export function feedLine(s: Record<string, any> | null | undefined, now = Date.now()) {
-  if (s?.can_place_cover === false) return "No longer in the live feed";
+  if (s?.can_place_cover === false) return "No longer open for covers";
   const t = feedUntil(s);
   if (t == null) return "";
-  return t > now ? `In the live feed until ${dayMonthYear(new Date(t).toISOString())}` : "No longer in the live feed";
+  return t > now ? `Open for covers until ${dayMonthYear(new Date(t).toISOString())}` : "No longer open for covers";
 }
 
 export const SUBMISSION_STATUS = {

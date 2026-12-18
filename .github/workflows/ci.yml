@@ -76,14 +76,15 @@ jobs:
     if: ${{ needs.changes.outputs.backend == 'true' }}
     # Only pull requests use the self-hosted runner (CI_RUNNER=tradeapp-pc): main pushes and dispatches gate the deploys,
     # so their results always come from a clean GitHub runner, never from the machine that runs pull request code.
-    runs-on: ${{ github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    # The "latency" shard (the speed gates) always runs on GitHub's runner, PRs included (#1324).
+    runs-on: ${{ matrix.shard != 'latency' && github.event_name == 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30  # a hung step fails the job instead of running for GitHub's 6 hours
-    # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one.
-    # The checks before the tests are cheap and run on each.
+    # The tests split over 4 runners at once (#665): each takes every 4th test file, so every file runs on exactly one;
+    # the speed-gate files run in a fifth, "latency". The checks before the tests are cheap and run on each.
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, latency]
     services:
       redis:
         image: redis:7.4-alpine
@@ -156,22 +157,33 @@ jobs:
           TEST_SCALE_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/0
         run: |
           set -euo pipefail
+          # The raw_only backfill checks all earlier PostgreSQL writes, including other tests on this shard (#1327).
           SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
-            test_ops_alerts_hardening.py test_dealer_latency.py test_market_snapshots.py"
-          serial_paths=""
+            test_ops_alerts_hardening.py test_raw_only.py"
+          # Wall-clock speed gates (#1306, #1307) run only in the "latency" shard, which is always on a clean GitHub
+          # runner: on the shared self-hosted machine another job's load fails them without any code change (#1324).
+          LATENCY="test_dealer_latency.py test_market_snapshots.py"
+          serial_paths=""; latency_paths=""
           for f in $SERIAL; do test -f "tests_docstore/$f" || { echo "SERIAL lists a missing file: $f"; exit 1; }
             serial_paths="$serial_paths tests_docstore/$f"; done
+          for f in $LATENCY; do test -f "tests_docstore/$f" || { echo "LATENCY lists a missing file: $f"; exit 1; }
+            latency_paths="$latency_paths tests_docstore/$f"; done
           .venv/bin/python -m pytest -q --collect-only tests_docstore > collected.txt || { cat collected.txt; exit 1; }
           files=$(grep -E '^tests_docstore/[^ ]*::' collected.txt | cut -d: -f1 | LC_ALL=C sort -u)
           total=$(printf '%s\n' "$files" | grep -c . || true)
           test "$total" -gt 0 || { echo "pytest collected no test files"; exit 1; }
           par=""; serial=""; i=0
-          for f in $files; do
-            if [ $((i % 4)) -eq ${{ matrix.shard }} ]; then
-              case "$serial_paths " in *" $f "*) serial="$serial $f";; *) par="$par $f";; esac
-            fi
-            i=$((i + 1))
-          done
+          if [ "${{ matrix.shard }}" = latency ]; then
+            serial="$latency_paths"  # one at a time, nothing beside them
+          else
+            for f in $files; do
+              case "$latency_paths " in *" $f "*) continue;; esac
+              if [ $((i % 4)) -eq ${{ matrix.shard }} ]; then
+                case "$serial_paths " in *" $f "*) serial="$serial $f";; *) par="$par $f";; esac
+              fi
+              i=$((i + 1))
+            done
+          fi
           echo "shard ${{ matrix.shard }} of 4, $total files collected in all ($(grep -cE '^tests_docstore/[^ ]*::' collected.txt) tests):$par |$serial"
           test -n "$par$serial" || { echo "shard ${{ matrix.shard }} has no files"; exit 1; }
           rc=0

@@ -62,7 +62,7 @@ export function CarHeader({ screen, now }: { screen: WebAdminDashboardVM; now: n
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 620, minWidth: 280, gap: 5 }}>{/* below ~1100 px the buttons drop under the title, as the mockup at 1280 */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <Text accessibilityRole="header" style={{ color: c.text, fontSize: 26, fontWeight: "700", letterSpacing: -0.4 }}>{title}</Text>
-            {feed ? <Badge label={feed} tone={feed.startsWith("In the live feed") ? "info" : "neutral"} testID="admin-feed-badge" /> : null}
+            {feed ? <Badge label={feed} tone={feed.startsWith("Open for covers") ? "info" : "neutral"} testID="admin-feed-badge" /> : null}
             <Badge label={state.outcome} tone={state.outcome === "Deal done" ? "ok" : "neutral"} testID="admin-outcome-badge" />
             {state.unseen ? <Badge label="Vehicle unseen" tone="warn" testID="admin-unseen-banner" /> : null}
             {state.check ? <Badge label={CHECK_SUBMISSION} tone="warn" testID="admin-check-badge" /> : null}

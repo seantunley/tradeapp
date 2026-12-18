@@ -9,6 +9,7 @@ import React from "react";
 const mockApi = jest.fn<(path: string, init?: any) => Promise<any>>();
 const mockConfirm = jest.fn<(options: any) => Promise<boolean>>();
 let mockDesk = false;
+const mockPush = jest.fn();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: unknown) => mockApi(path, init) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1", role: "dealer" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
@@ -24,7 +25,7 @@ jest.mock("react-native-safe-area-context", () => {
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   return {
-    useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+    useRouter: () => ({ push: mockPush, replace: jest.fn() }),
     useFocusEffect: (fn: () => void | (() => void)) => { useEffect(fn, [fn]); },
   };
 });
@@ -44,6 +45,15 @@ beforeEach(() => {
 });
 
 const deletes = () => mockApi.mock.calls.filter(([, init]) => init?.method === "DELETE");
+
+it("shows the phone step and resumes that draft without opening delete", async () => {
+  mockDesk = false;
+  await render(<SavedDrafts />);
+  await screen.findByText("Step 2 of 4 · Service history & plans");
+  await fireEvent.press(screen.getByTestId("resume-d1"));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/submit", params: { draft: "d1" } });
+  expect(mockConfirm).not.toHaveBeenCalled();
+});
 
 describe.each([["phone", false], ["desktop", true]])("Saved drafts on %s", (_name, desk) => {
   beforeEach(() => { mockDesk = desk; });

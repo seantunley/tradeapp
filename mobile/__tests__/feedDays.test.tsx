@@ -43,7 +43,7 @@ describe("the days in the live feed", () => {
     expect(await send()).not.toHaveProperty("feed_days");
     await render(<Form start="21" />);
     expect(screen.queryByTestId("feed-days")).toBeNull();
-    expect(screen.getByText(/in the live feed for 14 days/)).toBeTruthy();
+    expect(screen.getByText(/open for covers for 14 days/)).toBeTruthy();
   });
 
   it("reads a whole number from 1 to 30 and nothing else", () => {
@@ -55,11 +55,11 @@ describe("the days in the live feed", () => {
     await render(<Form />);
     expect(on()).toEqual(["14"]);
     expect(screen.queryByTestId("feed-days-input")).toBeNull();
-    expect(screen.getByText(/in the live feed for 14 days/)).toBeTruthy();
+    expect(screen.getByText(/open for covers for 14 days/)).toBeTruthy();
     const before = screen.getByTestId("feed-days-until").props.children;
     await press("feed-days-21");
     expect(on()).toEqual(["21"]);
-    expect(screen.getByText(/in the live feed for 21 days/)).toBeTruthy();
+    expect(screen.getByText(/open for covers for 21 days/)).toBeTruthy();
     expect(screen.getByTestId("feed-days-until").props.children).not.toBe(before);
   });
 
@@ -69,11 +69,11 @@ describe("the days in the live feed", () => {
     expect(screen.queryByText(/Enter how many days/)).toBeNull(); // nothing typed yet
     expect(screen.queryByTestId("feed-days-until")).toBeNull();
     await type("45");
-    expect(screen.getByText("Enter how many days the car stays in the live feed, from 1 to 30.")).toBeTruthy();
+    expect(screen.getByText("Enter how many days the car is open for covers, from 1 to 30.")).toBeTruthy();
     await type("14");
     expect(on()).toEqual(["other"]); // typing a number a button has keeps the field open
     await type("1");
-    expect(screen.getByText(/in the live feed for 1 day,/)).toBeTruthy();
+    expect(screen.getByText(/open for covers for 1 day,/)).toBeTruthy();
     await press("feed-days-7");
     expect(screen.queryByTestId("feed-days-input")).toBeNull();
   });

@@ -537,6 +537,13 @@ MY_CAP = 1000
 HISTORY_CAP = 4000
 _FACET_FIELDS = {**_BUCKET_FIELDS, "deal.done": 1}
 
+# Text-only Home rows. Keep the inputs to eligibility, search, follow-ups and the
+# deal breakdown, including legacy dates. The plate inputs are removed before returning.
+_DASHBOARD_FIELDS = {**_BUCKET_FIELDS, **dict.fromkeys((
+    "reference", "year", "year_registered", "make_name", "model_name", "derivative_name", "mileage", "vin",
+    "resubmit_in_progress", "dealer_offer_zar", "deal.done", "deal.dealer_offer_zar", "deal.buyer.kind",
+    "deal.sold_at", "deal.purchased_at", "deal.updated_at"), 1)}
+
 
 async def my_submissions_scope(current: dict) -> dict:
     dealership_id = await _get_user_dealership_id(current)
@@ -555,12 +562,15 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
                              offset: int = Query(0, ge=0, le=10000),
                              worklist: bool = False,
                              outcome: Outcome = "all",
-                             accept: Optional[str] = Header(None)):
+                             accept: Optional[str] = Header(None),
+                             dashboard: bool = False):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Scope by dealership so ALL users of a dealership see the same list.
     version = await live_changes.read_version(current)
     query = await my_submissions_scope(current)
+    # Only Home's complete, unfiltered request can use the smaller contract.
+    compact = dashboard and not (worklist or cover_activity or offset) and limit is None and outcome == "all"
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
     # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
@@ -568,28 +578,38 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # the recon items only for the total's fallback.
     match = {"$and": [query, listed_now()]}
     scan = MY_CAP + 1
+    plate_fields = dict.fromkeys(PLATE_INPUT_FIELDS, 1)
+    # Home can use the scoped, sorted rows directly. Other clients still fetch
+    # their expensive fields only after deciding which cars belong to this page.
+    fields = _FACET_FIELDS if worklist else _BUCKET_FIELDS
+    if compact:
+        fields = {**_DASHBOARD_FIELDS, **plate_fields}
+    order = [("created_at", -1), ("id", 1)]
     while True:
-        candidates = db.submissions.find(match, _FACET_FIELDS if worklist else _BUCKET_FIELDS)
-        if worklist:
-            candidates = candidates.sort([("created_at", -1), ("id", 1)]).limit(scan)
-        dates = await candidates.to_list(None)
+        candidates = db.submissions.find(match, fields)
+        if worklist or compact:
+            candidates = candidates.sort(order).limit(scan)
+        dates = await candidates.to_text_page() if worklist or compact else await candidates.to_list(None)
         listed = [d for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
-        if not worklist or len(listed) > MY_CAP or len(dates) < scan:
+        if not (worklist or compact) or len(listed) > MY_CAP or len(dates) < scan:
             break
         # Unclassified legacy dates can leave gaps. Widen only until there are enough eligible cars.
         scan *= 2
     page_size = limit if limit is not None else MY_CAP
     page = {}
-    if worklist:
-        shown, page = worklist_page(listed, MY_CAP, outcome, offset)
-        page_size = WORKLIST_SIZE
+    if compact:
+        subs = listed
     else:
-        shown = [d["id"] for d in listed]
-    # docstore.to_list(n) only slices the already buffered results. Set a cursor limit to bound the SQL read.
-    subs = await db.submissions.find({"$and": [query, {"id": {"$in": shown}}]},  # still the scope, defence in depth
-                                     {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1,
-                                      **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}).sort(
-        [("created_at", -1), ("id", 1)]).skip(0 if worklist else offset).limit(page_size + 1).to_list(page_size + 1) if shown else []
+        if worklist:
+            shown, page = worklist_page(listed, MY_CAP, outcome, offset)
+            page_size = WORKLIST_SIZE
+        else:
+            shown = [d["id"] for d in listed]
+        # Retain the scope on the second read and limit the SQL cursor, not just the buffered results.
+        subs = await db.submissions.find(
+            {"$and": [query, {"id": {"$in": shown}}]},
+            {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields},
+        ).sort(order).skip(0 if worklist else offset).limit(page_size + 1).to_list(page_size + 1) if shown else []
     truncated = len(subs) > page_size
     subs = subs[:page_size]
     if limit is None and not worklist:
@@ -600,10 +620,6 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     # must not clutter the active workflow.
     visible = []
     for s in subs:
-        s["value_estimate"] = estimate(s)
-        s.pop("market_values", None)
-        s.pop("tu_values_last_attempt_at", None)
-        without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         plate = _extract_plate_from_license_disk(s)
         for key in PLATE_INPUT_FIELDS:
             if key != "license_number":
@@ -611,6 +627,15 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         if plate and not s.get("license_number"):
             s["license_number"] = plate
         bucket = compute_bucket(s)
+        if bucket in ("archived", "retracted"):
+            continue
+        visible.append(s)
+        if compact:
+            continue
+        s["value_estimate"] = estimate(s)
+        s.pop("market_values", None)
+        s.pop("tu_values_last_attempt_at", None)
+        without_vendor_report(s)  # the ownership report as the app shows it (#390 review)
         s["bucket"] = bucket
         s["front_photo"] = s.pop("thumbnail", None)  # small JPEG of the first real photo (#160)
         # Rev C (Feb 2026) — additive alias fields so the new web
@@ -637,13 +662,14 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         s["condition_cosmetic"] = s.get("cosmetic_condition")
         s["condition_interior"] = s.get("interior_condition")
         s["condition_general"] = s.get("exterior_condition")
-        if bucket not in ("archived", "retracted"):
-            visible.append(s)
     # Enrich with the highest cover offer + total count so the list UI
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
-    await _enrich_submissions_with_covers(visible, activity=cover_activity)
-    reuse_thumbnails(visible, "front_photo", accept, current["id"])
+    if compact:
+        await _enrich_submissions_with_covers(visible, dashboard=True)
+    else:
+        await _enrich_submissions_with_covers(visible, activity=cover_activity)
+        reuse_thumbnails(visible, "front_photo", accept, current["id"])
     if worklist:
         return {"submissions": visible, "change_version": version, **page}
     return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,

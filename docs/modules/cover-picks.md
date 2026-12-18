@@ -1,12 +1,20 @@
 # Give cover preferences and recommendations
 
+## First picture on the phone (#1312)
+
+The preview uses the same vehicle query as the rest of the window. If the first candidate is no longer eligible, another candidate cannot inherit the preview. The agent’s saved vehicles keep their existing order and cap. A recent visit uses the current request’s authenticated visit timestamps, so repeated opens preserve the same New filter without another transaction.
+
+The first candidate is chosen after ranking. A phone browser or installed web app can request its thumbnail with the visit. Data saver and reported 2G connections keep the separate mounted reads. A rejected first candidate does not promote another picture into the response. The next visible row requests its own checked thumbnail. Changing the active dealership, session or preferences discards the phone's handoff.
+
 ## Paging the personalised feed (#1304)
 
 The client requests 40 cards at a time. The server orders redo candidates and applies the user's preferences before selecting IDs, then checks current eligibility and visibility. Additional pages use the returned offset. PostgreSQL filters and sorts the eligible set before paging. The same query returns facet choices, totals and fresh counts. Recommendation badges use the loaded cards. A saved-only read retrieves eligible favourites outside the first pages. The new protocol requests thumbnails separately for mounted cards. The older inline protocol remains available to earlier builds.
 
 ## Reusing pictures across Home and Waiting (#1302)
 
-Home primes the same waiting and given thumbnail groups as Give Cover. Only image keys travel back to the server. It ranks, checks visibility and returns the current rows on every visit before reusing any matching picture. The client counts makes in one pass and retains the combined car index until the scoped lists change. A personalised visit still updates its own baseline and saved selections.
+The membership check reads the agent’s offers and declines for the selected IDs together. The same visibility and deal checks apply to personalised pages, saved cars and thumbnail requests. Only the agent’s own projected offer fields can reach a card. Ranking and visit writes are unchanged.
+
+Home Worklist uses the waiting and given thumbnail groups shared with Give Cover. The dashboard uses text rows and skips the image groups, saved IDs and preference reads. Its first window keeps the default ordering and leaves the visit baseline unchanged. Personalised, saved, filtered and later pages keep the ordinary browsing path, even if a caller supplies the dashboard flag. Give Cover ranks, checks visibility and returns current rows on every visit before reusing a matching picture. A personalised visit still updates its own baseline and saved selections.
 
 
 This branch implements #1159 for cover agents on the Waiting tab. It changes discovery order. It grants no access to vehicles, prices or profile data.
@@ -59,6 +67,8 @@ The body is an object such as `{"picks":{"ford":1,"bakkie":2,"km0":2,"nissan":-1
 
 ## Make selection and sounds
 
+On the web, the [page stylesheet](../../mobile/public/index.html) keeps Hold to pass on the [bubble area](../../mobile/src/redesign/give/PickBubbles.tsx) and [catalogue rows](../../mobile/src/redesign/give/MakePicker.tsx) free from text selection and image callouts (#1341). The rule covers the surface while a replacement make appears. Check that holding a liked make passes it once, Undo restores the like, and text in Search makes remains selectable.
+
 Opening [setup](../../mobile/src/redesign/give/PreferenceSetup.tsx) loads `GET /api/cover/preferences/makes` once. It returns an array of display names in `makes` from [dealer vehicle options](../../backend/routes/vehicles.py), with the same cache invalidation and disabled make and model exclusions. An unfiltered feed read incurs no catalogue query. A changed catalogue can invalidate a save. The client reloads on 422, preserves still-available votes and asks the agent to check again. Reset and skip work without any make keys.
 
 [The picker](../../mobile/src/redesign/give/MakePicker.tsx) shows up to twelve makes. [Collections](../../mobile/src/redesign/give/makeDiscovery.ts) use the catalogue spelling. BMW, Volkswagen, Mercedes-Benz, Audi, Toyota and Ford lead when available. Popular makes fill gaps, followed by Suzuki, Hyundai, Kia, Nissan, Renault and Isuzu, then makes ordered by frequency in loaded Waiting and by name. The opening set skips passed makes. The search list covers the whole catalogue alphabetically. Horizontal swipes switch collections. Taps, search and overlapping collections update one draft per make. A long press on the opening set can swap one make for an unpicked one, preferring shared themes with favourites and likes. Undo restores the slot and its previous vote.
@@ -103,7 +113,7 @@ The learning switch starts on in setup. Skip and Reset turn it off, and Cancel d
 
 A pass on any matching attribute rules out both badges, even for a car ranked highly by a favourite. Otherwise at least two positive choices or a learned bonus of 16 qualifies. A single covered car can contribute at most 12 points across make, body and mileage. The existing aggregate can also reach 16 through repeated matches on one attribute. With learning off, the bonus contributes nothing. Eligible cars compete by explicit score, then learned bonus, then vehicle ID for stable ties. A request for another price affects list order only.
 
-[Recommendation](../../mobile/src/redesign/give/Recommendation.tsx) shows “Top pick for you” for two or more favourites or a favourite and two likes. Other winners show “We think you’ll like this”. When history was necessary to qualify, the explanation says so. Unbadged cars stay in the feed with their existing rank. [Setup](../../mobile/src/redesign/give/PreferenceSetup.tsx) applies the same rule across loaded preview stock before taking examples and commits on completion. A failed save keeps the draft for retry. Scope changes discard it.
+[Recommendation](../../mobile/src/redesign/give/Recommendation.tsx) shows “Top pick for you” for two or more favourites or a favourite and two likes. Other winners show “We think you’ll like this”. When history was necessary to qualify, the explanation says so. Unbadged cars stay in the feed with their existing rank. Dealer wording calls the feed period “open for covers”, and the desktop car page’s back button reads “All vehicles” (#1339). [Setup](../../mobile/src/redesign/give/PreferenceSetup.tsx) applies the same rule across loaded preview stock before taking examples and commits on completion. A failed save keeps the draft for retry. Scope changes discard it.
 
 Bounded in-process caches keep aggregate history and the ranked ID window for up to 45 seconds. The history key uses the requester, their exact currently visible dealerships and their private change counter. The order key also uses the current exclusion scope, picks, learned weights and the opaque list version. A relevant stock or cover change refreshes the order. A new view or cover by the agent refreshes their history. Warm Waiting loads with the same version read the current rows by ID and still reapply eligibility, active-offer and decline checks. A missing row triggers a fresh ranking. No cached response, photo or offer price is served.
 

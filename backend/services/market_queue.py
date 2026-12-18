@@ -204,9 +204,19 @@ async def pause(site, seconds):
     await _eval(_PAUSE, ["pause:" + site], math.ceil(seconds * 1000))
 
 
-# The temporary cache permits the same public fields as the trends store. Never keep photo
-# links, notes, seller names, query strings, raw responses, or any private vehicle information.
+# Public facts only. The expiring results also carry a validated thumbnail link
+# for the detailed view. The trends store uses its own, narrower allowlist.
 _FIELDS = ("year", "variant", "price", "mileage_km", "colour", "location", "transmission", "fuel", "body", "verified")
+
+
+def _thumbnail(value, source):
+    url = net.safe_url(value, source, "image")
+    if not url:
+        return None
+    link = url.partition("?")[0].partition("#")[0]
+    if len(link) > 512 or "\\" in link or not link.isascii() or not link.isprintable():
+        return None
+    return link if urlsplit(link).path.strip("/") else None
 
 
 def _public(data, source):
@@ -218,7 +228,10 @@ def _public(data, source):
             invalid += 1
             continue
         link = urlsplit(url)._replace(query="", fragment="").geturl()
-        rows.append({**{k: row.get(k) for k in _FIELDS}, "url": link})
+        item = {**{k: row.get(k) for k in _FIELDS}, "url": link}
+        if photo := _thumbnail(row.get("photo"), source):
+            item["photo"] = photo
+        rows.append(item)
     answer = {k: data[k] for k in ("total_on_site", "read", "fetched_at")}
     answer["left_out"] = {k: data["left_out"][k] for k in ("duplicate", "other_vehicle", "year", "fuel_or_gearbox")}
     if invalid:
@@ -226,6 +239,15 @@ def _public(data, source):
             raise ValueError("No safe advert links")
         answer["left_out"]["invalid_url"] = invalid
     return {**answer, "listings": rows}
+
+
+def encode_result(data):
+    """Optional thumbnails must never push an otherwise usable result over the cache limit."""
+    body = json.dumps(data, separators=(",", ":"), allow_nan=False)
+    if len(body) > MAX_RESULT and any("photo" in row for row in data["listings"]):
+        rows = [{k: v for k, v in row.items() if k != "photo"} for row in data["listings"]]
+        body = json.dumps({**data, "listings": rows}, separators=(",", ":"), allow_nan=False)
+    return body
 
 
 async def process_one(site):
@@ -264,7 +286,7 @@ async def process_one(site):
         public = _public(data, site)
         # A partial observation can update the adverts we saw, never mark missing ones gone.
         complete = data["_complete"] and not public["left_out"].get("invalid_url")
-        body = json.dumps(public, separators=(",", ":"), allow_nan=False)
+        body = encode_result(public)
         if len(body) > MAX_RESULT:
             raise ValueError("Oversized market result")
         result, ttl = "D" + body, ll.CACHE_TTL_S

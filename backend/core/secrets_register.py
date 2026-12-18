@@ -141,7 +141,7 @@ ENTRIES: tuple = (
            ("railway", "account"),
            "Issue a replacement credential for the same store, update all API and worker services, check "
            "readiness and worker presence, then retire the previous credential.",
-           variables=("TRADEAPP_SCALE_REDIS_URL",), also=("TRADEAPP_SCALE_NAMESPACE",),
+           variables=("TRADEAPP_SCALE_REDIS_URL",), also=("TRADEAPP_SCALE_NAMESPACE", "CACHE_CERT_B64"),
            confirmed=False, unconfirmed="Optional. Provisioning and active access need verification per environment."),
     _entry("database-owner", "data", "Database owner login (Neon)",
            "The schema owner's login, used only by the owner job that prepares tables and indexes before a deploy "
@@ -328,6 +328,9 @@ ENTRIES: tuple = (
            variables=("ANTHROPIC_API_KEY",), sealed=("ai_settings:anthropic.api_key_enc",), provider="Anthropic"),
     _entry("openai", "ai", "OpenAI API key", "Runs the text AI features when OpenAI is the chosen provider.",
            ("railway", "account"), _NEW_KEY, variables=("OPENAI_API_KEY",), provider="OpenAI"),
+    _entry("openai-inspection", "ai", "OpenAI inspection API key",
+           "Dedicated credential for the development-only live voice and vehicle photo inspection features. Independent of the text AI provider choice.",
+           ("railway", "account"), _NEW_KEY, variables=("OPENAI_INSPECTION_API_KEY",), provider="OpenAI"),
     _entry("gemini", "ai", "Google Gemini API key",
            "Reads licence-disc photos. GOOGLE_API_KEY is accepted as another name for the same key.",
            ("railway", "account"), _NEW_KEY, variables=("GEMINI_API_KEY", "GOOGLE_API_KEY"), also=("GEMINI_MODEL",),
