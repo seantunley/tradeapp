@@ -182,6 +182,8 @@ def test_overall_condition_and_recon_area(monkeypatch):
     agent = cover_view.for_cover_agent(stored)
     assert agent["overall_condition"] == "Very good" and agent["reconditioning_items"][0]["area"] == "Rear ‹b›bumper"
     assert long == 422 and unseen["overall_condition"] is None
+    # #1330: covering dealers learn the car is unseen, so their app shows only "Subject to View"
+    assert agent["unseen"] is False and cover_view.for_cover_agent(unseen)["unseen"] is True
 
 
 ACCESS_FORM = {"first_name": "Dave", "surname": "Naidoo", "dealership": "Northcliff Motors & Co", "email": "Dave@North.co.za",

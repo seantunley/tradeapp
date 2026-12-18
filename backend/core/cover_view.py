@@ -348,6 +348,8 @@ _SUBMISSION_SPEC = dict(
     factory_warranty_status=_PLAN, maintenance_plan_status=_PLAN, service_plan_status=_PLAN,
     service_history=_enum(*SERVICE_HISTORY), last_service_date=_date, last_service_mileage=_KM,
     registered_after_discontinued=_bool, manual_entry=_bool,
+    # loaded as "Vehicle unseen": the app shows only "Subject to View" for condition and recon (#1330)
+    unseen=_bool,
     variant_manufacture_range=_obj(min=_YEAR, max=_YEAR), photos=photos,
     reconditioning_items=_list(_obj(body_panel=_enum(*PANELS), category=_enum(*RECON_CATEGORIES), label=_enum(*RECON_CATEGORIES), area=_label(60),
                                     amount_zar=_ZAR, photo=_image, photos=_list(_image, 5)), 30 + len(PANELS)),
@@ -608,7 +610,7 @@ _SHARE_SCALARS = (
     "id", "reference", "year", "year_registered", "year_of_production", "make_name", "model_name", "derivative_name",
     "mileage", "dealership_province", "mm_code", "tu_values_mm_code", "vin", "engine_number", "colour", "transmission",
     "fuel_type", "overall_condition", "cosmetic_condition", "interior_condition", "mechanical_condition",
-    "history_condition", "service_history", "last_service_date", "factory_warranty_status", "maintenance_plan_status",
+    "history_condition", "service_history", "last_service_date", "factory_warranty_status", "maintenance_plan_status", "unseen",
     "service_plan_status", "extras_other", "reconditioning_total_zar", "tu_values_trade", "tu_values_retail",
     "tu_values_list_price", "tu_values_fetched_at")
 _SHARE_PANEL = ("panel", "state", "additional_states", "other", "microns", "tread_mm")
