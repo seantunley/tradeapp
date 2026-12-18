@@ -59,3 +59,7 @@ Check that a different admin and a dealer cannot open the dashboard. With the ow
 ## Vercel removed (#1265)
 
 The Vercel row, its billing reader, the build chart and the build-savings pane are removed. Settings saved earlier still load: `pro_fee`, `pro_credit` and a Vercel override are dropped when read, and a stored Vercel reading is ignored. A new save may not name Vercel.
+
+## Inspection voice (draft PR #1349)
+
+The inspection sideband records the provider's terminal duration in the encrypted monthly book as `inspection_live`. Confirmed total seconds and, if available, active and standby seconds remain separate from tokens; absent or invalid final usage increments the missing count. Total-only reports are classified as unclassified duration. The inspector and CSV expose these counters. The [GPT-Live-1.2 model rate](https://developers.openai.com/api/docs/models/gpt-live-1.2), checked 18 December 2026, is USD 0.05/min active audio and 0.02/min standby. Total-only reports use the active rate as a conservative estimate. Missing final usage is not priced. The production forecast keeps voice pricing separate from the selected text model. Video is disabled in this integration; the distinct video rate is not used. No per-vehicle identifiers are stored in this book. No live provider or UI verification has been completed for this change.

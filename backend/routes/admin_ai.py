@@ -128,6 +128,7 @@ def _status(doc: dict, me: Optional[dict] = None) -> dict:
         "models": doc["models"],
         "revision": doc["revision"],
         "openai_api": {"configured": bool(os.environ.get("OPENAI_API_KEY"))},
+        "inspection_api": {"configured": bool((os.environ.get("OPENAI_INSPECTION_API_KEY") or "").strip())},
         "anthropic_api": _anthropic(doc),
         "chatgpt": {
             "state": _state(conn),

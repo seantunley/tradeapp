@@ -229,3 +229,24 @@ def test_ai_replies_release_before_meter_io_and_flush_in_one_batch(monkeypatch):
         assert len(calls) == 1 and len(calls[0]) == 50
 
     asyncio.run(asyncio.wait_for(run(), 3))
+
+def test_live_duration_is_not_text_usage():
+    assert tokens.live_duration({"seconds": 60}) == {
+        "seconds": 60, "active_seconds": None, "paused_seconds": None}
+    assert tokens.live_duration({"seconds": 60, "active_seconds": 50, "paused_seconds": 10})["active_seconds"] == 50
+    with pytest.raises(ValueError):
+        tokens.live_duration({"seconds": 60, "active_seconds": 90, "paused_seconds": 10})
+    book = {"month": "2026-12", "start": "2026-12-01", "groups": {}}
+    row = {"provider": "openai_api", "model": "gpt-live-1.2", "purpose": "inspection_live",
+           "counts": None, "duration": tokens.live_duration({"seconds": 60})}
+    tokens.accumulate(book, row, NOW)
+    tokens.accumulate(book, {**row, "duration": None}, NOW)
+    group = tokens.summary(book, NOW, Preferences(), 31)["groups"][0]
+    assert group["seconds"] == 60 and group["unclassified_seconds"] == 60
+    assert group["missing"] == 1 and group["calls"] == 2
+    assert group["actual"] == pytest.approx(.05) and group["production"] == pytest.approx(.05)
+    row["duration"] = tokens.live_duration({"seconds": 60, "active_seconds": 30, "paused_seconds": 30})
+    tokens.accumulate(book, row, NOW)
+    group = tokens.summary(book, NOW, Preferences(), 31)["groups"][0]
+    assert group["actual"] == pytest.approx(.085)
+    assert group["production"] == pytest.approx(.085)

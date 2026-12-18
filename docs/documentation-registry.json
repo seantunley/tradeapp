@@ -1093,6 +1093,19 @@
         "infrastructure/web-recovery/**",
         ".github/workflows/web-recovery.yml"
       ]
+    },
+    {
+      "id": "inspection-assistance",
+      "doc": "docs/modules/inspection-assistance.md",
+      "globs": [
+        "backend/routes/inspection.py",
+        "mobile/src/features/submit/guidedInspection.ts",
+        "mobile/src/features/submit/inspectionVoice.ts",
+        "mobile/src/features/submit/standardPhotoChecks.ts",
+        "mobile/src/features/submit/hooks/useStandardPhotoChecks.ts",
+        "mobile/src/features/submit/photoQuality.ts",
+        "mobile/src/redesign/submit/GuidedInspection.tsx"
+      ]
     }
   ]
 }

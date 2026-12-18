@@ -1,6 +1,6 @@
 /** Step 3 Condition & photos (app.js vSubmit step 3): Overall, the four areas, the six photos, paint work, accident damage and body panels. */
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ACCIDENT_DAMAGE_OPTIONS, PAINT_QUALITY_OPTIONS, PHOTO_ORDER } from "@/src/features/submit/options";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -11,6 +11,8 @@ import { NavIcon } from "../NavIcon";
 import { C, radius, useDesk } from "../tokens";
 import { Box, Grid, Pill, PillRow, Pills } from "./controls";
 import { PanelMap } from "./PanelMap";
+import { GuidedInspection } from "./GuidedInspection";
+import { nextRequiredPhoto, PHOTO_GUIDANCE } from "@/src/features/submit/guidedInspection";
 import { AREAS, type Area, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "./model";
 
 /** The design's photo names ("Driver's side"), keyed as the form stores them. */
@@ -44,12 +46,15 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
   const animatePhotos = !desk && phoneMotion();
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
   const touch = isTouchScreen();
+  const next = nextRequiredPhoto(vm.photos);
+  const phoneWeb = Platform.OS === "web" && !desk && touch;
   const yesNo = (label: string, v: boolean, set: (b: boolean) => void, id: string) => (
     <Box label={label}><Pills label={label} options={["No", "Yes"]} value={v ? "Yes" : "No"} onChange={(x) => set(x === "Yes")} testID={id} /></Box>
   );
   const two = cols === 1 ? 1 : 2;
   return (
     <View style={{ gap: 16 }}>
+      {phoneWeb && !vm.unseen ? <GuidedInspection key={String(vm.formEpoch.current)} vm={vm} /> : null}
       {vm.unseen ? null : (
         <>
           <Box label="Overall condition">
@@ -72,13 +77,17 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
         </>
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
+        {Platform.OS === "web" ? <Text style={[TYPE.textSm, { color: C.sand }]}>{touch ? "Turn your phone sideways for each photo. Keep the vehicle in focus and well lit." : "Choose landscape photos that are clear and well lit."}</Text> : null}
+        {phoneWeb ? <Text style={[TYPE.textSm, { color: C.sand }]}>New photos are checked automatically when view checks are available. A small copy is sent for external processing; keep people and documents out of view. You can keep working while checks run.</Text> : null}
+        {phoneWeb && next ? <Text style={[TYPE.textSm, { color: C.sand }]}>Next: {next.label}. {PHOTO_GUIDANCE[next.key]}</Text> : null}
         <Grid cols={cols === 1 ? 3 : 6} gap={10}>
           {PHOTO_ORDER.map(({ key }) => {
             const uri = vm.photos[key];
+            const check = phoneWeb ? vm.photoCheckFor?.(key) : undefined;
             return (
               <View key={key}>
                 {/* Tapping the slot opens the live camera on a phone and the file picker on a computer (#619). */}
-                <Pressable onPress={() => vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
+                <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, undefined, true) : vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
                   accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
                   style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
                     uri ? { borderStyle: "solid", borderColor: C.white } : { borderColor: hovered ? C.sand : C.fog }]}>
@@ -90,11 +99,12 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                 {/* The gallery, a smaller choice in the corner: a sibling of the slot, never inside it, so one tap
                     never fires both. */}
                 {touch ? (
-                  <Pressable onPress={() => vm.pickPhoto(key, "gallery")} testID={`photo-gallery-${key}`} accessibilityRole="button"
+                  <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, "gallery", true) : vm.pickPhoto(key, "gallery")} testID={`photo-gallery-${key}`} accessibilityRole="button"
                     accessibilityLabel={`Choose the ${PHOTO_LABEL[key]} photo from your gallery`} hitSlop={8} style={s.gallery}>
                     <NavIcon name="gallery" size={14} color={C.white} />
                   </Pressable>
                 ) : null}
+                {check ? <Text testID={`photo-check-${key}`} accessibilityLiveRegion="polite" style={[TYPE.textSm, { color: check.status === "ok" ? C.green : check.status === "checking" ? C.sand : C.amber, marginTop: 5 }]}>{check.message}</Text> : null}
               </View>
             );
           })}

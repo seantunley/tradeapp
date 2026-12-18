@@ -1,0 +1,93 @@
+"""Pure contract checks; no calls to a paid provider."""
+import pytest
+from routes import inspection
+
+def test_proposals_use_submission_schema():
+    assert inspection.proposal([{"panel": "engine", "state": "Oil leak", "recon_zar": 1200}])[0]["recon_zar"] == 1200
+    for bad in ([{"panel": "engine", "state": "No issues found"}],
+                [{"panel": "engine", "state": "Dents"}],
+                [{"panel": "engine", "state": "Oil leak", "recon_zar": 1.5}],
+                [{"panel": "engine", "state": "Oil leak", "microns": 100}]):
+        with pytest.raises(ValueError):
+            inspection.proposal(bad)
+
+def test_photo_feedback():
+    assert inspection.photo_feedback({"status": "retake", "issues": ["wrong_view"]}) == {"status": "retake", "issues": ["wrong_view"]}
+    with pytest.raises(ValueError):
+        inspection.photo_feedback({"status": "ok", "issues": ["wrong_view"]})
+
+def test_production_disabled(monkeypatch):
+    monkeypatch.setattr(inspection.config, "APP_STAGE", "production")
+    monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
+    assert not inspection.enabled()
+
+def test_unacknowledged_voice_is_closed(monkeypatch):
+    import asyncio
+    import json
+    import time
+
+    class Socket:
+        def __init__(self):
+            self.events = asyncio.Queue()
+            self.closed = False
+            self.sent = []
+        def __aiter__(self):
+            return self
+        async def __anext__(self):
+            return await self.events.get()
+        async def send(self, raw):
+            self.sent.append(json.loads(raw)["type"])
+            await self.events.put(json.dumps({"type": "session.closed", "usage": {"seconds": 3}}))
+        async def close(self):
+            self.closed = True
+
+    async def run():
+        identity = ("user", "dealer")
+        socket = Socket()
+        ready = asyncio.Event()
+        monkeypatch.setattr(inspection, "_active", {identity})
+        monkeypatch.setattr(inspection, "_ready", {identity: ("test", ready)})
+        captured = []
+        monkeypatch.setattr(inspection.tokens, "record_live", lambda model, usage: captured.append(usage))
+        await inspection._supervise(socket, identity, ready, "fake", "live_test",
+                                    time.monotonic() - inspection.LIVE_START_SECONDS)
+        assert socket.sent == ["session.close"]
+        assert socket.closed and identity not in inspection._active
+        assert identity not in inspection._ready
+        assert captured == [{"seconds": 3}]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("path", ["/inspection/voice", "/inspection/voice/ready",
+                                 "/inspection/conditions", "/inspection/photo/front"])
+def test_disabled_endpoints_refuse_before_provider(monkeypatch, path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(inspection.router)
+    app.dependency_overrides[inspection.get_current_user] = lambda: {
+        "id": "u", "role": "dealer", "dealership_id": "d", "active": True}
+    monkeypatch.setattr(inspection.config, "APP_STAGE", "production")
+    monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
+    with TestClient(app) as client:
+        assert client.post(path).status_code == 404
+
+
+def test_photo_rejects_invalid_and_oversize_before_provider(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(inspection.router)
+    app.dependency_overrides[inspection.get_current_user] = lambda: {
+        "id": "u", "role": "dealer", "dealership_id": "d", "active": True}
+    monkeypatch.setattr(inspection.config, "APP_STAGE", "development")
+    monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
+    async def forbidden(*args, **kwargs):
+        pytest.fail("Invalid image reached paid provider")
+    monkeypatch.setattr(inspection, "_completion", forbidden)
+    with TestClient(app) as client:
+        assert client.post("/inspection/photo/front", content=b"not jpeg",
+                           headers={"Content-Type": "image/jpeg"}).status_code == 400
+        assert client.post("/inspection/photo/front", content=b"x" * (inspection.PHOTO_MAX + 1),
+                           headers={"Content-Type": "image/jpeg"}).status_code == 413
