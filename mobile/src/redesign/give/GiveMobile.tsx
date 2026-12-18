@@ -395,7 +395,10 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
               go: (id) => {
                 const position = ids.indexOf(id);
                 if (position >= 0) pick({ id, index: position });
-                setDetail({ id, target: "details", queue: detail.queue, step: detail.step + 1 });
+                const row = !g.error ? g.listedCar(id) : undefined;
+                const uri = row && inlineThumbnail({ id, thumbnail: previews.get(row) });
+                setDetail({ id, target: "details", queue: detail.queue, step: detail.step + 1,
+                  preview: row && uri ? { row, uri } : undefined });
               },
               takes: !!listed && takesCovers(listed),
             }}

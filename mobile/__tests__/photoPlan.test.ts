@@ -46,3 +46,10 @@ it("moves the fourth transfer onto the first step with the same total bytes for 
   expect(run(false)).toEqual({ wait: 240, bytes: 786432 });
   expect(run(true)).toEqual({ wait: 0, bytes: 786432 });
 });
+
+it("keeps two ahead only after a step on a phone without connection hints", () => {
+  expect(photoPlan(uris, 0, 0, false, true, undefined, true, true)).toEqual({ next: "side" });
+  expect(photoPlan(uris, 1, 1, true, true, undefined, false, true)).toEqual({ next: "back", later: "inside" });
+  expect(photoPlan(uris, 1, 1, true, true, { downlink: 1 }, false, true)).toEqual({ next: "back" });
+  expect(photoPlan(uris, 1, 1, true, true, { saveData: true }, false, true)).toEqual({});
+});
