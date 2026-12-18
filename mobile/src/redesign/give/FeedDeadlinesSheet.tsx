@@ -22,17 +22,17 @@ import { carTitle } from "./OpenCar";
 import { detailTime } from "../vehicle/desktopModel";
 
 const groups: { key: DeadlineGroup; label: string }[] = [
-  { key: "soon", label: "Next 24 hours" }, { key: "later", label: "Later in the feed" },
-  { key: "off", label: "Feed closed · cover standing" }, { key: "unknown", label: "Timing or status unavailable" },
+  { key: "soon", label: "Next 24 hours" }, { key: "later", label: "Closing later" },
+  { key: "off", label: "Covers closed · cover standing" }, { key: "unknown", label: "Timing or status unavailable" },
   { key: "history", label: "Cover history" },
 ];
 const filters = [{ key: "all", label: "All" }, { key: "standing", label: "Standing" }, { key: "history", label: "History" }] as const;
 const fullTime = (value?: number) => value == null ? "—" : detailTime(new Date(value).toISOString());
 
 function feedLabel(row: DeadlineRow) {
-  if (row.earlyClose) return "Left feed early";
-  if (row.left == null) return "Feed time unavailable";
-  return row.left > 0 ? `${duration(row.left)} left` : "Feed closed";
+  if (row.earlyClose) return "Closed early";
+  if (row.left == null) return "Closing time unavailable";
+  return row.left > 0 ? `${duration(row.left)} left` : "Covers closed";
 }
 
 function OfferStatus({ row }: { row: DeadlineRow }) {
@@ -53,7 +53,7 @@ function Metric({ label, value, note, colour }: { label: string; value: string; 
 
 function DeadlineCard({ row, selected, onSelect }: { row: DeadlineRow; selected: boolean; onSelect: () => void }) {
   const { car } = row;
-  const timeLabel = row.earlyClose ? "Scheduled close" : row.left != null && row.left <= 0 ? "Closed" : "Feed closes";
+  const timeLabel = row.earlyClose ? "Scheduled close" : row.left != null && row.left <= 0 ? "Closed" : "Covers close";
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onSelect}
       style={({ hovered }) => [s.row, hovered && s.hover, selected && s.selectedRow]} testID={`feed-deadline-row-${car.id}`}>
@@ -74,7 +74,7 @@ function DeadlineCard({ row, selected, onSelect }: { row: DeadlineRow; selected:
       <View style={s.deadline}>
         <Text style={[s.value, row.group === "soon" && s.expiring]}>{feedLabel(row)}</Text>
         <Text style={s.label}>{timeLabel} · {fullTime(row.end)}</Text>
-        <Text style={s.label}>Time in feed · {duration(row.elapsed)}</Text>
+        <Text style={s.label}>Time open for covers · {duration(row.elapsed)}</Text>
       </View>
       <View style={s.status}><OfferStatus row={row} /></View>
     </Pressable>
@@ -89,8 +89,8 @@ function CoverDetails({ row, onView, wide, height }: { row: DeadlineRow; onView:
     ["First placed", detailTime(car.my_cover.created_at)],
     ...(car.my_cover.updated_at && car.my_cover.updated_at !== car.my_cover.created_at
       ? [["Last updated", detailTime(car.my_cover.updated_at)]] : []),
-    ["Time in feed", duration(row.elapsed)],
-    [row.earlyClose ? "Scheduled feed close" : "Feed closes", fullTime(row.end)],
+    ["Time open for covers", duration(row.elapsed)],
+    [row.earlyClose ? "Scheduled close" : "Covers close", fullTime(row.end)],
   ];
   return (
     <View style={[s.panel, wide && s.selectedWide, { height }]} testID="feed-deadline-selected">
@@ -135,14 +135,14 @@ function DeadlinesContent({ now, onClose, desk }: { now: number; onClose: () => 
   const panelHeight = Math.min(420, Math.max(356, height * 0.45));
 
   return <>
-    {error ? <Callout lead="Feed deadlines couldn’t be refreshed" testID="feed-deadline-error">
+    {error ? <Callout lead="Cover deadlines couldn’t be refreshed" testID="feed-deadline-error">
       <Btn small kind="graphite" label="Retry" onPress={reload} />
     </Callout> : null}
     {data ? <>
       <View style={s.metrics}>
         <Metric label="Standing cover value" value={total(openCovers)} note={`${count(openCovers)} awaiting an outcome`} colour={C.green} />
-        <Metric label="Leaving the feed in 24h" value={count(soon)} note={`${total(soon)} in standing covers`} colour={C.amber} />
-        <Metric label="Standing after feed closed" value={count(postFeed)} note={`${total(postFeed)} still open`} />
+        <Metric label="Closing for covers in 24h" value={count(soon)} note={`${total(soon)} in standing covers`} colour={C.amber} />
+        <Metric label="Standing after covers closed" value={count(postFeed)} note={`${total(postFeed)} still open`} />
         <Metric label="Accepted covers" value={String(accepted.length)} note={`${total(accepted)} across retained history`} />
       </View>
       {data.truncated ? <Text style={s.label}>Standing counts and values cover the available results. Some cover statuses are unavailable.</Text> : null}
@@ -181,7 +181,7 @@ export function FeedDeadlinesSheet({ open, onClose, now, desk = false }: { open:
   const date = sastLocaleDateString(now, "en-GB", { day: "numeric", month: "short", year: "numeric" });
   const version = Constants.expoConfig?.version;
   return (
-    <Sheet open={open} onClose={onClose} title="Feed deadlines" width={1420} accent={C.amber} icon="clock" testID="feed-deadlines"
+    <Sheet open={open} onClose={onClose} title="Cover deadlines" width={1420} accent={C.amber} icon="clock" testID="feed-deadlines"
       actions={<Text style={s.footer}>{[version && `TradeApp v${version}`, date, "SAST"].filter(Boolean).join(" · ")}</Text>}>
       {open ? <DeadlinesContent now={now} onClose={onClose} desk={desk} /> : null}
     </Sheet>

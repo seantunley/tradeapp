@@ -6,12 +6,13 @@
  */
 import React, { useRef, useState } from "react";
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 
 import { dialog, useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
+import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { feedDaysConfirmed, useFeatures } from "@/src/utils/features";
 import { FEED_DAYS, feedDaysOf } from "../carStatus";
@@ -144,6 +145,7 @@ export function SubmitRedesign() {
   const busy = vm.submitting || checking || (!desk && vm.savingDraft);
   // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
   const editing = !!vm.resubmitFromId;
+  const resubmitFrom = useLocalSearchParams<{ resubmit_from?: string }>().resubmit_from;
   const confirmCovers = <ConfirmEditCovers count={vm.coverConfirm?.count ?? null} busy={vm.submitting}
     onCancel={() => vm.setCoverConfirm(null)} onConfirm={vm.confirmCoverCancellation} />;
   const focused = useIsFocused();
@@ -207,6 +209,20 @@ export function SubmitRedesign() {
       <Text style={[TYPE.textMd, { color: C.sand, marginTop: 2 }]}>{`Step ${step} of ${last}`}</Text>
     </View>
   );
+  // A car's record is changed only on a computer (owner, 18 Dec 2026, #1344): an edit link opened on a phone or in the
+  // installed app (native or the home-screen web app) shows this instead of the form.
+  if ((editing || resubmitFrom) && (!desk || nativeApp() || isStandalone())) {
+    const toList = () => router.replace("/submissions" as never);
+    return (
+      <SafeAreaView edges={["top", "bottom"]} style={phone.frame} testID="submit-edit-computer-only">
+        <PhoneHeader title="Edit vehicle" back={toList} />
+        <View style={phone.page}>
+          <Text style={[TYPE.textMd, { color: C.white }]}>Vehicle details can only be changed on a computer. Open My Valuations there and select Edit.</Text>
+          <Btn label="My Valuations" onPress={toList} testID="edit-computer-only-back" />
+        </View>
+      </SafeAreaView>
+    );
+  }
   if (desk) {
     return (
       <Page testID="submit-desktop">

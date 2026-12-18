@@ -16,7 +16,7 @@ export function vinCheck(reg: string, typed: string) {
 export function feedLeft(until: string | null | undefined, now = Date.now()): string {
   const t = until ? Date.parse(until) : NaN;
   if (Number.isNaN(t)) return "—";
-  if (t <= now) return "Out of the feed";
+  if (t <= now) return "Covers closed";
   const h = Math.floor((t - now) / 3_600_000);
   return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h left` : `${h}h left`;
 }

@@ -68,7 +68,7 @@ export function CoverConfirmation({ shown, available, canGive, busy, title, car,
             <Text style={s.noteText}>Only the submitting dealer can see your cover, name and phone number. Your cover stays open until they record the outcome.</Text>
           </View>
         </View>
-      ) : <Callout tone="dim" lead="No longer in the live feed" testID="confirm-off-feed">{OFF_FEED}</Callout>}
+      ) : <Callout tone="dim" lead="No longer open for covers" testID="confirm-off-feed">{OFF_FEED}</Callout>}
     </Sheet>
   );
 }

@@ -140,7 +140,7 @@ function HomeCard({ row, h, now, width, onPress }: { row: Todo; h: Home; now: nu
         <View style={s.photoTags}>
           {state === "in" || state === "out" ? (
             <View style={s.timeBadge}><NavIcon name="clock" size={13} color={C.amber} />
-              <Text style={s.timeText}>{state === "in" ? left(row.at, now) : "Feed ended"}</Text></View>
+              <Text style={s.timeText}>{state === "in" ? left(row.at, now) : "Covers closed"}</Text></View>
           ) : null}
           <Text style={[s.photoStatus, badge.tone === "amber" && s.givePhotoStatus, badge.tone === "green" && s.placedPhotoStatus,
             (row.k === "call" || row.k === "mine") && badge.tone === "green" && s.readyPhotoStatus]}>{badge.label}</Text>
@@ -190,7 +190,7 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
       </CoverVehicle>}</CoverPicture>
     ) },
     { key: "status", label: "Status", align: "center", minWidth: 106, sortValue: row => worklistStatus(row).label, render: row => <CoverStatus {...worklistStatus(row)} /> },
-    { key: "feed", label: "Feed ends", minWidth: 98, sortValue: row => row.at,
+    { key: "feed", label: "Covers close", minWidth: 98, sortValue: row => row.at,
       render: row => <CoverDeadline until={row.at} now={now} ended={feedState(row, now) === "out"} /> },
     { key: "open", label: "", width: compact ? 124 : 144, render: row => (
       <OpenLabel label={homeActions[row.k].label} testID={`home-${homeActions[row.k].id}-${row.id}`} />
@@ -242,7 +242,7 @@ function Desktop({ h, back }: { h: Home; back: () => void }) {
               placeholder="Search vehicle, plate, reference or VIN" testID="home-search" />} filters={<>
               <Btn small icon="filter" label="Filter" onPress={() => setFiltersOpen(true)} style={s.toolButton} testID="home-filters" />
               <SelectBox label="Sort vehicles" value={sort.key === "feed" && sort.dir === -1 ? "latest" : sort.key}
-                options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Feed expiry" }] : []), { value: "latest", label: "Latest expiry first" },
+                options={[{ value: "priority", label: "Soonest first" }, ...(sort.key === "feed" && sort.dir === 1 ? [{ value: "feed", label: "Covers closing" }] : []), { value: "latest", label: "Latest expiry first" },
                   { value: "newest", label: "Newest submitted" }, { value: "car", label: "Vehicle name" }, { value: "status", label: "Status" },
                   ...identifiers.map(({ key, label }) => ({ value: key, label }))]}
                 onChange={key => { if (key) { setSort({ key: key === "latest" ? "feed" : key, dir: key === "latest" || key === "newest" ? -1 : 1 }); setLimit(CARD_PAGE); } }} testID="home-sort" />

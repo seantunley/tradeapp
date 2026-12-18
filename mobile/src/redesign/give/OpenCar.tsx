@@ -208,7 +208,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   } else if (!sub) {
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
   } else if (!open) { // out of the live feed or concluded: the server's can_place_cover (#454)
-    action = <Callout tone="dim" lead="No longer in the live feed" testID="open-off-feed">{cancelled ? "Your cover was cancelled when the vehicle changed." : mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
+    action = <Callout tone="dim" lead="No longer open for covers" testID="open-off-feed">{cancelled ? "Your cover was cancelled when the vehicle changed." : mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (declinedByYou && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
   } else if (mine && !declinedMine && !editing) {
@@ -221,7 +221,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = (
       <>
         {cancelled ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your previous cover was cancelled. Review the updated vehicle condition before giving a new price.</Text>
-          : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is in the live feed.`}</Text> : null}
+          : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is open for covers.`}</Text> : null}
         <CoverBox app={app} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
       </>
     );

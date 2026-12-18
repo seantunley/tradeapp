@@ -88,7 +88,7 @@ export function Overview({ screen }: { screen: WebAdminDashboardVM }) {
                 <>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                     <CircleCheck color={c.ok} size={17} />
-                    <Text testID="overview-clear" style={{ color: c.text, fontSize: 15 }}>Every car has a TransUnion value, and every car out of the feed has an outcome.</Text>
+                    <Text testID="overview-clear" style={{ color: c.text, fontSize: 15 }}>Every car has a TransUnion value, and every car closed for covers has an outcome.</Text>
                   </View>
                   <View style={{ alignSelf: "flex-start", marginTop: 8 }}>
                     <Button label="View submissions" onPress={() => openQueue("live")} testID="cockpit-home-view-all-subs" />

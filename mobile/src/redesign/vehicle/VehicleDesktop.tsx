@@ -136,7 +136,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
   const medium = !stacked && width < 1400; // a narrower window gives the covers table room before the photos
   const live = !x.committed && !x.needsCheck && x.sub.can_place_cover !== false &&
     (x.sub.can_place_cover === true || x.sub.status === "priced") && (feedUntil(x.sub) ?? 0) > now;
-  const feed = feedCountdown(x.sub?.feed_until, now).replace(" left in feed", " left");
+  const feed = feedCountdown(x.sub?.feed_until, now).replace(" left open for covers", " left");
   const covers = <DesktopCoverTable key={x.sub.id} x={x} now={now} />;
   return <>
     <View style={[ds.page, ds.content]} testID="vehicle-detail-desktop">
@@ -153,7 +153,7 @@ export function VehicleDesktop({ s: x, backToDesk }: { s: VehicleScreen; backToD
           <View style={ds.pills}>
             {live ? <Tag label="Open for covers" tone="green" testID="vehicle-status" /> : <Tag {...x.statusBadge} testID="vehicle-status" />}
             {x.needsCheck ? <SubmissionAttention /> : null}
-            {!x.committed && (live || feed === "Feed ended") ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
+            {!x.committed && (live || feed === "Covers closed") ? <View style={ds.feed}><Clock size={13} color={D.amber} /><Text style={ds.feedText}>{feed}</Text></View> : null}
           </View>
         </View>
       </VehicleDetailHeader>

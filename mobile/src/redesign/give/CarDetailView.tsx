@@ -98,7 +98,7 @@ export function CarDetailView({ cars, car, session, onPick, onClose, onProcessed
     ) : declined || cancelled ? (
       <View testID="detail-declined" style={[s.status, { borderColor: t.divider }]}>
         <Text style={[body(400), { flex: 1, fontSize: 14, color: t.text }]}>
-          {cancelled ? "Your cover was cancelled. Check the updated condition before giving a new price." : `The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is in the live feed.`}
+          {cancelled ? "Your cover was cancelled. Check the updated condition before giving a new price." : `The dealer declined your cover of ${rand(d.mine.price_zar)}. You can give another price while the car is open for covers.`}
         </Text>
       </View>
     ) : null;

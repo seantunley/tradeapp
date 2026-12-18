@@ -292,7 +292,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)} {...FOCUS_ROOM}
         style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 34 : 45, marginTop: snug ? 2 : 6 }, (pressed || hovered) && s.tint]}>
         <NavIcon name="clock" size={16} color={due.rows.length ? C.amber : HOME.muted} />
-        <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Leaving the feed within 24h</Text>
+        <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Closing for covers within 24h</Text>
         <Text style={[s.number, { fontSize: 17, color: due.rows.length ? C.amber : C.white }]}>{count(due.rows.length, cut[source])}</Text>
         <NavIcon name="chevron" size={15} color={HOME.hint} />
       </Pressable>

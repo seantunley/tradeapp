@@ -45,7 +45,7 @@ LINK_HOURS = 24
 # ponytail: a soft cap (count then insert, not serialised): two shares at the same instant may pass 200 by one.
 # It only bounds abuse; serialise per user if it ever has to be exact.
 USER_QUOTA = 200
-GONE = "This link has expired. Shared links last 24 hours, or until the car leaves the live feed."
+GONE = "This link has expired. Shared links last 24 hours, or until the car closes for covers."
 # Optional, so a request without one is the same "gone" as a wrong one (and the tenancy sweep reaches the check).
 TOKEN = Query(None, min_length=20, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
@@ -77,7 +77,7 @@ async def create_share(sub_id: str, current: dict = Depends(get_current_user)):
     if not sub or not await owns(current, sub):
         raise HTTPException(404, "Valuation not found")
     if not open_for_cover(sub):
-        raise HTTPException(409, "Only a car in the live feed can be shared.")
+        raise HTTPException(409, "Only a car open for covers can be shared.")
     await _ttl()
     now = _now()
     if await db.share_links.count_documents({"user_id": current["id"], "expires_at": {"$gt": now.isoformat()}}) >= USER_QUOTA:

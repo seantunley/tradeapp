@@ -745,7 +745,7 @@ it("shows only the highest open amount and gates the outcome workflow by editing
   const view = await render(<VehicleMobile s={x} />);
   expect(screen.queryByTestId("record-sale")).toBeNull();
   expect(screen.queryByText("R 300 000")).toBeNull();
-  expect(screen.getByText("1 open cover")).toBeTruthy();
+  expect(screen.getByText("1 cover received")).toBeTruthy();
   await fireEvent.press(screen.getByText("Jamie"));
   expect(screen.getByLabelText("WhatsApp Jamie")).toBeTruthy();
   // Call asks how: an ordinary phone call or WhatsApp (owner, 16 Dec 2026)

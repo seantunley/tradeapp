@@ -94,7 +94,7 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       const asked = authGeneration();
       const ok = await dialog.confirm({
         title: "Decline this cover?",
-        message: `${c.agent_name || "The dealer"} is told, and can give you another price while the car is in the live feed.`,
+        message: `${c.agent_name || "The dealer"} is told, and can give you another price while the car is open for covers.`,
         confirmLabel: "Decline", destructive: true,
       });
       if (!ok || inFlight.current) return false; // the session or another action moved on while asking

@@ -49,7 +49,7 @@ function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
 
 function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
   const [refreshing, setRefreshing] = useState(false);
-  const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Feed ended";
+  const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Covers closed";
   const loaded = x.v.coversLoadedAt;
   const canRecord = x.canEdit && !x.committed && x.stage === "decide";
   return <View style={[s.footer, x.outcome.outsideSale && { flexWrap: "wrap" }]} testID="vehicle-outcome">
@@ -63,7 +63,7 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
           <Text style={ds.text}>{refreshing ? "Refreshing…" : loaded === null ? "Refresh failed · Retry" :
             loaded ? "Last updated " + detailTime(loaded).slice(-5) : "Refresh covers"}</Text>
         </Pressable>
-        {offFeed ? <Text style={ds.small}>No longer in the live feed. Covers stay open until an outcome is recorded.</Text> : null}
+        {offFeed ? <Text style={ds.small}>No longer open for covers. The covers given stay open until an outcome is recorded.</Text> : null}
         {!x.canEdit ? <Text style={ds.small}>A manager at your dealership records the outcome.</Text> : null}
       </>}
     </View>

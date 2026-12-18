@@ -53,7 +53,7 @@ export function CoversDesktop({ x, deskBack }: { x: CoversScreen; deskBack?: () 
         {x.focusMissing ? <Text role="status" style={[s.text13, { color: t.warning }]}>The cover from Trading desk is no longer available. You’re viewing the current covers for this valuation.</Text> : null}
         {x.state === "open" && n > 0 ? (
           <>
-            <Panel title={`${n} open cover${n === 1 ? "" : "s"}`} right={x.canEdit ? (
+            <Panel title={`${n} cover${n === 1 ? "" : "s"} received`} right={x.canEdit ? (
               <View style={s.actions}>
                 <Btn small kind="primary" label={`Accept cover · ${rand(x.pick?.price_zar)}`} onPress={() => setConfirm(true)}
                   disabled={x.saving} testID="accept-cover" />

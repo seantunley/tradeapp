@@ -49,10 +49,10 @@ describe("vehicle detail mockup data", () => {
   });
   it("never shows a negative timer or invents an expiry", () => {
     const now = Date.parse("2026-12-02T07:14:00Z");
-    expect(feedCountdown("2026-12-02T13:38:00", now)).toBe("6h 24m left in feed");
+    expect(feedCountdown("2026-12-02T13:38:00", now)).toBe("6h 24m left open for covers");
     expect(feedCountdown("2026-12-15T23:14:00Z", now, "open-for-cover")).toBe("Open for cover for 13d 16h");
-    expect(feedCountdown("2026-12-02T07:14:00Z", now)).toBe("Feed ended");
-    expect(feedCountdown(undefined, now)).toBe("Feed time unavailable");
+    expect(feedCountdown("2026-12-02T07:14:00Z", now)).toBe("Covers closed");
+    expect(feedCountdown(undefined, now)).toBe("Closing time unavailable");
   });
   it("keeps pending steps incomplete and records an actual outcome", () => {
     const pending = submissionTimeline({ status: "pending", priced_at: "2026-12-01T07:14:00Z" }, Date.now());
