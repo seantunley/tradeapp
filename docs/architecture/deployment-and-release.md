@@ -552,6 +552,10 @@ Release the API before enabling the expanded client sample so the event validato
 
 Release compatible API and phone clients before activating queued reads. Drain old processes between local and shared admission modes. Start exactly one scheduler owner and verify its readiness before starting API replicas. The market and notification workers use separate commands. Follow the [capacity guide](../modules/capacity.md) for process counts, fault tests and reverse-order rollback.
 
+### Redis TLS and browser verification (#1320)
+
+Keep the combined public and cache certificate bundle while any process still relies on it. Confirm the API and each worker revision supports `CACHE_CERT_B64` directly before retiring that service’s shell wrapper. A worker can still run an older image even after an API release. Follow the [certificate rollout](../modules/capacity.md#redis-certificate-rollout-1320) one service at a time, then check both queue operation and password sign-in. Restore the combined trust bundle before rolling a service back to a version without per-pool trust.
+
 ## Rolling out stored market comparisons (#1306)
 
 Run the owner preparation and restricted check in development for this head before merge. Verify `market_snapshots` and its observation-time index, keep the switch off during mixed deployments, deploy the compatible clients, then follow the [activation and rollback procedure](../modules/capacity.md). The performance fixtures run only on disposable CI services.

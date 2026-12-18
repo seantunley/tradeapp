@@ -181,20 +181,71 @@ beforeEach(() => {
 });
 
 describe("Home dashboard", () => {
-  it("shows the phone's own count while Waiting is pending and removes it on a dealership switch", async () => {
+  it("paints phone figures together when the queue is last, without delaying actions or showing dots", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const page = await render(<HomeRedesign />);
+      const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
+      const batch = mockPending.splice(0);
+      const queue = batch.find(p => p.path.startsWith("/api/cover/submissions"))!;
+      const day = sastDay(NOW);
+      await act(async () => {
+        batch.filter(p => p !== queue).forEach(p => p.resolve(p.path.includes("home-analytics")
+          ? { day, month: day.slice(0, 7), partial: true, makes: [] } : { submissions: [] }));
+      });
+      for (const id of ["mine", "available", "today", "covered", "deals", "stock", "cover", "outside"]) {
+        expect(label(id)).toMatch(/, Loading$/);
+        expect(within(screen.getByTestId("dashboard-" + id)).queryByText(/^[…0]$/)).toBeNull();
+      }
+      await fireEvent.press(screen.getByTestId("dashboard-action-give"));
+      expect(mockPush).toHaveBeenCalledWith("/cover");
+      await act(async () => queue.resolve({ submissions: [{ id: "open" }], truncated: true }));
+      expect(label("mine")).toBe("Valuations in progress, 0");
+      expect(label("available")).toBe("Cars available for cover, 1+");
+      expect(label("covered")).toBe("Cars covered this month, 0");
+      expect(label("deals")).toBe("Deals done, Last 30 days, 0+");
+      await page.unmount();
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
+  });
+
+  it("keeps partial deal totals off the phone while the first analytics request is pending", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const page = await render(<HomeRedesign />);
+      const batch = mockPending.splice(0);
+      const analytics = batch.find(p => p.path.includes("home-analytics"))!;
+      await act(async () => batch.filter(p => p !== analytics).forEach(p => p.resolve({ submissions: [] })));
+      expect(screen.queryByText(/Partial results · loaded valuations only/)).toBeNull();
+      expect(screen.getByTestId("dashboard-mine").props.accessibilityLabel).toMatch(/, Loading$/);
+      await act(async () => analytics.reject(new Error("Offline")));
+      expect(screen.getByText(/Partial results · loaded valuations only/)).toBeTruthy();
+      expect(screen.getByTestId("dashboard-mine").props.accessibilityLabel).toMatch(/, 0$/);
+      await page.unmount();
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
+  });
+
+  it("releases the own count after one slow second and resets it on a dealership switch", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    jest.useFakeTimers({ now: NOW });
     try {
       const page = await render(<HomeRedesign />);
       const mine = mockPending.find(p => p.path.startsWith("/api/submissions/my"))!;
       await act(async () => mine.resolve({ submissions: [car("early", 1), car("old", 1, { retracted: true })], truncated: true }));
       const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
+      await act(async () => { jest.advanceTimersByTime(999); });
+      expect(label("mine")).toBe("Valuations in progress, Loading");
+      await act(async () => { jest.advanceTimersByTime(1); });
       expect(label("mine")).toBe("Valuations in progress, 1+");
       expect(label("available")).toBe("Cars available for cover, …");
       mockActing = "D2";
       await page.rerender(<HomeRedesign />);
+      expect(label("mine")).toBe("Valuations in progress, Loading");
+      await act(async () => { jest.advanceTimersByTime(1000); });
       expect(label("mine")).toBe("Valuations in progress, …");
       await page.unmount();
-    } finally { desk.mockRestore(); }
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
   });
 
   it("compares only positive open prices with saved offers and waits a full day for a first cover", () => {
