@@ -112,3 +112,35 @@ describe("guided inspection screen", () => {
     expect(screen.getByText(/Voice paused for your phone activity/)).toBeTruthy();
   });
 });
+
+it("retains the photo walkthrough and offers explicit in-modal voice recovery", async () => {
+  await start();
+  await act(async () => { heard("guide", "Please take the front quarter photo."); });
+  resumed.mockResolvedValueOnce(false);
+  await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+  expect(stopped).toHaveBeenCalledTimes(1);
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+  expect(mockApi).not.toHaveBeenCalled();
+  await fireEvent.press(await screen.findByTestId("inspection-photo-resume-voice"));
+  expect(mockConnect).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId("inspection-photo-gallery")).toBeTruthy();
+  expect(mockApi).not.toHaveBeenCalled();
+});
+it("hides both sides of the conversation by default, including at review", async () => {
+  mockApi.mockResolvedValue({ marks: [], unresolved: [] });
+  await start();
+  await act(async () => { heard("guide", "Which side is damaged?"); });
+  expect(screen.queryByTestId("inspection-live-transcript")).toBeNull();
+  expect(screen.queryByText("Which side is damaged?")).toBeNull();
+  expect(screen.queryByText(/The bonnet is scratched/)).toBeNull();
+  await fireEvent.press(screen.getByTestId("inspection-transcript-toggle"));
+  expect(screen.getByTestId("inspection-live-transcript").props.children).toContain("The bonnet is scratched");
+  expect(screen.getByTestId("inspection-live-transcript").props.children).toContain("Which side is damaged?");
+  await fireEvent.press(screen.getByTestId("inspection-transcript-toggle"));
+  expect(screen.queryByTestId("inspection-live-transcript")).toBeNull();
+  await fireEvent.press(screen.getByTestId("inspection-stop-voice"));
+  expect(mockApi).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText("Inspection observations")).toBeNull();
+  await fireEvent.press(screen.getByTestId("inspection-transcript-toggle"));
+  expect(screen.getByLabelText("Inspection observations").props.value).toContain("The bonnet is scratched");
+});

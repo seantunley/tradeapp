@@ -189,3 +189,21 @@ describe("inspection photo handoff", () => {
     } finally { ctrl.abort(); b.restore(); }
   });
 });
+
+it("closes a muted picker connection at the pause deadline", async () => {
+  jest.useFakeTimers();
+  const b = browser();
+  const request = jest.mocked(apiFetch);
+  request.mockReset();
+  request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+  const ctrl = new AbortController();
+  try {
+    const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+    expect(connection.pauseForPhoto()).toBe(true);
+    jest.advanceTimersByTime(60_000);
+    expect(b.track.enabled).toBe(false);
+    expect(b.track.stop).toHaveBeenCalled();
+    await expect(connection.resumeAfterPhoto()).resolves.toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally { ctrl.abort(); b.restore(); jest.useRealTimers(); }
+});
