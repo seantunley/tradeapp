@@ -2,7 +2,7 @@
 import { apiFetch } from "@/src/api";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
-export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean> };
+export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string) => void };
 
 class VoiceStartupError extends Error {}
 const permissionError = "Microphone access was blocked. Allow microphone access in your phone or browser settings, then try again.";
@@ -32,7 +32,7 @@ export function waitForVoice<T>(work: Promise<T>, signal: AbortSignal, ms: numbe
 }
 
 export async function connectInspectionVoice(generation: number, signal: AbortSignal,
-  onText: (speaker: "dealer" | "guide", fragment: string) => void,
+  onText: (speaker: "dealer" | "guide", fragment: string, timing?: { startMs?: number; endMs?: number }) => void,
   onStatus: (status: VoiceStatus, message?: string) => void,
   onPlaybackBlocked: (blocked: boolean) => void = () => undefined): Promise<VoiceConnection> {
   if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
@@ -51,6 +51,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   let dc: RTCDataChannel | undefined;
   let closed = false, finalized = false, listening = false, acknowledging = false, stopping = false;
   let ticket: string | undefined;
+  let photoEvent = 0;
   let terminalMessage: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -112,10 +113,11 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
             if (!closed && !stopping) ended("The voice connection expired before it was ready. Try again.");
           });
         }
-        if (!stopping && data.type === "session.input_transcript.delta" && typeof data.delta === "string") onText("dealer", data.delta);
-        if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta);
+        const timing = { startMs: Number.isFinite(data.start_ms) ? data.start_ms : undefined, endMs: Number.isFinite(data.end_ms) ? data.end_ms : undefined };
+        if (data.type === "session.input_transcript.delta" && typeof data.delta === "string") onText("dealer", data.delta, timing);
+        if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta, timing);
         if (data.type === "session.closed") { finalized = true; ended(); }
-        if (data.type === "error") ended("The voice service reported a connection problem. Try again or continue manually.");
+        if (data.type === "error" && !String(data.error?.client_event_id ?? data.client_event_id ?? "").startsWith("inspection-photo-")) ended("The voice service reported a connection problem. Try again or continue manually.");
       } catch { /* malformed event has no effect */ } // silent-ok: Malformed events are ignored; the connection deadline still bounds the session.
     };
     onStatus("permission");
@@ -152,6 +154,12 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     await waitForVoice(pc.setRemoteDescription({ type: "answer", sdp: answer.sdp }), local.signal, 8000, "The voice connection could not be negotiated. Try again.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
     deadline = setTimeout(stop, 295_000);
-    return { stop, close: cleanup, isClosed: () => closed, resumeAudio };
+    const photoUpdate = (message: string) => {
+      if (closed || stopping || dc?.readyState !== "open" || photoEvent >= 24) return;
+      try {
+        dc.send(JSON.stringify({ type: "session.instructions.append", event_id: "inspection-photo-" + (++photoEvent), delegation_id: null, content: message.slice(0, 300) }));
+      } catch { /* The on-screen photo workflow remains authoritative. */ } // silent-ok: A failed context update cannot accept a photo or break the local capture flow.
+    };
+    return { stop, close: cleanup, isClosed: () => closed, resumeAudio, photoUpdate };
   } catch (error) { cleanup(); throw terminalMessage ? new VoiceStartupError(terminalMessage) : error; }
 }
