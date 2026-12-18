@@ -1,1 +1,1 @@
-docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Document the first phone dashboard display and Give Cover photo handoff, timing and request limits (#1312). Only these sections were checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Document the first phone dashboard display, concurrent activity read and delayed Give Cover photo cue in both views (#1312). Only these sections were checked. |

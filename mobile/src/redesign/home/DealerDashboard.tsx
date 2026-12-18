@@ -22,7 +22,7 @@ import { useNow } from "../useNow";
 import { ActionArt, DealRing } from "./DashboardArt";
 import { DashboardDetails } from "./DashboardDetails";
 import { dashboardCars, dealBreakdown, type Filter } from "./dashboardModel";
-import { PlatformActivity } from "./PlatformActivity";
+import { ActivityStrip, usePlatformFeed } from "./PlatformActivity";
 import { HomeAnalytics } from "./HomeAnalytics";
 import { useHomeAnalytics } from "./dashboardAnalytics";
 import type { LookupForm } from "./TuLookupSheet";
@@ -185,6 +185,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const { data, agent } = h;
   const cars = dashboardCars(h.items, data?.given ?? null, now);
   const analytics = useHomeAnalytics(now, month, offset, h.scope);
+  const activity = usePlatformFeed();
   const showFigures = useFirstFigures(desk, !!h.error ||
     (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)));
   // A dashboard full of empty cards followed by one simultaneous update still flashes.
@@ -405,7 +406,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     </View>}
     <HomeAnalytics key={h.scope} wide={wide} now={now} month={month} mine={cars.mine} ready={!!data}
       cut={cut.mine} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
-    <PlatformActivity onOpenDetails={clearShortcut} />
+    <ActivityStrip feed={activity} onOpenDetails={clearShortcut} />
     {period && <Sheet open title="Deal period" onClose={() => showPeriod(false)}>
       {dealPeriods.map(i => <Pressable key={i} accessibilityRole="button" testID={"dashboard-period-" + i}
         accessibilityState={{ selected: choice === i }} style={[s.segment, { minHeight: 46 }]} onPress={() => { select(i); showPeriod(false); }}>

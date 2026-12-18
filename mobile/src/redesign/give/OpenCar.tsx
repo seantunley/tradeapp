@@ -45,6 +45,17 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
     return uri ? [{ uri, label: p.label }] : [];
   });
 
+// Mounted only for a pending visible selection. Changing the selection restarts the delay.
+function SlowPhoto({ enlarged }: { enlarged: boolean }) {
+  const [slow, setSlow] = useState(false);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 700);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? <Text style={[s.count, s.detailCount, s.slowPhoto, enlarged && s.slowLarge]}
+    accessibilityLiveRegion="polite" testID="photo-pending">Loading…</Text> : null;
+}
+
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
 export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
   thumbnail?: string | null; warmNext?: boolean;
@@ -83,7 +94,11 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
   const nav = (d: number) => { setStepped(true); setAhead(d); setI((at + d + list.length) % list.length); };
   const uris = list.map(p => p.uri);
-  const stage = { photos: uris, photo: cur.uri, ...photoAhead(uris, at, ahead, stepped, !!warmNext && at === 0, !!warmNext), label: `${title}, ${cur.label}` };
+  const stage = {
+    photos: uris, photo: cur.uri, label: `${title}, ${cur.label}`,
+    ...photoAhead(uris, at, ahead, stepped, !!warmNext && at === 0, !!warmNext),
+    pendingCue: warmNext ? <SlowPhoto key={cur.uri} enlarged={!!preview?.open} /> : null,
+  };
   const largeIndex = priorLarge ? uris.indexOf(priorLarge) : -1;
   const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
@@ -337,6 +352,8 @@ const s = StyleSheet.create({
   detailFilmstrip: { justifyContent: "center", gap: 7, paddingHorizontal: 4, paddingBottom: 7 },
   previewThumb: { flexShrink: 1, minWidth: 0 },
   detailThumb: { flex: 1, minWidth: 0, maxWidth: "20%", height: "auto", aspectRatio: 1.36, opacity: 1 },
+  slowLarge: { top: 10, bottom: "auto" },
+  slowPhoto: { left: "auto", right: 10 },
   detailCount: { top: "auto", bottom: 9, fontSize: 15, lineHeight: 20 },
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },

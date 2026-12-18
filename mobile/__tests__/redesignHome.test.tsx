@@ -188,11 +188,13 @@ describe("Home dashboard", () => {
       const page = await render(<HomeRedesign />);
       const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
       const batch = mockPending.splice(0);
+      expect(batch.filter(p => p.path.includes("recent-submissions-ticker"))).toHaveLength(1);
       const queue = batch.find(p => p.path.startsWith("/api/cover/submissions"))!;
       const day = sastDay(NOW);
       await act(async () => {
         batch.filter(p => p !== queue).forEach(p => p.resolve(p.path.includes("home-analytics")
-          ? { day, month: day.slice(0, 7), partial: true, makes: [] } : { submissions: [] }));
+          ? { day, month: day.slice(0, 7), partial: true, makes: [] }
+          : p.path.includes("recent-submissions-ticker") ? { day, entries: [], covers_today: 3 } : { submissions: [] }));
       });
       expect(screen.getByTestId("home-opening")).toBeTruthy();
       expect(screen.queryByTestId("home-page")).toBeNull();
@@ -201,6 +203,8 @@ describe("Home dashboard", () => {
       }
       await act(async () => queue.resolve({ submissions: [{ id: "open" }], truncated: true }));
       expect(screen.queryByTestId("home-opening")).toBeNull();
+      expect(within(screen.getByTestId("platform-activity")).getByText("3 covers placed across TradeApp today.")).toBeTruthy();
+      expect(mockApiFetch.mock.calls.filter(([path]) => path.includes("recent-submissions-ticker"))).toHaveLength(1);
       expect(label("mine")).toBe("Valuations in progress, 0");
       expect(label("available")).toBe("Cars available for cover, 1+");
       expect(label("covered")).toBe("Cars covered this month, 0");
@@ -271,9 +275,11 @@ describe("Home dashboard", () => {
   it("skips unchanged dealer analytics, ignores queue activity and remembers collapse across visits", async () => {
     const view = await render(<HomeRedesign />);
     const day = sastDay(Date.now());
-    const item = mockPending.find(p => p.path.includes("home-analytics"))!;
-    await act(async () => item.resolve({ day, month: day.slice(0, 7), partial: true, change_version: "aa.bb" }));
-    mockPending = [];
+    const batch = mockPending.splice(0);
+    expect(batch.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
+    await act(async () => batch.forEach(p => p.resolve(p.path.includes("home-analytics")
+      ? { day, month: day.slice(0, 7), partial: true, change_version: "aa.bb" }
+      : { submissions: [] })));
     await act(async () => { mockWatch("aa.cc"); mockDealer("aa.bb"); });
     expect(mockPending.some(p => p.path.includes("home-analytics"))).toBe(false);
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
@@ -286,8 +292,9 @@ describe("Home dashboard", () => {
     await view.unmount();
     mockPending = [];
     await render(<HomeRedesign />);
-    expect(screen.getByText("Show analytics")).toBeTruthy();
     expect(mockPending.filter(p => p.path.includes("home-analytics"))).toHaveLength(1);
+    await answer(0, 0);
+    expect(screen.getByText("Show analytics")).toBeTruthy();
   });
 
   it("marks the ring as a lower bound when analytics are capped without refetching History", async () => {
@@ -326,6 +333,7 @@ describe("Home dashboard", () => {
       await fireEvent.press(screen.getByTestId("dashboard-month"));
       await fireEvent.press(screen.getByTestId("dashboard-period-rolling"));
       expect(total()).toBe("Deals done, Last 30 days, 2");
+      expect(mockApiFetch.mock.calls.filter(([path]) => path.includes("recent-submissions-ticker"))).toHaveLength(1);
       expect(mockPending).toHaveLength(0);
       await view.unmount();
     } finally { jest.useRealTimers(); }
@@ -333,6 +341,7 @@ describe("Home dashboard", () => {
 
   it("keeps archived deals in an earlier month's ring and detail after a collapsed reload", async () => {
     const initial = await render(<HomeRedesign />);
+    await answer(0, 0);
     await fireEvent.press(screen.getByTestId("analytics-toggle"));
     await initial.unmount();
     mockPending = [];

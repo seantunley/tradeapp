@@ -573,12 +573,47 @@ it.each([false, true])("phone photo two starts with photo one unless data saver 
   }
 });
 
+it.each([false, true])("shows a delayed cue without changing the displayed photo number (enlarged %s)", async enlarged => {
+  jest.useFakeTimers();
+  try {
+    const photos = ["Front", "Rear", "Side"].map(label => ({ label, uri: "https://example.test/" + label }));
+    const page = await render(<Gallery warmNext title="Car" thumbs={false} height={190} photos={photos}
+      preview={{ open: enlarged, setOpen: () => {}, arrowsOnPhoto: true }} />);
+    const ui = enlarged ? within(screen.getByTestId("give-photos-sheet")) : screen;
+    const image = (i: number) => screen.container.queryAll((n: any) => n.props.source?.uri === photos[i].uri)[0];
+    const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+    const next = () => fireEvent.press(ui.getByLabelText("Next photo"));
+    await fireEvent(image(0), "load");
+    await next();
+    await advance(699);
+    expect(ui.queryByTestId("photo-pending")).toBeNull();
+    await advance(1);
+    expect(ui.getByTestId("photo-pending")).toBeTruthy();
+    expect(ui.getByText(enlarged ? "1 of 3 · Front" : "1 / 3")).toBeTruthy();
+    await next();
+    expect(ui.queryByTestId("photo-pending")).toBeNull();
+    await advance(700);
+    expect(ui.getByTestId("photo-pending")).toBeTruthy();
+    await fireEvent(image(2), "load");
+    expect(ui.queryByTestId("photo-pending")).toBeNull();
+    expect(ui.getByText(enlarged ? "3 of 3 · Side" : "3 / 3")).toBeTruthy();
+    await fireEvent.press(ui.getByLabelText("Previous photo"));
+    await advance(700);
+    expect(ui.getByTestId("photo-pending")).toBeTruthy();
+    await fireEvent(image(1), "error");
+    expect(ui.queryByTestId("photo-pending")).toBeNull();
+    expect(ui.getByTestId("photo-retry")).toBeTruthy();
+    await page.unmount();
+  } finally { jest.useRealTimers(); }
+});
+
 it("removes the thumbnail even if the first photo loads after Next", async () => {
   const first = "https://example.test/first.jpg", second = "https://example.test/second.jpg";
   const images = (uri: string) => screen.container.queryAll((n: any) => n.props.source?.uri === uri);
   await render(<Gallery title="Car" thumbnail="thumbnail" thumbs={false}
     photos={[{ uri: first, label: "Front" }, { uri: second, label: "Rear" }]} />);
   expect(images("thumbnail")).toHaveLength(1);
+  expect(images("thumbnail")[0].props.accessibilityLabel).toBe("Car, Front");
   await fireEvent.press(screen.getByLabelText("Next photo"));
   expect(images("thumbnail")).toHaveLength(1);
   await fireEvent(images(first)[0], "load");

@@ -37,11 +37,12 @@ export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
   </View>;
 }
 
-export function PhotoStage({ photos, photo, next, later, visible = true, poster, label, resizeMode = "cover", onLoad, onState, onPrevious, testID, renderCounter }: {
+export function PhotoStage({ photos, photo, next, later, visible = true, poster, pendingCue, label, resizeMode = "cover", onLoad, onState, onPrevious, testID, renderCounter }: {
   /** This vehicle's photos: one kept from before is only ever shown while it is still in this list. */
   photos: (string | null | undefined)[]; photo?: string | null; next?: string; later?: string; visible?: boolean; label?: string;
   /** The opening's inline thumbnail bridges the first decode, even if the user steps early. */
   poster?: string | null;
+  pendingCue?: React.ReactNode;
   onPrevious?: (uri?: string) => void;
   renderCounter?: (previous?: string) => React.ReactNode;
   resizeMode?: Mode | ((uri: string) => Mode); onLoad?: (uri: string, width?: number, height?: number) => void; onState?: (state: StageState) => void; testID?: string;
@@ -86,7 +87,7 @@ export function PhotoStage({ photos, photo, next, later, visible = true, poster,
 
   return <>
     {preview ? <Image source={{ uri: preview }} defaultSource={{ uri: preview }} resizeMode="contain" fadeDuration={0}
-      accessibilityLabel="Vehicle thumbnail" style={StyleSheet.absoluteFill} testID="gallery-opening-thumbnail" /> : null}
+      accessibilityLabel={photo === photos[0] && label ? label : "Vehicle thumbnail"} style={StyleSheet.absoluteFill} testID="gallery-opening-thumbnail" /> : null}
     {asked.filter(uri => photos.includes(uri) && !failed.includes(uri)).map(uri => (
       <Image key={`${uri}#${tries[uri] ?? 0}`} source={{ uri }} fadeDuration={0} style={[StyleSheet.absoluteFill, { opacity: !preview && uri === shown ? 1 : 0 }]}
         resizeMode={typeof resizeMode === "function" ? resizeMode(uri) : resizeMode}
@@ -102,8 +103,9 @@ export function PhotoStage({ photos, photo, next, later, visible = true, poster,
         onError={() => setFailed(known => including(known, uri))}
         {...(uri === shown && !preview ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
     ))}
-    {broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
+    {visible && broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
     {renderCounter?.(previous)}
+    {visible && photo && keep(photo) && !ready && !broken ? pendingCue : null}
   </>;
 }
 
