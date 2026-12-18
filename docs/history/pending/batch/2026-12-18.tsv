@@ -12,3 +12,4 @@ docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Phone sect
 docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Scoped iOS selection and callout styles to Give Cover picker gestures (#1341). |
 docs/modules/cover-picks.md	| 2026-12-18 | {version} | Documented Hold to pass during bubble replacement and catalogue search (#1341). |
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Explained how make slots preserve the active web gesture during replacement (#1341). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Vehicle records are edited only on a computer: no Edit in the installed app, edit links refused on phones (#1344). |
