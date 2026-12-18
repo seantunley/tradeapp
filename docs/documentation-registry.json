@@ -1006,6 +1006,8 @@
         ".github/scripts/web-export-needed.test.mjs",
         ".github/scripts/ci-changes.sh",
         ".github/scripts/ci-changes.test.mjs",
+        ".githooks/pre-push",
+        "scripts/prepush.sh",
         ".github/workflows/ci.yml",
         ".github/workflows/container.yml",
         ".github/workflows/release-please.yml",
