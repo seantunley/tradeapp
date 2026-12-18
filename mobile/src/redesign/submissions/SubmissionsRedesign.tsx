@@ -17,7 +17,7 @@ import { Page, PageControls, PageHead } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { COVERS_TIP, FEED_TIP } from "../keyTerms";
-import { C, radius, useDesk } from "../tokens";
+import { C, nativeApp, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
@@ -84,9 +84,10 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
     { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
       render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
     // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
+    // Only on a computer: never in the installed app, even on a wide screen (owner, 18 Dec 2026, #1344).
     { key: "open", label: "", width: 168, render: c => (
       <View style={s.actions}>
-        {editable(c) ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
+        {editable(c) && !nativeApp() ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
         <View style={s.action}><OpenLabel testID={`subs-open-${c.id}`} /></View>
       </View>
     ) },

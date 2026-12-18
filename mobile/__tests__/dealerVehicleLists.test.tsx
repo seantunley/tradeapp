@@ -18,7 +18,7 @@ const mockCards = [
     created_at: "2026-12-11T07:14:00Z", cover_count: 2, feed_until: "2026-12-12T10:00:00Z" }),
 ];
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk }));
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk, nativeApp: () => false }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/utils/useScreenPerformance", () => ({ useScreenPerformance: () => {} }));
 jest.mock("@/src/redesign/submissions/useBoard", () => ({ useBoard: () => ({ cards: mockCards, hasData: true, q: "", cut: mockCut }) }));

@@ -8,6 +8,8 @@ const mockCheck = jest.fn<(car: any, seen: Set<string>) => Promise<string>>();
 const mockSend = jest.fn();
 let mockPicked: string | null = "D1";
 let mockEdit: { from: string | null; dealership: string | null } = { from: null, dealership: null };
+let mockDesk = false; // an edit runs only on the desktop layout in a browser (#1344)
+jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk, nativeApp: () => false }));
 jest.mock("expo-router", () => ({ useRouter: () => ({}), useIsFocused: () => true, useLocalSearchParams: () => ({}), usePathname: () => "/submit", Link: "Link" }));
 jest.mock("@/src/utils/features", () => ({
   useFeatures: () => ({ feedDays: false, loaded: true }),
@@ -24,6 +26,7 @@ jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} })
 jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
 jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
 jest.mock("@/src/redesign/submit/StepCondition", () => ({ StepCondition: () => null }));
+jest.mock("@/src/redesign/submit/Frame", () => ({ ...jest.requireActual<object>("@/src/redesign/submit/Frame"), Summary: () => null }));
 jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
 jest.mock("@/src/redesign/submit/vinCheck", () => ({ checkVin: (car: any, seen: Set<string>) => mockCheck(car, seen) }));
 jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
@@ -32,7 +35,7 @@ jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
     const [error, setError] = useState<string | null>(null);
     const form: any = { error, setError, feedDays: "14", unseen: true, bodyType: "SUV", photos: {}, loadedDraftId: null,
       vin: "WVWZZZAUZEW000001", make: "VW", model: "Golf", yearOfProduction: 2014, manualEntry: false,
-      resubmitFromId: mockEdit.from, resubmitDealershipId: mockEdit.dealership,
+      resubmitFromId: mockEdit.from, resubmitDealershipId: mockEdit.dealership, extrasFitted: [], extrasOther: "", reconItems: [],
       validateStep: () => null, handleSubmit: mockSend };
     return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^set/.test(k) ? () => {} : undefined) });
   },
@@ -47,6 +50,7 @@ async function submit() {
   await press("submit");
 }
 beforeEach(() => {
+  mockDesk = false;
   mockCheck.mockReset().mockResolvedValue("ok");
   mockSend.mockClear();
   mockPicked = "D1";
@@ -72,6 +76,7 @@ it("asks for another branch when that is the one picked", async () => {
 
 it("asks for the dealership an edited car belongs to, as the submit sends it", async () => {
   mockEdit = { from: "car-1", dealership: "D9" };
+  mockDesk = true;
   await submit();
   expect(mockCheck.mock.calls.map((c) => c[0].dealership)).toEqual(["D9", "D9"]);
   expect(new Set(mockLookupFor)).toEqual(new Set(["D9"]));  // the picker still says D1: the lookup is for the edited car's dealership
