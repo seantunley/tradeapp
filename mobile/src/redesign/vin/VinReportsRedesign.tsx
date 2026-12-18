@@ -351,7 +351,8 @@ function Screen({ orderPage }: { orderPage: boolean }) {
     );
   }
   // Keep the form and request key in the hook when moving between the two views.
-  const firstOrder = !v.error && !v.orders.length;
+  // An empty loading list is not evidence that this is the dealer’s first order.
+  const firstOrder = !v.loading && !v.error && !v.orders.length;
   const formStarted = v.vin || v.plate || v.km || v.make;
   const tab = phoneTab ?? (orderPage || firstOrder || formStarted ? "new" : "reports");
   return (
