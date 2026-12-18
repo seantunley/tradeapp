@@ -1,0 +1,5 @@
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Reject confirmed non-vehicle photo candidates before staging (#1353); provider and device verification outstanding. |
+docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Reject confirmed non-vehicle photo candidates before staging (#1353); provider and device verification outstanding. |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Reject confirmed non-vehicle photo candidates before staging (#1353); provider and device verification outstanding. |
+docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Reject confirmed non-vehicle photo candidates before staging (#1353); provider and device verification outstanding. |
+docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Reject confirmed non-vehicle photo candidates before staging (#1353); provider and device verification outstanding. |

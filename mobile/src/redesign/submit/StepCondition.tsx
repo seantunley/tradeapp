@@ -78,7 +78,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
         {Platform.OS === "web" ? <Text style={[TYPE.textSm, { color: C.sand }]}>{touch ? "Turn your phone sideways for each photo. Keep the vehicle in focus and well lit." : "Choose landscape photos that are clear and well lit."}</Text> : null}
-        {phoneWeb ? <Text style={[TYPE.textSm, { color: C.sand }]}>New photos are checked automatically when view checks are available. A small copy is sent for external processing; keep people and documents out of view. You can keep working while checks run.</Text> : null}
+        {phoneWeb ? <Text style={[TYPE.textSm, { color: C.sand }]}>New photos are checked before being added when view checks are available. Non-vehicle photos are rejected. Keep people and documents out of view. You can keep working while checks run.</Text> : null}
         {phoneWeb && next ? <Text style={[TYPE.textSm, { color: C.sand }]}>Next: {next.label}. {PHOTO_GUIDANCE[next.key]}</Text> : null}
         <Grid cols={cols === 1 ? 3 : 6} gap={10}>
           {PHOTO_ORDER.map(({ key }) => {
@@ -104,7 +104,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                     <NavIcon name="gallery" size={14} color={C.white} />
                   </Pressable>
                 ) : null}
-                {check ? <Text testID={`photo-check-${key}`} accessibilityLiveRegion="polite" style={[TYPE.textSm, { color: check.status === "ok" ? C.green : check.status === "checking" ? C.sand : C.amber, marginTop: 5 }]}>{check.message}</Text> : null}
+                {check ? <Text testID={`photo-check-${key}`} accessibilityLiveRegion="polite" style={[TYPE.textSm, { color: check.status === "ok" ? C.green : check.status === "rejected" || check.status === "duplicate" ? C.red : check.status === "checking" ? C.sand : C.amber, marginTop: 5 }]}>{check.message}</Text> : null}
               </View>
             );
           })}

@@ -158,9 +158,13 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     const generation = authGeneration(), epoch = formEpoch.current;
     const b64 = await pickForThisForm(source, true);
     if (!b64 || !alive.current || generation !== authGeneration() || epoch !== formEpoch.current) return;
-    setPhotos((p) => ({ ...p, [key]: b64 }));
-    uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
-    if (checkView && Platform.OS === "web" && isTouchScreen()) standardChecks.capture(key, b64, epoch, generation);
+    const accept = () => {
+      if (!alive.current || generation !== authGeneration() || epoch !== formEpoch.current) return;
+      setPhotos((p) => ({ ...p, [key]: b64 }));
+      uploadInBackground(b64); // only accepted standard photos enter staging (#1353)
+    };
+    if (checkView && Platform.OS === "web" && isTouchScreen()) standardChecks.capture(key, b64, epoch, generation, accept);
+    else accept();
   };
   const pickPanelPhoto = async (panel: string, source?: PhotoSource) => {
     const photo = await pickForThisForm(source);
@@ -226,6 +230,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
       if (vinUnknown(vin) && !colour) return "Please pick a colour (or scan the license disc).";
       return null;
     }
+    if (step === 3 && standardChecks.hasPending()) return "Please wait for the vehicle photo checks to finish.";
     if (step === 3) for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
     // Inspection-derived fields — skipped entirely when the dealer
     // toggled "Vehicle Unseen" (a desktop-only valuation request).

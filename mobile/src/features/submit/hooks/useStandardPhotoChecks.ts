@@ -1,35 +1,41 @@
 /** One bounded queue per form, shared by standard and guided capture. No paid calls on mount, restored photos,
- * guide activation, submission, or rerender. No automatic retries. Photo acceptance never waits for a check.
+ * guide activation, submission or rerender. A new candidate stays outside the draft and upload pipeline
+ * until the check completes. Confirmed non-vehicle and duplicate candidates are never staged.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { apiFetch } from "@/src/api";
 import { readAppConfig } from "@/src/utils/appConfig";
 import type { PhotoKey } from "../options";
-import { duplicatePhoto, duplicateMessage, photoCheckResult, smallInspectionPhoto, unavailableMessage, type PhotoCheck } from "../standardPhotoChecks";
+import { duplicatePhoto, duplicateMessage, photoCheckResult, smallInspectionPhoto, inspectionPhotoDigest, mayStagePhoto, unavailableMessage, type PhotoCheck } from "../standardPhotoChecks";
 
 type Entry = PhotoCheck & { epoch: number; generation: number };
-type Job = { key: PhotoKey; uri: string; epoch: number; generation: number; controller: AbortController };
+type Job = { key: PhotoKey; uri: string; previous: string; epoch: number; generation: number; controller: AbortController; accept: () => void };
 type Checks = Partial<Record<PhotoKey, Entry>>;
+type Decision = Omit<PhotoCheck, "uri">;
 const REQUEST_MS = 32_000;
+const NOT_VEHICLE: Decision = { status: "rejected", message: "Photo rejected: no vehicle is visible. Retake the required vehicle photograph." };
+const DUPLICATE: Decision = { status: "duplicate", message: duplicateMessage };
+const UNAVAILABLE: Decision = { status: "unavailable", message: unavailableMessage };
 
 export function useStandardPhotoChecks(formEpoch: { current: number }, photos: Record<PhotoKey,string>) {
   const [checks, setChecks] = useState<Checks>({});
   const alive = useRef(true);
   const latestPhotos = useRef(photos);
-  // Only committed photos are published to the asynchronous queue; never mutate a ref during render.
   useLayoutEffect(() => { latestPhotos.current = photos; }, [photos]);
   const jobs = useRef(new Map<PhotoKey,Job>());
-  const attempted = useRef(new Map<PhotoKey,Set<string>>());
+  const attempted = useRef(new Map<PhotoKey,Map<string,Decision>>());
+  const rejected = useRef(new Set<string>());
   const scope = useRef({ epoch: formEpoch.current, generation: authGeneration() });
   const config = useRef<Promise<boolean> | null>(null);
   const running = useRef(false);
-  const current = (job: Job) => alive.current && !job.controller.signal.aborted &&
+  const owns = (job: Job) => alive.current &&
     job.epoch === formEpoch.current && job.generation === authGeneration() &&
-    jobs.current.get(job.key) === job && latestPhotos.current[job.key] === job.uri;
+    jobs.current.get(job.key) === job && (latestPhotos.current[job.key] || "") === job.previous;
+  const current = (job: Job) => owns(job) && !job.controller.signal.aborted;
   const clear = () => {
     for (const j of jobs.current.values()) j.controller.abort();
-    jobs.current.clear(); attempted.current.clear(); config.current = null;
+    jobs.current.clear(); attempted.current.clear(); rejected.current.clear(); config.current = null;
   };
   useEffect(() => {
     alive.current = true;
@@ -41,9 +47,25 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
       clear(); scope.current = { epoch: formEpoch.current, generation: authGeneration() }; setChecks({});
     }
   }, [formEpoch.current]);
-  const publish = (job: Job, result: PhotoCheck) => {
-    if (current(job)) setChecks(s => ({ ...s, [job.key]: { ...result, epoch: job.epoch, generation: job.generation } }));
+
+  const finish = (job: Job, decision?: Decision) => {
+    if (!owns(job)) return;
+    const stage = !decision || mayStagePhoto({ ...decision, uri: job.uri });
+    // A rejected candidate does not replace the previous accepted image; keep the message, not the rejected bytes.
+    const uri = stage ? job.uri : job.previous;
+    jobs.current.delete(job.key);
+    setChecks(s => {
+      const next = { ...s };
+      if (decision) next[job.key] = { ...decision, uri, epoch: job.epoch, generation: job.generation };
+      else delete next[job.key];
+      return next;
+    });
+    if (stage) {
+      latestPhotos.current = { ...latestPhotos.current, [job.key]: job.uri };
+      job.accept();
+    }
   };
+
   const pump = async () => {
     if (running.current) return;
     running.current = true;
@@ -52,40 +74,44 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
         const job = jobs.current.values().next().value as Job;
         const { key, uri, controller } = job;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let digest: string | undefined;
+        let seen: Map<string,Decision> | undefined;
         try {
           if (!current(job)) continue;
-          if (duplicatePhoto(latestPhotos.current, key, uri)) {
-            publish(job, { uri, status: "duplicate", message: duplicateMessage }); continue;
-          }
-          // A shared app-config read only after a capture; absence of a flag is fail-closed.
-          config.current ??= readAppConfig().then(c => c.features?.guided_inspection === true).catch(() => false); // silent-ok: Feature discovery failure disables optional semantic checks; the accepted photo is kept.
-          if (!await config.current || !current(job)) {
-            if (current(job)) setChecks(s => { const n = { ...s }; delete n[key]; return n; });
-            continue;
-          }
+          // A shared app-config read only after a capture. Explicitly disabled retains the ordinary local gate.
+          config.current ??= readAppConfig().then(c => c.features?.guided_inspection === true);
+          const enabled = await config.current;
+          if (!current(job)) continue;
+          if (!enabled) { finish(job); continue; }
+          if (duplicatePhoto(latestPhotos.current, key, uri)) { finish(job, DUPLICATE); continue; }
           const blob = await smallInspectionPhoto(uri);
           if (!current(job)) continue;
-          if (duplicatePhoto(latestPhotos.current, key, uri)) {
-            publish(job, { uri, status: "duplicate", message: duplicateMessage }); continue;
-          }
-          // Bounded per-form attempt history. Refuse further paid checks after 24 unique captures in a slot;
-          // still accept photos manually. The backend has shared quotas and identical-input caching as well.
-          const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join("");
+          digest = await inspectionPhotoDigest(blob);
           if (!current(job)) continue;
-          const seen = attempted.current.get(key) ?? new Set<string>();
-          if (seen.has(digest) || seen.size >= 24) {
-            publish(job, { uri, status: "unavailable", message: unavailableMessage }); continue;
-          }
-          seen.add(digest); attempted.current.set(key, seen);
+          if (rejected.current.has(digest)) { finish(job, NOT_VEHICLE); continue; }
+          seen = attempted.current.get(key) ?? new Map<string,Decision>();
+          const previous = seen.get(digest);
+          if (previous) { finish(job, previous); continue; }
+          if (seen.size >= 24) { finish(job, UNAVAILABLE); continue; }
+          // Retain the attempt before dispatch, with a safe advisory fallback; never automatically retry.
+          seen.set(digest, UNAVAILABLE);
+          attempted.current.set(key, seen);
           timer = setTimeout(() => controller.abort(), REQUEST_MS);
-          const res = await apiFetch("/api/inspection/photo/" + key, { method: "POST", generation: job.generation,
+          const result = await apiFetch("/api/inspection/photo/" + key, { method: "POST", generation: job.generation,
             signal: controller.signal, headers: { "Content-Type": "image/jpeg" }, body: blob });
-          publish(job, photoCheckResult(uri, res));
+          if (!owns(job)) continue;
+          const { status, message } = photoCheckResult(uri, result);
+          const decision = { status, message };
+          if (status === "rejected") rejected.current.add(digest);
+          seen.set(digest, decision);
+          finish(job, decision);
         } catch {
-          // A timeout is advisory too, if the job still belongs to the visible slot.
-          if (alive.current && job.epoch === formEpoch.current && job.generation === authGeneration() &&
-              jobs.current.get(key) === job && latestPhotos.current[key] === uri)
-            setChecks(s => ({ ...s, [key]: { uri, status: "unavailable", message: unavailableMessage, epoch: job.epoch, generation: job.generation } }));
+          // The earlier outage policy remains advisory. Never overwrite a newer selection or another session.
+          if (owns(job)) {
+            config.current = null;
+            if (digest && seen && seen.has(digest)) seen.set(digest, UNAVAILABLE);
+            finish(job, UNAVAILABLE);
+          }
         } finally {
           clearTimeout(timer);
           if (jobs.current.get(key) === job) jobs.current.delete(key);
@@ -93,26 +119,29 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
       }
     } finally { running.current = false; }
   };
-  const capture = (key: PhotoKey, uri: string, epoch: number, generation: number) => {
+
+  const capture = (key: PhotoKey, uri: string, epoch: number, generation: number, accept: () => void) => {
     if (!alive.current || epoch !== formEpoch.current || generation !== authGeneration()) return;
     if (scope.current.epoch !== epoch || scope.current.generation !== generation) {
       clear(); scope.current = { epoch, generation }; setChecks({});
     }
     const existing = jobs.current.get(key);
-    if (existing?.uri === uri || (checks[key]?.uri === uri && checks[key]?.epoch === epoch && checks[key]?.generation === generation)) return;
+    if (existing?.uri === uri) return;
     existing?.controller.abort();
-    // The caller has accepted this photo; React's render can happen after the queue starts.
-    latestPhotos.current = { ...latestPhotos.current, [key]: uri };
-    const job: Job = { key, uri, epoch, generation, controller: new AbortController() };
+    const previous = latestPhotos.current[key] || "";
+    const job: Job = { key, uri, previous, epoch, generation, controller: new AbortController(), accept };
     jobs.current.set(key, job);
-    publish(job, { uri, status: "checking", message: "Checking view…" });
+    setChecks(s => ({ ...s, [key]: { uri: previous, status: "checking", message: "Checking vehicle photo…", epoch, generation } }));
     void pump();
   };
+
   const photoCheckFor = (key: PhotoKey): PhotoCheck | undefined => {
-    const uri = photos[key];
-    if (duplicatePhoto(photos, key, uri)) return { uri, status: "duplicate", message: duplicateMessage };
+    const uri = photos[key] || "";
     const result = checks[key];
-    return result?.uri === uri && result.epoch === formEpoch.current && result.generation === authGeneration() ? result : undefined;
+    if (result?.uri === uri && result.epoch === formEpoch.current && result.generation === authGeneration()) return result;
+    if (duplicatePhoto(photos, key, uri)) return { uri, status: "duplicate", message: duplicateMessage };
+    return undefined;
   };
-  return { capture, photoCheckFor };
+  const hasPending = () => [...jobs.current.values()].some(owns);
+  return { capture, photoCheckFor, hasPending };
 }

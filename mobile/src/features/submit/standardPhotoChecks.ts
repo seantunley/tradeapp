@@ -1,12 +1,12 @@
-/** Shared optional provider-backed check for a newly accepted standard photo. No voice dependency. */
+/** Shared provider-backed check for a new standard photo candidate. No voice dependency. */
 import type { PhotoKey } from "./options";
 
-export type PhotoCheckStatus = "checking" | "ok" | "retake" | "uncertain" | "unavailable" | "duplicate";
+export type PhotoCheckStatus = "checking" | "ok" | "retake" | "uncertain" | "unavailable" | "duplicate" | "rejected";
 export type PhotoCheck = { uri: string; status: PhotoCheckStatus; message: string };
 const MESSAGES: Record<string,string> = {
   wrong_view: "This may be the wrong angle. Check the required view.",
   cropped_vehicle: "Part of the vehicle may be cut off. Step back and retake.",
-  not_vehicle: "The vehicle is not clear in this photograph.",
+  not_vehicle: "Photo rejected: no vehicle is visible. Retake the required vehicle photograph.",
   obstructed: "Something appears to obstruct the vehicle.",
   unclear: "The view may not be clear enough.",
 };
@@ -22,7 +22,7 @@ export function photoCheckResult(uri: string, result: unknown): PhotoCheck {
     return { uri, status: "ok", message: "View looks suitable." };
   if (res?.status === "retake" && Array.isArray(res.issues) && res.issues.length &&
       res.issues.every(i => typeof i === "string" && Object.prototype.hasOwnProperty.call(MESSAGES,i)))
-    return { uri, status: "retake", message: [...new Set(res.issues)].map(i => MESSAGES[i]).join(" ") };
+    return { uri, status: res.issues.includes("not_vehicle") ? "rejected" : "retake", message: [...new Set(res.issues)].map(i => MESSAGES[i]).join(" ") };
   if (res?.status === "uncertain" && Array.isArray(res.issues) && res.issues.length === 0)
     return { uri, status: "uncertain", message: "View could not be confirmed. Review it yourself." };
   return { uri, status: "unavailable", message: unavailableMessage };
@@ -44,4 +44,16 @@ export async function smallInspectionPhoto(uri: string): Promise<Blob> {
   if (!ctx) throw new Error("Photo unavailable");
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   return await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b && b.size <= 350_000 ? resolve(b) : reject(new Error("Photo unavailable")), "image/jpeg", .72));
+}
+
+/** The photo cannot be staged while the candidate is pending or definitively invalid.
+ * Other view warnings and the existing uncertain/unavailable fallback remain advisory.
+ */
+export function mayStagePhoto(check: PhotoCheck): boolean {
+  return check.status !== "checking" && check.status !== "rejected" && check.status !== "duplicate";
+}
+
+export async function inspectionPhotoDigest(blob: Blob): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())),
+    b => b.toString(16).padStart(2, "0")).join("");
 }
