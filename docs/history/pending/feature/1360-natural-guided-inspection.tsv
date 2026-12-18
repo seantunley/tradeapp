@@ -1,0 +1,6 @@
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Add natural guided inspection navigation, scoped memory, provisional recon, optional damage evidence and spoken recap (#1360). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Add natural guided inspection navigation, scoped memory, provisional recon, optional damage evidence and spoken recap (#1360). |
+docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Add natural guided inspection navigation, scoped memory, provisional recon, optional damage evidence and spoken recap (#1360). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Add natural guided inspection navigation, scoped memory, provisional recon, optional damage evidence and spoken recap (#1360). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Preserve manual pause through camera and evidence, document context cost and history security limits (#1360). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Preserve manual pause through camera and evidence, document context cost and history security limits (#1360). |

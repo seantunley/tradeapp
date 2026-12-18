@@ -1,8 +1,9 @@
 /** Browser-only Live transport, allocated only after explicit user action. No microphone capture on mount. */
 import { apiFetch } from "@/src/api";
+import type { InspectionResumeContext } from "./guidedInspection";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
-export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string) => void; pauseForPhoto: () => boolean; resumeAfterPhoto: () => Promise<boolean> };
+export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string) => void; pauseForPhoto: (reason?: "photo" | "break") => boolean; resumeAfterPhoto: () => Promise<boolean> };
 
 class VoiceStartupError extends Error {}
 const permissionError = "Microphone access was blocked. Allow microphone access in your phone or browser settings, then try again.";
@@ -34,7 +35,8 @@ export function waitForVoice<T>(work: Promise<T>, signal: AbortSignal, ms: numbe
 export async function connectInspectionVoice(generation: number, signal: AbortSignal,
   onText: (speaker: "dealer" | "guide", fragment: string, timing?: { startMs?: number; endMs?: number }) => void,
   onStatus: (status: VoiceStatus, message?: string) => void,
-  onPlaybackBlocked: (blocked: boolean) => void = () => undefined): Promise<VoiceConnection> {
+  onPlaybackBlocked: (blocked: boolean) => void = () => undefined,
+  context?: InspectionResumeContext): Promise<VoiceConnection> {
   if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined" || typeof document === "undefined")
     throw new VoiceStartupError("This browser cannot start a microphone session. Open TradeApp in a supported phone browser or continue manually.");
@@ -148,7 +150,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       if (local.signal.aborted) cancel(); else check();
     });
     const answer = await waitForVoice(apiFetch("/api/inspection/voice", {
-      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp })
+      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, ...(context ? { context } : {}) })
     }), local.signal, 40_000, "The voice service did not respond. Try again or continue manually.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
     if (typeof answer?.sdp !== "string" || typeof answer?.ticket !== "string")
@@ -167,7 +169,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     };
     // An explicit photo picker may hide the PWA briefly. Keep this same paid session
     // alive only while its microphone track sends silence and output is muted.
-    const pauseForPhoto = () => {
+    const pauseForPhoto = (reason: "photo" | "break" = "photo") => {
       if (closed || stopping || !listening || photoPaused || !media) return false;
       const tracks = media.getAudioTracks();
       if (!tracks.length || tracks.some(track => track.readyState !== "live")) return false;
@@ -176,7 +178,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       audio.muted = true;
       // Independent of visibility events; the existing five-minute server cap still applies.
       photoPauseTimer = setTimeout(stop, 60_000);
-      photoUpdate("The dealer opened the camera or gallery. Wait for the app's next photo status. Do not speak while the picker is open.");
+      photoUpdate(reason === "break" ? "The dealer paused the inspection. Wait silently until the dealer resumes." : "The dealer opened the camera or gallery. Wait for the app's next photo status. Do not speak while the picker is open.");
       return true;
     };
     const resumeAfterPhoto = async () => {
