@@ -589,7 +589,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         candidates = db.submissions.find(match, fields)
         if worklist or compact:
             candidates = candidates.sort(order).limit(scan)
-        dates = await candidates.to_list(None)
+        dates = await candidates.to_text_page() if worklist or compact else await candidates.to_list(None)
         listed = [d for d in dates if d.get("id") and compute_bucket(d) not in ("archived", "retracted")]
         if not (worklist or compact) or len(listed) > MY_CAP or len(dates) < scan:
             break

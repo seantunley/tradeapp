@@ -561,6 +561,8 @@ Open Operations → Incidents and select the job. For a current failure, compare
 
 ## Home and Give cover counters (#1196)
 
+Reopening Give Cover within a visit uses the baseline on the user record read during authentication. A missing, malformed, future or expired timestamp requires the locked check. Concurrent clients starting a new visit see the same previous visit. The first candidate’s picture travels with the vehicle lookup. Later candidates still request thumbnails separately.
+
 Home selects the owner’s text fields during the scoped date scan, ordered by creation time and ID (#1302). It widens the scan if legacy rows leave gaps and keeps one eligible row beyond the cap to signal truncation. Cover counts include all offers. The follow-up comparison uses the highest open amount and the dealer’s offer, including the nested deal value. Opening Worklist still requests full vehicle cards and cover activity. The agent’s offers and declines now share one database read before the existing vehicle checks.
 
 For the Home dashboard, `GET /api/cover/submissions?worklist=1&window=40&dashboard=1` and `GET /api/cover/mine?window=40&dashboard=1` return `submissions`, `change_version` and `truncated`. Both require cover access and repeat the ordinary window membership check for the acting dealership. Waiting includes the feed deadline, open cover count and personal view status. Given keeps the agent's own offer. Both preserve plate and VIN search through the existing disclosure rules. The dashboard omits images, price guides, province and report checks. Historical cover activity remains a separate paged read. The existing partial count markers still apply.

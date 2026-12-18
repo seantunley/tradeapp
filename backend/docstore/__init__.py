@@ -720,6 +720,36 @@ class Cursor:
     def batch_size(self, _n):
         return self
 
+    async def to_text_page(self) -> list:
+        """Consume a bounded first page ordered by plain string fields in one statement.
+
+        Put any exceptional sort key first, even if it would be outside the requested
+        page. In that case use the ordinary cursor, as for a page shortened by a
+        lossless filter recheck. Never mix rows from different snapshots.
+        """
+        if (self._buf is not None or not self._limit or self._skip or not self._sort
+                or not all(plain_field(key) for key, _ in self._sort)):
+            return await self.to_list(None)
+        pool = await self._c._conn_pool()
+        w = self._c._where()
+        where = w.filter(self._flt)
+        col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl)
+        odd = " OR ".join([NUL_ROWS, *(not_string(key) for key, _ in self._sort)])
+        order = ", ".join(string_key(key) + (" DESC NULLS LAST" if direction < 0 else " ASC NULLS FIRST")
+                          for key, direction in self._sort)
+        sql = (f"SELECT ({odd}) IS TRUE AS unusual, {col} FROM {self._c._tbl} "
+               f"WHERE {where or 'true'} ORDER BY unusual DESC, {order}, seq LIMIT {w.arg(self._limit)}")
+        async with _acquire(pool) as conn:
+            rows = await conn.fetch(sql, *w.args)
+        if rows and rows[0]["unusual"]:
+            return await self.to_list(None)
+        flt = _for_recheck(self._flt)
+        docs = [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
+        if len(rows) == self._limit and len(docs) < len(rows):
+            return await self.to_list(None)
+        self._buf = deque()
+        return [_project(d, self._proj) for d in docs]
+
     async def _docs(self) -> list:
         if self._limit and not self._sort:
             # Only the first skip+limit matches are needed: read in insertion-order batches and stop early.

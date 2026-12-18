@@ -2,6 +2,8 @@
 
 ## First picture on the phone (#1312)
 
+The preview uses the same vehicle query as the rest of the window. If the first candidate is no longer eligible, another candidate cannot inherit the preview. The agent’s saved vehicles keep their existing order and cap. A recent visit uses the current request’s authenticated visit timestamps, so repeated opens preserve the same New filter without another transaction.
+
 The first candidate is chosen after ranking. A phone browser or installed web app can request its thumbnail with the visit. Data saver and reported 2G connections keep the separate mounted reads. A rejected first candidate does not promote another picture into the response. The next visible row requests its own checked thumbnail. Changing the active dealership, session or preferences discards the phone's handoff.
 
 ## Paging the personalised feed (#1304)

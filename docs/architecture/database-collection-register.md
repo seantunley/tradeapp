@@ -183,6 +183,8 @@ The submissions list reads smaller sorted batches for views that include thumbna
 
 ## Coordination and durable records (#1304)
 
+For Give Cover, the authenticated `users` row supplies the previous visit only while its most recent timestamp is inside the current 30-minute window. New visits still lock and reread that user. The ordered `saved_cars` read keeps its 300-row cap. Once vehicles pass their access checks, `dealerships` and `stored_documents` provide the province and presence of an owner Trust Report in a shared read. Cards expose a boolean for the report.
+
 Home reads the dealer’s scoped `submissions` and the corresponding `cover_offers` without looking up agent names (#1302). For agent windows, `cover_offers` and `cover_declines` are filtered by agent and submission IDs in one statement. Both reads remove the agent ID before returning the projected results. This changes no stored fields, indexes, grants or retention periods.
 
 No new collection is needed. `notify_outbox` owns pending deliveries and leases. `operations_settings` owns source switches. `submissions`, `cover_offers` and `cover_declines` supply the paged worklist. Shared rate counters, change signals, market leases and public observations expire outside PostgreSQL. Rebuilding a cache cannot replace a committed delivery or a stored report.

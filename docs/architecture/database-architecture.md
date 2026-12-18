@@ -595,6 +595,10 @@ A sorted projection that requests a thumbnail starts with the requested window, 
 
 ## Rechecking long membership lists (#1304)
 
+For the Home scan, Worklist date scan and saved car IDs, `Cursor.to_text_page` checks and sorts a bounded page in one statement. Missing values and nulls retain their ordinary ordering, and sequence breaks ties. A non-text sort value or a document containing an escaped NUL sorts ahead of ordinary rows and triggers the existing cursor path. If the exact filter removes a candidate from a full page, the original cursor refills from a fresh read. The two sets of results never mix. A fallback costs an extra bounded query.
+
+The Home summary groups offers by submission ID in PostgreSQL. It uses the same ID membership predicate as the ordinary projected lookup and checks for unreliable JSONB values. A single exception discards the grouped result. No summary persists across requests.
+
 [read_together](../../backend/docstore/__init__.py) accepts one optional projection per read (#1302). Each part uses the shared parameter list and its own collection’s projection flags. SQL retains fields required for filtering. Python checks the original values before applying the output projection, including when legacy rows require the raw document. One statement gives offers and declines the same snapshot. Vehicle eligibility is still checked separately. Callers omitting projections continue to receive complete documents.
 
 The SQL builder still receives the original filter. Each result batch reuses a prepared set for string-only `$in` or `$nin` lists of at least 32 entries. This removes repeated linear searches without changing mixed, array or missing-value rules. The capacity test analyses 40,000 offers, verifies the existing submission ID index and checks two bounded pages of cars. Deep offsets and personalised scoring still require measurement.
