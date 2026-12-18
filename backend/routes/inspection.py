@@ -91,16 +91,17 @@ async def _json(request, limit):
 
 
 @asynccontextmanager
-async def _admit(current):
+async def _admit(current, provider="inspection_api"):
     user, dealer = _identity(current)
     try:
-        async with ai_guard.admitted("inspection_api", user, dealer):
+        async with ai_guard.admitted(provider, user, dealer):
             yield
     except AiUnavailable:
         raise HTTPException(503, "Inspection assistance is busy or unavailable. You can continue manually.") from None
 
 
 async def _post(key, endpoint, payload, current, timeout=25):
+    provider = "inspection_voice" if endpoint == "live/sessions" else "inspection_api"
     safety = hashlib.sha256(str(current["id"]).encode()).hexdigest()
     if endpoint == "live/sessions":
         payload["session"]["safety_identifier"] = safety
@@ -114,16 +115,16 @@ async def _post(key, endpoint, payload, current, timeout=25):
                     json=payload)
         if not res.is_success:
             if res.status_code == 429 or res.status_code >= 500:
-                ai_guard.failed("inspection_api")
+                ai_guard.failed(provider)
             config.logger.warning("Inspection provider rejected %s (%s)", endpoint, res.status_code)
             raise HTTPException(502, "Inspection assistance is unavailable. Continue manually.")
         data = res.json()
         if not isinstance(data, dict):
             raise ValueError()
-        ai_guard.succeeded("inspection_api")
+        ai_guard.succeeded(provider)
         return data
     except (httpx.HTTPError, TimeoutError, ValueError):
-        ai_guard.failed("inspection_api")
+        ai_guard.failed(provider)
         raise HTTPException(502, "Inspection assistance is unavailable. Continue manually.") from None
 
 
@@ -222,12 +223,10 @@ async def voice(request: Request, response: Response, current=Depends(get_curren
     _active.add(identity)
     ws = None
     sid = None
-    attempted = False
     owned = False
     try:
-        async with _admit(current):
+        async with _admit(current, "inspection_voice"):
             created = time.monotonic()
-            attempted = True
             result = await _post(key, "live/sessions", {"session": {"model": LIVE_MODEL, "store": False,
                 "instructions": INSTRUCTIONS, "audio": {"output": {"voice": "marin"}},
                 "client": {"data_channel": {"allowed_client_events": ["session.close"],
@@ -266,7 +265,7 @@ async def voice(request: Request, response: Response, current=Depends(get_curren
             finally:
                 _ready.pop(identity, None)
                 _active.discard(identity)
-                if attempted:
+                if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,200}", sid):
                     tokens.record_live(LIVE_MODEL, usage)
 
 

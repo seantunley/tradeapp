@@ -338,3 +338,8 @@ Compare mixed fuel and transmission results, conflicting body types and differen
 ## Private cost dashboard · #1169
 
 [Cost sources](../../backend/core/running_costs/sources.py) use a Vercel team billing export, Railway workspace usage grouped by project, Neon project consumption, Cloudflare account analytics and Postmark server sends. AWS Cost Explorer uses a single tagged request only when enabled. The collector retains numeric aggregates and fixed status codes. Cloudflare and Postmark still need a confirmed plan allocation. Screen refreshes read the stored snapshot and incur no provider calls. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+
+
+## Inspection provider admission (#1350, in review)
+
+Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.

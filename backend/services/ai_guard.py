@@ -29,7 +29,12 @@ BREAK_SEC = 120
 MAX_PAUSE_SEC = 900
 KEEP_HOURS = 48
 
+# Dedicated development inspection budgets; never consume the existing text/disc quota.
+# Six standard views per vehicle, plus retakes and condition extraction.
+INSPECTION_LIMITS = {"inspection_api": (90, 360, 1800), "inspection_voice": (6, 24, 120)}
+MAX_INSPECTION_IN_FLIGHT = 2
 _in_flight = 0
+_inspection_in_flight = 0
 _breaker: dict[str, dict] = {}  # provider: {"failures": n, "open_until": ts}
 _pruned_hour = 0
 
@@ -41,17 +46,20 @@ def _limit(value: Optional[str], default: int) -> int:
         return default
 
 
-async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: int) -> None:
+async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: int, provider: str = "") -> None:
     """Charge one call to every scope, ATOMICALLY: in one transaction, so a call over any limit is rolled back and
     charges none of them (refused work uses up nobody's quota), and concurrent calls can't all slip under it."""
-    scopes = [(s, k, limit) for s, k, limit in (
-        ("user", user_id, _limit(os.environ.get("AI_LIMIT_USER_HOUR"), 30)),
-        ("dealership", dealership_id, _limit(os.environ.get("AI_LIMIT_DEALERSHIP_HOUR"), 120)),
-        ("total", "all", _limit(os.environ.get("AI_LIMIT_TOTAL_HOUR"), 600))) if k]
+    dedicated = INSPECTION_LIMITS.get(provider)
+    limits = dedicated or (_limit(os.environ.get("AI_LIMIT_USER_HOUR"), 30),
+                           _limit(os.environ.get("AI_LIMIT_DEALERSHIP_HOUR"), 120),
+                           _limit(os.environ.get("AI_LIMIT_TOTAL_HOUR"), 600))
+    prefix = provider + ":" if dedicated else ""
+    scopes = [(s, k, limit) for (s, k), limit in zip(
+        (("user", user_id), ("dealership", dealership_id), ("total", "all")), limits) if k]
     await docstore.prepare(db, [COLLECTION])
     async with docstore.transaction(db):
         for scope, key, limit in scopes:
-            row = await db[COLLECTION].find_one_and_update({"id": f"{scope}:{key}:{hour}"},
+            row = await db[COLLECTION].find_one_and_update({"id": f"{prefix}{scope}:{key}:{hour}"},
                                                            {"$inc": {"n": 1}, "$set": {"hour": hour, "scope": scope}},
                                                            upsert=True, return_document=True)
             if int((row or {}).get("n") or 1) > limit:
@@ -63,23 +71,28 @@ async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: i
 async def admitted(provider: str, user_id: Optional[str], dealership_id: Optional[str]):
     """Refuse (AiUnavailable) when paused, too busy or over a quota; otherwise run the call, counting it. The
     in-flight slot is taken BEFORE anything awaits, so concurrent calls can't all pass the check together."""
-    global _in_flight, _pruned_hour
+    global _in_flight, _inspection_in_flight, _pruned_hour
     state = _breaker.get(provider) or {}
     if float(state.get("open_until") or 0) > time.time():
         raise AiUnavailable(f"the AI provider is paused after repeated failures or a usage limit; it is retried "
                             f"automatically after {(in_sast(state['open_until']) or in_sast(time.time())):%H:%M} SAST.")
-    if _in_flight >= MAX_IN_FLIGHT:
+    inspection = provider in INSPECTION_LIMITS
+    if _in_flight >= MAX_IN_FLIGHT or (inspection and _inspection_in_flight >= MAX_INSPECTION_IN_FLIGHT):
         raise AiUnavailable("too many AI requests are running right now. Try again in a moment.")
+    if inspection:
+        _inspection_in_flight += 1
     _in_flight += 1  # reserved now, released in finally whatever happens below
     try:
         hour = int(time.time() // 3600)
         if hour != _pruned_hour:
             _pruned_hour = hour
             await db[COLLECTION].delete_many({"hour": {"$lt": hour - KEEP_HOURS}})
-        await _reserve(user_id, dealership_id, hour)
+        await _reserve(user_id, dealership_id, hour, provider)
         yield
     finally:
         _in_flight -= 1
+        if inspection:
+            _inspection_in_flight -= 1
 
 
 def succeeded(provider: str) -> None:
@@ -102,6 +115,7 @@ def failed(provider: str, retry_after: Optional[float] = None) -> None:
 
 def reset() -> None:
     """Tests only: forget breaker and in-flight state."""
-    global _in_flight
+    global _in_flight, _inspection_in_flight
     _in_flight = 0
+    _inspection_in_flight = 0
     _breaker.clear()

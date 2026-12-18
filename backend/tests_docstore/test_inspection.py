@@ -57,3 +57,37 @@ def test_unacknowledged_voice_is_closed(monkeypatch):
         assert captured == [{"seconds": 3}]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("path", ["/inspection/voice", "/inspection/voice/ready",
+                                 "/inspection/conditions", "/inspection/photo/front"])
+def test_disabled_endpoints_refuse_before_provider(monkeypatch, path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(inspection.router)
+    app.dependency_overrides[inspection.get_current_user] = lambda: {
+        "id": "u", "role": "dealer", "dealership_id": "d", "active": True}
+    monkeypatch.setattr(inspection.config, "APP_STAGE", "production")
+    monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
+    with TestClient(app) as client:
+        assert client.post(path).status_code == 404
+
+
+def test_photo_rejects_invalid_and_oversize_before_provider(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(inspection.router)
+    app.dependency_overrides[inspection.get_current_user] = lambda: {
+        "id": "u", "role": "dealer", "dealership_id": "d", "active": True}
+    monkeypatch.setattr(inspection.config, "APP_STAGE", "development")
+    monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
+    async def forbidden(*args, **kwargs):
+        pytest.fail("Invalid image reached paid provider")
+    monkeypatch.setattr(inspection, "_completion", forbidden)
+    with TestClient(app) as client:
+        assert client.post("/inspection/photo/front", content=b"not jpeg",
+                           headers={"Content-Type": "image/jpeg"}).status_code == 400
+        assert client.post("/inspection/photo/front", content=b"x" * (inspection.PHOTO_MAX + 1),
+                           headers={"Content-Type": "image/jpeg"}).status_code == 413

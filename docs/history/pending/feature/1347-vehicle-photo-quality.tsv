@@ -9,3 +9,9 @@ docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Document 
 docs/architecture/operations-control-centre.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
 docs/architecture/workflow-architecture.md	| 2026-12-18 | {version} | Document development inspection assistance and limits (#1350, PR #1349 in review). |
 docs/modules/running-costs.md	| 2026-12-18 | {version} | Published audio-only 1.2 duration rate; conservative total-only estimate (#1350). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/configuration-register.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/integrations-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |

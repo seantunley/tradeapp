@@ -40,3 +40,9 @@ Voice uses audio-only GPT-Live-1.2, stills and extraction use GPT-5.2. [Public m
 ## Verification and recovery
 
 Contract tests: [inspection](../../backend/tests_docstore/test_inspection.py), [running costs](../../backend/tests_docstore/test_running_costs.py), [photo quality](../../mobile/__tests__/photoQuality.test.ts), [standard checks](../../mobile/__tests__/standardPhotoChecks.test.ts), [proposals](../../mobile/__tests__/guidedInspection.test.ts). No test result or live deployment is asserted here. After approval and development deployment, exercise real iOS and Android phone browsers/PWAs, local bad photos, semantic wrong-angle and duplicate photos, manual fallback, permissions, spoken corrections, network loss, lock/background and teardown, and compare terminal usage to the provider. Confirm current API project entitlement; investigate any unconfirmed closure before broader rollout. Test worker restarts and cross-worker routing. Removing the dedicated key and redeploying disables provider beta while preserving ordinary inspection and local checks. No production activation is included.
+
+
+## Isolated development admission budgets
+
+Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+A failed create without a returned session ID does not create a terminal usage record; ambiguous provider creation failures still require invoice reconciliation.
