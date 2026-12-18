@@ -43,10 +43,10 @@ export function WizardSteps({ step, go }: { step: Step; go: (n: Step) => void })
 }
 
 /** `.steps`: the phone's progress, one 4px bar per step, white up to the current one. Not read out (the title says it). */
-export function Bars({ step }: { step: Step }) {
+export function Bars({ step, mint = false }: { step: Step; mint?: boolean }) {
   return (
     <View style={s.bars} aria-hidden importantForAccessibility="no-hide-descendants">
-      {stepsFor(false).map((label, i) => <View key={label} style={[s.bar, i < step && { backgroundColor: C.white }]} />)}
+      {stepsFor(false).map((label, i) => <View key={label} style={[s.bar, i < step && { backgroundColor: mint ? "#8BF4BE" : C.white }, mint && { height: 6, borderRadius: 3 }]} />)}
     </View>
   );
 }

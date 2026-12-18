@@ -90,10 +90,11 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                 <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, undefined, true) : vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
                   accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
                   style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
-                    uri ? { borderStyle: "solid", borderColor: C.white } : { borderColor: hovered ? C.sand : C.fog }]}>
+                    uri ? { borderStyle: "solid", borderColor: phoneWeb ? C.green : C.white } : { borderColor: phoneWeb && check?.status === "checking" ? C.green : hovered ? C.sand : C.fog },
+                    phoneWeb && { backgroundColor: "#1B2827" }]}>
                   {/* A taken photo shows itself under its name and a tick (owner, 5 December 2026); tap to replace it. */}
                   {animatePhotos ? <PhonePhoto uri={uri} slot={key} /> : uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
-                  <NavIcon name={uri ? "check" : "plus"} size={22} color={uri ? C.white : C.sand} />
+                  <NavIcon name={uri ? "check" : "plus"} size={22} color={uri ? (phoneWeb ? C.green : C.white) : C.sand} />
                   <Text numberOfLines={1} style={[body(600), { fontSize: 12, lineHeight: 18, color: uri ? C.white : C.sand }]}>{PHOTO_LABEL[key]}</Text>
                 </Pressable>
                 {/* The gallery, a smaller choice in the corner: a sibling of the slot, never inside it, so one tap

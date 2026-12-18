@@ -682,3 +682,6 @@ The heavy CI jobs can run on the owner's PC instead of GitHub's runners, so they
 ## Development inspection assistance · #1350 (PR #1349 in review)
 
 PR #1349 introduces a development-only inspection beta and a separate Railway secret. No schema migration is added. After external approval and green CI on the reviewed head, deploy only through the existing development pipeline and verify the API capability, an authenticated phone WebRTC session, termination, provider usage, photo checks and manual fallback. A present credential alone does not prove entitlement. Roll back the release or remove the dedicated inspection key and redeploy to disable the provider path without changing the ordinary subscription. See [Inspection assistance](../modules/inspection-assistance.md).
+
+### Inspection microphone policy (#1352)
+The development Cloudflare static origin now allows the microphone on the app's own origin (`microphone=(self)`) rather than blocking it everywhere. Browser permission remains mandatory; frames, other restricted permissions, and the CSP are unchanged. The frontend requests audio only on an explicit voice-start press. Production's web configuration is unchanged. After merge, verify the returned development HTML header, phone permission prompt, authenticated voice startup and finalization; a successful deploy does not establish provider entitlement.

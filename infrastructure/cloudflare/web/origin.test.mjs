@@ -196,3 +196,14 @@ test("a short cross-chunk range stops reading before the end", async ()=>{
   assert.equal(reads,2);
   assert.ok(cancelled);
 });
+
+test("development inspection allows only first-party microphone permission and preserves other restrictions (#1352)", async () => {
+  const value = policy.headers["Permissions-Policy"];
+  assert.equal(value, "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()");
+  assert.equal(policy.headers["X-Frame-Options"], "DENY");
+  assert.ok(assets._headers.includes("Permissions-Policy: " + value));
+  const response = await origin.fetch(new Request("https://test.invalid/submit"), {
+    ASSETS: { fetch: async () => new Response("shell", { headers: { "Content-Type": "text/html" } }) },
+  });
+  assert.equal(response.headers.get("Permissions-Policy"), value);
+});

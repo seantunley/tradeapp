@@ -1,86 +1,155 @@
-/** Browser-only Live transport, allocated only after explicit user action. */
+/** Browser-only Live transport, allocated only after explicit user action. No microphone capture on mount. */
 import { apiFetch } from "@/src/api";
 
-export type VoiceConnection = { stop: () => void; close: () => void };
+export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
+export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean> };
+
+class VoiceStartupError extends Error {}
+const permissionError = "Microphone access was blocked. Allow microphone access in your phone or browser settings, then try again.";
+export function voiceFailureMessage(error: unknown): string {
+  if (error instanceof VoiceStartupError) return error.message;
+  const e = error as { name?: string; status?: number } | null;
+  if (e?.name === "NotAllowedError" || e?.name === "PermissionDeniedError" || e?.name === "SecurityError") return permissionError;
+  if (e?.name === "NotFoundError" || e?.name === "DevicesNotFoundError") return "No microphone is available. Connect a microphone or continue manually.";
+  if (e?.name === "NotReadableError" || e?.name === "TrackStartError") return "Your microphone is busy or unavailable. Close other recording apps and try again.";
+  if (e?.status === 401 || e?.status === 403) return "Your inspection session or dealership access changed. Reopen the inspection.";
+  if (e?.status === 404) return "Voice guidance is not available right now. Continue manually.";
+  if (e?.status === 429) return "Voice guidance is busy or has reached its usage limit. Try again shortly.";
+  if (e?.status === 502 || e?.status === 503) return "The voice service could not connect. Try again or continue manually.";
+  return "Voice guidance could not connect. Check your connection and try again, or continue manually.";
+}
+
+/** Bound even browser promises that do not honour AbortSignal, without leaving timers or listeners behind. */
+export function waitForVoice<T>(work: Promise<T>, signal: AbortSignal, ms: number, timeoutMessage: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const cancel = () => { done(); reject(new VoiceStartupError("Voice connection cancelled.")); };
+    const timer = setTimeout(() => { done(); reject(new VoiceStartupError(timeoutMessage)); }, ms);
+    const done = () => { clearTimeout(timer); signal.removeEventListener("abort", cancel); };
+    signal.addEventListener("abort", cancel, { once: true });
+    work.then(value => { done(); resolve(value); }, error => { done(); reject(error); });
+    if (signal.aborted) cancel();
+  });
+}
+
 export async function connectInspectionVoice(generation: number, signal: AbortSignal,
   onText: (speaker: "dealer" | "guide", fragment: string) => void,
-  onStatus: (status: "listening" | "ended" | "unconfirmed") => void): Promise<VoiceConnection> {
+  onStatus: (status: VoiceStatus, message?: string) => void,
+  onPlaybackBlocked: (blocked: boolean) => void = () => undefined): Promise<VoiceConnection> {
+  if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined" || typeof document === "undefined")
+    throw new VoiceStartupError("This browser cannot start a microphone session. Open TradeApp in a supported phone browser or continue manually.");
+  // Chromium exposes the effective policy; other browsers still report a permission error from getUserMedia.
+  const policy = (document as Document & { permissionsPolicy?: { allowsFeature: (name: string) => boolean }; featurePolicy?: { allowsFeature: (name: string) => boolean } }).permissionsPolicy
+    ?? (document as Document & { featurePolicy?: { allowsFeature: (name: string) => boolean } }).featurePolicy;
+  if (policy && !policy.allowsFeature("microphone")) throw new VoiceStartupError(permissionError);
+  const local = new AbortController();
   const pc = new RTCPeerConnection();
   const audio = document.createElement("audio");
   audio.autoplay = true;
+  audio.setAttribute("playsinline", "");
   let media: MediaStream | undefined;
-  let closed = false;
-  let finalized = false;
+  let dc: RTCDataChannel | undefined;
+  let closed = false, finalized = false, listening = false, acknowledging = false, stopping = false;
   let ticket: string | undefined;
-  let acknowledging = false;
-  let stopping = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
-  const dc = pc.createDataChannel("oai-events");
   const cleanup = () => {
     if (closed) return;
     closed = true;
     clearTimeout(timer); clearTimeout(deadline);
+    local.abort();
     media?.getTracks().forEach(t => t.stop());
-    dc.close(); pc.close(); audio.pause(); audio.srcObject = null;
+    dc?.close(); pc.close(); audio.pause(); audio.srcObject = null;
     signal.removeEventListener("abort", cleanup);
   };
-  const ended = () => { if (!closed) { onStatus(finalized ? "ended" : "unconfirmed"); cleanup(); } };
+  const ended = (message?: string) => {
+    if (closed) return;
+    const status = finalized ? "ended" : "unconfirmed";
+    cleanup();
+    onStatus(status, message ?? (!listening ? "Voice connection did not become ready. Try again or continue manually." : undefined));
+  };
   const stop = () => {
-    media?.getTracks().forEach(t => t.stop());
     if (closed || stopping) return;
     stopping = true;
-    if (dc.readyState === "open") {
+    media?.getTracks().forEach(t => t.stop());
+    if (dc?.readyState === "open") {
       try { dc.send(JSON.stringify({ type: "session.close" })); } catch { ended(); return; }
       clearTimeout(timer);
-      timer = setTimeout(ended, 8000);
+      timer = setTimeout(() => ended(), 8000);
     } else ended();
   };
-  signal.addEventListener("abort", cleanup, { once: true });
-  if (signal.aborted) { cleanup(); throw new Error("Cancelled"); }
-  pc.ontrack = e => { audio.srcObject = e.streams[0] ?? new MediaStream([e.track]); void audio.play().catch(() => undefined); }; // silent-ok: Browser autoplay may be refused; the existing connection status and manual fallback remain available.
-  pc.onconnectionstatechange = () => { if (["failed", "closed", "disconnected"].includes(pc.connectionState)) ended(); };
-  dc.onclose = ended;
-  dc.onmessage = e => {
-    if (closed) return;
-    try {
-      const data = JSON.parse(e.data);
-      if (data.type === "session.started" && ticket && !acknowledging && !stopping) {
-        acknowledging = true;
-        void apiFetch("/api/inspection/voice/ready", {
-          method: "POST", generation, signal, body: JSON.stringify({ ticket }),
-        }).then(() => {
-          if (!closed && !stopping) { clearTimeout(timer); onStatus("listening"); }
-        }).catch(() => stop());
-      }
-      if (data.type === "session.input_transcript.delta" && typeof data.delta === "string") onText("dealer", data.delta);
-      if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta);
-      if (data.type === "session.closed") { finalized = true; ended(); }
-      if (data.type === "error") { ended(); }
-    } catch { /* malformed event has no effect */ } // silent-ok: Malformed provider events are ignored; the connection timeout still bounds the session.
+  const resumeAudio = async () => {
+    if (closed || !audio.srcObject) return false;
+    try { await audio.play(); if (!closed) onPlaybackBlocked(false); return !closed; }
+    catch { if (!closed) onPlaybackBlocked(true); return false; }
   };
+  signal.addEventListener("abort", cleanup, { once: true });
   try {
-    media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true }, video: false });
-    if (closed || signal.aborted) { media.getTracks().forEach(t => t.stop()); throw new Error("Cancelled"); }
-    media.getTracks().forEach(track => pc.addTrack(track, media!));
-    await pc.setLocalDescription(await pc.createOffer());
-    await new Promise<void>((resolve, reject) => {
-      const done = () => { clearTimeout(wait); pc.removeEventListener("icegatheringstatechange", check); signal.removeEventListener("abort", cancel); };
-      const check = () => { if (pc.iceGatheringState === "complete") { done(); resolve(); } };
-      const cancel = () => { done(); reject(new Error("Cancelled")); };
-      const wait = setTimeout(() => { done(); reject(new Error("Connection timed out")); }, 8000);
-      pc.addEventListener("icegatheringstatechange", check);
-      signal.addEventListener("abort", cancel, { once: true });
-      if (signal.aborted) cancel(); else check();
+    if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
+    dc = pc.createDataChannel("oai-events");
+    pc.ontrack = e => {
+      if (closed) return;
+      audio.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+      void resumeAudio();
+    };
+    pc.onconnectionstatechange = () => { if (["failed", "closed", "disconnected"].includes(pc.connectionState)) ended(); };
+    dc.onclose = () => ended();
+    dc.onmessage = e => {
+      if (closed) return;
+      try {
+        const data = JSON.parse(e.data);
+        if (data.type === "session.started" && ticket && !acknowledging && !stopping) {
+          acknowledging = true;
+          void apiFetch("/api/inspection/voice/ready", {
+            method: "POST", generation, signal: local.signal, body: JSON.stringify({ ticket }),
+          }).then(() => {
+            if (!closed && !stopping) {
+              listening = true; clearTimeout(timer); onStatus("listening");
+            }
+          }).catch(() => {
+            if (!closed && !stopping) ended("The voice connection expired before it was ready. Try again.");
+          });
+        }
+        if (!stopping && data.type === "session.input_transcript.delta" && typeof data.delta === "string") onText("dealer", data.delta);
+        if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta);
+        if (data.type === "session.closed") { finalized = true; ended(); }
+        if (data.type === "error") ended("The voice service reported a connection problem. Try again or continue manually.");
+      } catch { /* malformed event has no effect */ } // silent-ok: Malformed events are ignored; the connection deadline still bounds the session.
+    };
+    onStatus("permission");
+    const acquisition = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true }, video: false }).then(stream => {
+      // A permission dialog may resolve after cancellation or timeout: never leave those tracks recording.
+      if (closed || local.signal.aborted) stream.getTracks().forEach(t => t.stop());
+      return stream;
     });
-    const answer = await apiFetch("/api/inspection/voice", { method: "POST", generation, signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp }) });
-    if (closed || signal.aborted) throw new Error("Cancelled");
-    if (typeof answer?.sdp !== "string" || typeof answer?.ticket !== "string") throw new Error("No answer");
+    media = await waitForVoice(acquisition, local.signal, 20_000, "Microphone permission timed out. Allow microphone access and try again.");
+    if (closed || signal.aborted) { media.getTracks().forEach(t => t.stop()); throw new VoiceStartupError("Voice connection cancelled."); }
+    onStatus("connecting");
+    const stream = media;
+    stream.getTracks().forEach(track => pc.addTrack(track, stream));
+    const offer = await waitForVoice(pc.createOffer(), local.signal, 8000, "Could not prepare the voice connection. Try again.");
+    await waitForVoice(pc.setLocalDescription(offer), local.signal, 8000, "Could not prepare the voice connection. Try again.");
+    await new Promise<void>((resolve, reject) => {
+      const done = () => { clearTimeout(wait); pc.removeEventListener("icegatheringstatechange", check); local.signal.removeEventListener("abort", cancel); };
+      const check = () => { if (pc.iceGatheringState === "complete") { done(); resolve(); } };
+      const cancel = () => { done(); reject(new VoiceStartupError("Voice connection cancelled.")); };
+      const wait = setTimeout(() => { done(); reject(new VoiceStartupError("Voice network negotiation timed out. Check your connection and try again.")); }, 8000);
+      pc.addEventListener("icegatheringstatechange", check);
+      local.signal.addEventListener("abort", cancel, { once: true });
+      if (local.signal.aborted) cancel(); else check();
+    });
+    const answer = await waitForVoice(apiFetch("/api/inspection/voice", {
+      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp })
+    }), local.signal, 40_000, "The voice service did not respond. Try again or continue manually.");
+    if (closed || signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
+    if (typeof answer?.sdp !== "string" || typeof answer?.ticket !== "string")
+      throw new VoiceStartupError("The voice service returned an incomplete connection. Try again.");
     ticket = answer.ticket;
-    timer = setTimeout(ended, 15000);
-    await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
-    if (closed || signal.aborted) throw new Error("Cancelled");
+    onStatus("waiting");
+    timer = setTimeout(() => ended("The voice service did not become ready. Try again or continue manually."), 15_000);
+    await waitForVoice(pc.setRemoteDescription({ type: "answer", sdp: answer.sdp }), local.signal, 8000, "The voice connection could not be negotiated. Try again.");
+    if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
     deadline = setTimeout(stop, 295_000);
-    return { stop, close: cleanup };
-  } catch (e) { cleanup(); throw e; }
+    return { stop, close: cleanup, isClosed: () => closed, resumeAudio };
+  } catch (error) { cleanup(); throw error; }
 }

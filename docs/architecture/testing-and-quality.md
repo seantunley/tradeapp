@@ -543,3 +543,5 @@ CI serialises the market burst and authenticated journey tests to reduce interfe
 | 2026-12-17 | 3.20 | Release tests cover the job token on the private repository's main tip check (#1279). Only that paragraph was checked. |
 | 2026-12-17 | 3.21 | CI runs the buyer-confirmation Worker tests (#991). Only the Cloudflare Worker paragraph was checked. |
 | 2026-12-17 | 3.22 | Where the heavy CI jobs run: the self-hosted runner and the `CI_RUNNER` switch. Only the new section was checked. |
+
+Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same-origin microphone header in both the emitted asset policy and served HTML without changing other restrictions; `inspectionVoice.test.ts` covers permission/error wording, cancellation and bounded browser promises. Exercise first permission, denial, cancellation, network loss, playback unlock, close, background and the combined photo gate on real iOS and Android browsers/PWAs after rollout.
