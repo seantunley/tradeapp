@@ -12,6 +12,7 @@ import { dialog, useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
+import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { feedDaysConfirmed, useFeatures } from "@/src/utils/features";
 import { FEED_DAYS, feedDaysOf } from "../carStatus";
@@ -209,8 +210,8 @@ export function SubmitRedesign() {
     </View>
   );
   // A car's record is changed only on a computer (owner, 18 Dec 2026, #1344): an edit link opened on a phone or in the
-  // installed app shows this instead of the form.
-  if ((editing || resubmitFrom) && (!desk || nativeApp())) {
+  // installed app (native or the home-screen web app) shows this instead of the form.
+  if ((editing || resubmitFrom) && (!desk || nativeApp() || isStandalone())) {
     const toList = () => router.replace("/submissions" as never);
     return (
       <SafeAreaView edges={["top", "bottom"]} style={phone.frame} testID="submit-edit-computer-only">

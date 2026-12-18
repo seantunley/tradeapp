@@ -3,6 +3,7 @@
  * desktop.css). Desktop: the title with search and New valuation, filter chips and a table that fits the window.
  * Phone: the chips and a list. A row opens the car, where the outcome is recorded.
  */
+import { isStandalone } from "@/src/pwa/pwa";
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -84,10 +85,10 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
     { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
       render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
     // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
-    // Only on a computer: never in the installed app, even on a wide screen (owner, 18 Dec 2026, #1344).
+    // Only on a computer: never in the installed app (native or the home-screen web app), even on a wide screen (owner, 18 Dec 2026, #1344).
     { key: "open", label: "", width: 168, render: c => (
       <View style={s.actions}>
-        {editable(c) && !nativeApp() ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
+        {editable(c) && !(nativeApp() || isStandalone()) ? <EditAction label={`Edit ${c.title}`} onPress={() => edit(c)} testID={`subs-edit-${c.id}`} /> : null}
         <View style={s.action}><OpenLabel testID={`subs-open-${c.id}`} /></View>
       </View>
     ) },

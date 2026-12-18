@@ -5,6 +5,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 let mockDesk = false;
+let mockStandalone = false;
+jest.mock("@/src/pwa/pwa", () => ({ ...jest.requireActual<object>("@/src/pwa/pwa"), isStandalone: () => mockStandalone }));
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace, push: jest.fn() }), useIsFocused: () => true,
   useLocalSearchParams: () => ({ resubmit_from: "car-1" }), usePathname: () => "/submit", Link: "Link" }));
@@ -31,7 +33,7 @@ jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
 // eslint-disable-next-line import/first
 import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
 
-beforeEach(() => { mockReplace.mockClear(); });
+beforeEach(() => { mockReplace.mockClear(); mockStandalone = false; });
 
 it("refuses an edit on the phone layout and goes back to My Valuations", async () => {
   mockDesk = false;
@@ -43,7 +45,15 @@ it("refuses an edit on the phone layout and goes back to My Valuations", async (
   expect(mockReplace).toHaveBeenCalledWith("/submissions");
 });
 
-it("still edits on the desktop layout", async () => {
+it("refuses an edit in the home-screen web app even at desktop width", async () => {
+  mockDesk = true;
+  mockStandalone = true;
+  await render(<SubmitRedesign />);
+  expect(screen.getByTestId("submit-edit-computer-only")).toBeTruthy();
+  expect(screen.queryByTestId("submit-desktop")).toBeNull();
+});
+
+it("still edits on the desktop layout in a browser", async () => {
   mockDesk = true;
   await render(<SubmitRedesign />);
   expect(screen.queryByTestId("submit-edit-computer-only")).toBeNull();
