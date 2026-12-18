@@ -285,9 +285,12 @@ async def _window_members(current, ids, tab, scope, *, pictures=False, first_pic
     mine = {"agent_user_id": current["id"], "submission_id": {"$in": ids}}
     offer_fields = {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "created_at": 1,
                     "updated_at": 1, "status": 1}
-    offers = {c["submission_id"]: c for c in await db.cover_offers.find(mine, offer_fields).to_list(len(ids))}
-    hidden = {d["submission_id"]: d.get("declined_at") for d in await db.cover_declines.find(
-        mine, {"_id": 0, "submission_id": 1, "declined_at": 1}).to_list(len(ids))}
+    # One snapshot for both decisions. Filter on the agent, but never add that ID to the card.
+    placed, skipped = await docstore.read_together(
+        db, [("cover_offers", mine), ("cover_declines", mine)],
+        projections=[offer_fields, {"_id": 0, "submission_id": 1, "declined_at": 1}])
+    offers = {c["submission_id"]: c for c in placed[:len(ids)]}
+    hidden = {d["submission_id"]: d.get("declined_at") for d in skipped[:len(ids)]}
     fields = _DASHBOARD_FIELDS if dashboard else _THUMB_FIELDS if pictures else _WINDOW_FIELDS
     # The indexed unique-ID reader rejects duplicate/ambiguous legacy records.
     async with docstore._acquire(await db.submissions._conn_pool()) as conn:

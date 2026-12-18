@@ -351,7 +351,7 @@ def _cover_activity(last: dict, total: int) -> str:
     return "updated"
 
 
-async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False) -> None:
+async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False, dashboard: bool = False) -> None:
     """Attach `highest_cover_zar` + `cover_count` to each submission in place.
 
     Runs a single aggregation over the `cover_offers` collection so listing
@@ -370,30 +370,41 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False)
     #   top_cover_*: the cover a sale can go to now, active, highest price first, then the earliest placed, then id,
     #     so the pick is stable; open_cover_count counts those (covers have no timer, #454);
     #   deal_buyer_name: who a recorded sale went to.
-    rows = await db.cover_offers.find(
-        {"submission_id": {"$in": ids}},
-        {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "agent_user_id": 1, "status": 1, "updated_at": 1, "created_at": 1,
-         **({"last_price_change": 1, "declined_at": 1} if activity else {})},
-    ).to_list(None)
+    fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "status": 1}
+    if not dashboard:
+        fields.update(id=1, agent_user_id=1, updated_at=1, created_at=1)
+        if activity:
+            fields.update(last_price_change=1, declined_at=1)
+    rows = await db.cover_offers.find({"submission_id": {"$in": ids}}, fields).to_list(None)
     order = lambda c: (-(c.get("price_zar") or 0), c.get("updated_at") or c.get("created_at") or "", c.get("id") or "")  # noqa: E731
     by_sub: dict[str, list] = {}
     for c in rows:
         by_sub.setdefault(c["submission_id"], []).append(c)
     agent_ids = list({c.get("agent_user_id") for c in rows if c.get("agent_user_id")})
     names = {}
-    for u in await db.users.find({"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1}).to_list(len(agent_ids) or 1):
-        info = u.get("dealer_info") or {}
-        names[u["id"]] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None
+    if agent_ids:
+        for u in await db.users.find({"id": {"$in": agent_ids}}, {"_id": 0, "id": 1, "dealer_info": 1}).to_list(len(agent_ids)):
+            info = u.get("dealer_info") or {}
+            names[u["id"]] = f"{info.get('first_name') or ''} {info.get('last_name') or ''}".strip() or None
     for s in subs:
-        covers = sorted(by_sub.get(s.get("id"), []), key=order)
+        covers = by_sub.get(s.get("id"), [])
+        if not dashboard:
+            covers.sort(key=order)
         open_ = [c for c in covers if (c.get("status") or "active") == "active"]
+        s["cover_count"] = len(covers)
+        s["open_cover_count"] = len(open_)
+        s["feed_until"] = feed_until(s)
+        s["can_place_cover"] = open_for_cover(s)
+        if dashboard:
+            # Follow-ups use only the amount. No agent identity or tie-break fields are needed.
+            top = min(open_, key=order, default=None)
+            s["top_cover_zar"] = top.get("price_zar") if top else None
+            continue
         standing = [c for c in covers if c.get("status") not in ("declined", "cancelled")]
         high, top = (standing or [None])[0], (open_ or [None])[0]
-        s["cover_count"] = len(covers)
         s["highest_cover_zar"] = high.get("price_zar") if high else None
         s["highest_cover_id"] = high.get("id") if high else None
         s["highest_cover_by"] = names.get(high.get("agent_user_id")) if high else None
-        s["open_cover_count"] = len(open_)
         s["top_cover_id"] = top.get("id") if top else None
         s["top_cover_zar"] = top.get("price_zar") if top else None
         s["top_cover_by"] = names.get(top.get("agent_user_id")) if top else None
@@ -413,8 +424,6 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False)
             s["last_cover_activity"] = _cover_activity(last, len(covers)) if last else None
         s["last_cover_by"] = names.get(last.get("agent_user_id")) if last else None
         s["last_cover_zar"] = last.get("price_zar") if last else None
-        s["feed_until"] = feed_until(s)
-        s["can_place_cover"] = open_for_cover(s)
         # Hoist the nested deal.dealer_offer_zar (a.k.a. "My Offer" on
         # the dealer side, "Dealer Offer" on the admin side) up to the
         # top level so list-card renderers don't need to walk the deal

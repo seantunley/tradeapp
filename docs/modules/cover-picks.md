@@ -10,6 +10,8 @@ The client requests 40 cards at a time. The server orders redo candidates and ap
 
 ## Reusing pictures across Home and Waiting (#1302)
 
+The membership check reads the agent’s offers and declines for the selected IDs together. The same visibility and deal checks apply to personalised pages, saved cars and thumbnail requests. Only the agent’s own projected offer fields can reach a card. Ranking and visit writes are unchanged.
+
 Home Worklist uses the waiting and given thumbnail groups shared with Give Cover. The dashboard uses text rows and skips the image groups, saved IDs and preference reads. Its first window keeps the default ordering and leaves the visit baseline unchanged. Personalised, saved, filtered and later pages keep the ordinary browsing path, even if a caller supplies the dashboard flag. Give Cover ranks, checks visibility and returns current rows on every visit before reusing a matching picture. A personalised visit still updates its own baseline and saved selections.
 
 

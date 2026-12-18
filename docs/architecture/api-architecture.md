@@ -851,6 +851,8 @@ In the Operations snapshot, `services` continues to report overall `background_j
 
 ## Dashboard windows (#1312)
 
+For the dealer’s own vehicles, [My Submissions](../../backend/routes/submissions.py) accepts `GET /api/submissions/my?dashboard=1` (#1302). The normal authenticated scope and list version apply. Home receives the usual envelope and ordered rows with vehicle identity, search fields, status, dates, deal outcome and offer inputs, cover counts, highest open amount and feed eligibility. It skips images, estimates, recon detail and agent names. Requests for activity, worklist facets, a limit, a nonzero offset or a specific outcome retain the full contract. An older API safely returns full rows.
+
 [Cover routes](../../backend/routes/cover.py) accept `dashboard=1` on the first ordinary window for `GET /api/cover/submissions` with `worklist=1` and `GET /api/cover/mine`. The client asks for 40 rows. The existing maximum is 60. The compact response has `submissions`, `change_version` and `truncated`. It omits totals, continuation offsets, filter choices, pictures and saved selections. A truncated result is a lower bound. Personalised visits, searches, explicit sorts and subsequent windows keep the full protocol. Old clients omit the flag and old servers return a compatible superset.
 
 Both reads require cover-agent permission. Candidate selection precedes a fresh dealership, offer and deal check. The extra candidate is only a truncation signal. No rejected row is replaced or exposed. [Window tests](../../backend/tests_docstore/test_give_cover_lists.py) compare ordered rows with the ordinary responses and check that anonymous and non-agent access still fail.

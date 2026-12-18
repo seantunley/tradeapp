@@ -397,11 +397,19 @@ async def prepare(db: "Database", names) -> None:
         await db[name]._conn_pool()
 
 
-async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[list[dict]]:
+async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
+                        projections: list[dict | None] | None = None) -> list[list[dict]]:
     """The documents matching each (collection, filter), all read in ONE SQL statement, so every list reflects the
     same committed state: PostgreSQL gives a statement one snapshot, even at READ COMMITTED. It runs on the caller's
     transaction connection when there is one, so it never needs a second connection (#37 RR-22). As everywhere,
-    SQL only narrows the rows; every document is re-checked with Mongo semantics in Python."""
+    SQL only narrows the rows; every document is re-checked with Mongo semantics in Python.
+    Optional projections follow the same order as reads. Keep filter inputs until after the recheck."""
+    if projections is None:
+        projections = [None] * len(reads)
+    if len(projections) != len(reads):
+        raise ValueError("Provide one projection per read")
+    if not reads:
+        return []
     colls = [db[name] for name, _ in reads]
     for c in colls:
         pool = await c._conn_pool()
@@ -409,14 +417,17 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]]) -> list[l
     parts = []
     for i, (c, (_, flt)) in enumerate(zip(colls, reads)):
         where = w.filter(flt)
-        parts.append(f"SELECT {i} AS part, seq, raw FROM {c._tbl}" + (f" WHERE {where}" if where else ""))
+        col = _read_col(projections[i], flt, None, w.args, c._flags_tbl) if projections[i] is not None else "raw"
+        parts.append(f"SELECT {i} AS part, seq, {col} FROM {c._tbl}" + (f" WHERE {where}" if where else ""))
     async with _acquire(pool) as conn:
         rows = await conn.fetch(" UNION ALL ".join(parts) + " ORDER BY part, seq", *w.args)
+    filters = [_for_recheck(flt) for _, flt in reads]
     out: list[list[dict]] = [[] for _ in reads]
     for r in rows:
+        part = r["part"]
         d = _load(r["raw"])
-        if _match(d, reads[r["part"]][1]):
-            out[r["part"]].append(d)
+        if _match(d, filters[part]):
+            out[part].append(_project(d, projections[part]))
     return out
 
 

@@ -183,6 +183,8 @@ The submissions list reads smaller sorted batches for views that include thumbna
 
 ## Coordination and durable records (#1304)
 
+Home reads the dealer’s scoped `submissions` and the corresponding `cover_offers` without looking up agent names (#1302). For agent windows, `cover_offers` and `cover_declines` are filtered by agent and submission IDs in one statement. Both reads remove the agent ID before returning the projected results. This changes no stored fields, indexes, grants or retention periods.
+
 No new collection is needed. `notify_outbox` owns pending deliveries and leases. `operations_settings` owns source switches. `submissions`, `cover_offers` and `cover_declines` supply the paged worklist. Shared rate counters, change signals, market leases and public observations expire outside PostgreSQL. Rebuilding a cache cannot replace a committed delivery or a stored report.
 
 ## Market observation table (#1306)

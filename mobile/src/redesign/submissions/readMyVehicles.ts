@@ -1,10 +1,11 @@
-import { committedWriteVersion } from "@/src/api";
+import { apiFetch, committedWriteVersion } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { readDealerList } from "./listThumbnails";
 import type { Filter, Row } from "./board";
 import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 
 export const VEHICLES = "/api/submissions/my?cover_activity=1";
+export const DASHBOARD_VEHICLES = "/api/submissions/my?dashboard=1";
 type VehicleList = { submissions: Row[]; truncated: boolean; changeVersion?: string | null;
   facets?: Record<Filter, number>; next?: number | null };
 type Flight = { path: string; generation: number; writeVersion: number; controller: AbortController; readers: number; result: Promise<VehicleList> };
@@ -23,8 +24,11 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean, path = V
     current.generation !== generation || current.writeVersion !== committedWriteVersion || !automatic) {
     const controller = new AbortController();
     const unsubscribe = subscribeAuthGeneration(() => controller.abort());
-    // Current covers needs the latest price-event label (#902). Older servers ignore this optional query.
-    const result = readDealerList(path, "front_photo", controller.signal)
+    // The text-only dashboard has no thumbnail keys to send or reconcile.
+    const request = path === DASHBOARD_VEHICLES
+      ? apiFetch(path, { signal: controller.signal, generation })
+      : readDealerList(path, "front_photo", controller.signal);
+    const result = request
       .then(response => ({ submissions: Array.isArray(response) ? response : response?.submissions ?? [],
         truncated: !!response?.truncated, changeVersion: response?.change_version,
         ...(response?.facets ? { facets: response.facets, next: response.next_offset ?? null } : {}) }))
