@@ -1,6 +1,6 @@
 /** Step 3 Condition & photos (app.js vSubmit step 3): Overall, the four areas, the six photos, paint work, accident damage and body panels. */
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { ACCIDENT_DAMAGE_OPTIONS, PAINT_QUALITY_OPTIONS, PHOTO_ORDER } from "@/src/features/submit/options";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -72,6 +72,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
         </>
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
+        {Platform.OS === "web" ? <Text style={[TYPE.textSm, { color: C.sand }]}>{touch ? "Turn your phone sideways for each photo. Keep the vehicle in focus and well lit." : "Choose landscape photos that are clear and well lit."}</Text> : null}
         <Grid cols={cols === 1 ? 3 : 6} gap={10}>
           {PHOTO_ORDER.map(({ key }) => {
             const uri = vm.photos[key];
