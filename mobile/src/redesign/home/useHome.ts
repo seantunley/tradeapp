@@ -13,7 +13,7 @@ import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { storage } from "@/src/utils/storage";
 import { type Cover } from "../vehicle/model";
 import { useScopedLoad } from "../useScopedLoad";
-import { readMyVehicles } from "../submissions/readMyVehicles";
+import { DASHBOARD_VEHICLES, readMyVehicles } from "../submissions/readMyVehicles";
 import { readDealerList } from "../submissions/listThumbnails";
 import { measurePhase } from "@/src/utils/performancePhases";
 import { readyCars, todo, type Row } from "./model";
@@ -120,7 +120,9 @@ export function useHome(worklist = true) {
       (error: unknown) => ({ value: null, error })) : null;
     // Only the owner list determines the bounded amount batch. It can overlap the giving queue.
     // Settle an early failure even if another core request fails first. All reads share cancellation.
-    const owned = readMyVehicles(signal, auto).then(mineR => {
+    // Worklist keeps the full activity and photo contract. A full read can satisfy
+    // Home, but readMyVehicles never lets the smaller response fill a full list.
+    const owned = readMyVehicles(signal, auto, worklist ? undefined : DASHBOARD_VEHICLES).then(mineR => {
       if (signal.aborted) throw new Error("Cancelled");
       const mine = list(mineR).filter((s) => !s.retracted);
       // The dashboard can count the dealer's own cars independently. Never

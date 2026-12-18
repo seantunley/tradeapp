@@ -56,7 +56,7 @@ import notifications
 from core.tenancy import dealership_scope, in_scope, owns, visible_dealerships, write_guard
 from core.dealerships import ALL_REFUSED
 from core.notifications import send_push_gated
-from core.stored_documents import submissions_with_trust_report
+from core.stored_documents import TRUST_REPORT_KINDS, submissions_with_trust_report
 from core.util import now_utc
 from core.desk_cover_activity import cover_activity as desk_offer_activity
 from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
@@ -206,23 +206,26 @@ async def _list_cards(subs: list) -> dict:
     if not subs:
         return {}
     ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
-    province = {d["id"]: d.get("province") for d in await db.dealerships.find(
-        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "province": 1}).to_list(len(ids) or 1)}
     sub_ids = [s["id"] for s in subs]
+    # Only authorised cars reach this point. Read report presence with the seller
+    # provinces. Keep the same owner-only test as submissions_with_trust_report.
+    dealers, reports = await docstore.read_together(
+        db, [("dealerships", {"id": {"$in": ids}}),
+             ("stored_documents", {"submission_id": {"$in": sub_ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)},
+                                   "audience": "owner"})],
+        projections=[{"_id": 0, "id": 1, "province": 1}, {"_id": 0, "submission_id": 1}])
+    province = {d["id"]: d.get("province") for d in dealers[:len(ids) or 1]}
+    with_report = {row["submission_id"] for row in reports}
     card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
                    for s in subs]
 
-    async def facts():
-        # Serial database reads, even inside an existing transaction. Only sanitising the pictures runs alongside.
-        return await submissions_with_trust_report(sub_ids), await _standing_counts(sub_ids)
-
-    cards, metadata = await asyncio.gather(cover_view.list_cards(card_inputs), facts(), return_exceptions=True)
+    cards, standing = await asyncio.gather(cover_view.list_cards(card_inputs), _standing_counts(sub_ids),
+                                          return_exceptions=True)
     # Both jobs have finished. Propagate the original failure rather than serving partial cards.
-    if isinstance(metadata, BaseException):
-        raise metadata
+    if isinstance(standing, BaseException):
+        raise standing
     if isinstance(cards, BaseException):
         raise cards
-    with_report, standing = metadata
     return {s["id"]: {**card,
                       **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing.get(s["id"], 0),
                       "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
@@ -251,6 +254,11 @@ def _iso(value) -> Optional[str]:
 
 async def _visit_baseline(user: dict, visiting: bool) -> Optional[str]:
     if not visiting:
+        return _iso(user.get("cover_visit_prev"))
+    # Authentication read this user for the current request. While the last visit
+    # is recent no client can advance it. At the boundary always lock and reread.
+    recent = _visit_time(user.get("cover_visit_last"))
+    if recent and "cover_visit_prev" in user and timedelta(0) <= datetime.now(timezone.utc) - recent < VISIT_GAP:
         return _iso(user.get("cover_visit_prev"))
     # Two clients opening Give cover together: the second waits, then sees the first one's visit as recent, so both
     # get the same baseline and the visit before is kept.
@@ -285,23 +293,17 @@ async def _window_members(current, ids, tab, scope, *, pictures=False, first_pic
     mine = {"agent_user_id": current["id"], "submission_id": {"$in": ids}}
     offer_fields = {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "created_at": 1,
                     "updated_at": 1, "status": 1}
-    offers = {c["submission_id"]: c for c in await db.cover_offers.find(mine, offer_fields).to_list(len(ids))}
-    hidden = {d["submission_id"]: d.get("declined_at") for d in await db.cover_declines.find(
-        mine, {"_id": 0, "submission_id": 1, "declined_at": 1}).to_list(len(ids))}
+    # One snapshot for both decisions. Filter on the agent, but never add that ID to the card.
+    placed, skipped = await docstore.read_together(
+        db, [("cover_offers", mine), ("cover_declines", mine)],
+        projections=[offer_fields, {"_id": 0, "submission_id": 1, "declined_at": 1}])
+    offers = {c["submission_id"]: c for c in placed[:len(ids)]}
+    hidden = {d["submission_id"]: d.get("declined_at") for d in skipped[:len(ids)]}
     fields = _DASHBOARD_FIELDS if dashboard else _THUMB_FIELDS if pictures else _WINDOW_FIELDS
     # The indexed unique-ID reader rejects duplicate/ambiguous legacy records.
     async with docstore._acquire(await db.submissions._conn_pool()) as conn:
         requests = [{"submission_id": i} for i in ids]
-        # Keep the ordinary projection for the other 39. Run both indexed reads on
-        # the same connection and apply the same visibility checks below.
-        if first_picture:
-            cars = await _history_cars(conn, requests[:1], _LIST_FIELDS)
-            for car in cars:
-                if not _small_preview(car.get("thumbnail")):
-                    car.pop("thumbnail", None)
-            cars.extend(await _history_cars(conn, requests[1:], fields))
-        else:
-            cars = await _history_cars(conn, requests, fields)
+        cars = await _history_cars(conn, requests, fields, preview_id=ids[0] if first_picture else None)
     by_id = {s["id"]: s for s in cars}
     visible, extras = [], {}
     for sid in ids:
@@ -364,6 +366,12 @@ def _small_preview(value):
     return isinstance(value, str) and 0 < len(value) <= 128 * 1024
 
 
+async def _saved_ids(user_id):
+    cursor = db.saved_cars.find({"user_id": user_id}, {"_id": 0, "submission_id": 1})
+    rows = await cursor.sort("saved_at", -1).limit(MAX_SAVED_CARS).to_text_page()
+    return [r["submission_id"] for r in rows]
+
+
 async def _window(current, tab, size, start, *, visit=False, picks=None, learned=None, saved_only=False, browse=None,
                   first_picture=False):
     scope = list(await dealership_scope(current) or [])
@@ -373,9 +381,7 @@ async def _window(current, tab, size, start, *, visit=False, picks=None, learned
     meta = {"last_visit_at": _iso(since)}
     saved = []
     if tab == "waiting":
-        saved = list(dict.fromkeys(r["submission_id"] for r in await db.saved_cars.find(
-            {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort(
-            "saved_at", -1).limit(MAX_SAVED_CARS).to_list(MAX_SAVED_CARS)))
+        saved = list(dict.fromkeys(await _saved_ids(current["id"])))
         meta["saved_ids"] = saved
     if saved_only:
         tab = "saved"
@@ -729,8 +735,7 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     if desk:  # feed preview never updates visits or decline records
         return {"submissions": rows, "truncated": truncated}
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
-    saved_ids = [r["submission_id"] for r in await db.saved_cars.find(
-        {"user_id": current["id"]}, {"_id": 0, "submission_id": 1}).sort("saved_at", -1).limit(MAX_SAVED_CARS).to_list(MAX_SAVED_CARS)]
+    saved_ids = await _saved_ids(current["id"])
     return {"submissions": rows, "truncated": truncated, "limit": WAITING_CAP,
             "last_visit_at": await _visit_baseline(current, visit), "saved_ids": saved_ids}
 
@@ -1170,7 +1175,7 @@ async def _history_offers(conn, agent: str, offset: int, count: int, fields: dic
     return [docstore._project(d, fields) for d in page if d.get("agent_user_id") == agent]
 
 
-async def _history_cars(conn, offers: list, fields: dict) -> list:
+async def _history_cars(conn, offers: list, fields: dict, *, preview_id: str | None = None) -> list:
     """One bounded lookup using submissions.uniq_id. A non-scalar or duplicated id cannot identify a car."""
     wanted = {sid for c in offers if isinstance((sid := c.get("submission_id")), str) and sid and "\x00" not in sid}
     if not wanted:
@@ -1178,14 +1183,27 @@ async def _history_cars(conn, offers: list, fields: dict) -> list:
     cars = db.submissions
     args = [sorted(wanted)]
     col = docstore._read_col(fields, {"id": None}, None, args, cars._flags_tbl)
+    if preview_id is not None:
+        # Use the requested ID, never the first surviving row. The two expressions
+        # share the same lossless fallback. No other card requests image bytes.
+        preview = docstore._read_col(_LIST_FIELDS, {"id": None}, None, args, cars._flags_tbl)
+        args.append(preview_id)
+        col = (f"CASE WHEN doc #>> '{{id}}' = ${len(args)}::text THEN (SELECT {preview}) "
+               f"ELSE (SELECT {col}) END AS raw")
     # Match the exact partial expression of the required uniqueness index. Group only the selected candidates
     # for older stores without that constraint. Array ids never qualify, even if one element matches.
     rows = await conn.fetch(
         f"SELECT {col} FROM (SELECT *, count(*) OVER (PARTITION BY doc #>> '{{id}}') AS copies "
         f"FROM {cars._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
         "WHERE copies = 1", *args)
-    return [docstore._project(d, fields) for d in (docstore._load(r["raw"]) for r in rows)
-            if isinstance(d.get("id"), str) and d["id"] in wanted]
+    result = []
+    for row in rows:
+        car = docstore._load(row["raw"])
+        sid = car.get("id")
+        if isinstance(sid, str) and sid in wanted:
+            picture = sid == preview_id and _small_preview(car.get("thumbnail"))
+            result.append(docstore._project(car, _LIST_FIELDS if picture else fields))
+    return result
 
 
 def _activity_cards(cars: list) -> dict:

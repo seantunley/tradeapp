@@ -2,6 +2,8 @@
 
 ## First picture on the phone (#1312)
 
+The preview uses the same vehicle query as the rest of the window. If the first candidate is no longer eligible, another candidate cannot inherit the preview. The agent’s saved vehicles keep their existing order and cap. A recent visit uses the current request’s authenticated visit timestamps, so repeated opens preserve the same New filter without another transaction.
+
 The first candidate is chosen after ranking. A phone browser or installed web app can request its thumbnail with the visit. Data saver and reported 2G connections keep the separate mounted reads. A rejected first candidate does not promote another picture into the response. The next visible row requests its own checked thumbnail. Changing the active dealership, session or preferences discards the phone's handoff.
 
 ## Paging the personalised feed (#1304)
@@ -9,6 +11,8 @@ The first candidate is chosen after ranking. A phone browser or installed web ap
 The client requests 40 cards at a time. The server orders redo candidates and applies the user's preferences before selecting IDs, then checks current eligibility and visibility. Additional pages use the returned offset. PostgreSQL filters and sorts the eligible set before paging. The same query returns facet choices, totals and fresh counts. Recommendation badges use the loaded cards. A saved-only read retrieves eligible favourites outside the first pages. The new protocol requests thumbnails separately for mounted cards. The older inline protocol remains available to earlier builds.
 
 ## Reusing pictures across Home and Waiting (#1302)
+
+The membership check reads the agent’s offers and declines for the selected IDs together. The same visibility and deal checks apply to personalised pages, saved cars and thumbnail requests. Only the agent’s own projected offer fields can reach a card. Ranking and visit writes are unchanged.
 
 Home Worklist uses the waiting and given thumbnail groups shared with Give Cover. The dashboard uses text rows and skips the image groups, saved IDs and preference reads. Its first window keeps the default ordering and leaves the visit baseline unchanged. Personalised, saved, filtered and later pages keep the ordinary browsing path, even if a caller supplies the dashboard flag. Give Cover ranks, checks visibility and returns current rows on every visit before reusing a matching picture. A personalised visit still updates its own baseline and saved selections.
 
