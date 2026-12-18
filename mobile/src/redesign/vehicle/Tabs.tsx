@@ -162,14 +162,14 @@ export function HistoryTab({ history }: { history: any[] }) {
 }
 
 /** Condition & recon on the vehicle page. No edit buttons (owner, 18 Dec 2026, #1330); a car loaded as "Vehicle unseen" shows
- *  only "Subject to view". */
+ *  only "Subject to View". */
 export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
   const edited = photoSubId && x.sub?.condition_edited_at && !x.sub.unseen;
   return <>
     {heading}
     {edited ? <Text style={s.editNote}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}
-    {x.sub?.unseen ? <Text style={s.unseen} testID="recon-unseen">Subject to view</Text> : (
+    {x.sub?.unseen ? <Text style={s.unseen} testID="recon-unseen">Subject to View</Text> : (
       <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
         service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
         panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}

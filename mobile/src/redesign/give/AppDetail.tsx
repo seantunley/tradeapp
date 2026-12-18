@@ -9,7 +9,7 @@ import { TrustReportButton } from "../TrustReportButton";
 import { Btn } from "../ui";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
-import { ConditionService, Identity, MileageIndicator, Recalls, Recon, TuValues } from "./DetailSections";
+import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
 import { Gallery } from "./OpenCar";
 import type { CarDetail } from "./useCarDetail";
@@ -141,11 +141,13 @@ export function AppDetail({
           <View>
             <Disclosure
               title="Condition & recon"
-              summary={[conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ")}
+              summary={sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ")}
               testID="condition-recon"
             >
-              <ConditionService sub={sub} compact section="condition" />
-              <Recon sub={sub} />
+              {sub.unseen ? <SubjectToView /> : <>
+                <ConditionService sub={sub} compact section="condition" />
+                <Recon sub={sub} />
+              </>}
             </Disclosure>
             <TrustReportButton
               block

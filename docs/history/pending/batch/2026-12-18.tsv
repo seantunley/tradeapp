@@ -1,4 +1,4 @@
 docs/architecture/testing-and-quality.md	| 2026-12-18 | {version} | Quick local check before every push (#1322). |
 docs/architecture/deployment-and-release.md	| 2026-12-18 | {version} | Run the raw-only backfill tests after parallel writers finish (#1327). |
 docs/architecture/testing-and-quality.md	| 2026-12-18 | {version} | Run the raw-only backfill tests after parallel writers finish (#1327). |
-docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Vehicle page Condition & recon: no edit buttons; unseen cars show only Subject to view (#1330). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Vehicle page Condition & recon: no edit buttons; unseen cars show only Subject to View (#1330). |

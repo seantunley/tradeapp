@@ -143,6 +143,7 @@ export function ConditionService({ sub, compact, section }: { sub: any; compact?
   const idx = SCALE.indexOf(cond);
   const rates = [["Cosmetic", sub?.cosmetic_condition], ["Interior", sub?.interior_condition],
     ["Mechanical", sub?.mechanical_condition], ["General", sub?.history_condition]];
+  if (sub?.unseen && section !== "service") return <SubjectToView compact={compact} title={section === "condition" ? "Condition" : "Condition & service"} />;
   if (compact) {
     const summary = conditionRows(sub, true, section);
     const title = section === "service" ? "Service & plans" : section === "condition" ? "Condition" : "Condition & service";
@@ -240,10 +241,17 @@ export function Recalls({ sub, compact }: { sub: any; compact?: boolean }) {
   );
 }
 
+/** A car loaded as "Vehicle unseen": its condition and recon sections hold only this (owner, 18 Dec 2026, #1330). */
+export function SubjectToView({ title, compact }: { title?: string; compact?: boolean }) {
+  const note = <Text style={[s.summaryText, s.summaryValue]} testID="subject-to-view">Subject to View</Text>;
+  return title ? <Section title={title} compact={compact} defaultOpen>{note}</Section> : note;  // no title: inside a section already
+}
+
 export function Recon({ sub, compact }: { sub: any; compact?: boolean }) {
   const t = useTokens();
   const items: any[] = sub?.reconditioning_items ?? [];
   const total = reconTotal(sub);
+  if (sub?.unseen) return <SubjectToView compact={compact} title={compact ? "Reconditioning" : "Reconditioning estimate"} />;
   return (
     <Section title={compact ? "Reconditioning" : "Reconditioning estimate"} compact={compact}
       right={!compact ? <Text style={[heading(600), { fontSize: 18, color: t.text }]}>{rand(total)}</Text> : undefined}>

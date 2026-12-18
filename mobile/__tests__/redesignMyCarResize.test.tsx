@@ -567,14 +567,14 @@ describe("Condition & recon panel (#1330)", () => {
     expect(screen.queryByText("Edit condition")).toBeNull();
   });
 
-  it.each([true, false])("shows only Subject to view for an unseen car (desktop %s)", async (desk) => {
+  it.each([true, false])("shows only Subject to View for an unseen car (desktop %s)", async (desk) => {
     mockDesk = desk;
     await render(<VehicleRedesign view={owned({ unseen: true })} />);
     if (!desk) {
-      expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Subject to view$/);
+      expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Subject to View$/);
       await fireEvent.press(screen.getByTestId("tab-recon"));
     }
-    expect(screen.getByTestId("recon-unseen")).toHaveTextContent("Subject to view");
+    expect(screen.getByTestId("recon-unseen")).toHaveTextContent("Subject to View");
     for (const gone of ["Recon estimate", "Extras fitted", "Tyres"]) expect(screen.queryByText(gone)).toBeNull();
     expect(screen.queryByTestId("view-body-panels")).toBeNull();
   });

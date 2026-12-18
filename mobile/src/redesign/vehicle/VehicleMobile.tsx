@@ -99,7 +99,7 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
           <SiteButtons sites={x.market} onOpen={site => x.openListings(site.site)} />
         </Disclosure>
         <Disclosure title="Condition & recon" testID="tab-recon"
-          summary={x.sub?.unseen ? "Subject to view" : [x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}>
+          summary={x.sub?.unseen ? "Subject to View" : [x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}>
           <VehicleRecon x={x} />
         </Disclosure>
         <Disclosure title="Photos" testID="tab-photos" summary={`${photoCount} photo${photoCount === 1 ? "" : "s"}`}>
