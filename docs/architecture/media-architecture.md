@@ -220,3 +220,23 @@ Image decodes, photo transformations and profile checks use the image executor. 
 | 2026-12-17 | 3.16 | List photo is Front Quarter first, with a one-time refresh (#1275). Only this section was checked. |
 | 2026-12-17 | 3.17 | A car moved after the list photo run is recorded gets its Front Quarter list photo (#1277 review). Only this section was checked. |
 | 2026-12-17 | 3.18 | The list photo run resumes from a checkpoint and retries only failed cars (#1277 review). Only this section was checked. |
+
+
+### On-device standard vehicle photo quality (#1347)
+
+Proposed code change: [photo quality](../../mobile/src/features/submit/photoQuality.ts) is invoked by [the shared submission hook](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx) after the existing compression step and before slot mutation or staging. Applies to newly picked front quarter, front, driver side, passenger side, rear and interior photos on web and installed PWA (camera and gallery/file selection). No changes to previously saved photos, licence discs, damage/panel and recon evidence, documents, profile photos or native app flows.
+
+```mermaid
+flowchart TD
+  Pick[Camera or gallery] --> Compress[Existing local compression]
+  Compress --> Scope{Session and form current}
+  Scope -->|Yes| Decode[Decode displayed JPEG]
+  Scope -->|No| Discard[Discard]
+  Decode --> Check[Dimensions and bounded pixel sample]
+  Check -->|Rejected| Dialog[Themed retake guidance]
+  Check -->|Accepted| Current{Session and form current}
+  Current -->|No| Discard
+  Current -->|Yes| Stage[Update slot and background upload]
+```
+
+Initial thresholds: width must exceed height, minimum 800 x 480 pixels, sample long edge 160 pixels, severe dark/bright exposure based on luminance mean and pixel distribution, and low detail based on Laplacian energy and gradient. A decode failure or 5-second decode timeout refuses the selection. Browser decoding uses displayed orientation (including EXIF when the existing compressor falls back to an original). No automatic rotation or crop to disguise a portrait capture. No AI/provider request, additional transfer, persistence or API contract change; additional local decode plus at most 25,600 sampled pixels, not on navigation or server request paths. No actual phone timings or field false-positive rates measured yet; calibrate with varied vehicle colours, interiors, lighting, real iOS/Android camera/gallery EXIF cases and compare selection-to-preview latency before release. Synthetic cases in [photoQuality.test.ts](../../mobile/__tests__/photoQuality.test.ts) cover the deterministic thresholds. Heuristics cannot determine vehicle identity, framing or angle and are not a server-side enforcement/security guarantee.
