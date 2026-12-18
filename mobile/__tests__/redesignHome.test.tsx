@@ -163,7 +163,7 @@ describe("Home model", () => {
 async function answer(mine: number, queue: number, cut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
-    batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
+    batch.forEach((p) => p.resolve(["/api/submissions/my?cover_activity=1", "/api/submissions/my?dashboard=1"].includes(p.path)
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
       : p.path.startsWith("/api/cover/submissions?worklist=1&window=40") ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
         : p.path.startsWith("/api/cover/mine?window=40") ? { submissions: [] } : { covers: [] }));
@@ -573,6 +573,8 @@ describe("Home dashboard", () => {
 
   it("shows reviews and current-month statuses without reading the received batch", async () => {
     await render(<HomeRedesign />);
+    expect(mockPending.filter(p => p.path.startsWith("/api/submissions/my")).map(p => p.path))
+      .toEqual(["/api/submissions/my?dashboard=1"]);
     expect(mockPending.map(p => p.path).filter(path => path.includes("window=")).sort()).toEqual([
       "/api/cover/mine?window=40&dashboard=1", "/api/cover/submissions?worklist=1&window=40&dashboard=1",
     ]);

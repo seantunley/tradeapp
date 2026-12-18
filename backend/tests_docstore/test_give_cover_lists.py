@@ -452,6 +452,201 @@ def test_cover_list_keeps_active_first_and_counts_beyond_the_page(monkeypatch):
     assert [row["price_zar"] for row in body["covers"]] == list(range(204, 104, -1))
 
 
+def test_recent_visit_uses_request_user_and_expired_clients_share_a_baseline(monkeypatch):
+    import docstore
+    from routes import cover
+
+    async def scenario(api, tokens, db):
+        old = _naive(timedelta(hours=2))
+        user = {"id": "visit-test", "cover_visit_last": old, "cover_visit_prev": None}
+        await db.users.insert_one(user.copy())
+        expected = datetime.fromisoformat(old).replace(tzinfo=timezone.utc).isoformat()
+        both = await asyncio.gather(*(cover._visit_baseline(user, True) for _ in range(2)))
+        assert both == [expected, expected]
+        current = await db.users.find_one({"id": user["id"]})
+
+        def unexpected(*args, **kwargs):
+            raise AssertionError("A recent visit acquired another transaction")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(docstore, "transaction", unexpected)
+            assert await cover._visit_baseline(current, True) == expected
+            assert await cover._visit_baseline({**current, "cover_visit_last": _naive(timedelta(minutes=5))}, True) == expected
+        # Missing or malformed timestamps must still use the locked database answer.
+        assert await cover._visit_baseline({"id": user["id"], "cover_visit_last": "?"}, True) == expected
+
+    run(monkeypatch, scenario)
+
+
+def test_bounded_text_page_orders_all_candidates_and_rechecks_legacy_values(monkeypatch):
+    import docstore
+
+    async def scenario(api, tokens, db):
+        saved = db.saved_cars
+        await saved.insert_many([
+            {"user_id": "sort-test", "submission_id": sid, "saved_at": stamp, "private": True}
+            for sid, stamp in [("z", "2026"), ("a", "2026"), ("b", None), ("c", "2025")]])
+        await saved.insert_one({"user_id": "elsewhere", "submission_id": "hidden", "saved_at": "2027"})
+
+        def page():
+            return saved.find({"user_id": "sort-test"}, {"_id": 0, "submission_id": 1}).sort(
+                [("saved_at", -1), ("submission_id", 1)]).limit(2)
+
+        def unexpected(*args, **kwargs):
+            raise AssertionError("An ordinary text page needed a second sort")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(docstore.Collection, "_sorted_matches", unexpected)
+            cursor = page()
+            assert await cursor.to_text_page() == [{"submission_id": "a"}, {"submission_id": "z"}]
+            assert await cursor.to_list(None) == []
+        # A legacy array could sort into the first page even when its text representation would not.
+        await saved.insert_one({"user_id": "sort-test", "submission_id": "array", "saved_at": ["2028"]})
+        assert await page().to_text_page() == await page().to_list(None)
+        await saved.insert_one({"user_id": "sort-test\x00", "submission_id": "other", "saved_at": "2029"})
+        assert await page().to_text_page() == [{"submission_id": "array"}, {"submission_id": "a"}]
+
+    run(monkeypatch, scenario)
+
+
+def test_window_preview_and_card_metadata_do_not_cross_candidates(monkeypatch):
+    from routes import cover
+
+    async def scenario(api, tokens, db):
+        base = {"dealership_id": "DB", "status": "pending", "created_at": RECENT, "thumbnail": "candidate"}
+        await db.submissions.insert_many([{**base, "id": "preview-a"}, {**base, "id": "preview-b"}])
+        await db.stored_documents.insert_many([
+            {"submission_id": "preview-a", "audience": "agent:ua", "kind": "valuation"},
+            {"submission_id": "preview-a", "audience": "owner", "kind": "report:other"},
+            {"submission_id": "preview-b", "audience": "owner", "kind": "valuation:dealer-file"}])
+        ids = ["preview-b", "preview-a"]
+        agent = {"id": "ua"}
+        cars, _ = await cover._window_members(agent, ids, "waiting", ["DA"], first_picture=True)
+        assert [c.get("thumbnail") for c in cars] == ["candidate", None]
+        cards = await cover._list_cards(cars)
+        assert cards["preview-b"]["has_trust_report"] and not cards["preview-a"]["has_trust_report"]
+        await db.submissions.update_one({"id": "preview-b"}, {"$set": {"dealership_id": "DA"}})
+        cars, _ = await cover._window_members(agent, ids, "waiting", ["DA"], first_picture=True)
+        assert [c["id"] for c in cars] == ["preview-a"] and "thumbnail" not in cars[0]
+
+    run(monkeypatch, scenario)
+
+
+def test_owner_totals_and_lossless_fallback_match_full_cover_rows(monkeypatch):
+    from core import deals
+
+    async def scenario(api, tokens, db):
+        await db.cover_offers.insert_many([
+            {"id": f"summary-{i}", "submission_id": sid, "agent_user_id": f"agent-{i}", "price_zar": price,
+             **({"status": status} if status is not None else {})}
+            for i, (sid, status, price) in enumerate([
+                ("summary", None, 67000), ("summary", "active", 81000.50), ("summary", "", 81000),
+                ("summary", "declined", 90000), ("summary", "cancelled", 91000), ("outside", "active", 99999),
+                ("closed", "accepted", 86000)])])
+        ids = ["summary", "closed", "empty"]
+        assert await deals._dashboard_cover_totals(ids) == {"summary": (5, 3, 81000.5), "closed": (1, 0, None)}
+        # The stored JSONB shadow can lose NUL characters. Never add a neighbour's price to this summary.
+        await db.cover_offers.insert_one({"id": "legacy", "submission_id": "summary\x00", "price_zar": 999999})
+        assert await deals._dashboard_cover_totals(ids) is None
+        small = [{"id": sid} for sid in ids]
+        full = [car.copy() for car in small]
+        await deals._enrich_submissions_with_covers(small, dashboard=True)
+        await deals._enrich_submissions_with_covers(full)
+        assert small[0]["top_cover_zar"] == 81000.5
+        for row, original in zip(small, full, strict=True):
+            assert row == {key: original[key] for key in row}
+
+    run(monkeypatch, scenario)
+
+
+def test_dashboard_owner_rows_match_full_list_without_its_expensive_fields(monkeypatch):
+    import docstore
+    from core import value_estimate
+
+    async def scenario(api, tokens, db):
+        path = "/api/submissions/my"
+        owner = auth(tokens["b"])
+        base = {"dealership_id": "DB", "status": "priced", "created_at": RECENT, "license_plate": "CA 123456",
+                "thumbnail": "data:image/jpeg;base64," + "A" * 8000, "reconditioning_items": [{"amount_zar": 200}],
+                "vin": "WVWZZZ1KZAW000002", "reference": "TA-1", "make_name": "VW", "year": 2018, "mileage": 42000}
+        await db.submissions.insert_many([
+            {**base, "id": "live", "deal": {"dealer_offer_zar": 98000}, "feed_days": 7},
+            {**base, "id": "sold", "deal": {"done": True, "buyer": {"kind": "cover", "name": "Private"}, "sold_at": RECENT}},
+            {**base, "id": "other", "dealership_id": "DA"}, {**base, "id": "withdrawn", "retracted": True},
+            {**base, "id": "archived", "created_at": "2001-01-01T00:00:00Z"},
+        ])
+        await db.cover_offers.insert_many([
+            {"id": uid, "agent_user_id": uid, "submission_id": "live", "price_zar": price, "status": status, "created_at": RECENT}
+            for uid, price, status in [("ua", 85000, "active"), ("legacy", 90000, None), ("old", 125000, "declined")]])
+
+        async def get(query):
+            response = await api.get(path + query, headers=owner)
+            response.raise_for_status()
+            return response.json()
+
+        full = await get("?cover_activity=1")
+        for query in ("?dashboard=1&worklist=1", "?dashboard=1&cover_activity=1", "?dashboard=1&limit=1"):
+            assert "front_photo" in (await get(query))["submissions"][0]
+        assert (await api.get(path + "?dashboard=1")).status_code == 401
+        find = docstore.Collection.find
+
+        def projected(self, flt=None, projection=None, **kwargs):
+            if self.name == "submissions":
+                assert projection and not {"thumbnail", "market_values.inputs", "reconditioning_items"} & projection.keys()
+            if self.name == "cover_offers":
+                assert projection and "agent_user_id" not in projection
+            return find(self, flt, projection, **kwargs)
+
+        def unexpected(*args):
+            raise AssertionError("Dashboard calculated an unused value estimate")
+
+        monkeypatch.setattr(docstore.Collection, "find", projected)
+        monkeypatch.setattr(value_estimate, "estimate", unexpected)
+        small = await get("?dashboard=1")
+        rows = small.pop("submissions")
+        originals = full.pop("submissions")
+        assert small == full
+        assert {r["id"] for r in rows} == {"live", "sold", "sub-b"}
+        keys = ("id", "created_at", "reference", "year", "make_name", "vin", "mileage", "license_number", "status",
+                "cover_count", "open_cover_count", "top_cover_zar", "feed_until", "can_place_cover")
+        for row, original in zip(rows, originals, strict=True):
+            assert {k: row.get(k) for k in keys} == {k: original.get(k) for k in keys}
+            assert not row.keys() & {"front_photo", "value_estimate", "license_plate", "top_cover_by", "dealer_email"}
+        live = next(r for r in rows if r["id"] == "live")
+        assert live["top_cover_zar"] == 90000 and live["open_cover_count"] == 2 and live["cover_count"] == 3
+        assert live["deal"]["dealer_offer_zar"] == 98000
+        assert next(r for r in rows if r["id"] == "sold")["deal"] == {
+            "done": True, "buyer": {"kind": "cover"}, "sold_at": RECENT}
+        assert len(json.dumps(rows)) < len(json.dumps(originals)) / 2
+        # The lookahead row signals truncation but must never enter the response.
+        from routes import submissions
+        monkeypatch.setattr(submissions, "MY_CAP", 1)
+        capped = await get("?dashboard=1")
+        assert capped["submissions"] == rows[:1] and capped["truncated"] and capped["next_offset"] == 1
+
+    run(monkeypatch, scenario)
+
+
+def test_projected_membership_rechecks_agent_and_trims_raw_fallback(monkeypatch):
+    import docstore
+
+    async def scenario(api, tokens, db):
+        for table in ("cover_offers", "cover_declines"):
+            await db[table].insert_many([
+                {"id": agent, "agent_user_id": agent, "submission_id": "sub-b", "notes": "private\x00text"}
+                for agent in ("ua", "ua\x00", "ub")])
+        mine = {"agent_user_id": "ua", "submission_id": {"$in": ["sub-b"]}}
+        reads = [("cover_offers", mine), ("cover_declines", mine)]
+        results = await docstore.read_together(db, reads, projections=[
+            {"_id": 0, "id": 1}, {"_id": 0, "submission_id": 1}])
+        assert results == [[{"id": "ua"}], [{"submission_id": "sub-b"}]]
+        assert (await docstore.read_together(db, reads))[0][0]["notes"] == "private\x00text"
+        with pytest.raises(ValueError):
+            await docstore.read_together(db, reads, projections=[{}])
+
+    run(monkeypatch, scenario)
+
+
 def test_dashboard_windows_match_browse_without_card_enrichment(monkeypatch):
     import routes.cover as cover
 
