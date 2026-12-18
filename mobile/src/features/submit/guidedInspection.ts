@@ -25,7 +25,7 @@ export const INSPECTION_STAGES = [
 
 const ids = new Set(PANELS.map(([id]) => id));
 const own = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
-const maxCost = 50_000_000;
+const maxCost = 10_000_000;
 
 /** All-or-nothing validation. Missing optional fields stay missing; existing marks are never overwritten. */
 export function validateInspectionMarks(value: unknown): MarkedPanel[] {
@@ -49,11 +49,12 @@ export function validateInspectionMarks(value: unknown): MarkedPanel[] {
       mark.other = p.other.trim();
     }
     if (own(p, "recon_zar")) {
-      if (typeof p.recon_zar !== "number" || !Number.isFinite(p.recon_zar) || p.recon_zar < 0 || p.recon_zar > maxCost) throw new Error("Invalid repair cost");
+      if (typeof p.recon_zar !== "number" || !Number.isSafeInteger(p.recon_zar) || p.recon_zar < 0 || p.recon_zar > maxCost) throw new Error("Invalid repair cost");
+      if (p.recon_zar > 0 && [p.state, ...extra].includes("No issues found")) throw new Error("Conflicting repair cost");
       mark.recon_zar = p.recon_zar;
     }
     if (own(p, "tread_mm")) {
-      if (!panel.endsWith("_tyre") || typeof p.tread_mm !== "number" || !Number.isFinite(p.tread_mm) || p.tread_mm < 0 || p.tread_mm > TREAD_MAX) throw new Error("Invalid tread measurement");
+      if (!panel.endsWith("_tyre") || typeof p.tread_mm !== "number" || !Number.isFinite(p.tread_mm) || p.tread_mm < 0 || p.tread_mm > TREAD_MAX || Math.round(p.tread_mm * 10) / 10 !== p.tread_mm) throw new Error("Invalid tread measurement");
       mark.tread_mm = p.tread_mm;
     }
     return mark;
