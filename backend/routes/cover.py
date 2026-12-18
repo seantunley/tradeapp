@@ -792,7 +792,7 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
         raise HTTPException(403, "You cannot cover your own stock.")
     if not open_for_cover(sub) and not await db.cover_offers.find_one(
             {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
-        raise HTTPException(404, "This vehicle is no longer in the live feed.")
+        raise HTTPException(404, "This vehicle is no longer open for covers.")
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {"history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
                                                  hold=kct.get("hold"))}
@@ -815,7 +815,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     # Out of the live feed (#454): only a dealer who covered it still opens it, to see their cover; no one else does.
     can_place = open_for_cover(sub)
     if not can_place and not my_cover:
-        raise HTTPException(404, "This vehicle is no longer in the live feed.")
+        raise HTTPException(404, "This vehicle is no longer open for covers.")
     if meta:
         # The vehicle screen already has the car. Refresh only the logged-in dealer's offer controls.
         return {"my_cover": my_cover, "cover_revision": sub.get("cover_revision", 0), "can_place_cover": can_place}
@@ -940,7 +940,7 @@ async def place_cover_offer(
     # window, nor one whose outcome is recorded. Checked here for a quick answer, and again under the lock below.
     from core.deals import open_for_cover
     if not open_for_cover(sub):
-        raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
+        raise HTTPException(409, "This vehicle is no longer open for covers, so covers can't be given or changed.")
     note = (payload.note or "").strip() or None
     # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and declining a
     # cover), so a sale, a decline and a renewal never interleave (#231, #232, #442).
@@ -953,7 +953,7 @@ async def place_cover_offer(
             # means no cover, new or renewed (#231).
             car = await db.submissions.find_one({"id": sub_id}, _CAR_CHECK)
             if not open_for_cover(car):  # gone, decided, withdrawn or out of the live feed (#454)
-                raise HTTPException(409, "This vehicle is no longer in the live feed, so covers can't be given or changed.")
+                raise HTTPException(409, "This vehicle is no longer open for covers, so covers can't be given or changed.")
             if payload.cover_revision != car.get("cover_revision", 0):
                 raise HTTPException(409, "Vehicle condition changed. Reopen this vehicle and check the details before covering it.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
@@ -1278,7 +1278,7 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
     the live feed too, #454), only an open cover exactly as the owner saw it (`expected_version`, required). All of it
     is checked under the car's cover lock, like a sale and a renewal, with the car and the clock read after the lock.
     The cover becomes `declined`: never offered to sell to and not the highest. Its dealer is told by a durable push,
-    queued in the same transaction, and may give another price while the car is in the live feed (place_cover_offer
+    queued in the same transaction, and may give another price while the car is open for covers (place_cover_offer
     reopens it)."""
     from core import notify_outbox
     from core.deals import deal_open
@@ -1324,16 +1324,16 @@ async def decline_cover_offer(sub_id: str, cover_id: str, payload: CoverDeclineI
             await notify_outbox.enqueue(f"cover-declined:{cover_id}:{version}", "push", [cover["agent_user_id"]], {
                 "title": "Your cover was declined",
                 "message": f"Your cover of R{cover.get('price_zar') or 0:,} on {_car_title(sub)} was declined. "
-                           + ("You can give another price while it's in the live feed." if open_for_cover(sub)
-                              else "It has left the live feed, so its price can't change now."),
+                           + ("You can give another price while it's open for covers." if open_for_cover(sub)
+                              else "It is closed for covers, so its price can't change now."),
                 "action_url": f"/cover/{sub_id}", "kind": "lost", "pref": "cover_lost",
                 "dealership_id": cover.get("agent_dealership_id"),
             })
             await notifications.email("cover_declined", user_id=cover["agent_user_id"], dealership_id=cover.get("agent_dealership_id"),
                                       key=f"cover-declined:{cover_id}:{version}", data={
                 "amount": f"R{cover.get('price_zar') or 0:,}", "car": _car_title(sub),
-                "next": ("You can give another price while it's in the live feed." if open_for_cover(sub)
-                         else "It has left the live feed, so its price can't change now."),
+                "next": ("You can give another price while it's open for covers." if open_for_cover(sub)
+                         else "It is closed for covers, so its price can't change now."),
                 "path": f"/cover/{sub_id}"})
     scopes = {f"d:{sub.get('dealership_id')}", f"d:{cover.get('agent_dealership_id')}"}
     docstore.after_commit(lambda: live_changes.bump(scopes))

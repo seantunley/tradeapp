@@ -49,7 +49,7 @@ function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
 
 function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
   const [refreshing, setRefreshing] = useState(false);
-  const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Feed ended";
+  const offFeed = x.sub?.can_place_cover === false || feedCountdown(x.sub?.feed_until, now) === "Covers closed";
   const loaded = x.v.coversLoadedAt;
   const canRecord = x.canEdit && !x.committed && x.stage === "decide";
   return <View style={[s.footer, x.outcome.outsideSale && { flexWrap: "wrap" }]} testID="vehicle-outcome">

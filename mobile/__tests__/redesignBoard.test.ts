@@ -19,11 +19,11 @@ describe("submissions rows", () => {
 
   it("counts down to the feed deadline and falls back to the date for a submitted car without one", () => {
     expect(feedStatus(card(car), NOW)).toEqual({ label: "8d 0h left" });
-    expect(feedStatus(card(car), NOW + 8 * DAY)).toEqual({ label: "Feed ended" });
+    expect(feedStatus(card(car), NOW + 8 * DAY)).toEqual({ label: "Covers closed" });
     expect(feedStatus(card({ ...car, status: "pending", feed_until: "2026-12-07T13:30:00Z" }), NOW)).toEqual({ label: "3h 30m left" });
     expect(feedStatus(card({ ...car, status: "pending", feed_until: null }), NOW)).toEqual({ label: "Submitted on", date: "1 Dec 2026" });
-    expect(feedStatus(card({ ...car, deal: { done: true } }), NOW)).toEqual({ label: "Off feed" });
-    expect(feedStatus(card({ ...car, deal: { done: false } }), NOW)).toEqual({ label: "Off feed" });
+    expect(feedStatus(card({ ...car, deal: { done: true } }), NOW)).toEqual({ label: "Covers closed" });
+    expect(feedStatus(card({ ...car, deal: { done: false } }), NOW)).toEqual({ label: "Covers closed" });
   });
 
   it("takes the server's feed_until when it sends one", () => {
@@ -33,9 +33,9 @@ describe("submissions rows", () => {
   });
 
   it("keeps cars with no recorded outcome in progress even when off feed", () => {
-    expect(feedStatus(card({ ...car, can_place_cover: false }), NOW)).toEqual({ label: "Off feed" });
+    expect(feedStatus(card({ ...car, can_place_cover: false }), NOW)).toEqual({ label: "Covers closed" });
     const none = card({ ...car, status: "declined" });
-    expect([none.stage, feedStatus(none, NOW)]).toEqual(["none", { label: "Off feed" }]);
+    expect([none.stage, feedStatus(none, NOW)]).toEqual(["none", { label: "Covers closed" }]);
     expect(counts([none]).progress).toBe(1);
     expect(counts([none]).check).toBe(1);
     expect(pick([none], "check", "")).toEqual([none]);

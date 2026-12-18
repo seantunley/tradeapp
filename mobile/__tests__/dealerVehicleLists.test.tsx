@@ -125,14 +125,14 @@ describe("Dealer vehicle lists", () => {
     await render(<SubmissionsRedesign />);
     await fireEvent.press(screen.getByTestId("subs-f-all"));
     const sold = within(screen.getByTestId("subs-row-sold"));
-    for (const label of ["TA-2", "Deal Done", "Off feed", "R 215 000", "2 covers"]) expect(sold.getByText(label)).toBeTruthy();
+    for (const label of ["TA-2", "Deal Done", "Covers closed", "R 215 000", "2 covers"]) expect(sold.getByText(label)).toBeTruthy();
     expect(sold.getByText("Sold for")).toBeTruthy();
     expect(sold.getByLabelText("Sold for R 215 000")).toBeTruthy();
     const open = within(screen.getByTestId("subs-row-open"));
     expect(open.getByText("Estimate · 1 cover")).toBeTruthy();
     expect(open.getByText("Highest cover")).toBeTruthy();
     expect(open.getByLabelText("Highest cover R 250 000")).toBeTruthy();
-    expect(open.getByLabelText("Live feed, 1h 48m left")).toBeTruthy();
+    expect(open.getByLabelText("Open for covers, 1h 48m left")).toBeTruthy();
     expect(card({ deal: { done: true }, highest_cover_zar: 225000 }).amountLabel).toBe("Highest cover");
     await fireEvent.press(sold.getByText("Open"));
     expect(mockPush).toHaveBeenCalledWith("/vehicle/sold");
@@ -146,6 +146,6 @@ describe("Dealer vehicle lists", () => {
     const view = await render(<CoverDeadline {...props} />);
     expect(screen.getByText("6h left")).toBeTruthy();
     await view.rerender(<CoverDeadline {...props} ended />);
-    expect(screen.getByText("Feed ended")).toBeTruthy();
+    expect(screen.getByText("Covers closed")).toBeTruthy();
   });
 });

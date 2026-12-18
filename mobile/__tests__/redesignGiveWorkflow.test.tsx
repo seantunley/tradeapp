@@ -106,15 +106,15 @@ it("identifies the live feed as the countdown next to a standing cover on the ph
   await render(<GiveRedesign />);
   const given = within(screen.getByTestId("car-a"));
   expect(given.getByText("Your cover R 245 000")).toBeTruthy();
-  expect(given.getByText("Live feed")).toBeTruthy();
-  expect(given.getByLabelText("Live feed, 56m left")).toBeTruthy();
+  expect(given.getByText("Open for covers")).toBeTruthy();
+  expect(given.getByLabelText("Open for covers, 56m left")).toBeTruthy();
 });
 
 describe("Give cover on the desktop: the table and a car opened in place (#615)", () => {
   it("shows the compact list, personal status and source for the two reference values", async () => {
     mockG.res = [car("a", { tu_values_trade: 250000, tu_values_retail: 290000, open_cover_count: 3, my_cover: { price_zar: 245000, status: "active" } }), car("b")];
     await render(<GiveRedesign />);
-    for (const h of ["Vehicle", "Your status", "Trade reference", "Retail", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
+    for (const h of ["Vehicle", "Your status", "Trade reference", "Retail", "Cover deadline"]) expect(screen.getByText(h)).toBeTruthy();
     expect(screen.queryByText("Transmission")).toBeNull();
     expect(screen.getByText("R 250 000")).toBeTruthy();
     expect(screen.getByText("R 290 000")).toBeTruthy();
@@ -274,7 +274,7 @@ describe("Give cover at every desktop width (review #618)", () => {
     expect(screen.queryByText("Province")).toBeNull();
     expect(screen.getAllByText("TA-a")).toHaveLength(1);
     expect(screen.getByText("Gauteng")).toBeTruthy();
-    for (const h of ["Trade reference", "Retail", "Your status", "Feed deadline"]) expect(screen.getByText(h)).toBeTruthy();
+    for (const h of ["Trade reference", "Retail", "Your status", "Cover deadline"]) expect(screen.getByText(h)).toBeTruthy();
   });
 });
 

@@ -104,7 +104,7 @@ export function todo(mine: Row[], queue: Row[], covers: Record<string, Cover[]>,
 export type TodoFilter = "all" | "call" | "give" | "today";
 export const TODO_FILTERS: { key: TodoFilter; label: string; agent?: boolean }[] = [
   { key: "all", label: "All" }, { key: "call", label: "Review covers" },
-  { key: "give", label: "Give cover", agent: true }, { key: "today", label: "Leaving the feed within 24h" },
+  { key: "give", label: "Give cover", agent: true }, { key: "today", label: "Closing for covers within 24h" },
 ];
 /** "today": any car on the list, yours or one you can cover, still in the live feed and leaving it within 24 hours
  *  (exactly 24 counts). */

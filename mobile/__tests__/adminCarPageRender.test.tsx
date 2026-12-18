@@ -186,7 +186,7 @@ describe("the car page", () => {
     expect(screen.getByTestId("admin-covers-truncated")).toBeTruthy();
   });
 
-  test("a closed car shows no days left in the feed", async () => {
+  test("a closed car shows no days left open for covers", async () => {
     await render(<CarPage screen={vm({ selected: { ...selected, can_place_cover: false, deal: { done: true } } })} />);
     expect(screen.getByText("Closed")).toBeTruthy();
     expect(screen.getAllByText("No longer open for covers").length).toBeGreaterThan(0);

@@ -155,7 +155,7 @@ export function makeCounts(cars: GiveCar[], f: Filters, lastVisit: string | null
 /** "13d 4h left" / "18h left": until the car stops taking covers. */
 export function timeLeft(c: { id: string; open_until?: string | null; can_place_cover?: boolean | null }, now = Date.now()) {
   const end = parseTime(c.open_until)?.getTime();
-  if (c.can_place_cover === false || (end != null && end <= now)) return "Feed ended";
+  if (c.can_place_cover === false || (end != null && end <= now)) return "Covers closed";
   if (end == null || !Number.isFinite(end)) return "Deadline unavailable";
   const minutes = Math.ceil((end - now) / 60_000);
   const h = Math.floor((end - now) / 3_600_000);

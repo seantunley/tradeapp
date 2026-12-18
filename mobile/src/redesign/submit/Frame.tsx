@@ -147,8 +147,8 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
 }
 
 const DAYS = [7, FEED_DAYS, 21].map(String);
-export const FEED_DAYS_UNCONFIRMED = "We couldn't confirm the days in the live feed. Check them below and submit again.";
-export const FEED_DAYS_ERROR = `Enter how many days the car stays in the live feed, from 1 to ${MAX_FEED_DAYS}.`;
+export const FEED_DAYS_UNCONFIRMED = "We couldn't confirm the days open for covers. Check them below and submit again.";
+export const FEED_DAYS_ERROR = `Enter how many days the car is open for covers, from 1 to ${MAX_FEED_DAYS}.`;
 
 /** How long the car stays in the live feed (#1063): 7, 14 or 21 days, or another number the dealer types. */
 export function FeedDays({ vm }: { vm: SubmitVehicleVM }) {
@@ -158,8 +158,8 @@ export function FeedDays({ vm }: { vm: SubmitVehicleVM }) {
   const pick = (value: string, typed = false) => { setOther(typed); vm.setFeedDays(value); vm.setError(null); };
   return (
     <View style={{ gap: 8, marginTop: 22 }} testID="feed-days">
-      <Label>How long should the car stay in the live feed?</Label>
-      <PillRow label="Days in the live feed">
+      <Label>How long should the car be open for covers?</Label>
+      <PillRow label="Days open for covers">
         {DAYS.map(d => <Pill key={d} label={`${d} days`} on={!other && vm.feedDays === d} onPress={() => pick(d)} testID={`feed-days-${d}`} />)}
         <Pill label="Other" on={other} onPress={() => { if (!other) pick("", true); }} testID="feed-days-other" />
       </PillRow>
@@ -192,7 +192,7 @@ export function Next({ text, days, style }: { text: string; days: number | null;
   return (
     <Callout tone="dim" lead="What happens next" style={style} testID="tu-quote">
       <Text style={[TYPE.textSm, { color: C.sand, maxWidth: 620 }]}>
-        {`${text} The car is in the live feed for ${days ? `${days} ${days === 1 ? "day" : "days"}` : "the days you choose"}, and covers stay open until you record the outcome. You'll be notified as covers land.`}
+        {`${text} The car is open for covers for ${days ? `${days} ${days === 1 ? "day" : "days"}` : "the days you choose"}, and covers stay open until you record the outcome. You'll be notified as covers land.`}
       </Text>
     </Callout>
   );

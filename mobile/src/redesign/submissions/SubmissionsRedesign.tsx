@@ -80,7 +80,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
       render: c => c.source ? <ValueSourceBadge plain values={c.values} testID="subs-source" /> : "—" },
     { key: "covers", label: "Covers", tip: COVERS_TIP, minWidth: 76, flex: 0.85, align: "center", sortValue: c => c.covers, render: c => <Text style={row.amount}>{c.covers}</Text> },
     { key: "top", label: "Highest cover", minWidth: 98, flex: 1.15, align: "right", sortValue: c => c.topValue, render: c => <Text style={row.amount}>{c.top}</Text> },
-    { key: "feed", label: "Live feed", tip: FEED_TIP, minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
+    { key: "feed", label: "Open for covers", tip: FEED_TIP, minWidth: 90, flex: 1.1, align: "center", sortValue: c => c.feedAt, render: c => <FeedStatus car={c} now={now} /> },
     { key: "status", label: "Status", minWidth: 100, flex: 1.15, align: "center", sortValue: c => SUBMISSION_STATUS[c.status].label,
       render: c => <CoverStatus {...SUBMISSION_STATUS[c.status]} /> },
     // Edit loads the car into Submit and saves it as a new version, cancelling its covers once confirmed (#1117).
@@ -132,7 +132,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
               <VehicleBlockStats items={[
                 { label: "Highest cover", value: c.top },
                 { label: "Covers", value: c.covers },
-                { label: "Live feed", value: feed.date ? "Not live yet" : feed.label },
+                { label: "Open for covers", value: feed.date ? "Not live yet" : feed.label },
               ]} />
               {c.needsCheck ? <SubmissionAttention /> : null}
             </VehicleBlock>

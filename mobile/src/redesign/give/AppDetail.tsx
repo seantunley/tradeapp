@@ -133,7 +133,7 @@ export function AppDetail({
         >
           <View style={p.row}>
             <Text style={[p.meta, p.grow]}>{sub.reference}</Text>
-            <Text style={p.meta}>{left.endsWith(" left") ? "Leaves feed in " + left.slice(0, -5) : left}</Text>
+            <Text style={p.meta}>{left.endsWith(" left") ? "Covers close in " + left.slice(0, -5) : left}</Text>
             {left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
           </View>
           <IdentityHeading car={sub} />

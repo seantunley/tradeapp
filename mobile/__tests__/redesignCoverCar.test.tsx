@@ -231,7 +231,7 @@ describe("the covering dealer's car page (#621)", () => {
     try {
       await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
       await act(async () => { jest.advanceTimersByTime(30_000); });
-      await failWith("/api/cover/submissions/c1/history-arriving", "This vehicle is no longer in the live feed.", 404);
+      await failWith("/api/cover/submissions/c1/history-arriving", "This vehicle is no longer open for covers.", 404);
       await act(async () => { jest.advanceTimersByTime(120_000); });
       expect(checks()).toEqual([]); // off the feed: no more checks
       expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });

@@ -210,7 +210,7 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
         </View>
       </View>
       {!canDecide && !x.canEdit ? <Text style={s.label}>A manager at your dealership can record the outcome.</Text> : null}
-      {!x.committed && feed === "Feed ended" && offers.length ? <Text style={s.label}>Existing covers stay open until an outcome is recorded.</Text> : null}
+      {!x.committed && feed === "Covers closed" && offers.length ? <Text style={s.label}>Existing covers stay open until an outcome is recorded.</Text> : null}
     </Sheet>
   );
 }

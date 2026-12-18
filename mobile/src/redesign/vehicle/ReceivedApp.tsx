@@ -79,7 +79,7 @@ export function CoverItem({
               </Text>
             ) : null}
             {c.status === "declined" && deal?.done == null ? (
-              <Text style={p.meta}>The dealer can offer another price while this car is in the feed.</Text>
+              <Text style={p.meta}>The dealer can offer another price while this car is open for covers.</Text>
             ) : null}
           </View>
           <Contact name={c.agent_name || name} phone={c.agent_phone} />
