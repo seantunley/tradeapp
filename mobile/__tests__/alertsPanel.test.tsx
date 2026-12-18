@@ -8,6 +8,13 @@ const mockCalls: { path: string; body?: string }[] = [];
 let mockPages: Record<string, any> = {};
 let mockReadFails = false;
 let mockReadHold: Promise<void> | null = null;
+const mockUnreadQueue: Promise<any>[] = [];
+function deferred() {
+  let resolve!: (v: unknown) => void, reject!: (e: unknown) => void;
+  const promise = new Promise<any>((res, rej) => { resolve = res; reject = rej; });
+  promise.catch(() => undefined);  // settled by the code under test; this only keeps an unawaited rejection quiet
+  return { promise, resolve, reject };
+}
 const mockApi = jest.fn(async (path: string, opts?: { body?: string }): Promise<any> => {
   mockCalls.push({ path, body: opts?.body });
   if (path === "/api/alerts/read") {
@@ -16,6 +23,8 @@ const mockApi = jest.fn(async (path: string, opts?: { body?: string }): Promise<
     return { unread: 0 };
   }
   if (path === "/api/alerts/unread") {
+    const held = mockUnreadQueue.shift();  // a test holds this answer and settles it later
+    if (held) return held;
     if (mockUnreadFails) throw new Error("offline");
     return { unread: 4 };
   }
@@ -54,6 +63,7 @@ beforeEach(() => {
   mockReadFails = false;
   mockReadHold = null;
   mockUnreadFails = false;
+  mockUnreadQueue.length = 0;
 });
 
 describe("alert centre (#449)", () => {
@@ -188,6 +198,37 @@ describe("alert centre (#449)", () => {
     await render(<Shown />);
     await act(async () => {});
     expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread"]);
+  });
+
+  test("an answer from before a stretch with no badge can't overwrite the newer one (#1346)", async () => {
+    await act(async () => { bumpAuthGeneration(); });
+    function Shown() { return <Text testID="n">{String(useUnreadAlerts())}</Text>; }
+    const a = deferred();
+    mockUnreadQueue.push(a.promise);
+    const first = await render(<Shown />);  // read A starts and is held
+    await first.unmount();
+    const b = deferred();
+    mockUnreadQueue.push(b.promise);
+    await render(<Shown />);  // read B starts
+    await act(async () => { b.resolve({ unread: 5 }); });
+    await act(async () => { a.resolve({ unread: 4 }); });  // A arrives last
+    expect(screen.getByTestId("n").props.children).toBe("5");
+  });
+
+  test("a failure from before a stretch with no badge doesn't undo the newer read (#1346)", async () => {
+    await act(async () => { bumpAuthGeneration(); });
+    function Shown() { return <Text>{String(useUnreadAlerts())}</Text>; }
+    const a = deferred();
+    mockUnreadQueue.push(a.promise);
+    const first = await render(<Shown />);
+    await first.unmount();
+    const view = await render(<Shown />);  // read B answers at once
+    await act(async () => {});
+    await act(async () => { a.reject(new Error("offline")); });  // A fails last
+    mockCalls.length = 0;
+    await view.rerender(<><Shown /><Shown /></>);  // B's read still stands: no new read
+    await act(async () => {});
+    expect(mockCalls).toHaveLength(0);
   });
 
   test("a failed read is tried again by the next badge to mount (#1346)", async () => {

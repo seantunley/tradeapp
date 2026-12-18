@@ -27,16 +27,18 @@ const set = (n: number) => {
 subscribeAuthGeneration(() => set(0));  // another sign-in or dealership: not their count
 
 let readGen = -1;  // the session the count was last asked for: a badge mounting later in it does not ask again (#1345)
+let epoch = 0;  // bumped by each read and when the last badge goes: only the newest read may publish or clear (#1346)
 
 export async function refreshUnread(): Promise<void> {
   const gen = authGeneration();
+  const mine = ++epoch;
   readGen = gen;
   try {
     const r = await apiFetch("/api/alerts/unread") as { unread?: number };
-    if (gen === authGeneration()) set(typeof r?.unread === "number" ? r.unread : 0);
+    if (gen === authGeneration() && mine === epoch) set(typeof r?.unread === "number" ? r.unread : 0);
   } catch {
     // silent-ok: the badge keeps its last count and is read again at the next focus, push or badge mount
-    if (readGen === gen) readGen = -1;
+    if (mine === epoch && readGen === gen) readGen = -1;
   }
 }
 
@@ -85,7 +87,7 @@ export function useUnreadAlerts(): number {
   useEffect(() => {
     if (++badges === 1) stopWatch = watch();
     // The last badge gone: nothing hears focus or pushes until the next one mounts, so that one reads again (review of #1346).
-    return () => { if (--badges === 0) { stopWatch?.(); stopWatch = null; readGen = -1; } };
+    return () => { if (--badges === 0) { stopWatch?.(); stopWatch = null; readGen = -1; epoch++; } };
   }, []);
   return useUnreadCount();
 }
