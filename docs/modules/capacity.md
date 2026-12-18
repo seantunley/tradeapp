@@ -6,6 +6,10 @@ This is the implementation contract for #1304. All new distributed services are 
 
 ### Phone first response (#1312)
 
+For the Home dashboard, [the page query](../../backend/core/cover_browse.py) reads the first 40 ordered keys and at most one more to detect truncation. This bounds the result sent to the API. Waiting can still scan the live pool. The dashboard drops media after the indexed status predicate to avoid repeatedly decompressing the same record. Ordinary Give Cover keeps its earlier historical rejection and its full filter calculations.
+
+Measure both the active pool and a mostly expired pool. Compare the ordered IDs, truncation, compressed bytes and time with the ordinary window. [Route tests](../../backend/tests_docstore/test_give_cover_lists.py) also check the detail fields and authorisation. Remove the two dashboard query flags from the client to revert to ordinary windows. No cache or migration is required.
+
 Budget one additional indexed lookup on the existing database connection for the first candidate on an opted-in personalised visit. Up to 128 KiB of checked inline image text can accompany the response. All remaining rows keep the compact projection. An empty page has no picture lookup. Measure time to the first visible picture as well as response size and server duration. To return to mounted thumbnail batches alone, remove `first_picture=1` from the Waiting request in `mobile/src/redesign/give/useGiveCover.ts` and redeploy the client, or revert this change. There is no runtime switch.
 
 ### Local market comparisons (#1306)

@@ -452,6 +452,74 @@ def test_cover_list_keeps_active_first_and_counts_beyond_the_page(monkeypatch):
     assert [row["price_zar"] for row in body["covers"]] == list(range(204, 104, -1))
 
 
+def test_dashboard_windows_match_browse_without_card_enrichment(monkeypatch):
+    import routes.cover as cover
+
+    async def scenario(api, tokens, db):
+        headers = auth(tokens["a"])
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        base = {"dealership_id": "DB", "created_at": RECENT, "status": "pending", "reference": "TA-1",
+                "make_name": "Toyota", "mileage": 1234, "vin": "WVWZZZ1KZAW000002", "license_number": "CA 123456",
+                "market_values": {"private": "test"}, "colour": "Blue", "tu_values_trade": 150000}
+        await db.submissions.insert_many([
+            {**base, "id": "redo"}, {**base, "id": "placed"}, {**base, "id": "hidden"},
+            {**base, "id": "legacy", "created_at": None, "submitted_at": RECENT},
+            {**base, "id": "own", "dealership_id": "DA"}, {**base, "id": "closed", "deal": {"done": False}},
+            {**base, "id": "expired", "feed_days": 1, "created_at": _naive(timedelta(days=3))},
+            {**base, "id": "relisted", "created_at": "2001-01-01T00:00:00Z", "cover_relisted_at": RECENT},
+        ])
+        await db.cover_offers.insert_many([
+            {"id": sid + agent, "submission_id": sid, "agent_user_id": agent,
+             "status": status, "price_zar": 10000, "created_at": RECENT}
+            for sid, agent, status in [("redo", "ua", "declined"), ("placed", "ua", "active"),
+                                       ("redo", "ub", "active")]])
+        await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "hidden", "declined_at": RECENT})
+        await db.saved_cars.insert_one({"user_id": "ua", "submission_id": "legacy", "saved_at": RECENT})
+
+        async def get(path):
+            response = await api.get("/api/cover/" + path, headers=headers)
+            response.raise_for_status()
+            return response.json()
+
+        waiting, given = "submissions?worklist=1&window=40", "mine?window=40"
+        paths = [waiting, given, "submissions?worklist=1&window=2"]
+        original = {path: await get(path) for path in paths}
+        assert "makes" in await get(waiting + "&dashboard=1&sort_key=car")
+        assert "picks" in await get(waiting + "&dashboard=1&personal=1")
+
+        async def unexpected(*args, **kwargs):
+            raise AssertionError("Dashboard entered Give Cover card enrichment")
+
+        monkeypatch.setattr(cover, "_list_cards", unexpected)
+        for path in paths:
+            result = await get(path + "&dashboard=1")
+            assert set(result) == {"submissions", "change_version", "truncated"}
+            assert result["truncated"] == original[path]["truncated"]
+            assert result["change_version"] == original[path]["change_version"]
+            rows = result["submissions"]
+            for row, full in zip(rows, original[path]["submissions"], strict=True):
+                assert not (row.keys() & {"market_values", "tu_values_trade", "thumbnail", "has_trust_report",
+                                          "license_disk_data", "dealership_id", "deal", "colour", "dealership_province"})
+                keys = ["id", "reference", "make_name", "vin", "license_number", "mileage", "my_cover"]
+                if path != given:
+                    keys += ["created_at", "submitted_at", "open_until", "can_place_cover", "open_cover_count",
+                             "viewed_before", "needs_new_cover"]
+                assert {k: row.get(k) for k in keys} == {k: full.get(k) for k in keys}
+            if path == waiting:
+                assert {r["id"] for r in rows} == {"redo", "sub-b", "legacy", "relisted"}
+                assert rows[0]["id"] == "redo" and rows[0]["open_cover_count"] == 1
+            elif path == given:
+                assert [r["id"] for r in rows] == ["placed"]
+            else:
+                assert len(rows) == 2 and result["truncated"]
+        for path in (waiting, given):
+            url = "/api/cover/" + path + "&dashboard=1"
+            assert (await api.get(url)).status_code == 401
+            assert (await api.get(url, headers=auth(tokens["b"]))).status_code == 403
+
+    run(monkeypatch, scenario)
+
+
 def test_give_pages_prioritise_redo_and_reauthorise_thumbnails(monkeypatch):
     import routes.cover as cover
 

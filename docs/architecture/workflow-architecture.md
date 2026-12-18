@@ -561,6 +561,8 @@ Open Operations → Incidents and select the job. For a current failure, compare
 
 ## Home and Give cover counters (#1196)
 
+For the Home dashboard, `GET /api/cover/submissions?worklist=1&window=40&dashboard=1` and `GET /api/cover/mine?window=40&dashboard=1` return `submissions`, `change_version` and `truncated`. Both require cover access and repeat the ordinary window membership check for the acting dealership. Waiting includes the feed deadline, open cover count and personal view status. Given keeps the agent's own offer. Both preserve plate and VIN search through the existing disclosure rules. The dashboard omits images, price guides, province and report checks. Historical cover activity remains a separate paged read. The existing partial count markers still apply.
+
 [List enrichment](../../backend/routes/cover.py) requests one standing count per visible car with offers. With no standing offers the card receives zero. Legacy offers without a status still count, declined and cancelled offers do not. A row requiring a legacy string recheck uses the previous exact projection. The queue ordering, visit tracking, saved cars and ability to submit an offer remain independent of this count.
 
 ## Refreshing Give Cover and moving to the next car (#1237, #1240)
