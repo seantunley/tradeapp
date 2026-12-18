@@ -22,7 +22,9 @@ export function photoCheckResult(uri: string, result: unknown): PhotoCheck {
     return { uri, status: "ok", message: "View looks suitable." };
   if (res?.status === "retake" && Array.isArray(res.issues) && res.issues.length &&
       res.issues.every(i => typeof i === "string" && Object.prototype.hasOwnProperty.call(MESSAGES,i)))
-    return { uri, status: res.issues.includes("not_vehicle") ? "rejected" : "retake", message: [...new Set(res.issues)].map(i => MESSAGES[i]).join(" ") };
+    return res.issues.includes("not_vehicle")
+      ? { uri, status: "rejected", message: MESSAGES.not_vehicle }
+      : { uri, status: "retake", message: [...new Set(res.issues)].map(i => MESSAGES[i]).join(" ") };
   if (res?.status === "uncertain" && Array.isArray(res.issues) && res.issues.length === 0)
     return { uri, status: "uncertain", message: "View could not be confirmed. Review it yourself." };
   return { uri, status: "unavailable", message: unavailableMessage };
@@ -56,4 +58,15 @@ export function mayStagePhoto(check: PhotoCheck): boolean {
 export async function inspectionPhotoDigest(blob: Blob): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())),
     b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A rejected replacement must not imply that the previous accepted photo failed. */
+export function candidateMessage(check: Pick<PhotoCheck, "status" | "message">, hasPrevious: boolean): string {
+  if (check.status === "rejected") return hasPrevious
+    ? "New photo rejected: no vehicle is visible. Retake the required vehicle photograph. Your previous photo is kept."
+    : MESSAGES.not_vehicle;
+  if (check.status === "duplicate") return hasPrevious
+    ? "New photo is the same as another slot. Please retake. Your previous photo is kept."
+    : duplicateMessage;
+  return check.message;
 }

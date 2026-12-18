@@ -7,7 +7,7 @@ import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGener
 import { apiFetch } from "@/src/api";
 import { readAppConfig } from "@/src/utils/appConfig";
 import type { PhotoKey } from "../options";
-import { duplicatePhoto, duplicateMessage, photoCheckResult, smallInspectionPhoto, inspectionPhotoDigest, mayStagePhoto, unavailableMessage, type PhotoCheck } from "../standardPhotoChecks";
+import { duplicatePhoto, duplicateMessage, photoCheckResult, smallInspectionPhoto, inspectionPhotoDigest, mayStagePhoto, candidateMessage, unavailableMessage, type PhotoCheck } from "../standardPhotoChecks";
 
 type Entry = PhotoCheck & { epoch: number; generation: number };
 type Job = { key: PhotoKey; uri: string; previous: string; epoch: number; generation: number; controller: AbortController; accept: () => void };
@@ -57,7 +57,7 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
     jobs.current.delete(job.key);
     setChecks(s => {
       const next = { ...s };
-      if (decision) next[job.key] = { ...decision, message: !stage && job.previous ? "New " + decision.message.charAt(0).toLowerCase() + decision.message.slice(1) + " Your previous photo is kept." : decision.message, uri, epoch: job.epoch, generation: job.generation };
+      if (decision) next[job.key] = { ...decision, message: candidateMessage(decision, !!job.previous), uri, epoch: job.epoch, generation: job.generation };
       else delete next[job.key];
       return next;
     });

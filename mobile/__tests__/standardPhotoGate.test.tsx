@@ -42,7 +42,8 @@ describe("standard vehicle candidate gate", () => {
     const h = await setup();
     await act(async () => { h.capture(); });
     expect(h.accept).not.toHaveBeenCalled();
-    expect(h.result.current.photoCheckFor("front")).toMatchObject({ uri: "previous", status: "rejected" });
+    expect(h.result.current.photoCheckFor("front")).toMatchObject({ uri: "previous", status: "rejected",
+      message: "New photo rejected: no vehicle is visible. Retake the required vehicle photograph. Your previous photo is kept." });
     await act(async () => { h.capture(); });
     await act(async () => { h.capture("rear"); });
     expect(h.accept).not.toHaveBeenCalled();

@@ -6,3 +6,5 @@ docs/architecture/ai-processing-architecture.md	| 2026-12-18 | {version} | Rejec
 docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Preserve non-vehicle verdict across superseded capture, restore processing notice and document queue limits (#1353). |
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Preserve non-vehicle verdict across superseded capture, restore processing notice and document queue limits (#1353). |
 docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Preserve non-vehicle verdict across superseded capture, restore processing notice and document queue limits (#1353). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Clarify rejected replacement feedback and prioritize non-vehicle verdict (#1353). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Clarify rejected replacement feedback and prioritize non-vehicle verdict (#1353). |
