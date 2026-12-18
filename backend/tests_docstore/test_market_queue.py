@@ -51,6 +51,35 @@ def test_queue_keeps_only_public_fields_and_canonical_criteria():
     assert queue._digest(SITE, "Toyota", "Corolla", CAR) != queue._digest(SITE, "Toyota", "Corolla", CAR._replace(fuel=None))
 
 
+@pytest.mark.parametrize("site,host,path", [
+    ("autotrader", "img.autotrader.co.za", "/example/Fit420x315"),
+    ("webuycars", "photos.webuycars.co.za", "/feed/example.jpg"),
+])
+def test_shared_photos_are_optional_and_source_scoped(site, host, path):
+    photo = f"https://{host}{path}"
+    link = f"https://www.{site}.co.za/car-for-sale/1"
+    other = "photos.webuycars.co.za" if site == SITE else "img.autotrader.co.za"
+    rejected = [None, 123, link, f"https://{other}{path}", f"http://{host}{path}",
+                f"https://user@{host}{path}", f"https://{host}:444{path}",
+                f"https://offsite.invalid\\@{host}{path}", photo + "x" * 512]
+    rows = [{"url": link}, {"url": link, "photo": photo + "?private=1#private"}]
+    rows.extend({"url": link, "photo": value} for value in rejected)
+    data = {"listings": rows, "read": len(rows), "total_on_site": len(rows), "fetched_at": 1,
+            "left_out": {"year": 0, "other_vehicle": 0, "duplicate": 0, "fuel_or_gearbox": 0}}
+    public = queue._public(data, site)
+    assert [r.get("photo") for r in public["listings"]] == [None, photo] + [None] * len(rejected)
+    assert queue._answer("D" + json.dumps(data), site) == ("ok", public)
+    assert queue._public(public, site) == public
+
+
+def test_photos_yield_to_result_limit_without_changing_the_observation(monkeypatch):
+    original = {"listings": [{"price": 100000}], "features": [["trim", "key", {}]]}
+    data = {**original, "listings": [{"price": 100000, "photo": "https://img.autotrader.co.za/1"}]}
+    monkeypatch.setattr(queue, "MAX_RESULT", len(queue.encode_result(original)))
+    assert json.loads(queue.encode_result(data)) == original
+    assert "photo" in data["listings"][0]
+
+
 def _redis(monkeypatch, scenario):
     url = os.environ.get("TEST_SCALE_REDIS_URL")
     if not url:
@@ -72,11 +101,13 @@ def _redis(monkeypatch, scenario):
 
 def test_redis_burst_dispatches_once_and_reuses_only_public_rows(monkeypatch):
     called = []
+    photo = "https://img.autotrader.co.za/example/Fit420x315"
 
     async def provider(make, model, criteria):
         called.append((make, model, criteria))
         return [{"year": 2020, "variant": "Corolla 1.8", "price": 120000, "mileage_km": 80000,
                  "fuel": "Petrol", "transmission": "Manual", "seller": "private", "note": "private",
+                 "photo": photo + "?private=1#private",
                  "url": "https://www.autotrader.co.za/car-for-sale/toyota/corolla/123"}], 1, True
 
     monkeypatch.setitem(ll._FETCH, SITE, provider)
@@ -106,6 +137,8 @@ def test_redis_burst_dispatches_once_and_reuses_only_public_rows(monkeypatch):
         full = await search(poll=True)
         assert compact["status"] == full["status"] == "ok"
         assert "figures" in compact and full["listings"][0]["price"] == 120000
+        assert full["listings"][0]["photo"] == photo
+        assert photo not in str(compact) and photo not in str(await search(poll=True, card=True))
         assert not await queue.process_one(SITE)
 
     _redis(monkeypatch, scenario)

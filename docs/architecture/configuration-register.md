@@ -466,6 +466,10 @@ Single API defaults are one owner, embedded notifications and local limits. Appl
 
 Each market search can reuse the comparison of two trim labels for its own result set. The temporary table of comparisons lives only for that call and is bounded by the number of adverts in the response. The same logic applies with local reads enabled or disabled. There is no new setting or shared storage. Existing permissions, provider budgets, expiry and the 300 ms indexed-read check remain in force.
 
+## Market thumbnail rollout (#1331)
+
+Update the API and market worker together. No switch, migration or cache flush is needed. Older results lack thumbnail links until a successful refresh replaces them. Redis results expire after 30 minutes and saved comparisons stop serving after six hours. Reopen a freshly fetched detailed comparison to verify the image. Rolling back either reader or writer can restore the placeholder.
+
 ## Revision history
 
 | Date | Version | Change |

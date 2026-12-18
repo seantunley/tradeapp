@@ -146,13 +146,21 @@ def test_scheduled_recheck_populates_index_without_viewers(monkeypatch):
     async def scenario(db):
         await db.submissions.insert_one({"id": "car", "status": "pending"})
         await history.remember_search("car", SITE, "Toyota", "Corolla", CAR)
-        provider = AsyncMock(return_value=(observation(time.time())["listings"], 1, True))
+        listings = observation(time.time())["listings"]
+        photo = "https://img.autotrader.co.za/example/Fit420x315"
+        listings[0]["photo"] = photo + "?private=1#private"
+        provider = AsyncMock(return_value=(listings, 1, True))
         monkeypatch.setitem(ll._FETCH, SITE, provider)
         assert (await history.run_pass())["searched"] == 1
         assert (await history.recheck_pass())["searched"] == 0
         assert await queue.process_one(SITE)
         assert provider.await_count == 1
-        assert (await index.lookup(SITE, "Toyota", "Corolla", CAR))["listings"]
+        result = await ll.search(SITE, "Toyota", "Corolla", CAR, defer=True, user_id="account")
+        assert result["local_observation"] and result["listings"][0]["photo"] == photo
+        assert "private" not in str(await db.market_snapshots.find_one({}))
+        await history.drain()
+        archived = await db[history.COLL].find_one({})
+        assert archived and "photo" not in archived and photo not in str(archived)
         assert not await queue.process_one(SITE)
 
     exercise(monkeypatch, scenario)

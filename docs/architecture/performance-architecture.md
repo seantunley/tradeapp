@@ -219,6 +219,12 @@ Shared foreground change checks trade three SQL reads and one Redis MGET for liv
 
 The authenticated synthetic API checks enforce p95 below 300 ms for indexed comparisons and Give Cover, 250 ms for Home, 150 ms for session checks, 100 ms for an authorised display photo, 1,000 ms for an existing Trust Report and 800 ms for login. The separate simultaneous read test times 200 distinct saved searches. Measure actual display and network times on mobile too. These thresholds describe test acceptance, not achieved service levels.
 
+## Thumbnail cost in detailed market results (#1331)
+
+In a local synthetic AutoTrader search with 25 adverts, adding 25 thumbnail links grew the uncompressed Redis result JSON from 6,750 to 8,575 bytes. Median decode and validation time across 200 repetitions rose from 0.110 to 0.152 ms, excluding Redis transport. Link lengths vary. The existing card response stays compact. The detailed view also incurs the image requests on the device.
+
+In a separate disposable PostgreSQL run with 200 simultaneous indexed searches of 25 adverts each, every result retained its expected first thumbnail and p95 was 171.3 ms. This measures local service work only. Measure marketplace image delivery separately on a device.
+
 ## Revision history
 
 | Date | Version | Change |

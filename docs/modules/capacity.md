@@ -30,7 +30,7 @@ flowchart TD
   Saved[Scheduled open car checks] --> Queue
   Queue --> Worker[Approved source worker]
   Worker --> IndexWrite[Update public observation]
-  Match --> Screen[Show prices and observation time]
+  Match --> Screen[Show prices, observation time and available thumbnails in details]
 ```
 
 With local reads off, the original daily job checks up to 18 searches and cleans up historical adverts. It keeps its shared economy wake-up and never touches the snapshot table.
@@ -62,7 +62,9 @@ flowchart TD
   Outbox --> DB
 ```
 
-The API resolves dealership reach, checks the session, and performs private matching. Shared keys have an environment prefix and version. Home retains private aggregates only in process memory. Source searches use a digest of site, make, model, years, fuel and transmission. The shared result drops tracking parameters, photos, seller and free-text notes. The worker can archive permitted observations, without attaching the requester or vehicle ID. Per-car recheck scheduling stays with authorised API calls.
+The API resolves dealership reach, checks the session, and performs private matching. Shared keys have an environment prefix and version. Home retains private aggregates only in process memory. Source searches use a digest of site, make, model, years, fuel and transmission. The shared result drops tracking parameters, seller names and free-text notes. The worker can archive permitted observations without attaching the requester or vehicle ID. Per-car recheck scheduling stays with authorised API calls.
+
+Redis and local market snapshots can carry one approved thumbnail URL per advert for detailed comparisons (#1331). The client downloads the image directly from the marketplace. Neither store holds image bytes. The trends archive and compact card responses omit the link. If a result would exceed 384 KiB, the writer retries encoding without thumbnail links before applying the same size limit. Missing or invalid links leave the advert and its price in place.
 
 ## List freshness and measured costs
 
