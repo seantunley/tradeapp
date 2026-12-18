@@ -26,13 +26,17 @@ const set = (n: number) => {
 };
 subscribeAuthGeneration(() => set(0));  // another sign-in or dealership: not their count
 
+let readGen = -1;  // the session the count was last asked for: a badge mounting later in it does not ask again (#1345)
+
 export async function refreshUnread(): Promise<void> {
   const gen = authGeneration();
+  readGen = gen;
   try {
     const r = await apiFetch("/api/alerts/unread") as { unread?: number };
     if (gen === authGeneration()) set(typeof r?.unread === "number" ? r.unread : 0);
   } catch {
-    // silent-ok: the badge keeps its last count and is read again at the next focus or push
+    // silent-ok: the badge keeps its last count and is read again at the next focus, push or badge mount
+    if (readGen === gen) readGen = -1;
   }
 }
 
@@ -63,17 +67,24 @@ const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listen
 /** The unread count across all alerts, not only the ones loaded; no reads of its own. */
 export const useUnreadCount = (): number => useSyncExternalStore(subscribe, () => unread, () => unread);
 
-/** The unread count. The first user on screen reads it now, after each change of session or dealership, on focus and
- * on a push (the service worker's message). */
+let badges = 0;  // mounted users of useUnreadAlerts: they share one focus and push watch
+let stopWatch: (() => void) | null = null;
+function watch(): () => void {
+  const stop = onAppVisible(() => void refreshUnread());
+  const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
+  const onMessage = (e: MessageEvent) => { if (e.data?.type === "tradeapp-push") void refreshUnread(); };
+  sw?.addEventListener?.("message", onMessage);
+  return () => { stop(); sw?.removeEventListener?.("message", onMessage); };
+}
+
+/** The unread count. However many badges are on screen (the sidebar, each screen's top bar), it is read once: by the
+ * first one, after each change of session or dealership, on focus and on a push (the service worker's message). */
 export function useUnreadAlerts(): number {
   const gen = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
-  useEffect(() => { void refreshUnread(); }, [gen]);
+  useEffect(() => { if (readGen !== gen) void refreshUnread(); }, [gen]);
   useEffect(() => {
-    const stop = onAppVisible(() => void refreshUnread());
-    const sw = typeof navigator !== "undefined" ? navigator.serviceWorker : undefined;
-    const onMessage = (e: MessageEvent) => { if (e.data?.type === "tradeapp-push") void refreshUnread(); };
-    sw?.addEventListener?.("message", onMessage);
-    return () => { stop(); sw?.removeEventListener?.("message", onMessage); };
+    if (++badges === 1) stopWatch = watch();
+    return () => { if (--badges === 0) { stopWatch?.(); stopWatch = null; } };
   }, []);
   return useUnreadCount();
 }

@@ -127,6 +127,20 @@ describe("alert centre (#449)", () => {
     expect(mockCalls.filter(c => c.path === "/api/alerts").length).toBe(lists);  // no reload for the old session
   });
 
+  test("several badges on screen read the count once, and once more for the next session (#1345)", async () => {
+    await act(async () => { bumpAuthGeneration(); });  // a session no badge has read for yet
+    mockCalls.length = 0;
+    function Shown() { return <Text>{String(useUnreadAlerts())}</Text>; }
+    const view = await render(<><Shown /><Shown /><Shown /></>);
+    await act(async () => {});
+    expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread"]);
+    await view.rerender(<><Shown /><Shown /><Shown /><Shown /></>);  // another screen's top bar mounts later
+    await act(async () => {});
+    expect(mockCalls.length).toBe(1);
+    await act(async () => { bumpAuthGeneration(); });
+    expect(mockCalls.map(c => c.path)).toEqual(["/api/alerts/unread", "/api/alerts/unread"]);
+  });
+
   test("the badge reads one small count", async () => {
     function Shown() { return <Text testID="n">{String(useUnreadAlerts())}</Text>; }
     await render(<Shown />);

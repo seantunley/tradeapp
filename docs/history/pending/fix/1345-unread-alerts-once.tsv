@@ -1,0 +1,1 @@
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | The unread alert count is read once however many badges are mounted (#1345). Only this sentence was checked. |
