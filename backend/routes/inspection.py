@@ -285,7 +285,7 @@ async def _completion(key, current, purpose, system, content):
         async with tokens.capture("openai_api", TEXT_MODEL, purpose):
             result = await _post(key, "chat/completions", {"model": TEXT_MODEL,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
-                "response_format": {"type": "json_object"}, "max_completion_tokens": 1800,
+                "response_format": {"type": "json_object"}, "max_completion_tokens": 4000 if purpose == "inspection_conditions" else 1800,
                 "reasoning_effort": "none", "store": False}, current)
             tokens.observe(result.get("usage"), result.get("model"))
     try:
@@ -360,7 +360,10 @@ def condition_result(answer):
         except (TypeError, ValueError):
             name = panel_name(panel) if isinstance(panel, str) and panel in PART_STATES else "An unidentified part"
             pending.append(name + ": review the spoken observation and select the condition manually.")
-    return {"marks": marks, "unresolved": list(dict.fromkeys(pending))[:24]}
+    pending = list(dict.fromkeys(pending))
+    if len(pending) > 24:
+        pending = pending[:23] + ["More observations need review. Check the complete conversation before continuing."]
+    return {"marks": marks, "unresolved": pending}
 
 
 @router.post("/conditions")

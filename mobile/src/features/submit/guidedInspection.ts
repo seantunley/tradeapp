@@ -49,7 +49,7 @@ export function validateInspectionMarks(value: unknown): MarkedPanel[] {
       mark.other = p.other.trim().replace(/</g, "‹").replace(/>/g, "›");
     }
     if (own(p, "note")) {
-      if (!isDetail(panel) || typeof p.note !== "string" || !p.note.trim() || p.note.length > OTHER_MAX || /[\r\n\x00-\x1f]/.test(p.note)) throw new Error("Invalid detailing note");
+      if (!isDetail(panel) || typeof p.note !== "string" || !p.note.trim() || p.note.length > OTHER_MAX || Array.from(p.note).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) throw new Error("Invalid detailing note");
       mark.note = p.note.trim().replace(/</g, "‹").replace(/>/g, "›");
     }
     if (own(p, "recon_zar")) {
@@ -98,4 +98,37 @@ export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]
 export function requestsPhoto(text: string, slot: PhotoKey): boolean {
   const label: Record<PhotoKey,string> = { front_quarter: "front(?: three)?[ -]quarter", front: "front", driver_side: "driver(?:'s|s)? side", passenger_side: "passenger(?:'s|s)? side", rear: "rear", interior: "interior" };
   return new RegExp("\\b(?:please\\s+)?(?:take|capture)\\s+(?:the|a)\\s+" + label[slot] + "\\s+(?:photo(?:graph)?|picture)\\b", "i").test(text);
+}
+
+/** Add explicitly reviewed compatible observations to existing panels, without replacing manual values.
+ * Conflicting findings stay visible for manual reconciliation. The original panel's photos/readings survive.
+ */
+export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: unknown): { marks: MarkedPanel[]; conflicts: string[]; changed: string[] } {
+  const next = validateInspectionMarks(proposed);
+  const marks = [...existing];
+  const conflicts: string[] = [];
+  const changed: string[] = [];
+  for (const proposal of next) {
+    const index = marks.findIndex(m => m.panel === proposal.panel);
+    if (index === -1) { marks.push(proposal); changed.push(proposal.panel); continue; }
+    const prior = marks[index];
+    const states = [...new Set([prior.state, ...(prior.additional_states ?? []), proposal.state, ...(proposal.additional_states ?? [])].filter((s): s is string => !!s))];
+    const fields = ["other", "note", "recon_zar", "tread_mm"] as const;
+    if ((states.includes("No issues found") && states.length > 1) ||
+      fields.some(field => prior[field] != null && proposal[field] != null && prior[field] !== proposal[field])) {
+      conflicts.push(proposal.panel);
+      continue;
+    }
+    const state = prior.state ?? proposal.state;
+    const additional = states.filter(s => s !== state);
+    const combined: MarkedPanel = { ...proposal, ...prior, state, additional_states: additional };
+    for (const field of fields) {
+      if (prior[field] == null && proposal[field] != null) Object.assign(combined, { [field]: proposal[field] });
+    }
+    if (!additional.length) delete combined.additional_states;
+    if (JSON.stringify(combined) !== JSON.stringify(prior)) {
+      marks[index] = combined; changed.push(proposal.panel);
+    }
+  }
+  return { marks, conflicts, changed };
 }

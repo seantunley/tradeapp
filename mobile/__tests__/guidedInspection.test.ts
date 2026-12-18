@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, requestsPhoto, validateInspectionResult } from "../src/features/submit/guidedInspection";
+import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, requestsPhoto, validateInspectionResult, mergeReviewedInspectionMarks } from "../src/features/submit/guidedInspection";
 import { PHOTO_ORDER } from "../src/features/submit/options";
 
 describe("guided inspection", () => {
@@ -57,4 +57,15 @@ it("only recognizes an explicit request for the current required view", () => {
   expect(requestsPhoto("Please take the front quarter photo.", "front")).toBe(false);
   expect(requestsPhoto("Please take the driver's side photo.", "driver_side")).toBe(true);
   expect(requestsPhoto("The rear photo looks nice.", "rear")).toBe(false);
+});
+
+it("adds compatible spoken damage to an existing marked panel and preserves manual costs", () => {
+  const prior = [{ panel: "left_front_door", state: "Dents", microns: 110, recon_zar: 600 }];
+  const result = mergeReviewedInspectionMarks(prior, [{ panel: "left_front_door", state: "Scratches" }, { panel: "detail_polish", state: "Required" }]);
+  expect(result.marks[0]).toMatchObject({ state: "Dents", additional_states: ["Scratches"], microns: 110, recon_zar: 600 });
+  expect(result.marks[1].panel).toBe("detail_polish");
+  expect(result.conflicts).toEqual([]);
+  const conflicting = mergeReviewedInspectionMarks(prior, [{ panel: "left_front_door", state: "Scratches", recon_zar: 900 }]);
+  expect(conflicting.marks).toEqual(prior);
+  expect(conflicting.conflicts).toEqual(["left_front_door"]);
 });

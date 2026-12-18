@@ -4,7 +4,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, Text
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, Ellipse, G, LinearGradient as ArtGradient, Path, Rect, Stop } from "react-native-svg";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
-import { INSPECTION_STAGES, nextRequiredPhoto, PHOTO_GUIDANCE, validateInspectionResult, appendNewInspectionMarks, formatInspectionConversation, requestsPhoto, INSPECTION_TRANSCRIPT_MAX, type InspectionFragment } from "@/src/features/submit/guidedInspection";
+import { INSPECTION_STAGES, nextRequiredPhoto, PHOTO_GUIDANCE, validateInspectionResult, mergeReviewedInspectionMarks, formatInspectionConversation, requestsPhoto, INSPECTION_TRANSCRIPT_MAX, type InspectionFragment } from "@/src/features/submit/guidedInspection";
 import { panelText, type MarkedPanel } from "@/src/features/submit/options";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { readAppConfig } from "@/src/utils/appConfig";
@@ -93,6 +93,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const extraction = useRef(false);
   const fragments = useRef<InspectionFragment[]>([]);
   const transcriptRef = useRef("");
+  const editedPrefix = useRef("");
   const guideTail = useRef("");
   const voiceSequence = useRef(0);
   const photoCue = useRef("");
@@ -113,9 +114,9 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       : photoState === "rejected" || photoState === "duplicate" ? "The " + label + " photo was rejected. Ask the dealer to retake that same view; do not advance."
       : photoState === "checking" ? "The " + label + " photograph is being checked. Wait; do not request another view."
       : "The next required photo is " + label + ". Request that view only and wait for app confirmation.";
-    if (lastPhotoUpdate.current !== text) {
+    if (voice.current && lastPhotoUpdate.current !== text) {
       lastPhotoUpdate.current = text;
-      voice.current?.photoUpdate(text);
+      voice.current.photoUpdate(text);
     }
   }, [status, stage, photoKey, photoState, next]);
   useEffect(() => {
@@ -123,7 +124,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     const cancel = () => { voice.current?.stop(); abort.current.abort(); voice.current?.close(); voice.current = null; };
     const changed = () => {
       cancel(); lock.current = false; setBusy(false); setStage(null); setStatus("idle");
-      fragments.current = []; transcriptRef.current = ""; guideTail.current = ""; lastPrepared.current = ""; overflow.current = false; extraction.current = false;
+      fragments.current = []; transcriptRef.current = ""; editedPrefix.current = ""; guideTail.current = ""; lastPrepared.current = ""; overflow.current = false; extraction.current = false;
       setTranscript(""); setGuide(""); setMarks(null); setUnresolved([]); setPreparing(false); setPhotoOpen(false); setApplied(false); setTranscriptLimit(false); setMessage(""); setPlaybackBlocked(false); setAvailability("loading");
     };
     const hidden = () => {
@@ -182,10 +183,11 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         if (overflow.current) return;
         const fragment: InspectionFragment = { speaker, delta, ...timing, session: sequence };
         fragments.current.push(fragment);
-        const full = formatInspectionConversation(fragments.current);
+        const full = [editedPrefix.current, formatInspectionConversation(fragments.current)].filter(Boolean).join("\n");
         if (full.length > INSPECTION_TRANSCRIPT_MAX || fragments.current.length > 2000) {
           fragments.current.pop(); overflow.current = true; setTranscriptLimit(true);
-          setMessage("Observation review limit reached. Finish this session and review before continuing.");
+          setMessage("Observation review limit reached. Voice is ending so you can review the captured findings.");
+          if (voice.current) { setStatus("ending"); voice.current.stop(); }
           return;
         }
         transcriptRef.current = full;
@@ -201,7 +203,12 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         }
       }, blocked => { if (!signal.aborted && current()) setPlaybackBlocked(blocked); });
       if (!current() || signal.aborted) { conn.stop(); conn.close(); }
-      else if (!conn.isClosed()) voice.current = conn;
+      else if (!conn.isClosed()) {
+        voice.current = conn;
+        if (overflow.current) { setStatus("ending"); conn.stop(); }
+        else if (nextRef.current) conn.photoUpdate("The next required photograph, when the dealer reaches photos, is " + nextRef.current.label + ".");
+        else conn.photoUpdate("All required photo slots already contain photographs.");
+      }
     } catch (error) {
       if (current() && !signal.aborted) { setStatus("idle"); setMessage(voiceFailureMessage(error)); setPlaybackBlocked(false); }
     } finally { if (!signal.aborted && current()) { lock.current = false; setBusy(false); } }
@@ -239,9 +246,19 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const extract = () => { void prepareObservations(transcriptRef.current, true); };
   const changeTranscript = (value: string) => {
     transcriptRef.current = value;
-    // Preserve edits when another voice session is started; a new fragment starts a fresh timeline.
-    fragments.current = value ? [{ speaker: "dealer", delta: value, session: voiceSequence.current }] : [];
+    // Keep edited speaker labels intact; never turn the guide's suggestions into dealer evidence.
+    editedPrefix.current = value; fragments.current = [];
     overflow.current = false; setTranscriptLimit(false); setTranscript(value); setMarks(null); setUnresolved([]); setApplied(false);
+  };
+  const preview = marks ? mergeReviewedInspectionMarks(vm.markedPanels, marks) : null;
+  const apply = () => {
+    if (!current() || !marks || !preview) return;
+    const conflicts = new Set(preview.conflicts);
+    const eligible = marks.filter(mark => !conflicts.has(mark.panel));
+    if (eligible.length) vm.setMarkedPanels(existing => mergeReviewedInspectionMarks(existing, eligible).marks);
+    setMarks(marks.filter(mark => conflicts.has(mark.panel)));
+    setApplied(true);
+    setMessage(conflicts.size ? "Compatible findings applied. Review the conflicting parts manually; existing values were kept." : "Reviewed findings applied to Body panels, Interior, Wheels, Mechanical and Detailing where applicable.");
   };
   const starting = STARTING.has(status);
   const active = starting || status === "listening";
@@ -258,7 +275,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
           <Text style={s.sub}>A guided walkthrough of your vehicle’s condition and photos.</Text>
         </View>
       </View>
-      <GuideButton primary icon="camera" label="Start live guided inspection" onPress={open} testID="inspection-open" />
+      <GuideButton primary icon="camera" label={transcript ? "Resume guided inspection" : "Start live guided inspection"} onPress={open} testID="inspection-open" />
       <Text style={s.hint}>Optional voice guidance · You stay in control</Text>
     </> : <>
       <View style={s.sectionHead}>
@@ -309,9 +326,9 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         {unresolved.length ? <View style={s.notice}><View style={{ flex: 1 }}><Text style={s.sectionTitle}>Needs clarification</Text>{unresolved.map((item,i) => <Text key={i} style={s.sub}>{item}</Text>)}</View></View> : null}
         {applied ? <Text style={s.mintText}>Reviewed findings applied to the vehicle form below.</Text> : null}
         {marks !== null ? <>
-          <Text style={s.hint}>{marks.length ? "Review proposed entries. Existing parts will not be replaced; correct those in the form." : "No definite new conditions found."}</Text>
-          {marks.map(mark => <Text key={mark.panel} style={s.sub}>{panelText(mark)}{mark.recon_zar ? " · R" + mark.recon_zar : ""}{vm.markedPanels.some(p => p.panel === mark.panel) ? " · Existing, skipped" : ""}</Text>)}
-          {marks.length ? <GuideButton primary label="Apply new entries to draft" icon="check" onPress={() => { if (current()) { vm.setMarkedPanels(existing => appendNewInspectionMarks(existing, marks)); setMarks(null); setApplied(true); setMessage("New entries added to Body panels, Interior, Wheels, Mechanical and Detailing where applicable. Existing assessments are kept."); } }} disabled={busy} /> : null}
+          <Text style={s.hint}>{marks.length ? "Review every finding. Compatible conditions can be added to an existing part; conflicting values need manual review." : "No further entries to apply."}</Text>
+          {marks.map(mark => <Text key={mark.panel} style={[s.sub, preview?.conflicts.includes(mark.panel) && { color: C.amber }]}>{panelText(mark)}{mark.note ? " · " + mark.note : ""}{mark.recon_zar ? " · R" + mark.recon_zar : ""}{preview?.conflicts.includes(mark.panel) ? " · Conflicts with existing assessment" : vm.markedPanels.some(p => p.panel === mark.panel) ? " · Existing part, compatible findings" : ""}</Text>)}
+          {preview?.changed.length ? <GuideButton primary label={"Apply " + preview.changed.length + " reviewed findings"} icon="check" onPress={apply} disabled={busy || preparing} /> : null}
         </> : null}
       </View> : null}
       {stage === INSPECTION_STAGES.length - 1 ? <View style={s.voicePanel}>
