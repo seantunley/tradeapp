@@ -28,8 +28,8 @@ describe("inspection voice startup", () => {
 
 /** A deterministic browser boundary: real transport control flow, no microphone or paid provider request. */
 function browser(allowed = true, startEvent = true) {
-  const track = { stop: jest.fn() };
-  const stream = { getTracks: () => [track] };
+  const track = { stop: jest.fn(), enabled: true, readyState: "live" };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
   const microphone = jest.fn<() => Promise<unknown>>().mockResolvedValue(stream);
   const dc = {
     readyState: "open", send: jest.fn(), close: jest.fn(),
@@ -45,10 +45,12 @@ function browser(allowed = true, startEvent = true) {
     setLocalDescription: async () => undefined,
     setRemoteDescription: async () => { if (startEvent) emit("session.started"); },
   };
-  const audio = { autoplay: false, srcObject: null, setAttribute: jest.fn(), pause: jest.fn(), play: async () => undefined };
+  const audio = { autoplay: false, muted: false, srcObject: null, setAttribute: jest.fn(), pause: jest.fn(), play: async () => undefined };
+  const doc = { visibilityState: "visible", createElement: () => audio, permissionsPolicy: { allowsFeature: () => allowed },
+    addEventListener: jest.fn(), removeEventListener: jest.fn() };
   const values = {
     navigator: { mediaDevices: { getUserMedia: microphone } },
-    document: { createElement: () => audio, permissionsPolicy: { allowsFeature: () => allowed } },
+    document: doc,
     RTCPeerConnection: jest.fn(() => pc),
   };
   const previous = Object.entries(values).map(([name, value]) => {
@@ -62,7 +64,7 @@ function browser(allowed = true, startEvent = true) {
       else Reflect.deleteProperty(globalThis, name);
     }
   };
-  return { track, stream, microphone, dc, pc, audio, emit, restore };
+  return { track, stream, microphone, dc, pc, audio, doc, emit, restore };
 }
 
 describe("inspection voice browser transport", () => {
@@ -154,4 +156,54 @@ describe("inspection voice browser transport", () => {
       expect(request).not.toHaveBeenCalled();
     } finally { ctrl.abort(); b.restore(); }
   });
+});
+
+describe("inspection photo handoff", () => {
+  it("mutes audio for the picker and resumes the same paid session only in the foreground", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+    const ctrl = new AbortController();
+    try {
+      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      expect(connection.pauseForPhoto()).toBe(true);
+      expect(b.track.enabled).toBe(false);
+      expect(b.audio.muted).toBe(true);
+      b.doc.visibilityState = "hidden";
+      await expect(connection.resumeAfterPhoto()).resolves.toBe(false);
+      expect(b.track.enabled).toBe(false);
+      expect(b.track.stop).not.toHaveBeenCalled();
+      b.doc.visibilityState = "visible";
+      await expect(connection.resumeAfterPhoto()).resolves.toBe(true);
+      expect(b.track.enabled).toBe(true);
+      expect(b.audio.muted).toBe(false);
+      expect(request.mock.calls.map(([path]) => path)).toEqual(["/api/inspection/voice", "/api/inspection/voice/ready"]);
+      expect(b.microphone).toHaveBeenCalledTimes(1);
+      expect(connection.pauseForPhoto()).toBe(true);
+      b.track.readyState = "ended";
+      await expect(connection.resumeAfterPhoto()).resolves.toBe(false);
+      expect(b.track.enabled).toBe(false);
+      expect(b.track.stop).toHaveBeenCalled();
+      expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.close" }));
+    } finally { ctrl.abort(); b.restore(); }
+  });
+});
+
+it("closes a muted picker connection at the pause deadline", async () => {
+  jest.useFakeTimers();
+  const b = browser();
+  const request = jest.mocked(apiFetch);
+  request.mockReset();
+  request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+  const ctrl = new AbortController();
+  try {
+    const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+    expect(connection.pauseForPhoto()).toBe(true);
+    jest.advanceTimersByTime(60_000);
+    expect(b.track.enabled).toBe(false);
+    expect(b.track.stop).toHaveBeenCalled();
+    await expect(connection.resumeAfterPhoto()).resolves.toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally { ctrl.abort(); b.restore(); jest.useRealTimers(); }
 });

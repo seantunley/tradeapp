@@ -21,6 +21,8 @@ let accepted: MarkedPanel[] = [];
 let heard: Parameters<typeof connectInspectionVoice>[2];
 let status: Parameters<typeof connectInspectionVoice>[3];
 let stopped: ReturnType<typeof jest.fn>;
+let paused: ReturnType<typeof jest.fn<() => boolean>>;
+let resumed: ReturnType<typeof jest.fn<() => Promise<boolean>>>;
 let documentBefore: PropertyDescriptor | undefined;
 const visibility = new Set<() => void>();
 let visibilityState = "visible";
@@ -43,7 +45,9 @@ beforeEach(() => {
   mockConnect.mockImplementation(async (_generation, _signal, onText, onStatus) => {
     heard = onText; status = onStatus;
     stopped = jest.fn(() => status("ended"));
-    const connection: VoiceConnection = { stop: () => stopped(), close: jest.fn(), isClosed: () => false, resumeAudio: async () => true, photoUpdate: jest.fn() };
+    paused = jest.fn<() => boolean>(() => true);
+    resumed = jest.fn<() => Promise<boolean>>().mockResolvedValue(true);
+    const connection: VoiceConnection = { stop: () => stopped(), close: jest.fn(), isClosed: () => false, resumeAudio: async () => true, photoUpdate: jest.fn(), pauseForPhoto: paused, resumeAfterPhoto: resumed };
     status("listening");
     return connection;
   });
@@ -81,16 +85,62 @@ describe("guided inspection screen", () => {
     ]));
     expect(screen.getByText(/Conflicts with existing assessment/)).toBeTruthy();
   });
-  it("opens the requested photo modal, uses the same required slot for both choices, and pauses without extraction on background", async () => {
+  it("opens the requested photo modal, mutes during the picker, and resumes the original connection", async () => {
     await start();
     await act(async () => { heard("guide", "Please take the front quarter photo."); });
+    let returnPhoto!: () => void;
+    mockPick.mockImplementationOnce(() => new Promise<void>(resolve => { returnPhoto = resolve; }));
     await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+    expect(paused).toHaveBeenCalledTimes(1);
+    await act(async () => { visibilityState = "hidden"; visibility.forEach(listener => listener()); });
+    expect(stopped).not.toHaveBeenCalled();
+    await act(async () => { returnPhoto(); });
+    expect(resumed).not.toHaveBeenCalled();
+    await act(async () => { visibilityState = "visible"; visibility.forEach(listener => listener()); });
+    expect(resumed).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByTestId("inspection-photo-gallery"));
     expect(mockPick.mock.calls).toEqual([["front_quarter", "camera", true], ["front_quarter", "gallery", true]]);
+    expect(paused).toHaveBeenCalledTimes(2);
+    expect(resumed).toHaveBeenCalledTimes(2);
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(mockApi).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Continue inspection"));
+    // Hiding the app without an explicit picker still stops the microphone.
     await act(async () => { visibilityState = "hidden"; visibility.forEach(listener => listener()); });
     expect(stopped).toHaveBeenCalledTimes(1);
     expect(mockApi).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByText("Continue inspection"));
     expect(screen.getByText(/Voice paused for your phone activity/)).toBeTruthy();
   });
+});
+
+it("retains the photo walkthrough and offers explicit in-modal voice recovery", async () => {
+  await start();
+  await act(async () => { heard("guide", "Please take the front quarter photo."); });
+  resumed.mockResolvedValueOnce(false);
+  await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+  expect(stopped).toHaveBeenCalledTimes(1);
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+  expect(mockApi).not.toHaveBeenCalled();
+  await fireEvent.press(await screen.findByTestId("inspection-photo-resume-voice"));
+  expect(mockConnect).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId("inspection-photo-gallery")).toBeTruthy();
+  expect(mockApi).not.toHaveBeenCalled();
+});
+it("hides both sides of the conversation by default, including at review", async () => {
+  mockApi.mockResolvedValue({ marks: [], unresolved: [] });
+  await start();
+  await act(async () => { heard("guide", "Which side is damaged?"); });
+  expect(screen.queryByTestId("inspection-live-transcript")).toBeNull();
+  expect(screen.queryByText("Which side is damaged?")).toBeNull();
+  expect(screen.queryByText(/The bonnet is scratched/)).toBeNull();
+  await fireEvent.press(screen.getByTestId("inspection-transcript-toggle"));
+  expect(screen.getByTestId("inspection-live-transcript").props.children).toContain("The bonnet is scratched");
+  expect(screen.getByTestId("inspection-live-transcript").props.children).toContain("Which side is damaged?");
+  await fireEvent.press(screen.getByTestId("inspection-transcript-toggle"));
+  expect(screen.queryByTestId("inspection-live-transcript")).toBeNull();
+  await fireEvent.press(screen.getByTestId("inspection-stop-voice"));
+  expect(mockApi).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText("Inspection observations")).toBeNull();
+  await fireEvent.press(screen.getByTestId("inspection-transcript-toggle"));
+  expect(screen.getByLabelText("Inspection observations").props.value).toContain("The bonnet is scratched");
 });
