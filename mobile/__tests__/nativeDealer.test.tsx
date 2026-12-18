@@ -530,7 +530,7 @@ it("drops the summary when the listing leaves and closes on a dealership change"
   expect(screen.queryByTestId("cover-car-loading")).toBeNull();
 });
 
-it.each([false, true])("phone photo two warms after photo one unless data saver is on (%s)", async saveData => {
+it.each([false, true])("phone photo two starts with photo one unless data saver is on (%s)", async saveData => {
   const os = Platform.OS;
   const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const size = jest.spyOn(Image, "getSize").mockImplementation(() => undefined as never);
@@ -543,8 +543,9 @@ it.each([false, true])("phone photo two warms after photo one unless data saver 
     await render(<Gallery warmNext title="Car" thumbs={false} height={190}
       photos={photos.map((uri, i) => ({ uri, label: "View " + i }))}
       preview={{ open: false, setOpen: () => {}, arrowsOnPhoto: true }} />);
-    expect(uris()).toEqual(photos.slice(0, 1));
+    expect(uris()).toEqual(photos.slice(0, saveData ? 1 : 2));
     await fireEvent(layers()[0], "load");
+    expect(size).not.toHaveBeenCalled();
     expect(uris()).toEqual(photos.slice(0, saveData ? 1 : 2));
     if (!saveData) {
       await fireEvent(layers()[1], "load");
@@ -559,7 +560,7 @@ it.each([false, true])("phone photo two warms after photo one unless data saver 
       await fireEvent.press(screen.getByLabelText("Previous photo"));
       expect(screen.getByText("2 / 3")).toBeTruthy();
       await fireEvent.press(screen.getByLabelText("Next photo"));
-      expect(await screen.findByText("Loading View 2…")).toBeTruthy();
+      expect(screen.getByText("2 / 3").props.accessibilityState.busy).toBe(true);
       await fireEvent(layers()[2], "load");
       expect(screen.getByText("3 / 3")).toBeTruthy();
       expect(screen.queryByText(/Loading View/)).toBeNull();
@@ -579,8 +580,11 @@ it("removes the thumbnail even if the first photo loads after Next", async () =>
     photos={[{ uri: first, label: "Front" }, { uri: second, label: "Rear" }]} />);
   expect(images("thumbnail")).toHaveLength(1);
   await fireEvent.press(screen.getByLabelText("Next photo"));
+  expect(images("thumbnail")).toHaveLength(1);
   await fireEvent(images(first)[0], "load");
+  expect(images("thumbnail")).toHaveLength(1);
   await fireEvent(images(second)[0], "load");
+  expect(images("thumbnail")).toHaveLength(0);
   await fireEvent.press(screen.getByLabelText("Previous photo"));
   expect(images("thumbnail")).toHaveLength(0);
   expect(screen.getByLabelText("Car, Front")).toBeTruthy();

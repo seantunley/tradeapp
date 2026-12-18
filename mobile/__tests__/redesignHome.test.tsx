@@ -181,7 +181,7 @@ beforeEach(() => {
 });
 
 describe("Home dashboard", () => {
-  it("paints phone figures together when the queue is last, without delaying actions or showing dots", async () => {
+  it("opens phone Home with the figures already in the first cards when the queue is last", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
     jest.useFakeTimers({ now: NOW });
     try {
@@ -194,17 +194,19 @@ describe("Home dashboard", () => {
         batch.filter(p => p !== queue).forEach(p => p.resolve(p.path.includes("home-analytics")
           ? { day, month: day.slice(0, 7), partial: true, makes: [] } : { submissions: [] }));
       });
+      expect(screen.getByTestId("home-opening")).toBeTruthy();
+      expect(screen.queryByTestId("home-page")).toBeNull();
       for (const id of ["mine", "available", "today", "covered", "deals", "stock", "cover", "outside"]) {
-        expect(label(id)).toMatch(/, Loading$/);
-        expect(within(screen.getByTestId("dashboard-" + id)).queryByText(/^[…0]$/)).toBeNull();
+        expect(screen.queryByTestId("dashboard-" + id)).toBeNull();
       }
-      await fireEvent.press(screen.getByTestId("dashboard-action-give"));
-      expect(mockPush).toHaveBeenCalledWith("/cover");
       await act(async () => queue.resolve({ submissions: [{ id: "open" }], truncated: true }));
+      expect(screen.queryByTestId("home-opening")).toBeNull();
       expect(label("mine")).toBe("Valuations in progress, 0");
       expect(label("available")).toBe("Cars available for cover, 1+");
       expect(label("covered")).toBe("Cars covered this month, 0");
       expect(label("deals")).toBe("Deals done, Last 30 days, 0+");
+      await fireEvent.press(screen.getByTestId("dashboard-action-give"));
+      expect(mockPush).toHaveBeenCalledWith("/cover");
       await page.unmount();
     } finally { jest.useRealTimers(); desk.mockRestore(); }
   });
@@ -218,7 +220,7 @@ describe("Home dashboard", () => {
       const analytics = batch.find(p => p.path.includes("home-analytics"))!;
       await act(async () => batch.filter(p => p !== analytics).forEach(p => p.resolve({ submissions: [] })));
       expect(screen.queryByText(/Partial results · loaded valuations only/)).toBeNull();
-      expect(screen.getByTestId("dashboard-mine").props.accessibilityLabel).toMatch(/, Loading$/);
+      expect(screen.queryByTestId("dashboard-mine")).toBeNull();
       await act(async () => analytics.reject(new Error("Offline")));
       expect(screen.getByText(/Partial results · loaded valuations only/)).toBeTruthy();
       expect(screen.getByTestId("dashboard-mine").props.accessibilityLabel).toMatch(/, 0$/);
@@ -235,15 +237,16 @@ describe("Home dashboard", () => {
       await act(async () => mine.resolve({ submissions: [car("early", 1), car("old", 1, { retracted: true })], truncated: true }));
       const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
       await act(async () => { jest.advanceTimersByTime(999); });
-      expect(label("mine")).toBe("Valuations in progress, Loading");
+      expect(screen.queryByTestId("dashboard-mine")).toBeNull();
       await act(async () => { jest.advanceTimersByTime(1); });
       expect(label("mine")).toBe("Valuations in progress, 1+");
-      expect(label("available")).toBe("Cars available for cover, …");
+      expect(label("available")).toBe("Cars available for cover, Loading");
+      expect(screen.getByTestId("dashboard-action-give")).toBeTruthy();
       mockActing = "D2";
       await page.rerender(<HomeRedesign />);
-      expect(label("mine")).toBe("Valuations in progress, Loading");
+      expect(screen.queryByTestId("dashboard-mine")).toBeNull();
       await act(async () => { jest.advanceTimersByTime(1000); });
-      expect(label("mine")).toBe("Valuations in progress, …");
+      expect(label("mine")).toBe("Valuations in progress, Loading");
       await page.unmount();
     } finally { jest.useRealTimers(); desk.mockRestore(); }
   });

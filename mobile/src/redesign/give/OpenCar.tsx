@@ -45,17 +45,6 @@ const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
     return uri ? [{ uri, label: p.label }] : [];
   });
 
-// Keep the visible picture's own number for short decodes. A new selection
-// remounts this timer, so a late load cannot name the wrong picture.
-function WaitingCounter({ number, label }: { number: string; label: string }) {
-  const [slow, setSlow] = useState(false);
-  React.useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 250);
-    return () => clearTimeout(timer);
-  }, []);
-  return <Text style={[s.count, s.detailCount]}>{slow ? `Loading ${label}…` : number}</Text>;
-}
-
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
 export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
   thumbnail?: string | null; warmNext?: boolean;
@@ -67,24 +56,22 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   const [i, setI] = useState(0);
   const [ahead, setAhead] = useState(0);
   const [stepped, setStepped] = useState(false);
-  const [firstReady, setFirstReady] = useState<string | null>(null);
-  const firstLoaded = !!firstReady && firstReady === list[0]?.uri;
   // The photo and the enlarged window each load their own copy, so each says what it has on show (#943).
   const [hero, setHero] = useState<StageState>("ready");
   const [large, setLarge] = useState<StageState>("ready");
+  const [priorLarge, setPriorLarge] = useState<string>();
   const [frameRatio, setFrameRatio] = useState(0);
   const [ratios, setRatios] = useState<Record<string, number>>({});
-  // Use decoded dimensions when the platform supplies them. Older web events still need getSize.
+  // Use decoded dimensions when the platform supplies them. On a phone keep contain if unavailable.
   const learn = (uri: string, width?: number, height?: number) => {
     if (!preview?.arrowsOnPhoto || ratios[uri]) return;
     const remember = (w: number, h: number) => {
       if (w > 0 && h > 0) setRatios(known => known[uri] ? known : { ...known, [uri]: w / h });
     };
     if (width && height) remember(width, height);
-    else Image.getSize(uri, remember, () => {});
+    else if (!warmNext) Image.getSize(uri, remember, () => {});
   };
   // Signed URLs can rotate while a gallery stays mounted.
-  if (firstReady && !firstLoaded) setFirstReady(null);
   if (Object.keys(ratios).some(uri => !list.some(p => p.uri === uri))) {
     setRatios(Object.fromEntries(Object.entries(ratios).filter(([uri]) => list.some(p => p.uri === uri))));
   }
@@ -92,15 +79,12 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
   if (!list.length) return <View style={box}><Hatch /></View>;
   const at = i % list.length;
   const cur = list[at];
-  const loaded = (uri: string, width?: number, height?: number) => {
-    learn(uri, width, height);
-    if (uri === list[0].uri && !firstLoaded && (warmNext || thumbnail)) setFirstReady(uri);
-  };
   // Keep the vehicle in frame on tall phone shots and narrower laptops.
   const fits = (uri: string) => frameRatio > 0 && Math.abs((ratios[uri] ?? 0) / frameRatio - 1) < 0.12;
   const nav = (d: number) => { setStepped(true); setAhead(d); setI((at + d + list.length) % list.length); };
   const uris = list.map(p => p.uri);
-  const stage = { photos: uris, photo: cur.uri, ...photoAhead(uris, at, ahead, stepped, !!warmNext && firstLoaded && at === 0), label: `${title}, ${cur.label}` };
+  const stage = { photos: uris, photo: cur.uri, ...photoAhead(uris, at, ahead, stepped, !!warmNext && at === 0, !!warmNext), label: `${title}, ${cur.label}` };
+  const largeIndex = priorLarge ? uris.indexOf(priorLarge) : -1;
   const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
     <Pressable onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
@@ -126,14 +110,12 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       <View style={box} onLayout={preview?.arrowsOnPhoto ? ({ nativeEvent: { layout } }) => {
         if (layout.height) setFrameRatio(layout.width / layout.height);
       } : undefined}>
-        {thumbnail && at === 0 && !firstLoaded && hero !== "failed" ? (
-          <Image source={{ uri: thumbnail }} resizeMode="contain" fadeDuration={0} aria-hidden style={StyleSheet.absoluteFill} />
-        ) : null}
-        <PhotoStage {...stage} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={loaded} onState={setHero}
-          renderCounter={preview?.arrowsOnPhoto ? previous => previous && warmNext
-            ? <WaitingCounter key={cur.uri} number={`${uris.indexOf(previous) + 1} / ${list.length}`} label={cur.label} />
-            : <Text style={[s.count, s.detailCount]}>{previous ? `Loading ${cur.label}…` : `${at + 1} / ${list.length}`}</Text>
-            : undefined} />
+        <PhotoStage {...stage} poster={thumbnail} visible={!preview?.open} resizeMode={uri => preview?.arrowsOnPhoto && !fits(uri) ? "contain" : "cover"} onLoad={learn} onState={setHero}
+          renderCounter={preview?.arrowsOnPhoto ? previous => (
+            <Text style={[s.count, s.detailCount]} accessibilityState={{ busy: !!previous }}>
+              {previous && !warmNext ? `Loading ${cur.label}…` : `${(previous ? uris.indexOf(previous) : at) + 1} / ${list.length}`}
+            </Text>
+          ) : undefined} />
         {arrowsOnPhoto && list.length > 1 ? (
           <>
             {arrow(-1, [s.round, preview && s.roundDark, { left: 10 }])}
@@ -154,11 +136,14 @@ export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thu
       {preview ? (
         <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
           <View style={s.largePhoto}>
-            <PhotoStage {...stage} visible={preview.open} resizeMode="contain" onState={setLarge} />
+            <PhotoStage {...stage} visible={preview.open} resizeMode="contain" onState={setLarge}
+              poster={preview.open && warmNext ? thumbnail : undefined} onPrevious={warmNext ? setPriorLarge : undefined} />
           </View>
           <View style={s.lightboxNav}>
             {list.length > 1 ? arrow(-1, s.arrow) : null}
-            <Text style={s.factLabel}>{caption(large)}</Text>
+            <Text style={s.factLabel} accessibilityState={{ busy: large === "loading" }}>
+              {warmNext && largeIndex >= 0 ? `${largeIndex + 1} of ${list.length} · ${list[largeIndex].label}` : caption(large)}
+            </Text>
             {list.length > 1 ? arrow(1, s.arrow) : null}
           </View>
         </Sheet>

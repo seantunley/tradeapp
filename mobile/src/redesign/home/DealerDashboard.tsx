@@ -6,6 +6,7 @@ import Layers from "lucide-react-native/icons/layers";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CarFront from "lucide-react-native/icons/car-front";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
+import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { sastLocaleDateString, sastMonth, sastMonthStart } from "@/src/utils/sast";
@@ -186,10 +187,17 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const analytics = useHomeAnalytics(now, month, offset, h.scope);
   const showFigures = useFirstFigures(desk, !!h.error ||
     (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)));
+  // A dashboard full of empty cards followed by one simultaneous update still flashes.
+  // Keep the app's opening mark until the first phone dashboard can paint as a unit.
+  // The deadline still releases navigation if a single read stalls. Never re-enter on refresh.
+  if (!showFigures) return <View testID="home-opening" accessibilityState={{ busy: true }}
+    style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: HOME.canvas }}>
+    <TradeAppLoading size="large" accessibilityLabel="Opening Home" />
+  </View>;
   const monthly = analytics.snapshot && !analytics.snapshot.partial ? analytics.snapshot.current : null;
   // An older API may only have monthly results. Keep the partial warning until the full period is available.
   const full = rolling ? monthly?.earlier_deals && monthly.deals.concat(monthly.earlier_deals) : monthly?.deals;
-  const breakdown = dealBreakdown(showFigures ? full ?? data?.mine ?? [] : [], rolling ? { now } : month);
+  const breakdown = dealBreakdown(full ?? data?.mine ?? [], rolling ? { now } : month);
   // Even a complete active list can omit archived deals when analytics hit the vehicle or cover cap.
   const dealsCut = !full && (!!data?.mineCut || !!analytics.snapshot?.partial);
   const short = desk && height < 1000;
@@ -208,10 +216,9 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const dial = desk ? clamp(90, w * .07, dialLimit) : clamp(78, w * .28, 146);
   const titleSize = clamp(12, w * .036, 18);
   const iconSize = clamp(48, w * .15, 80);
-  // Reserve the same line box without painting dots or a speculative zero.
-  const count = (n: number, cut?: boolean, ready = !!data) => !showFigures ? "\u00a0"
-    : !ready ? (h.error ? "—" : "…") : `${n}${cut ? "+" : ""}`;
-  const spoken = (value: string) => showFigures ? value : "Loading";
+  const count = (n: number, cut?: boolean, ready = !!data) =>
+    !ready ? (h.error || !desk ? "—" : "…") : `${n}${cut ? "+" : ""}`;
+  const spoken = (value: string) => !desk && !h.error && value === "—" ? "Loading" : value;
   const cut = { mine: !!data?.mineCut, available: !!data?.queueCut, today: !!data?.queueCut,
     covered: !!(data?.givenCut || !data?.given) };
   const metric = metrics.find(m => m.key === filter);
@@ -234,10 +241,10 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       const pending = key === "covered" && data?.detailsPending;
       const early = !desk && key === "mine" ? h.earlyMine : null;
       const value = early ? count(early.count, early.cut, true) : count(cars[key].length, cut[key], !!data && !pending);
-      const review = showFigures && key === "mine" && h.calls > 0;
+      const review = key === "mine" && h.calls > 0;
       const size = desk ? 17 : 20;
       const space = desk ? 5 : 7;
-      return <Card key={key} id={"dashboard-" + key} disabled={!showFigures || !data || pending} onPress={() => open(key)}
+      return <Card key={key} id={"dashboard-" + key} disabled={!data || pending} onPress={() => open(key)}
         label={label + ", " + spoken(value) + (review ? ", " + h.reviewLine : "")} style={{ flex: 1, justifyContent: "center", minHeight: desk ? (compact || snug ? 74 : 95) : 91,
           paddingHorizontal: desk ? compact ? 8 : 10 : 11, paddingVertical: snug ? 3 : desk ? 7 : 9, gap: desk ? 2 : 4 }}>
         <View style={[s.inline, { gap: space, minHeight: desk ? 32 : 34 }]}>
@@ -296,11 +303,11 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         <NavIcon name="down" size={16} color={C.white} />
       </Card>
     </View>
-    {showFigures && !full && data && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
+    {!full && data && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
     <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: snug ? 2 : 6, alignItems: "center" }}>
       <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: desk ? 4 : 12 }}>
         <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${dealLabel}, ${spoken(total)}`}
-          disabled={!showFigures || !data} onPress={() => open("deals")} style={({ pressed }) => [s.dial, { width: dial }, pressed && s.pressed]}>
+          disabled={!data} onPress={() => open("deals")} style={({ pressed }) => [s.dial, { width: dial }, pressed && s.pressed]}>
           <DealRing {...breakdown} size={dial} />
           <View style={[StyleSheet.absoluteFill, s.centre]}>
             <Text style={[s.number, { fontSize: Math.round(dial * (total.length > 3 ? .16 : .24)) }]}>{total}</Text>
@@ -310,8 +317,8 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       </View>
       <View style={s.flex}>
         {breakdown.groups.map(({ key, label, color, rows }) =>
-          <Pressable key={key} accessibilityRole="button" testID={"dashboard-" + key} disabled={!showFigures || !data} {...FOCUS_ROOM}
-            accessibilityLabel={showFigures ? undefined : label + ", Loading"}
+          <Pressable key={key} accessibilityRole="button" testID={"dashboard-" + key} disabled={!data} {...FOCUS_ROOM}
+            accessibilityLabel={!desk && !dealsReady && !h.error ? label + ", Loading" : undefined}
             onPress={() => open(key)} style={({ pressed }) => [s.segment, { gap: small ? 5 : 9, minHeight: desk ? 32 : 44 }, pressed && s.pressed]}>
             <View style={[s.swatch, { backgroundColor: color }]} />
             <Text style={[s.label, s.flex, { fontSize: desk || small ? 13 : 14 }]}>{label}</Text>
