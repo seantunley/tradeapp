@@ -554,3 +554,28 @@ describe("Trust Report builder", () => {
     expect(screen.getByTestId("customer-offer")).toHaveTextContent("R 262 500");
   });
 });
+
+describe("Condition & recon panel (#1330)", () => {
+  const owned = (over: object) => { const v: any = view(); Object.assign(v, { isOwningDealer: true }); Object.assign(v.sub, { overall_condition: "Excellent", reconditioning_items: [{ category: "Tyres", amount_zar: 1200 }], marked_panels: [], ...over }); return v; };
+
+  it("has no edit buttons for the owning dealer, on the panel or in View condition", async () => {
+    await render(<VehicleRedesign view={owned({})} />);
+    expect(screen.queryByLabelText("Edit condition & recon")).toBeNull();
+    expect(screen.getByText("Recon estimate")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    expect(screen.getByTestId("body-panel-details")).toBeTruthy();
+    expect(screen.queryByText("Edit condition")).toBeNull();
+  });
+
+  it.each([true, false])("shows only Subject to view for an unseen car (desktop %s)", async (desk) => {
+    mockDesk = desk;
+    await render(<VehicleRedesign view={owned({ unseen: true })} />);
+    if (!desk) {
+      expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Subject to view$/);
+      await fireEvent.press(screen.getByTestId("tab-recon"));
+    }
+    expect(screen.getByTestId("recon-unseen")).toHaveTextContent("Subject to view");
+    for (const gone of ["Recon estimate", "Extras fitted", "Tyres"]) expect(screen.queryByText(gone)).toBeNull();
+    expect(screen.queryByTestId("view-body-panels")).toBeNull();
+  });
+});

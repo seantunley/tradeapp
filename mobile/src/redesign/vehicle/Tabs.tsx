@@ -1,5 +1,5 @@
 /** Owner vehicle details shared between desktop panels and phone disclosures. */
-import React, { useState } from "react";
+import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { valueLabel } from "@/src/features/vehicle/tuAnswer";
@@ -14,7 +14,6 @@ import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { Btn, Row, Rows } from "../ui";
 import { BodyPanels } from "./BodyPanels";
-import { EditConditionSheet } from "./ConditionEditor";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
 import type { ConditionOwner } from "./useConditionEdit";
@@ -162,36 +161,26 @@ export function HistoryTab({ history }: { history: any[] }) {
   );
 }
 
+/** Condition & recon on the vehicle page. No edit buttons (owner, 18 Dec 2026, #1330); a car loaded as "Vehicle unseen" shows
+ *  only "Subject to view". */
 export function VehicleRecon({ x, compact, heading }: { x: VehicleScreen; compact?: boolean; heading?: React.ReactNode }) {
-  const [editing, setEditing] = useState(false);
   const photoSubId = !x.v.isCoverMode && (x.v.isAdmin || x.v.isOwningDealer) ? x.sub?.id : undefined;
-  const owner = photoSubId && !x.sub.retracted ? {
-    id: photoSubId, setSub: x.v.setSub, admin: x.v.isAdmin,
-    onCancelled: (ids: string[]) => {
-      // Remove old prices from the buyer picker immediately, even if the refresh fails.
-      const cancelled = new Set(ids);
-      x.v.setCoverOffers((rows: typeof x.covers) => rows.map(row =>
-        cancelled.has(row.id) && (!row.status || row.status === "active") ? { ...row, status: "cancelled" } : row));
-      void x.v.loadCoverOffers();
-    },
-  } : undefined;
+  const edited = photoSubId && x.sub?.condition_edited_at && !x.sub.unseen;
   return <>
-    {owner || heading ? <View style={s.reconActions}>
-      {heading ?? <Text style={s.editNote}>{x.sub.condition_edited_at ? `Updated ${dayMonthTime(x.sub.condition_edited_at)}` : ""}</Text>}
-      {owner ? <Btn small kind="graphite" icon="edit" label={heading ? "Edit" : "Edit condition & recon"} accessibilityLabel="Edit condition & recon" onPress={() => setEditing(true)} /> : null}
-    </View> : null}
-    {heading && owner && x.sub.condition_edited_at ? <Text style={s.editNote}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}
-    <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
-      service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
-      panels={x.sub?.marked_panels} unseen={x.sub?.unseen} owner={owner} panelsEditedAt={x.sub?.body_panels_edited_at}
-      photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
-    {editing && owner ? <EditConditionSheet owner={owner} onClose={() => setEditing(false)} /> : null}
+    {heading}
+    {edited ? <Text style={s.editNote}>{`Updated ${dayMonthTime(x.sub.condition_edited_at)}`}</Text> : null}
+    {x.sub?.unseen ? <Text style={s.unseen} testID="recon-unseen">Subject to view</Text> : (
+      <ReconTab compact={compact} items={x.sub?.reconditioning_items || []} condition={x.condition}
+        service={x.specs.find(sp => sp.k === "Service history")?.v ?? null} extras={extrasText(x.sub)}
+        panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}
+        photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
+    )}
   </>;
 }
 
 const s = StyleSheet.create({
-  reconActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 },
   editNote: { ...TYPE.textSm, color: C.sand },
+  unseen: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, paddingVertical: 14 },
   fig: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, fontVariant: ["tabular-nums"] },
   longValue: { ...body(700), fontSize: 16, lineHeight: 24, color: C.white, flexShrink: 1, textAlign: "right" },
   compactText: { fontSize: 14, lineHeight: 21 },
