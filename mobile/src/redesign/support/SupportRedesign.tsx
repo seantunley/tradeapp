@@ -150,7 +150,7 @@ export function SupportContent({ embedded = false, vehicle }: { embedded?: boole
   return (
     <SupportShell>
       <ScrollRegion ref={scroll} contentContainerStyle={[s.page, wide && s.pageWide]} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={[TYPE.displayMd, s.pageTitle]}>Help centre</Text>
+        {wide ? <Text accessibilityRole="header" style={[TYPE.displayMd, s.pageTitle]}>Help centre</Text> : null}
         {body}
       </ScrollRegion>
     </SupportShell>
@@ -162,7 +162,7 @@ export function SupportRedesign() {
 }
 
 const s = StyleSheet.create({
-  page: { paddingHorizontal: LAYOUT.gutter, paddingTop: 24, paddingBottom: 32, gap: 20 },
+  page: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 32, gap: 20 },
   pageWide: { paddingTop: LAYOUT.pageTop, paddingHorizontal: LAYOUT.gutterDesk, paddingBottom: 40 },
   pageTitle: { color: C.white, lineHeight: 48 },
   contactPage: { gap: 14 },

@@ -73,6 +73,17 @@ const FONTS = {
 /** The prototype's page-wide CSS that React Native has no style for: thin mist scrollbars, sand text selection
  * and font smoothing. The keyboard focus ring is in public/index.html, for every screen (framed fields: utils/focusFrame). */
 const PAGE_CSS = `*{scrollbar-width:thin;scrollbar-color:${C.mist} transparent}
+/* iPhone web: the installed app can inherit a shorter percentage height after a
+   viewport change. Resize the entire navigation frame so scrolling still ends above the tabs. */
+@supports (-webkit-touch-callout:none) and (height:100dvh) {
+  @media (max-width:959px) and (pointer:coarse) {
+    #root:has(#dealer-phone-tabs) { height:100dvh; }
+    #dealer-phone-tabs {
+      padding-bottom:env(safe-area-inset-bottom,0px)!important;
+      height:max(72px,calc(56px + env(safe-area-inset-bottom,0px)))!important;
+    }
+  }
+}
 *::-webkit-scrollbar{width:8px;height:8px}*::-webkit-scrollbar-thumb{background:${C.mist};border-radius:8px}
 [data-testid="dealer-sidebar"] a[data-testid^="web-nav-"]:hover:not([aria-current="page"]){background:${C.wash}}
 [data-testid="enter-it"] input:focus-visible{caret-color:${C.void}}

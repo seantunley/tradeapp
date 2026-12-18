@@ -10,9 +10,10 @@ import { Page, PageControls, PageHead } from "../Page";
 import { DSTEPS, draftStep } from "../submit/model";
 import { DTable, sortDate, type Col } from "../Table";
 import { Pressable, Text, View } from "react-native";
-import { phone as p } from "../Phone";
+import { NavIcon } from "../NavIcon";
+import { phone as p, PhoneCard } from "../Phone";
 import { STEPS } from "../submit/model";
-import { useDesk } from "../tokens";
+import { C, HOME, useDesk } from "../tokens";
 import { Btn, Empty } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 
@@ -91,25 +92,37 @@ function DraftsApp() {
     <Page testID="saved-drafts" head={false} style={p.page}>
       <View style={p.row}>
         <Text accessibilityRole="header" style={[p.title, p.grow]}>Saved drafts</Text>
-        <Btn kind="link" small label="Get cover" onPress={() => router.replace("/get-cover")} />
+        <Btn kind="graphite" icon="getCover" iconColor={HOME.tiles.get.light} small label="Get cover" onPress={() => router.replace("/get-cover")} />
       </View>
       {error ? <Empty text="Couldn't refresh your drafts."><Btn small label="Retry" onPress={reload} /></Empty> : null}
       {!data?.length && !error ? <Empty text={loading ? "Loading drafts…" : "You have no saved drafts."} /> : null}
-      {data?.map(draft => (
-        <View key={draft.id} style={[p.row, p.edge]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${draftLabel(draft)}`} testID={`resume-${draft.id}`}
-            onPress={() => router.push({ pathname: "/submit", params: { draft: draft.id } })}
-            style={[p.row, p.grow, { paddingVertical: 14 }]}>
+      {data?.map(draft => {
+        const step = Math.min(STEPS.length, draftStep(draft.data?.wizard_step));
+        return <PhoneCard key={draft.id}>
+          <View style={p.row}>
+            <NavIcon name="bookmark" size={22} color={HOME.tiles.get.light} />
             <View style={p.grow}>
               <Text style={p.label}>{draftLabel(draft)}</Text>
-              <Text style={p.meta}>{STEPS[Math.min(4, draftStep(draft.data?.wizard_step)) - 1]} · {dayMonthTime(draft.updated_at)}</Text>
+              <Text style={p.meta}>Saved {dayMonthTime(draft.updated_at)}</Text>
             </View>
-            <Text style={p.link}>Resume ›</Text>
-          </Pressable>
-          <Btn small kind="danger" label="Delete" accessibilityLabel={`Delete ${draftLabel(draft)}`}
-            onPress={() => { void remove(draft); }} testID={`delete-draft-${draft.id}`} />
-        </View>
-      ))}
+          </View>
+          <View style={[p.row, { gap: 5 }]} aria-hidden>
+            {STEPS.map((name, i) => <View key={name} style={[p.grow, { height: 4, borderRadius: 2,
+              backgroundColor: i < step ? HOME.tiles.get.light : HOME.track }]} />)}
+          </View>
+          <Text style={p.small}>Step {step} of {STEPS.length} · {STEPS[step - 1]}</Text>
+          <View style={p.row}>
+            <Btn small kind="success" label="Resume" icon="proceed" style={[p.primary, p.grow, { minHeight: 44, borderRadius: 10 }]}
+              accessibilityLabel={`Resume ${draftLabel(draft)}`} testID={`resume-${draft.id}`}
+              onPress={() => router.push({ pathname: "/submit", params: { draft: draft.id } })} />
+            <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${draftLabel(draft)}`}
+              onPress={() => { void remove(draft); }} testID={`delete-draft-${draft.id}`}
+              style={({ pressed }) => [{ padding: 12 }, pressed && { opacity: 0.7 }]}>
+              <Text style={[p.small, { color: C.red }]}>Delete</Text>
+            </Pressable>
+          </View>
+        </PhoneCard>;
+      })}
     </Page>
   );
 }

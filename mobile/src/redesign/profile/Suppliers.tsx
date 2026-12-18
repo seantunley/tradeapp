@@ -1,28 +1,34 @@
 /**
  * Recon suppliers (#627): the dealership's own workshops (windscreens, tyres, panel beating...), assigned to a
- * reconditioning line once a deal is done so the Reconditioning Sheet shows who does the work. The prototype has no
- * such screen, so it is built like Profile's list sections (app.js vProfile `.panel` with `.rows`): the page title,
- * then one block of rows, each with Edit and Delete. Add and Edit open the shared dialog (a bottom sheet on the phone).
+ * reconditioning line once a deal is done so the Reconditioning Sheet shows who does the work. Phones show searchable workshop cards. Desktop keeps its table.
+ * Add and Edit open the shared dialog (a bottom sheet on the phone).
  *
  * Behaviour and wording are the classic screen's (SupplierListSection, retired): the list is the dealership's
  * (GET /api/suppliers); managerial users add, edit and delete (POST, PUT, DELETE /api/suppliers), and the server
  * enforces the same rule; everyone else on the dealership reads. A deleted supplier stays on the PDFs it is already on.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Wrench from "lucide-react-native/icons/wrench";
+import Trash from "lucide-react-native/icons/trash-2";
+import Disc from "lucide-react-native/icons/disc-3";
+import Spray from "lucide-react-native/icons/spray-can";
 
 import { apiFetch } from "@/src/api";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { toast } from "@/src/components/feedback/toast";
 import { useAuth, type User } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
-import { body, TYPE } from "../fonts";
+import { TYPE } from "../fonts";
+import { phone as p, PhoneCard } from "../Phone";
+import { AddContact, DirectoryEmpty, DirectoryHead, DirectorySearch, d, mint } from "../PhoneDirectory";
+import { NavIcon } from "../NavIcon";
 import { Page, PageControls, PageHead } from "../Page";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { DTable, type Col } from "../Table";
 import { Sheet } from "../Sheet";
-import { C, useDesk } from "../tokens";
-import { Btn, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, Tag } from "../ui";
+import { C, HOME, useDesk } from "../tokens";
+import { Btn, Chip, Chips, Empty, Field, Labelled } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { useScopeKey } from "../useScopeKey";
 
@@ -122,41 +128,21 @@ function Screen() {
     }
   };
 
-  const rows = list ?? [];
-  const content = list == null ? (
+  const state = list == null ? (
     error ? (
       <Empty text="Couldn't load your suppliers." testID="suppliers-error">
         <Btn small label="Retry" onPress={reload} testID="suppliers-retry" />
       </Empty>
     ) : <Empty text="Loading your suppliers…" />
-  ) : !rows.length ? (
-    <Empty testID="suppliers-empty" text={canEdit
-      ? "No suppliers yet. Add your workshops so you can assign them per recon line on future deals."
-      : "No suppliers yet. Ask a managerial user at your dealership to add your regular workshops."} />
-  ) : (
-    <Rows>
-      {rows.map((s) => (
-        <Row key={s.id} testID={`supplier-row-${s.id}`}>
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{s.name}</Text>
-            {s.contact_name || s.contact_phone ? (
-              <Text style={[TYPE.textSm, { color: C.sand }]}>{[s.contact_name, s.contact_phone].filter(Boolean).join(" · ")}</Text>
-            ) : null}
-            {s.categories?.length ? (
-              <View style={st.tags}>{s.categories.map((c) => <Tag key={c} label={c} tone="dim" />)}</View>
-            ) : <Text style={[TYPE.textSm, { color: C.sand }]}>No categories set</Text>}
-          </View>
-          {canEdit ? (
-            <View style={st.actions}>
-              <Btn small label="Edit" onPress={() => openForm(s)} accessibilityLabel={`Edit ${s.name}`} testID={`supplier-edit-${s.id}`} />
-              <Btn small kind="danger" label="Delete" onPress={() => { void remove(s); }} accessibilityLabel={`Delete ${s.name}`} testID={`supplier-delete-${s.id}`} />
-            </View>
-          ) : null}
-        </Row>
-      ))}
-    </Rows>
-  );
-
+  ) : !list.length ? (
+    <View testID="suppliers-empty">
+      {!desk ? <DirectoryEmpty supplier title="No suppliers yet" hint={canEdit
+        ? "Add your workshops to assign work on the Reconditioning Sheet after a deal."
+        : "Ask a manager to add your regular workshops."} /> :
+        <Empty text={canEdit ? "No suppliers yet. Add your workshops so you can assign them per recon line on future deals."
+          : "No suppliers yet. Ask a managerial user at your dealership to add your regular workshops."} />}
+    </View>
+  ) : null;
   const q = query.trim().toLowerCase();
   const shown = (list ?? []).filter(supplier =>
     (!category || supplier.categories.includes(category)) &&
@@ -180,7 +166,7 @@ function Screen() {
         right={canEdit ? <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" /> : null}
         style={desk ? { maxWidth: 1100 } : null} />;
   return (
-    <Page fit={desk} testID="suppliers-page">
+    <Page fit={desk} style={!desk && p.page} testID="suppliers-page">
       {desk ? (
         <>
           <PageControls>
@@ -194,13 +180,67 @@ function Screen() {
             } />
           </PageControls>
           <DTable label="Recon suppliers" testID="suppliers-list" columns={columns} rows={shown} rowKey={supplier => supplier.id}
-            empty={list?.length ? <Empty text="No suppliers match these filters." /> : content} />
+            empty={list?.length ? <Empty text="No suppliers match these filters." /> : state} />
         </>
-      ) : <>{header}<Panel title={list?.length ? `Suppliers · ${list.length}` : "Suppliers"} testID="suppliers-list">{content}</Panel></>}
-      <Sheet open={open} onClose={close} title={target ? "Edit supplier" : "Add supplier"} testID="supplier-form"
+      ) : <>
+        <DirectoryHead title="Recon suppliers" hint={canEdit ? "Shared across your dealership." :
+          "Only managerial users can add, edit or remove them."} />
+        <View style={p.row}>
+          <View style={[p.row, p.grow]}>
+            <Text accessibilityRole="header" style={p.sub}>Suppliers</Text>
+            {list ? <Text style={st.count}>{shown.length}</Text> : null}
+          </View>
+          {canEdit ? <AddContact supplier onPress={() => openForm(null)} /> : null}
+        </View>
+        {list?.length ? <DirectorySearch value={query} change={setQuery} label="Search suppliers" testID="suppliers-search" /> : null}
+        {category ? <Btn small kind="graphite" icon="x" label={category} accessibilityLabel="Clear service filter"
+          style={{ alignSelf: "flex-start" }} onPress={() => setCategory(null)} /> : null}
+        <View testID="suppliers-list" style={{ gap: 12 }}>
+          {state ?? (!shown.length ? <DirectoryEmpty supplier title="No matching suppliers" hint="Try another name, contact or service.">
+            <Btn small kind="graphite" label="Clear filters" onPress={() => { setQuery(""); setCategory(null); }} />
+          </DirectoryEmpty> : shown.map(s => {
+            const services = s.categories ?? [];
+            const Icon = services.includes("Tyres") ? Disc : /paint|detailing/i.test(services[0] ?? "") ? Spray : Wrench;
+            return <View key={s.id} testID={`supplier-row-${s.id}`}>
+              <PhoneCard>
+                <View style={p.row}>
+                  <View style={d.avatar}><Icon size={23} color={mint} /></View>
+                  <View style={[p.grow, { gap: 3 }]}>
+                    <Text style={d.name}>{s.name}</Text>
+                    {s.contact_name || s.contact_phone ? <Text selectable style={p.small}>
+                      {[s.contact_name, s.contact_phone].filter(Boolean).join(" · ")}</Text> : null}
+                  </View>
+                </View>
+                <View style={d.foot}>
+                  <View style={[p.grow, st.tags]}>
+                    {services.length ? services.map(c => <Pressable key={c} accessibilityRole="button" accessibilityLabel={`Filter by ${c}`}
+                      accessibilityState={{ selected: category === c }} onPress={() => setCategory(category === c ? null : c)}
+                      style={[st.service, category === c && { borderColor: mint }]}>
+                      <Text style={[TYPE.textXs, { color: mint }]}>{c}</Text>
+                    </Pressable>) : <Text style={p.meta}>No categories set</Text>}
+                  </View>
+                  {canEdit ? <>
+                    <Btn small kind="graphite" label="Edit" icon="edit" iconColor={mint} onPress={() => openForm(s)}
+                      accessibilityLabel={`Edit ${s.name}`} testID={`supplier-edit-${s.id}`} />
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${s.name}`} testID={`supplier-delete-${s.id}`}
+                      onPress={() => void remove(s)} style={({ pressed }) => [p.icon, pressed && { backgroundColor: C.wash }]}>
+                      <Trash size={19} color={C.red} />
+                    </Pressable>
+                  </> : null}
+                </View>
+              </PhoneCard>
+            </View>;
+          }))}
+        </View>
+        {list?.length ? <View style={[p.row, { alignItems: "flex-start" }]}>
+          <NavIcon name="info" color={HOME.hint} size={16} />
+          <Text style={[p.meta, p.grow]}>After a deal, assign a supplier to each job on the Reconditioning Sheet.</Text>
+        </View> : null}
+      </>}
+      <Sheet accent={desk ? undefined : mint} open={open} onClose={close} title={target ? "Edit supplier" : "Add supplier"} testID="supplier-form"
         actions={(
           <>
-            <Btn kind="primary" block={!desk} label={saving ? "Saving…" : target ? "Save changes" : "Add supplier"} onPress={() => { void save(); }}
+            <Btn kind={desk ? "primary" : "success"} style={!desk && p.primary} block={!desk} label={saving ? "Saving…" : target ? "Save changes" : "Add supplier"} onPress={() => { void save(); }}
               disabled={saving} testID="supplier-save" />
             <Btn label="Cancel" block={!desk} onPress={close} disabled={saving} testID="supplier-cancel" />
           </>
@@ -239,7 +279,10 @@ export function SuppliersRedesign() {
 }
 
 const st = StyleSheet.create({
-  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
+  tags: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  count: { ...TYPE.textSm, color: mint, paddingHorizontal: 8, borderRadius: 8, backgroundColor: C.greenTint, overflow: "hidden" },
+  service: { maxWidth: "100%", minHeight: 40, justifyContent: "center", paddingHorizontal: 8, backgroundColor: C.greenTint,
+    borderRadius: 9, borderWidth: 1, borderColor: "transparent" },
   actions: { flexDirection: "row", gap: 8, flexShrink: 0 },
   form: { gap: 14, marginTop: 8, marginBottom: 4 },
   two: { flexDirection: "row", gap: 12 },

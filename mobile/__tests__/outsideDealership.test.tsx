@@ -7,7 +7,7 @@ let mockActing = "all";
 const mockRead = jest.fn(async (url: string, init: RequestInit) => {
   const branch = (init.headers as Record<string, string> | undefined)?.["X-Dealership-Id"] ?? mockActing;
   if (url.startsWith("/api/external-dealers")) return { enabled: false, items: [
-    { id: branch, name: "Buyer " + branch, mobile: "0000", email: "buyer@example.com" },
+    { id: branch, name: "Buyer " + branch, person: "Jamie", mobile: "0825550000", email: "buyer@example.com" },
   ] };
   return { state: "unrequested", revision: "r1", sale_reason: "Location", enabled: false };
 });
@@ -47,6 +47,20 @@ it("keys the embedded buyer list by vehicle dealership and respects a single act
   mockActing = "A";
   await screen.rerender(list("C"));
   await screen.findByText("Buyer A");
+});
+
+it("keeps archived contacts separate and masks the phone number in the mobile directory", async () => {
+  mockActing = "A";
+  await render(<ExternalDealers />);
+  await screen.findByText("Buyer A");
+  expect(screen.getByRole("tab", { name: "Dealer list", selected: true })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Sales history" })).toBeTruthy();
+  expect(screen.getByText("••• 0000")).toBeTruthy();
+  expect(screen.queryByText("0825550000")).toBeNull();
+  await fireEvent.press(screen.getByTestId("external-archive"));
+  expect(screen.queryByTestId("add-external")).toBeNull();
+  await screen.findByText("Buyer A");
+  expect(mockRead).toHaveBeenLastCalledWith("/api/external-dealers?archived=true&offset=0&q=", expect.anything());
 });
 
 it("still requires one dealership in the standalone directory", async () => {

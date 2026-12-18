@@ -3,7 +3,7 @@
  * layouts, and the route (dealers get the Car Feed screen; admins keep theirs).
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 const mockApi = jest.fn<(path: string) => Promise<any>>();
@@ -74,7 +74,10 @@ describe("Deal outcomes", () => {
     await open();
     expect(mockApi).toHaveBeenCalledWith("/api/stats/deal-outcomes/list");
     expect(screen.getByText("Your dealership · last 90 days")).toBeTruthy();
-    expect(screen.getByTestId("outcomes-summary").props.children).toBe("3 answered · 66.7% deal done · 33.3% no deal");
+    expect(screen.getByTestId("outcomes-summary").props.accessibilityLabel).toBe("3 answered · 66.7% deal done · 33.3% no deal");
+    expect(screen.getByText("66.7%")).toBeTruthy();
+    expect(screen.getByText("33.3%")).toBeTruthy();
+    expect(screen.getByText("Recorded value")).toBeTruthy();
     expect(screen.getByTestId("bucket-pill-pending").props.accessibilityState.selected).toBe(true);
     expect(screen.getByText("Auto-expired")).toBeTruthy();
     expect(screen.getByTestId("outcomes-expired-note")).toBeTruthy();
@@ -86,7 +89,12 @@ describe("Deal outcomes", () => {
     mockParams = { bucket: "deal_done" };
     await open();
     expect(screen.getByTestId("bucket-pill-deal_done").props.accessibilityState.selected).toBe(true);
-    expect(screen.getAllByText("Deal Done")).toHaveLength(2);
+    // The phone filter also says Deal Done; verify the outcome of each vehicle, not the filter label.
+    for (const id of ["d1", "d2"]) {
+      expect(within(screen.getByTestId(`outcome-row-TA-${id}`)).getByText("Deal Done")).toBeTruthy();
+    }
+    expect(screen.queryByTestId("outcome-row-TA-p1")).toBeNull();
+    expect(screen.queryByTestId("outcome-row-TA-n1")).toBeNull();
     expect(screen.getAllByText("R 338 000")).toHaveLength(2);
     expect(screen.queryByText(/profit|[+−]R /i)).toBeNull();
     await fireEvent.press(screen.getByTestId("bucket-pill-no_deal"));

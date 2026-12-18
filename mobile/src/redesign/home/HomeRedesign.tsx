@@ -16,8 +16,10 @@ import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
-import { C, LAYOUT, radius, useDesk } from "../tokens";
-import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Sec, Tag, TextLink } from "../ui";
+import { phone as p } from "../Phone";
+import { PhoneFilters } from "../PhoneFilters";
+import { C, HOME, LAYOUT, radius, useDesk } from "../tokens";
+import { Btn, Callout, Chip, Chips, Empty, Panel, Plate, Tag, TextLink } from "../ui";
 import { titleOf } from "../vehicle/model";
 import { coverRange, coversLine, feedState, inFilter, left, sinceList, TODO_FILTERS, worklistStatus, type Todo, type TodoFilter } from "./model";
 import { useNow } from "../useNow";
@@ -310,33 +312,37 @@ function Phone({ h, back }: { h: Home; back: () => void }) {
   const router = useRouter();
   const waiting = h.items.filter((t) => t.k === "give");
   return (
-    <Page testID="home-page">
-      <Btn small label="Back to Home" onPress={back} testID="worklist-back" />
-      <View>
-        <Text accessibilityRole="header" style={[TYPE.displayMd, { color: C.white }]}>{h.dealership || "Home"}</Text>
-        <View style={{ marginTop: 6 }}><SubLine h={h} /></View>
-        <Pressable onPress={() => router.push("/scan" as never)} accessibilityRole="button" testID="home-scan" style={({ pressed }) => [s.scanbig, pressed && { opacity: 0.9 }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[TYPE.displayMd, { color: C.void }]}>Get cover</Text>
-            <Text style={[TYPE.textSm, { color: C.void }]}>Scan the licence disc or upload a photo</Text>
-          </View>
-          <NavIcon name="getCover" size={22} color={C.void} />
-        </Pressable>
+    <Page testID="home-page" style={p.page}>
+      <View style={p.row}>
+        <Text accessibilityRole="header" style={[p.title, p.grow]}>Worklist</Text>
+        <Btn small kind="graphite" icon="back" label="Back to Home" onPress={back} testID="worklist-back" />
+      </View>
+      <View style={{ gap: 2 }}>
+        {h.dealership ? <Text style={p.label}>{h.dealership}</Text> : null}
+        <Text style={[p.small, h.calls ? { color: HOME.tiles.get.light } : null]} testID="home-sub">{h.reviewLine}</Text>
       </View>
       <LoadError h={h} />
       <AccountHold />
       <View>
-        <Sec title="Give cover" style={{ marginTop: 14 }} />
+        <Pressable onPress={() => router.push("/scan" as never)} accessibilityRole="button" testID="home-scan"
+          style={({ pressed }) => [s.quick, s.scan, pressed && { opacity: 0.85 }]}>
+          <NavIcon name="getCover" size={23} color={C.void} />
+          <View style={p.grow}>
+            <Text style={[p.label, { color: C.void }]}>Get cover</Text>
+            <Text style={[p.meta, { color: C.void }]}>Scan the licence disc or upload a photo</Text>
+          </View>
+          <NavIcon name="chevron" size={18} color={C.void} />
+        </Pressable>
         <Pressable onPress={() => router.push("/cover" as never)} disabled={!h.agent} accessibilityRole="button" testID="home-cover"
-          accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.queue, pressed && { opacity: 0.85 }]}>
+          accessibilityState={{ disabled: !h.agent }} style={({ pressed }) => [s.quick, pressed && { opacity: 0.85 }]}>
           {h.agent && waiting.length ? (
             <View style={{ flexDirection: "row" }}>
-              {waiting.slice(0, 4).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><CoverPicture car={t.s}>{uri => <Thumb uri={uri} w={40} h={54} r={8} />}</CoverPicture></View>)}
+              {waiting.slice(0, 3).map((t, i) => <View key={t.id} style={[s.stk, i > 0 && { marginLeft: -14 }]}><CoverPicture car={t.s}>{uri => <Thumb uri={uri} w={32} h={44} r={8} />}</CoverPicture></View>)}
             </View>
-          ) : null}
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[TYPE.displaySm, { color: C.white }]}>{!h.agent ? "Give cover" : !h.data ? (h.error ? "Couldn't check" : "Checking…") : waiting.length ? `${waiting.length}${h.data.queueCut ? "+" : ""} car${waiting.length === 1 && !h.data.queueCut ? "" : "s"} waiting` : h.data.queueCut ? "More cars to check" : "Queue clear"}</Text>
-            <Text style={sand}>{!h.agent ? NO_AGENT : waiting.length ? "Place your cover, one car at a time" : "New cars appear here as dealers submit them"}</Text>
+          ) : <NavIcon name="giveCover" size={23} color={HOME.tiles.get.light} />}
+          <View style={p.grow}>
+            <Text style={p.label}>Give cover</Text>
+            <Text style={p.meta}>{!h.agent ? NO_AGENT : !h.data ? (h.error ? "Couldn't check" : "Checking…") : waiting.length ? `${waiting.length}${h.data.queueCut ? "+" : ""} car${waiting.length === 1 && !h.data.queueCut ? "" : "s"} waiting` : h.data.queueCut ? "More cars to check" : "Queue clear"}</Text>
           </View>
           {h.agent ? <NavIcon name="chevron" size={22} color={C.white} /> : null}
         </Pressable>
@@ -369,14 +375,14 @@ function PhoneCars({ h }: { h: Home }) {
     : t.k === "mine" ? coversLine(t.s)
     : t.k === "give" && t.declined != null ? `Declined ${rand(t.declined)} · give another price` : t.s.dealership_province;
   return (
-    <View>
-      <Sec title="Your cars" style={{ marginTop: 14 }} />
+    <View style={{ gap: 10 }}>
+      <Text accessibilityRole="header" style={p.sub}>Your cars</Text>
       {h.unreadLine ? <Text style={[sand, { marginBottom: 12 }]} testID="home-unread">{h.unreadLine}</Text> : null}
-      <View role="group" accessibilityLabel="Filter your cars">
-        <Chips>
-          {filters.map((x) => <Chip key={x.key} label={`${x.label} · ${h.items.filter((t) => inFilter(x.key, t, now)).length}`} on={f === x.key} onPress={() => setF(x.key)} testID={`home-pf-${x.key}`} />)}
-        </Chips>
-      </View>
+      <PhoneFilters label="Filter your cars" choices={filters.map(x => ({
+        label: x.key === "today" ? "Ends within 24h" : x.label,
+        count: h.items.filter(t => inFilter(x.key, t, now)).length,
+        selected: f === x.key, onPress: () => setF(x.key), testID: `home-pf-${x.key}`,
+      }))} />
       <CutNote h={h} />
       {shown.length ? (
         <View style={coverList.cards}>
@@ -468,7 +474,7 @@ const s = StyleSheet.create({
   cardMeta: { ...body(400), color: C.paper, fontSize: 12, lineHeight: 16 },
   cardMetaGrow: { flex: 1, minWidth: 0 },
   cardPlate: { marginLeft: "auto" },
-  scanbig: { flexDirection: "row", alignItems: "center", minHeight: 92, paddingHorizontal: 22, borderRadius: radius.tile, backgroundColor: C.white, marginTop: 22 },
-  queue: { flexDirection: "row", alignItems: "center", gap: 16, padding: 18, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.tile },
+  quick: { ...p.row, borderRadius: 13, backgroundColor: HOME.panel, borderWidth: 1, borderColor: HOME.edge, padding: 12 },
+  scan: { ...p.primary, marginBottom: 8 },
   stk: { borderWidth: 2, borderColor: C.void, borderRadius: 10 },
 });

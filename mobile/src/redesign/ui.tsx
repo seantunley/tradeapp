@@ -8,7 +8,7 @@ import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, Te
 
 import { body, heading, TYPE } from "./fonts";
 import { NavIcon, type IconName } from "./NavIcon";
-import { C, MOTION, radius, useDesk } from "./tokens";
+import { C, HOME, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
 
 const ease = Easing.bezier(...MOTION.ease);
@@ -224,9 +224,9 @@ export function nextTab(keys: string[], current: string, key: string): string | 
 /** `.tabsbar{overflow-x:auto;scrollbar-width:none}`: tabs wider than a phone scroll in their own row, never clipped. */
 const TABS_SCROLL = { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" };
 
-export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
+export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint }: {
   tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void;
-  label?: string; testID?: string; segmented?: boolean;
+  label?: string; testID?: string; segmented?: boolean; mint?: boolean;
 }) {
   const els = useRef(new Map<string, unknown>());
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
@@ -239,15 +239,15 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented }: {
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
   return (
-    <View style={[s.tabsbar, segmented && s.segmented, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
+    <View style={[s.tabsbar, segmented && s.segmented, mint && s.mintBar, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
       {tabs.map((tb) => {
         const on = tb.key === value;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
-            style={segmented ? [s.segment, on && { backgroundColor: C.white }] : [s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
-            <Text style={[body(600), segmented
+            style={mint ? [s.mintTab, on && s.mintActive] : segmented ? [s.segment, on && { backgroundColor: C.white }] : [s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
+            <Text style={[body(600), mint ? { color: on ? HOME.tiles.get.light : HOME.muted, fontSize: 14, textAlign: "center" } : segmented
               ? { fontSize: 13, lineHeight: 18, color: on ? C.void : C.white }
               : { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
           </Pressable>
@@ -528,6 +528,10 @@ const s = StyleSheet.create({
   knob: { width: 22, height: 22, borderRadius: 11 },
   tabsbar: { flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: C.mist },
   tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, flexShrink: 0 }, // no -1 overlap: the row clips (as the prototype's)
+  mintBar: { borderRadius: 13, padding: 4, borderWidth: 1, borderColor: HOME.edge, gap: 4, backgroundColor: C.ink },
+  mintTab: { flex: 1, minWidth: 0, padding: 6, alignItems: "center", justifyContent: "center", minHeight: 44,
+    borderWidth: 1, borderColor: "transparent", borderRadius: 10 },
+  mintActive: { borderColor: HOME.actions.get.edge, backgroundColor: HOME.tiles.get.inset },
   segmented: { alignSelf: "flex-start", maxWidth: "100%", borderWidth: 1, borderColor: C.fog, borderRadius: 8, padding: 2, backgroundColor: C.slate, gap: 2 },
   segment: { minWidth: 96, flexShrink: 0, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 5, alignItems: "center" },
   tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },

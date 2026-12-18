@@ -581,6 +581,8 @@
         "mobile/src/redesign/NavIcon.tsx",
         "mobile/src/redesign/Page.tsx",
         "mobile/src/redesign/Phone.tsx",
+        "mobile/src/redesign/PhoneDirectory.tsx",
+        "mobile/src/redesign/PhoneFilters.tsx",
         "mobile/src/redesign/PhoneMark.tsx",
         "mobile/src/redesign/phoneMotion.ts",
         "mobile/src/redesign/Reveal.tsx",

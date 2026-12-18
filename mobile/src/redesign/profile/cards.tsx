@@ -51,7 +51,7 @@ function Line({ label, sub, action, hint, onPress, testID }: { label: string; su
 
 /** Sign-in security: change password in the app (current password first, PasswordChange), passkeys and the
  *  authenticator app, both managed in today's security settings, opened in a pop-up. */
-export function SecurityCard() {
+export function SecurityCard({ inline = false }: { inline?: boolean } = {}) {
   const colors = useThemeColors();
   const [status, setStatus] = useState<{ totp: boolean; passkeys: number } | null>(null);
   const [open, setOpen] = useState(false);
@@ -59,7 +59,7 @@ export function SecurityCard() {
   const load = useCallback(() => { apiFetch("/api/auth/mfa").then(setStatus, () => {}); }, []);
   useEffect(load, [load]);
   return (
-    <Panel title="Sign-in security" testID="profile-security" style={s.fill}>
+    <Panel flat={inline} title={inline ? undefined : "Sign-in security"} testID="profile-security" style={s.fill}>
       <Rows>
         <Line label="Password" action="Change" hint="Change your password (your current password is needed)"
           onPress={() => setChanging(true)} testID="profile-password" />
@@ -113,12 +113,12 @@ function ChannelCell({ k, meta, channel, p, wide }: {
 /** The notification choices (#1130 part E, from docs/design/notifications-mockups dealer-1440 and dealer-390): each
  *  item in the server's order and words, with a Push and an Email switch. On a wide card the switches sit in columns
  *  on the right; on a phone they sit under each item. Saving: usePrefs. SMS choices come with the first SMS alert. */
-export function NotificationsCard() {
+export function NotificationsCard({ inline = false }: { inline?: boolean } = {}) {
   const p = usePrefs();
   const [width, setWidth] = useState(0);
   const wide = width >= 620;
   return (
-    <Panel title="Notifications" testID="profile-notifications" style={s.fill}>
+    <Panel flat={inline} title={inline ? undefined : "Notifications"} testID="profile-notifications" style={s.fill}>
       <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 8 }]}>
           Choose how to hear about your vehicles. Push alerts go to your signed-in devices; email goes to your account address.

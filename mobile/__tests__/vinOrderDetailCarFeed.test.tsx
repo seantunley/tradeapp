@@ -19,12 +19,13 @@ let mockParams: { orderId?: string } = { orderId: "o1" };
 let mockCalls: string[] = [];
 /** The answer to the next GET of the order: the stored order by default, or one the test settles itself. */
 let mockGetOrder: () => Promise<unknown> = () => Promise.resolve({ order: ORDER });
+let mockGetOrders: () => Promise<unknown> = () => Promise.resolve({ orders: [ORDER] });
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("done"));
 const mockSetParams = jest.fn();
 jest.mock("@/src/api", () => ({
   apiFetch: async (path: string) => {
     mockCalls.push(path);
-    if (path === "/api/vin-reports/mine") return { orders: [ORDER] };
+    if (path === "/api/vin-reports/mine") return mockGetOrders();
     if (path === "/api/vin-reports/makes") return { makes: ["Toyota"] };
     if (path === "/api/vin-reports/o1") return mockGetOrder();
     return {};
@@ -53,6 +54,7 @@ jest.mock("@/src/redesign/Page", () => {
 });
 
 const Route = require("../app/(app)/vin-reports/new").default;
+const ListRoute = require("../app/(app)/vin-reports/index").default;
 
 /** A GET answer the test settles when it chooses. */
 function deferred() {
@@ -64,6 +66,43 @@ function deferred() {
 beforeEach(() => {
   mockCalls = []; mockOpenPdf.mockClear(); mockSetParams.mockClear();
   mockRole = "dealer"; mockParams = { orderId: "o1" }; mockGetOrder = () => Promise.resolve({ order: ORDER });
+  mockGetOrders = () => Promise.resolve({ orders: [ORDER] });
+});
+
+it("keeps typed details when a dealer checks previous reports without placing an order", async () => {
+  mockParams = {};
+  await render(<Route />);
+  await fireEvent.changeText(await screen.findByTestId("vin-input"), "WVWZZZ6RZEY000125");
+  await fireEvent.press(screen.getByTestId("vin-tab-reports"));
+  await screen.findByTestId("vin-order-o1");
+  await fireEvent.press(screen.getByTestId("vin-tab-new"));
+  expect(screen.getByTestId("vin-input").props.value).toBe("WVWZZZ6RZEY000125");
+  expect(mockCalls.some(p => p === "/api/vin-reports/order")).toBe(false);
+});
+
+it("keeps My reports selected while the existing order list loads", async () => {
+  mockParams = {};
+  const pending = deferred();
+  mockGetOrders = () => pending.p;
+  await render(<ListRoute />);
+  expect(screen.getByTestId("vin-tab-reports").props.accessibilityState.selected).toBe(true);
+  expect(screen.queryByTestId("vin-input")).toBeNull();
+  await act(async () => { pending.ok({ orders: [ORDER] }); });
+  await screen.findByTestId("vin-order-o1");
+  expect(screen.getByTestId("vin-tab-reports").props.accessibilityState.selected).toBe(true);
+  expect(mockCalls).not.toContain("/api/vin-reports/order");
+});
+
+it("opens the first-order form only after the empty report list is confirmed", async () => {
+  mockParams = {};
+  const pending = deferred();
+  mockGetOrders = () => pending.p;
+  await render(<ListRoute />);
+  expect(screen.getByTestId("vin-tab-reports").props.accessibilityState.selected).toBe(true);
+  await act(async () => { pending.ok({ orders: [] }); });
+  await screen.findByTestId("vin-input");
+  expect(screen.getByTestId("vin-tab-new").props.accessibilityState.selected).toBe(true);
+  expect(mockCalls).not.toContain("/api/vin-reports/order");
 });
 
 describe("a VIN report order's detail", () => {
