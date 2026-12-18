@@ -8,6 +8,7 @@ import CarFront from "lucide-react-native/icons/car-front";
 import ShieldCheck from "lucide-react-native/icons/shield-check";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useAuth } from "@/src/context/AuthContext";
+import { authGeneration } from "@/src/context/authGeneration";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { sastLocaleDateString, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { AccountHold } from "../billing/Billing";
@@ -130,14 +131,18 @@ function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
 
 // DealerDashboard is keyed by Home scope. Group only its first phone paint. A slow
 // source gets at most one second before we show the independent results (#1312).
-function useFirstFigures(desk: boolean, settled: boolean) {
-  const [released, release] = useState(desk || settled);
+// Returning from the worklist remounts the dashboard in the same scope: that is not a
+// first paint, so it never brings the opening mark back. A new sign-in starts afresh.
+const openedScopes = new Set<string>();
+function useFirstFigures(desk: boolean, settled: boolean, home: string) {
+  const scope = `${authGeneration()}|${home}`;
+  const [released, release] = useState(() => desk || settled || openedScopes.has(scope));
   if (!released && (desk || settled)) release(true);
   useEffect(() => {
-    if (released) return;
+    if (released) { openedScopes.add(scope); return; }
     const timer = setTimeout(() => release(true), 1000);
     return () => clearTimeout(timer);
-  }, [released]);
+  }, [released, scope]);
   return released;
 }
 
@@ -187,7 +192,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const analytics = useHomeAnalytics(now, month, offset, h.scope);
   const activity = usePlatformFeed();
   const showFigures = useFirstFigures(desk, !!h.error ||
-    (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)));
+    (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)), h.scope);
   // A dashboard full of empty cards followed by one simultaneous update still flashes.
   // Keep the app's opening mark until the first phone dashboard can paint as a unit.
   // The deadline still releases navigation if a single read stalls. Never re-enter on refresh.

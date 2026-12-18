@@ -13,6 +13,7 @@ import { followUps } from "@/src/redesign/home/dashboardAnalytics";
 import TuLookupSheet from "@/src/redesign/home/TuLookupSheet";
 import { afterScan } from "@/src/redesign/home/DealerDashboard";
 import { PlatformActivity } from "@/src/redesign/home/PlatformActivity";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { sastDay, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { activity, coverRange, coversLine, feedState, inFilter, left, mineLabel, month, sinceList, todo, worklistStatus } from "@/src/redesign/home/model";
 
@@ -171,6 +172,7 @@ async function answer(mine: number, queue: number, cut = false) {
 }
 
 beforeEach(() => {
+  bumpAuthGeneration(); // each test is a fresh sign-in, so phone Home opens anew
   mockView = undefined;
   mockSetParams.mockClear();
   mockPreferences.clear();

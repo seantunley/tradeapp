@@ -1,1 +1,1 @@
-docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Document the first phone dashboard display, concurrent activity read and delayed Give Cover photo cue in both views (#1312). Only these sections were checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Document the first phone dashboard display, concurrent activity read and delayed Give Cover photo cue in both views, and no opening mark on return from the worklist (#1312). Only these sections were checked. |
