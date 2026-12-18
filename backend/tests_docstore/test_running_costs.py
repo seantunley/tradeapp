@@ -244,4 +244,9 @@ def test_live_duration_is_not_text_usage():
     group = tokens.summary(book, NOW, Preferences(), 31)["groups"][0]
     assert group["seconds"] == 60 and group["unclassified_seconds"] == 60
     assert group["missing"] == 1 and group["calls"] == 2
-    assert group["actual"] is None and group["production"] is None
+    assert group["actual"] == pytest.approx(.05) and group["production"] == pytest.approx(.05)
+    row["duration"] = tokens.live_duration({"seconds": 60, "active_seconds": 30, "paused_seconds": 30})
+    tokens.accumulate(book, row, NOW)
+    group = tokens.summary(book, NOW, Preferences(), 31)["groups"][0]
+    assert group["actual"] == pytest.approx(.085)
+    assert group["production"] == pytest.approx(.085)

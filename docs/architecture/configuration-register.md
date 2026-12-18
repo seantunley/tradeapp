@@ -559,3 +559,7 @@ Both options default to off and apply only to the enabled development Backup NOC
 | BACKUP_COPY_REQUEST | Development task override | The dispatcher supplies one 32-character hexadecimal token to both tasks. Leave unset for scheduled runs. |
 
 The action principal needs no direct ECS, database, vault or key administration grants. The [offline procedure](../modules/development-recovery.md) uses separate verified connections and keeps the owner login outside the application.
+
+## Development inspection assistance · #1350 (PR #1349 in review)
+
+`OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses inspection requests outside development even if the variable exists. The admin Cockpit reports presence only, not validity or model entitlement. Unset the value and redeploy the development service to disable the provider beta; the local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).

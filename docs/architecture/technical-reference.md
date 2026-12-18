@@ -173,3 +173,7 @@ The independent console records backup events outside the business database. Its
 ## Private running costs
 
 [Running costs](../modules/running-costs.md) covers the owner dashboard, daily collection, project allocation, API token measurements, the production forecast and credential setup. Customer invoices remain in Billing.
+
+## Inspection assistance
+
+[Inspection assistance](../modules/inspection-assistance.md) documents shared mobile still-photo checks, optional guided inspection, proposal validation, session lifecycle, security, usage measurement and beta verification.

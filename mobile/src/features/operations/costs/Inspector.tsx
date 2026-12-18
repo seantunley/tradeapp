@@ -137,7 +137,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
         {b.commercial
           ? "Production runs on metered API calls only."
           : "Current spend includes measured API usage and your allocated subscription fee."}{" "}
-        The forecast prices all text calls at the selected API rate. Licence-disc images stay on Gemini.
+        The forecast prices text calls at the selected API rate. Licence-disc images stay on Gemini; inspection voice retains its separate duration rate.
       </p>
       <Item label="Current API estimate per month" value={usd(a.monthly)} />
       <Item label="Production API estimate per month" value={usd(a.production)} />
@@ -208,7 +208,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
             <Item label="Confirmed voice minutes" value={fmt((g.seconds ?? 0) / 60)} />
             <Item label="Active / standby minutes" value={fmt((g.active_seconds ?? 0) / 60) + " / " + fmt((g.paused_seconds ?? 0) / 60)} />
             <Item label="Unclassified minutes" value={fmt((g.unclassified_seconds ?? 0) / 60)} />
-            <small>Voice duration recorded separately; rate not yet verified, excluded from totals.</small>
+            <small>Audio-only estimate at $0.05 active / $0.02 standby per minute. Unclassified time is estimated at the active rate; missing final usage is excluded.</small>
           </> : <>
           <Item label="Uncached input" value={fmt(g.input, 0)} />
           <Item label="Cache reads" value={fmt(g.cached, 0)} />

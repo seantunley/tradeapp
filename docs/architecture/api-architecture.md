@@ -1108,3 +1108,7 @@ The buyer directory and confirmation status require one dealership. A group mana
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Development inspection assistance · #1350 (PR #1349 in review)
+
+The development inspection routes in [inspection.py](../../backend/routes/inspection.py) require an active dealer acting in their own dealership and the dedicated server credential. `POST /api/inspection/voice` accepts bounded audio-only SDP; the response contains SDP, a session duration cap and opaque readiness ticket. `POST /api/inspection/voice/ready` accepts that ticket under the same identity, and returns 409 after expiry or mismatch. `POST /api/inspection/conditions` accepts bounded reviewed text and returns validated marks without writing the submission. `POST /api/inspection/photo/{slot}` accepts a bounded JPEG and returns advisory status/issue codes. Production returns unavailable, with no supplier call. See [Inspection assistance](../modules/inspection-assistance.md).

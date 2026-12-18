@@ -713,3 +713,7 @@ First visits mark the Waiting baseline once. Following pages preserve it. New wo
 The seller can record a sale immediately, then request purchase confirmation separately. A response updates only the buyer evidence and deal log. It cannot change cover settlement, move a sale into another month or change the seller’s price. Selecting a different buyer replaces the request. Editing an address book contact invalidates pending requests without rerouting them.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Development inspection assistance · #1350 (PR #1349 in review)
+
+Standard take-on remains the default inspection form. In phone browser/PWA development, newly accepted required photos are checked automatically in either inspection mode. An optional guided session records observations for dealer review; extraction proposes allowed condition marks, and explicit apply adds only new parts to the draft. Existing marks are not overwritten; the ordinary form and submission remain authoritative. No inspection-assistance endpoint creates a vehicle, changes a cover or submits a report. See [Inspection assistance](../modules/inspection-assistance.md).

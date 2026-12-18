@@ -244,9 +244,15 @@ def summary(book, now, prefs, days):
     for entry in book["groups"].values():
         model = entry["model"]
         if entry["purpose"] == "inspection_live":
-            # The 1.2 API contract is published; its rate card was not verified on 18 Dec.
-            # Do not silently apply text pricing or substitute the 1.1 rate.
-            groups.append({**entry, "actual": None, "production": None, "rates": None})
+            # Published audio-only USD/minute rate, reviewed 2026-12-18.
+            # Total-only reports are conservatively priced at the active rate.
+            voice_rates = (.05, .02) if model in ("gpt-live-1.2", "gpt-live-1.1") else None
+            observed = entry["calls"] > entry["missing"]
+            actual = ((entry["active_seconds"] + entry["unclassified_seconds"]) * voice_rates[0]
+                      + entry["paused_seconds"] * voice_rates[1]) / 60 if voice_rates and observed else None
+            # The production text-model selector does not replace this voice model.
+            groups.append({**entry, "actual": actual, "production": actual, "rates": None,
+                           "voice_rates": voice_rates})
             missing += entry["missing"]
             continue
         rates = prices(model, month, entry["long"])
