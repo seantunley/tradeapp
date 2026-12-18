@@ -132,3 +132,97 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
   }
   return { marks, conflicts, changed };
 }
+
+/** #1360: best-effort cues from complete spoken guide sentences, not authoritative findings.
+ * No cue writes the form, opens a device picker or certifies a system. Explicit review is required.
+ */
+export type InspectionSectionState = "pending" | "reviewed" | "skipped";
+export const emptyInspectionCoverage = (): InspectionSectionState[] => Array.from({ length: 5 }, () => "pending");
+export type InspectionResumeContext = {
+  stage: number;
+  coverage: InspectionSectionState[];
+  next_photo: PhotoKey | null;
+  history: { role: "user" | "assistant"; text: string }[];
+};
+export function inspectionResumeContext(text: string, stage: number, coverage: InspectionSectionState[], next: PhotoKey | null): InspectionResumeContext {
+  const history: InspectionResumeContext["history"] = [];
+  for (const line of text.split("\n")) {
+    const match = /^(Dealer|Guide):\s*(.*)$/.exec(line);
+    const body = (match?.[2] ?? line).trim();
+    if (!body) continue;
+    if (match || !history.length) history.push({ role: match?.[1] === "Guide" ? "assistant" : "user", text: body });
+    else history[history.length - 1].text += "\n" + body;
+  }
+  // Original in-memory transcript remains intact for the final review.
+  return { stage, coverage: coverage.slice(0, 5), next_photo: next, history: history.slice(-80) };
+}
+const spokenKey = (text: string) => text.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
+const partNames = new Map(PANELS.map(([id,label]) => [spokenKey(label), id]));
+partNames.set("boot", "boot"); partNames.set("tailgate", "boot");
+partNames.set("other detailing", "detail_other");
+export function inspectionPartName(id: string): string { return PANELS.find(([key]) => key === id)?.[1] ?? "Unknown part"; }
+export type InspectionCue =
+  | { kind: "stage"; stage: number }
+  | { kind: "coverage"; stage: number; outcome: "reviewed" | "skipped" }
+  | { kind: "finding"; mark: MarkedPanel; correction: boolean }
+  | { kind: "withdraw"; panel: string }
+  | { kind: "damage"; panel: string }
+  | { kind: "summary" };
+function stageFor(text: string): number {
+  const name = spokenKey(text).replace(/\band\b/g, "&");
+  return INSPECTION_STAGES.findIndex(item => spokenKey(item.title) === name);
+}
+function partFor(text: string): string | undefined { return partNames.get(spokenKey(text).replace(/^the /, "")); }
+export function parseInspectionCue(sentence: string): InspectionCue | null {
+  const text = sentence.trim().replace(/[.!?]+$/, "").trim();
+  let m = /^(?:moving to|returning to|let['’]s move to|let['’]s return to)\s+(.+)$/i.exec(text);
+  if (m) { const stage = stageFor(m[1]); return stage >= 0 ? { kind: "stage", stage } : null; }
+  m = /^(reviewed|skipping)\s+(.+?)(?:\s+for now)?$/i.exec(text);
+  if (m) { const stage = stageFor(m[2]); return stage >= 0 && stage < 5 ? { kind: "coverage", stage, outcome: spokenKey(m[1]) === "reviewed" ? "reviewed" : "skipped" } : null; }
+  m = /^would you like (?:a |to take a )damage photo of\s+(.+)$/i.exec(text);
+  if (m) { const panel = partFor(m[1]); return panel ? { kind: "damage", panel } : null; }
+  m = /^withdrawn[:,]\s*(.+)$/i.exec(text);
+  if (m) { const panel = partFor(m[1]); return panel ? { kind: "withdraw", panel } : null; }
+  if (/^ready for your review$/i.test(text)) return { kind: "summary" };
+  m = /^(noted|correction)[:,]\s*([^,]+),\s*(.+)$/i.exec(text);
+  if (!m) return null;
+  const panel = partFor(m[2]);
+  if (!panel) return null;
+  let detail = m[3], cost: number | undefined;
+  const amount = /,\s*(?:R\s*([\d][\d, ]*)|([\d][\d, ]*)\s*rand)$/i.exec(detail);
+  if (amount) {
+    cost = Number((amount[1] ?? amount[2]).replace(/[, ]/g, ""));
+    if (!Number.isSafeInteger(cost) || cost < 0 || cost > maxCost) return null;
+    detail = detail.slice(0, amount.index).trim();
+  }
+  const allowed = statesFor(panel);
+  const conditions = detail.split(/\s*,\s*|\s+and\s+/i).map(raw => allowed.find(state => spokenKey(state) === spokenKey(raw)));
+  if (conditions.some(state => !state || state === "Other" || state === "No issues found")) return null;
+  const states = [...new Set(conditions as string[])];
+  if (!states.length) return null;
+  try {
+    const mark = validateInspectionMarks([{ panel, state: states[0], additional_states: states.slice(1), ...(cost === undefined ? {} : { recon_zar: cost }) }])[0];
+    return { kind: "finding", mark, correction: spokenKey(m[1]) === "correction" };
+  } catch { return null; } // silent-ok: Noncanonical confirmations are retained in the conversation for review.
+}
+export function readInspectionCues(previous: string, delta: string): { tail: string; cues: InspectionCue[] } {
+  const text = previous + delta;
+  const sentences = text.matchAll(/[^.!?]*[.!?](?=\s|$)/g);
+  let end = 0;
+  const cues: InspectionCue[] = [];
+  for (const match of sentences) {
+    end = (match.index ?? 0) + match[0].length;
+    const cue = parseInspectionCue(match[0]);
+    if (cue) cues.push(cue);
+  }
+  const tail = text.slice(end);
+  return { tail: tail.length <= 500 ? tail : "", cues };
+}
+export function updateSpokenFindings(existing: MarkedPanel[], cue: Extract<InspectionCue, { kind: "finding" | "withdraw" }>): MarkedPanel[] {
+  if (cue.kind === "withdraw") return existing.filter(mark => mark.panel !== cue.panel);
+  const prior = existing.find(mark => mark.panel === cue.mark.panel);
+  const states = [...new Set([...(cue.correction ? [] : [prior?.state, ...(prior?.additional_states ?? [])]), cue.mark.state, ...(cue.mark.additional_states ?? [])].filter((s): s is string => !!s))];
+  const updated: MarkedPanel = { ...cue.mark, state: states[0], additional_states: states.slice(1), recon_zar: cue.mark.recon_zar ?? prior?.recon_zar };
+  if (updated.recon_zar === undefined) delete updated.recon_zar;
+  return [...existing.filter(mark => mark.panel !== cue.mark.panel), updated];
+}

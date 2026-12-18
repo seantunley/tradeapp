@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, requestsPhoto, validateInspectionResult, mergeReviewedInspectionMarks } from "../src/features/submit/guidedInspection";
+import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, requestsPhoto, validateInspectionResult, mergeReviewedInspectionMarks, readInspectionCues, parseInspectionCue, updateSpokenFindings, inspectionResumeContext, emptyInspectionCoverage } from "../src/features/submit/guidedInspection";
 import { PHOTO_ORDER } from "../src/features/submit/options";
 
 describe("guided inspection", () => {
@@ -70,4 +70,31 @@ it("adds compatible spoken damage to an existing marked panel and preserves manu
   const conflicting = mergeReviewedInspectionMarks(prior, [{ panel: "left_front_door", state: "Scratches", recon_zar: 900 }]);
   expect(conflicting.marks).toEqual(prior);
   expect(conflicting.conflicts).toEqual(["left_front_door"]);
+});
+
+it("recognizes complete natural navigation and damage cues, never partial text", () => {
+  const first = readInspectionCues("", "Moving to Inte");
+  expect(first.cues).toEqual([]);
+  expect(readInspectionCues(first.tail, "rior. Reviewed Interior.").cues).toEqual([
+    { kind: "stage", stage: 1 }, { kind: "coverage", stage: 1, outcome: "reviewed" },
+  ]);
+  expect(parseInspectionCue("Skipping Tyres and rims for now.")).toEqual({ kind: "coverage", stage: 2, outcome: "skipped" });
+  expect(parseInspectionCue("Would you like a damage photo of the left rear door?")).toEqual({ kind: "damage", panel: "left_rear_door" });
+  expect(parseInspectionCue("Would you like a damage photo of the door?")).toBeNull();
+});
+it("keeps provisional amounts per part and replaces corrected cost rather than doubling it", () => {
+  const first = parseInspectionCue("Noted: left front door, scratches, R800.");
+  const second = parseInspectionCue("Correction: left front door, scratches, 1,500 rand.");
+  if (first?.kind !== "finding" || second?.kind !== "finding") throw new Error("Missing finding");
+  const result = updateSpokenFindings(updateSpokenFindings([], first), second);
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({ panel: "left_front_door", state: "Scratches", recon_zar: 1500 });
+  expect(parseInspectionCue("Noted: door, scratches, R800.")).toBeNull();
+  expect(parseInspectionCue("Noted: engine, No issues found.")).toBeNull();
+  expect(updateSpokenFindings(result, { kind: "withdraw", panel: "left_front_door" })).toEqual([]);
+});
+it("seeds a replacement session with speaker-separated in-form history and coverage", () => {
+  const context = inspectionResumeContext("Dealer: Scratch on the bonnet.\nGuide: Noted: bonnet, scratches.", 1, emptyInspectionCoverage(), "front_quarter");
+  expect(context.history).toEqual([{ role: "user", text: "Scratch on the bonnet." }, { role: "assistant", text: "Noted: bonnet, scratches." }]);
+  expect(context.stage).toBe(1);
 });
