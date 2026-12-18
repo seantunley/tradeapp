@@ -169,7 +169,7 @@ export function FeedDays({ vm }: { vm: SubmitVehicleVM }) {
         </Labelled>
       ) : null}
       {days ? <Text style={[TYPE.textSm, { color: C.sand }]} testID="feed-days-until">
-        {`In the live feed until ${dayMonthYear(new Date(now + days * 86_400_000).toISOString())}.`}
+        {`Open for covers until ${dayMonthYear(new Date(now + days * 86_400_000).toISOString())}.`}
       </Text> : null}
     </View>
   );

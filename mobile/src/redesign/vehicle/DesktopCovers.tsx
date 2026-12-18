@@ -63,7 +63,7 @@ function Outcome({ x, now }: { x: VehicleScreen; now: number }) {
           <Text style={ds.text}>{refreshing ? "Refreshing…" : loaded === null ? "Refresh failed · Retry" :
             loaded ? "Last updated " + detailTime(loaded).slice(-5) : "Refresh covers"}</Text>
         </Pressable>
-        {offFeed ? <Text style={ds.small}>No longer in the live feed. Covers stay open until an outcome is recorded.</Text> : null}
+        {offFeed ? <Text style={ds.small}>No longer open for covers. The covers given stay open until an outcome is recorded.</Text> : null}
         {!x.canEdit ? <Text style={ds.small}>A manager at your dealership records the outcome.</Text> : null}
       </>}
     </View>

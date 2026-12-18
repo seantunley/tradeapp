@@ -120,8 +120,8 @@ export function CoverTradingDesk({ x, open, now, onClose, onContact, initialCove
       </View>
 
       <View style={s.metrics}>
-        <Metric label="Highest open cover" value={lead ? rand(lead.price_zar) : "—"} tone={C.green}
-          detail={`${offers.length} open cover${offers.length === 1 ? "" : "s"}${incomplete ? " shown" : ""}`} />
+        <Metric label="Highest cover" value={lead ? rand(lead.price_zar) : "—"} tone={C.green}
+          detail={`${offers.length} cover${offers.length === 1 ? "" : "s"} received${incomplete ? " shown" : ""}`} />
         <Metric label={summary?.placement_incomplete ? "Latest known new cover" : "Last new cover"}
           {...timing(summary?.latest_placed_at, summary?.placement_incomplete)} />
         <Metric label={summary?.revision_incomplete ? "Latest known price change" : "Last price change"}

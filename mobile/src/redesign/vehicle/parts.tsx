@@ -79,7 +79,7 @@ export function Contact({ name, phone }: { name: string; phone?: string | null }
   );
 }
 
-/** app.js feedLine: "In the live feed until 12 Dec" or "No longer in the live feed", from the server's feed_until (#454). */
+/** app.js feedLine: "Open for covers until 12 Dec" or "No longer open for covers", from the server's feed_until (#454). */
 export const feedLine = (sub: any) => { const b = feedBanner(sub?.feed_until); return b ? `${b.title}.` : ""; };
 
 /** A cover's dealer cell: name, where and when it was placed, and its tag (Bought, Declined or Highest). */

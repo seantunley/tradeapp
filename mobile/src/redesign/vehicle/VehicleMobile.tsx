@@ -48,7 +48,7 @@ function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
 function VinReports({ rows }: { rows: ReportRow[] }) {
   const { width, fontScale } = useWindowDimensions();
   const narrow = width < 360 || fontScale > 1.2;
-  // The Trust Report has its own button above the figures and is not a VIN order.
+  // The Trust Report has its own button in the covers block and is not a VIN order.
   const reports = rows.filter(r => r.key !== "pdf");
   const ready = reports.filter(r => r.ready && !r.disabled).length;
   return (
@@ -92,7 +92,6 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
   const items = x.sub?.reconditioning_items;
   return (
     <View style={p.page}>
-      <ReferenceFigures tu={x.tu} />
       <View>
         <Text accessibilityRole="header" style={[p.sub, p.edge, { paddingBottom: 7 }]}>Vehicle details</Text>
         <Disclosure title="Market & listings" summary="Compare" onExpand={x.requestMarket} testID="tab-market">
@@ -135,7 +134,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 28 }}
       >
-        <ReceivedApp x={x} now={now} canClose={canClose} />
+        <ReceivedApp x={x} now={now} canClose={canClose} figures={<ReferenceFigures tu={x.tu} />} />
         <VehicleDetails key={x.sub?.id} x={x} />
       </ScrollView>
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />

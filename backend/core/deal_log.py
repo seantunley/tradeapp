@@ -69,7 +69,7 @@ VEHICLE_FIELDS: dict[str, tuple[str, str]] = {
     "panel_photo_ids": ("Inspection photos", _NONE),
     "reconditioning_total_zar": ("Recon total", _ZAR),
     "stock_number": ("Stock number", _NONE),  # typed by the dealer: summarised, never printed (#831 review)
-    "list_until": ("In the live feed until", _DATE),
+    "list_until": ("Open for covers until", _DATE),
     "tu_values_trade": ("TransUnion trade value", _ZAR),
     "tu_values_retail": ("TransUnion retail value", _ZAR),
     "market_values": ("Market estimate", _NONE),

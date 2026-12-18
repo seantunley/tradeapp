@@ -96,6 +96,12 @@ describe("Covers received on phones", () => {
     expect(prices.getAllByTestId("figure-tu-mark")).toHaveLength(2);  // TransUnion figures carry its round mark (owner, 16 Dec 2026)
     // Condition, Mileage, Fuel and Transmission under the title, in place of the plate (owner, 16 Dec 2026)
     expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
+    // TransUnion trade and retail straight under the four facts, above the covers figures (owner, 18 Dec 2026, #1339)
+    const tree = JSON.stringify(rendered.toJSON());
+    const at = (needle: string) => tree.indexOf(needle);
+    expect(at("vehicle-facts")).toBeGreaterThan(-1);
+    expect(at("vehicle-facts")).toBeLessThan(at("covers-reference-figures"));
+    expect(at("covers-reference-figures")).toBeLessThan(at("Highest cover"));
     expect(screen.queryByText("CA 123 456")).toBeNull();
     expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
     expect(screen.queryByText(/128 400 km ·/)).toBeNull(); // mileage and condition only in the facts, not the line above (#1242)
@@ -429,7 +435,7 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
     await chooseOutcome("record-sale");
     expect(screen.getByTestId("buyer-a")).toBeTruthy();
-    expect(screen.getAllByText(/No longer in the live feed/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/No longer open for covers/).length).toBeGreaterThan(0);
   });
 
   it("a dealer who can't record outcomes sees no outcome actions and can't change My Offer", async () => {

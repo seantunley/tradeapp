@@ -88,7 +88,7 @@ export function CoverItem({
   );
 }
 
-export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: number; canClose: boolean }) {
+export function ReceivedApp({ x, now, canClose, figures }: { x: VehicleScreen; now: number; canClose: boolean; figures?: React.ReactNode }) {
   const [zoom, setZoom] = useState(false);
   const decided = !!x.committed || x.sub?.deal?.done != null;
   const current = decided ? [] : x.covers.filter(isOpen);
@@ -142,11 +142,13 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
             </View>
           ))}
         </View>
+        {/* TransUnion trade and retail sit straight under the four facts (owner, 18 Dec 2026, #1339). */}
+        {figures}
         {decided || x.stage === "await" ? <StateCallout x={x} /> : null}
         <Figures
           items={[
             [
-              decided ? "Highest received" : "Highest open cover",
+              decided ? "Highest received" : "Highest cover",
               rand(decided ? past[0]?.price_zar : current[0]?.price_zar),
               C.green,
             ],
@@ -199,8 +201,8 @@ export function ReceivedApp({ x, now, canClose }: { x: VehicleScreen; now: numbe
               {current.length ? <PhoneMark key={current[0].id} kind="received" size={25} /> : null}
               <Text accessibilityRole="header" style={[p.sub, p.grow]}>
                 {current.length
-                  ? `${current.length} open cover${current.length === 1 ? "" : "s"}`
-                  : "No open covers"}
+                  ? `${current.length} cover${current.length === 1 ? "" : "s"} received`
+                  : "No covers received"}
               </Text>
               {current.length > 1 ? <Text style={p.meta}>Highest first</Text> : null}
             </View>

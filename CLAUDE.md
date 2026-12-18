@@ -166,7 +166,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Covers have no timer. Covers given during those days stay valid; the owner can still sell to any of them, decline one, or record no deal, a sale elsewhere, or stock.
 - Recording an outcome accepts the chosen cover and closes the others.
 - **Condition changes (#873, 14 Dec 2026).** Confirm a material change to condition, inspection findings or recon before cancelling all active covers. Cancel leaves the record untouched. On confirmation, log each cancellation with its reason, notify the covering dealers and restart the live feed for the car's own number of days from `cover_relisted_at`. Keep the original submission date. Changes limited to mileage, photo evidence or private detailer instructions leave covers alone.
-- No "cover expires" countdowns or sweeps. The days belong to the car's place in the feed: "In the live feed until...".
+- No "cover expires" countdowns or sweeps. The days belong to the car's place in the feed: "Open for covers until..." (owner, 18 Dec 2026, #1339; was "In the live feed until"). Cover counts read "2 covers received" and the top figure "Highest cover".
 - Archive after 30 days (`ARCHIVE_AFTER_DAYS`) or at the end of the fresh feed window, whichever is later. Covers expired by the old sweep before #455 stay expired.
 - This replaces the 3 Dec handoff's 14-day cover expiry, countdowns and expiry notices.
 

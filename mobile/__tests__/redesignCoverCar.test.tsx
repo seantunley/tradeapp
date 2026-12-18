@@ -331,7 +331,7 @@ describe("the covering dealer's car page (#621)", () => {
   it("is read-only once the car left the live feed (#454): your cover shows, nothing can be given or declined", async () => {
     await open("c1", detail("c1", { can_place_cover: false, my_cover: { price_zar: 240000, status: "active" } }));
     expect(screen.getByTestId("open-off-feed")).toBeTruthy();
-    expect(screen.getAllByText("No longer in the live feed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("No longer open for covers").length).toBeGreaterThan(0);
     expect(screen.queryByTestId("cover-give")).toBeNull();
     expect(screen.queryByTestId("cover-decline")).toBeNull();
   });

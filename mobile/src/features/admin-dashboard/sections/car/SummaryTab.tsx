@@ -51,16 +51,16 @@ export function SummaryTab({ car, covers, now, onReports }: { car: Car; covers: 
         {covers.status === "ready" ? (
           <>
             <Fact label="Covers" value={cf.total} note={cf.note} />
-            <Fact label="Highest open cover" value={cf.highest ? formatRand(cf.highest.price_zar) : "None"} note={cf.highest ? cf.highest.agent_dealership_name || cf.highest.agent_name : "No open cover"} />
+            <Fact label="Highest cover" value={cf.highest ? formatRand(cf.highest.price_zar) : "None"} note={cf.highest ? cf.highest.agent_dealership_name || cf.highest.agent_name : "No open cover"} />
           </>
         ) : (
           <>
             <Fact label="Covers" value="—" note={covers.status === "failed" ? "Couldn't load the covers" : "Loading…"} />
-            <Fact label="Highest open cover" value="—" note={covers.status === "failed" ? "Not known" : "Loading…"} />
+            <Fact label="Highest cover" value="—" note={covers.status === "failed" ? "Not known" : "Loading…"} />
           </>
         )}
         <Fact label="Days left in the feed" value={feed.closed ? "Closed" : feed.left ?? "—"} small={feed.closed}
-          note={feed.closed ? "No longer in the live feed" : `of ${feed.chosen} chosen at loading`} />
+          note={feed.closed ? "No longer open for covers" : `of ${feed.chosen} chosen at loading`} />
         <Fact label="Reports" value={delivered} note={reports.length === 0 ? "none ordered" : delivered === reports.length ? "all delivered" : `${reports.length - delivered} not delivered`} />
       </Facts>
       {covers.status === "failed" ? <Link label="Load the covers again" onPress={covers.reload} testID="admin-covers-retry" /> : null}
