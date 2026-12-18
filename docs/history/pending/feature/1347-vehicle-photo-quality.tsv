@@ -16,3 +16,6 @@ docs/architecture/integrations-architecture.md	| 2026-12-18 | {version} | Separa
 docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Inspection CI correction: typed Jest globals, documented optional browser fallbacks (#1350). |
+docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |

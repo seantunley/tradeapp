@@ -87,7 +87,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
             return (
               <View key={key}>
                 {/* Tapping the slot opens the live camera on a phone and the file picker on a computer (#619). */}
-                <Pressable onPress={() => vm.pickPhoto(key, undefined, phoneWeb)} testID={`photo-${key}`} accessibilityRole="button"
+                <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, undefined, true) : vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
                   accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
                   style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
                     uri ? { borderStyle: "solid", borderColor: C.white } : { borderColor: hovered ? C.sand : C.fog }]}>
@@ -99,7 +99,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                 {/* The gallery, a smaller choice in the corner: a sibling of the slot, never inside it, so one tap
                     never fires both. */}
                 {touch ? (
-                  <Pressable onPress={() => vm.pickPhoto(key, "gallery", phoneWeb)} testID={`photo-gallery-${key}`} accessibilityRole="button"
+                  <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, "gallery", true) : vm.pickPhoto(key, "gallery")} testID={`photo-gallery-${key}`} accessibilityRole="button"
                     accessibilityLabel={`Choose the ${PHOTO_LABEL[key]} photo from your gallery`} hitSlop={8} style={s.gallery}>
                     <NavIcon name="gallery" size={14} color={C.white} />
                   </Pressable>

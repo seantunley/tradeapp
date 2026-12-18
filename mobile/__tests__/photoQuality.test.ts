@@ -26,6 +26,7 @@ describe("standard vehicle photo quality", () => {
   });
   it("rejects severely under- and over-exposed photographs", () => {
     expect(sample(() => 15)).toBe("dark");
+    expect(sample((x,y) => ((x + y) % 8 < 4 ? 8 : 32))).toBe("dark");
     expect(sample(() => 250)).toBe("bright");
   });
   it("rejects nearly flat and heavily low-frequency images", () => {

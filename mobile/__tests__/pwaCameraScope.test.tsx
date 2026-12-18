@@ -13,6 +13,8 @@ const mockLibrary = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockUpload = jest.fn<(b64: string) => void>();
 const mockWarn = jest.fn();
 const mockChoose = jest.fn();
+const mockAlert = jest.fn<(...a: unknown[]) => Promise<void>>();
+const mockCheck = jest.fn<(uri: string) => Promise<import("@/src/features/submit/photoQuality").PhotoProblem | null>>();
 jest.mock("expo-image-picker", () => ({
   launchCameraAsync: (...a: unknown[]) => mockCamera(...a),
   launchImageLibraryAsync: (...a: unknown[]) => mockLibrary(...a),
@@ -21,7 +23,16 @@ jest.mock("expo-image-picker", () => ({
 jest.mock("@/src/utils/photo", () => ({ toUploadDataUrl: async () => "data:image/jpeg;base64,LATE" }));
 jest.mock("@/src/utils/photoUploads", () => ({ uploadInBackground: (b64: string) => mockUpload(b64) }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { warning: (...a: unknown[]) => mockWarn(...a) } }));
-jest.mock("@/src/components/feedback/dialog", () => ({ dialog: { choose: (...a: unknown[]) => mockChoose(...a) } }));
+jest.mock("@/src/components/feedback/dialog", () => ({
+  dialog: { choose: (...a: unknown[]) => mockChoose(...a) },
+  useDialog: () => ({ alert: (...a: unknown[]) => mockAlert(...a) }),
+}));
+// This suite checks capture lifetime rather than browser canvas decoding (covered in photoQuality.test).
+// The mocked picker returns a synthetic data URL, not a decodable image.
+jest.mock("@/src/features/submit/photoQuality", () => ({
+  ...jest.requireActual<typeof import("@/src/features/submit/photoQuality")>("@/src/features/submit/photoQuality"),
+  checkVehiclePhoto: (uri: string) => mockCheck(uri),
+}));
 
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { type PhotoSource, usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -46,7 +57,9 @@ afterEach(() => { Object.defineProperty(Platform, "OS", { get: () => nativeOS, c
 
 beforeEach(() => {
   (window as unknown as { matchMedia: unknown }).matchMedia = (q: string) => ({ matches: q.includes("coarse") });
-  for (const m of [mockCamera, mockLibrary, mockUpload, mockWarn, mockChoose]) m.mockReset();
+  for (const m of [mockCamera, mockLibrary, mockUpload, mockWarn, mockChoose, mockAlert, mockCheck]) m.mockReset();
+  mockCheck.mockResolvedValue(null);
+  mockAlert.mockResolvedValue(undefined);
   const answer = new Promise((r) => { release = r; });  // the picker stays open until released
   mockCamera.mockImplementation(() => answer);
   mockLibrary.mockImplementation(() => answer);
@@ -126,6 +139,40 @@ test("a picker that fails shows a message and changes nothing", async () => {
   const h = await setup();
   await h.result.current.pickPhoto("front");
   expect(mockWarn).toHaveBeenCalledTimes(1);
+  expect(h.setPhotos).not.toHaveBeenCalled();
+  expect(mockUpload).not.toHaveBeenCalled();
+});
+
+
+test("a rejected standard photo shows retake guidance without staging an upload", async () => {
+  mockCheck.mockResolvedValue("orientation");
+  const h = await pickWhile(() => {});
+  expect(mockCheck).toHaveBeenCalledWith("data:image/jpeg;base64,LATE");
+  expect(mockAlert).toHaveBeenCalledWith("Landscape photo required", expect.stringContaining("Turn your phone sideways"));
+  expect(h.setPhotos).not.toHaveBeenCalled();
+  expect(mockUpload).not.toHaveBeenCalled();
+});
+
+test("recon evidence bypasses the standard quality gate", async () => {
+  mockCheck.mockResolvedValue("orientation");
+  const h = await pickWhile(() => {}, undefined, true);
+  expect(mockCheck).not.toHaveBeenCalled();
+  expect(mockAlert).not.toHaveBeenCalled();
+  expect(h.setReconItems).toHaveBeenCalledTimes(1);
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+});
+
+test("a dealership change while the quality check is pending discards the result", async () => {
+  let finish!: (problem: null) => void;
+  let began!: () => void;
+  const started = new Promise<void>(r => { began = r; });
+  mockCheck.mockImplementation(() => {
+    began();
+    return new Promise<null>(r => { finish = r; });
+  });
+  const h = await setup();
+  const done = h.result.current.pickPhoto("front");
+  await act(async () => { release(picked); await started; bumpAuthGeneration(); finish(null); await done; });
   expect(h.setPhotos).not.toHaveBeenCalled();
   expect(mockUpload).not.toHaveBeenCalled();
 });

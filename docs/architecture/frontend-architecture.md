@@ -975,3 +975,5 @@ Inspection uses separate atomic hourly counters in the existing ai_usage collect
 
 
 CI follow-up: browser autoplay refusal and malformed voice events keep bounded connection/manual fallback; failed optional feature discovery leaves the ordinary form or accepted photo available. The mobile inspection test files import the existing Jest globals explicitly, and the API reference lists the four new signed-in routes. No runtime quota, provider or deployment changes in this CI correction.
+
+Non-phone-web photo controls keep their existing picker argument contract; only phone web passes the explicit semantic-check flag. Capture lifetime tests cover the quality gate and rejected images without changing the real picker or upload behaviour. The dark exposure cutoff is calibrated conservatively against synthetic textured scenes; see media architecture.

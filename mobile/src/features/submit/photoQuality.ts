@@ -38,7 +38,8 @@ export function checkPhotoPixels(rgba: Uint8ClampedArray, width: number, height:
     if (y > 225) bright++;
   }
   const mean = sum / count;
-  if (mean < 30 && dark / count > 0.9) return "dark";
+  // Keep textured dark paint/cabin detail usable; reject only near-black exposure here.
+  if (mean < 25 && dark / count > 0.9) return "dark";
   if (mean > 240 && bright / count > 0.9) return "bright";
   let lap = 0, gradient = 0, n = 0;
   for (let y = 1; y < height - 1; y++) {
