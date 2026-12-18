@@ -1,0 +1,2 @@
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Shared mobile standard and live-guided inspection photo checks (#1347, #1350, PR #1349 in review); provider and device verification outstanding. |
+docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Local quality gate and automatic advisory mobile photo view checks (#1347, #1350, PR #1349 in review). |

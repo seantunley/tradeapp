@@ -72,22 +72,3 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     return { stop, close: cleanup };
   } catch (e) { cleanup(); throw e; }
 }
-
-export async function smallInspectionPhoto(uri: string): Promise<Blob> {
-  if (!uri.startsWith("data:image/")) throw new Error("Choose a new photo first");
-  const image = new window.Image();
-  await new Promise<void>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("Photo unavailable")), 5000);
-    image.onload = () => { clearTimeout(t); resolve(); };
-    image.onerror = () => { clearTimeout(t); reject(new Error("Photo unavailable")); };
-    image.src = uri;
-  });
-  const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 640 / Math.max(image.naturalWidth, image.naturalHeight));
-  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Photo unavailable");
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b && b.size <= 350_000 ? resolve(b) : reject(new Error("Photo unavailable")), "image/jpeg", .72));
-}

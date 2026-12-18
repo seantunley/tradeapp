@@ -78,14 +78,16 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
         {Platform.OS === "web" ? <Text style={[TYPE.textSm, { color: C.sand }]}>{touch ? "Turn your phone sideways for each photo. Keep the vehicle in focus and well lit." : "Choose landscape photos that are clear and well lit."}</Text> : null}
+        {phoneWeb ? <Text style={[TYPE.textSm, { color: C.sand }]}>New photos are checked automatically when view checks are available. A small copy is sent for external processing; keep people and documents out of view. You can keep working while checks run.</Text> : null}
         {phoneWeb && next ? <Text style={[TYPE.textSm, { color: C.sand }]}>Next: {next.label}. {PHOTO_GUIDANCE[next.key]}</Text> : null}
         <Grid cols={cols === 1 ? 3 : 6} gap={10}>
           {PHOTO_ORDER.map(({ key }) => {
             const uri = vm.photos[key];
+            const check = phoneWeb ? vm.photoCheckFor?.(key) : undefined;
             return (
               <View key={key}>
                 {/* Tapping the slot opens the live camera on a phone and the file picker on a computer (#619). */}
-                <Pressable onPress={() => vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
+                <Pressable onPress={() => vm.pickPhoto(key, undefined, phoneWeb)} testID={`photo-${key}`} accessibilityRole="button"
                   accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
                   style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
                     uri ? { borderStyle: "solid", borderColor: C.white } : { borderColor: hovered ? C.sand : C.fog }]}>
@@ -97,11 +99,12 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                 {/* The gallery, a smaller choice in the corner: a sibling of the slot, never inside it, so one tap
                     never fires both. */}
                 {touch ? (
-                  <Pressable onPress={() => vm.pickPhoto(key, "gallery")} testID={`photo-gallery-${key}`} accessibilityRole="button"
+                  <Pressable onPress={() => vm.pickPhoto(key, "gallery", phoneWeb)} testID={`photo-gallery-${key}`} accessibilityRole="button"
                     accessibilityLabel={`Choose the ${PHOTO_LABEL[key]} photo from your gallery`} hitSlop={8} style={s.gallery}>
                     <NavIcon name="gallery" size={14} color={C.white} />
                   </Pressable>
                 ) : null}
+                {check ? <Text testID={`photo-check-${key}`} accessibilityLiveRegion="polite" style={[TYPE.textSm, { color: check.status === "ok" ? C.green : check.status === "checking" ? C.sand : C.amber, marginTop: 5 }]}>{check.message}</Text> : null}
               </View>
             );
           })}

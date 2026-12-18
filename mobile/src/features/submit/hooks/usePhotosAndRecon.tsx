@@ -12,6 +12,7 @@ import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCateg
 import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
+import { useStandardPhotoChecks } from "@/src/features/submit/hooks/useStandardPhotoChecks";
 
 /** Photos, reconditioning items and form validation. */
 export type PhotoSource = "camera" | "gallery";
@@ -123,6 +124,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     formEpoch,
   } = prev;
   const photoDialog = useDialog();
+  const standardChecks = useStandardPhotoChecks(formEpoch, photos);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   /** A photo counts only for the session, form and screen that asked for it: one coming back from the camera or the
@@ -152,11 +154,13 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     return current() ? b64 : null;
   };
   /** A car photo: the camera on a phone, the file picker on a computer, or the gallery when asked (#619). */
-  const pickPhoto = async (key: PhotoKey, source?: PhotoSource) => {
+  const pickPhoto = async (key: PhotoKey, source?: PhotoSource, checkView = false) => {
+    const generation = authGeneration(), epoch = formEpoch.current;
     const b64 = await pickForThisForm(source, true);
-    if (!b64) return;
+    if (!b64 || !alive.current || generation !== authGeneration() || epoch !== formEpoch.current) return;
     setPhotos((p) => ({ ...p, [key]: b64 }));
     uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
+    if (checkView && Platform.OS === "web" && isTouchScreen()) standardChecks.capture(key, b64, epoch, generation);
   };
   const pickPanelPhoto = async (panel: string, source?: PhotoSource) => {
     const photo = await pickForThisForm(source);
@@ -282,6 +286,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
 
   return {
     pickPhoto,
+    photoCheckFor: standardChecks.photoCheckFor,
     pickPanelPhoto,
     removePanelPhoto,
     addReconItem,
