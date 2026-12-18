@@ -436,6 +436,8 @@ After Photos, use Exterior, Interior, Tyres & Rims, Mechanical or Detailing. The
 
 ### Overall condition and the four areas (#1037)
 
+**No edit on the vehicle page (owner, 18 Dec 2026, #1330).** The vehicle page's Condition & recon panel ([Tabs.tsx](../../mobile/src/redesign/vehicle/Tabs.tsx) `VehicleRecon`, desktop and phone) has no Edit button, and its View condition window no Edit condition: the page no longer passes the owner controls to the panel, so the editors below are not reached from the vehicle page. A car loaded as "Vehicle unseen" shows only "Subject to view" in the panel (and as the phone section's summary): no Overall, service history, extras, vehicle condition, recon lines or estimate.
+
 **Edit condition & recon** shows the four areas as Poor, Fair or Good under the overall word, from the same `AREAS`, `PRESET` and `PILL_SCORE` as Submit. Choosing another word fills the areas in. Choosing the saved word again brings the saved ratings back. The band an area was saved with always keeps its stored number, also after another band was tried, so an area that ends where it started is not sent and Save stays off. A vehicle submitted unseen does not show the areas.
 
 The deal log words these changes as Good, Fair or Poor, and leaves out the weighted number that follows from them.
