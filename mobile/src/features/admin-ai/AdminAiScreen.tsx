@@ -266,7 +266,7 @@ export default function AdminAiScreen() {
         )
       ) : (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-          <Card title="OpenAI inspection API" description="Separate Railway credential for the planned guided voice inspection and photo checks. The selected text AI provider is unchanged." style={{ flex: 1, minWidth: 320 }}
+          <Card title="OpenAI inspection API" description="Separate Railway credential for the guided voice inspection and photo checks. The selected text AI provider is unchanged." style={{ flex: 1, minWidth: 320 }}
             actions={<Badge label={ai.status.inspection_api?.configured ? "Key present" : "Key not set"} tone={ai.status.inspection_api?.configured ? "ok" : "neutral"} />}>
             <Line label="Variable" value="OPENAI_INSPECTION_API_KEY" />
             <Line label="Storage" value="Railway backend service" />

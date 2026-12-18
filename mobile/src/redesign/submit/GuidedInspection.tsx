@@ -36,9 +36,19 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const lock = useRef(false);
   const current = () => !abort.current.signal.aborted && session.current === authGeneration() && form.current === vm.formEpoch.current;
   const next = nextRequiredPhoto(vm.photos);
+  const duplicate = (key: PhotoKey, uri: string) => PHOTO_ORDER.some(p => p.key !== key && vm.photos[p.key] === uri);
   useEffect(() => {
+    // React's development effect replay must not leave the next mount permanently cancelled.
+    if (abort.current.signal.aborted) abort.current = new AbortController();
     const cancel = () => { abort.current.abort(); voice.current?.close(); voice.current = null; };
-    const hidden = () => { if (document.visibilityState === "hidden") voice.current?.stop(); };
+    const hidden = () => {
+      if (document.visibilityState !== "hidden") return;
+      if (voice.current) { voice.current.stop(); setStatus("ending"); }
+      else if (lock.current) {
+        cancel(); abort.current = new AbortController(); lock.current = false;
+        setBusy(false); setStatus("idle");
+      }
+    };
     const unsub = subscribeAuthGeneration(cancel);
     document.addEventListener("visibilitychange", hidden);
     return () => { cancel(); unsub(); document.removeEventListener("visibilitychange", hidden); };
@@ -79,6 +89,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   };
   const check = async (key: PhotoKey, uri: string) => {
     if (lock.current || !current() || checks[key]?.uri === uri) return;
+    if (duplicate(key, uri)) { setMessage("This exact photograph is already in another slot. Please take the required view."); return; }
     lock.current = true; setBusy(true); setMessage("");
     const signal = abort.current.signal;
     try {
@@ -135,7 +146,8 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         {PHOTO_ORDER.filter(p => vm.photos[p.key]?.startsWith("data:image/")).map(p => {
           const uri = vm.photos[p.key]; const result = checks[p.key];
           return <View key={p.key} style={{ gap: 4 }}>
-            {result?.uri === uri ? <Text style={[TYPE.textSm, { color: C.sand }]}>{p.label}: {result.message}</Text>
+            {duplicate(p.key, uri) ? <Text style={[TYPE.textSm, { color: C.sand }]}>{p.label}: Same photograph as another slot. Please retake.</Text>
+              : result?.uri === uri ? <Text style={[TYPE.textSm, { color: C.sand }]}>{p.label}: {result.message}</Text>
               : button("Check " + p.label + " view", () => { void check(p.key, uri); }, busy || active || status === "ending")}
           </View>;
         })}

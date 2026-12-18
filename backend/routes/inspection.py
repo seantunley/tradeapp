@@ -245,7 +245,10 @@ def proposal(value):
     for p in value:
         if not isinstance(p, dict) or set(p) - {"panel", "state", "additional_states", "other", "recon_zar", "tread_mm"}:
             raise ValueError("Invalid observation")
-        if not isinstance(p.get("state"), str) or p["state"] == "No issues found" or "No issues found" in (p.get("additional_states") or []):
+        extra = p.get("additional_states", [])
+        if not isinstance(extra, list) or any(not isinstance(s, str) for s in extra):
+            raise ValueError("Invalid additional conditions")
+        if not isinstance(p.get("state"), str) or p["state"] == "No issues found" or "No issues found" in extra:
             raise ValueError("Cannot certify untested systems")
     return clean_panels(value)
 

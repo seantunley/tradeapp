@@ -43,10 +43,10 @@ export function validateInspectionMarks(value: unknown): MarkedPanel[] {
       || new Set([p.state, ...extra]).size !== extra.length + 1) throw new Error("Invalid additional conditions");
     if ([p.state, ...extra].includes("No issues found") && extra.length) throw new Error("Conflicting observations");
     const mark: MarkedPanel = { panel, state: p.state, microns: null };
-    if (extra.length) mark.additional_states = extra;
+    if (extra.length) mark.additional_states = extra as string[];
     if ([p.state, ...extra].includes("Other")) {
       if (typeof p.other !== "string" || !p.other.trim() || p.other.length > OTHER_MAX) throw new Error("Describe other condition");
-      mark.other = p.other.trim();
+      mark.other = p.other.trim().replace(/</g, "‹").replace(/>/g, "›");
     }
     if (own(p, "recon_zar")) {
       if (typeof p.recon_zar !== "number" || !Number.isSafeInteger(p.recon_zar) || p.recon_zar < 0 || p.recon_zar > maxCost) throw new Error("Invalid repair cost");

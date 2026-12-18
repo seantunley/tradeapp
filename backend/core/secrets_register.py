@@ -329,7 +329,7 @@ ENTRIES: tuple = (
     _entry("openai", "ai", "OpenAI API key", "Runs the text AI features when OpenAI is the chosen provider.",
            ("railway", "account"), _NEW_KEY, variables=("OPENAI_API_KEY",), provider="OpenAI"),
     _entry("openai-inspection", "ai", "OpenAI inspection API key",
-           "Dedicated credential for the planned development-only live voice and vehicle photo inspection features. Independent of the text AI provider choice.",
+           "Dedicated credential for the development-only live voice and vehicle photo inspection features. Independent of the text AI provider choice.",
            ("railway", "account"), _NEW_KEY, variables=("OPENAI_INSPECTION_API_KEY",), provider="OpenAI"),
     _entry("gemini", "ai", "Google Gemini API key",
            "Reads licence-disc photos. GOOGLE_API_KEY is accepted as another name for the same key.",
