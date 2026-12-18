@@ -794,6 +794,14 @@ Give Cover and Home ask for 40 cards per list. Mounted cards request authorised 
 
 The comparison dialog uses the original South African date and time of the observation. For results aged at least thirty minutes, it adds a warning about price and availability and the card labels saved figures. There is no guaranteed refresh time. Pending searches still expose a validated link, and compact comparisons retain the original model-year and trim filters.
 
+## Dealer phone navigation, Profile and Help Centre (#1337, #1338)
+
+[Phone Profile](../../mobile/src/redesign/profile/PhoneProfile.tsx) uses the signed-in dealer and current dealership. Contact details are visible immediately. Company, address and banking rows open in place. Add and Edit use the existing invoice form only when the current dealership allows edits. Security and notification controls mount on first use and stay mounted when folded so an in-flight save can finish. Billing and account holds keep their existing visibility rules.
+
+On phones the [Help Centre](../../mobile/src/redesign/support/HelpCentre.tsx) groups the same guides and questions by topic. Search covers both lists. The feedback form stays mounted while the user searches or reads a guide. Privacy opens in the existing sheet.
+
+The [dealer tabs](../../mobile/src/redesign/TabBar.tsx) participate in layout below the scrolling page. The [web styles](../../mobile/src/redesign/fonts.ts) size the root to the dynamic viewport on supported touch WebKit screens under 960 pixels wide while the tabs are present. The iOS bar reserves a 56-point row above the bottom safe area with a 72-point minimum total height. Check the last scrollable item and all five tabs in Safari and the installed app after rotation and resuming a call.
+
 ## Revision history
 
 | Date | Version | Change |
