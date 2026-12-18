@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import re
@@ -36,8 +37,19 @@ def _options() -> dict:
         local = host in ("localhost", "127.0.0.1", "::1")
         if not local and (parts.scheme != "rediss" or not parts.password):
             raise ValueError
-        return dict(host=host, port=port or 6379, username=unquote(parts.username or "") or None,
-                    password=unquote(parts.password or "") or None, ssl=parts.scheme == "rediss")
+        options = dict(host=host, port=port or 6379, username=unquote(parts.username or "") or None,
+                       password=unquote(parts.password or "") or None, ssl=parts.scheme == "rediss")
+        # Keep private trust on the two Redis pools. A process-wide CA override also
+        # changes HTTPX verification for password sign-in and external services (#1320).
+        encoded = os.getenv("CACHE_CERT_B64", "").strip()
+        if encoded:
+            if not options["ssl"]:
+                raise ValueError
+            pem = base64.b64decode("".join(encoded.split()), validate=True).decode("ascii").strip()
+            if not pem.startswith("-----BEGIN CERTIFICATE-----") or not pem.endswith("-----END CERTIFICATE-----"):
+                raise ValueError
+            options["ssl_ca_data"] = pem
+        return options
     except (KeyError, ValueError, UnicodeError):
         raise RuntimeError("Invalid scale store configuration. Remote Redis requires authenticated TLS.") from None
 
