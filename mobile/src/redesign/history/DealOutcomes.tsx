@@ -1,8 +1,6 @@
 /**
  * Deal outcomes (#627): the dealership's cars from the last 90 days, by submission status, with
- * the deal-done share of the answered ones. The prototype has no such screen, so it is built like History (app.js
- * vHistory, histTable, histList): a sand "‹ History" link, the title, the summary line with its split bar, the bucket
- * chips, then a table that fits the window on the desktop and a list on the phone. Opened from History.
+ * the deal-done share of the answered ones. Phone cards and the desktop table use the same buckets.
  *
  * Behaviour is the classic screen's (retired for dealers; admins keep theirs): GET /api/stats/deal-outcomes/list,
  * `?bucket=` picks the first chip, pending cars are left out of the percentages, a row opens the car (where the
@@ -19,7 +17,10 @@ import { dayMonthYear, km, plateMatches, rand } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { VALUATION_TIP } from "../keyTerms";
-import { C, radius, useDesk } from "../tokens";
+import { NavIcon } from "../NavIcon";
+import { phone as p, PhoneCard } from "../Phone";
+import { PhoneFilters } from "../PhoneFilters";
+import { C, HOME, radius, useDesk } from "../tokens";
 import { Back, Btn, Chip, Chips, Empty, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { useScopeKey } from "../useScopeKey";
@@ -56,8 +57,8 @@ const EXPIRED_NOTE = "Auto-expired: closed with no outcome recorded. Open the ca
 
 function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r: number }) {
   return (
-    <View style={{ width: w, height: h, borderRadius: r, backgroundColor: C.slate, overflow: "hidden" }}>
-      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+    <View style={{ width: w, height: h, borderRadius: r, backgroundColor: HOME.base, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <NavIcon name="gallery" size={21} color={HOME.hint} />}
     </View>
   );
 }
@@ -130,6 +131,29 @@ function Split({ pct }: { pct: Report["percentages"] }) {
   );
 }
 
+function PhoneSummary({ report }: { report: Report }) {
+  const { counts, percentages } = report;
+  const answered = counts.deal_done + counts.no_deal;
+  return <PhoneCard>
+    <View accessible accessibilityLabel={outcomeSummary(report)} testID="outcomes-summary" style={p.row}>
+      <View style={p.grow}>
+        <Text style={p.meta}>Answered</Text>
+        <Text style={p.name}>{answered}</Text>
+      </View>
+      <View style={p.grow}>
+        <Text style={p.meta}>Deal done</Text>
+        <Text style={[p.name, { color: HOME.tiles.get.light }]}>{percentages.deal_done}%</Text>
+      </View>
+      <View style={p.grow}>
+        <Text style={p.meta}>No deal</Text>
+        <Text style={[p.name, { color: C.sand }]}>{percentages.no_deal}%</Text>
+      </View>
+    </View>
+    <Split pct={percentages} />
+    <Text style={p.meta}>Percentages exclude cars still in progress.</Text>
+  </PhoneCard>;
+}
+
 function Screen() {
   const desk = useDesk();
   const router = useRouter();
@@ -154,11 +178,15 @@ function Screen() {
     <>
       <View>
         <Back label={desk ? "Valuation History" : "History"} onPress={() => router.push("/history" as never)} testID="outcomes-back" />
-        <PageHead title="Deal outcomes" sub="Your dealership · last 90 days" style={{ marginTop: 8 }} />
+        {desk ? <PageHead title="Deal outcomes" sub="Your dealership · last 90 days" style={{ marginTop: 8 }} /> :
+          <View style={{ gap: 4 }}>
+            <Text accessibilityRole="header" style={p.title}>Deal outcomes</Text>
+            <Text style={p.small}>Your dealership · last 90 days</Text>
+          </View>}
       </View>
-      {r ? (
+      {r && !desk ? <PhoneSummary report={r} /> : r ? (
         <View style={{ gap: 10 }}>
-          <Text accessibilityRole="header" style={[s.h3, { fontSize: desk ? 18 : 24, lineHeight: desk ? 21 : 26 }]} testID="outcomes-summary">{outcomeSummary(r)}</Text>
+          <Text accessibilityRole="header" style={[s.h3, { fontSize: 18, lineHeight: 21 }]} testID="outcomes-summary">{outcomeSummary(r)}</Text>
           <Split pct={r.percentages} />
           <Text style={s.sand}>Pending cars are left out until an outcome is recorded.</Text>
         </View>
@@ -171,15 +199,18 @@ function Screen() {
       ) : null}
     </>
   );
-  const filters = (
+  const filters = desk ? (
     <View role="group" accessibilityLabel="Outcome" style={s.filters}>
-      <Chips scroll={!desk}>
+      <Chips>
         {BUCKETS.map(key => (
           <Chip key={key} label={`${BUCKET_STATUS[key].label} · ${r?.counts[key] ?? 0}`} on={bucket === key} onPress={() => setBucket(key)} testID={`bucket-pill-${key}`} />
         ))}
       </Chips>
     </View>
-  );
+  ) : <PhoneFilters label="Outcome" choices={BUCKETS.map(key => ({
+    label: BUCKET_STATUS[key].label, count: r?.counts[key], selected: bucket === key,
+    onPress: () => setBucket(key), testID: `bucket-pill-${key}`,
+  }))} />;
   const note = rows.some((x) => x.auto_expired) ? <Text style={s.sand} testID="outcomes-expired-note">{EXPIRED_NOTE}</Text> : null;
 
   if (desk) {
@@ -192,22 +223,29 @@ function Screen() {
     );
   }
   return (
-    <Page testID="outcomes-page">
+    <Page testID="outcomes-page" style={p.page}>
       {top}
       {filters}
-      <View>
+      <View style={{ gap: 10 }}>
         {rows.map((x) => (
           <Pressable key={x.id} onPress={() => open(x)} accessibilityRole="link" testID={`outcome-row-${x.reference || x.id}`}
-            style={({ pressed }) => [s.prow, pressed && { opacity: 0.85 }]}>
-            <Thumb uri={x.front_photo} w={72} h={72} r={radius.thumbLg} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <VehicleListName vehicle={x} small />
-              <Text style={s.sand}>{[x.reference, x.mileage != null ? km(x.mileage) : null].filter(Boolean).join(" · ")}</Text>
-            </View>
-            <View style={{ alignItems: "flex-end", gap: 4 }}>
-              <OutcomeTag row={x} bucket={bucket} />
-              <Text style={s.pname}>{outcomeFigure(x)}</Text>
-            </View>
+            style={({ pressed }) => pressed && { opacity: 0.85 }}>
+            <PhoneCard>
+              <View style={p.row}>
+                <Thumb uri={x.front_photo} w={80} h={62} r={radius.thumbLg} />
+                <View style={p.grow}>
+                  <VehicleListName vehicle={x} small />
+                  <Text style={p.meta}>{[x.reference, x.mileage != null ? km(x.mileage) : null].filter(Boolean).join(" · ")}</Text>
+                </View>
+              </View>
+              <View style={[p.row, { borderTopColor: HOME.divider, borderTopWidth: 1, paddingTop: 9, flexWrap: "wrap", justifyContent: "space-between" }]}>
+                <OutcomeTag row={x} bucket={bucket} />
+                <View style={{ alignItems: "flex-end" }}>
+                  <Text style={p.meta}>Recorded value</Text>
+                  <Text style={p.sub}>{outcomeFigure(x)}</Text>
+                </View>
+              </View>
+            </PhoneCard>
           </Pressable>
         ))}
         {!rows.length ? empty : null}
@@ -236,6 +274,4 @@ const s = StyleSheet.create({
   fig: { ...heading(600), fontSize: 22, lineHeight: 27, color: C.white, fontVariant: ["tabular-nums"] },
   h3: { ...heading(600), color: C.white },
   bar: { height: 8, borderRadius: radius.barThick, overflow: "hidden", flexDirection: "row", backgroundColor: C.mist },
-  prow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.mist },
-  pname: { ...heading(600), fontSize: 24, lineHeight: 26, color: C.white },
 });

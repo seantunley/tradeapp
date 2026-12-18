@@ -5,11 +5,14 @@ import { useEffect, useMemo, useRef } from "react";
 import { authGeneration } from "@/src/context/authGeneration";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
+import { useDialog } from "@/src/components/feedback/dialog";
+import { checkVehiclePhoto, PHOTO_PROBLEMS } from "@/src/features/submit/photoQuality";
 import * as ImagePicker from "expo-image-picker";
 import { type PhotoKey, panelCostTotal, panelError, PHOTO_ORDER, type ReconCategory, MAX_RECON_PHOTOS } from "@/src/features/submit/options";
 import { FEED_DAYS } from "@/src/redesign/carStatus";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
+import { useStandardPhotoChecks } from "@/src/features/submit/hooks/useStandardPhotoChecks";
 
 /** Photos, reconditioning items and form validation. */
 export type PhotoSource = "camera" | "gallery";
@@ -120,12 +123,14 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     bumpForm,
     formEpoch,
   } = prev;
+  const photoDialog = useDialog();
+  const standardChecks = useStandardPhotoChecks(formEpoch, photos);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   /** A photo counts only for the session, form and screen that asked for it: one coming back from the camera or the
    * gallery after a sign-out, a dealership switch, a form reset or leaving the screen is dropped, never kept or
    * uploaded under the new one (#617 review). */
-  const pickForThisForm = async (source?: PhotoSource): Promise<string | null> => {
+  const pickForThisForm = async (source?: PhotoSource, standardVehiclePhoto = false): Promise<string | null> => {
     const session = authGeneration(), form = formEpoch.current;
     let b64: string | null;
     try {
@@ -134,14 +139,28 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
       toast.warning("Photo not added", "The camera or gallery couldn't be opened. Please try again.");
       return null;
     }
-    return b64 && alive.current && session === authGeneration() && form === formEpoch.current ? b64 : null;
+    const current = () => alive.current && session === authGeneration() && form === formEpoch.current;
+    if (!b64 || !current()) return null;
+    // The browser/PWA can inspect the actual processed image locally. Keep damage and recon unrestricted.
+    if (standardVehiclePhoto && Platform.OS === "web") {
+      const problem = await checkVehiclePhoto(b64).catch(() => "unreadable" as const);
+      if (!current()) return null;
+      if (problem) {
+        const { title, message } = PHOTO_PROBLEMS[problem];
+        await photoDialog.alert(title, message);
+        return null;
+      }
+    }
+    return current() ? b64 : null;
   };
   /** A car photo: the camera on a phone, the file picker on a computer, or the gallery when asked (#619). */
-  const pickPhoto = async (key: PhotoKey, source?: PhotoSource) => {
-    const b64 = await pickForThisForm(source);
-    if (!b64) return;
+  const pickPhoto = async (key: PhotoKey, source?: PhotoSource, checkView = false) => {
+    const generation = authGeneration(), epoch = formEpoch.current;
+    const b64 = await pickForThisForm(source, true);
+    if (!b64 || !alive.current || generation !== authGeneration() || epoch !== formEpoch.current) return;
     setPhotos((p) => ({ ...p, [key]: b64 }));
     uploadInBackground(b64); // up while the dealer works; Submit names it by reference (#565)
+    if (checkView && Platform.OS === "web" && isTouchScreen()) standardChecks.capture(key, b64, epoch, generation);
   };
   const pickPanelPhoto = async (panel: string, source?: PhotoSource) => {
     const photo = await pickForThisForm(source);
@@ -267,6 +286,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
 
   return {
     pickPhoto,
+    photoCheckFor: standardChecks.photoCheckFor,
     pickPanelPhoto,
     removePanelPhoto,
     addReconItem,

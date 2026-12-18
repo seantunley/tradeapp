@@ -1,6 +1,6 @@
 /**
  * The help centre (#823), opened from the Help button as a dialog and at /support as a page. Wide: a topic rail on the
- * left (Start here, the four topics, Contact support) and the chosen page on the right. Phone: the rail becomes chips.
+ * left (Start here, the four topics, Contact support) and the chosen page on the right. Phone: four topic shortcuts.
  * Pages: Start here (guides and common questions), a topic (its guides and questions), a guide (numbered steps and
  * related questions) and Contact support (passed in, so it keeps the feedback form and the vehicle it is about).
  * One search covers guides and questions and replaces the page while it has text.
@@ -14,8 +14,9 @@ import { NavIcon, type IconName } from "../NavIcon";
 import { Reveal } from "../Reveal";
 import { Sheet } from "../Sheet";
 import { PolicyArticle } from "./PolicyArticle";
-import { C, radius } from "../tokens";
-import { Btn, Chip, Field } from "../ui";
+import { phone as p, PhoneCard } from "../Phone";
+import { C, HOME, radius } from "../tokens";
+import { Btn, Field } from "../ui";
 import { FAQ, FAQ_TOPICS, GUIDES, matchesFaq, matchesGuide, type FaqTopic } from "./content";
 
 type Page = { kind: "home" } | { kind: "topic"; topic: FaqTopic } | { kind: "guide"; index: number } | { kind: "contact" };
@@ -76,9 +77,55 @@ function GuideTile({ index, onOpen, wide }: { index: number; onOpen: () => void;
 }
 
 function GuideTiles({ items, onOpen, wide }: { items: { index: number }[]; onOpen: (index: number) => void; wide: boolean }) {
+  if (!wide) return (
+    <PhoneCard>
+      {items.map(({ index }, i) => {
+        const guide = GUIDES[index];
+        return (
+          <Pressable key={index} accessibilityRole="button" accessibilityLabel={`${guide.title}. ${guide.summary}`}
+            testID={`guide-${index}`} onPress={() => onOpen(index)}
+            style={({ pressed }) => [p.row, s.phoneGuide, i < items.length - 1 && [p.edge, s.divided], pressed && s.pressed]}>
+            <View style={s.guideIcon}><NavIcon name={guide.icon} color={HOME.tiles.get.light} size={20} /></View>
+            <View style={[p.grow, { gap: 3 }]}>
+              <Text style={p.label}>{guide.title}</Text>
+              <Text style={p.meta}>{`${guide.topic} · ${guide.steps.length} steps`}</Text>
+            </View>
+            <NavIcon name="chevron" color={HOME.hint} size={16} />
+          </Pressable>
+        );
+      })}
+    </PhoneCard>
+  );
   return (
     <View style={[s.list, wide && s.tiles]}>
       {items.map(({ index }) => <GuideTile key={index} index={index} wide={wide} onOpen={() => onOpen(index)} />)}
+    </View>
+  );
+}
+
+function PhoneLibrary({ topic, onOpen }: { topic: FaqTopic | null; onOpen: (index: number) => void }) {
+  const [questions, setQuestions] = useState(false);
+  const items = topic ? guides.filter(({ guide }) => guide.topic === topic) : guides;
+  const answers = topic ? faqs.filter(({ item }) => item[0] === topic) : faqs;
+  const showAnswers = questions || !items.length;
+  return (
+    <View style={s.stack}>
+      {items.length ? (
+        <View style={s.switcher} accessibilityRole="tablist" accessibilityLabel="Help content">
+          {["Guides", "Questions"].map((name, i) => {
+            const selected = showAnswers === (i === 1);
+            return (
+              <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected }}
+                testID={`help-show-${i ? "questions" : "guides"}`} onPress={() => setQuestions(i === 1)}
+                style={[p.grow, s.choice, selected && s.selected]}>
+                <Text style={[p.label, { color: selected ? C.white : HOME.hint }]}>{name}</Text>
+                <Text style={[TYPE.textXs, { color: selected ? HOME.tiles.get.light : HOME.hint }]}>{i ? answers.length : items.length}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : <Text accessibilityRole="header" style={p.sub}>Questions</Text>}
+      {showAnswers ? <Questions items={answers} /> : <GuideTiles items={items} wide={false} onOpen={onOpen} />}
     </View>
   );
 }
@@ -195,22 +242,23 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
     <GuidePage index={page.index} onBack={() => go({ kind: "topic", topic: GUIDES[page.index].topic })} onContact={() => go({ kind: "contact" })} />
   ) : page.kind === "contact" ? null : page.kind === "topic" ? (
     <View style={s.page} testID="help-topic">
-      <View style={s.lead}>
+      {wide ? <View style={s.lead}>
         <Text accessibilityRole="header" style={s.title}>{page.topic}</Text>
-      </View>
-      {guides.some(({ guide }) => guide.topic === page.topic) ? (
+      </View> : null}
+      {wide && guides.some(({ guide }) => guide.topic === page.topic) ? (
         <Section title="Guides">
           <GuideTiles items={guides.filter(({ guide }) => guide.topic === page.topic)} wide={wide} onOpen={index => go({ kind: "guide", index })} />
         </Section>
       ) : null}
-      <Section title="Questions"><Questions key={page.topic} items={faqs.filter(({ item }) => item[0] === page.topic)} /></Section>
+      {wide ? <Section title="Questions"><Questions key={page.topic} items={faqs.filter(({ item }) => item[0] === page.topic)} /></Section>
+        : <PhoneLibrary key={page.topic} topic={page.topic} onOpen={index => go({ kind: "guide", index })} />}
     </View>
   ) : (
     <View style={s.page} testID="help-home">
-      <View style={s.lead}>
+      {wide ? <View style={s.lead}>
         <Text accessibilityRole="header" style={s.title}>How can we help?</Text>
         <Text style={s.leadText}>Step-by-step guides for the everyday jobs, and answers to common questions.</Text>
-      </View>
+      </View> : null}
       {about ? (
         <Pressable onPress={() => go({ kind: "contact" })} accessibilityRole="button" testID="help-about-vehicle"
           style={({ hovered }) => [s.about, hovered && s.hover]}>
@@ -219,8 +267,10 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
           <NavIcon name="chevron" size={15} color={C.sand} />
         </Pressable>
       ) : null}
-      <Section title="Guides"><GuideTiles items={guides} wide={wide} onOpen={index => go({ kind: "guide", index })} /></Section>
-      <Section title="Common questions"><Questions items={faqs.filter(({ item }) => COMMON.includes(item[1]))} /></Section>
+      {wide ? <>
+        <Section title="Guides"><GuideTiles items={guides} wide onOpen={index => go({ kind: "guide", index })} /></Section>
+        <Section title="Common questions"><Questions items={faqs.filter(({ item }) => COMMON.includes(item[1]))} /></Section>
+      </> : <PhoneLibrary topic={null} onOpen={index => go({ kind: "guide", index })} />}
     </View>
   );
 
@@ -240,8 +290,8 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
   const searchBox = (
     <View style={s.search}>
       <View style={s.searchIcon} pointerEvents="none" aria-hidden><NavIcon name="search" size={19} color={C.sand} /></View>
-      <Field ref={search} value={query} onChangeText={setQuery} placeholder="Search guides and questions" accessibilityLabel="Search help"
-        returnKeyType="search" autoCorrect={false} style={s.searchInput} testID="faq-search" />
+      <Field ref={search} value={query} onChangeText={setQuery} placeholder={wide ? "Search guides and questions" : "Search guides and FAQs"} accessibilityLabel="Search help"
+        returnKeyType="search" autoCorrect={false} style={[s.searchInput, !wide && s.phoneSearch]} testID="faq-search" />
       {query ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" style={s.clearSearch}
         onPress={() => { setQuery(""); search.current?.focus(); }} testID="faq-clear-search">
         <NavIcon name="x" size={17} color={C.paper} />
@@ -255,14 +305,33 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
     return (
       <View ref={top} style={s.stack} testID="help-centre">
         <View key="nav" style={s.stack}>
-          {searchBox}
-          <View role="group" accessibilityLabel="Help topics" style={s.chips}>
-            <Chip label="Start here" on={!searching && page.kind === "home"} onPress={() => go({ kind: "home" })} testID="help-nav-home" />
-            {FAQ_TOPICS.map(topic => <Chip key={topic} label={topic} on={!searching && topicOf === topic} onPress={() => go({ kind: "topic", topic })}
-              testID={navId(topic)} />)}
-            <Chip label="Contact support" on={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
-            <Btn small label="Privacy policy" style={{ borderRadius: radius.pill }} onPress={() => setShowPolicy(true)} testID="help-nav-privacy" />
+          <View style={[p.row, { flexWrap: "wrap" }]}>
+            <Text accessibilityRole="header" style={[p.title, { flexGrow: 1 }]}>Help centre</Text>
+            {!onContact ? <Btn small label="Contact support" icon="chat" iconColor={HOME.tiles.get.light} kind="graphite"
+              onPress={() => go({ kind: "contact" })} testID="help-nav-contact" /> : null}
           </View>
+          {searchBox}
+          <View style={[p.row, { justifyContent: "space-between" }]}>
+            {!searching && page.kind === "home" ? <Text accessibilityRole="header" style={p.sub}>Topics</Text> :
+              <Pressable testID="help-nav-home" onPress={() => go({ kind: "home" })} accessibilityRole="button" style={s.quickLink}>
+                <NavIcon name="back" color={C.green} size={16} /><Text style={[p.link, { color: C.green }]}>All topics</Text>
+              </Pressable>}
+            <Pressable testID="help-nav-privacy" onPress={() => setShowPolicy(true)} accessibilityRole="button" style={s.quickLink}>
+              <NavIcon name="lock" color={HOME.hint} size={15} /><Text style={p.meta}>Privacy policy</Text>
+            </Pressable>
+          </View>
+          {!searching && page.kind === "home" ? (
+            <View role="group" accessibilityLabel="Help topics" style={s.topics}>
+              {FAQ_TOPICS.map(topic => (
+                <Pressable key={topic} accessibilityRole="button" onPress={() => go({ kind: "topic", topic })}
+                  testID={navId(topic)} style={({ pressed }) => [p.row, s.topic, pressed && s.pressed]}>
+                  <NavIcon name={TOPIC_ICON[topic]} size={19} color={HOME.tiles.get.light} />
+                  <Text style={[p.grow, s.topicName]}>{topic}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {!searching && page.kind === "topic" ? <Text accessibilityRole="header" style={p.name}>{page.topic}</Text> : null}
         </View>
         <View key="main" style={s.stack}>
           {content}
@@ -310,7 +379,19 @@ const s = StyleSheet.create({
   railLabel: { ...body(500), color: C.paper, fontSize: 14, lineHeight: 21, flex: 1 },
   railLabelOn: { ...body(700), color: C.white },
   main: { flex: 1, minWidth: 0, gap: 18 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  phoneSearch: { backgroundColor: HOME.panel, fontSize: 16 },
+  quickLink: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 44, marginVertical: -8 },
+  topics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  topic: { flexBasis: "47%", flexGrow: 1, padding: 12, gap: 8, minHeight: 54, borderRadius: 13,
+    borderColor: HOME.edge, borderWidth: 1, backgroundColor: HOME.panel },
+  topicName: { ...TYPE.textSm, ...body(600), color: C.white },
+  switcher: { flexDirection: "row", backgroundColor: C.ink, padding: 4, borderRadius: 14, borderWidth: 1, borderColor: HOME.edge },
+  choice: { flexDirection: "row", gap: 7, alignItems: "center", justifyContent: "center", minHeight: 44, borderRadius: 10 },
+  selected: { backgroundColor: HOME.base },
+  phoneGuide: { gap: 12, paddingVertical: 3 },
+  divided: { paddingBottom: 13 },
+  guideIcon: { ...p.icon, borderRadius: 12, backgroundColor: C.greenTint },
+  pressed: { opacity: 0.68 },
   page: { gap: 22 },
   hidden: { display: "none" },
   lead: { gap: 6 },

@@ -17,7 +17,9 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { VALUATION_TIP } from "../keyTerms";
-import { C, radius, useDesk } from "../tokens";
+import { phone as p } from "../Phone";
+import { PhoneFilters } from "../PhoneFilters";
+import { C, HOME, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, TabsBar, Tag } from "../ui";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 import { useScopeKey } from "../useScopeKey";
@@ -61,6 +63,26 @@ function Timeframe({ h }: { h: History }) {
   );
 }
 
+function PhonePeriod({ h }: { h: History }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const current = TIMEFRAMES.find(t => t.key === h.tf)?.label ?? "Timeframe";
+  return <>
+    <View style={[p.row, { flexWrap: "wrap", gap: 8 }]}>
+      <Btn small kind="graphite" label={current} icon={open ? "chevUp" : "down"} iconColor={HOME.tiles.get.light}
+        style={s.period} accessibilityLabel={`Timeframe, ${current}`} expanded={open}
+        onPress={() => setOpen(!open)} testID="history-period" />
+      <Btn small kind="graphite" icon="history" iconColor={HOME.tiles.get.light} label="Deal outcomes"
+        accessibilityLabel="Deal outcomes · last 90 days" style={s.period}
+        onPress={() => router.push("/deal-outcomes" as never)} testID="history-deal-outcomes" />
+    </View>
+    {open ? <PhoneFilters label="Timeframe" choices={TIMEFRAMES.map(t => ({
+      label: t.label, testID: `history-tf-${t.key}`, selected: h.tf === t.key,
+      onPress: () => { h.setTf(t.key); setOpen(false); },
+    }))} /> : null}
+  </>;
+}
+
 const placedAt = (r: Given) => r.my_cover?.updated_at || r.my_cover?.created_at;
 
 /**
@@ -81,8 +103,8 @@ function Top({ h, g }: { h: History; g: GivenPages | null }) {
   const given = g ? givenSummary(g, h.inTimeframe) : null;
   return (
     <>
-      <Timeframe h={h} />
-      <Text accessibilityRole="header" style={[s.h3, { fontSize: desk ? 18 : 24, lineHeight: desk ? 21 : 26 }]} testID="history-summary">
+      {desk ? <Timeframe h={h} /> : <PhonePeriod h={h} />}
+      <Text accessibilityRole="header" style={desk ? [s.h3, { fontSize: 18, lineHeight: 21 }] : p.small} testID="history-summary">
         {given ? `${h.summary} · ${given}` : h.summary}
       </Text>
       {h.partial ? (
@@ -95,7 +117,7 @@ function Top({ h, g }: { h: History; g: GivenPages | null }) {
         </View>
       ) : null}
       {h.agent ? (
-        <TabsBar label="History" value={h.tab} onChange={(k) => h.setTab(k as "mine" | "given")} testID="history-tab"
+        <TabsBar mint={!desk} label="History" value={h.tab} onChange={(k) => h.setTab(k as "mine" | "given")} testID="history-tab"
           tabs={[{ key: "mine", label: "My cars" }, { key: "given", label: "Covers given" }]} />
       ) : null}
     </>
@@ -103,20 +125,25 @@ function Top({ h, g }: { h: History; g: GivenPages | null }) {
 }
 
 function MineSearch({ h }: { h: History }) {
-  return <Field value={h.q} onChangeText={h.setQ} placeholder="Search reference, make or model" accessibilityLabel="Search history"
+  return <Field value={h.q} onChangeText={h.setQ} style={{ borderRadius: 12, backgroundColor: HOME.panel }} placeholder="Search reference, make or model" accessibilityLabel="Search history"
     autoCorrect={false} testID="history-search" />;
 }
 
-function MineFilters({ h, scroll }: { h: History; scroll?: boolean }) {
+function MineFilters({ h, phone }: { h: History; phone?: boolean }) {
   const selected = h.chip === CHECK_SUBMISSION;
   const needsCheck = h.counts[CHECK_SUBMISSION];
   return (
     <View style={s.filterControls}>
-      <View role="group" accessibilityLabel="Valuation status" style={s.filters}>
-        <Chips scroll={scroll}>
+      {phone ? <View style={{ width: "100%" }}>
+        <PhoneFilters label="Valuation status" choices={CHIPS.map(c => ({
+          label: c, count: h.counts[c], selected: h.chip === c,
+          onPress: () => h.setChip(c), testID: `history-chip-${c}`,
+        }))} />
+      </View> : <View role="group" accessibilityLabel="Valuation status" style={s.filters}>
+        <Chips>
           {CHIPS.map((c) => <Chip key={c} label={`${c} · ${h.counts[c]}`} on={h.chip === c} onPress={() => h.setChip(c)} testID={`history-chip-${c}`} />)}
         </Chips>
-      </View>
+      </View>}
       {needsCheck || selected ? <Btn small kind="graphite" on={selected} icon="info" iconColor={selected ? C.void : C.amber}
         label={`${CHECK_SUBMISSION} · ${needsCheck}`} onPress={() => h.setChip(selected ? "All" : CHECK_SUBMISSION)} testID="history-check-submissions" /> : null}
     </View>
@@ -322,15 +349,16 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
 function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   return (
-    <Page onEnd={h.tab === "mine" ? h.onEnd : undefined} testID="history-page">
-      <PageHead title="History" sub={<DealOutcomesLink />} right={
-        h.tab === "mine" ? <Btn small icon="download" label={`Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null
-      } style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }} />
+    <Page style={[p.page, { gap: 10 }]} onEnd={h.tab === "mine" ? h.onEnd : undefined} testID="history-page">
+      <View style={p.row}>
+        <Text style={[p.title, p.grow]} accessibilityRole="header">History</Text>
+        {h.tab === "mine" ? <Btn small kind="graphite" icon="download" iconColor={HOME.tiles.get.light} label={`Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null}
+      </View>
       <Top h={h} g={g} />
       {h.tab === "mine" ? (
         <>
           <MineSearch h={h} />
-          <MineFilters h={h} scroll />
+          <MineFilters h={h} phone />
           <View style={row.cards}>
             {h.shown.map(({ raw: r, status, needsCheck }) => (
               <VehicleListCard key={r.id} target="history" photo={photo(r)} car={r} status={{ label: status, tone: TONE[status] }}
@@ -364,6 +392,7 @@ export function HistoryRedesign() {
 }
 
 const s = StyleSheet.create({
+  period: { minHeight: 44, flexBasis: 130, flexGrow: 1, paddingHorizontal: 6 },
   filterControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 },
   filters: { flexShrink: 1, minWidth: 0 },
   sand: { ...TYPE.textSm, color: C.sand },

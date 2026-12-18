@@ -26,7 +26,7 @@ import { deadlineGroup, deskDestination, deskPanes, deskTitle, givingValues, hol
 import { useDeskFeed, type DeskFeed } from "./useDeskFeed";
 
 const SPLIT_WIDTH = 1000;
-const groupLabels = { live: "In the live feed", unknown: "Deadline unavailable", ended: "Feed ended · cover standing" };
+const groupLabels = { live: "Open for covers", unknown: "Deadline unavailable", ended: "Covers closed · cover standing" };
 const eventLabels = { placed: "Cover placed", raised: "Cover raised", reduced: "Cover reduced" };
 const epoch = (value?: string | null) => parseTime(value)?.getTime();
 const eventAge = (event: DeskEvent | null | undefined, now: number, label: string) => {
@@ -210,7 +210,7 @@ export function TradingDesk({ access }: { access: { receiving: boolean; giving: 
 
   const content = <>
     <PageHead title="Trading desk" sub={<Text role="status" style={[s.caption, status === "Live" && s.fresh]}>{status}</Text>}
-      right={access.giving && !giving.denied ? <Btn small kind="graphite" icon="clock" iconColor={C.amber} label="Feed deadlines"
+      right={access.giving && !giving.denied ? <Btn small kind="graphite" icon="clock" iconColor={C.amber} label="Cover deadlines"
         onPress={() => setDeadlines(true)} testID="desk-feed-deadlines" /> : undefined} />
     {!split && authorised.length > 1 ? <TabsBar segmented tabs={authorised} label="Trading desk feed" value={active}
       onChange={key => setPane(key === "giving" ? "giving" : "receiving")} testID="desk-tabs" /> : null}

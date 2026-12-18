@@ -1,0 +1,52 @@
+# Inspection assistance
+
+## Identity and scope
+
+TradeAPP Engineering owns inspection assistance (#1350, #1347, PR #1349, in review as of 18 December 2026). This is a source-based development beta, not deployment evidence. [Technical library](../architecture/technical-reference.md). The ordinary inspection form and Trust Report remain authoritative.
+
+## Architecture and contracts
+
+```mermaid
+flowchart TD
+  A["Phone browser or PWA"] --> B["Local photo gate"]
+  B --> C["Existing upload"]
+  B --> D["Advisory photo check"]
+  A --> E["Explicit voice start"]
+  E --> F["Authenticated inspection API"]
+  E --> G["Audio-only WebRTC"]
+  F --> H["Provider sideband"]
+  G --> H
+  H --> I["Terminal usage"]
+  I --> J["Private running costs"]
+  A --> K["Review transcript"]
+  K --> L["Validated condition proposals"]
+  L --> M["Explicit apply to draft"]
+  D --> F
+  K --> F
+```
+
+[Backend routes](../../backend/routes/inspection.py) reject non-development and unauthorized dealer identities. Voice accepts at most 65,536 input bytes, requires an audio-only SDP offer, returns the SDP answer, session cap and an opaque readiness ticket. Readiness is acknowledged by the same user/dealer after the frontend session-start event. The supervisor closes unacknowledged sessions at the 20-second startup deadline and caps the session at five minutes from creation. It waits for terminal usage, makes one bounded recovery attachment to the same provider session on failure, and releases the local slot. No automatic recreation of a paid session. Two local concurrent sessions; cross-worker and crash reconciliation remain unverified. The browser stops media on exit and network failure and closes the peer; closing can remain unconfirmed if the provider cannot be reached.
+
+[Voice transport](../../mobile/src/features/submit/inspectionVoice.ts) uses microphone permission only after explicit activation. Dealer transcript review precedes condition extraction, which validates allowed part/state, explicit recon amounts and measurements. The client applies only new marks; the user retains control over submit. No automatic cover request, valuations or condition certification.
+
+[Shared photo checks](../../mobile/src/features/submit/hooks/useStandardPhotoChecks.ts) run on newly accepted standard mobile captures in either inspection mode. Local resolution, orientation, blur and exposure checks run before upload. A small binary JPEG is queued for advisory review of required angle, framing, obstruction and suitability; upload and submit do not wait. No automatic retries or checks of restored photos, evidence photos, desktop or native semantic capture. Exact duplicates are flagged locally and recent shaped results cached in memory per user/dealer. The provider path may fail without blocking ordinary inspection.
+
+## Configuration, privacy and cost
+
+The development API reads `OPENAI_INSPECTION_API_KEY` from Railway, independently of the subscription/text configuration. Cockpit reports presence, not validity. The key is never sent to the browser or written into the repository. No inspection raw photo, SDP or transcript is persisted by the inspection module; provider store is false. Photos and final condition information follow the existing submission pipeline on explicit dealer action. User-visible errors omit supplier names; provider safety identifier is a hash of the internal actor ID. No new schema or dependencies.
+
+Voice uses audio-only GPT-Live-1.2, stills and extraction use GPT-5.2. [Public model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) checked 18 December 2026: $0.05/min active audio and $0.02/min standby. The distinct video rate is not used. [Running costs](running-costs.md) stores confirmed terminal duration and missing readings separately from token usage, using the active rate as a conservative estimate if the provider reports only total seconds. Model pricing and projections are estimates, not invoices. The current book is aggregate, not a vehicle-attributed ledger.
+
+## Verification and recovery
+
+Contract tests: [inspection](../../backend/tests_docstore/test_inspection.py), [running costs](../../backend/tests_docstore/test_running_costs.py), [photo quality](../../mobile/__tests__/photoQuality.test.ts), [standard checks](../../mobile/__tests__/standardPhotoChecks.test.ts), [proposals](../../mobile/__tests__/guidedInspection.test.ts). No test result or live deployment is asserted here. After approval and development deployment, exercise real iOS and Android phone browsers/PWAs, local bad photos, semantic wrong-angle and duplicate photos, manual fallback, permissions, spoken corrections, network loss, lock/background and teardown, and compare terminal usage to the provider. Confirm current API project entitlement; investigate any unconfirmed closure before broader rollout. Test worker restarts and cross-worker routing. Removing the dedicated key and redeploying disables provider beta while preserving ordinary inspection and local checks. No production activation is included.
+
+
+## Isolated development admission budgets
+
+Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+A failed create without a returned session ID does not create a terminal usage record; ambiguous provider creation failures still require invoice reconciliation.
+
+CI regression correction: standard local exposure rejects mean luminance below 25 when over 90% of sampled pixels are below 50. Textured dark paint remains eligible. Non-phone-web photo controls preserve the old picker argument contract. Scope tests cover quality rejection, evidence bypass and stale results. Real-device evidence is still required.
+
+React lifecycle correction: current photo snapshots synchronize after commit, and the guide uses rendered button components rather than invoking a renderer with ref-capturing actions. Admission and quality checks are unchanged.

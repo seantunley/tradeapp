@@ -223,8 +223,17 @@ def test_anonymous_refusal_count_is_said_when_the_minute_goes_quiet(monkeypatch,
         monkeypatch.setattr(governance, "ANON_REFUSAL_KEYS", 1)
         first = [governance._first_anonymous_refusal(ip, "POST", 401)
                  for ip in ("198.51.100.1", "198.51.100.1", "198.51.100.2")]  # recorded, repeat, over the limit
-        await asyncio.sleep(1.2)  # the minute ends; nothing else arrives
-        await asyncio.sleep(0.1)
+        # The minute ends and nothing else arrives. Wait for the summary line instead of a fixed 1.3 s, which a busy
+        # CI machine overran (#1321); 10 s is the ceiling, not the expected wait (about 0.3 s).
+        deadline = real_time.monotonic() + 10
+        while True:
+            await asyncio.sleep(0.1)
+            logs = await db.system_logs.find({}, {"_id": 0}).to_list(None)
+            if any("Refused requests without sign-in" in (l.get("message") or "") for l in logs):
+                break
+            if real_time.monotonic() > deadline:
+                break
+        await asyncio.sleep(0.2)  # a duplicate line, if the code wrongly wrote two, has time to land and fail the count
         logs = await db.system_logs.find({}, {"_id": 0}).to_list(None)
         return first, logs
 

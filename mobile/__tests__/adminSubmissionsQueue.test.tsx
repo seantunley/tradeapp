@@ -31,7 +31,7 @@ describe("queue model", () => {
 
   test("feed and covers cells follow the server's state and figures", () => {
     expect(feedCell(car({}))).toEqual({ live: true, label: "Until 29 Dec" });
-    expect(feedCell(car({ state: "no_outcome" }))).toEqual({ live: false, label: "Out of the feed" });
+    expect(feedCell(car({ state: "no_outcome" }))).toEqual({ live: false, label: "Covers closed" });
     expect(coversCell(car({}), (n) => "R" + n)).toBe("3 · R655000");
     expect(coversCell(car({ cover_count: 0, top_cover_zar: null }), String)).toBe("0");
   });
@@ -82,7 +82,7 @@ describe("SubmissionsQueue", () => {
   test("shows the state tabs with counts and a row per car, and opens the car", async () => {
     const screenVm = vm();
     await render(<SubmissionsQueue screen={screenVm} />);
-    expect(screen.getByText("In the live feed")).toBeTruthy();
+    expect(screen.getAllByText("Open for covers").length).toBe(2);  // the state tab and the column heading
     expect(screen.getByText("Needs attention")).toBeTruthy();
     expect(screen.getByText("18")).toBeTruthy();
     const row = within(screen.getByTestId("admin-row-a"));
@@ -119,7 +119,7 @@ describe("SubmissionsQueue", () => {
 
   test("an empty tab says so in its own words, and a failed read offers a retry", async () => {
     await render(<SubmissionsQueue screen={vm({ filtered: [], queueState: "no_outcome" })} />);
-    expect(screen.getByTestId("admin-queue-empty").props.children).toBe("Every car out of the feed has an outcome.");
+    expect(screen.getByTestId("admin-queue-empty").props.children).toBe("Every car closed for covers has an outcome.");
     const failed = vm({ listError: true });
     await render(<SubmissionsQueue screen={failed} />);
     await fireEvent.press(screen.getByTestId("admin-queue-retry"));

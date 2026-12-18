@@ -139,7 +139,7 @@ function ReportsSheet({ open, onClose, d, onView, onTrustReport }: {
 
 function CoverStatus({ d }: { d: CarDetail }) {
   const mine = d.mine;
-  if (!d.canPlace) return <Tag label="No longer in the live feed" tone="dim" />;
+  if (!d.canPlace) return <Tag label="No longer open for covers" tone="dim" />;
   if (mine?.status === "cancelled") return <Tag label="Cancelled · vehicle changed" />;
   if (mine?.status === "declined") return <Tag label={`Declined ${rand(mine.price_zar)} · give another price`} />;
   if (mine) return <Tag label={`You covered ${rand(mine.price_zar)}`} tone="green" />;

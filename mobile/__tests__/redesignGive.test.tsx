@@ -109,8 +109,8 @@ describe("Give cover browse", () => {
     expect(timeLeft({ id: "x", open_until: "2026-12-04T04:00:00Z" }, NOW.getTime())).toBe("18h left");
     expect(timeLeft({ id: "x", open_until: "2026-12-03T10:59:00Z" }, NOW.getTime())).toBe("59m left");
     expect(timeLeft({ id: "x", open_until: "2026-12-03T10:00:01" }, NOW.getTime())).toBe("1m left");
-    expect(timeLeft({ id: "x", open_until: "2026-12-03T09:59:00Z" }, NOW.getTime())).toBe("Feed ended");
-    expect(timeLeft({ id: "x", can_place_cover: false }, NOW.getTime())).toBe("Feed ended");
+    expect(timeLeft({ id: "x", open_until: "2026-12-03T09:59:00Z" }, NOW.getTime())).toBe("Covers closed");
+    expect(timeLeft({ id: "x", can_place_cover: false }, NOW.getTime())).toBe("Covers closed");
     expect(timeLeft({ id: "x", can_place_cover: true }, NOW.getTime())).toBe("Deadline unavailable");
   });
 

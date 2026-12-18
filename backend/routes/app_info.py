@@ -26,6 +26,7 @@ async def app_config():
     from app_version import APP_VERSION
     from billing import config as billing_config
     from core.config import rewards_enabled, trading_desk_enabled
+    from routes.inspection import enabled as inspection_enabled
     return {
         "latest_version": APP_VERSION,
         "min_app_version": os.environ.get("MIN_APP_VERSION", "0.0.0"),
@@ -34,5 +35,6 @@ async def app_config():
         # Modules switched on for this server: the app shows them only when true (src/utils/features.ts).
         "features": {"rewards": rewards_enabled(), "trading_desk": trading_desk_enabled(),
                      "billing": billing_config.enabled(),  # off: managers' apps skip the account read (#924)
+                     "guided_inspection": inspection_enabled(),
                      "feed_days": True},  # not a switch: this release keeps a car's own days in the live feed (#1063)
     }

@@ -103,7 +103,7 @@ export const EVENT_NAME: Record<string, string> = {
   cover_declined: "Cover declined",
   cover_won: "Cover accepted",
   cover_cancelled_condition: "Cover cancelled (condition change)",
-  feed_ending: "Car leaving the live feed",
+  feed_ending: "Car closing for covers",
   template_test: "Template test",
 };
 
@@ -171,7 +171,7 @@ export const REASON: Record<string, string> = {
   switched_off_by_user: "Not sent: the dealer switched these off",
   recipient_moved: "Not sent: the dealer no longer works for that dealership",
   no_scope: "Not sent: it named no dealership",
-  no_longer_needed: "Not sent: the car was sold, relisted or left the live feed first",
+  no_longer_needed: "Not sent: the car was sold, relisted or closed for covers first",
   expired: "Expired before it could be sent",
   outbox_gave_up: "Given up after the last attempt",
   host_invalid: "Enter the server's name (not an IP address)",

@@ -157,8 +157,9 @@ jobs:
           TEST_SCALE_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/0
         run: |
           set -euo pipefail
+          # The raw_only backfill checks all earlier PostgreSQL writes, including other tests on this shard (#1327).
           SERIAL="$(cd tests_docstore && ls test_ai_*.py) test_log_scans.py test_operations_store_checks.py
-            test_ops_alerts_hardening.py"
+            test_ops_alerts_hardening.py test_raw_only.py"
           # Wall-clock speed gates (#1306, #1307) run only in the "latency" shard, which is always on a clean GitHub
           # runner: on the shared self-hosted machine another job's load fails them without any code change (#1324).
           LATENCY="test_dealer_latency.py test_market_snapshots.py"

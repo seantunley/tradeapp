@@ -36,6 +36,7 @@ export type AiStatus = {
   models: Record<AiProvider, string>;
   revision: number;
   openai_api: { configured: boolean };
+  inspection_api?: { configured: boolean };
   /** Claude: a key loaded here ("cockpit", only its last four characters shown) or on the server ("server"). */
   anthropic_api: {
     configured: boolean;

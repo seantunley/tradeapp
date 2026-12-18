@@ -85,6 +85,7 @@ describe("Covers received on phones", () => {
     const v = view({ covers: [] });
     Object.assign(v.sub, {
       mileage: 128400, tu_values_trade: 74700, tu_values_retail: 104400, overall_condition: "Good", license_number: "CA 123 456", reference: "TA-000014", fuel_type: "Diesel", transmission: "Automatic",
+      colour: "Silver", vin: "WDD2050422R214104", mm_code: "05012345",
       reconditioning_items: [{ amount_zar: 599.5 }, { amount_zar: 0.5 }],
       photos: { front: "front.jpg", side_left: "old.jpg", passenger_side: "new.jpg", side_right: "right.jpg" },
     });
@@ -96,13 +97,26 @@ describe("Covers received on phones", () => {
     expect(prices.getAllByTestId("figure-tu-mark")).toHaveLength(2);  // TransUnion figures carry its round mark (owner, 16 Dec 2026)
     // Condition, Mileage, Fuel and Transmission under the title, in place of the plate (owner, 16 Dec 2026)
     expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
+    // TransUnion trade and retail straight under the four facts, above the covers figures (owner, 18 Dec 2026, #1339)
+    const tree = JSON.stringify(rendered.toJSON());
+    const at = (needle: string) => tree.indexOf(needle);
+    expect(at("vehicle-facts")).toBeGreaterThan(-1);
+    expect(at("vehicle-facts")).toBeLessThan(at("covers-reference-figures"));
+    expect(at("covers-reference-figures")).toBeLessThan(at("Highest cover"));
     expect(screen.queryByText("CA 123 456")).toBeNull();
     expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
     expect(screen.queryByText(/128 400 km ·/)).toBeNull(); // mileage and condition only in the facts, not the line above (#1242)
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
     expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);
-    expect(screen.getByTestId("vehicle-identity")).toHaveTextContent(/128 400 km$/);
+    // Identity & mileage is gone: colour, service history, M&M code and VIN sit in fact blocks under the four facts (#1342).
+    expect(screen.queryByTestId("vehicle-identity")).toBeNull();
+    expect(screen.getByTestId("vehicle-facts-more")).toHaveTextContent(/^ColourSilverService history.+M&M code05012345$/);
+    expect(screen.getByTestId("vehicle-vin")).toHaveTextContent("VINWDD2050422R214104");
+    expect(at("vehicle-vin")).toBeLessThan(at("covers-reference-figures"));
+    await fireEvent.press(screen.getByTestId("tab-recon"));
+    expect(screen.queryByText("Overall")).toBeNull();
+    expect(screen.queryByText("Service history", { exact: true })).toBeTruthy(); // only the fact block
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, false);
     await fireEvent.press(screen.getByTestId("tab-market"));
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
@@ -429,7 +443,7 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     await render(<VehicleRedesign view={view({ feed_until: PAST })} />);
     await chooseOutcome("record-sale");
     expect(screen.getByTestId("buyer-a")).toBeTruthy();
-    expect(screen.getAllByText(/No longer in the live feed/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/No longer open for covers/).length).toBeGreaterThan(0);
   });
 
   it("a dealer who can't record outcomes sees no outcome actions and can't change My Offer", async () => {
@@ -552,5 +566,30 @@ describe("Trust Report builder", () => {
     expect(screen.getByTestId("report-path").props.children).toBe("/api/submissions/s1/valuation-dealer-file.pdf");
     expect(screen.queryByLabelText("Buy-in")).toBeNull();
     expect(screen.getByTestId("customer-offer")).toHaveTextContent("R 262 500");
+  });
+});
+
+describe("Condition & recon panel (#1330)", () => {
+  const owned = (over: object) => { const v: any = view(); Object.assign(v, { isOwningDealer: true }); Object.assign(v.sub, { overall_condition: "Excellent", reconditioning_items: [{ category: "Tyres", amount_zar: 1200 }], marked_panels: [], ...over }); return v; };
+
+  it("has no edit buttons for the owning dealer, on the panel or in View condition", async () => {
+    await render(<VehicleRedesign view={owned({})} />);
+    expect(screen.queryByLabelText("Edit condition & recon")).toBeNull();
+    expect(screen.getByText("Recon estimate")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("view-body-panels"));
+    expect(screen.getByTestId("body-panel-details")).toBeTruthy();
+    expect(screen.queryByText("Edit condition")).toBeNull();
+  });
+
+  it.each([true, false])("shows only Subject to View for an unseen car (desktop %s)", async (desk) => {
+    mockDesk = desk;
+    await render(<VehicleRedesign view={owned({ unseen: true })} />);
+    if (!desk) {
+      expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Subject to View$/);
+      await fireEvent.press(screen.getByTestId("tab-recon"));
+    }
+    expect(screen.getByTestId("recon-unseen")).toHaveTextContent("Subject to View");
+    for (const gone of ["Recon estimate", "Extras fitted", "Tyres"]) expect(screen.queryByText(gone)).toBeNull();
+    expect(screen.queryByTestId("view-body-panels")).toBeNull();
   });
 });

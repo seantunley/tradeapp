@@ -120,8 +120,8 @@ describe("covers received", () => {
   });
 
   it("says until when the car is in the live feed, then that it has left it", () => {
-    expect(feedBanner("2026-12-17T10:00:00Z", now)?.title).toBe("In the live feed until 17 Dec");
-    expect(feedBanner("2026-12-02T10:00:00Z", now)?.title).toBe("No longer in the live feed");
+    expect(feedBanner("2026-12-17T10:00:00Z", now)?.title).toBe("Open for covers until 17 Dec");
+    expect(feedBanner("2026-12-02T10:00:00Z", now)?.title).toBe("No longer open for covers");
     expect(feedBanner(null, now)).toBeNull();
   });
 });

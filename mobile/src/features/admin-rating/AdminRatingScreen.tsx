@@ -114,7 +114,7 @@ export default function AdminRatingScreen() {
               ))}
               <Text style={{ color: c.text }}>{data.tiers.map(t => `${t.tier} from ${t.from}`).join("   ·   ")}</Text>
               {sub(`Dealers stay New until they have ${data.new_under} scored facts. Scores below the lowest tier are Under review.`)}
-              {sub(`Outcomes include cars submitted since ${day(data.since)} whose time in the feed ended by ${day(data.due_by)}.`)}
+              {sub(`Outcomes include cars submitted since ${day(data.since)} whose days open for covers ended by ${day(data.due_by)}.`)}
               {sub("Only covers given after the audit trail started tracking price changes can count.")}
             </View>
           </Card>

@@ -18,8 +18,8 @@ export const FILTERS: { key: StatusFilter; label: string }[] = [
 ];
 
 export function feedStatus(c: Card, now: number): { label: string; date?: string } {
-  if (c.feedAt != null) return { label: feedCountdown(new Date(c.feedAt).toISOString(), now).replace(/ in feed$/, "") };
-  if (c.stage === "done" || c.stage === "nodeal" || c.stage === "none" || c.raw.can_place_cover === false) return { label: "Off feed" };
+  if (c.feedAt != null) return { label: feedCountdown(new Date(c.feedAt).toISOString(), now).replace(/ open for covers$/, "") };
+  if (c.stage === "done" || c.stage === "nodeal" || c.stage === "none" || c.raw.can_place_cover === false) return { label: "Covers closed" };
   return c.submitted === "—" ? { label: "—" } : { label: "Submitted on", date: c.submitted };
 }
 

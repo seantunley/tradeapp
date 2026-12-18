@@ -64,15 +64,15 @@ export function CoverDeadline({ until, now, ended, clock, showFeedLabel }: {
   until?: string | number | null; now: number; ended?: boolean; clock?: boolean; showFeedLabel?: boolean;
 }) {
   const end = parseTime(until);
-  if (!end || ended || end.getTime() <= now) return <Text style={s.secondary}>{ended || end ? "Feed ended" : "—"}</Text>;
+  if (!end || ended || end.getTime() <= now) return <Text style={s.secondary}>{ended || end ? "Covers closed" : "—"}</Text>;
   const minutes = Math.ceil((end.getTime() - now) / 60000);
   const hours = Math.floor(minutes / 60);
   const text = hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : hours ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}` : `${minutes}m`;
   const urgent = end.getTime() - now < 3_600_000;
   const color = urgent ? vehicleColors.feedUrgent : vehicleColors.feed;
   return (
-    <View style={s.stack} accessible={showFeedLabel} accessibilityLabel={showFeedLabel ? `Live feed, ${text} left` : undefined}>
-      {showFeedLabel ? <Text style={s.secondary}>Live feed</Text> : null}
+    <View style={s.stack} accessible={showFeedLabel} accessibilityLabel={showFeedLabel ? `Open for covers, ${text} left` : undefined}>
+      {showFeedLabel ? <Text style={s.secondary}>Open for covers</Text> : null}
       <View style={s.countdown}>
         <NavIcon name="clock" color={color} size={14} />
         <Text style={[s.strong, urgent && body(700), { color }]}>{text} left</Text>

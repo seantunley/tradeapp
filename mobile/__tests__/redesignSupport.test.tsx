@@ -45,6 +45,18 @@ describe("Privacy in Help & support", () => {
 });
 
 describe("Support feedback", () => {
+  it("switches phone guides and questions and opens account questions directly", async () => {
+    await render(<HelpCentre wide={false} contact={null} hours="" />);
+    expect(screen.getByText("Get cover on a vehicle")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("help-show-questions"));
+    expect(screen.queryByText("Get cover on a vehicle")).toBeNull();
+    expect(screen.getByText("How do I change my password?")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("help-nav-account"));
+    expect(screen.getByText("How do I change my password?")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("help-nav-home"));
+    expect(screen.getByText("Get cover on a vehicle")).toBeTruthy();
+  });
+
   it("sends once however fast Send is pressed", async () => {
     mockApiFetch.mockClear();
     await render(<SupportRedesign />);

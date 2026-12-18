@@ -43,7 +43,7 @@ CACHE_S = 60
 COMPONENTS = {
     "covers_held": (0.5, "As the covering agent (proxy): share of its covers whose final price is not below the "
                          "first price recorded in the window, one per cover"),
-    "outcomes_recorded": (0.5, "As the car's owner: share of its cars whose time in the live feed is over (still "
+    "outcomes_recorded": (0.5, "As the car's owner: share of its cars whose days open for covers are over (still "
                                "listed, not withdrawn) that have an outcome recorded now"),
 }
 TIERS = (("A", 85), ("B", 70), ("C", 55))  # the first boundary the score reaches; below all of them: under_review

@@ -24,7 +24,7 @@ import { reportCaught } from "@/src/utils/reportError";
 export type { Order } from "./model";
 const NO_MAKES: string[] = [];
 
-export function useVinReports() {
+export function useVinReports(onOrdered?: () => void) {
   const router = useRouter();
   const owner = useAuth().user?.id;
   /** The report open in the sheet: the route's orderId, so a link to an order opens it in the sheet. */
@@ -97,6 +97,7 @@ export function useVinReports() {
     if ("failed" in out) { setFailed(out.failed); return; }
     toast.success(out.done === "pending" ? "Ordered. It appears in the list as Processing and we'll notify you when it's ready." : "Ready. Open it from the list.");
     clearForm();
+    onOrdered?.();
   };
 
   /** Send the press, or look it up by its key, and show where it ended: the order's real state, a refusal under the

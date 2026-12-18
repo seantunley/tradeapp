@@ -21,7 +21,7 @@ export function ConfirmEditCovers({ count, busy, onCancel, onConfirm }: {
     </>}>
     <View style={{ gap: 12 }}>
       <Text style={s.item}>Changing this will cancel {covers} on this vehicle. The covering dealers will be told to check the vehicle again.</Text>
-      <Text style={s.note}>The vehicle is saved as a new version and goes back into the live feed for its days. Each cancellation will appear in the deal log.</Text>
+      <Text style={s.note}>The vehicle is saved as a new version and is open for covers again for its days. Each cancellation will appear in the deal log.</Text>
     </View>
   </Sheet>;
 }

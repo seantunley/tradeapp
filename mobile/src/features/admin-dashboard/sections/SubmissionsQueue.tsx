@@ -59,7 +59,7 @@ export function SubmissionsQueue({ screen }: { screen: WebAdminDashboardVM }) {
       ),
     },
     {
-      key: "feed", label: "Live feed", width: 116, render: (s) => {
+      key: "feed", label: "Open for covers", width: 116, render: (s) => {
         const f = feedCell(s);
         return f.live ? <Badge label={f.label} tone="info" /> : <Text style={{ color: c.textSecondary, fontSize: 14 }}>{f.label}</Text>;
       },
