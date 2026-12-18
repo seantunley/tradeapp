@@ -174,3 +174,41 @@ it("pauses the same session and resumes without another supplier request, then s
   await fireEvent.press(screen.getByTestId("inspection-start-voice"));
   expect(contextSent?.history).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", text: expect.stringContaining("bonnet") })]));
 });
+
+it("keeps a manual pause through a required photograph and only unmutes on explicit resume", async () => {
+  await start();
+  await fireEvent.press(screen.getByTestId("inspection-pause-voice"));
+  paused.mockReturnValue(false); // An already-muted connection must never be paused twice.
+  await fireEvent.press(screen.getByTestId("inspection-coverage-toggle"));
+  await fireEvent.press(screen.getByTestId("inspection-section-5"));
+  let returnPhoto!: () => void;
+  mockPick.mockImplementationOnce(() => new Promise<void>(resolve => { returnPhoto = resolve; }));
+  await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+  await act(async () => { visibilityState = "hidden"; visibility.forEach(listener => listener()); });
+  await act(async () => { returnPhoto(); });
+  await act(async () => { visibilityState = "visible"; visibility.forEach(listener => listener()); });
+  expect(paused).toHaveBeenCalledTimes(1);
+  expect(stopped).not.toHaveBeenCalled();
+  expect(resumed).not.toHaveBeenCalled();
+  expect(mockPick).toHaveBeenCalledWith("front_quarter", "camera", true);
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+  expect(mockApi).not.toHaveBeenCalled();
+  await fireEvent.press(await screen.findByTestId("inspection-photo-resume-paused"));
+  expect(resumed).toHaveBeenCalledTimes(1);
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+});
+it("keeps manual voice pause during optional damage evidence", async () => {
+  await start();
+  await act(async () => { heard("guide", "Noted: bonnet, scratches, R800."); });
+  await fireEvent.press(screen.getByTestId("inspection-pause-voice"));
+  paused.mockReturnValue(false);
+  await fireEvent.press(screen.getByTestId("inspection-spoken-findings"));
+  await fireEvent.press(screen.getByText("Add evidence · Bonnet"));
+  await fireEvent.press(await screen.findByTestId("inspection-damage-gallery"));
+  expect(mockDamage).toHaveBeenCalledTimes(1);
+  expect(paused).toHaveBeenCalledTimes(1);
+  expect(stopped).not.toHaveBeenCalled();
+  expect(resumed).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId("inspection-damage-resume-paused"));
+  expect(resumed).toHaveBeenCalledTimes(1);
+});

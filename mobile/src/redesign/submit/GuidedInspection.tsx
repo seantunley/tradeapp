@@ -119,8 +119,9 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const cueTail = useRef("");
   const offeredDamage = useRef(new Set<string>());
   const manualResume = useRef(false);
+  const breakPaused = useRef(false);
   // Only a picker launched by our explicit guided camera/gallery press may keep the muted peer alive.
-  const photoFlight = useRef<{ signal: AbortSignal; conn?: VoiceConnection; settled: boolean; resuming: boolean } | null>(null);
+  const photoFlight = useRef<{ signal: AbortSignal; conn?: VoiceConnection; settled: boolean; resuming: boolean; keepPaused: boolean } | null>(null);
   const current = () => !abort.current.signal.aborted && session.current === authGeneration() && form.current === vm.formEpoch.current;
   const next = nextRequiredPhoto(vm.photos);
   const nextCheck = next ? vm.photoCheckFor?.(next.key) : undefined;
@@ -155,12 +156,35 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       voice.current.photoUpdate(text);
     }
   }, [status, stage, photoKey, photoState, next]);
+  async function resumePicker() {
+    const flight = photoFlight.current;
+    if (!flight || !flight.settled || flight.resuming || flight.signal.aborted || !current() || document.visibilityState !== "visible") return;
+    flight.resuming = true;
+    const conn = flight.conn;
+    try {
+      if (conn && conn === voice.current && !conn.isClosed()) {
+        if (flight.keepPaused) return; // The finally block clears the picker, but only an explicit Resume unmutes.
+        const ok = await conn.resumeAfterPhoto();
+        if (photoFlight.current !== flight || flight.signal.aborted || !current()) return;
+        if (ok && conn === voice.current && !conn.isClosed() && document.visibilityState === "visible") {
+          stopIntent.current = "none"; lastPhotoUpdate.current = "";
+          setStatus("listening"); setMessage("");
+        } else if (conn === voice.current && !conn.isClosed()) {
+          stopIntent.current = "pause"; setStatus("ending"); conn.stop();
+        }
+      }
+    } finally {
+      if (photoFlight.current === flight && !flight.signal.aborted && current()) {
+        photoFlight.current = null; setPicking(false);
+      }
+    }
+  }
   useEffect(() => {
     if (abort.current.signal.aborted) abort.current = new AbortController();
     const cancel = () => { photoFlight.current = null; voice.current?.stop(); abort.current.abort(); voice.current?.close(); voice.current = null; };
     const changed = () => {
       cancel(); lock.current = false; setBusy(false); setStage(null); setStatus("idle");
-      stageRef.current = 0; coverageRef.current = emptyInspectionCoverage(); cueTail.current = ""; offeredDamage.current.clear(); manualResume.current = false;
+      stageRef.current = 0; coverageRef.current = emptyInspectionCoverage(); cueTail.current = ""; offeredDamage.current.clear(); manualResume.current = false; breakPaused.current = false;
       setCoverage(emptyInspectionCoverage()); setCoverageOpen(false); setSpokenMarks([]); setFindingsOpen(false);
       setDamagePanel(null); setDamageCondition(null); setSummaryRequested(false); setSummaryReady(false);
       fragments.current = []; transcriptRef.current = ""; editedPrefix.current = ""; guideTail.current = ""; lastPrepared.current = ""; overflow.current = false; extraction.current = false; stopIntent.current = "none";
@@ -275,16 +299,18 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         setStatus(state);
         if (detail) setMessage(detail);
         if (state === "ended" || state === "unconfirmed") {
+          const wasBreakPaused = breakPaused.current;
+          breakPaused.current = false;
           voice.current = null; setPlaybackBlocked(false); setSummaryRequested(false); manualResume.current = false;
           const intent = stopIntent.current;
           stopIntent.current = "none";
           if (intent === "review" && transcriptRef.current.trim() && (editedPrefix.current.trim() || fragments.current.some(f => f.speaker === "dealer" && f.delta.trim())))
             void prepareObservations(transcriptRef.current, false);
-          else if (intent === "pause") setMessage(photoFlight.current?.conn ? "Your phone closed the voice connection during photo capture. Your inspection is retained; resume voice here if needed." : "Voice paused for your phone activity. Observations are retained. Continue taking photos, then finish and review.");
+          else if (intent === "pause") setMessage(wasBreakPaused ? "Your paused voice session ended. Observations are retained; resume the guide when ready." : photoFlight.current?.conn ? "Your phone closed the voice connection during photo capture. Your inspection is retained; resume voice here if needed." : "Voice paused for your phone activity. Observations are retained. Continue taking photos, then finish and review.");
           else if (transcriptRef.current.trim()) setMessage("Voice stopped. Your observations are retained; prepare them for review when ready.");
         }
       }, blocked => { if (!signal.aborted && current()) setPlaybackBlocked(blocked); },
-      inspectionResumeContext(transcriptRef.current, stageRef.current, coverageRef.current, nextRef.current?.key ?? null));
+      transcriptRef.current.trim() ? inspectionResumeContext(transcriptRef.current, stageRef.current, coverageRef.current, nextRef.current?.key ?? null) : undefined);
       if (!current() || signal.aborted) { conn.stop(); conn.close(); }
       else if (!conn.isClosed()) {
         voice.current = conn;
@@ -296,37 +322,18 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       if (current() && !signal.aborted) { setStatus("idle"); setMessage(voiceFailureMessage(error)); setPlaybackBlocked(false); }
     } finally { if (!signal.aborted && current()) { lock.current = false; setBusy(false); } }
   };
-  async function resumePicker() {
-    const flight = photoFlight.current;
-    if (!flight || !flight.settled || flight.resuming || flight.signal.aborted || !current() || document.visibilityState !== "visible") return;
-    flight.resuming = true;
-    const conn = flight.conn;
-    try {
-      if (conn && conn === voice.current && !conn.isClosed()) {
-        const ok = await conn.resumeAfterPhoto();
-        if (photoFlight.current !== flight || flight.signal.aborted || !current()) return;
-        if (ok && conn === voice.current && !conn.isClosed() && document.visibilityState === "visible") {
-          stopIntent.current = "none"; lastPhotoUpdate.current = "";
-          setStatus("listening"); setMessage("");
-        } else if (conn === voice.current && !conn.isClosed()) {
-          stopIntent.current = "pause"; setStatus("ending"); conn.stop();
-        }
-      }
-    } finally {
-      if (photoFlight.current === flight && !flight.signal.aborted && current()) {
-        photoFlight.current = null; setPicking(false);
-      }
-    }
-  }
   const runGuidedPicker = async (action: () => Promise<void>) => {
     if (photoFlight.current || !current() || lock.current || manualResume.current) return;
     const conn = voice.current;
-    const flight = { signal: abort.current.signal, conn: undefined as VoiceConnection | undefined, settled: false, resuming: false };
+    const flight = { signal: abort.current.signal, conn: undefined as VoiceConnection | undefined, settled: false, resuming: false, keepPaused: breakPaused.current };
     photoFlight.current = flight;
     setPicking(true);
     if (conn && !conn.isClosed()) {
       stopIntent.current = "pause";
-      if (conn.pauseForPhoto()) { flight.conn = conn; setStatus("photo-paused"); }
+      if (flight.keepPaused) {
+        // A manual break already muted both directions. Retain it without extending its deadline.
+        flight.conn = conn;
+      } else if (conn.pauseForPhoto()) { flight.conn = conn; setStatus("photo-paused"); }
       else { setStatus("ending"); conn.stop(); }
     }
     try {
@@ -363,18 +370,20 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     const conn = voice.current;
     if (!conn || photoFlight.current || lock.current || !current()) return;
     if (conn.pauseForPhoto("break")) {
-      stopIntent.current = "pause"; setStatus("paused"); setMessage("Take your time. Resume when ready.");
+      breakPaused.current = true;
+      stopIntent.current = "pause"; setStatus("paused"); setMessage("Paused for up to one minute. Resume when ready.");
     }
   };
   const resumeVoice = async () => {
     const conn = voice.current;
-    if (!conn || manualResume.current || photoFlight.current || !current()) return;
+    if (!conn || !breakPaused.current || manualResume.current || photoFlight.current || !current()) return;
     manualResume.current = true;
     const signal = abort.current.signal;
     try {
       const ok = await conn.resumeAfterPhoto();
       if (signal.aborted || !current() || conn !== voice.current) return;
       if (ok && document.visibilityState === "visible" && !conn.isClosed()) {
+        breakPaused.current = false;
         stopIntent.current = "none"; setStatus("listening"); setMessage("");
         conn.photoUpdate("The dealer resumed the inspection. Continue " + INSPECTION_STAGES[stageRef.current].title + ".");
       } else { stopIntent.current = "pause"; setStatus("ending"); conn.stop(); }
@@ -595,9 +604,10 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
               {nextCheck ? <Text accessibilityLiveRegion="polite" style={[s.hint, { color: nextCheck.status === "rejected" || nextCheck.status === "duplicate" ? C.red : MINT }]}>{nextCheck.message}</Text> : null}
               <GuideButton primary icon="camera" label="Take photo" testID="inspection-photo-camera" onPress={() => { void pickGuidedPhoto(next.key, "camera"); }} disabled={picking || busy || nextCheck?.status === "checking"} />
               <GuideButton icon="gallery" label="Choose from gallery" testID="inspection-photo-gallery" onPress={() => { void pickGuidedPhoto(next.key, "gallery"); }} disabled={picking || busy || nextCheck?.status === "checking"} />
-              <Text style={s.hint}>Use landscape. A rejected image stays on this view. Voice is muted while the picker is open and resumes on return if the connection survives.</Text>
+              <Text style={s.hint}>Use landscape. A rejected image stays on this view. {status === "paused" ? "Your manual voice pause stays in place until you resume." : "Voice is muted while the picker is open and resumes on return if the connection survives."}</Text>
             </> : <Text style={s.mintText}>All required photographs are present. Return to review your inspection.</Text>}
-            {picking ? <Text accessibilityLiveRegion="polite" style={s.mintText}>Camera or gallery open · Voice muted</Text> : status === "photo-paused" ? <Text style={s.mintText}>Resuming your voice guide…</Text> : null}
+            {picking ? <Text accessibilityLiveRegion="polite" style={s.mintText}>Camera or gallery open · Voice muted</Text> : status === "photo-paused" ? <Text style={s.mintText}>Resuming your voice guide…</Text> : status === "paused" ? <Text style={s.hint}>Voice paused for up to one minute from your original pause.</Text> : null}
+            {!picking && status === "paused" ? <GuideButton primary label="Resume guide" onPress={() => { void resumeVoice(); }} testID="inspection-photo-resume-paused" /> : null}
             {!picking && next && (status === "ended" || status === "unconfirmed") ? <GuideButton primary icon="chat" label="Resume voice guide" onPress={() => { void startVoice(); }} disabled={busy || preparing || ending} testID="inspection-photo-resume-voice" /> : null}
             <GuideButton label={next ? "Continue inspection" : status === "listening" ? "Hear summary and review" : "Finish photos and review"} onPress={finishPhotos} disabled={picking} />
           </View>
@@ -628,6 +638,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
                 onPress={() => pickDamagePhoto("gallery")} disabled={picking || busy || (!damageExisting && !damageChoice)} />
             </> : <Text style={s.hint}>All three evidence slots are filled. Manage them in the condition form.</Text>}
             <Text style={s.hint}>Evidence photographs are optional and separate from the six required vehicle views.</Text>
+            {!picking && status === "paused" ? <GuideButton primary label="Resume guide" onPress={() => { void resumeVoice(); }} testID="inspection-damage-resume-paused" /> : null}
             {!picking && (status === "ended" || status === "unconfirmed") ? <GuideButton label="Resume voice guide" onPress={() => { void startVoice(); }} disabled={busy || preparing} /> : null}
             <GuideButton label="Back to inspection" onPress={() => setDamagePanel(null)} disabled={picking} />
           </View>
