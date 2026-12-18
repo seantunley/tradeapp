@@ -141,7 +141,7 @@ ENTRIES: tuple = (
            ("railway", "account"),
            "Issue a replacement credential for the same store, update all API and worker services, check "
            "readiness and worker presence, then retire the previous credential.",
-           variables=("TRADEAPP_SCALE_REDIS_URL",), also=("TRADEAPP_SCALE_NAMESPACE",),
+           variables=("TRADEAPP_SCALE_REDIS_URL",), also=("TRADEAPP_SCALE_NAMESPACE", "CACHE_CERT_B64"),
            confirmed=False, unconfirmed="Optional. Provisioning and active access need verification per environment."),
     _entry("database-owner", "data", "Database owner login (Neon)",
            "The schema owner's login, used only by the owner job that prepares tables and indexes before a deploy "

@@ -1,0 +1,1 @@
+docs/architecture/configuration-register.md	| 2026-12-18 | {version} | Scope private Redis certificate trust to both Redis pools (#1320). |

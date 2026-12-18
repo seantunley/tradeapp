@@ -450,6 +450,7 @@ Single API defaults are one owner, embedded notifications and local limits. Appl
 | Setting | Contract |
 | --- | --- |
 | `TRADEAPP_SCALE_REDIS_URL`, `TRADEAPP_SCALE_NAMESPACE` | Secret authenticated TLS endpoint outside loopback. Namespace starts with a lowercase letter or digit, followed by lowercase letters, digits or hyphens, up to 48 characters total. Use a different namespace per environment. |
+| `CACHE_CERT_B64` | Optional base64-encoded PEM trust certificate for a private Redis TLS endpoint. Use the same certificate on the API and both workers. Leave empty for standard public trust. Never supply a private key. See [capacity](../modules/capacity.md#redis-certificate-rollout-1320). |
 | `TRADEAPP_API_PROCESSES`, `TRADEAPP_WORKER_PROCESSES` | Peak concurrent process counts including overlap. Defaults 1 and 0. Include each enabled external worker. |
 | `DB_POOL_SIZE`, `TRADEAPP_DB_RESERVE`, `TRADEAPP_DB_BUDGET` | Default 10 per process and 5 reserved. Total budget is mandatory above one process. Startup rejects a planned total above the allocation. |
 | `TRADEAPP_SCHEDULES` | Explicit `owner` on exactly one API and `replica` on others for multi-process service. Set on worker deployments too when declaring multiple APIs. |
