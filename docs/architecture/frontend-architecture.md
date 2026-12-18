@@ -802,6 +802,10 @@ On phones the [Help Centre](../../mobile/src/redesign/support/HelpCentre.tsx) gr
 
 The [dealer tabs](../../mobile/src/redesign/TabBar.tsx) participate in layout below the scrolling page. The [web styles](../../mobile/src/redesign/fonts.ts) size the root to the dynamic viewport on supported touch WebKit screens under 960 pixels wide while the tabs are present. The iOS bar reserves a 56-point row above the bottom safe area with a 72-point minimum total height. Check the last scrollable item and all five tabs in Safari and the installed app after rotation and resuming a call.
 
+## Phone contact directories (#1343)
+
+[Recon suppliers](../../mobile/src/redesign/profile/Suppliers.tsx) and [External dealers](../../mobile/src/redesign/ExternalDealers.tsx) use [shared phone controls](../../mobile/src/redesign/PhoneDirectory.tsx) for headings, search, add actions and empty lists. Supplier search and service tags filter the loaded dealership list locally. The external dealer list retains server search, pagination and a separate archive. **Dealer list** opens contacts and **Sales history** opens the monthly outside sales report. Desktop layouts, the buyer picker inside a sale, dealership scoping and edit permissions stay unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

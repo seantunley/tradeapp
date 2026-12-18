@@ -1,1 +1,2 @@
-docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Documented phone Profile, Help Centre and iOS dealer tab placement (#1337, #1338). Only this change was checked. |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Documented phone Profile, Help Centre, iOS dealer tab placement, supplier search and dealer directory controls (#1337, #1338, #1343). Only these changes were checked. |
+docs/modules/outside-sales.md	| 2026-12-18 | {version} | Explained Dealer list and Sales history on phones and the corresponding desktop tabs (#1343). Only this change was checked. |
