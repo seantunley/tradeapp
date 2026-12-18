@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@jest/globals";
 import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE } from "../src/features/submit/guidedInspection";
 import { PHOTO_ORDER } from "../src/features/submit/options";
 

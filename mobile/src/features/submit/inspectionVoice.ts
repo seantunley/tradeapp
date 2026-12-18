@@ -38,7 +38,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   };
   signal.addEventListener("abort", cleanup, { once: true });
   if (signal.aborted) { cleanup(); throw new Error("Cancelled"); }
-  pc.ontrack = e => { audio.srcObject = e.streams[0] ?? new MediaStream([e.track]); void audio.play().catch(() => undefined); };
+  pc.ontrack = e => { audio.srcObject = e.streams[0] ?? new MediaStream([e.track]); void audio.play().catch(() => undefined); }; // silent-ok: Browser autoplay may be refused; the existing connection status and manual fallback remain available.
   pc.onconnectionstatechange = () => { if (["failed", "closed", "disconnected"].includes(pc.connectionState)) ended(); };
   dc.onclose = ended;
   dc.onmessage = e => {
@@ -57,7 +57,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta);
       if (data.type === "session.closed") { finalized = true; ended(); }
       if (data.type === "error") { ended(); }
-    } catch { /* malformed event has no effect */ }
+    } catch { /* malformed event has no effect */ } // silent-ok: Malformed provider events are ignored; the connection timeout still bounds the session.
   };
   try {
     media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true }, video: false });

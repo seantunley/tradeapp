@@ -45,7 +45,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   }, []);
   const open = () => {
     setStage(0);
-    void readAppConfig().then(c => { if (current()) setEnabled(c.features?.guided_inspection === true); }).catch(() => undefined);
+    void readAppConfig().then(c => { if (current()) setEnabled(c.features?.guided_inspection === true); }).catch(() => undefined); // silent-ok: Feature discovery failure leaves the manual inspection available.
   };
   const close = () => {
     voice.current?.close(); voice.current = null;

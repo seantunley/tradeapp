@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@jest/globals";
 import { duplicatePhoto, photoCheckResult } from "../src/features/submit/standardPhotoChecks";
 describe("shared standard photo checks", () => {
   it("flags exact duplicates across slots but not the same slot or empty photos", () => {

@@ -972,3 +972,6 @@ Both modes share [useStandardPhotoChecks](../../mobile/src/features/submit/hooks
 
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+
+
+CI follow-up: browser autoplay refusal and malformed voice events keep bounded connection/manual fallback; failed optional feature discovery leaves the ordinary form or accepted photo available. The mobile inspection test files import the existing Jest globals explicitly, and the API reference lists the four new signed-in routes. No runtime quota, provider or deployment changes in this CI correction.

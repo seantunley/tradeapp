@@ -57,7 +57,7 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
             publish(job, { uri, status: "duplicate", message: duplicateMessage }); continue;
           }
           // A shared app-config read only after a capture; absence of a flag is fail-closed.
-          config.current ??= readAppConfig().then(c => c.features?.guided_inspection === true).catch(() => false);
+          config.current ??= readAppConfig().then(c => c.features?.guided_inspection === true).catch(() => false); // silent-ok: Feature discovery failure disables optional semantic checks; the accepted photo is kept.
           if (!await config.current || !current(job)) {
             if (current(job)) setChecks(s => { const n = { ...s }; delete n[key]; return n; });
             continue;

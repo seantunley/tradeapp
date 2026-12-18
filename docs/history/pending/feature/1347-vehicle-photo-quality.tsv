@@ -15,3 +15,4 @@ docs/architecture/configuration-register.md	| 2026-12-18 | {version} | Separate 
 docs/architecture/integrations-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
 docs/architecture/api-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Separate inspection admission budgets and preserve existing text/disc quotas (#1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Inspection CI correction: typed Jest globals, documented optional browser fallbacks (#1350). |
