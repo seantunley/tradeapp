@@ -473,6 +473,7 @@ Each shard uses its own loopback port for Redis as well as Postgres.
 On pull requests, the four backend shards and the app job run on the self-hosted runner `tradeapp-pc` when the repository variable `CI_RUNNER` is set, and on GitHub's runners when it isn't. `main` pushes and dispatches always run on GitHub, because their results gate the deploys and their app job builds the web release ([deployment reference](deployment-and-release.md#self-hosted-ci-runner-owner-17-december-2026)). The tests, commands and pass rules are the same on both. Two differences matter when reading a result:
 - **Timing:** the PC runs two jobs at a time, each shard with its own Postgres port. A full push queues for longer than on GitHub, and two shards share the CPU, so `--durations` figures from the PC run slower than GitHub's and are compared only with other PC runs.
 - **A failure that names the machine** (a lost connection, a missing runner or a job cancelled mid-step after a reboot) is not a test failure: re-run it, or unset `CI_RUNNER` to go back to GitHub.
+- **Speed gates run on GitHub, always (#1324):** `test_dealer_latency.py` and `test_market_snapshots.py` assert wall-clock limits (p95 under 300 ms), which a loaded PC misses with no code change. They run in a fifth matrix shard, `latency`, pinned to `ubuntu-latest` on pull requests too, one file at a time; the four numbered shards skip them. It costs about 2 to 3 GitHub minutes per push.
 
 ## Quick local check before every push (#1322)
 
