@@ -948,3 +948,8 @@ Dealer managers reach External dealers through Settings on desktop and More on p
 Under All dealerships the vehicle passes its own dealership to the buyer status card and sale sheet. The directory discards results from a previous dealership on a switch. The standalone directory and report still require a single dealership. [Vehicle scope tests](../../mobile/__tests__/outsideDealership.test.tsx) cover the two reads, sale actions and switching.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+
+### Standard vehicle photo quality gate (#1347)
+
+In the browser and installed PWA, [the shared submission hook](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx) checks the result of existing photo compression for each new standard photo selected from the camera or file/gallery picker. [Photo quality](../../mobile/src/features/submit/photoQuality.ts) uses the browser's displayed dimensions and a bounded canvas sample. The [redesigned condition step](../../mobile/src/redesign/submit/StepCondition.tsx) tells dealers to use landscape, clear, well-lit photos. Rejected photos receive the existing themed dialog with a reason and retake advice; the slot remains unchanged and no background upload is staged. Cancellation and form/session changes discard the result. The check is web-only, not a backend trust boundary; native builds, restored photos and evidence photos are unchanged. See [media architecture](media-architecture.md) for thresholds, constraints and test coverage.
