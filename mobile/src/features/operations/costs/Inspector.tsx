@@ -141,7 +141,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
       </p>
       <Item label="Current API estimate per month" value={usd(a.monthly)} />
       <Item label="Production API estimate per month" value={usd(a.production)} />
-      <Item label="Calls missing token counts" value={a.missing} />
+      <Item label="Calls missing usage" value={a.missing} />
       {a.groups.length ? (
         <small>
           Measured since {a.start} UTC · {a.elapsed} calendar days, including today. Forecasts use saved
@@ -201,13 +201,20 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
       {a.groups.map((g, i) => (
         <details key={i}>
           <summary>
-            {tasks[g.purpose] ?? "Other"} · {g.model} · {usd(g.actual)}
+            {g.purpose === "inspection_live" ? "Guided inspection voice" : (tasks[g.purpose] ?? "Other")} · {g.model} · {usd(g.actual)}
           </summary>
           <Item label={providers[g.provider] ?? "Other"} value={fmt(g.calls, 0) + " calls"} />
+          {g.purpose === "inspection_live" ? <>
+            <Item label="Confirmed voice minutes" value={fmt((g.seconds ?? 0) / 60)} />
+            <Item label="Active / standby minutes" value={fmt((g.active_seconds ?? 0) / 60) + " / " + fmt((g.paused_seconds ?? 0) / 60)} />
+            <Item label="Unclassified minutes" value={fmt((g.unclassified_seconds ?? 0) / 60)} />
+            <small>Voice duration recorded separately; rate not yet verified, excluded from totals.</small>
+          </> : <>
           <Item label="Uncached input" value={fmt(g.input, 0)} />
           <Item label="Cache reads" value={fmt(g.cached, 0)} />
           <Item label="Cache writes · 5 min / 1 hour" value={fmt(g.write5, 0) + " / " + fmt(g.write60, 0)} />
           <Item label="Output including reported reasoning" value={fmt(g.output, 0)} />
+          </>}
           <Item label="API cost to date" value={usd(g.actual)} />
           <Item label="Equivalent production calls at 1×" value={usd(g.production)} />
           <Item label="Missing readings" value={g.missing} />

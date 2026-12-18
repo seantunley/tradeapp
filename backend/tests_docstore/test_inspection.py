@@ -20,3 +20,40 @@ def test_production_disabled(monkeypatch):
     monkeypatch.setattr(inspection.config, "APP_STAGE", "production")
     monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
     assert not inspection.enabled()
+
+def test_unacknowledged_voice_is_closed(monkeypatch):
+    import asyncio
+    import json
+    import time
+
+    class Socket:
+        def __init__(self):
+            self.events = asyncio.Queue()
+            self.closed = False
+            self.sent = []
+        def __aiter__(self):
+            return self
+        async def __anext__(self):
+            return await self.events.get()
+        async def send(self, raw):
+            self.sent.append(json.loads(raw)["type"])
+            await self.events.put(json.dumps({"type": "session.closed", "usage": {"seconds": 3}}))
+        async def close(self):
+            self.closed = True
+
+    async def run():
+        identity = ("user", "dealer")
+        socket = Socket()
+        ready = asyncio.Event()
+        monkeypatch.setattr(inspection, "_active", {identity})
+        monkeypatch.setattr(inspection, "_ready", {identity: ("test", ready)})
+        captured = []
+        monkeypatch.setattr(inspection.tokens, "record_live", lambda model, usage: captured.append(usage))
+        await inspection._supervise(socket, identity, ready, "fake", "live_test",
+                                    time.monotonic() - inspection.LIVE_START_SECONDS)
+        assert socket.sent == ["session.close"]
+        assert socket.closed and identity not in inspection._active
+        assert identity not in inspection._ready
+        assert captured == [{"seconds": 3}]
+
+    asyncio.run(run())

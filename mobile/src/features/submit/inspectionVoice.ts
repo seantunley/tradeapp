@@ -11,6 +11,9 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   let media: MediaStream | undefined;
   let closed = false;
   let finalized = false;
+  let ticket: string | undefined;
+  let acknowledging = false;
+  let stopping = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const dc = pc.createDataChannel("oai-events");
@@ -25,7 +28,8 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const ended = () => { if (!closed) { onStatus(finalized ? "ended" : "unconfirmed"); cleanup(); } };
   const stop = () => {
     media?.getTracks().forEach(t => t.stop());
-    if (closed) return;
+    if (closed || stopping) return;
+    stopping = true;
     if (dc.readyState === "open") {
       try { dc.send(JSON.stringify({ type: "session.close" })); } catch { ended(); return; }
       clearTimeout(timer);
@@ -41,7 +45,14 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     if (closed) return;
     try {
       const data = JSON.parse(e.data);
-      if (data.type === "session.started") { clearTimeout(timer); onStatus("listening"); }
+      if (data.type === "session.started" && ticket && !acknowledging && !stopping) {
+        acknowledging = true;
+        void apiFetch("/api/inspection/voice/ready", {
+          method: "POST", generation, signal, body: JSON.stringify({ ticket }),
+        }).then(() => {
+          if (!closed && !stopping) { clearTimeout(timer); onStatus("listening"); }
+        }).catch(() => stop());
+      }
       if (data.type === "session.input_transcript.delta" && typeof data.delta === "string") onText("dealer", data.delta);
       if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta);
       if (data.type === "session.closed") { finalized = true; ended(); }
@@ -64,7 +75,8 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     });
     const answer = await apiFetch("/api/inspection/voice", { method: "POST", generation, signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp }) });
     if (closed || signal.aborted) throw new Error("Cancelled");
-    if (typeof answer?.sdp !== "string") throw new Error("No answer");
+    if (typeof answer?.sdp !== "string" || typeof answer?.ticket !== "string") throw new Error("No answer");
+    ticket = answer.ticket;
     timer = setTimeout(ended, 15000);
     await pc.setRemoteDescription({ type: "answer", sdp: answer.sdp });
     if (closed || signal.aborted) throw new Error("Cancelled");

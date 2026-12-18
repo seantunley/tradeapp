@@ -30,9 +30,12 @@ router = APIRouter(prefix="/inspection")
 LIVE_MODEL = "gpt-live-1.2"
 TEXT_MODEL = "gpt-5.2"
 LIVE_SECONDS = 300
+LIVE_START_SECONDS = 20
+LIVE_FINAL_SECONDS = 8
 PHOTO_MAX = 350_000
 MAX_LIVE = 2
 _active = set()
+_ready = {}
 _tasks = set()
 _cache = OrderedDict()
 _pending = set()
@@ -98,12 +101,16 @@ async def _admit(current):
 
 
 async def _post(key, endpoint, payload, current, timeout=25):
+    safety = hashlib.sha256(str(current["id"]).encode()).hexdigest()
+    if endpoint == "live/sessions":
+        payload["session"]["safety_identifier"] = safety
+    elif endpoint == "chat/completions":
+        payload["safety_identifier"] = safety
     try:
         async with asyncio.timeout(timeout):
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
                 res = await client.post("https://api.openai.com/v1/" + endpoint,
-                    headers={"Authorization": "Bearer " + key,
-                             "OpenAI-Safety-Identifier": hashlib.sha256(current["id"].encode()).hexdigest()},
+                    headers={"Authorization": "Bearer " + key},
                     json=payload)
         if not res.is_success:
             if res.status_code == 429 or res.status_code >= 500:
@@ -120,33 +127,86 @@ async def _post(key, endpoint, payload, current, timeout=25):
         raise HTTPException(502, "Inspection assistance is unavailable. Continue manually.") from None
 
 
-async def _supervise(ws, identity):
-    """Own the sideband until close; enforce a server-side five-minute limit even if UI timers stall."""
-    confirmed = False
+async def _attach(key, sid):
+    from websockets.asyncio.client import connect
+    return await connect("wss://api.openai.com/v1/live/sessions/" + sid + "/attach",
+                         additional_headers={"Authorization": "Bearer " + key},
+                         open_timeout=3, max_size=2_000_000, close_timeout=2)
+
+
+async def _final_event(ws):
+    async for raw in ws:
+        event = json.loads(raw)
+        if isinstance(event, dict) and event.get("type") == "session.closed":
+            return event.get("usage")
+    raise ConnectionError("Live sideband disconnected before finalization")
+
+
+async def _request_close(ws, reader):
+    async with asyncio.timeout(LIVE_FINAL_SECONDS):
+        if not reader.done():
+            await ws.send(json.dumps({"type": "session.close", "event_id": str(uuid.uuid4())}))
+        return await asyncio.shield(reader)
+
+
+async def _recover_close(key, sid):
+    """One recovery attachment to the existing session; never create another paid session."""
+    ws = await _attach(key, sid)
+    reader = asyncio.create_task(_final_event(ws))
+    try:
+        return await _request_close(ws, reader)
+    finally:
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+        await ws.close()
+
+
+async def _supervise(ws, identity, ready, key, sid, created):
+    """Require actual browser readiness; a sideband replay alone is insufficient."""
+    usage = None
+    reader = asyncio.create_task(_final_event(ws))
+    startup = asyncio.create_task(ready.wait())
     try:
         try:
-            async with asyncio.timeout(LIVE_SECONDS):
-                async for raw in ws:
-                    event = json.loads(raw)
-                    if event.get("type") == "session.closed":
-                        confirmed = True
-                        break
-        except TimeoutError:
-            await ws.send(json.dumps({"type": "session.close", "event_id": str(uuid.uuid4())}))
-            async with asyncio.timeout(8):
-                async for raw in ws:
-                    if json.loads(raw).get("type") == "session.closed":
-                        confirmed = True
-                        break
-    except Exception:
-        config.logger.warning("Inspection voice session supervision ended early")
+            remaining = max(0, created + LIVE_START_SECONDS - time.monotonic())
+            done, _ = await asyncio.wait((reader, startup), timeout=remaining,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if reader in done:
+                usage = reader.result()
+            elif startup in done:
+                remaining = max(0, created + LIVE_SECONDS - time.monotonic())
+                done, _ = await asyncio.wait((reader,), timeout=remaining)
+                usage = reader.result() if done else await _request_close(ws, reader)
+            else:
+                usage = await _request_close(ws, reader)
+        except Exception:
+            config.logger.warning("Inspection voice sideband interrupted; attempting close")
+            try:
+                usage = await _recover_close(key, sid)
+            except Exception:
+                config.logger.warning("Inspection voice session finalization unconfirmed")
     finally:
-        if not confirmed:
-            config.logger.warning("Inspection voice session finalization unconfirmed")
+        startup.cancel()
+        reader.cancel()
+        await asyncio.gather(startup, reader, return_exceptions=True)
         try:
             await ws.close()
         finally:
+            _ready.pop(identity, None)
             _active.discard(identity)
+            tokens.record_live(LIVE_MODEL, usage)
+
+
+@router.post("/voice/ready")
+async def voice_ready(request: Request, current=Depends(get_current_user)):
+    _key()
+    identity = _identity(current)
+    data = await _json(request, 1024)
+    pending = _ready.get(identity)
+    if not pending or data.get("ticket") != pending[0]:
+        raise HTTPException(409, "The voice connection has expired.")
+    pending[1].set()
+    return {"ok": True}
 
 
 @router.post("/voice")
@@ -161,9 +221,13 @@ async def voice(request: Request, response: Response, current=Depends(get_curren
         raise HTTPException(429, "Another inspection conversation is active. Try again shortly.")
     _active.add(identity)
     ws = None
+    sid = None
+    attempted = False
     owned = False
     try:
         async with _admit(current):
+            created = time.monotonic()
+            attempted = True
             result = await _post(key, "live/sessions", {"session": {"model": LIVE_MODEL, "store": False,
                 "instructions": INSTRUCTIONS, "audio": {"output": {"voice": "marin"}},
                 "client": {"data_channel": {"allowed_client_events": ["session.close"],
@@ -174,25 +238,36 @@ async def voice(request: Request, response: Response, current=Depends(get_curren
             answer = (result.get("transport") or {}).get("sdp")
             if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", sid) or not isinstance(answer, str) or not answer.startswith("v=0"):
                 raise HTTPException(502, "The voice connection could not be started.")
-            from websockets.asyncio.client import connect
             try:
-                ws = await connect("wss://api.openai.com/v1/live/sessions/" + sid + "/attach",
-                                   additional_headers={"Authorization": "Bearer " + key}, open_timeout=6,
-                                   max_size=2_000_000, close_timeout=2)
+                ws = await _attach(key, sid)
             except Exception:
                 # Do not return the SDP to a client when the server cannot supervise its session.
                 raise HTTPException(502, "The voice connection could not be supervised.") from None
-            task = asyncio.create_task(_supervise(ws, identity), name="inspection-live-supervisor")
+            ticket = uuid.uuid4().hex
+            ready = asyncio.Event()
+            _ready[identity] = (ticket, ready)
+            task = asyncio.create_task(_supervise(ws, identity, ready, key, sid, created), name="inspection-live-supervisor")
             _tasks.add(task)
             task.add_done_callback(_tasks.discard)
             owned = True
             response.headers["Cache-Control"] = "private, no-store"
-            return {"sdp": answer, "seconds": LIVE_SECONDS}
+            return {"sdp": answer, "seconds": LIVE_SECONDS, "ticket": ticket}
     finally:
         if not owned:
-            _active.discard(identity)
-            if ws is not None:
-                await ws.close()
+            usage = None
+            try:
+                if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,200}", sid):
+                    try:
+                        usage = await _recover_close(key, sid)
+                    except Exception:
+                        config.logger.warning("Inspection startup finalization unconfirmed")
+                if ws is not None:
+                    await ws.close()
+            finally:
+                _ready.pop(identity, None)
+                _active.discard(identity)
+                if attempted:
+                    tokens.record_live(LIVE_MODEL, usage)
 
 
 async def _completion(key, current, purpose, system, content):

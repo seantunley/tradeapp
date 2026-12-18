@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import math
 import re
 from datetime import datetime, timezone
 
@@ -16,7 +17,7 @@ TEXT = {
     "claude-haiku-5-5": (.10, .01, .50, .125, .20),
 }
 COUNTS = ("input", "cached", "output", "write5", "write60")
-PURPOSES = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb", "licence_disc", "inspection_conditions", "inspection_photo")
+PURPOSES = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb", "licence_disc", "inspection_conditions", "inspection_photo", "inspection_live")
 _current = contextvars.ContextVar("cost_capture", default=None)
 log = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def observe(obj, answered):
 
 def safe_model(name):
     from services.chatgpt_protocol import MODELS
-    allowed = [*TEXT, "gemini-3.8-flash", *(m for m, _ in MODELS)]
+    allowed = [*TEXT, "gpt-live-1.1", "gpt-live-1.2", "gemini-3.8-flash", *(m for m, _ in MODELS)]
     for model in allowed:
         if isinstance(name, str) and re.fullmatch(re.escape(model) + r"(?:-\d{4}-?\d{2}-?\d{2})?", name):
             return model
@@ -93,6 +94,35 @@ async def capture(provider, model, purpose):
     finally:
         _current.reset(token)
         enqueue(row, datetime.now(timezone.utc))
+
+
+def live_duration(obj):
+    """Provider terminal counters only; never infer usage from elapsed wall time."""
+    def seconds(name):
+        value = get(obj, name)
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 7200:
+            raise ValueError()
+        return value
+    total = seconds("seconds")
+    if get(obj, "active_seconds") is None and get(obj, "paused_seconds") is None:
+        # Without a breakdown, keep the duration but do not infer the price.
+        return {"seconds": total, "active_seconds": None, "paused_seconds": None}
+    active, paused = seconds("active_seconds"), seconds("paused_seconds")
+    if abs(total - active - paused) > 1:
+        raise ValueError()
+    return {"seconds": total, "active_seconds": active, "paused_seconds": paused}
+
+
+def record_live(model, obj):
+    from core.running_costs import store
+    if not store.owner_id():
+        return
+    try:
+        duration = live_duration(obj)
+    except (ValueError, TypeError, OverflowError):
+        duration = None
+    enqueue({"provider": "openai_api", "model": safe_model(model), "purpose": "inspection_live",
+             "counts": None, "duration": duration}, datetime.now(timezone.utc))
 
 
 # One bounded buffer per API worker. No database wait while the caller holds an AI slot.
@@ -137,7 +167,22 @@ def accumulate(book, row, now):
     entry = book["groups"].setdefault(key, {**labels, "long": long, "calls": 0, "missing": 0,
                                             **dict.fromkeys(COUNTS, 0)})
     entry["calls"] += 1
-    if counts is None:
+    if row["purpose"] == "inspection_live":
+        duration = row.get("duration")
+        entry.setdefault("seconds", 0)
+        entry.setdefault("active_seconds", 0)
+        entry.setdefault("paused_seconds", 0)
+        entry.setdefault("unclassified_seconds", 0)
+        if duration is None:
+            entry["missing"] += 1
+        else:
+            entry["seconds"] += duration["seconds"]
+            if duration["active_seconds"] is None:
+                entry["unclassified_seconds"] += duration["seconds"]
+            else:
+                entry["active_seconds"] += duration["active_seconds"]
+                entry["paused_seconds"] += duration["paused_seconds"]
+    elif counts is None:
         entry["missing"] += 1
     else:
         for k in COUNTS:
@@ -198,6 +243,12 @@ def summary(book, now, prefs, days):
     elapsed = now.day - int(book["start"][-2:]) + 1
     for entry in book["groups"].values():
         model = entry["model"]
+        if entry["purpose"] == "inspection_live":
+            # The 1.2 API contract is published; its rate card was not verified on 18 Dec.
+            # Do not silently apply text pricing or substitute the 1.1 rate.
+            groups.append({**entry, "actual": None, "production": None, "rates": None})
+            missing += entry["missing"]
+            continue
         rates = prices(model, month, entry["long"])
         sub = entry["provider"] == "chatgpt"
         observed = entry["calls"] > entry["missing"]

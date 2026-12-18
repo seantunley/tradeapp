@@ -59,3 +59,7 @@ Check that a different admin and a dealer cannot open the dashboard. With the ow
 ## Vercel removed (#1265)
 
 The Vercel row, its billing reader, the build chart and the build-savings pane are removed. Settings saved earlier still load: `pro_fee`, `pro_credit` and a Vercel override are dropped when read, and a stored Vercel reading is ignored. A new save may not name Vercel.
+
+## Inspection voice (draft PR #1349)
+
+The inspection sideband records the provider's terminal duration in the encrypted monthly book as `inspection_live`. Confirmed total seconds and, if available, active and standby seconds remain separate from tokens; absent or invalid final usage increments the missing count. Total-only reports are classified as unclassified duration. The inspector and CSV expose these counters. The GPT-Live-1.2 rate was not verified on 18 December; both current and forecast USD are left unknown, not priced as text or as zero. No per-vehicle identifiers are stored in this book. No live provider or UI verification has been completed for this change.

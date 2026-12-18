@@ -1,2 +1,4 @@
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Shared mobile standard and live-guided inspection photo checks (#1347, #1350, PR #1349 in review); provider and device verification outstanding. |
 docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Local quality gate and automatic advisory mobile photo view checks (#1347, #1350, PR #1349 in review). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Bound browser readiness and sideband recovery, terminal voice usage capture (#1350, PR #1349 in review). |
+docs/modules/running-costs.md	| 2026-12-18 | {version} | Separate confirmed inspection voice duration from token groups, unverified price and missing usage visible (#1350, PR #1349 in review). |
