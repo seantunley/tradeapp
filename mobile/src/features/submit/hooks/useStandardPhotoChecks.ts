@@ -29,8 +29,9 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
   const scope = useRef({ epoch: formEpoch.current, generation: authGeneration() });
   const config = useRef<Promise<boolean> | null>(null);
   const running = useRef(false);
-  const owns = (job: Job) => alive.current &&
-    job.epoch === formEpoch.current && job.generation === authGeneration() &&
+  const sameForm = (job: Job) => alive.current &&
+    job.epoch === formEpoch.current && job.generation === authGeneration();
+  const owns = (job: Job) => sameForm(job) &&
     jobs.current.get(job.key) === job && (latestPhotos.current[job.key] || "") === job.previous;
   const current = (job: Job) => owns(job) && !job.controller.signal.aborted;
   const clear = () => {
@@ -56,7 +57,7 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
     jobs.current.delete(job.key);
     setChecks(s => {
       const next = { ...s };
-      if (decision) next[job.key] = { ...decision, uri, epoch: job.epoch, generation: job.generation };
+      if (decision) next[job.key] = { ...decision, message: !stage && job.previous ? "New " + decision.message.charAt(0).toLowerCase() + decision.message.slice(1) + " Your previous photo is kept." : decision.message, uri, epoch: job.epoch, generation: job.generation };
       else delete next[job.key];
       return next;
     });
@@ -93,23 +94,24 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
           const previous = seen.get(digest);
           if (previous) { finish(job, previous); continue; }
           if (seen.size >= 24) { finish(job, UNAVAILABLE); continue; }
-          // Retain the attempt before dispatch, with a safe advisory fallback; never automatically retry.
-          seen.set(digest, UNAVAILABLE);
+          // Only completed decisions are cached. An interrupted request must not create a usable fallback.
           attempted.current.set(key, seen);
           timer = setTimeout(() => controller.abort(), REQUEST_MS);
           const result = await apiFetch("/api/inspection/photo/" + key, { method: "POST", generation: job.generation,
             signal: controller.signal, headers: { "Content-Type": "image/jpeg" }, body: blob });
-          if (!owns(job)) continue;
+          // Keep a completed verdict even after a replacement, but never across a form or auth boundary.
+          if (!sameForm(job) || attempted.current.get(key) !== seen) continue;
           const { status, message } = photoCheckResult(uri, result);
           const decision = { status, message };
           if (status === "rejected") rejected.current.add(digest);
           seen.set(digest, decision);
           finish(job, decision);
         } catch {
-          // The earlier outage policy remains advisory. Never overwrite a newer selection or another session.
+          // Only an actual failure for the still-current selection may fall back to manual review.
+          // A superseded request has no cached decision: a later explicit selection must be checked again.
           if (owns(job)) {
             config.current = null;
-            if (digest && seen && seen.has(digest)) seen.set(digest, UNAVAILABLE);
+            if (digest && seen && attempted.current.get(key) === seen) seen.set(digest, UNAVAILABLE);
             finish(job, UNAVAILABLE);
           }
         } finally {

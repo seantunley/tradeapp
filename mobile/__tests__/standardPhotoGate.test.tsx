@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
+import { useState } from "react";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import type { PhotoKey } from "@/src/features/submit/options";
 const mockApi = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -8,8 +9,8 @@ jest.mock("@/src/api", () => ({ apiFetch: (...args: unknown[]) => mockApi(...arg
 jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: () => mockConfig() }));
 jest.mock("@/src/features/submit/standardPhotoChecks", () => ({
   ...jest.requireActual<typeof import("@/src/features/submit/standardPhotoChecks")>("@/src/features/submit/standardPhotoChecks"),
-  smallInspectionPhoto: async () => ({ size: 3 }),
-  inspectionPhotoDigest: async () => "same-digest",
+  smallInspectionPhoto: async (uri: string) => ({ size: 3, uri }),
+  inspectionPhotoDigest: async (blob: { uri: string }) => blob.uri,
 }));
 import { useStandardPhotoChecks } from "@/src/features/submit/hooks/useStandardPhotoChecks";
 
@@ -18,9 +19,16 @@ const candidate = "data:image/jpeg;base64,CANDIDATE";
 const nonVehicle = { status: "retake", issues: ["not_vehicle"] };
 async function setup() {
   const epoch = { current: 0 };
-  const h = await renderHook(() => useStandardPhotoChecks(epoch, photos));
+  const h = await renderHook(() => {
+    const [accepted, setAccepted] = useState(photos);
+    const gate = useStandardPhotoChecks(epoch, accepted);
+    return { ...gate, setAccepted };
+  });
   const accept = jest.fn();
-  const capture = (key: PhotoKey = "front") => h.result.current.capture(key, candidate, epoch.current, authGeneration(), accept);
+  const capture = (key: PhotoKey = "front", uri = candidate) => h.result.current.capture(key, uri, epoch.current, authGeneration(), () => {
+    accept();
+    h.result.current.setAccepted(p => ({ ...p, [key]: uri }));
+  });
   return { ...h, capture, accept, epoch };
 }
 beforeEach(() => {
@@ -41,6 +49,36 @@ describe("standard vehicle candidate gate", () => {
     expect(mockApi).toHaveBeenCalledTimes(1);
     expect(h.result.current.photoCheckFor("rear")?.status).toBe("rejected");
     expect(h.result.current.hasPending()).toBe(false);
+  });
+  it("rechecks a superseded request that was aborted rather than accepting the cancelled image", async () => {
+    let fail!: (e: Error) => void;
+    let began!: () => void;
+    const started = new Promise<void>(r => { began = r; });
+    mockApi.mockImplementationOnce(() => { began(); return new Promise((_r, reject) => { fail = reject; }); });
+    mockApi.mockResolvedValueOnce({ status: "ok", issues: [] }).mockResolvedValueOnce(nonVehicle);
+    const h = await setup();
+    await act(async () => { h.capture(); await started; });
+    await act(async () => { h.capture("front", "data:image/jpeg;base64,OTHER"); fail(new Error("aborted")); });
+    expect(h.accept).toHaveBeenCalledTimes(1);
+    await act(async () => { h.capture(); });
+    expect(mockApi).toHaveBeenCalledTimes(3);
+    expect(h.accept).toHaveBeenCalledTimes(1);
+    expect(h.result.current.photoCheckFor("front")?.status).toBe("rejected");
+  });
+  it("retains a completed rejected verdict even when the original candidate has been superseded", async () => {
+    let finish!: (v: unknown) => void;
+    let began!: () => void;
+    const started = new Promise<void>(r => { began = r; });
+    mockApi.mockImplementationOnce(() => { began(); return new Promise(r => { finish = r; }); });
+    mockApi.mockResolvedValueOnce({ status: "ok", issues: [] });
+    const h = await setup();
+    await act(async () => { h.capture(); await started; });
+    await act(async () => { h.capture("front", "data:image/jpeg;base64,OTHER"); finish(nonVehicle); });
+    expect(h.accept).toHaveBeenCalledTimes(1);
+    await act(async () => { h.capture("rear"); });
+    expect(mockApi).toHaveBeenCalledTimes(2);
+    expect(h.accept).toHaveBeenCalledTimes(1);
+    expect(h.result.current.photoCheckFor("rear")?.status).toBe("rejected");
   });
   it("does not stage while pending, then stages exactly once on success", async () => {
     let finish!: (v: unknown) => void;
