@@ -74,7 +74,10 @@ describe("Deal outcomes", () => {
     await open();
     expect(mockApi).toHaveBeenCalledWith("/api/stats/deal-outcomes/list");
     expect(screen.getByText("Your dealership · last 90 days")).toBeTruthy();
-    expect(screen.getByTestId("outcomes-summary").props.children).toBe("3 answered · 66.7% deal done · 33.3% no deal");
+    expect(screen.getByTestId("outcomes-summary").props.accessibilityLabel).toBe("3 answered · 66.7% deal done · 33.3% no deal");
+    expect(screen.getByText("66.7%")).toBeTruthy();
+    expect(screen.getByText("33.3%")).toBeTruthy();
+    expect(screen.getByText("Recorded value")).toBeTruthy();
     expect(screen.getByTestId("bucket-pill-pending").props.accessibilityState.selected).toBe(true);
     expect(screen.getByText("Auto-expired")).toBeTruthy();
     expect(screen.getByTestId("outcomes-expired-note")).toBeTruthy();

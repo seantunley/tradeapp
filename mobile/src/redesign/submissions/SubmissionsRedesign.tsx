@@ -17,7 +17,9 @@ import { Page, PageControls, PageHead } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { COVERS_TIP, FEED_TIP } from "../keyTerms";
-import { C, radius, useDesk } from "../tokens";
+import { phone as p } from "../Phone";
+import { PhoneFilters } from "../PhoneFilters";
+import { C, HOME, radius, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
@@ -147,7 +149,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
   );
 }
 
-function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
+function Filters({ board, f, setF }: BoardView) {
   const { cards, cut, hasData } = board;
   const desk = useDesk();
   const n = useMemo(() => board.facets ?? counts(cards), [board.facets, cards]);
@@ -155,13 +157,18 @@ function Filters({ board, f, setF, scroll }: BoardView & { scroll?: boolean }) {
   return (
     <View style={s.filters}>
       <View style={s.filterControls}>
-        <View role="group" accessibilityLabel="Valuation status" style={s.statusFilters}>
-          <Chips scroll={scroll}>
+        {desk ? <View role="group" accessibilityLabel="Valuation status" style={s.statusFilters}>
+          <Chips>
             {FILTERS.map((o) => (
               <Chip key={o.key} label={hasData ? `${o.label} · ${n[o.key]}${more}` : o.label} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
             ))}
           </Chips>
-        </View>
+        </View> : <View style={{ width: "100%" }}>
+          <PhoneFilters label="Valuation status" choices={FILTERS.map(o => ({
+            label: o.label, count: hasData ? `${n[o.key]}${more}` : undefined, selected: f === o.key,
+            onPress: () => setF(o.key), testID: `subs-f-${o.key}`,
+          }))} />
+        </View>}
         {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
           label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? DEFAULT_FILTER : "check")} testID="subs-f-check" /> : null}
       </View>
@@ -174,16 +181,20 @@ function Phone({ board, f, setF }: BoardView) {
   const { cards, q, setQ } = board;
   const router = useRouter();
   const now = useNow();
+  const { width } = useWindowDimensions();
   const [searchOpen, setSearchOpen] = useState(!!q);
   const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
   return (
-    <Page onEnd={board.onEnd} testID="subs-page">
-      <PageHead title="My Valuations" style={s.phoneHead} right={<Btn small kind="graphite" icon={searchOpen ? "x" : "search"}
-        label={searchOpen ? "Close search" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search valuations"}
+    <Page onEnd={board.onEnd} testID="subs-page" style={p.page}>
+      <View style={s.phoneHead}>
+        <Text accessibilityRole="header" style={[p.title, p.grow, width < 360 && { fontSize: 27 }]}>My Valuations</Text>
+        <Btn small kind="graphite" iconColor={HOME.tiles.get.light} icon={searchOpen ? "x" : "search"}
+        style={{ minHeight: 44, paddingHorizontal: 11 }} label={searchOpen ? "Close" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search valuations"}
         expanded={searchOpen} testID="subs-toggle-search"
-        onPress={() => { setSearchOpen(!searchOpen); if (searchOpen) setQ(""); }} />} />
+        onPress={() => { setSearchOpen(!searchOpen); if (searchOpen) setQ(""); }} />
+      </View>
       {searchOpen ? <ListSearch autoFocus value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" /> : null}
-      <Filters board={board} f={f} setF={setF} scroll />
+      <Filters board={board} f={f} setF={setF} />
       {board.error ? <LoadError board={board} /> : null}
       <View style={row.cards}>
         {shown.map((c) => (

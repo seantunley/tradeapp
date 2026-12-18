@@ -806,6 +806,14 @@ The [dealer tabs](../../mobile/src/redesign/TabBar.tsx) participate in layout be
 
 [Recon suppliers](../../mobile/src/redesign/profile/Suppliers.tsx) and [External dealers](../../mobile/src/redesign/ExternalDealers.tsx) use [shared phone controls](../../mobile/src/redesign/PhoneDirectory.tsx) for headings, search, add actions and empty lists. Supplier search and service tags filter the loaded dealership list locally. The external dealer list retains server search, pagination and a separate archive. **Dealer list** opens contacts and **Sales history** opens the monthly outside sales report. Desktop layouts, the buyer picker inside a sale, dealership scoping and edit permissions stay unchanged.
 
+## Dealer phone work and reporting views (#1348)
+
+The [Worklist](../../mobile/src/redesign/home/HomeRedesign.tsx), [Deal outcomes](../../mobile/src/redesign/history/DealOutcomes.tsx), [History](../../mobile/src/redesign/history/HistoryRedesign.tsx) and [My Valuations](../../mobile/src/redesign/submissions/SubmissionsRedesign.tsx) use [counted filters](../../mobile/src/redesign/PhoneFilters.tsx) on phones. History expands its period choices in place. The existing screen models still control status, visibility, counts, paging and exports. Only answered deals contribute to the outcome split.
+
+[Saved drafts](../../mobile/src/redesign/getcover/SavedDrafts.tsx) maps the last desktop step to the final phone step and keeps deletion behind confirmation. [Expired vehicles](../../mobile/src/redesign/vehicle/CarUnavailable.tsx) retain guarded snapshot download and resubmission. [VIN reports](../../mobile/src/redesign/vin/VinReportsRedesign.tsx) separates New report and My reports on phones. The [order hook](../../mobile/src/redesign/vin/useVinReports.ts) retains input and any unresolved request across tab changes. Success returns to the unfiltered list. Looking at a stored report never orders another.
+
+The desktop Worklist overview still links to Recent activity (`/since`). Received-cover events in the [activity model](../../mobile/src/redesign/home/model.ts) can open `/covers/[id]`. Preserve both routes until their links and outstanding deep links have replacement destinations. Phone changes do not alter the desktop controls, backend contracts or notification destinations.
+
 ## Revision history
 
 | Date | Version | Change |

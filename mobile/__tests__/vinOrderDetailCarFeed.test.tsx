@@ -66,6 +66,17 @@ beforeEach(() => {
   mockRole = "dealer"; mockParams = { orderId: "o1" }; mockGetOrder = () => Promise.resolve({ order: ORDER });
 });
 
+it("keeps typed details when a dealer checks previous reports without placing an order", async () => {
+  mockParams = {};
+  await render(<Route />);
+  await fireEvent.changeText(await screen.findByTestId("vin-input"), "WVWZZZ6RZEY000125");
+  await fireEvent.press(screen.getByTestId("vin-tab-reports"));
+  await screen.findByTestId("vin-order-o1");
+  await fireEvent.press(screen.getByTestId("vin-tab-new"));
+  expect(screen.getByTestId("vin-input").props.value).toBe("WVWZZZ6RZEY000125");
+  expect(mockCalls.some(p => p === "/api/vin-reports/order")).toBe(false);
+});
+
 describe("a VIN report order's detail", () => {
   it("a dealer gets the Car Feed screen with the report in its sheet, never the classic screen", async () => {
     await render(<Route />);
