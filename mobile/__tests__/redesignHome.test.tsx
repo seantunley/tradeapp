@@ -164,8 +164,8 @@ async function answer(mine: number, queue: number, cut = false) {
   await act(async () => {
     batch.forEach((p) => p.resolve(p.path === "/api/submissions/my?cover_activity=1"
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
-      : p.path === "/api/cover/submissions?worklist=1&window=40" ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
-        : p.path === "/api/cover/mine?window=40" ? { submissions: [] } : { covers: [] }));
+      : p.path.startsWith("/api/cover/submissions?worklist=1&window=40") ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
+        : p.path.startsWith("/api/cover/mine?window=40") ? { submissions: [] } : { covers: [] }));
   });
   if (mockPending.length) await answer(0, 0); // the covers on the cars ready to sell
 }
@@ -559,12 +559,15 @@ describe("Home dashboard", () => {
 
   it("shows reviews and current-month statuses without reading the received batch", async () => {
     await render(<HomeRedesign />);
+    expect(mockPending.map(p => p.path).filter(path => path.includes("window=")).sort()).toEqual([
+      "/api/cover/mine?window=40&dashboard=1", "/api/cover/submissions?worklist=1&window=40&dashboard=1",
+    ]);
     const active = { id: "live", my_cover: cover("a", 300000, 0), make_name: "Ford" };
     const closed = { id: "past", my_cover: cover("b", 290000, 0, "closed"), make_name: "Kia" };
     for (const row of [active, closed]) row.my_cover.created_at = iso(Date.now());
     await act(async () => {
       mockPending.splice(0).forEach(p => p.resolve({ submissions: p.path.includes("/submissions/my") ? [car("one", 1)]
-        : p.path === "/api/cover/mine?window=40" ? [active] : p.path.includes("all=1") ? [active, closed] : [] }));
+        : p.path === "/api/cover/mine?window=40&dashboard=1" ? [active] : p.path.includes("all=1") ? [active, closed] : [] }));
     });
     expect(screen.getByLabelText(/Valuations in progress, 1, 1 car with covers to review/)).toBeTruthy();
     expect(mockApiFetch.mock.calls.some(([path]) => path.includes("received-batch"))).toBe(false);
