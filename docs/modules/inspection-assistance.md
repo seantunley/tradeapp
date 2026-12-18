@@ -48,3 +48,5 @@ Inspection uses separate atomic hourly counters in the existing ai_usage collect
 A failed create without a returned session ID does not create a terminal usage record; ambiguous provider creation failures still require invoice reconciliation.
 
 CI regression correction: standard local exposure rejects mean luminance below 25 when over 90% of sampled pixels are below 50. Textured dark paint remains eligible. Non-phone-web photo controls preserve the old picker argument contract. Scope tests cover quality rejection, evidence bypass and stale results. Real-device evidence is still required.
+
+React lifecycle correction: current photo snapshots synchronize after commit, and the guide uses rendered button components rather than invoking a renderer with ref-capturing actions. Admission and quality checks are unchanged.

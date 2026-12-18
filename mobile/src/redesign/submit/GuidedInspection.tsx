@@ -11,6 +11,14 @@ import { connectInspectionVoice, type VoiceConnection } from "@/src/features/sub
 import { C, radius } from "../tokens";
 import { TYPE, body } from "../fonts";
 
+function GuideButton({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={{ padding: 12, borderRadius: radius.field, borderWidth: 1, borderColor: C.sand, opacity: disabled ? .5 : 1 }}>
+      <Text style={[body(600), { color: C.white, textAlign: "center" }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const [stage, setStage] = useState<number | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -78,21 +86,16 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     finally { if (current() && !signal.aborted) { lock.current = false; setBusy(false); } }
   };
   const active = status === "connecting" || status === "listening";
-  const button = (label: string, action: () => void, disabled = false) => (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={action} style={{ padding: 12, borderRadius: radius.field, borderWidth: 1, borderColor: C.sand, opacity: disabled ? .5 : 1 }}>
-      <Text style={[body(600), { color: C.white, textAlign: "center" }]}>{label}</Text>
-    </Pressable>
-  );
   return <View style={{ gap: 10, padding: 14, borderWidth: 1, borderColor: C.fog, borderRadius: radius.field }}>
-    {stage === null ? button("Start live guided inspection", open) : <>
+    {stage === null ? <GuideButton label="Start live guided inspection" onPress={open} /> : <>
       <Text style={[body(600), { color: C.green }]}>Inspection · {stage + 1} of {INSPECTION_STAGES.length} · {INSPECTION_STAGES[stage].title}</Text>
       <Text style={[TYPE.textSm, { color: C.sand }]}>{INSPECTION_STAGES[stage].instruction}</Text>
       {enabled ? <>
         <Text style={[TYPE.textSm, { color: C.sand }]}>Optional automated voice guide. Starting sends microphone audio to an external processing service for up to five minutes. Do not share personal information.</Text>
-        {active ? button(status === "connecting" ? "Cancel connection" : "End voice session", () => {
+        {active ? <GuideButton label={status === "connecting" ? "Cancel connection" : "End voice session"} onPress={() => {
           if (voice.current) { voice.current.stop(); setStatus("ending"); }
           else { abort.current.abort(); abort.current = new AbortController(); setStatus("idle"); setBusy(false); lock.current = false; }
-        }) : button("Start voice session", () => { void startVoice(); }, busy || status === "ending")}
+        }} /> : <GuideButton label="Start voice session" onPress={() => { void startVoice(); }} disabled={busy || status === "ending"} />}
         {status === "listening" ? <Text accessibilityLiveRegion="polite" style={[TYPE.textSm, { color: C.green }]}>Microphone on · Listening</Text> : null}
         {guide && active ? <Text style={[TYPE.textSm, { color: C.white }]}>{guide.slice(-400)}</Text> : null}
         {status === "unconfirmed" ? <Text style={[TYPE.textSm, { color: C.sand }]}>Voice ended without a confirmed close. Check your transcript.</Text> : null}
@@ -100,25 +103,25 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
           <Text style={[TYPE.textSm, { color: C.sand }]}>Review or correct your spoken observations before preparing report entries.</Text>
           <TextInput accessibilityLabel="Inspection observations" value={transcript} onChangeText={s => { setTranscript(s); setMarks(null); }} multiline maxLength={12000}
             editable={!busy} style={{ color: C.white, borderColor: C.fog, borderWidth: 1, padding: 12, minHeight: 80, borderRadius: radius.field }} />
-          {button("Prepare condition entries", () => { void extract(); }, busy || !transcript.trim())}
+          <GuideButton label="Prepare condition entries" onPress={() => { void extract(); }} disabled={busy || !transcript.trim()} />
           {marks !== null ? <>
             <Text style={[TYPE.textSm, { color: C.sand }]}>{marks.length ? "Review proposed entries. Existing parts will not be replaced; correct those in the form." : "No definite new conditions found."}</Text>
             {marks.map(mark => <Text key={mark.panel} style={[TYPE.textSm, { color: C.white }]}>{panelText(mark)}{mark.recon_zar ? " · R" + mark.recon_zar : ""}{vm.markedPanels.some(p => p.panel === mark.panel) ? " · Existing, skipped" : ""}</Text>)}
-            {marks.length ? button("Apply new entries to draft", () => { if (current()) { vm.setMarkedPanels(existing => appendNewInspectionMarks(existing, marks)); setMarks(null); setMessage("New entries added. Review the full condition report."); } }, busy) : null}
+            {marks.length ? <GuideButton label="Apply new entries to draft" onPress={() => { if (current()) { vm.setMarkedPanels(existing => appendNewInspectionMarks(existing, marks)); setMarks(null); setMessage("New entries added. Review the full condition report."); } }} disabled={busy} /> : null}
           </> : null}
         </> : null}
       </> : null}
       {stage === INSPECTION_STAGES.length - 1 && next ? <>
         <Text style={[TYPE.textSm, { color: C.sand }]}>{PHOTO_GUIDANCE[next.key]}</Text>
-        {button("Take " + next.label + " photo", () => { void vm.pickPhoto(next.key, "camera", true); }, active || status === "ending" || busy)}
+        <GuideButton label={"Take " + next.label + " photo"} onPress={() => { void vm.pickPhoto(next.key, "camera", true); }} disabled={active || status === "ending" || busy} />
       </> : null}
       {stage === INSPECTION_STAGES.length - 1 && !next ? <Text style={[TYPE.textSm, { color: C.white }]}>All required photographs captured. Review your report before submitting.</Text> : null}
       {stage === INSPECTION_STAGES.length - 1 ? <Text style={[TYPE.textSm, { color: C.sand }]}>Photo checks run in the shared photo slots below. No need to check them again here.</Text> : null}
       {!!message && <Text accessibilityLiveRegion="polite" style={[TYPE.textSm, { color: C.sand }]}>{message}</Text>}
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-        {stage > 0 ? button("Back", () => setStage(stage - 1)) : null}
-        {stage < INSPECTION_STAGES.length - 1 ? button("Next section", () => setStage(stage + 1)) : null}
-        {button("Close guide", close)}
+        {stage > 0 ? <GuideButton label="Back" onPress={() => setStage(stage - 1)} /> : null}
+        {stage < INSPECTION_STAGES.length - 1 ? <GuideButton label="Next section" onPress={() => setStage(stage + 1)} /> : null}
+        <GuideButton label="Close guide" onPress={close} />
       </View>
     </>}
   </View>;

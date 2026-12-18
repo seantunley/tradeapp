@@ -19,3 +19,5 @@ docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Inspection
 docs/architecture/media-architecture.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
 docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
 docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Correct inspection camera scope regression and severe-dark calibration (#1347, #1350, PR #1349). |
+docs/architecture/frontend-architecture.md	| 2026-12-18 | {version} | Correct React render/ref lifecycle in guided inspection and photo queue (#1350, PR #1349). |
+docs/modules/inspection-assistance.md	| 2026-12-18 | {version} | Correct React render/ref lifecycle in guided inspection and photo queue (#1350, PR #1349). |

@@ -1,7 +1,7 @@
 /** One bounded queue per form, shared by standard and guided capture. No paid calls on mount, restored photos,
  * guide activation, submission, or rerender. No automatic retries. Photo acceptance never waits for a check.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { apiFetch } from "@/src/api";
 import { readAppConfig } from "@/src/utils/appConfig";
@@ -17,7 +17,8 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
   const [checks, setChecks] = useState<Checks>({});
   const alive = useRef(true);
   const latestPhotos = useRef(photos);
-  latestPhotos.current = photos;
+  // Only committed photos are published to the asynchronous queue; never mutate a ref during render.
+  useLayoutEffect(() => { latestPhotos.current = photos; }, [photos]);
   const jobs = useRef(new Map<PhotoKey,Job>());
   const attempted = useRef(new Map<PhotoKey,Set<string>>());
   const scope = useRef({ epoch: formEpoch.current, generation: authGeneration() });
