@@ -44,10 +44,10 @@ const COLS: Col<Car>[] = [
       <Text style={[heading(600), { fontSize: 18, lineHeight: 27, color: C.white }]}>{c.value}</Text>
     </View>
   ) },
-  { key: "left", label: "Live feed", width: 140, align: "right", render: (c) => (
+  { key: "left", label: "Open for covers", width: 140, align: "right", render: (c) => (
     <View style={{ alignItems: "flex-end" }}>
       <Text style={[TYPE.textSm, { color: c.hot ? C.amber : C.white }]}>{c.left}</Text>
-      <Text style={sand}>left in the feed</Text>
+      <Text style={sand}>left open for covers</Text>
     </View>
   ) },
   { key: "act", label: "", width: 160, align: "right", render: (c) => <Btn small kind={c.hot ? "primary" : "ghost"} label={c.act} onPress={() => toast.info(`${c.act}: ${c.name}`)} testID={`act-${c.name}`} /> },
@@ -77,7 +77,7 @@ export default function DesignGallery() {
         <Btn small label="Show a toast" onPress={() => toast.success("Cover placed")} testID="gallery-toast" />
       </View>
       <Chips>
-        {[["all", "All · 7"], ["call", "Ready to sell · 3"], ["give", "Give cover · 4"], ["today", "Leaving the feed within 24h · 1"]].map(([k, l]) => (
+        {[["all", "All · 7"], ["call", "Ready to sell · 3"], ["give", "Give cover · 4"], ["today", "Closing for covers within 24h · 1"]].map(([k, l]) => (
           <Chip key={k} label={l} on={chip === k} onPress={() => setChip(k)} />
         ))}
       </Chips>
@@ -97,12 +97,12 @@ export default function DesignGallery() {
       <Panel title="Tags, plates and callouts">
         <View style={s.tags}>
           <Tag label="New covers" /><Tag label="Closing" tone="amber" /><Tag label="Deal done" tone="green" />
-          <Tag label="Declined" tone="red" /><Tag label="Valuing" tone="dim" /><Tag label="Off the feed" tone="line" />
+          <Tag label="Declined" tone="red" /><Tag label="Valuing" tone="dim" /><Tag label="Covers closed" tone="line" />
         </View>
         <View style={s.tags}><Plate text="ND 123-456" /><Plate small text="CA 482-913" /></View>
-        <Callout lead="Leaves the live feed in 18h">Give your cover before it goes.</Callout>
+        <Callout lead="Covers close in 18h">Give your cover before it goes.</Callout>
         <Callout tone="ok" lead="Cover placed">The submitting dealer sees your number; other dealers never do.</Callout>
-        <Callout tone="dim" lead="What happens next">The car is in the live feed for the days you choose, and covers stay open until you record the outcome.</Callout>
+        <Callout tone="dim" lead="What happens next">The car is open for covers for the days you choose, and covers stay open until you record the outcome.</Callout>
       </Panel>
       <Panel title="Fields">
         <Labelled label="Email"><Field defaultValue="dealer@example.com" /></Labelled>
@@ -128,7 +128,7 @@ export default function DesignGallery() {
         <Btn kind="danger" block={!desk} label="Decline" onPress={() => setOpen(false)} style={desk && s.dlgBtn} />
         <Btn block={!desk} label="Cancel" onPress={() => setOpen(false)} style={desk && s.dlgBtn} />
       </>}>
-      <Text style={[TYPE.textMd, { color: C.sand }]}>It moves to Declined. You can still give a cover while it&apos;s in the live feed.</Text>
+      <Text style={[TYPE.textMd, { color: C.sand }]}>It moves to Declined. You can still give a cover while it&apos;s open for covers.</Text>
       <Btn kind="link" label="More options" onPress={() => setSure(true)} testID="gallery-more" />
       <Sheet open={sure} onClose={() => setSure(false)} title="Are you sure?" testID="gallery-inner"
         actions={<Btn block={!desk} label="Cancel" onPress={() => setSure(false)} style={desk && s.dlgBtn} />}>

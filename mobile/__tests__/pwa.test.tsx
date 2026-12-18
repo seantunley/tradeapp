@@ -182,6 +182,16 @@ describe("installable", () => {
     expect(Buffer.byteLength(html)).toBeLessThan(10_000);                                               // it exists to cover the bundle's load: keep it tiny
   });
 
+  test("Hold to pass suppresses iOS selection only on picker surfaces and their contents (#1341)", () => {
+    const html = fs.readFileSync(pub("index.html"), "utf8");
+    const target = ':is([data-testid="pick-area"], [data-testid^="make-row-"])';
+    const rule = html.replace(/\s+/g, " ").split(target + ", " + target + " * {")[1]?.split("}")[0];
+    expect(rule).toContain("-webkit-touch-callout: none");
+    expect(rule).toContain("-webkit-user-select: none");
+    expect(rule).toContain(" user-select: none");
+    expect(rule).toContain("-webkit-user-drag: none");
+  });
+
   test("the web polish ships in the page the build uses (app/+html.tsx was ignored by the single-page build)", () => {
     const html = fs.readFileSync(pub("index.html"), "utf8");
     expect(html).toContain('<style id="web-polish">');

@@ -56,6 +56,10 @@ export type Group = {
   missing: number;
   calls: number;
   rates: number[] | null;
+  seconds?: number;
+  active_seconds?: number;
+  paused_seconds?: number;
+  unclassified_seconds?: number;
 };
 type Past = {
   total: number;
@@ -207,6 +211,10 @@ export function csv(b: CostBook, prod: boolean, trial: boolean) {
       "Write 5m",
       "Write 1h",
       "Output",
+      "Voice seconds",
+      "Active seconds",
+      "Standby seconds",
+      "Unclassified seconds",
       "MTD API USD",
       "Equivalent API USD at 1x",
     ],
@@ -221,6 +229,10 @@ export function csv(b: CostBook, prod: boolean, trial: boolean) {
       g.write5,
       g.write60,
       g.output,
+      g.seconds ?? null,
+      g.active_seconds ?? null,
+      g.paused_seconds ?? null,
+      g.unclassified_seconds ?? null,
       g.actual,
       g.production,
     ]),

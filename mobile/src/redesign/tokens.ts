@@ -179,5 +179,5 @@ export function useDesk(): boolean {
   return isDesk(useWindowDimensions().width);
 }
 
-/** Easing and durations (DESIGN.md Motion). */
-export const MOTION = { ease: [0.16, 1, 0.3, 1] as const, state: 200, veil: 250, reveal: 300, sheet: 350, zoom: 600 } as const;
+/** Easing and durations (DESIGN.md Motion). `reveal`, `revealEase`: an opening section grows slowly on an even curve, so a press is plainly seen (owner, 18 Dec 2026, #1342; was 300 ms on `ease`). */
+export const MOTION = { ease: [0.16, 1, 0.3, 1] as const, revealEase: [0.45, 0, 0.2, 1] as const, state: 200, veil: 250, reveal: 600, sheet: 350, zoom: 600 } as const;

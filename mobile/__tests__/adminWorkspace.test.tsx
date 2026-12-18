@@ -58,7 +58,7 @@ describe("desktop admin workspace", () => {
     expect(screen.getByText("100%")).toBeTruthy();
     expect(screen.getByText("Cars without a TransUnion value")).toBeTruthy();
     expect(screen.getByText("Valuations to check")).toBeTruthy();
-    expect(screen.getByText("Out of the feed without an outcome")).toBeTruthy();
+    expect(screen.getByText("Covers closed without an outcome")).toBeTruthy();
     expect(screen.queryByTestId("overview-clear")).toBeNull();
     await fireEvent.press(screen.getByTestId("overview-task-no_outcome-go"));
     expect(vm.setQueueState).toHaveBeenLastCalledWith("no_outcome");

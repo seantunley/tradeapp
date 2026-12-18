@@ -508,7 +508,7 @@ const FIELD_WORDS: [RegExp, string][] = [
   [/^billing_/, "billing"], [/^(reports|report_orders|kredo_|outvin_|bimmer_|landrover_)/, "reports"],
   [/^(marked_panels|body_panels)/, "body panels"], [/^recondition/, "reconditioning"],
   [/(^condition|_condition$)/, "condition"], [/(^reference|_reference$)/, "reference"],
-  [/^(feed_days|cover_relisted_at)/, "days in the live feed"],
+  [/^(feed_days|cover_relisted_at)/, "days open for covers"],
   [/^(market_analysis|vehicle_insights|tyre_estimate)/, "market analysis"], [/^status$/, "status"],
 ];
 

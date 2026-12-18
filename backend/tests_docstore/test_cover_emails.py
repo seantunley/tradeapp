@@ -121,7 +121,7 @@ def test_feed_ending_email_goes_once_the_day_before_the_car_leaves_the_feed(monk
     none_due, first, again, restarted, switched_off = with_governance(monkeypatch, scenario)
     assert (none_due, first, again, restarted, switched_off) == (0, 1, 0, 0, 0)
     [m] = cap.messages
-    assert m.to == "b@example.com" and m.subject == "2020 VW Polo leaves the live feed soon"
+    assert m.to == "b@example.com" and m.subject == "2020 VW Polo closes for covers soon"
     assert "It has 1 active cover." in m.text and "stay valid" in m.text and " at " in m.text
     assert "https://app.tradeapp.example/vehicle/sub-b" in m.html and not [w for w in BANNED if w in m.text]
     assert "expire" not in m.text.lower()

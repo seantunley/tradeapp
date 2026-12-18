@@ -1,6 +1,6 @@
 /**
  * The body of a section that opens and closes (#1214). Opening, it grows from nothing to its own height and fades in
- * over MOTION.reveal on the design system's ease; closing, it shrinks and fades the same way, then is gone. Once open
+ * over MOTION.reveal on MOTION.revealEase; closing, it shrinks and fades the same way, then is gone. Once open
  * it takes its natural height, so content that arrives later still fits. With reduced motion it simply appears and goes.
  * `style` is the body's own (padding, gap): it is on the measured inner view.
  */
@@ -10,7 +10,7 @@ import { Animated, Easing, View, type LayoutChangeEvent, type StyleProp, type Vi
 import { MOTION } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
 
-const ease = Easing.bezier(...MOTION.ease);
+const ease = Easing.bezier(...MOTION.revealEase);
 
 export function Reveal({ open, style, children, testID }: {
   open: boolean; style?: StyleProp<ViewStyle>; children: React.ReactNode; testID?: string;

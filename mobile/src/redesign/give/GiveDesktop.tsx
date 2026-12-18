@@ -31,7 +31,7 @@ import { Recommendation } from "./Recommendation";
 import { autoName, type Saved } from "./useSaved";
 
 const sorts: Record<GiveSortKey, string> = {
-  left: "Feed deadline", car: "Vehicle", status: "Your status", trade: "Trade reference", retail: "Retail", ref: "Reference",
+  left: "Cover deadline", car: "Vehicle", status: "Your status", trade: "Trade reference", retail: "Retail", ref: "Reference",
   plate: "Plate", prov: "Province", km: "Mileage", source: "Source", covers: "Covers",
 };
 
@@ -73,7 +73,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
         <Recommendation car={c} g={g} />
       </CoverVehicle>}</CoverPicture>
     ) },
-    { key: "left", label: "Feed deadline", tip: FEED_TIP, minWidth: compact ? 92 : 108,
+    { key: "left", label: "Cover deadline", tip: FEED_TIP, minWidth: compact ? 92 : 108,
       render: c => <CoverDeadline until={c.open_until} ended={c.can_place_cover === false} now={now} clock /> },
     { key: "status", label: "Your status", minWidth: 96, flex: 1.23, render: c => {
       const tag = rowTag(c, g.savedOnly ? (c.declined_at ? "declined" : "waiting") : g.tab);
@@ -112,11 +112,11 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
               <Btn small kind="graphite" label="My picks" onPress={() => g.edit(true)} />
             ) : null}
             <Btn small kind="graphite" icon="refresh" label="Refresh" disabled={g.loading} onPress={g.reload} testID="give-refresh" />
-            <Btn small kind="graphite" icon="clock" label="Feed deadlines" onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />
+            <Btn small kind="graphite" icon="clock" label="Cover deadlines" onPress={() => setDeadlines(true)} testID="open-feed-deadlines" />
           </View>} />
         {searches ? (
             <View style={s.tools}>
-              <Btn small label="Live feed" icon="back" onPress={() => setSearches(false)} style={s.button} />
+              <Btn small label="All vehicles" icon="back" onPress={() => setSearches(false)} style={s.button} />
               <SaveSearch g={g} onPing={onPing} showChips={false} />
             </View>
         ) : (
@@ -160,7 +160,7 @@ export function GiveDesktop({ g, flash, onFlashX, onPing, openId, onSelect, rend
       </PageControls>
       {searches ? (
         <DTable label="Saved searches" testID="saved-searches-table" columns={savedColumns} rows={g.saved.rows} rowKey={search => search.id} onOpen={showSearch}
-          empty={<Empty text="No saved searches. Set filters in the live feed and save your search." />} />
+          empty={<Empty text="No saved searches. Set filters in Give cover and save your search." />} />
       ) : vehicleLayout.layout === "grid" ? (
             <VehicleBlocks label={label} rows={rows} rowKey={c => c.id} empty={empty} testID="give-blocks"
               openId={openId} renderOpen={renderOpen} renderBlock={c => {

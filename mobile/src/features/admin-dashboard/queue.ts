@@ -9,7 +9,7 @@ import { latestNoPrice } from "@/src/features/vehicle/tuAnswer";
 import type { AttentionReasons, QueueCounts, QueueState, Submission } from "./types";
 
 export const QUEUE_TABS: { value: QueueState; label: string }[] = [
-  { value: "live", label: "In the live feed" },
+  { value: "live", label: "Open for covers" },
   { value: "no_outcome", label: "No outcome yet" },
   { value: "done", label: "Deal done" },
   { value: "nodeal", label: "No deal" },
@@ -20,11 +20,11 @@ export const QUEUE_TABS: { value: QueueState; label: string }[] = [
 export const EMPTY_COUNTS: QueueCounts = { live: 0, no_outcome: 0, done: 0, nodeal: 0, archived: 0, attention: 0 };
 
 export const QUEUE_EMPTY: Record<QueueState, string> = {
-  live: "No cars are in the live feed.",
-  no_outcome: "Every car out of the feed has an outcome.",
+  live: "No cars are open for covers.",
+  no_outcome: "Every car closed for covers has an outcome.",
   done: "No deals recorded yet.",
   nodeal: "No cars recorded as no deal.",
-  archived: "The archive is empty. Cars move here 30 days after they are loaded, or later if their feed days run longer.",
+  archived: "The archive is empty. Cars move here 30 days after they are loaded, or later if their days open for covers run longer.",
   attention: "Nothing needs attention.",
 };
 
@@ -75,9 +75,9 @@ export function outcomeBadge(s: Submission): { label: string; tone: Tone } {
 export function feedCell(s: Submission): { live: true; label: string } | { live: false; label: string } {
   if (s.state === "live") {
     const until = dayMonth(s.feed_until);
-    return { live: true, label: until && until !== "—" ? "Until " + until : "In the feed" };
+    return { live: true, label: until && until !== "—" ? "Until " + until : "Open for covers" };
   }
-  return { live: false, label: "Out of the feed" };
+  return { live: false, label: "Covers closed" };
 }
 
 /** The Covers · highest column: how many covers, and the highest standing one. */
@@ -118,8 +118,8 @@ export function attentionTasks(reasons: AttentionReasons | null, counts: QueueCo
     return [
       { key: "attention" as const, count: counts.attention, tab: "attention" as QueueState, title: counts.attention === 1 ? "Car that needs attention" : "Cars that need attention",
         detail: "No current TransUnion value, or marked “Check valuation”, with no outcome yet." },
-      { key: "no_outcome" as const, count: counts.no_outcome, tab: "no_outcome" as QueueState, title: "Out of the feed without an outcome",
-        detail: "Their days in the live feed ended; the dealer has not recorded deal done or no deal." },
+      { key: "no_outcome" as const, count: counts.no_outcome, tab: "no_outcome" as QueueState, title: "Covers closed without an outcome",
+        detail: "Their days open for covers ended; the dealer has not recorded deal done or no deal." },
     ].filter((t) => t.count > 0);
   }
   const all: AttentionTask[] = [
@@ -127,8 +127,8 @@ export function attentionTasks(reasons: AttentionReasons | null, counts: QueueCo
       detail: "TransUnion has no current trade value for the car. Look it up again by VIN or M&M code on the car page." },
     { key: "check", count: reasons.check, tab: "attention", title: reasons.check === 1 ? "Valuation to check" : "Valuations to check",
       detail: "Marked “Check valuation” for the dealer, no outcome yet." },
-    { key: "no_outcome", count: counts.no_outcome, tab: "no_outcome", title: "Out of the feed without an outcome",
-      detail: "Their days in the live feed ended; the dealer has not recorded deal done or no deal." },
+    { key: "no_outcome", count: counts.no_outcome, tab: "no_outcome", title: "Covers closed without an outcome",
+      detail: "Their days open for covers ended; the dealer has not recorded deal done or no deal." },
   ];
   return all.filter((t) => t.count > 0);
 }

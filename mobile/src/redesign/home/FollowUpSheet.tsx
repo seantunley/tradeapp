@@ -16,7 +16,7 @@ export const labels = {
 };
 export type FollowUp = keyof typeof labels;
 const captions = {
-  gaps: "Each vehicle’s highest open cover compared with the amount you offered the customer.",
+  gaps: "Each vehicle’s highest cover compared with the amount you offered the customer.",
   waiting: "Open valuations with no cover received, longest wait first.",
   revisions: "Changes to prices on your vehicles today, newest first. Times are SAST.",
 };

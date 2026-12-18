@@ -1,0 +1,6 @@
+#!/bin/sh
+# Quick local check before every push (#1322). Enabled per clone with:  git config core.hooksPath .githooks
+# (relative, so each worktree runs its own branch's checks). A branch without the script is pushed unchecked.
+root=$(git rev-parse --show-toplevel) || exit 1
+[ -f "$root/scripts/prepush.sh" ] || exit 0
+exec sh "$root/scripts/prepush.sh"

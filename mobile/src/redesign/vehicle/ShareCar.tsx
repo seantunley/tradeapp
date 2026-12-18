@@ -129,7 +129,7 @@ export function ShareCar({ sub, sharer, open, onClose }: { sub: any; sharer: str
           {item("lock", "Give cover until they sign up", true)}
         </View>
       </View>
-      <Text style={s.hint}>The link expires 24 hours after you make it, or sooner if the car leaves the live feed.</Text>
+      <Text style={s.hint}>The link expires 24 hours after you make it, or sooner if the car closes for covers.</Text>
     </Sheet>
   );
 }

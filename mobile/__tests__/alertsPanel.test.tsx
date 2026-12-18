@@ -2,7 +2,7 @@
  *  car (app paths only); "Mark all read"; older pages; the badge count. Backend mocked. */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
 const mockCalls: { path: string; body?: string }[] = [];
 let mockPages: Record<string, any> = {};
@@ -70,6 +70,23 @@ describe("alert centre (#449)", () => {
     expect(mockCalls.find(c => c.path === "/api/alerts/read")?.body).toBe(JSON.stringify({ ids: ["New cover"] }));
     expect(mockPush).toHaveBeenCalledWith("/vehicle/s1");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  test("the phone panel clears the status bar and home bar; desktop is unchanged (#1336)", async () => {
+    const safeArea = require("react-native-safe-area-context");
+    const impl = safeArea.useSafeAreaInsets.getMockImplementation();  // the jest mock is itself a mock: put it back after
+    const spy = jest.spyOn(safeArea, "useSafeAreaInsets").mockReturnValue({ top: 47, bottom: 34, left: 0, right: 0 });
+    mockPages["/api/alerts"] = { items: [], unread: 0, next: null };
+    const view = await render(<AlertsPanel desk={false} left={0} onClose={() => undefined} onProfile={() => undefined} />);
+    await act(async () => {});
+    const phone = StyleSheet.flatten(screen.getByTestId("alerts-panel").props.style);
+    expect([phone.paddingTop, phone.paddingBottom]).toEqual([47, 34]);
+    await view.unmount();
+    await render(<AlertsPanel desk left={200} onClose={() => undefined} onProfile={() => undefined} />);
+    await act(async () => {});
+    const desk = StyleSheet.flatten(screen.getByTestId("alerts-panel").props.style);
+    expect([desk.paddingTop, desk.paddingBottom]).toEqual([undefined, undefined]);
+    spy.mockImplementation(impl);
   });
 
   test("mark all read, and the empty state", async () => {

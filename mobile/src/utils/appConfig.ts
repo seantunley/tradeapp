@@ -3,7 +3,7 @@
  */
 export const APP_CONFIG_TIMEOUT_MS = 8_000;
 type AppConfig = {
-  features?: { rewards?: boolean; trading_desk?: boolean; feed_days?: boolean; billing?: boolean };
+  features?: { rewards?: boolean; trading_desk?: boolean; feed_days?: boolean; billing?: boolean; guided_inspection?: boolean };
   min_app_version?: string;
   ios_store_url?: string;
   android_store_url?: string;

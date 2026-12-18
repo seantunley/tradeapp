@@ -9,7 +9,7 @@ import { SubmitRedesign } from "@/src/redesign/submit/SubmitRedesign";
 let mockVehicle: any;
 const mockCheck = jest.fn<() => Promise<string | null>>();
 const mockBack = jest.fn();
-jest.mock("expo-router", () => ({ useIsFocused: () => true, useRouter: () => ({ canGoBack: () => true, back: mockBack }) }));
+jest.mock("expo-router", () => ({ useIsFocused: () => true, useRouter: () => ({ canGoBack: () => true, back: mockBack }), useLocalSearchParams: () => ({}) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { role: "dealer" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({
   useActingDealership: () => null,

@@ -269,7 +269,7 @@ The existing `summary` and event pagination contracts stay unchanged.
 
 ### Deal log reads (#829, #1101)
 
-[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow.
+[`GET /api/submissions/{id}/deal-log`](../../backend/routes/deal_log.py) answers only a dealer who is a manager or a group manager, and only for a car their dealership owns (`owns(..., write=False)`). Anyone else gets 403, and a missing car gets 404. The client asks once, when the log is opened. On a computer that is the Deal log row at the foot of the car page's details block ([DealLog.tsx](../../mobile/src/redesign/vehicle/DealLog.tsx)); the phone car page has no entry point (#1107). The client hides the row from everyone else with the same rule, `canSeeDealLog`. Moving the entry point in #1101 left the route, its checks and what it records unchanged. The log is never polled. Tests: redesignDealLog and redesignDealLogRow. A change to a car's days reads "Open for covers until" with the new date ([deal_log.py](../../backend/core/deal_log.py) `list_until`; owner, 18 Dec 2026, #1339, was "In the live feed until").
 
 ### Admin queue states and a car's records (#1126)
 
@@ -1108,3 +1108,10 @@ The buyer directory and confirmation status require one dealership. A group mana
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Development inspection assistance · #1350 (PR #1349 in review)
+
+The development inspection routes in [inspection.py](../../backend/routes/inspection.py) require an active dealer acting in their own dealership and the dedicated server credential. `POST /api/inspection/voice` accepts bounded audio-only SDP; the response contains SDP, a session duration cap and opaque readiness ticket. `POST /api/inspection/voice/ready` accepts that ticket under the same identity, and returns 409 after expiry or mismatch. `POST /api/inspection/conditions` accepts bounded reviewed text and returns validated marks without writing the submission. `POST /api/inspection/photo/{slot}` accepts a bounded JPEG and returns advisory status/issue codes. Production returns unavailable, with no supplier call. See [Inspection assistance](../modules/inspection-assistance.md).
+
+
+Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.

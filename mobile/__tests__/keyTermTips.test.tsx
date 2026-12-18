@@ -101,7 +101,7 @@ describe("what each explanation says", () => {
     expect(FEED_TIP.text).toContain(`7, ${FEED_DAYS} or 21, or any number from 1 to ${MAX_FEED_DAYS}`);
     expect(FEED_TIP.text).toMatch(/chooses how many days/);
     expect(FEED_TIP.text).toMatch(/Sending it again after an edit starts the days again/);
-    expect(FEED_TIP.text).toMatch(/leaves the feed and takes no new covers/);
+    expect(FEED_TIP.text).toMatch(/closes for covers and takes no new ones/);
     expect(FEED_TIP.text).toMatch(/covers already given stay open until the outcome is recorded/);
     expect(FEED_TIP.text).not.toMatch(/\b14 days\b/); // the days are the dealer's, not a fixed 14
   });
@@ -120,7 +120,7 @@ describe("table headings (Give cover, Valuation History, Deal outcomes, My valua
         { key: "t", label: "Trade reference", tip: TRADE_TIP, sortValue: (r: any) => r.t, render: (r: any) => String(r.t) },
         { key: "r", label: "Retail", tip: RETAIL_TIP, align: "right", sortValue: (r: any) => r.r, render: (r: any) => String(r.r) },
         { key: "c", label: "Covers", tip: COVERS_TIP, render: () => "0" },
-        { key: "f", label: "Feed deadline", tip: FEED_TIP, render: () => "1d" },
+        { key: "f", label: "Cover deadline", tip: FEED_TIP, render: () => "1d" },
         { key: "v", label: "Recorded value", tip: VALUATION_TIP, render: () => "R 1" },
       ]} />);
     for (const tip of [TRADE_TIP, RETAIL_TIP, COVERS_TIP, FEED_TIP, VALUATION_TIP]) await opensOnPress(tip);
