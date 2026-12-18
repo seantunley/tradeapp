@@ -135,9 +135,14 @@ export function useHome(worklist = true) {
     });
     const [{ mineR, mine, ready, amounts }, queueR, standingR] = await Promise.all([
       owned,
-      // Share image keys with Give cover. Its personal ranking, visit and saved cars still need a fresh read.
-      agent ? readDealerList("/api/cover/submissions?worklist=1&window=40", "thumbnail", signal, "waiting") : null,
-      agent ? readDealerList("/api/cover/mine?window=40", "thumbnail", signal, "given") : null,
+      // Only Worklist needs full cards and shares thumbnail keys with Give Cover.
+      // A previous API ignores dashboard=1 and returns a compatible superset.
+      !agent ? null : worklist
+        ? readDealerList("/api/cover/submissions?worklist=1&window=40", "thumbnail", signal, "waiting")
+        : apiFetch("/api/cover/submissions?worklist=1&window=40&dashboard=1", { signal }),
+      !agent ? null : worklist
+        ? readDealerList("/api/cover/mine?window=40", "thumbnail", signal, "given")
+        : apiFetch("/api/cover/mine?window=40&dashboard=1", { signal }),
     ]);
     const core = { mine, queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };

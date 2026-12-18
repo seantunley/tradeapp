@@ -271,12 +271,13 @@ WindowSize = Annotated[int | None, Query(ge=1, le=60)]
 BrowseOptions = Annotated[cover_browse.Browse, Depends(cover_browse.Browse)]
 WindowStart = Annotated[int, Query(ge=0, le=2**31 - 1)]
 _WINDOW_FIELDS = {k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"}
-_THUMB_FIELDS = {"_id": 0, **dict.fromkeys((
-    "id", "thumbnail", "dealership_id", "status", "retracted", "resubmit_in_progress", "deal",
+_MEMBERSHIP_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "dealership_id", "status", "retracted", "resubmit_in_progress", "deal",
     "submitted_at", "created_at", "priced_at", "cover_relisted_at", "feed_days"), 1)}
+_THUMB_FIELDS = {**_MEMBERSHIP_FIELDS, "thumbnail": 1}
 
 
-async def _window_members(current, ids, tab, scope, *, pictures=False, first_picture=False):
+async def _window_members(current, ids, tab, scope, *, pictures=False, first_picture=False, dashboard=False):
     """Authorise requested IDs again. A cursor, a saved ID or a cache key never grants access."""
     ids = list(dict.fromkeys(i for i in ids if isinstance(i, str) and i and "\x00" not in i))
     if not ids:
@@ -287,7 +288,7 @@ async def _window_members(current, ids, tab, scope, *, pictures=False, first_pic
     offers = {c["submission_id"]: c for c in await db.cover_offers.find(mine, offer_fields).to_list(len(ids))}
     hidden = {d["submission_id"]: d.get("declined_at") for d in await db.cover_declines.find(
         mine, {"_id": 0, "submission_id": 1, "declined_at": 1}).to_list(len(ids))}
-    fields = _THUMB_FIELDS if pictures else _WINDOW_FIELDS
+    fields = _DASHBOARD_FIELDS if dashboard else _THUMB_FIELDS if pictures else _WINDOW_FIELDS
     # The indexed unique-ID reader rejects duplicate/ambiguous legacy records.
     async with docstore._acquire(await db.submissions._conn_pool()) as conn:
         requests = [{"submission_id": i} for i in ids]
@@ -327,6 +328,36 @@ async def _window_members(current, ids, tab, scope, *, pictures=False, first_pic
             visible.append(car)
             extras[sid] = extra
     return visible, extras
+
+
+def _plain_dashboard(browse):
+    # A mixed request must keep ordinary browsing semantics, including filters.
+    return not browse or (not browse.key and not browse.auto and not browse.since
+                          and browse.f == cover_browse.Filters())
+
+
+async def _dashboard_window(current, tab, size):
+    """The dashboard opens text-only detail lists. Worklist and Give Cover still use full cards."""
+    from core.deals import feed_until
+
+    scope = list(await dealership_scope(current) or [])
+    ids, meta = await cover_browse.page(
+        db, current, tab, 0, size, scope, cover_browse.Browse(), since=None, saved=[], reach=[],
+        picks=None, learned=None, dashboard=True)
+    cars, extras = await _window_members(current, ids, tab, scope, dashboard=True)
+    counts = await _standing_counts([s["id"] for s in cars]) if cars and tab == "waiting" else {}
+    rows = []
+    for car in cars:
+        sid = car["id"]
+        # Keep private disc data and dealership/eligibility inputs out of the public card.
+        identity = {k: car[k] for k in _DASHBOARD_IDENTITY if k in car}
+        if tab == "waiting":
+            identity["open_until"] = feed_until(car)
+        row = {**cover_view.for_cover_agent(identity), **_plate_for_cover(car), **extras[sid]}
+        if tab == "waiting":
+            row.update(can_place_cover=open_for_cover(car), open_cover_count=counts.get(sid, 0))
+        rows.append(row)
+    return {**meta, "submissions": rows}
 
 
 def _small_preview(value):
@@ -545,10 +576,11 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                  current: dict = Depends(require_pricing_agent), accept: str | None = Header(None),
                                  personal: bool = False, window: WindowSize = None,
                                  start: WindowStart = 0, saved_only: bool = False, browse: BrowseOptions = None,
-                                 first_picture: bool = False):
+                                 first_picture: bool = False, dashboard: bool = False):
     """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
     With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap.
     `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
+    `dashboard=1` with worklist and a plain first window returns only rows, truncation and version.
 
     """
     version = await live_changes.read_version(current)
@@ -572,6 +604,9 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                        learned=learned, mark_redo=True, version=version)
         result["picks"] = picks
         result["learning"] = learning
+    elif (dashboard and window and worklist and not start and not visit and not saved_only
+          and not first_picture and _plain_dashboard(browse)):
+        result = await _dashboard_window(current, "waiting", window)
     elif window:
         result = await _window(current, "waiting", window, start, visit=visit, saved_only=saved_only, browse=browse)
     else:
@@ -1105,6 +1140,8 @@ def _agent_label(agent: dict) -> str:
 _ACTIVITY_IDENTITY = ("id", "reference", "make_name", "model_name", "derivative_name",
                       "year_registered", "year_of_production", "mileage")
 _ACTIVITY_CAR = {"_id": 0, **dict.fromkeys((*_ACTIVITY_IDENTITY, *PLATE_INPUT_FIELDS), 1)}
+_DASHBOARD_IDENTITY = (*_ACTIVITY_IDENTITY, "vin", "created_at", "submitted_at")
+_DASHBOARD_FIELDS = {**_MEMBERSHIP_FIELDS, **_ACTIVITY_CAR, "vin": 1}
 _ACTIVITY_OFFER = {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "created_at": 1}
 
 
@@ -1164,7 +1201,7 @@ def _activity_cards(cars: list) -> dict:
 async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
                                  current: dict = Depends(require_pricing_agent), activity: bool = False,
                                  accept: str | None = Header(None), window: WindowSize = None,
-                                 start: WindowStart = 0, browse: BrowseOptions = None):
+                                 start: WindowStart = 0, browse: BrowseOptions = None, dashboard: bool = False):
     """List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with
     no status) on a car whose deal is still open (core.deals.deal_open: no outcome recorded, not retracted, archived
     or re-submitting). Not the 14-day feed window: a standing cover stays after day 14 (#454). A declined one is back
@@ -1193,6 +1230,8 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
             reuse_thumbnails(page_out, "thumbnail", accept, current["id"])
         return {"submissions": page_out, "page": page, "limit": limit, "has_more": len(rows) > limit, "truncated": False,
                 "change_version": version}
+    if dashboard and window and not start and not activity and _plain_dashboard(browse):
+        return {**await _dashboard_window(current, "given", window), "change_version": version}
     if window:
         return {**await _window(current, "given", window, start, browse=browse), "change_version": version}
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
