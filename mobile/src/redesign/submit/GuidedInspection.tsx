@@ -125,6 +125,28 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       voice.current.photoUpdate(text);
     }
   }, [status, stage, photoKey, photoState, next]);
+  async function resumePicker() {
+    const flight = photoFlight.current;
+    if (!flight || !flight.settled || flight.resuming || flight.signal.aborted || !current() || document.visibilityState !== "visible") return;
+    flight.resuming = true;
+    const conn = flight.conn;
+    try {
+      if (conn && conn === voice.current && !conn.isClosed()) {
+        const ok = await conn.resumeAfterPhoto();
+        if (photoFlight.current !== flight || flight.signal.aborted || !current()) return;
+        if (ok && conn === voice.current && !conn.isClosed() && document.visibilityState === "visible") {
+          stopIntent.current = "none"; lastPhotoUpdate.current = "";
+          setStatus("listening"); setMessage("");
+        } else if (conn === voice.current && !conn.isClosed()) {
+          stopIntent.current = "pause"; setStatus("ending"); conn.stop();
+        }
+      }
+    } finally {
+      if (photoFlight.current === flight && !flight.signal.aborted && current()) {
+        photoFlight.current = null; setPicking(false);
+      }
+    }
+  }
   useEffect(() => {
     if (abort.current.signal.aborted) abort.current = new AbortController();
     const cancel = () => { photoFlight.current = null; voice.current?.stop(); abort.current.abort(); voice.current?.close(); voice.current = null; };
@@ -232,28 +254,6 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       if (current() && !signal.aborted) { setStatus("idle"); setMessage(voiceFailureMessage(error)); setPlaybackBlocked(false); }
     } finally { if (!signal.aborted && current()) { lock.current = false; setBusy(false); } }
   };
-  async function resumePicker() {
-    const flight = photoFlight.current;
-    if (!flight || !flight.settled || flight.resuming || flight.signal.aborted || !current() || document.visibilityState !== "visible") return;
-    flight.resuming = true;
-    const conn = flight.conn;
-    try {
-      if (conn && conn === voice.current && !conn.isClosed()) {
-        const ok = await conn.resumeAfterPhoto();
-        if (photoFlight.current !== flight || flight.signal.aborted || !current()) return;
-        if (ok && conn === voice.current && !conn.isClosed() && document.visibilityState === "visible") {
-          stopIntent.current = "none"; lastPhotoUpdate.current = "";
-          setStatus("listening"); setMessage("");
-        } else if (conn === voice.current && !conn.isClosed()) {
-          stopIntent.current = "pause"; setStatus("ending"); conn.stop();
-        }
-      }
-    } finally {
-      if (photoFlight.current === flight && !flight.signal.aborted && current()) {
-        photoFlight.current = null; setPicking(false);
-      }
-    }
-  }
   const pickGuidedPhoto = async (key: PhotoKey, source: "camera" | "gallery") => {
     if (photoFlight.current || !current() || lock.current || nextRef.current?.key !== key) return;
     const conn = voice.current;
