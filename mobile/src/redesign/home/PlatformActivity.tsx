@@ -42,7 +42,23 @@ function ActivityLight({ ready, failed }: { ready: boolean; failed: boolean }) {
   );
 }
 
+// Start once with the other Home reads, even while the opening mark is visible.
+export function usePlatformFeed() {
+  return useScopedLoad<Feed>(async signal => {
+    const feed = await apiFetch(`/api/dealer/recent-submissions-ticker?today=true&limit=${limit}`, { signal });
+    const server = Date.parse(feed?.server_time ?? "");
+    return { ...feed, clockOffset: Number.isFinite(server) ? server - Date.now() : 0 };
+  }, { clearOnDenied: true, watch: !manualMonitoring(), channel: "activity_version", versionOf: feed => feed.change_version });
+}
+
 export function PlatformActivity({ onOpenDetails }: { onOpenDetails?: () => void }) {
+  const feed = usePlatformFeed();
+  return <ActivityStrip feed={feed} onOpenDetails={onOpenDetails} />;
+}
+
+export function ActivityStrip({ feed, onOpenDetails }: {
+  feed: ReturnType<typeof usePlatformFeed>; onOpenDetails?: () => void;
+}) {
   const router = useRouter();
   const wide = useDesk();
   const reduce = useReduceMotion();
@@ -54,11 +70,7 @@ export function PlatformActivity({ onOpenDetails }: { onOpenDetails?: () => void
   const manual = manualMonitoring();
   const [index, setIndex] = useState(0);
   const [opacity] = useState(() => new Animated.Value(1));
-  const { data, error, reload } = useScopedLoad<Feed>(async signal => {
-    const feed = await apiFetch(`/api/dealer/recent-submissions-ticker?today=true&limit=${limit}`, { signal });
-    const server = Date.parse(feed?.server_time ?? "");
-    return { ...feed, clockOffset: Number.isFinite(server) ? server - Date.now() : 0 };
-  }, { clearOnDenied: true, watch: !manual, channel: "activity_version", versionOf: feed => feed.change_version });
+  const { data, error, reload } = feed;
   const offset = data?.clockOffset ?? 0;
   const [day, setDay] = useState(() => sastDay(Date.now()));
   useFocusEffect(useCallback(() => {
@@ -102,8 +114,11 @@ export function PlatformActivity({ onOpenDetails }: { onOpenDetails?: () => void
   const entry = entries[index % Math.max(count, 1)];
   const fallback = error ? "Activity could not be refreshed." : today ? "No activity yet today." : "Checking today’s activity…";
   const line = error ? fallback : entry ? message(entry) : covers ? summary : fallback;
+  const previousLine = React.useRef(line);
   useEffect(() => {
-    if (reduce) { opacity.setValue(1); return; }
+    const unchanged = previousLine.current === line;
+    previousLine.current = line;
+    if (reduce || unchanged) { opacity.setValue(1); return; }
     opacity.setValue(0.3);
     const fade = Animated.timing(opacity, { toValue: 1, duration: 220, useNativeDriver: Platform.OS !== "web" });
     fade.start();

@@ -1,7 +1,7 @@
 /**
  * One large photo out of a set, stepped through with arrows (#943). The photo on show stays until the next one has
  * loaded, so no empty block appears between two. Only this vehicle's display slots stay mounted.
- * The first phone warmup waits for the visible image. Browsing on fast connections can then warm two.
+ * A phone can request one neighbour with the visible image and a second after the first step.
  *
  * A photo is always named for what is on screen, never for what was asked for: `onState` says "loading" while another
  * photo still stands in, so the screen's own caption can say so too. A photo that fails says so and offers Try again;
@@ -24,10 +24,10 @@ const without = (list: string[], uri: string) => list.filter(known => known !== 
 const including = (list: string[], uri: string) => (list.includes(uri) ? list : [...list, uri]);
 
 /** Hover warms one. A completed step allows the faster two-photo window. */
-export function photoAhead(uris: (string | null | undefined)[], at: number, direction: number, stepped: boolean, warmFirst = false) {
+export function photoAhead(uris: (string | null | undefined)[], at: number, direction: number, stepped: boolean, warmFirst = false, phone = false) {
   const web = Platform.OS === "web" && typeof navigator !== "undefined";
   const connection = web ? (navigator as Navigator & { connection?: PhotoNetwork }).connection : undefined;
-  return photoPlan(uris, at, direction, stepped, web, connection, warmFirst);
+  return photoPlan(uris, at, direction, stepped, web, connection, warmFirst, phone);
 }
 
 export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
@@ -37,9 +37,13 @@ export function PhotoFailed({ onRetry }: { onRetry: () => void }) {
   </View>;
 }
 
-export function PhotoStage({ photos, photo, next, later, visible = true, label, resizeMode = "cover", onLoad, onState, testID, renderCounter }: {
+export function PhotoStage({ photos, photo, next, later, visible = true, poster, pendingCue, label, resizeMode = "cover", onLoad, onState, onPrevious, testID, renderCounter }: {
   /** This vehicle's photos: one kept from before is only ever shown while it is still in this list. */
   photos: (string | null | undefined)[]; photo?: string | null; next?: string; later?: string; visible?: boolean; label?: string;
+  /** The opening's inline thumbnail bridges the first decode, even if the user steps early. */
+  poster?: string | null;
+  pendingCue?: React.ReactNode;
+  onPrevious?: (uri?: string) => void;
   renderCounter?: (previous?: string) => React.ReactNode;
   resizeMode?: Mode | ((uri: string) => Mode); onLoad?: (uri: string, width?: number, height?: number) => void; onState?: (state: StageState) => void; testID?: string;
 }) {
@@ -74,24 +78,34 @@ export function PhotoStage({ photos, photo, next, later, visible = true, label, 
   const broken = !!photo && failed.includes(photo);
   usePhotoWait(visible ? photo : null, ready, broken, photo ? tries[photo] ?? 0 : 0);
   const standIn = photo && !broken && !loaded.includes(photo) && last && last.uri !== photo && photos.includes(last.uri) ? last : null;
+  const preview = !ready && !broken && !standIn && photo && keep(photo) && poster ? poster : null;
   const shown = standIn?.uri ?? photo;
-  const state: StageState = broken ? "failed" : standIn ? "loading" : "ready";
+  const previous = standIn?.uri ?? (preview && photos[0] !== photo ? photos[0] ?? undefined : undefined);
+  const state: StageState = broken ? "failed" : previous ? "loading" : "ready";
+  useLayoutEffect(() => { onPrevious?.(previous); }, [previous, onPrevious]);
   useLayoutEffect(() => { onState?.(state); }, [state, onState]); // before paint: the caption never names the wrong photo
 
   return <>
+    {preview ? <Image source={{ uri: preview }} defaultSource={{ uri: preview }} resizeMode="contain" fadeDuration={0}
+      accessibilityLabel={photo === photos[0] && label ? label : "Vehicle thumbnail"} style={StyleSheet.absoluteFill} testID="gallery-opening-thumbnail" /> : null}
     {asked.filter(uri => photos.includes(uri) && !failed.includes(uri)).map(uri => (
-      <Image key={`${uri}#${tries[uri] ?? 0}`} source={{ uri }} fadeDuration={0} style={[StyleSheet.absoluteFill, { opacity: uri === shown ? 1 : 0 }]}
+      <Image key={`${uri}#${tries[uri] ?? 0}`} source={{ uri }} fadeDuration={0} style={[StyleSheet.absoluteFill, { opacity: !preview && uri === shown ? 1 : 0 }]}
         resizeMode={typeof resizeMode === "function" ? resizeMode(uri) : resizeMode}
         onLoad={event => {
           const source = event?.nativeEvent?.source;
           setLoaded(known => including(known, uri));
-          onLoad?.(uri, source?.width, source?.height);
+          // On web the decoded HTML image is the event target. Reuse it instead of
+          // asking Image.getSize to fetch the same protected display copy again.
+          const decoded = Platform.OS === "web" ? (event?.nativeEvent as unknown as
+            { target?: { naturalWidth?: number; naturalHeight?: number } } | undefined)?.target : undefined;
+          onLoad?.(uri, source?.width || decoded?.naturalWidth, source?.height || decoded?.naturalHeight);
         }}
         onError={() => setFailed(known => including(known, uri))}
-        {...(uri === shown ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
+        {...(uri === shown && !preview ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
     ))}
-    {broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
-    {renderCounter?.(standIn?.uri)}
+    {visible && broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
+    {renderCounter?.(previous)}
+    {visible && photo && keep(photo) && !ready && !broken ? pendingCue : null}
   </>;
 }
 
