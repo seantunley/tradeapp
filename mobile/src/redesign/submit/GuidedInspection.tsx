@@ -15,7 +15,6 @@ import { TYPE, body } from "../fonts";
 import { NavIcon, type IconName } from "../NavIcon";
 
 const MINT = HOME.surfaces.mint[0];
-const LIGHT = "#CEFFE3";
 type Status = VoiceStatus | "idle" | "ending";
 const STARTING = new Set<Status>(["permission", "connecting", "waiting"]);
 const STATUS_TEXT: Record<Status,string> = {
@@ -105,8 +104,8 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       }
     };
     const unsub = subscribeAuthGeneration(changed);
-    document.addEventListener("visibilitychange", hidden);
-    return () => { cancel(); unsub(); document.removeEventListener("visibilitychange", hidden); };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", hidden);
+    return () => { cancel(); unsub(); if (typeof document !== "undefined") document.removeEventListener("visibilitychange", hidden); };
   }, []);
   const checkAvailability = () => {
     setAvailability("loading");

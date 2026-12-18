@@ -51,6 +51,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   let dc: RTCDataChannel | undefined;
   let closed = false, finalized = false, listening = false, acknowledging = false, stopping = false;
   let ticket: string | undefined;
+  let terminalMessage: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const cleanup = () => {
@@ -65,8 +66,9 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const ended = (message?: string) => {
     if (closed) return;
     const status = finalized ? "ended" : "unconfirmed";
+    terminalMessage = message ?? (!listening ? "Voice connection did not become ready. Try again or continue manually." : undefined);
     cleanup();
-    onStatus(status, message ?? (!listening ? "Voice connection did not become ready. Try again or continue manually." : undefined));
+    onStatus(status, terminalMessage);
   };
   const stop = () => {
     if (closed || stopping) return;
@@ -151,5 +153,5 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
     deadline = setTimeout(stop, 295_000);
     return { stop, close: cleanup, isClosed: () => closed, resumeAudio };
-  } catch (error) { cleanup(); throw error; }
+  } catch (error) { cleanup(); throw terminalMessage ? new VoiceStartupError(terminalMessage) : error; }
 }
