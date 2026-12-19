@@ -4,9 +4,12 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, Text
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Defs, Ellipse, G, LinearGradient as ArtGradient, Path, Rect, Stop } from "react-native-svg";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
-import { INSPECTION_STAGES, nextRequiredPhoto, PHOTO_GUIDANCE, validateInspectionResult, mergeReviewedInspectionMarks, formatInspectionConversation, requestsPhoto, INSPECTION_TRANSCRIPT_MAX, type InspectionFragment, emptyInspectionCoverage, inspectionResumeContext, inspectionPartName, readInspectionCues, updateSpokenFindings, type InspectionSectionState } from "@/src/features/submit/guidedInspection";
+import { INSPECTION_STAGES, nextRequiredPhoto, PHOTO_GUIDANCE, validateInspectionResult, mergeReviewedInspectionMarks, formatInspectionConversation, requestsPhoto, INSPECTION_TRANSCRIPT_MAX, type InspectionFragment, emptyInspectionCoverage, inspectionResumeContext, inspectionPartName, readInspectionCues, updateSpokenFindings, type InspectionSectionState, type InspectionMode } from "@/src/features/submit/guidedInspection";
 import { panelText, panelCostTotal, photoSlots, statesFor, PHOTO_ORDER, type MarkedPanel, type PhotoKey } from "@/src/features/submit/options";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { useAuth } from "@/src/context/AuthContext";
+import { useInspectionMode } from "@/src/features/submit/inspectionModePreference";
+import { InspectionModeOptions, INSPECTION_MODE_LABELS } from "./InspectionModeOptions";
 import { readAppConfig } from "@/src/utils/appConfig";
 import { apiFetch } from "@/src/api";
 import { connectInspectionVoice, voiceFailureMessage, type VoiceConnection, type VoiceStatus } from "@/src/features/submit/inspectionVoice";
@@ -74,6 +77,12 @@ function GuideButton({ label, onPress, disabled = false, primary = false, icon, 
 }
 
 export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
+  const { user } = useAuth();
+  const preference = useInspectionMode(user?.id);
+  // Freeze the selected personality for the lifetime of a connection; preferences never restart voice.
+  const [sessionMode, setSessionMode] = useState<InspectionMode | null>(null);
+  const mode = sessionMode ?? preference.mode;
+  const isGuided = mode === "guided";
   const [stage, setStage] = useState<number | null>(null);
   const [coverage, setCoverage] = useState<InspectionSectionState[]>(emptyInspectionCoverage);
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -146,7 +155,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const photoKey = next?.key;
   const photoState = nextCheck?.status;
   useEffect(() => {
-    if (status !== "listening" || stage !== INSPECTION_STAGES.length - 1 || picking || busy || !voice.current) return;
+    if (!isGuided || status !== "listening" || stage !== INSPECTION_STAGES.length - 1 || picking || busy || !voice.current) return;
     const label = next?.label ?? "";
     const signature = (photoKey ?? "complete") + ":" + (photoState ?? "ready");
     if (lastPhotoUpdate.current === signature) return;
@@ -173,7 +182,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         ? "The next required photo is " + label + ". Request that view only and wait for app confirmation."
         : "All six required photographs are present. Do not ask for another required photo.");
     }
-  }, [status, stage, photoKey, photoState, next, picking, busy, vm.photos]);
+  }, [isGuided, status, stage, photoKey, photoState, next, picking, busy, vm.photos]);
   async function resumePicker() {
     const flight = photoFlight.current;
     if (!flight || !flight.settled || flight.resuming || flight.signal.aborted || !current() || document.visibilityState !== "visible") return;
@@ -201,7 +210,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     if (abort.current.signal.aborted) abort.current = new AbortController();
     const cancel = () => { photoFlight.current = null; voice.current?.stop(); abort.current.abort(); voice.current?.close(); voice.current = null; };
     const changed = () => {
-      cancel(); lock.current = false; setBusy(false); setStage(null); setStatus("idle");
+      cancel(); lock.current = false; setBusy(false); setStage(null); setStatus("idle"); setSessionMode(null);
       photoAttempt.current = null;
       stageRef.current = 0; coverageRef.current = emptyInspectionCoverage(); cueTail.current = ""; offeredDamage.current.clear(); manualResume.current = false; breakPaused.current = false;
       setCoverage(emptyInspectionCoverage()); setCoverageOpen(false); setSpokenMarks([]); setFindingsOpen(false);
@@ -223,7 +232,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         setStatus("ending"); voice.current.stop();
       } else if (lock.current) {
         cancel(); abort.current = new AbortController(); lock.current = false;
-        setPicking(false); setBusy(false); setStatus("idle"); setMessage("Voice paused when the app went into the background. Start again when ready.");
+        setPicking(false); setBusy(false); setStatus("idle"); setSessionMode(null); setMessage("Voice paused when the app went into the background. Start again when ready.");
       }
     };
     const unsub = subscribeAuthGeneration(changed);
@@ -242,14 +251,14 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const open = () => {
     abort.current.abort(); abort.current = new AbortController();
     session.current = authGeneration(); form.current = vm.formEpoch.current;
-    setStage(stageRef.current); setStatus("idle"); setMessage(""); setTranscriptOpen(false);
+    setStage(stageRef.current); setStatus("idle"); setMessage(""); setTranscriptOpen(false); setSessionMode(null);
     checkAvailability();
   };
   const close = () => {
     if (voice.current) { stopIntent.current = "review"; setStatus("ending"); voice.current.stop(); return; }
     if (preparing || lock.current) { setMessage("Please finish or cancel the current inspection action first."); return; }
     // Collapse the guide, but retain the observations and proposals for this form.
-    setPhotoOpen(false); setDamagePanel(null); setStage(null); setStatus("idle"); setPlaybackBlocked(false);
+    setPhotoOpen(false); setDamagePanel(null); setStage(null); setStatus("idle"); setPlaybackBlocked(false); setSessionMode(null);
   };
   const noteCoverage = (index: number, outcome: InspectionSectionState) => {
     if (index < 0 || index >= 5) return;
@@ -271,8 +280,14 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const startVoice = async () => {
     if (lock.current || photoFlight.current || voice.current || extraction.current) { setMessage("An inspection action is already running. Please wait or cancel it."); return; }
     if (!current()) { setMessage("This inspection changed. Close and reopen the guide."); return; }
-    if (availability !== "enabled") { setMessage("Voice guidance is not available. Continue manually."); return; }
+    if (availability !== "enabled") { setMessage("Voice assistance is not available. Continue manually."); return; }
+    if (!preference.ready || preference.saving) return;
     if (overflow.current) { setMessage("Your observations are at the review limit. Apply or correct them before starting again."); return; }
+    const selectedMode = mode;
+    const guidedSession = selectedMode === "guided";
+    setSessionMode(selectedMode);
+    // A guided reconnect from a photo sheet must keep that sheet open.
+    if (!guidedSession) { setPhotoOpen(false); setDamagePanel(null); }
     lock.current = true; setBusy(true); setStatus("permission"); setMessage(""); setPlaybackBlocked(false);
     voiceSequence.current += 1; guideTail.current = ""; cueTail.current = ""; lastPhotoUpdate.current = ""; photoCue.current = ""; stopIntent.current = "none";
     offeredDamage.current.clear(); setSummaryRequested(false); setSummaryReady(false);
@@ -284,7 +299,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         if (speaker === "guide") {
           guideTail.current = (guideTail.current + delta).slice(-1200);
           setGuide(guideTail.current);
-          const parsed = readInspectionCues(cueTail.current, delta);
+          const parsed = guidedSession ? readInspectionCues(cueTail.current, delta) : { tail: "", cues: [] };
           cueTail.current = parsed.tail;
           for (const cue of parsed.cues) {
             if (cue.kind === "stage") goSection(cue.stage, undefined, true);
@@ -297,7 +312,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
             }
           }
           const slot = nextRef.current;
-          if (slot && photoCue.current !== slot.key && requestsPhoto(guideTail.current, slot.key)) {
+          if (guidedSession && slot && photoCue.current !== slot.key && requestsPhoto(guideTail.current, slot.key)) {
             photoCue.current = slot.key; goSection(INSPECTION_STAGES.length - 1, undefined, true);
           }
         }
@@ -325,20 +340,22 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
           stopIntent.current = "none";
           if (intent === "review" && transcriptRef.current.trim() && (editedPrefix.current.trim() || fragments.current.some(f => f.speaker === "dealer" && f.delta.trim())))
             void prepareObservations(transcriptRef.current, false);
-          else if (intent === "pause") setMessage(wasBreakPaused ? "Your paused voice session ended. Observations are retained; resume the guide when ready." : photoFlight.current?.conn ? "Your phone closed the voice connection during photo capture. Your inspection is retained; resume voice here if needed." : "Voice paused for your phone activity. Observations are retained. Continue taking photos, then finish and review.");
+          else if (intent === "pause") setMessage(wasBreakPaused ? "Your paused voice session ended. Observations are retained; resume the guide when ready." : photoFlight.current?.conn ? "Your phone closed the voice connection during photo capture. Your inspection is retained; resume voice here if needed." : guidedSession ? "Voice paused for your phone activity. Observations are retained. Continue taking photos, then finish and review." : "Voice paused. Your notes are retained; resume listening or review them when ready.");
           else if (transcriptRef.current.trim()) setMessage("Voice stopped. Your observations are retained; prepare them for review when ready.");
         }
       }, blocked => { if (!signal.aborted && current()) setPlaybackBlocked(blocked); },
-      transcriptRef.current.trim() ? inspectionResumeContext(transcriptRef.current, stageRef.current, coverageRef.current, nextRef.current?.key ?? null) : undefined);
+      transcriptRef.current.trim() ? inspectionResumeContext(transcriptRef.current, stageRef.current, coverageRef.current, guidedSession ? nextRef.current?.key ?? null : null) : undefined, selectedMode);
       if (!current() || signal.aborted) { conn.stop(); conn.close(); }
       else if (!conn.isClosed()) {
         voice.current = conn;
         if (overflow.current) { setStatus("ending"); conn.stop(); }
-        else if (nextRef.current) conn.photoUpdate("The next required photograph, when the dealer reaches photos, is " + nextRef.current.label + ".");
-        else conn.photoUpdate("All required photo slots already contain photographs.");
+        else if (guidedSession) {
+          if (nextRef.current) conn.photoUpdate("The next required photograph, when the dealer reaches photos, is " + nextRef.current.label + ".");
+          else conn.photoUpdate("All required photo slots already contain photographs.");
+        }
       }
     } catch (error) {
-      if (current() && !signal.aborted) { setStatus("idle"); setMessage(voiceFailureMessage(error)); setPlaybackBlocked(false); }
+      if (current() && !signal.aborted) { setStatus("idle"); setMessage(voiceFailureMessage(error)); setPlaybackBlocked(false); setSessionMode(null); }
     } finally { if (!signal.aborted && current()) { lock.current = false; setBusy(false); } }
   };
   const runGuidedPicker = async (action: () => Promise<void>) => {
@@ -409,25 +426,25 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       if (ok && document.visibilityState === "visible" && !conn.isClosed()) {
         breakPaused.current = false;
         stopIntent.current = "none"; setStatus("listening"); setMessage("");
-        conn.photoUpdate("The dealer resumed the inspection. Continue " + INSPECTION_STAGES[stageRef.current].title + ".");
+        conn.photoUpdate(isGuided ? "The dealer resumed the inspection. Continue " + INSPECTION_STAGES[stageRef.current].title + "." : "The dealer resumed. Listen and acknowledge briefly without asking questions.");
       } else { stopIntent.current = "pause"; setStatus("ending"); conn.stop(); }
     } finally { if (!signal.aborted) manualResume.current = false; }
   };
   const requestSummary = () => {
-    if (!voice.current || !current() || status !== "listening" || summaryRequested) return;
+    if (!isGuided || !voice.current || !current() || status !== "listening" || summaryRequested) return;
     const outstanding = coverageRef.current.flatMap((item, i) => item === "reviewed" ? [] : [INSPECTION_STAGES[i].title]);
     const photo = nextRef.current;
     voice.current.photoUpdate("Give a brief spoken recap of actual dealer-reported defects, costs and corrections. " +
       "Not reviewed: " + (outstanding.join(", ") || "none") + ". " +
       (photo ? "Required photos remain." : "All required photos present.") + " End with Ready for your review. Do not claim saved.");
-    setSummaryRequested(true); setSummaryReady(false); setCoverageOpen(true);
+    setSummaryRequested(true); setSummaryReady(false); if (isGuided) setCoverageOpen(true);
     setMessage("Listen to the recap, then end voice to prepare the report.");
   };
   const endVoice = () => {
     if (voice.current) { stopIntent.current = "review"; setStatus("ending"); voice.current.stop(); }
     else {
       abort.current.abort(); abort.current = new AbortController(); lock.current = false;
-      setStatus("idle"); setBusy(false); setPlaybackBlocked(false); setMessage("Connection cancelled. You can start again.");
+      setStatus("idle"); setBusy(false); setPlaybackBlocked(false); setSessionMode(null); setMessage("Connection cancelled. You can start again.");
     }
   };
   async function prepareObservations(text: string, explicit: boolean) {
@@ -480,6 +497,14 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const starting = STARTING.has(status);
   const active = starting || status === "listening" || status === "photo-paused" || status === "paused";
   const ending = status === "ending";
+  const modeLocked = active || ending || busy || preparing || picking;
+  const changeMode = (nextMode: InspectionMode) => {
+    if (modeLocked || lock.current || extraction.current || photoFlight.current || voice.current) return;
+    preference.select(nextMode); setPhotoOpen(false); setDamagePanel(null);
+    setSummaryRequested(false); setSummaryReady(false); setSessionMode(null);
+  };
+  const modeOptions = <InspectionModeOptions mode={mode} onChange={changeMode} disabled={!preference.ready || modeLocked}
+    saving={preference.saving} saveError={preference.saveError} />;
   return <View style={s.card} testID="guided-inspection">
     <LinearGradient colors={["#29473F", "#1E2C2D", "#141C20"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} pointerEvents="none" />
     <View style={s.accent} pointerEvents="none" />
@@ -487,14 +512,17 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       <View style={s.hero}>
         <ScanArt />
         <View style={s.heroCopy}>
-          <View style={s.badge}><View style={s.dot} /><Text style={s.badgeText}>GUIDED INSPECTION</Text></View>
-          <Text style={s.heroTitle}>Walk it. Check it.</Text>
-          <Text style={s.sub}>A guided walkthrough of your vehicle’s condition and photos.</Text>
+          <View style={s.badge}><View style={s.dot} /><Text style={s.badgeText}>INSPECTION ASSISTANT</Text></View>
+          <Text style={s.heroTitle}>{isGuided ? "Walk it. Check it." : "You talk. I take notes."}</Text>
+          <Text style={s.sub}>{isGuided ? "A conversational walkthrough of your vehicle’s condition and photos." : "Describe what you notice. Your assistant listens and prepares your findings."}</Text>
         </View>
       </View>
-      <GuideButton primary icon="camera" label={transcript ? "Resume guided inspection" : "Start live guided inspection"} onPress={open} testID="inspection-open" />
-      <Text style={s.hint}>Optional voice guidance · You stay in control</Text>
+      {modeOptions}
+      <GuideButton primary icon="camera" label={transcript ? "Resume inspection" : isGuided ? "Start guided inspection" : "Start note-taking"} onPress={open} disabled={!preference.ready || preference.saving} testID="inspection-open" />
+      <Text style={s.hint}>Optional voice assistance · You stay in control</Text>
     </> : <>
+      {!modeLocked ? modeOptions : <Text style={s.badgeText}>{INSPECTION_MODE_LABELS[mode].toUpperCase()} · End voice to switch</Text>}
+      {isGuided ? <>
       <View style={s.sectionHead}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.badgeText}>GUIDED INSPECTION · {stage + 1} OF {INSPECTION_STAGES.length}</Text>
@@ -522,33 +550,38 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         </Pressable>)}
         <Text style={s.hint}>Walkthrough progress only. A reviewed section is not a declaration that the vehicle has no faults.</Text>
       </View> : null}
+      </> : <View style={s.sectionHead} testID="inspection-note-taker">
+        <View style={s.iconDisc}><NavIcon name="chat" size={24} color={MINT} /></View>
+        <View style={{ flex: 1 }}><Text style={s.heroTitle}>Speak freely</Text>
+          <Text style={s.sub}>No questions or checklist. Describe the condition in any order. You decide what to inspect.</Text></View>
+      </View>}
       <View style={s.voicePanel}>
         <View style={s.sectionHead}>
           <View style={s.iconDisc}><NavIcon name="chat" size={21} color={MINT} /></View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.sectionTitle}>Live voice guide</Text>
+            <Text style={s.sectionTitle}>{isGuided ? "Live voice guide" : "Live note-taker"}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               {starting || ending || availability === "loading" ? <ActivityIndicator size="small" color={MINT} /> : <View style={[s.dot, { backgroundColor: status === "listening" ? MINT : "#839B94" }]} />}
-              <Text testID="inspection-voice-status" accessibilityLiveRegion="polite" style={s.hint}>{availability === "loading" ? "Checking availability…" : availability === "unavailable" ? "Voice unavailable · Manual guide ready" : STATUS_TEXT[status]}</Text>
+              <Text testID="inspection-voice-status" accessibilityLiveRegion="polite" style={s.hint}>{availability === "loading" ? "Checking availability…" : availability === "unavailable" ? "Voice unavailable · Continue manually" : STATUS_TEXT[status]}</Text>
             </View>
           </View>
         </View>
         {availability === "enabled" ? <>
           <Text style={s.hint}>Starting sends microphone audio to an external processing service for up to five minutes. Do not share personal information.</Text>
-          {active ? <GuideButton icon="x" label={starting ? "Cancel connection" : "End voice session"} onPress={endVoice} testID="inspection-stop-voice" />
-            : <GuideButton primary icon="chat" label={status === "ended" || status === "unconfirmed" ? "Restart voice session" : "Start voice session"} onPress={() => { void startVoice(); }} disabled={busy || ending || preparing || picking} testID="inspection-start-voice" />}
+          {active ? <GuideButton icon="x" label={starting ? "Cancel connection" : isGuided ? "End voice session" : "Finish and review notes"} onPress={endVoice} testID="inspection-stop-voice" />
+            : <GuideButton primary icon="chat" label={status === "ended" || status === "unconfirmed" ? "Resume voice session" : isGuided ? "Start voice session" : "Start listening"} onPress={() => { void startVoice(); }} disabled={busy || ending || preparing || picking || !preference.ready || preference.saving} testID="inspection-start-voice" />}
           {status === "listening" ? <>
-            <Text style={s.mintText}>Speak naturally. Say “go back”, “skip this”, “give me a moment” or correct a finding.</Text>
-            <GuideButton label="Pause guide" onPress={pauseVoice} testID="inspection-pause-voice" disabled={busy || picking} />
-            <GuideButton label={summaryRequested ? "Preparing spoken recap…" : "Hear spoken summary"} onPress={requestSummary} disabled={summaryRequested || busy || picking} testID="inspection-spoken-summary" />
-            {summaryReady ? <Text style={s.hint}>Recap complete. End voice to prepare and review the form.</Text> : null}
-          </> : status === "paused" ? <GuideButton primary label="Resume guide" onPress={() => { void resumeVoice(); }} testID="inspection-resume-paused" /> : null}
+            <Text style={s.mintText}>{isGuided ? "Speak naturally. Say “go back”, “skip this”, “give me a moment” or correct a finding." : "Listening. Take your time and describe what you see."}</Text>
+            <GuideButton label={isGuided ? "Pause guide" : "Pause listening"} onPress={pauseVoice} testID="inspection-pause-voice" disabled={busy || picking} />
+            {isGuided ? <GuideButton label={summaryRequested ? "Preparing spoken recap…" : "Hear spoken summary"} onPress={requestSummary} disabled={summaryRequested || busy || picking} testID="inspection-spoken-summary" /> : null}
+            {isGuided && summaryReady ? <Text style={s.hint}>Recap complete. End voice to prepare and review the form.</Text> : null}
+          </> : status === "paused" ? <GuideButton primary label={isGuided ? "Resume guide" : "Resume listening"} onPress={() => { void resumeVoice(); }} testID="inspection-resume-paused" /> : null}
           {playbackBlocked && active ? <GuideButton primary label="Enable voice audio" onPress={() => { void voice.current?.resumeAudio(); }} disabled={busy} icon="chat" /> : null}
           {status === "unconfirmed" ? <Text style={s.hint}>Voice ended without a confirmed close. Check your transcript.</Text> : null}
         </> : availability === "unavailable" ? <GuideButton label="Retry voice availability" onPress={checkAvailability} icon="refresh" /> : null}
         {!!message ? <View style={s.notice}><NavIcon name="info" size={18} color={C.amber} /><Text testID="inspection-voice-message" accessibilityLiveRegion="polite" style={[s.sub, { flex: 1, color: C.paper }]}>{message}</Text></View> : null}
       </View>
-      {spokenMarks.length > 0 && !applied ? <View style={s.voicePanel}>
+      {isGuided && spokenMarks.length > 0 && !applied ? <View style={s.voicePanel}>
         <Pressable accessibilityRole="button" accessibilityLabel="Spoken findings" accessibilityState={{ expanded: findingsOpen }}
           testID="inspection-spoken-findings" onPress={() => setFindingsOpen(value => !value)} style={[s.sectionHead, { minHeight: 44 }]}>
           <View style={{ flex: 1 }}><Text style={s.sectionTitle}>{spokenMarks.length} spoken findings</Text>
@@ -583,21 +616,21 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         <Text style={s.sectionTitle}>Inspection findings</Text>
         <Text style={s.hint}>Review the prepared entries before applying them to your vehicle. Expand Captured observations to check or correct the conversation.</Text>
         <Text style={s.mintText}>Recon recorded in form · {rand(vm.reconTotal ?? panelCostTotal(vm.markedPanels))}</Text>
-        {remaining.length || capturedCount < 6 ? <Text style={[s.hint, { color: C.amber }]}>Still to review: {[...remaining, ...(capturedCount < 6 ? [(6 - capturedCount) + " required photos"] : [])].join(", ")}.</Text> : null}
+        {isGuided && (remaining.length || capturedCount < 6) ? <Text style={[s.hint, { color: C.amber }]}>Still to review: {[...remaining, ...(capturedCount < 6 ? [(6 - capturedCount) + " required photos"] : [])].join(", ")}.</Text> : null}
         {preparing ? <View style={s.sectionHead}><ActivityIndicator size="small" color={MINT} /><Text style={s.mintText}>Preparing all inspection findings…</Text></View> : null}
         <GuideButton primary icon="check" label={preparing ? "Preparing findings…" : "Prepare condition entries"} onPress={extract} disabled={busy || preparing || !transcript.trim()} />
-        {unresolved.length ? <View style={s.notice}><View style={{ flex: 1 }}><Text style={s.sectionTitle}>Needs clarification</Text>{unresolved.map((item,i) => <Text key={i} style={s.sub}>{item}</Text>)}</View></View> : null}
+        {unresolved.length ? <View style={s.notice}><View style={{ flex: 1 }}><Text style={s.sectionTitle}>{isGuided ? "Needs clarification" : "Unclear notes · optional review"}</Text>{unresolved.map((item,i) => <Text key={i} style={s.sub}>{item}</Text>)}</View></View> : null}
         {applied ? <Text style={s.mintText}>Reviewed findings applied to the vehicle form below.</Text> : null}
         {marks !== null ? <>
           <Text style={s.hint}>{marks.length ? "Review every finding. Compatible conditions can be added to an existing part; conflicting values need manual review." : "No further entries to apply."}</Text>
           {marks.map(mark => <View key={mark.panel} style={{ gap: 5 }}>
             <Text style={[s.sub, preview?.conflicts.includes(mark.panel) && { color: C.amber }]}>{panelText(mark)}{mark.note ? " · " + mark.note : ""}{mark.recon_zar ? " · " + rand(mark.recon_zar) : ""}{preview?.conflicts.includes(mark.panel) ? " · Conflicts with existing assessment" : vm.markedPanels.some(p => p.panel === mark.panel) ? " · Existing part, compatible findings" : ""}</Text>
-            <GuideButton label={"Add evidence · " + inspectionPartName(mark.panel)} icon="camera" onPress={() => openDamage(mark.panel)} disabled={busy || picking || preparing} />
+            {isGuided ? <GuideButton label={"Add evidence · " + inspectionPartName(mark.panel)} icon="camera" onPress={() => openDamage(mark.panel)} disabled={busy || picking || preparing} /> : null}
           </View>)}
           {preview?.changed.length ? <GuideButton primary label={"Apply " + preview.changed.length + " reviewed findings"} icon="check" onPress={apply} disabled={busy || preparing} /> : null}
         </> : null}
       </View> : null}
-      {stage === INSPECTION_STAGES.length - 1 ? <View style={s.voicePanel}>
+      {isGuided && stage === INSPECTION_STAGES.length - 1 ? <View style={s.voicePanel}>
         <Text style={s.sectionTitle}>Vehicle photographs</Text>
         {next ? <>
           <Text style={s.sub}>{PHOTO_GUIDANCE[next.key]}</Text>
@@ -607,14 +640,14 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         </> : <Text style={s.mintText}>All required photographs captured. Review your report before submitting.</Text>}
         <Text style={s.hint}>Photo checks also appear in the shared slots below. Rejected photos do not fill a required slot.</Text>
       </View> : null}
-      <View style={s.footer}>
+      {isGuided ? <><View style={s.footer}>
         {stage > 0 ? <View style={{ flex: 1 }}><GuideButton label="Back" icon="back" onPress={() => goSection(stage - 1)} disabled={picking} /></View> : null}
         {stage < INSPECTION_STAGES.length - 1 ? <View style={{ flex: 2 }}><GuideButton primary label="Reviewed · Next" onPress={() => goSection(stage + 1, "reviewed")} disabled={picking} /></View> : null}
       </View>
-      {stage < 5 ? <GuideButton label="Skip this section for now" onPress={() => goSection(stage + 1, "skipped")} disabled={picking} /> : null}
-      <GuideButton label={active ? "End voice and review" : "Close guide"} onPress={close} />
+      {stage < 5 ? <GuideButton label="Skip this section for now" onPress={() => goSection(stage + 1, "skipped")} disabled={picking} /> : null}</> : null}
+      <GuideButton label={active ? isGuided ? "End voice and review" : "Finish notes and review" : "Close assistant"} onPress={close} />
     </>}
-    <Modal visible={photoOpen && stage !== null && !damagePanel} transparent animationType="none" onRequestClose={() => { if (!photoFlight.current) setPhotoOpen(false); }}>
+    <Modal visible={isGuided && photoOpen && stage !== null && !damagePanel} transparent animationType="none" onRequestClose={() => { if (!photoFlight.current) setPhotoOpen(false); }}>
       <View style={s.photoOverlay}>
         <ScrollView contentContainerStyle={s.photoScroll} keyboardShouldPersistTaps="handled">
           <View style={s.photoSheet} accessibilityLabel="Guided vehicle photographs">
@@ -641,7 +674,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         </ScrollView>
       </View>
     </Modal>
-    <Modal visible={damagePanel !== null && stage !== null} transparent animationType="none" onRequestClose={() => { if (!photoFlight.current) setDamagePanel(null); }}>
+    <Modal visible={isGuided && damagePanel !== null && stage !== null} transparent animationType="none" onRequestClose={() => { if (!photoFlight.current) setDamagePanel(null); }}>
       <View style={s.photoOverlay}>
         <ScrollView contentContainerStyle={s.photoScroll} keyboardShouldPersistTaps="handled">
           <View style={s.photoSheet} accessibilityLabel="Guided damage evidence">

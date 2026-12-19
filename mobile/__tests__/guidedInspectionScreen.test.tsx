@@ -6,6 +6,7 @@ import type { MarkedPanel, PhotoKey } from "@/src/features/submit/options";
 import type { connectInspectionVoice, VoiceConnection } from "@/src/features/submit/inspectionVoice";
 import { GuidedInspection } from "@/src/redesign/submit/GuidedInspection";
 
+let mockMode: "guided" | "notes" = "guided";
 const mockApi = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockConnect = jest.fn<typeof connectInspectionVoice>();
 const mockPick = jest.fn<(...args: unknown[]) => Promise<void>>();
@@ -13,6 +14,13 @@ const mockDamage = jest.fn<(...args: unknown[]) => Promise<boolean>>();
 let contextSent: Parameters<typeof connectInspectionVoice>[5];
 let photoContext: ReturnType<typeof jest.fn>;
 jest.mock("@/src/api", () => ({ apiFetch: (...args: unknown[]) => mockApi(...args) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "inspection-test" } }) }));
+jest.mock("@/src/features/submit/inspectionModePreference", () => ({
+  useInspectionMode: () => {
+    const [mode, setMode] = jest.requireActual<typeof import("react")>("react").useState(mockMode);
+    return { mode, ready: true, saving: false, saveError: false, select: setMode };
+  },
+}));
 jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: async () => ({ features: { guided_inspection: true } }) }));
 jest.mock("@/src/features/submit/inspectionVoice", () => ({
   ...jest.requireActual<typeof import("@/src/features/submit/inspectionVoice")>("@/src/features/submit/inspectionVoice"),
@@ -36,7 +44,7 @@ function Form({ photos = empty, checking = false, rejected = false }: { photos?:
     pickPhoto: mockPick, pickGuidedPartPhoto: mockDamage, panelPhotos: {}, photoCheckFor: () => checking ? { status: "checking", uri: "", message: "Checking vehicle photo…" } : rejected ? { status: "rejected", uri: "", message: "Photo rejected" } : undefined } as unknown as SubmitVehicleVM} />;
 }
 beforeEach(() => {
-  accepted = []; visibilityState = "visible"; visibility.clear();
+  mockMode = "guided"; accepted = []; visibilityState = "visible"; visibility.clear();
   mockApi.mockReset(); mockConnect.mockReset(); mockPick.mockReset(); mockDamage.mockReset(); mockDamage.mockResolvedValue(true);
   mockPick.mockResolvedValue(undefined);
   documentBefore = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -280,4 +288,50 @@ it("announces the same view again when the camera is cancelled", async () => {
   expect(photoContext.mock.calls.filter(call => call[1] === true)).toHaveLength(1);
   expect(screen.getByText("0 of 6 photos captured · Next: Front Quarter")).toBeTruthy();
   expect(mockConnect).toHaveBeenCalledTimes(1);
+});
+it("note-taker has no stages, missing-item reminders or automatic photo/damage requests, and applies free-form observations", async () => {
+  mockMode = "notes";
+  mockApi.mockResolvedValue({ marks: [
+    { panel: "left_rear_door", state: "Dents", recon_zar: 1500 },
+    { panel: "left_front_tyre", state: "Needs replacing" },
+    { panel: "right_front_tyre", state: "Needs replacing" },
+    { panel: "detail_valet", state: "Required" },
+  ], unresolved: ["Which bumper has the scratch?"] });
+  await start();
+  expect(mockConnect.mock.calls[0][6]).toBe("notes");
+  expect(screen.getByTestId("inspection-note-taker")).toBeTruthy();
+  expect(screen.queryByTestId("inspection-coverage-toggle")).toBeNull();
+  expect(screen.queryByTestId("inspection-spoken-summary")).toBeNull();
+  expect(photoContext).not.toHaveBeenCalled();
+  await act(async () => {
+    heard("dealer", "Left rear door dent, fifteen hundred rand. Both front tyres need replacing. Full valet. There is a scratch on one bumper.");
+    heard("guide", "Got it. Moving to Photos. Please take the front quarter photo. Would you like a damage photo of the left rear door?");
+  });
+  expect(screen.queryByTestId("inspection-photo-camera")).toBeNull();
+  expect(screen.queryByTestId("inspection-damage-camera")).toBeNull();
+  expect(screen.queryByTestId("inspection-live-transcript")).toBeNull();
+  expect(mockApi).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId("inspection-stop-voice"));
+  expect(mockApi).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/Still to review:/)).toBeNull();
+  expect(await screen.findByText("Unclear notes · optional review")).toBeTruthy();
+  await fireEvent.press(await screen.findByText("Apply 4 reviewed findings"));
+  expect(accepted).toEqual(expect.arrayContaining([
+    expect.objectContaining({ panel: "left_rear_door", recon_zar: 1500 }),
+    expect.objectContaining({ panel: "left_front_tyre", state: "Needs replacing" }),
+    expect.objectContaining({ panel: "right_front_tyre", state: "Needs replacing" }),
+    expect.objectContaining({ panel: "detail_valet", state: "Required" }),
+  ]));
+});
+it("switches personality only between sessions and retains the captured conversation", async () => {
+  mockApi.mockResolvedValue({ marks: [], unresolved: [] });
+  await start();
+  expect(mockConnect.mock.calls[0][6]).toBe("guided");
+  expect(screen.queryByTestId("inspection-mode-notes")).toBeNull();
+  await fireEvent.press(screen.getByTestId("inspection-stop-voice"));
+  await fireEvent.press(await screen.findByTestId("inspection-mode-notes"));
+  await fireEvent.press(screen.getByTestId("inspection-start-voice"));
+  expect(mockConnect.mock.calls[1][6]).toBe("notes");
+  expect(mockConnect.mock.calls[1][5]?.history).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", text: expect.stringContaining("bonnet") })]));
+  expect(mockConnect).toHaveBeenCalledTimes(2);
 });

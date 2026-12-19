@@ -208,6 +208,21 @@ it("closes a muted picker connection at the pause deadline", async () => {
   } finally { ctrl.abort(); b.restore(); jest.useRealTimers(); }
 });
 
+it("sends the selected note-taker mode on the single voice-start request", async () => {
+  const b = browser();
+  const request = jest.mocked(apiFetch);
+  request.mockReset();
+  request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+  const ctrl = new AbortController();
+  try {
+    await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "notes");
+    expect(request).toHaveBeenNthCalledWith(1, "/api/inspection/voice", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ sdp: "v=0", mode: "notes" }),
+    }));
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally { ctrl.abort(); b.restore(); }
+});
+
 it("uses spoken commentary for a terminal photo result and retains the same connection on event errors", async () => {
   const b = browser();
   const request = jest.mocked(apiFetch);
