@@ -185,7 +185,7 @@ async def _defer_verification(sub_id: str, r: dict) -> None:
     """Keep the claim/hold; retry only local verification, never a supplier request."""
     now = datetime.now(timezone.utc)
     if now >= _ceiling(r):
-        await _alert(sub_id, "Ownership evidence could not be verified within 30 minutes; no further order was sent.",
+        await _alert(sub_id, "Ownership evidence could not be verified within 30 minutes; no further order will be sent.",
                      state=SKIPPED if (r.get("auto_reorder") or {}).get("state") == CLAIMED else None,
                      expect=_exact(r))
         return
@@ -230,6 +230,31 @@ async def check(sub_id: str) -> None:
     if due is not None and now < min(due, _ceiling(r)):  # not yet
         return
     if state is None:
+        if hold.get("verification_pending") and r.get("ownership_status") != "not_included":
+            verified = await _verify_latest(sub_id)
+            fresh_row = await _read(sub_id)
+            fresh = _report(fresh_row)
+            if not (fresh.get("hold") or {}).get("open") or (fresh.get("auto_reorder") or {}).get("state"):
+                return
+            if verified is None:
+                await _defer_verification(sub_id, fresh)
+            elif verified[0] == "populated":
+                await _set(sub_id, {**_exact(fresh), **verified[1], P + "ownership_status": "populated"},
+                           {P + "hold.open": False})
+            elif verified[0] == "not_included" and datetime.now(timezone.utc) < _ceiling(fresh):
+                await _reorder(fresh_row)
+            elif datetime.now(timezone.utc) >= _ceiling(fresh):
+                if verified[0] == "no_record":
+                    await _set(sub_id, {**_exact(fresh), **verified[1], P + "ownership_status": "no_record"},
+                               {P + "hold.open": False})
+                else:
+                    await _alert(sub_id, "Ownership evidence was unavailable at the 30-minute limit.",
+                                 expect={**_exact(fresh), **verified[1], P + "ownership_status": verified[0]})
+            else:
+                # Unreadable or explicitly empty: do not buy another report. Allow late callbacks until the ceiling.
+                await _set(sub_id, {**_exact(fresh), **verified[1], P + "ownership_status": verified[0]},
+                           {P + "hold.due_at": _ceiling(fresh).isoformat()})
+            return
         if r.get("ownership_status") != "not_included":
             # The evidence changed (the document became unreadable, or "no record"): the 30-minute rule (#838) holds
             # it, with no re-order.
@@ -415,7 +440,9 @@ async def _dispatch(sub_id: str) -> None:
         return
     verified = await _verify_latest(sub_id)
     if verified is None:
-        await _defer_verification(sub_id, _report(row))
+        fresh = _report(await _read(sub_id))
+        if (fresh.get("auto_reorder") or {}).get("token") == auto.get("token"):
+            await _defer_verification(sub_id, fresh)
         return
     evidence_status, evidence = verified
     if evidence_status != "not_included":
