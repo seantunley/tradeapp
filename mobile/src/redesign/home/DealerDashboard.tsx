@@ -17,7 +17,7 @@ import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { Sheet } from "../Sheet";
 import { C, HOME, useDesk } from "../tokens";
-import { TransUnionLogo } from "../TransUnionLogo";
+import { TransUnionLogo, TransUnionMark } from "../TransUnionLogo";
 import { FOCUS_ROOM, TextLink } from "../ui";
 import { useNow } from "../useNow";
 import { ActionArt, DealRing } from "./DashboardArt";
@@ -384,7 +384,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
           <Card key={key} action={key} label={title} id={"dashboard-action-" + key} onPress={buttons[key]}
             style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: 4, paddingVertical: 14 }}>
             <View style={{ filter: HOME.artShadow(HOME.actions[key].depth) }}>
-              <ActionArt name={key} size={iconSize} />
+              {key === "tu" ? <TransUnionMark size={iconSize * 106 / 112} color={C.white} /> : <ActionArt name={key} size={iconSize} />}
             </View>
             <View style={{ minHeight: titleSize * 2.3, justifyContent: "center", marginTop: 9 }}>
               <Text style={[s.bold, s.center, { fontSize: titleSize, lineHeight: Math.ceil(titleSize * 1.14) }]}>{key === "tu" ? "TransUnion\nvalue lookup" : title}</Text>

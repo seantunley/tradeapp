@@ -1077,3 +1077,7 @@ Owner feedback after testing #1367: the passive mode did not audibly confirm tha
 ### Condition question grouping (#1376)
 
 Each conditional answer in the shared Get Cover condition form stays inside its parent question's grid cell: Paint repair quality immediately follows Evidence of paint work, and Type of damage immediately follows Previous accident damage. The grid stacks those groups on narrow phones and places them side by side on wider mobile and desktop screens. Each follow-up is independently visible only when its own answer is Yes. The older SubmitReconditioning form and vehicle condition detail rows already group their dependent fields; no duplicate implementation is added. This changes rendering only; options, state setters, draft/submission validation and API contracts remain unchanged. Regression coverage checks each combination and both column arrangements; physical-device/browser verification remains pending.
+
+### Home TransUnion lookup mark (#1382)
+
+The mobile Home lookup tile in `DealerDashboard.tsx` reuses the existing monochrome `TransUnionMark` from `TransUnionLogo.tsx`, white on the existing dark gold tile. Its icon occupies the same height as the other two action tiles. The desktop already uses the full wordmark, which is unchanged. No asset fetch, new dependency, paid call or navigation change. The Home regression checks the logo and existing lookup action; CI and device verification remain pending.
