@@ -196,7 +196,11 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
         status, summary = "populated", kept
     if status == "populated":
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
-    elif status == "no_record":  # clears a stale summary; title holders alone are kept to show (#1087)
+    elif status == "no_record":
+        # A later delivery with no records must not erase already confirmed owners for the same report.
+        if existing_status == "populated" and isinstance(existing_summary, dict) and (
+                lists_owners(existing_summary) or (existing_summary.get("count") or 0) > 0):
+            return fields
         fields.update(ownership_status="no_record", ownership_summary=seal_summary(summary) if summary else None)
     elif status in ("unknown", "not_included") and existing_status != "populated":
         # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
