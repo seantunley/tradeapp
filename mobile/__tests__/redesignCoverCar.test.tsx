@@ -142,7 +142,12 @@ describe("the covering dealer's car page (#621)", () => {
     expect(header.getByText("GTI DSG")).toBeTruthy();
     expect(header.getByTestId("vehicle-make-logo", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getByText("Waiting for your cover")).toBeTruthy();
-    expect(screen.getByTestId("tu-strip")).toBeTruthy();
+    const coverPanel = within(screen.getByTestId("cover-panel"));
+    expect(coverPanel.getByTestId("tu-strip")).toBeTruthy();
+    expect(coverPanel.getByText("New list price")).toBeTruthy();
+    const galleryReports = within(screen.getByTestId("gallery-reports-strip"));
+    expect(galleryReports.getByTestId("open-reports")).toBeTruthy();
+    expect(galleryReports.queryByTestId("tu-strip")).toBeNull();
     expect(screen.getByTestId("cover-vehicle-gallery")).toBeTruthy();
     const details = within(screen.getByTestId("cover-vehicle-details"));
     expect(details.queryByText("VIN")).toBeNull();
