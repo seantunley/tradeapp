@@ -147,7 +147,7 @@ def test_a_second_attempt_that_reads_as_unknown_still_alerts(monkeypatch):
     assert [e["id"] for e in emails] == ["ownership-missing:S1"] and not held
 
 
-def test_a_first_report_that_turns_unreadable_goes_back_to_the_90_minute_rule_with_no_reorder(monkeypatch):
+def test_a_first_report_that_turns_unreadable_goes_back_to_the_30_minute_rule_with_no_reorder(monkeypatch):
     supplier, _ = _setup(monkeypatch)
 
     async def scenario(db, callback):
@@ -160,7 +160,7 @@ def test_a_first_report_that_turns_unreadable_goes_back_to_the_90_minute_rule_wi
 
     holds, held = run(monkeypatch, scenario)
     assert supplier.orders == [] and holds[0] is None and holds[1] is None and holds[2]["open"] is False
-    assert held == [True, True, False]    # no hold: #838's 90 minutes from the order, as before
+    assert held == [True, True, False]    # no hold: #838's 30 minutes from the order, as before
 
 
 def test_the_hourly_limit_is_durable_across_restarts_and_workers_and_the_off_switch_works(monkeypatch):
@@ -232,15 +232,15 @@ def test_the_dealer_and_the_car_are_checked_again_before_the_paid_call(monkeypat
     assert quota is None                                          # and nothing was counted against the limit
 
 
-def test_a_report_past_90_minutes_is_never_ordered_and_a_late_delivery_gets_no_hold(monkeypatch):
+def test_a_report_past_30_minutes_is_never_ordered_and_a_late_delivery_gets_no_hold(monkeypatch):
     supplier, _ = _setup(monkeypatch)
-    assert cartrust_reorder.open_hold(_ago(95), datetime.now(timezone.utc)) is None   # delivered after the ceiling
-    near = cartrust_reorder.open_hold(_ago(85), datetime.now(timezone.utc))
+    assert cartrust_reorder.open_hold(_ago(35), datetime.now(timezone.utc)) is None   # delivered after the ceiling
+    near = cartrust_reorder.open_hold(_ago(25), datetime.now(timezone.utc))
     assert near["open"] and datetime.fromisoformat(near["due_at"]) < datetime.now(timezone.utc) + timedelta(minutes=6)
 
     async def scenario(db, callback):
         await _dealer(db)
-        await db.submissions.insert_one(_car("S1", ordered=91))
+        await db.submissions.insert_one(_car("S1", ordered=31))
         await cartrust_reorder.check("S1")
         return await _emails(db), await _held(db, "S1")
 
@@ -256,7 +256,7 @@ def test_the_hold_starts_at_the_delivery_and_a_report_is_not_released_before_its
     monkeypatch.setattr(cartrust, "derive_bounded", derived)
 
     async def scenario(db, callback):
-        pending = _car("S1", ownership=None, ordered=20, hold=False)    # ordered 20 minutes ago, delivered now
+        pending = _car("S1", ownership=None, ordered=10, hold=False)    # ordered 10 minutes ago, delivered now
         pending["reports"]["kredo_cartrust"].update(status="pending", ownership_status=None)
         await db.submissions.insert_one(pending)
         res = await callback(client_guid="g1", download_url="https://k/a.pdf", status="completed")
@@ -379,7 +379,7 @@ def test_the_check_job_pages_through_every_due_hold_however_old_and_one_failure_
 
     async def scenario(db, callback):
         await _dealer(db)
-        cars = [_car(f"S{i}", f"g{i}", ordered=30 + i) for i in range(1, 6)]
+        cars = [_car(f"S{i}", f"g{i}", ordered=20 + i) for i in range(1, 6)]
         cars.append(_car("OLD", "g9", ordered=200))               # older than any fixed window: still looked at
         cars.append(_car("DONE", "g8", ownership="populated"))
         cars.append(_car("LATER", "g7", due=-10))                 # its hold is not due yet: not read
@@ -391,7 +391,7 @@ def test_the_check_job_pages_through_every_due_hold_however_old_and_one_failure_
 
     first, again, reports, emails = run(monkeypatch, scenario)
     assert first == 6 and failed == ["OLD"]                       # five and the old one, over three pages
-    assert len(supplier.orders) == 5                              # each re-ordered once; the old one is past 90 minutes
+    assert len(supplier.orders) == 5                              # each re-ordered once; the old one is past 30 minutes
     assert reports[0]["auto_reorder"]["state"] == "accepted" and reports[1]["auto_reorder"]["state"] == "accepted"
     assert reports[2]["hold"]["alerted_at"] and "auto_reorder" not in reports[3]
     assert [e["id"] for e in emails] == ["ownership-missing:OLD"] and again == 1
@@ -793,7 +793,7 @@ def test_the_paid_send_is_counted_when_it_is_dispatched_not_when_it_was_claimed(
 
     async def scenario(db, callback):
         await _dealer(db)
-        # a claim made more than an hour ago (its report is still inside its 90 minutes), recovered now while the
+        # a synthetic old claim timestamp (its report is still inside its 30 minutes), recovered now while the
         # hour's two sends are already taken by others
         await db.submissions.insert_many([_car(f"A{i}", f"a{i}", auto_reorder=_claimed(f"a{i}", at=_ago(80)))
                                           for i in range(1, 5)])
@@ -851,14 +851,14 @@ def test_callbacks_of_both_orders_are_kept_whichever_interleaving(monkeypatch):
     assert charged == [] and len(supplier.orders) == 2
 
 
-def test_a_standalone_vin_report_keeps_the_90_minute_hold_it_always_had():
-    """Review P2: the system re-orders submissions' reports only. A standalone VIN order has no hold, so it is held 90
+def test_a_standalone_vin_report_keeps_the_30_minute_hold_it_always_had():
+    """Review P2: the system re-orders submissions' reports only. A standalone VIN order has no hold, so it is held 30
     minutes from its order as before #1114, in its view and its PDF."""
     from core.cover_view import vin_order_view
     row = {"id": "o1", "report_type": "kredo_cartrust", "status": "completed", "ordered_at": _ago(20),
            "result_data": {"ownership_status": "not_included"}}
     assert vin_order_view(row)["status"] == "pending" and vin_order_view(row)["result_data"] is None
-    assert vin_order_view({**row, "ordered_at": _ago(100)})["status"] == "completed"
+    assert vin_order_view({**row, "ordered_at": _ago(31)})["status"] == "completed"
 
 
 def test_the_system_orders_through_one_path_only():
