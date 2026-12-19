@@ -237,7 +237,7 @@ export function recordedOutcome(sub: any, covers: Cover[]) {
 export function ownershipNote(ct: any): string | null {
   if (ct?.status !== "completed") return null;
   switch (ct.ownership_status) {
-    case "pending": return "NaTIS owners query pending";
+    case "pending": return "Awaiting ownership information";
     case "no_record": return "No ownership record returned";
     case "not_included": return "Ownership history not included in this report";
     case "unknown": return "Ownership details couldn't be read: open the report";
