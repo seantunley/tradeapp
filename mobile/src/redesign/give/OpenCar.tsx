@@ -29,7 +29,7 @@ import { Sheet } from "../Sheet";
 import { C, LAYOUT } from "../tokens";
 import { Btn, Callout, Plate } from "../ui";
 import { serviceLabel } from "../vehicle/model";
-import { CoverBox, ReferenceValues } from "./CoverBox";
+import { CoverBox, ReferenceSource, ReferenceValues } from "./CoverBox";
 import { CoverConfirmation } from "./CoverConfirmation";
 import { fuelOf, transOf, yearOf, type GiveCar } from "./filters";
 import { useCarDetail, type CarDetail, type CoverDraft } from "./useCarDetail";
@@ -229,7 +229,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   return (
     <>
       {action}
-      {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <ReferenceValues sub={sub} /> : null}
+      {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <><ReferenceSource sub={sub} /><ReferenceValues sub={sub} /></> : null}
       <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
         amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => { if (!app || !d.pending()) setConfirm(false); }} onConfirm={give} />
     </>
