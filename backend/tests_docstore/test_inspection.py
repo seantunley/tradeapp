@@ -181,18 +181,20 @@ def test_invalid_mode_rejected_before_provider_admission(monkeypatch):
         assert client.post("/inspection/voice", json={"sdp": "v=0", "mode": []}).status_code == 400
 
 
-def test_note_taker_waits_for_explicit_handoff_not_a_natural_pause():
+def test_note_taker_distinguishes_long_silence_from_breaths_and_thinking_pauses():
     notes = inspection.voice_instructions("notes")
-    assert "Do not produce any backchannel interjections" in notes
-    assert "Silence is not an invitation to respond" in notes
-    assert "Only speak if the dealer explicitly addresses you" in notes
+    assert "Never interrupt dictation or fill ordinary breaths" in notes
+    assert "at least 10 seconds without speech" in notes
+    assert "never repeat acknowledgments during the same silence" in notes
+    assert "respond naturally without waiting" in notes
     assert "One acknowledgment for a natural pause" not in notes
     assert "do not restart the interrupted reply" in notes
     context = {"stage": 3, "coverage": ["pending"] * 5, "next_photo": None,
                "history": [{"role": "user", "text": "The rim is damaged."}]}
     resume = inspection.voice_resume_input(context, "notes")[-1]["content"][0]["text"]
-    assert "Stay silent while they dictate or pause" in resume
-    assert "unless explicitly" in resume
+    assert "Stay silent through dictation, breaths and ordinary thinking pauses" in resume
+    assert "at least 10 seconds" in resume
+    assert "never repeat it during the same silence" in resume
 
 
 def test_generic_damage_on_known_rim_preserves_observation_without_guessing_type():
