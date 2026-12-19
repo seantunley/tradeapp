@@ -10,7 +10,7 @@ import { TYPE } from "../fonts";
 import { reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
-import { Box, Grid, Pills, Select } from "../submit/controls";
+import { Box, Grid, RatingBlocks, Select } from "../submit/controls";
 import { type Area, AREAS, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "../submit/model";
 import { PanelEditor, PartPhotos, useConditionNavigation, ViewSwitcher } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
@@ -238,7 +238,7 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
     {initial.unseen ? null : <View style={{ gap: 10 }}>
       <Grid cols={desk ? 2 : 1}>
         {AREAS.map(([area, label]) => <Box key={area} label={label}>
-          <Pills label={label} options={PILLS} value={pillOf(ratings[areaKey(area)])} testID={`edit-rate-${area}`}
+          <RatingBlocks label={label} options={PILLS} value={pillOf(ratings[areaKey(area)])} testID={`edit-rate-${area}`}
             onChange={pill => setRatings(current => ({ ...current, [areaKey(area)]: rated(area, pill as PillName) }))} />
         </Box>)}
       </Grid>
