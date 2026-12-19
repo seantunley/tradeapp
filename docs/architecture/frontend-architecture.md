@@ -1073,3 +1073,8 @@ When the dealer explicitly finishes the whole inspection, the Note-Taker recaps 
 ### Retired extras entry (#1372)
 
 The shared phone/desktop vehicle-loading step no longer renders Extras Fitted chips or Other extras, and the submission sidebar and recap no longer show the retired entry. The condition editor no longer offers extras inputs or sends extras changes. Existing extras fields remain in draft hydration and submission compatibility so editing or resubmitting a historical car does not erase its recorded details; historical vehicle/report displays and server validation are unchanged. No new requests or schema changes.
+
+
+### Desktop Give Cover valuation context (#1374)
+
+The full desktop Give Cover detail places the source wordmark or estimate/unavailable indicator, reference update date and new list price in the cover panel above trade and retail values and below the cover input. The gallery footer retains the VIN reports button. Existing offers and read-only detail states retain the same reference context. Phone and expanded feed-row layouts are unchanged; no pricing, provider or request changes.
