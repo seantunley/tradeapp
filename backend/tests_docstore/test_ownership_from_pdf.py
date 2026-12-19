@@ -731,3 +731,12 @@ def test_corruption_or_a_failed_decryption_is_seen_and_a_no_record_becomes_unkno
     assert seen[0] == "unknown"
     assert ownership_fields(seen[0], seen[1], "no_record", seen[2])["ownership_status"] == "unknown"
 
+
+
+
+def test_late_empty_ownership_delivery_cannot_erase_confirmed_owners():
+    from services.cartrust_ownership import ownership_fields
+    summary = {"count": 1, "timeline": [{"name": "EXAMPLE", "role": "owner"}]}
+    fields = ownership_fields("no_record", None, "populated", "new-source", summary)
+    assert "ownership_status" not in fields and "ownership_summary" not in fields
+    assert fields["ownership_derivation"]["source"] == "new-source"
