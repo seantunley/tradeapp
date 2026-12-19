@@ -184,6 +184,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // its vehicle history is still arriving (#838: no report opens until then). When it has all arrived, a one-shot
   // toast says the reports are ready.
   const [cartrustArriving, setCartrustArriving] = useState(false);
+  const [ownershipArriving, setOwnershipArriving] = useState(false);
+  const pollCartrust = cartrustArriving || ownershipArriving;
   const cartrustPrevRef = useRef<{ arriving?: boolean }>({});
   const cartrustSubId = sub?.id;
   // State is set only when the answer arrives, never synchronously inside an effect (react-hooks/set-state-in-effect).
@@ -194,8 +196,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (!r) return;
     const next = (r.report as CartrustReport | null) || null;
     const arriving = r.arriving === true;
+    setOwnershipArriving(r.ownership_arriving === true);
     if (cartrustPrevRef.current.arriving && !arriving && next?.status === "completed") {
-      toast.success("Vehicle history ready", "The Trust Report and the ownership report are ready to open.");
+      toast.success("Report ready", "The available vehicle report is ready to open.");
     }
     cartrustPrevRef.current = { arriving };
     setCartrustArriving(arriving);
@@ -212,7 +215,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (!sub?.id) return;
     // Poll while the vehicle history is arriving (#838): every 30 s, at most ~92 minutes (the server stops holding
     // the reports 90 minutes after ordering), never for as long as the screen stays open (APP-14).
-    if (!cartrustArriving) return;
+    if (!pollCartrust) return;
     let polls = 0;
     const t = setInterval(() => {
       polls += 1;
@@ -220,7 +223,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       loadCartrustStatus();
     }, 30000);
     return () => clearInterval(t);
-  }, [sub?.id, cartrustArriving, loadCartrustStatus]);
+  }, [sub?.id, pollCartrust, loadCartrustStatus]);
   // Load Cover Offers received on this submission — backend gates the
   // response so pricing agents / other dealers get [] here.
   const coverSubId = sub?.id;
@@ -294,7 +297,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       cartrustPrevRef.current = { arriving: true };
       setCartrustArriving(true);  // just ordered: arriving until the poll says otherwise (#838)
       const msg =
-        "Ownership report ordered. It is usually ready within 90 minutes. The Trust Report and the report card " +
+        "Ownership report ordered. Available information will be shown as soon as it arrives. The Trust Report and the report card " +
         "update automatically when it's ready.";
       toast.success("Ownership report ordered", msg);
     } catch (e: any) {
