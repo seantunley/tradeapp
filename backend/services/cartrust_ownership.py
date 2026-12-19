@@ -206,13 +206,13 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
     return fields
 
 
-# Owner, 11 Dec 2026 (#838): wait up to 90 minutes after ordering for the owner details; until then no report opens.
-HISTORY_WAIT = timedelta(minutes=90)
+# Owner, 19 Dec 2026 (#1370): wait at most 30 minutes from the original order for ownership enrichment.
+HISTORY_WAIT = timedelta(minutes=30)
 # Owner, 15 Dec 2026 (#1114): a delivered car report whose document has no ownership section at all is held 15 minutes
 # from its delivery, then once more from the system's re-order (routes/cartrust_reorder). Never past HISTORY_WAIT.
 NOT_INCLUDED_WAIT = timedelta(minutes=15)
 HISTORY_IN_PROGRESS = ("This report is in progress: the vehicle history is still arriving. It is usually ready within "
-                       "90 minutes of ordering.")
+                       "30 minutes of ordering.")
 
 
 def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None,
@@ -224,7 +224,7 @@ def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: O
     `hold` (#1114, the report's `hold` record, only a car's report delivered without an ownership section has one):
     the report stays held while the hold is open, through the 15-minute wait, the re-order and its wait, until the
     check (routes/cartrust_reorder) closes it, so it never opens and then turns pending again. The original order time
-    stays the 90-minute ceiling either way."""
+    stays the 30-minute ceiling either way."""
     if status not in ("ordering", "pending", "completed") or (status == "completed" and ownership_status == "populated"):
         return False
     at = ordered_at if isinstance(ordered_at, datetime) else parse_iso(ordered_at if isinstance(ordered_at, str) else None)
