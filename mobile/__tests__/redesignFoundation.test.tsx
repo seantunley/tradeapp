@@ -13,7 +13,7 @@ jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({
 jest.mock("react-native-screens", () => ({ FullWindowOverlay: ({ children }: any) => children }));
 
 /* eslint-disable import/first */
-import { toast, subscribeToasts } from "@/src/components/feedback/toast";
+import { toast, subscribeToasts, isToastSwipeUp } from "@/src/components/feedback/toast";
 import { ToastHost, useToastPill } from "@/src/components/feedback/ToastHost";
 import { Sheet } from "@/src/redesign/Sheet";
 import { stepRow } from "@/src/redesign/Table";
@@ -104,6 +104,17 @@ describe("controls", () => {
     expect(screen.getByTestId("chip").props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
     fireEvent.press(screen.getByTestId("btn"));
     expect(pressed).not.toHaveBeenCalled();
+  });
+});
+
+describe("toast swipe direction", () => {
+  it("accepts only a deliberate single-finger upward swipe", () => {
+    expect(isToastSwipeUp(5, -65, 1)).toBe(true);
+    expect(isToastSwipeUp(5, -65, 0)).toBe(true); // last finger released
+    expect(isToastSwipeUp(5, -20, 1)).toBe(false);
+    expect(isToastSwipeUp(5, 65, 1)).toBe(false);
+    expect(isToastSwipeUp(70, -50, 1)).toBe(false);
+    expect(isToastSwipeUp(0, -65, 2)).toBe(false);
   });
 });
 
