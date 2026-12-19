@@ -1087,7 +1087,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
     # A car's report delivered without its ownership section is held from its delivery: written with the completion, so
-    # its check is never lost with a timer (#1114). Not past 90 minutes from the original order (open_hold).
+    # its check is never lost with a timer (#1114). Not past 30 minutes from the original order (open_hold).
     hold: Optional[dict] = None
     if sub_id and fetched and ownership_status == "not_included":
         from routes import cartrust_reorder
