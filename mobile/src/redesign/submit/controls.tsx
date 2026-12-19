@@ -82,6 +82,32 @@ export function Pills({ options, value, onChange, label, testID }: { options: st
   );
 }
 
+/** Equal, non-wrapping condition tiles. Labels may wrap inside their own tile on narrow screens. */
+export function RatingBlocks({ options, value, onChange, label, testID }: {
+  options: string[]; value: string | null; onChange: (v: string) => void; label: string; testID: string;
+}) {
+  return (
+    <View role="group" accessibilityLabel={label} testID={`${testID}-row`}
+      style={{ flexDirection: "row", flexWrap: "nowrap", gap: 6, width: "100%" }}>
+      {options.map(option => {
+        const selected = value === option;
+        return <Pressable key={option} testID={`${testID}-${option}`} accessibilityRole="radio"
+          accessibilityState={{ checked: selected, selected }} onPress={() => onChange(option)}
+          style={({ pressed }) => ({
+            flex: 1, minWidth: 0, minHeight: 48, borderRadius: 10, borderWidth: 1,
+            borderColor: selected ? C.green : C.mist, backgroundColor: selected ? C.green : C.ink,
+            justifyContent: "center", alignItems: "center", paddingHorizontal: 3, paddingVertical: 9,
+            opacity: pressed ? 0.8 : 1,
+          })}>
+          <Text style={[body(600), { fontSize: 13, lineHeight: 17, textAlign: "center", color: selected ? C.ink : C.paper }]}>
+            {option}
+          </Text>
+        </Pressable>;
+      })}
+    </View>
+  );
+}
+
 /** Equal columns, as the prototype's `repeat(n, minmax(0, 1fr))` grids: cells carry no padding so the split is exact. */
 export function Grid({ cols, gap = 14, colGap = gap, children }: { cols: number; gap?: number; colGap?: number; children: React.ReactNode }) {
   const items = React.Children.toArray(children).filter(Boolean);
