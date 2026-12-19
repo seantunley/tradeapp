@@ -75,6 +75,24 @@ def add_ownership_history(ctx: PdfContext) -> None:
     ownership_summary = open_summary(kct_report.get("ownership_summary")) or {}  # stored sealed (#466)
     timeline = ownership_summary.get("timeline") if isinstance(ownership_summary, dict) else None
     if not (isinstance(timeline, list) and timeline):
+        if not kct_report:
+            return
+        status = kct_report.get("ownership_status")
+        if status == "populated":
+            count = ownership_summary.get("count")
+            detail = (f"{count} owner(s) on record; detailed ownership timeline unavailable."
+                      if isinstance(count, int) and not isinstance(count, bool) and count > 0
+                      else "Ownership information was returned; a detailed ownership timeline is unavailable.")
+        elif status == "no_record":
+            detail = "No ownership records were returned. This does not establish that the vehicle has had no owners."
+        elif status == "not_included":
+            detail = "Ownership information was not included in the available vehicle report."
+        elif status == "unknown":
+            detail = "Ownership information could not be reliably verified from the available report."
+        else:
+            detail = "Ownership information is not yet available in this report."
+        story.append(section("OWNERSHIP HISTORY"))
+        story.append(Paragraph(esc(detail), small))
         return
     rows = []
     for idx, entry in enumerate(timeline[:MAX_OWNERS], start=1):
@@ -103,6 +121,8 @@ def add_ownership_history(ctx: PdfContext) -> None:
     except (KeyError, TypeError, ValueError):
         count = owners
     meta_bits = [f"{count} owner{'s' if count != 1 else ''} on record"]
+    if ownership_summary.get("complete") is False:
+        meta_bits.append("available entries; history may be incomplete")
     last_change = str(ownership_summary.get("last_change") or "")
     if _ISO_DATE.match(last_change):
         meta_bits.append(f"last change {fmt_date(last_change)}")
