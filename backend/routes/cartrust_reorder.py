@@ -398,8 +398,8 @@ async def _reorder(row: dict) -> None:
     if why:
         claim["skipped"] = why
     claimed = await db.submissions.update_one(
-        {"id": sub_id, P + "ack.client_guid": guid, P + "status": "completed", P + "ownership_status": "not_included",
-         P + "hold.open": True, P + "hold.phase": 1, P + "auto_reorder": {"$exists": False}},
+        {"id": sub_id, **_exact(r), P + "ack.client_guid": guid, P + "status": "completed",
+         P + "ownership_status": "not_included", P + "hold.phase": 1},
         {"$set": {P + "auto_reorder": claim, **({P + "hold.open": False} if why else {})}})
     if not claimed.matched_count:
         return  # another worker holds the claim
@@ -456,6 +456,7 @@ async def _dispatch(sub_id: str) -> None:
                 P + "auto_reorder.state": SKIPPED, P + "auto_reorder.skipped": "fresh evidence: " + evidence_status,
                 P + "auto_reorder.verified_at": now_utc(),
                 P + "auto_reorder.verified_source": evidence.get(P + "ownership_derivation.source"),
+                P + "auto_reorder.verified_status": evidence_status,
                 P + "hold.open": False})
         return
     token = uuid.uuid4().hex
@@ -463,6 +464,8 @@ async def _dispatch(sub_id: str) -> None:
              P + "auto_reorder.first_client_guid": auto.get("first_client_guid"),
              P + "ack.client_guid": auto.get("first_client_guid"), P + "status": "completed",
              P + "ownership_status": "not_included", P + "hold.open": True, P + "hold.phase": 1,
+             P + "hold.due_at": (_report(row).get("hold") or {}).get("due_at"),
+             P + "ordered_at": _report(row).get("ordered_at"),
              "vin": auto.get("pinned_vin"), P + "vin": auto.get("pinned_report_vin"),
              "dealership_id": auto.get("pinned_dealership_id"), "retracted": {"$ne": True}, "deleted_at": None,
              "status": {"$ne": "draft"}}
@@ -489,6 +492,8 @@ async def _dispatch(sub_id: str) -> None:
         if moved:
             fresh = await _read(sub_id)  # the row, locked by the write above: nothing changes it until this commits
             why, me = await _authorize(fresh)
+            if not why and datetime.now(timezone.utc) >= _ceiling(_report(fresh)):
+                why = "the 30-minute limit passed"
             why = why or await _take_slot(sub_id, token, now)
             if why:
                 await db.submissions.update_one({"id": sub_id, P + "auto_reorder.dispatch_token": token}, {"$set": {
@@ -498,11 +503,24 @@ async def _dispatch(sub_id: str) -> None:
             else:
                 sub = await db.submissions.find_one({"id": sub_id}, car_fields(
                     *(f for f in ORDER_FIELDS if f != "reports.kredo_cartrust")))
-    if not moved:  # the report changed since the claim: nothing is sent, and it opens as it is
-        again = _report(await _read(sub_id))
-        if (again.get("auto_reorder") or {}).get("state") == CLAIMED:
-            if again.get("ownership_status") == "populated" or again.get("status") != "completed":
-                await _skip_claim(sub_id, again, "the report no longer needs it")
+    if not moved:  # the report changed since verification; never send on stale evidence
+        again_row = await _read(sub_id)
+        again = _report(again_row)
+        claim = again.get("auto_reorder") or {}
+        if claim.get("state") == CLAIMED and claim.get("token") == auto.get("token"):
+            invalid = (
+                (again.get("ack") or {}).get("client_guid") != auto.get("first_client_guid")
+                or (again_row or {}).get("vin") != auto.get("pinned_vin")
+                or again.get("vin") != auto.get("pinned_report_vin")
+                or (again_row or {}).get("dealership_id") != auto.get("pinned_dealership_id")
+                or (again_row or {}).get("retracted") is True
+                or (again_row or {}).get("deleted_at")
+                or (again_row or {}).get("status") == "draft"
+                or again.get("status") != "completed"
+                or again.get("ownership_status") == "populated"
+            )
+            if invalid:
+                await _skip_claim(sub_id, again, "the report or vehicle no longer qualifies")
             else:
                 await _defer_verification(sub_id, again)
         return
@@ -510,6 +528,10 @@ async def _dispatch(sub_id: str) -> None:
         logger.warning("cartrust auto re-order skipped (%s) for %s", why, sub_id)
         return
     dispatched = {P + "auto_reorder.state": DISPATCHING, P + "auto_reorder.dispatch_token": token}
+    if datetime.now(timezone.utc) >= _ceiling(_report(row)):
+        await _alert(sub_id, "The 30-minute limit passed before the supplier call; no order was sent.",
+                     state=SKIPPED, force=True, expect=dispatched)
+        return
     try:
         ack = trimmed_ack(await _kredo_order(me, sub, typed_vin(auto.get("pinned_report_vin"))))
     except Exception as e:  # noqa: BLE001  (any failure: the report opens as it is, and staff query the supplier)
