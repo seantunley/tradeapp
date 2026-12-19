@@ -1,0 +1,8 @@
+docs/modules/inspection-assistance.md	| 2026-12-19 | {version} | Distinguish breaths from prolonged silence, keep natural acknowledgments and retain generic damage on identified parts (#1366). |
+docs/architecture/frontend-architecture.md	| 2026-12-19 | {version} | Make Note-Taker wait for explicit handoff and retain generic damage on identified parts (#1366). |
+docs/architecture/api-architecture.md	| 2026-12-19 | {version} | Make Note-Taker wait for explicit handoff and retain generic damage on identified parts (#1366). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-19 | {version} | Make Note-Taker wait for explicit handoff and retain generic damage on identified parts (#1366). |
+docs/modules/inspection-assistance.md	| 2026-12-19 | {version} | Add natural closing recap, final confirmation and explicit Finish handoff (#1366). |
+docs/architecture/frontend-architecture.md	| 2026-12-19 | {version} | Add natural closing recap, final confirmation and explicit Finish handoff (#1366). |
+docs/architecture/api-architecture.md	| 2026-12-19 | {version} | Add natural closing recap, final confirmation and explicit Finish handoff (#1366). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-19 | {version} | Add natural closing recap, final confirmation and explicit Finish handoff (#1366). |

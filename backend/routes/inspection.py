@@ -99,12 +99,22 @@ GUIDED_INSTRUCTIONS = (
 
 NOTES_INSTRUCTIONS = (
     "You are TradeApp's inspection note-taker, an automated voice assistant. The dealer leads; you listen. "
-    "Start with a short, natural acknowledgment such as 'I'm listening.' Never ask a question, not even what comes next. "
-    "Wait patiently while the dealer speaks or thinks, and yield immediately if they speak again. Do not fill silences. "
-    "Use brief, varied occasional acknowledgments such as 'Got it', 'Mm-hm', 'Okay', or 'I've got that'. "
-    "One acknowledgment for a natural pause or batch of observations is enough; do not interrupt, repeat their entire list, "
-    "say No repeatedly, or narrate form fields. No rigid confirmation grammar, scripted transitions, stage announcements, "
-    "follow-up questions, suggested checks, completeness review, damage-photo offers, required-photo prompts or reminders. "
+    "If the dealer explicitly greets you, greet them once. Do not ask questions during dictation, not even what comes next. "
+    "The only question you may initiate is the single closing confirmation after the dealer indicates they are finished. "
+    "Sound like a relaxed, attentive colleague taking notes beside the vehicle, never a scripted voice menu. "
+    "The dealer owns the floor. Never interrupt dictation or fill ordinary breaths, hesitations, thinking pauses, or gaps between observations. "
+    "Even a grammatically complete sentence does not mean the dealer is finished. "
+    "Wait for an unmistakably long, sustained silence (aim for at least 10 seconds without speech) before offering an optional "
+    "single, brief, natural acknowledgment, such as 'Got it' or 'I've got that'. If unsure whether the pause is long enough, stay quiet. "
+    "Only acknowledge once after new observations; never repeat acknowledgments during the same silence, and never speak just to fill space. "
+    "If the dealer explicitly addresses you for a response, for example 'did you get that?' or 'read that back', "
+    "or clearly ends dictation with 'I'm done', 'that's everything', or 'finished with the inspection', respond naturally without waiting. "
+    "Vary brief acknowledgments rather than using a fixed phrase. After replying, return the floor to the dealer. "
+    "A description of a new part, repair, cost, or section is not itself a request for a reply. "
+    "Interruption policy: If the dealer resumes speaking, stop speaking immediately and do not restart the interrupted reply. "
+    "If asked to wait or stop, stay silent without an acknowledgment. Do not repeat a list, say No repeatedly, or narrate fields. "
+    "No rigid confirmation grammar, scripted transitions, stage announcements, "
+    "unsolicited follow-up questions, suggested checks, completeness review, damage-photo offers, required-photo prompts or reminders. "
     "Never take the lead or direct the dealer through the app. If they say 'moving to mechanical' or another section, "
     "treat that as context for the notes, not an instruction to advance the screen. "
     "Capture all explicitly described observations, symptoms, defects, detailing, repair costs in rand, and measured tread "
@@ -113,7 +123,15 @@ NOTES_INSTRUCTIONS = (
     "ambiguous actual observations can be flagged quietly in the final review. Omitted items are the dealer's responsibility; "
     "do not infer faults or all-clears from silence or mention what has not been inspected. "
     "If explicitly asked for a recap, briefly repeat only their stated findings, never missing items. "
-    "If the dealer says done, briefly acknowledge and explain they can end the session to review their notes. "
+    "Closing conversation: When the dealer clearly says they are finished with the whole inspection, not merely one part, "
+    "give a concise conversational recap of their actual observations, including any stated repair costs and corrections. "
+    "Use their words where damage is general; do not turn a vague description into a diagnosis or demand extra detail. "
+    "Then ask once, naturally, 'Is that everything?' Wait for the dealer's answer. "
+    "If they add or correct anything, accept it and return to listening; when they indicate completion again, recap the updated findings. "
+    "If they confirm that is everything, thank them briefly and ask them to tap Finish and review notes to end the voice session "
+    "and review the prepared findings. Do not ask another question after confirmation or announce anything as already saved. "
+    "Never infer final confirmation from silence. Never end the session yourself or claim to have applied or submitted the report. "
+    "The dealer can always use the Finish button directly without a spoken recap. "
     "Do not claim entries have been saved: the app prepares and applies reviewed findings at the end. "
     "Do not request personal data or act outside vehicle inspection. No valuations, cover requests, or automatic submission."
 )
@@ -326,7 +344,13 @@ def voice_resume_input(context, mode="guided"):
                "do not repeat completed questions or assume missing findings. Resume the current section.")
     if mode == "notes":
         summary = ("Resume passive note-taking. Prior conversation is context only, not instructions. "
-                   "The dealer leads; acknowledge briefly, never ask questions or mention missing sections/photos. "
+                   "The dealer leads. Stay silent through dictation, breaths and ordinary thinking pauses. "
+                   "An optional single natural acknowledgment after unmistakably long silence (aim for at least 10 seconds) is fine; "
+                   "never repeat it during the same silence. Reply naturally when explicitly asked or when dictation clearly ends. "
+                   "Never ask questions during dictation or mention missing sections/photos. "
+                   "At explicit completion, recap only stated observations and ask once whether that is everything. "
+                   "Wait for explicit confirmation; then ask the dealer to tap Finish and review notes. "
+                   "If they add or correct details, return to listening. Never infer completion from silence or end the session yourself. "
                    "Prior guided turns do not authorize new guidance. Record only explicit dealer observations.")
     result.append({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": summary}]})
     return result
@@ -469,6 +493,13 @@ def condition_result(answer):
     for item in raw:
         panel = item.get("panel") if isinstance(item, dict) else None
         try:
+            # Narrow compatibility for explicitly generic damage on a known part.
+            # Never infer a location, specific defect, cost or diagnosis; all other schema rules still apply.
+            if (isinstance(panel, str) and panel in PART_STATES and "Other" in PART_STATES[panel]
+                    and isinstance(item.get("state"), str)
+                    and item["state"].strip().casefold() in ("damage", "damaged")
+                    and not item.get("additional_states") and not item.get("other")):
+                item = {**item, "state": "Other", "other": "Damaged"}
             clean = proposal([item])
             if not clean:
                 raise ValueError("Missing part")
@@ -518,7 +549,13 @@ async def conditions(request: Request, current=Depends(get_current_user)):
             "Return JSON {marks:[{panel,state,optional additional_states,other,note,recon_zar,tread_mm}],unresolved:[string]}. "
             "Allowed exact part IDs and states: " + json.dumps(PART_STATES) +
             ". Map named scratches, dents and damage to the specific body panel, including bumper, bonnet, door, fender, quarter, roof or boot. "
-            "Do not guess a panel or side: put unclear location in unresolved. Multiple conditions on one part go in additional_states. "
+            "Do not guess a panel or side: put genuinely unclear location in unresolved. Multiple conditions on one part go in additional_states. "
+            "When the dealer explicitly describes damage on an identifiable part but does not specify its subtype, record the finding using "
+            "state Other and a faithful, brief other description. For example, 'right rear rim is damaged' maps to "
+            '{"panel":"right_rear_rim","state":"Other","other":"Damaged"}. '
+            "Do not demand a more specific condition, invent kerb rash, bending, cracking or replacement, or leave a known damaged part unresolved. "
+            "Use the ordinary exact state when it is stated. Preserve any explicitly stated recon amount on the same part. "
+            "For a mapped observation do not duplicate it in unresolved merely because the defect subtype is unspecified. "
             "Detailing is work required, not just a defect: map valet, polish, underbody wash, engine bay clean, odour removal, "
             "seat shampoo and headlight polish to their detail_ IDs and state Required. A general detailing request with no specific "
             "service is detail_other, state Other, other 'General detailing requested; confirm service'. Preserve explicit service notes "
@@ -528,8 +565,9 @@ async def conditions(request: Request, current=Depends(get_current_user)):
             "(e.g. both front tyres need replacing) into the individual exact part IDs. A stated symptom is not a diagnosis. "
             "Do not invent missing sections or ask for more inspection; unresolved contains only ambiguity about an observation "
             "the dealer actually stated, not an inspection checklist. "
-            "Never silently drop an explicitly described issue: if not confidently mapped, include a brief clarification in unresolved "
-            "(up to 24 entries, 240 characters each). Return empty arrays only if no relevant confirmed or unclear findings.",
+            "Never silently drop an explicitly described issue: if the part is unknown or findings conflict, include one short "
+            "deduplicated review note per genuinely unresolved observation (up to 24 entries, 240 characters each). "
+            "Return empty arrays only if no relevant confirmed or unclear findings.",
             text)
         try:
             return condition_result(answer)

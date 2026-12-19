@@ -146,7 +146,7 @@ def test_inspection_modes_have_separate_behavior_and_validated_selection():
     with pytest.raises(HTTPException) as error:
         inspection.inspection_mode({"mode": "anything else"})
     assert error.value.status_code == 400
-    assert "Never ask a question" in inspection.voice_instructions("notes")
+    assert "Do not ask questions during dictation" in inspection.voice_instructions("notes")
     assert "no rigid confirmation grammar" in inspection.voice_instructions("notes").lower()
     assert "no valuations" in inspection.voice_instructions("notes").lower()
     assert "friendly, experienced colleague" in inspection.voice_instructions("guided")
@@ -159,7 +159,7 @@ def test_note_taker_resume_does_not_inject_guided_progress_or_photo_prompts():
     items = inspection.voice_resume_input(context, "notes")
     assert items[0]["content"][0]["text"] == "Both front tyres need replacing."
     summary = items[-1]["content"][0]["text"]
-    assert "never ask questions" in summary
+    assert "Never ask questions during dictation" in summary
     assert "Next required view" not in summary
     assert "Mechanical" not in summary
 
@@ -179,3 +179,90 @@ def test_invalid_mode_rejected_before_provider_admission(monkeypatch):
     with TestClient(app) as client:
         assert client.post("/inspection/voice", json={"sdp": "v=0", "mode": "arbitrary"}).status_code == 400
         assert client.post("/inspection/voice", json={"sdp": "v=0", "mode": []}).status_code == 400
+
+
+def test_note_taker_distinguishes_long_silence_from_breaths_and_thinking_pauses():
+    notes = inspection.voice_instructions("notes")
+    assert "Never interrupt dictation or fill ordinary breaths" in notes
+    assert "at least 10 seconds without speech" in notes
+    assert "never repeat acknowledgments during the same silence" in notes
+    assert "respond naturally without waiting" in notes
+    assert "One acknowledgment for a natural pause" not in notes
+    assert "do not restart the interrupted reply" in notes
+    context = {"stage": 3, "coverage": ["pending"] * 5, "next_photo": None,
+               "history": [{"role": "user", "text": "The rim is damaged."}]}
+    resume = inspection.voice_resume_input(context, "notes")[-1]["content"][0]["text"]
+    assert "Stay silent through dictation, breaths and ordinary thinking pauses" in resume
+    assert "at least 10 seconds" in resume
+    assert "never repeat it during the same silence" in resume
+
+
+def test_generic_damage_on_known_rim_preserves_observation_without_guessing_type():
+    result = inspection.condition_result({"marks": [
+        {"panel": "right_rear_rim", "state": "Damaged", "recon_zar": 800},
+        {"panel": "bonnet", "state": "Dents"},
+    ], "unresolved": []})
+    rim = next(mark for mark in result["marks"] if mark["panel"] == "right_rear_rim")
+    assert rim["state"] == "Other"
+    assert rim["other"] == "Damaged"
+    assert rim["recon_zar"] == 800
+    assert not result["unresolved"]
+
+
+def test_generic_damage_does_not_guess_location_or_bypass_schema():
+    for mark in ({"panel": "rear_rim", "state": "Damaged"},
+                 {"panel": "right_rear_rim", "state": "Damaged", "recon_zar": -1},
+                 {"panel": "right_rear_rim", "state": "Damaged", "microns": 200}):
+        result = inspection.condition_result({"marks": [mark], "unresolved": []})
+        assert not result["marks"]
+        assert len(result["unresolved"]) == 1
+
+
+def test_condition_request_preserves_generic_damage_with_one_existing_extraction(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from collections import OrderedDict
+    app = FastAPI()
+    app.include_router(inspection.router)
+    app.dependency_overrides[inspection.get_current_user] = lambda: {
+        "id": "u", "role": "dealer", "dealership_id": "d", "active": True}
+    monkeypatch.setattr(inspection.config, "APP_STAGE", "development")
+    monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
+    monkeypatch.setattr(inspection, "_cache", OrderedDict())
+    monkeypatch.setattr(inspection, "_pending", set())
+    calls = []
+
+    async def extract(key, current, purpose, instructions, transcript):
+        calls.append(purpose)
+        assert '"panel":"right_rear_rim","state":"Other","other":"Damaged"' in instructions
+        assert "do not duplicate it in unresolved" in instructions
+        assert "right rear rim" in transcript
+        return {"marks": [{"panel": "right_rear_rim", "state": "Other", "other": "Damaged"}],
+                "unresolved": []}
+
+    monkeypatch.setattr(inspection, "_completion", extract)
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.post("/inspection/conditions", json={"transcript": "Dealer: The right rear rim is damaged."})
+            assert response.status_code == 200
+            assert response.json()["marks"][0]["other"] == "Damaged"
+            assert response.json()["unresolved"] == []
+    assert calls == ["inspection_conditions"]
+
+
+def test_note_taker_closing_review_waits_for_confirmation_without_guided_checklist():
+    notes = inspection.voice_instructions("notes")
+    assert "finished with the whole inspection, not merely one part" in notes
+    assert "recap of their actual observations" in notes
+    assert "'Is that everything?' Wait for the dealer's answer" in notes
+    assert "If they add or correct anything, accept it and return to listening" in notes
+    assert "tap Finish and review notes" in notes
+    assert "Never infer final confirmation from silence" in notes
+    assert "Never end the session yourself" in notes
+    assert "never missing items" in notes
+    context = {"stage": 0, "coverage": ["pending"] * 5, "next_photo": None,
+               "history": [{"role": "user", "text": "I'm done."}]}
+    summary = inspection.voice_resume_input(context, "notes")[-1]["content"][0]["text"]
+    assert "ask once whether that is everything" in summary
+    assert "Wait for explicit confirmation" in summary
+    assert "tap Finish and review notes" in summary

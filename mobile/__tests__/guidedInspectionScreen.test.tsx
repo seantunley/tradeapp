@@ -335,3 +335,33 @@ it("switches personality only between sessions and retains the captured conversa
   expect(mockConnect.mock.calls[1][5]?.history).toEqual(expect.arrayContaining([expect.objectContaining({ role: "user", text: expect.stringContaining("bonnet") })]));
   expect(mockConnect).toHaveBeenCalledTimes(2);
 });
+
+
+it("keeps note-taking open through the spoken recap, confirmation and late correction, then prepares once on Finish", async () => {
+  mockMode = "notes";
+  mockApi.mockResolvedValue({ marks: [{ panel: "right_rear_rim", state: "Other", other: "Damaged" }], unresolved: [] });
+  await start();
+  await act(async () => {
+    heard("dealer", "The right rear rim is damaged. I'm done.");
+    heard("guide", "I've got the bonnet scratch, the valet and the damaged right rear rim. Is that everything?");
+  });
+  expect(stopped).not.toHaveBeenCalled();
+  expect(mockApi).not.toHaveBeenCalled();
+  await act(async () => {
+    heard("dealer", "Actually, no valet. That's everything.");
+    heard("guide", "Understood. Is that everything now?");
+    heard("dealer", "Yes.");
+    heard("guide", "Thanks. Tap Finish and review notes to end the session.");
+  });
+  expect(stopped).not.toHaveBeenCalled();
+  expect(mockApi).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("inspection-coverage-toggle")).toBeNull();
+  expect(screen.queryByTestId("inspection-spoken-summary")).toBeNull();
+  expect(photoContext).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId("inspection-stop-voice"));
+  expect(stopped).toHaveBeenCalledTimes(1);
+  expect(mockApi).toHaveBeenCalledTimes(1);
+  expect(mockApi.mock.calls[0][0]).toBe("/api/inspection/conditions");
+  expect((mockApi.mock.calls[0][1] as { body: string }).body).toContain("Actually, no valet.");
+  expect(await screen.findByText("Apply 1 reviewed findings")).toBeTruthy();
+});
