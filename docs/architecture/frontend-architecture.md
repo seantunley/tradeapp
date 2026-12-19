@@ -1078,3 +1078,8 @@ The shared phone/desktop vehicle-loading step no longer renders Extras Fitted ch
 ### Desktop Give Cover valuation context (#1374)
 
 The full desktop Give Cover detail places the source wordmark or estimate/unavailable indicator, reference update date and new list price in the cover panel above trade and retail values and below the cover input. The gallery footer retains the VIN reports button. Existing offers and read-only detail states retain the same reference context. Phone and expanded feed-row layouts are unchanged; no pricing, provider or request changes.
+
+
+### Condition rating blocks (#1375)
+
+The vehicle loading condition step uses four equal non-wrapping blocks for Overall condition and each area, with a mint selected state. Area ratings support Poor (3), Fair (6), Good (9), and Excellent (10); stored 7–9 remain Good and 10 is Excellent. The Overall Excellent preset sets all four areas to 10. Other presets and existing saved scores are unchanged; the condition editor uses the same area rating blocks and preserves stored scores on unchanged bands. No new data fields, dependencies or requests.
