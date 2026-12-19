@@ -80,7 +80,7 @@ def add_ownership_history(ctx: PdfContext) -> None:
         status = kct_report.get("ownership_status")
         if status == "populated":
             count = ownership_summary.get("count")
-            detail = (f"{count} owner(s) on record; detailed ownership timeline unavailable."
+            detail = (f"{count} owner{'s' if count != 1 else ''} on record; detailed ownership timeline unavailable."
                       if isinstance(count, int) and not isinstance(count, bool) and count > 0
                       else "Ownership information was returned; a detailed ownership timeline is unavailable.")
         elif status == "no_record":
@@ -120,7 +120,8 @@ def add_ownership_history(ctx: PdfContext) -> None:
         count = max(0, int(ownership_summary["count"]))
     except (KeyError, TypeError, ValueError):
         count = owners
-    meta_bits = [f"{count} owner{'s' if count != 1 else ''} on record"]
+    prefix = "At least " if ownership_summary.get("complete") is False else ""
+    meta_bits = [f"{prefix}{count} owner{'s' if count != 1 else ''} on record"]
     if ownership_summary.get("complete") is False:
         meta_bits.append("available entries; history may be incomplete")
     last_change = str(ownership_summary.get("last_change") or "")
