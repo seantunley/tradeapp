@@ -187,7 +187,7 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
                      existing_summary: Any = None) -> dict[str, Any]:
     """The fields a derivation writes (unprefixed), stamped with its version and the full content it read (source:
     source_fingerprint of the opened callback and PDF). ``populated`` writes its summary, sealed (#466); an authoritative
-    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); owners on record are never
+    ``no_record`` clears a stale summary unless owners have already been confirmed; ``unknown`` never replaces owners (populated); owners on record are never
     replaced by a delivery listing none (_keep_known_owners, existing_summary opened); ``unchanged`` (the same
     content, sealed again) writes the stamp only."""
     fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source}}
@@ -199,7 +199,7 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
     elif status == "no_record":
         # A later delivery with no records must not erase already confirmed owners for the same report.
         if existing_status == "populated" and isinstance(existing_summary, dict) and (
-                lists_owners(existing_summary) or (existing_summary.get("count") or 0) > 0):
+                lists_owners(existing_summary) or (isinstance(existing_summary.get("count"), int) and existing_summary["count"] > 0)):
             return fields
         fields.update(ownership_status="no_record", ownership_summary=seal_summary(summary) if summary else None)
     elif status in ("unknown", "not_included") and existing_status != "populated":
