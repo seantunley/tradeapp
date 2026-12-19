@@ -1083,3 +1083,8 @@ The full desktop Give Cover detail places the source wordmark or estimate/unavai
 ### Condition rating blocks (#1375)
 
 The vehicle loading condition step uses four equal non-wrapping blocks for Overall condition and each area, with a mint selected state. Area ratings support Poor (3), Fair (6), Good (9), and Excellent (10); stored 7–9 remain Good and 10 is Excellent. The Overall Excellent preset sets all four areas to 10. Other presets and existing saved scores are unchanged; the condition editor uses the same area rating blocks and preserves stored scores on unchanged bands. No new data fields, dependencies or requests.
+
+
+### Simplified tyre entry (#1377)
+
+In the shared tyre editor, the only new condition choices are No damage and Needs replacing. Tread depth is not an input; recon cost remains optional and tyre/rim amounts remain separate. Rim, mechanical and other part controls are unchanged. Historical detailed tyre findings and measurements still display and survive unrelated or cost-only edits; an explicit condition selection can replace the previous condition. Server validation and stored records retain the legacy vocabulary and measurements. The inspection guide does not ask for tread depth; volunteered observations remain valid. No migration or additional request.
