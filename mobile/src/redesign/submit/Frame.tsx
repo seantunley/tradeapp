@@ -16,7 +16,7 @@ import { NavIcon } from "../NavIcon";
 import { PhoneMark } from "../PhoneMark";
 import { phoneMotion } from "../phoneMotion";
 import { PageHead } from "../Page";
-import { C, LAYOUT, radius, useDesk } from "../tokens";
+import { C, LAYOUT, radius, useDesk, CONTROL } from "../tokens";
 import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows } from "../ui";
 import { Pill, PillRow } from "./controls";
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
@@ -246,9 +246,9 @@ export function Done({ sent, onBack, onAnother }: { sent: Sent; onBack: () => vo
 const s = StyleSheet.create({
   steps: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   stepLink: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 7, paddingHorizontal: 11,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: C.mist, backgroundColor: C.ink },
+    borderRadius: CONTROL.radius, borderWidth: 1, borderColor: CONTROL.edge, backgroundColor: CONTROL.surface },
   stepHover: { borderColor: C.fog },
-  stepCurrent: { backgroundColor: C.white, borderColor: C.white },
+  stepCurrent: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
   stepLabel: { ...body(600), fontSize: 13, lineHeight: 18, color: C.paper },
   stepLabelCurrent: { color: C.void },
   bars: { flexDirection: "row", gap: 6, marginTop: 14, marginBottom: 18 },
