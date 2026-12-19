@@ -42,10 +42,15 @@ def test_a_report_without_an_ownership_section_is_held_by_its_hold_and_never_pas
         assert history_arriving(status, at, ownership, NOW)                               # no hold: the 90 minutes
 
 
-def test_a_dealer_sees_the_ownership_report_in_progress_without_its_first_part():
+def test_a_dealer_sees_completed_report_while_ownership_is_enriched():
     first_part = {"status": "completed", "ordered_at": ago(5), "completed_at": ago(4), "ownership_status": "no_record"}
     view = ownership_report_view(first_part)
-    assert view["status"] == "pending" and not view.get("ownership_status") and not view.get("completed_at")
+    assert view["status"] == "completed" and view["ownership_status"] == "pending" and view.get("completed_at")
+    held = {**first_part, "ownership_status": "not_included", "hold": {"open": True}}
+    assert ownership_report_view(held)["status"] == "completed"
+    assert ownership_report_view(held)["ownership_status"] == "pending"
+    closed = {**held, "hold": {"open": False}}
+    assert ownership_report_view(closed)["ownership_status"] == "not_included"
     done = {**first_part, "ownership_status": "populated"}
     assert ownership_report_view(done)["status"] == "completed"
     late = {**first_part, "ordered_at": ago(100)}
@@ -96,5 +101,29 @@ def test_give_cover_checks_only_whether_the_history_is_still_arriving(monkeypatc
         return held, ready, own
 
     held, ready, own = run(monkeypatch, scenario)
-    assert held == {"history_arriving": True} and ready == {"history_arriving": False}
+    assert held == {"history_arriving": False} and ready == {"history_arriving": False}
     assert own == 403
+
+
+
+def test_dealer_status_releases_completed_report_even_after_ownership_hold_closes(monkeypatch):
+    from test_api_core import auth, run
+    from services.cartrust_ownership import OWNERSHIP_DERIVATION_VERSION
+
+    async def scenario(api, tokens, db):
+        report = {"status": "completed", "ordered_at": ago(35), "completed_at": ago(34),
+                  "ownership_status": "not_included", "hold": {"open": True},
+                  "ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION}}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": report}})
+        path = "/api/kredo/cartrust/status/sub-b"
+        headers = auth(tokens["b"])
+        pending = (await api.get(path, headers=headers)).json()
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust.hold.open": False}})
+        released = (await api.get(path, headers=headers)).json()
+        return pending, released
+
+    pending, released = run(monkeypatch, scenario)
+    assert pending["status"] == "completed" and not pending["arriving"]
+    assert pending["ownership_arriving"] is True and pending["report"]["ownership_status"] == "pending"
+    assert released["status"] == "completed" and not released["arriving"]
+    assert not released.get("ownership_arriving") and released["report"]["ownership_status"] == "not_included"
