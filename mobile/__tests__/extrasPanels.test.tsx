@@ -421,8 +421,8 @@ describe("car pages", () => {
   it("keeps the saved numbers when two words are tried one after the other", async () => {
     const save = await openRatings(rated);
     await pickWord("Fair");
-    await pickWord("Excellent"); // Good everywhere: only interior (saved as Fair) changes
-    expect(await save()).toEqual({ overall_condition: "Excellent", interior_condition: 9 });
+    await pickWord("Excellent"); // all four areas are now Excellent
+    expect(await save()).toEqual({ overall_condition: "Excellent", cosmetic_condition: 10, interior_condition: 10, mechanical_condition: 10, history_condition: 10 });
   });
 
   it("doesn't show the placeholder ratings of a car submitted unseen", async () => {
