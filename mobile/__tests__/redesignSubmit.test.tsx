@@ -20,14 +20,16 @@ import { useScanLink } from "@/src/redesign/submit/useScanLink";
 const empty = { year_of_production: null, make: null, model: null, derivative: null, fuel_type: null, transmission: null };
 
 describe("condition pills", () => {
-  it("store 3/6/9 and read back as the same pill", () => {
-    for (const p of ["Poor", "Fair", "Good"] as const) expect(pillOf(PILL_SCORE[p])).toBe(p);
+  it("store 3/6/9/10 and read back as the same pill", () => {
+    for (const p of ["Poor", "Fair", "Good", "Excellent"] as const) expect(pillOf(PILL_SCORE[p])).toBe(p);
     expect(pillOf(1)).toBe("Poor");
-    expect(pillOf(10)).toBe("Good");
+    expect(pillOf(10)).toBe("Excellent");
+    expect(pillOf(9)).toBe("Good");
     expect(pillOf(null)).toBeNull();
   });
   it("every Overall word pre-sets all four areas", () => {
     for (const pills of Object.values(PRESET)) expect(pills).toHaveLength(4);
+    expect(PRESET.Excellent.map(p => PILL_SCORE[p])).toEqual([10, 10, 10, 10]);
   });
 });
 
