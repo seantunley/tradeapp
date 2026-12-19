@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import React from "react";
-import { AccessibilityInfo, Animated, Platform } from "react-native";
+import { AccessibilityInfo, Animated, Platform, StyleSheet } from "react-native";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
@@ -17,8 +17,8 @@ import { toast, subscribeToasts, isToastSwipeUp } from "@/src/components/feedbac
 import { ToastHost, useToastPill } from "@/src/components/feedback/ToastHost";
 import { Sheet } from "@/src/redesign/Sheet";
 import { stepRow } from "@/src/redesign/Table";
-import { dealerWideFrom, isDesk, LAYOUT, railWidth } from "@/src/redesign/tokens";
-import { Btn, Chip, Field, Labelled, nextTab } from "@/src/redesign/ui";
+import { CONTROL, dealerWideFrom, isDesk, LAYOUT, railWidth } from "@/src/redesign/tokens";
+import { Btn, Chip, Field, Labelled, nextTab, Seg, Toggle } from "@/src/redesign/ui";
 /* eslint-enable import/first */
 
 const clearToasts = () => act(async () => {
@@ -96,6 +96,22 @@ describe("controls", () => {
     expect(field.props.accessibilityLabel).toBe("Mobile");
     expect(field.props.accessibilityHint).toBe("Enter a 10-digit mobile number.");
     expect(screen.getByText("Enter a 10-digit mobile number.").props.role).toBe("alert");
+  });
+
+  it("uses the shared mint and gunmetal choice and switch surfaces", async () => {
+    const choose = jest.fn();
+    await render(<>
+      <Seg options={[{ key: "yes", label: "Yes" }, { key: "no", label: "No" }]} value="yes" onChange={choose} testID="choice" />
+      <Toggle value label="Alerts" onChange={choose} testID="switch-on" />
+      <Toggle value={false} label="Other alerts" onChange={choose} testID="switch-off" />
+    </>);
+    const styleOf = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style);
+    expect(styleOf("choice-yes")).toMatchObject({ backgroundColor: CONTROL.selected, borderRadius: CONTROL.radius });
+    expect(styleOf("choice-no")).toMatchObject({ backgroundColor: CONTROL.surface, borderRadius: CONTROL.radius });
+    expect(styleOf("switch-on").backgroundColor).toBe(CONTROL.selected);
+    expect(styleOf("switch-off").backgroundColor).toBe(CONTROL.surface);
+    await fireEvent.press(screen.getByTestId("choice-no"));
+    expect(choose).toHaveBeenCalledWith("no");
   });
 
   it("a chip says whether it is chosen; a disabled button does nothing", async () => {
