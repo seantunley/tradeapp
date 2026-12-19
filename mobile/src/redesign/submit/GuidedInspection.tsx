@@ -263,12 +263,12 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     if (!current()) { setMessage("This inspection changed. Close and reopen the guide."); return; }
     if (availability !== "enabled") { setMessage("Voice assistance is not available. Continue manually."); return; }
     if (!preference.ready || preference.saving) return;
+    if (overflow.current) { setMessage("Your observations are at the review limit. Apply or correct them before starting again."); return; }
     const selectedMode = mode;
     const guidedSession = selectedMode === "guided";
     setSessionMode(selectedMode);
     // A guided reconnect from a photo sheet must keep that sheet open.
     if (!guidedSession) { setPhotoOpen(false); setDamagePanel(null); }
-    if (overflow.current) { setMessage("Your observations are at the review limit. Apply or correct them before starting again."); return; }
     lock.current = true; setBusy(true); setStatus("permission"); setMessage(""); setPlaybackBlocked(false);
     voiceSequence.current += 1; guideTail.current = ""; cueTail.current = ""; lastPhotoUpdate.current = ""; photoCue.current = ""; stopIntent.current = "none";
     offeredDamage.current.clear(); setSummaryRequested(false); setSummaryReady(false);
