@@ -4,7 +4,7 @@ import { AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, T
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 
-import { ToastPills } from "@/src/redesign/ToastPill";
+import { ToastPills, useToastSwipe } from "@/src/redesign/ToastPill";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 import { DURATION_MS, subscribeToasts, toast, type Toast, type ToastKind } from "./toast";
@@ -92,6 +92,7 @@ const NATIVE_DRIVER = Platform.OS !== "web";
 function ToastCard({ item }: { item: Toast }) {
   const colors = useThemeColors();
   const [held, setHeld] = useState(false);
+  const swipe = useToastSwipe(item.id);
   // Swings in from the right with a slight turn (or simply appears when the device asks for reduced motion).
   const [enter] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -111,19 +112,20 @@ function ToastCard({ item }: { item: Toast }) {
     ],
   };
   useEffect(() => {
-    if (held) return;
+    if (held || swipe.swiping) return;
     const timer = setTimeout(() => toast.dismiss(item.id), DURATION_MS[item.kind]);
     return () => clearTimeout(timer);
-  }, [held, item.id, item.kind]);
+  }, [held, swipe.swiping, item.id, item.kind]);
   const accent = ACCENT[item.kind];
   return (
     <AnimatedPressable
+      {...swipe.handlers}
       testID={`toast-${item.kind}`}
       onHoverIn={() => setHeld(true)}
       onHoverOut={() => setHeld(false)}
       accessibilityRole={item.kind === "error" ? "alert" : "text"}
       accessibilityLiveRegion={item.kind === "error" ? "assertive" : "polite"}
-      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, borderLeftColor: accent }, swing]}
+      style={[styles.card, swipe.style, { backgroundColor: colors.card, borderColor: colors.border, borderLeftColor: accent }, swing]}
     >
       <Ionicons name={ICON[item.kind]} size={20} color={accent} style={styles.icon} />
       <View style={styles.body}>
