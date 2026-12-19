@@ -785,7 +785,7 @@ async def undo_decline_cover_submission(
 async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pricing_agent)):
     """Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its
     Trust Report is held, instead of the whole detail. Same access rule as the detail below."""
-    from services.cartrust_ownership import history_arriving
+    from services.cartrust_ownership import submission_report_arriving
     sub = await db.submissions.find_one({"id": sub_id}, {
         "_id": 0, "id": 1, "dealership_id": 1, "created_at": 1, "submitted_at": 1, "status": 1, "retracted": 1,
         "resubmit_in_progress": 1, "deal.done": 1, "reports.kredo_cartrust.status": 1,
@@ -799,7 +799,7 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
             {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
         raise HTTPException(404, "This vehicle is no longer open for covers.")
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-    return {"history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
+    return {"history_arriving": submission_report_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
                                                  hold=kct.get("hold"))}
 
 
@@ -839,14 +839,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS
     ).to_list(50)
     from core.deals import feed_until
-    from services.cartrust_ownership import history_arriving
+    from services.cartrust_ownership import submission_report_arriving
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
-        # The Trust Report waits while the vehicle history is still arriving (#838); only the flag, no report data.
-        "history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
+        # The Trust Report waits only for first delivery; only the flag, no report data.
+        "history_arriving": submission_report_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
                                              hold=kct.get("hold")),
         "my_cover": my_cover,
         "cover_revision": sub.get("cover_revision", 0),
