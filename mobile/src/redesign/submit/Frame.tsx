@@ -6,7 +6,7 @@ import React, { useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
-import { extrasText, panelCosts, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
+import { panelCosts, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { FEED_DAYS, feedDaysOf, MAX_FEED_DAYS } from "../carStatus";
 import { useFeatures } from "@/src/utils/features";
@@ -61,7 +61,6 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
     ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : "—"],
     ["Service", vm.unseen ? "Unseen" : SERVICE.find(([v]) => v === vm.serviceHistory)?.[2] ?? "—"],
     ["Overall", vm.unseen ? "Unseen" : vm.overallCondition ?? "—"],
-    ["Extras", String(vm.extrasFitted.length + (vm.extrasOther.trim() ? 1 : 0))],
     ["Panels marked", vm.unseen ? "Unseen" : String(vm.markedPanels.length)],
     ["Photos", `${taken} / 6`],
     ["Recon est.", vm.reconTotal ? rand(vm.reconTotal) : "—"],
@@ -96,7 +95,6 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
       ["Fuel · gearbox", [vm.fuelType, vm.transmission].filter(Boolean).join(" · ")],
       ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : ""], ["Body type", vm.bodyType ?? ""], ["Province", province ?? ""],
       ["Seen", vm.unseen ? "Inspection pending" : "Seen"],
-      ["Extras fitted", extrasText({ extras_fitted: vm.extrasFitted, extras_other: vm.extrasOther.trim() })],
     ]],
     [2, "Service history & plans", vm.unseen ? [["Service history", "Not needed: unseen"]] : [
       ["Service history", SERVICE.find(([v]) => v === vm.serviceHistory)?.[1] ?? ""],
