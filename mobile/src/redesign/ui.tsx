@@ -8,7 +8,7 @@ import { Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, Te
 
 import { body, heading, TYPE } from "./fonts";
 import { NavIcon, type IconName } from "./NavIcon";
-import { C, HOME, MOTION, radius, useDesk } from "./tokens";
+import { C, CONTROL, HOME, MOTION, radius, useDesk } from "./tokens";
 import { useReduceMotion } from "./useReduceMotion";
 
 const ease = Easing.bezier(...MOTION.ease);
@@ -30,7 +30,7 @@ type BtnProps = {
   label: React.ReactNode | string[];
   onPress?: () => void;
   /**
-   * `.btn.primary` white fill; `.btn.ghost` white outline; `.btn.danger` red outline; `link` the underlined text link
+   * `.btn.primary` mint fill; `.btn.ghost` gunmetal surface; `.btn.danger` red outline; `link` the underlined text link
    * (`.link`). `graphite` is for raised secondary actions. `secondary` is the old name for ghost.
    */
   kind?: "primary" | "ghost" | "danger" | "link" | "secondary" | "graphite" | keyof typeof buttonAccents;
@@ -46,7 +46,7 @@ type BtnProps = {
   size?: number;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
-  /** A selected ghost button: filled white. */
+  /** A selected ghost button: filled mint. */
   on?: boolean;
   testID?: string;
   accessibilityLabel?: string;
@@ -60,14 +60,14 @@ const buttonAccents = {
 /** For a text link or a row with no side padding: the keyboard focus ring (public/index.html) stands clear of the words. */
 export const FOCUS_ROOM = { dataSet: { focusRoom: "1" } } as object;
 
-/** `.btn`: a full pill, 52 high on the phone and 40 on desktop. */
+/** Dealer action block, 52 high on the phone and 40 on desktop. */
 export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconColor, disabled, style, textStyle, on, testID, accessibilityLabel, expanded }: BtnProps) {
   const desk = useDesk();
   const link = kind === "link";
   const accent = buttonAccents[kind as keyof typeof buttonAccents];
   const filled = kind === "primary" || !!accent || on;
   const graphite = kind === "graphite" && !filled;
-  const ink = filled ? C.void : kind === "danger" ? C.red : C.white;
+  const ink = filled ? CONTROL.selectedText : kind === "danger" ? C.red : kind === "link" ? C.white : CONTROL.text;
   const size = small || desk ? 14 : 16;
   const pieces = typeof label === "string" || Array.isArray(label) ? (Array.isArray(label) ? label : [label]) : null;
   return (
@@ -84,15 +84,15 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
         link ? s.link : [s.btn, {
           minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
-          borderColor: accent ?? (kind === "danger" ? C.red : filled && hovered && !disabled ? C.sand : C.white),
-          backgroundColor: accent ?? (filled ? (hovered && !disabled ? C.sand : C.white) : hovered && !disabled ? C.wash : "transparent"),
+          borderColor: accent ?? (kind === "danger" ? C.red : filled ? CONTROL.selected : CONTROL.edge),
+          backgroundColor: accent ?? (filled ? (hovered && !disabled ? CONTROL.selectedHover : CONTROL.selected) : kind === "danger" ? (hovered && !disabled ? C.wash : "transparent") : hovered && !disabled ? CONTROL.hover : CONTROL.surface),
           transform: [{ scale: pressed && !disabled ? 0.98 : 1 }],
         }],
         graphite && [s.graphite, webOnly({
-          backgroundImage: `linear-gradient(180deg, ${hovered && !disabled ? C.washGlyph : C.wash}, ${C.ink})`,
+          backgroundImage: `linear-gradient(180deg, ${hovered && !disabled ? CONTROL.hover : CONTROL.surface}, ${C.ink})`,
           boxShadow: pressed ? `inset 0 1px 3px ${C.void}` : `inset 0 1px 0 ${C.washGlyph}, 0 2px 0 ${C.void}`,
         })],
-        accent && webOnly({
+        filled && webOnly({
           backgroundImage: `linear-gradient(180deg, rgba(255,255,255,${hovered ? 0.38 : 0.24}), transparent)`,
           boxShadow: pressed ? "inset 0 1px 3px #0005" : "inset 0 1px 0 #fff6, 0 2px 3px #0005",
         }),
@@ -154,15 +154,15 @@ export function Back({ label, onPress, testID, compact }: { label: string; onPre
 
 // ---------------------------------------------------------------- choices
 
-/** `.chip`: one choice. 44 high (32 on desktop), mist stroke, sand text; selected (aria-pressed) fills white. */
+/** Dealer selection block: mint selected, gunmetal otherwise. */
 export function Chip({ label, on, onPress, icon, style, testID }: { label: string; on?: boolean; onPress?: () => void; icon?: IconName; style?: StyleProp<ViewStyle>; testID?: string }) {
   const desk = useDesk();
   return (
     <Pressable onPress={onPress} testID={testID} accessibilityRole="button" accessibilityState={{ selected: !!on }}
       {...webOnly({ "aria-pressed": !!on })}
-      style={[s.chip, { minHeight: desk ? 32 : 44, paddingHorizontal: desk ? 14 : 18 }, on && s.chipOn, style]}>
-      {icon ? <NavIcon name={icon} size={16} color={on ? C.void : C.sand} /> : null}
-      <Text numberOfLines={1} style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? C.void : C.sand }]}>{label}</Text>
+      style={({ hovered, pressed }: any) => [s.chip, { minHeight: desk ? 34 : 44, paddingHorizontal: desk ? 12 : 12 }, !on && hovered && s.chipHover, on && s.chipOn, pressed && { opacity: 0.82 }, style]}>
+      {icon ? <NavIcon name={icon} size={16} color={on ? CONTROL.selectedText : CONTROL.text} /> : null}
+      <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? CONTROL.selectedText : CONTROL.text, textAlign: "center", flexShrink: 1 }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -187,7 +187,7 @@ export function Seg({ options, value, onChange, testID }: {
   );
 }
 
-/** `.toggle`: a 52 by 30 switch; mist with a sand knob, white with a void knob when on. */
+/** `.toggle`: a 52 by 30 switch; gunmetal when off, mint when on. */
 export function Toggle({ value, onChange, label, testID, disabled }: {
   value: boolean; onChange: (v: boolean) => void; label: string; testID?: string; disabled?: boolean;
 }) {
@@ -199,8 +199,8 @@ export function Toggle({ value, onChange, label, testID, disabled }: {
   return (
     <Pressable onPress={() => onChange(!value)} disabled={disabled} accessibilityRole="switch" accessibilityLabel={label}
       accessibilityState={{ checked: value, disabled }} aria-checked={value}
-      testID={testID} style={[s.toggle, { backgroundColor: value ? C.white : C.mist }, disabled && { opacity: 0.5 }]}>
-      <Animated.View style={[s.knob, { backgroundColor: value ? C.void : C.sand, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
+      testID={testID} style={[s.toggle, { backgroundColor: value ? CONTROL.selected : CONTROL.surface, borderColor: value ? CONTROL.selected : CONTROL.edge }, disabled && { opacity: 0.5 }]}>
+      <Animated.View style={[s.knob, { backgroundColor: value ? CONTROL.selectedText : CONTROL.inactiveThumb, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, 22] }) }] }]} />
     </Pressable>
   );
 }
@@ -246,9 +246,9 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint 
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
-            style={mint ? [s.mintTab, on && s.mintActive] : segmented ? [s.segment, on && { backgroundColor: C.white }] : [s.tab, { borderBottomColor: on ? C.white : "transparent" }]}>
+            style={mint ? [s.mintTab, on && s.mintActive] : segmented ? [s.segment, on && { backgroundColor: CONTROL.selected }] : [s.tab, { borderBottomColor: on ? CONTROL.selected : "transparent" }]}>
             <Text style={[body(600), mint ? { color: on ? HOME.tiles.get.light : HOME.muted, fontSize: 14, textAlign: "center" } : segmented
-              ? { fontSize: 13, lineHeight: 18, color: on ? C.void : C.white }
+              ? { fontSize: 13, lineHeight: 18, color: on ? CONTROL.selectedText : C.white }
               : { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
           </Pressable>
         );
@@ -513,18 +513,19 @@ export function Empty({ text, children, testID }: { text: string; children?: Rea
 }
 
 const s = StyleSheet.create({
-  btn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, borderWidth: 1.5, borderRadius: radius.pill },
-  graphite: { backgroundColor: C.slate, borderWidth: 1, borderColor: C.fog, borderRadius: radius.nav },
+  btn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, borderWidth: 1, borderRadius: CONTROL.radius },
+  graphite: { backgroundColor: CONTROL.surface, borderWidth: 1, borderColor: CONTROL.edge, borderRadius: CONTROL.radius },
   link: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, alignSelf: "flex-start" },
   linkText: { textDecorationLine: "underline", ...({ textUnderlineOffset: 4 } as object) },
   back: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8, alignSelf: "flex-start" },
   backCompact: { paddingVertical: 1 },
-  chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1.5, borderColor: C.mist, borderRadius: radius.pill },
-  chipOn: { backgroundColor: C.white, borderColor: C.white },
+  chip: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1, borderColor: CONTROL.edge, borderRadius: CONTROL.radius, backgroundColor: CONTROL.surface },
+  chipHover: { backgroundColor: CONTROL.hover },
+  chipOn: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
   chips: { flexDirection: "row", gap: 8 },
-  seg: { flexDirection: "row", gap: 8 },
-  segOpt: { flex: 1, paddingHorizontal: 8 },
-  toggle: { width: 52, height: 30, borderRadius: radius.pill, padding: 4 },
+  seg: { flexDirection: "row", flexWrap: "nowrap", gap: 6 },
+  segOpt: { flex: 1, minWidth: 0, paddingHorizontal: 5 },
+  toggle: { width: 52, height: 30, borderRadius: radius.pill, padding: 3, borderWidth: 1 },
   knob: { width: 22, height: 22, borderRadius: 11 },
   tabsbar: { flexDirection: "row", gap: 4, borderBottomWidth: 1, borderBottomColor: C.mist },
   tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, flexShrink: 0 }, // no -1 overlap: the row clips (as the prototype's)
