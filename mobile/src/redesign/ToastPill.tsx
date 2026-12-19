@@ -49,7 +49,7 @@ export function useToastSwipe(id: number) {
   return {
     swiping,
     handlers: enabled ? responder.panHandlers : {},
-    style: enabled && Platform.OS === "web" ? ({ touchAction: "pan-x pinch-zoom" } as const) : undefined,
+    style: enabled && Platform.OS === "web" ? ({ touchAction: "pan-x pinch-zoom" as never }) : undefined,
   };
 }
 
