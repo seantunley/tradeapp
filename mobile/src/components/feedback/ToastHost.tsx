@@ -118,14 +118,14 @@ function ToastCard({ item }: { item: Toast }) {
   }, [held, swipe.swiping, item.id, item.kind]);
   const accent = ACCENT[item.kind];
   return (
+    <View {...swipe.handlers} style={swipe.style}>
     <AnimatedPressable
-      {...swipe.handlers}
       testID={`toast-${item.kind}`}
       onHoverIn={() => setHeld(true)}
       onHoverOut={() => setHeld(false)}
       accessibilityRole={item.kind === "error" ? "alert" : "text"}
       accessibilityLiveRegion={item.kind === "error" ? "assertive" : "polite"}
-      style={[styles.card, swipe.style, { backgroundColor: colors.card, borderColor: colors.border, borderLeftColor: accent }, swing]}
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, borderLeftColor: accent }, swing]}
     >
       <Ionicons name={ICON[item.kind]} size={20} color={accent} style={styles.icon} />
       <View style={styles.body}>
@@ -138,6 +138,7 @@ function ToastCard({ item }: { item: Toast }) {
         <Ionicons name="close" size={16} color={colors.textSecondary} />
       </Pressable>
     </AnimatedPressable>
+    </View>
   );
 }
 
