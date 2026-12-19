@@ -55,6 +55,15 @@ def _setup(monkeypatch, limit="20"):
     async def charge(*a, **k):
         charged.append(a)
 
+    # The legacy state-machine fixtures contain synthetic status, not documents. Exercise the
+    # real PDF/callback verification in the dedicated evidence tests below.
+    async def verify(sub_id):
+        row = await cartrust_reorder.db.submissions.find_one({"id": sub_id}, {"_id": 0})
+        report = cartrust_reorder._report(row)
+        status = report.get("ownership_status")
+        return (status, cartrust_reorder._evidence_stamp(report)) if status else None
+
+    monkeypatch.setattr(cartrust_reorder, "_verify_latest", verify)
     monkeypatch.setattr(cartrust, "get_kredo_client", lambda: supplier)
     monkeypatch.setattr(cartrust.billing_capture, "report", charge)
     monkeypatch.setattr(notify_outbox, "kick", lambda: None)
@@ -878,3 +887,104 @@ def test_the_system_orders_through_one_path_only():
     source = (root / "routes/cartrust.py").read_text(encoding="utf-8")
     assert len(re.findall(r"\.order_cartrust_pdf\(", source)) == 1 and len(re.findall(r"await _kredo_order\(", source)) == 1
     assert "_placed" not in (root / "routes/cartrust_reorder.py").read_text(encoding="utf-8")   # no in-memory count
+
+
+
+def test_reorder_revalidates_actual_document_and_does_not_buy_again_when_owners_are_present(monkeypatch):
+    from test_ownership_from_pdf import REAL_SHAPE, ROWS, pdf, sealed_report
+
+    verify = cartrust_reorder._verify_latest
+    supplier, _ = _setup(monkeypatch)
+    monkeypatch.setattr(cartrust_reorder, "_verify_latest", verify)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        car = _car("FOUND")
+        report = car["reports"]["kredo_cartrust"]
+        report.update(sealed_report(REAL_SHAPE, pdf(ROWS)))
+        await db.submissions.insert_one(car)
+        await cartrust_reorder.check("FOUND")
+        return await _report(db, "FOUND")
+
+    report = run(monkeypatch, scenario)
+    assert supplier.orders == []
+    assert report["ownership_status"] == "populated"
+    assert not report["hold"]["open"]
+
+
+def test_reorder_requires_fresh_confirmed_missing_evidence_and_records_it(monkeypatch):
+    from test_ownership_from_pdf import REAL_SHAPE, pdf, sealed_report
+
+    verify = cartrust_reorder._verify_latest
+    supplier, _ = _setup(monkeypatch)
+    monkeypatch.setattr(cartrust_reorder, "_verify_latest", verify)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        car = _car("MISSING")
+        car["reports"]["kredo_cartrust"].update(sealed_report(REAL_SHAPE, pdf(["Vehicle details"])))
+        await db.submissions.insert_one(car)
+        await cartrust_reorder.check("MISSING")
+        await cartrust_reorder.check("MISSING")
+        return await _report(db, "MISSING")
+
+    report = run(monkeypatch, scenario)
+    assert supplier.orders == [VIN]
+    auto = report["auto_reorder"]
+    assert auto["state"] == "accepted" and auto["verified_status"] == "not_included"
+    assert auto["verified_at"] and auto["verified_source"] == report["ownership_derivation"]["source"]
+
+
+def test_reorder_does_not_send_when_document_is_unreadable(monkeypatch):
+    from test_ownership_from_pdf import REAL_SHAPE, sealed_report
+
+    verify = cartrust_reorder._verify_latest
+    supplier, _ = _setup(monkeypatch)
+    monkeypatch.setattr(cartrust_reorder, "_verify_latest", verify)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        car = _car("UNREADABLE")
+        car["reports"]["kredo_cartrust"].update(sealed_report(REAL_SHAPE, b"unreadable"))
+        await db.submissions.insert_one(car)
+        await cartrust_reorder.check("UNREADABLE")
+        await db.submissions.update_one({"id": "UNREADABLE"}, {"$set": {
+            f"{P}.ordered_at": _ago(31), f"{P}.hold.due_at": _ago(1)}})
+        await cartrust_reorder.check("UNREADABLE")
+        return await _report(db, "UNREADABLE"), await _emails(db)
+
+    report, emails = run(monkeypatch, scenario)
+    assert supplier.orders == []
+    assert report["ownership_status"] == "unknown"
+    assert report["auto_reorder"]["state"] == "skipped" and not report["hold"]["open"]
+    assert len(emails) == 1
+
+
+def test_reorder_does_not_send_on_evidence_change_after_verification(monkeypatch):
+    from test_ownership_from_pdf import REAL_SHAPE, ROWS, pdf, sealed_report
+
+    verify = cartrust_reorder._verify_latest
+    supplier, _ = _setup(monkeypatch)
+
+    async def change_after_verify(sub_id):
+        result = await verify(sub_id)
+        replacement = sealed_report(REAL_SHAPE, pdf(ROWS))
+        await cartrust_reorder.db.submissions.update_one({"id": sub_id}, {"$set": {
+            f"{P}.pdf_b64": replacement["pdf_b64"], f"{P}.last_callback_at": _ago(0),
+            f"{P}.ownership_derivation": None}})
+        return result
+
+    monkeypatch.setattr(cartrust_reorder, "_verify_latest", change_after_verify)
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        car = _car("RACE")
+        car["reports"]["kredo_cartrust"].update(sealed_report(REAL_SHAPE, pdf(["Vehicle details"])))
+        await db.submissions.insert_one(car)
+        await cartrust_reorder.check("RACE")
+        return await _report(db, "RACE")
+
+    report = run(monkeypatch, scenario)
+    assert supplier.orders == []
+    assert report["auto_reorder"]["state"] == "claimed"
+    assert report["hold"]["open"]
