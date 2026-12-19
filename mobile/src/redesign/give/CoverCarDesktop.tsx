@@ -8,10 +8,7 @@ import Gauge from "lucide-react-native/icons/gauge";
 import Palette from "lucide-react-native/icons/palette";
 import Settings2 from "lucide-react-native/icons/settings-2";
 
-import { carValues } from "@/src/features/vehicle/tuAnswer";
-import { TransUnionWordmark } from "../DesktopValuation";
-import { EstimateTag } from "../InfoTip";
-import { dayMonth, km, rand } from "../format";
+import { km } from "../format";
 import { body, mono, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
@@ -31,23 +28,9 @@ import type { CarDetail } from "./useCarDetail";
 
 type QueueNavigation = { previous: () => void; next: () => void; position: string };
 
-function ValuationStrip({ d, onReports }: { d: CarDetail; onReports: () => void }) {
-  const sub = d.sub;
-  const v = carValues(sub);
-  const listPrice = rand(sub.tu_values_list_price);
-  const updated = sub.tu_values_fetched_at ? `Updated ${dayMonth(sub.tu_values_fetched_at)}` : "";
+function ReportsStrip({ d, onReports }: { d: CarDetail; onReports: () => void }) {
   return (
-    <Panel style={s.strip} testID="tu-strip">
-      {v.estimate ? <View testID="spec-estimate"><EstimateTag answered={v.answered} wrap /></View>
-        : v.trade != null || v.retail != null ? <TransUnionWordmark />
-        : <Text style={s.label}>Reference figures unavailable</Text>}
-      {updated ? <Text style={s.label}>{updated}</Text> : null}
-      {sub.tu_values_list_price != null ? (
-        <View style={s.inline}>
-          <Text style={s.label}>New list price</Text>
-          <Text style={s.listPrice}>{listPrice}</Text>
-        </View>
-      ) : null}
+    <Panel style={s.strip} testID="gallery-reports-strip">
       <Btn small kind="graphite" icon="vinReports" label={`VIN reports (${d.reports.length})`} accessibilityLabel={`VIN-linked reports (${d.reports.length})`}
         onPress={onReports} style={[s.button, s.reportsButton]} textStyle={s.reportsLabel} testID="open-reports" />
     </Panel>
@@ -174,7 +157,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, fromDesk, onRep
               <Gallery sub={sub} title={title} aspectRatio={stacked ? 2.25 : 1.7} fill={!stacked}
                 preview={{ open: photosOpen, setOpen: setPhotosOpen, arrowsOnPhoto: true }} />
             </View>
-            <ValuationStrip d={d} onReports={onReports} />
+            <ReportsStrip d={d} onReports={onReports} />
           </View>
           <View style={[s.column, !stacked && s.detailsColumn]}>
             <View style={s.columns} testID="cover-and-listings">
@@ -226,10 +209,8 @@ const s = StyleSheet.create({
   gallery: { borderWidth: 1, borderBottomWidth: 0, borderColor: C.fog, borderTopLeftRadius: radius.block, borderTopRightRadius: radius.block, backgroundColor: C.ink, padding: 2 },
   strip: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", borderColor: C.fog,
     borderTopColor: C.mist, borderTopLeftRadius: 0, borderTopRightRadius: 0, paddingHorizontal: 12, paddingVertical: 4, gap: 8, overflow: "visible" },
-  listPrice: { ...body(700), color: C.white, fontSize: 15 },
   reportsButton: { paddingHorizontal: 8, gap: 6 },
   reportsLabel: { fontSize: 13 },
-  inline: { flexDirection: "row", alignItems: "center", gap: 6 },
   button: { borderRadius: 7, minHeight: 36 },
   nextButton: { flexDirection: "row-reverse" },
   coverPanel: { paddingHorizontal: 12, paddingVertical: 10, gap: 10, borderColor: C.fog, backgroundColor: C.ink },
