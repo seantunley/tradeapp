@@ -5,7 +5,7 @@ import { body, TYPE } from "../fonts";
 import { parseRand, rand } from "../format";
 import { InfoTip } from "../InfoTip";
 import { NavIcon } from "../NavIcon";
-import { C, useDesk } from "../tokens";
+import { C, CONTROL, useDesk } from "../tokens";
 import { TrustReportSheet } from "../TrustReportSheet";
 import { Btn, Field } from "../ui";
 import { bestCoverId } from "./model";
@@ -41,7 +41,7 @@ function Option({ name, detail, reason, checked, saving, toggle, testID }: {
           <Text style={s.detail}>{hover && reason ? reason : detail}</Text>
         </View>
         <View style={[s.track, checked && s.on]}>
-          <View style={[s.thumb, checked && { backgroundColor: C.green }]} />
+          <View style={[s.thumb, checked && { backgroundColor: CONTROL.selectedText }]} />
         </View>
       </Pressable>
       {reason ? <InfoTip label={"About " + name} text={reason} testID={testID + "-info"} /> : <View style={{ width: 28 }} />}
@@ -171,10 +171,10 @@ const s = StyleSheet.create({
   divider: { height: 1, backgroundColor: C.washGlyph },
   line: { flexDirection: "row", alignItems: "center", paddingRight: 8 },
   switchRow: { flex: 1, flexDirection: "row", alignItems: "center", padding: 14, gap: 8, borderRadius: 10 },
-  track: { width: 44, height: 25, padding: 3, borderRadius: 14, backgroundColor: C.ink, borderWidth: 1, borderColor: C.fog,
+  track: { width: 44, height: 25, padding: 3, borderRadius: 14, backgroundColor: CONTROL.surface, borderWidth: 1, borderColor: CONTROL.edge,
     ...Platform.select({ web: { boxShadow: "inset 0 2px 4px " + C.void } }) },
-  on: { alignItems: "flex-end", backgroundColor: C.greenTint, borderColor: C.green },
-  thumb: { height: 17, width: 17, borderRadius: 9, backgroundColor: C.sand },
+  on: { alignItems: "flex-end", backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
+  thumb: { height: 17, width: 17, borderRadius: 9, backgroundColor: CONTROL.inactiveThumb },
   muted: { opacity: 0.58 },
   editor: { alignItems: "flex-start", paddingHorizontal: 14, paddingBottom: 12, gap: 8 },
   actions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
