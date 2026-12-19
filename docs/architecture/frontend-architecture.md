@@ -1088,3 +1088,8 @@ The vehicle loading condition step uses four equal non-wrapping blocks for Overa
 ### Simplified tyre entry (#1377)
 
 In the shared tyre editor, the only new condition choices are No damage and Needs replacing. Tread depth is not an input; recon cost remains optional and tyre/rim amounts remain separate. Rim, mechanical and other part controls are unchanged. Historical detailed tyre findings and measurements still display and survive unrelated or cost-only edits; an explicit condition selection can replace the previous condition. Server validation and stored records retain the legacy vocabulary and measurements. The inspection guide does not ask for tread depth; volunteered observations remain valid. No migration or additional request.
+
+
+### Swipe-to-dismiss toasts (#1378)
+
+The shared toast views on phones accept deliberate upward swipes on the popup only. A gesture must be predominantly vertical and reach 44 logical pixels before dismissal; a second touch cancels eligibility. The existing tap or close action, timeout and reduced-motion behaviour remain. The timeout pauses while a swipe is captured. The gesture dismisses only that local toast ID, never Alerts history, and makes no requests. Desktop web retains its existing interaction.
