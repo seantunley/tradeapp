@@ -181,7 +181,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin, sub?.id, sub?.vin]);
   // Load CarTrust status on mount (dealer + admin), then poll the small status read while the report is pending or
-  // its vehicle history is still arriving (#838: no report opens until then). When it has all arrived, a one-shot
+  // its ownership enrichment is still arriving. First delivery opens the report; a one-shot
   // toast says the reports are ready.
   const [cartrustArriving, setCartrustArriving] = useState(false);
   const [ownershipArriving, setOwnershipArriving] = useState(false);
@@ -213,13 +213,12 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   }, [fetchCartrust, applyCartrust]);
   useEffect(() => {
     if (!sub?.id) return;
-    // Poll while the vehicle history is arriving (#838): every 30 s, at most ~92 minutes (the server stops holding
-    // the reports 90 minutes after ordering), never for as long as the screen stays open (APP-14).
+    // Poll while the vehicle history is arriving (#838): every 30 s, at most ~32 minutes (ownership enrichment ends 30 minutes after ordering), never for as long as the screen stays open (APP-14).
     if (!pollCartrust) return;
     let polls = 0;
     const t = setInterval(() => {
       polls += 1;
-      if (polls > 185) return clearInterval(t);
+      if (polls > 65) return clearInterval(t);
       loadCartrustStatus();
     }, 30000);
     return () => clearInterval(t);
