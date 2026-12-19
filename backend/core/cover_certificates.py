@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 
 def eligible_cover(user: dict, sub: dict, cover: dict | None) -> bool:
-    return bool(cover and user.get("active") is not False and user.get("dealership_id")
+    return bool(cover and user.get("active") is not False and not user.get("view_all") and user.get("dealership_id")
                 and cover.get("agent_user_id") == user.get("id")
                 and cover.get("agent_dealership_id") == user["dealership_id"]
                 and cover.get("submission_id") == sub.get("id")

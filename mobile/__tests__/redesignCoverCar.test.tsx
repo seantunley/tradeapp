@@ -178,31 +178,33 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("open-report-pdf")).toBeTruthy();
   });
 
-  it.each([false, true])("opens the preferred report only after loading the stored-report flag (%s)", async hasTrustReport => {
+  it.each([false, true])("never auto-downloads a private certificate from the report shortcut (%s)", async hasTrustReport => {
     mockParams = { id: "c1", tab: "reports" };
     await render(<Route />);
-    expect(screen.queryByTestId("reports-sheet")).toBeNull();
     await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: hasTrustReport }));
-    if (hasTrustReport) {
-      expect(screen.queryByTestId("reports-sheet")).toBeNull();
-      expect(mockPdf[0]?.args[0]).toBe("/api/cover/submissions/c1/trust-report.pdf");
-      await fireEvent.press(screen.getByTestId("open-reports"));
-      expect(screen.getByTestId("vin-open-trust-report")).toBeTruthy();
-    } else {
-      expect(screen.getByText("BMW factory options")).toBeTruthy();
-      expect(mockPdf).toHaveLength(0);
-    }
+    expect(screen.getByTestId("reports-sheet")).toBeTruthy();
+    expect(mockPdf).toHaveLength(0);
+    expect(screen.getByTestId("open-trust-report").props.accessibilityState?.disabled).toBe(true);
+    await fireEvent.press(screen.getByTestId("open-trust-report"));
+    expect(mockPdf).toHaveLength(0);
+  });
+
+  it.each([false, true])("only unlocks the certificate with the server's active-cover flag (desk %s)", async desktop => {
+    mockDesk = desktop;
+    await open("c1", detail("c1", { can_download_certificate: true, my_cover: { price_zar: 257000, status: "active" } }));
+    expect(screen.getByTestId("open-trust-report").props.accessibilityState?.disabled).not.toBe(true);
+    expect(mockPdf).toHaveLength(0);
   });
 
   it("holds the Trust Report while the vehicle history is still arriving (#839 review)", async () => {
     mockParams = { id: "c1", tab: "reports" };
     await render(<Route />);
-    await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+    await answer("/api/cover/submissions/c1", detail("c1", { has_trust_report: true, can_download_certificate: true, history_arriving: true }));
     expect(mockPdf).toHaveLength(0); // the link to the report shows the VIN reports instead
     expect(screen.getByTestId("reports-sheet")).toBeTruthy();
     const inSheet = screen.getByTestId("vin-open-trust-report");
     expect(inSheet.props.accessibilityState).toMatchObject({ disabled: true });
-    expect(within(inSheet).getByText("Trust Report in progress")).toBeTruthy();
+    expect(within(inSheet).getByText("Vehicle history still arriving")).toBeTruthy();
     await fireEvent.press(inSheet);
     expect(mockPdf).toHaveLength(0);
     expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });
@@ -211,7 +213,7 @@ describe("the covering dealer's car page (#621)", () => {
   it("lifts the hold on the open page when the history arrives, keeping the draft cover (#839 re-review)", async () => {
     jest.useFakeTimers();
     try {
-      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      await open("c1", detail("c1", { has_trust_report: true, can_download_certificate: true, history_arriving: true }));
       await fireEvent.changeText(screen.getByTestId("cover-value"), "251000");
       await act(async () => { jest.advanceTimersByTime(30_000); });
       expect(gets().filter((p) => p.startsWith("/api/cover/submissions/c1"))).toEqual(["/api/cover/submissions/c1/history-arriving"]); // only the small read
@@ -229,7 +231,7 @@ describe("the covering dealer's car page (#621)", () => {
     jest.useFakeTimers();
     const checks = () => gets().filter((p) => p === "/api/cover/submissions/c1/history-arriving");
     try {
-      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      await open("c1", detail("c1", { has_trust_report: true, can_download_certificate: true, history_arriving: true }));
       await act(async () => { jest.advanceTimersByTime(30_000); });
       await failWith("/api/cover/submissions/c1/history-arriving", "This vehicle is no longer open for covers.", 404);
       await act(async () => { jest.advanceTimersByTime(120_000); });
@@ -244,7 +246,7 @@ describe("the covering dealer's car page (#621)", () => {
     jest.useFakeTimers();
     const checks = () => gets().filter((p) => p === "/api/cover/submissions/c1/history-arriving");
     try {
-      await open("c1", detail("c1", { has_trust_report: true, history_arriving: true }));
+      await open("c1", detail("c1", { has_trust_report: true, can_download_certificate: true, history_arriving: true }));
       for (let i = 0; i < 5; i++) {
         await act(async () => { jest.advanceTimersByTime(30_000); });
         await failWith("/api/cover/submissions/c1/history-arriving", "Network error", 0);

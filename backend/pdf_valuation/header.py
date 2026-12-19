@@ -109,7 +109,7 @@ def add_header(ctx: PdfContext) -> None:
             + esc(_fmt_zar(cover["price_zar"])) + '</font><br/>'
             + 'Covering dealership: <b>' + esc(cover["dealership"]) + '</b><br/>'
             + 'Submitted by: ' + esc(cover["person"]) + '<br/>'
-            + 'Cover submitted / updated: ' + esc(fmt_datetime(cover["at"])) + ' SAST<br/>'
+            + 'Cover submitted / updated: ' + esc(fmt_datetime(cover["at"])) + '<br/>'
             + 'Certificate reference: ' + esc(cover["id"]) + '<br/>'
             + 'PRIVATE — dealership use only. Do not distribute. Current only at issue; subject to physical inspection.',
             CARD_BG, box=BORDER,

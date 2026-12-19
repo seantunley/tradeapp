@@ -271,7 +271,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     return (
       <>
         <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back} fromDesk={fromDesk}
-          onReports={() => setReportView("vin")} onListings={site => setListingSite(site.site)} onTrustReport={() => setReportView("trust")}
+          onReports={() => setReportView("vin")} onListings={site => setListingSite(site.site)} onTrustReport={downloadCertificate}
           queue={navigation} status={<CoverStatus d={d} />} cover={cover} />
         {sheets}
       </>

@@ -25,7 +25,7 @@ from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.deals import compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
-from core.stored_documents import audience, fingerprint, stored_pdf
+from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from services.cartrust_ownership import HISTORY_IN_PROGRESS, history_arriving
 from pdf_documents.reconditioning import _build_reconditioning_pdf
@@ -238,15 +238,26 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
     reference = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sub.get("reference") or sub_id))
     certificate = sub.get("certificate")
     if certificate:
-        await business_events.emit("document.cover_certificate_downloaded", "Cover certificate downloaded",
-                                   "cover_offers", certificate["id"],
-                                   dealership_id=certificate["dealership_id"], submission_id=sub_id,
-                                   price_zar=certificate["price_zar"], cover_at=certificate["at"], fingerprint=fp)
+        # Authorise a release against the live cover and write the sensitive download
+        # audit durably. Never reuse an earlier signed download link or cached grant.
+        from core.auth import reload_user
+        from core.cover_certificates import certificate_for
+        from routes.cover import _DETAIL_FIELDS, coverable_car, require_pricing_agent
+        fresh_user = await reload_user(current)
+        await require_pricing_agent(fresh_user)
+        fresh_car = await coverable_car(fresh_user, sub_id, projection={**_DETAIL_FIELDS, "unseen": 1})
+        if fresh_car is None:
+            raise HTTPException(404, "This vehicle isn't available in Give cover.")
+        if await certificate_for(fresh_user, fresh_car) != certificate:
+            raise HTTPException(409, "Your cover changed. Download the updated certificate.")
+        async with business_events.change():
+            await business_events.emit("document.cover_certificate_downloaded", "Cover certificate download authorised",
+                                       "cover_offers", certificate["id"],
+                                       dealership_id=certificate["dealership_id"], submission_id=sub_id,
+                                       price_zar=certificate["price_zar"], cover_at=certificate["at"], fingerprint=fp)
     filename = (f"TradeAPP_Cover_Certificate_{reference}.pdf" if certificate
                 else f"TradeAPP_Trust_Report_{reference}{suffix}.pdf")
-    # `inline` so mobile in-app browsers preview the PDF instead of prompting to
-    # download. On the web/desktop flow the frontend fetches as a blob and
-    # triggers a download link itself, so `inline` is fine for both cases.
+    # Owner PDFs keep the inline response. Private certificates are attachments only.
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
