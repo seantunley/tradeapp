@@ -268,3 +268,16 @@ it("announces completion after the last accepted required photograph", async () 
   expect(screen.getByText("6 of 6 photos captured · Complete")).toBeTruthy();
   expect(screen.queryByTestId("inspection-photo-camera")).toBeNull();
 });
+it("announces the same view again when the camera is cancelled", async () => {
+  await render(<Form />);
+  await fireEvent.press(screen.getByTestId("inspection-open"));
+  await fireEvent.press(await screen.findByTestId("inspection-start-voice"));
+  await act(async () => { heard("guide", "Please take the front quarter photo."); });
+  mockPick.mockResolvedValueOnce(undefined);
+  await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+  await act(async () => {});
+  expect(photoContext).toHaveBeenCalledWith("Ready for the Front Quarter photo. Please take that view.", true);
+  expect(photoContext.mock.calls.filter(call => call[1] === true)).toHaveLength(1);
+  expect(screen.getByText("0 of 6 photos captured · Next: Front Quarter")).toBeTruthy();
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+});

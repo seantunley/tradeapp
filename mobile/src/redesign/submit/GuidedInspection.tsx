@@ -371,7 +371,9 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     if (nextRef.current?.key !== key) return;
     void runGuidedPicker(() => {
       photoAttempt.current = key;
-      return vm.pickPhoto(key, source, true);
+      // A cancelled or locally refused capture leaves the slot's state unchanged. Forget the
+      // pre-picker signature so the result is announced once voice is listening again.
+      return Promise.resolve(vm.pickPhoto(key, source, true)).finally(() => { lastPhotoUpdate.current = ""; });
     });
   };
   const pickDamagePhoto = (source: "camera" | "gallery") => {
