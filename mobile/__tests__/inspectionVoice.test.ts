@@ -239,3 +239,90 @@ it("uses spoken commentary for a terminal photo result and retains the same conn
     expect(request).toHaveBeenCalledTimes(2);
   } finally { ctrl.abort(); b.restore(); }
 });
+
+
+describe("note-taker spoken readiness", () => {
+  it("greets exactly once after the server confirms readiness, not before", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    let ready!: (value: { ok: boolean }) => void;
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" })
+      .mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }));
+    const ctrl = new AbortController();
+    try {
+      const status = jest.fn();
+      const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), status, undefined, undefined, "notes");
+      expect(b.dc.send).not.toHaveBeenCalled();
+      b.emit("session.started");
+      ready({ ok: true });
+      await Promise.resolve();
+      expect(status.mock.calls.at(-1)?.[0]).toBe("listening");
+      const greeting = JSON.stringify({ type: "session.commentary.append", event_id: "inspection-photo-1",
+        delegation_id: null, content: "I'm here, I'm listening. Take your time." });
+      expect(b.dc.send).toHaveBeenCalledWith(greeting);
+      b.emit("session.started");
+      b.emit("session.input_transcript.delta", { delta: "Bonnet scratched" });
+      await Promise.resolve();
+      expect(b.dc.send).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledTimes(2);
+      b.emit("error", { error: { client_event_id: "inspection-photo-1" } });
+      expect(connection.isClosed()).toBe(false);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it("skips the greeting if the dealer begins dictating before readiness", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    let ready!: (value: { ok: boolean }) => void;
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" })
+      .mockImplementationOnce(() => new Promise(resolve => { ready = resolve; }));
+    const ctrl = new AbortController();
+    try {
+      const heard = jest.fn();
+      const status = jest.fn();
+      await connectInspectionVoice(7, ctrl.signal, heard, status, undefined, undefined, "notes");
+      b.emit("session.input_transcript.delta", { delta: "Rear rim damaged" });
+      ready({ ok: true });
+      await Promise.resolve();
+      expect(status.mock.calls.at(-1)?.[0]).toBe("listening");
+      expect(heard).toHaveBeenCalled();
+      expect(b.dc.send).not.toHaveBeenCalled();
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it("does not send a late greeting after cancellation or when readiness fails", async () => {
+    for (const cancel of [true, false]) {
+      const b = browser();
+      const request = jest.mocked(apiFetch);
+      request.mockReset();
+      let ready!: (value: { ok: boolean }) => void;
+      let fail!: (reason: Error) => void;
+      request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" })
+        .mockImplementationOnce(() => new Promise((resolve, reject) => { ready = resolve; fail = reject; }));
+      const ctrl = new AbortController();
+      try {
+        const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn(), undefined, undefined, "notes");
+        if (cancel) { ctrl.abort(); ready({ ok: true }); }
+        else fail(new Error("Readiness rejected"));
+        await Promise.resolve(); await Promise.resolve();
+        expect(b.dc.send).not.toHaveBeenCalled();
+        expect(connection.isClosed()).toBe(true);
+      } finally { ctrl.abort(); b.restore(); }
+    }
+  });
+
+  it("does not add a startup greeting to the guided personality", async () => {
+    const b = browser();
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+    const ctrl = new AbortController();
+    try {
+      await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      await Promise.resolve();
+      expect(b.dc.send).not.toHaveBeenCalled();
+    } finally { ctrl.abort(); b.restore(); }
+  });
+});

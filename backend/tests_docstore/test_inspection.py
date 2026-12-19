@@ -266,3 +266,11 @@ def test_note_taker_closing_review_waits_for_confirmation_without_guided_checkli
     assert "ask once whether that is everything" in summary
     assert "Wait for explicit confirmation" in summary
     assert "tap Finish and review notes" in summary
+
+
+def test_note_taker_welcome_does_not_repeat_during_dictation():
+    notes = inspection.voice_instructions("notes")
+    assert "one brief spoken readiness greeting" in notes
+    assert "Do not add another unsolicited introduction" in notes
+    assert "at least 10 seconds without speech" in notes
+    assert "tap Finish and review notes" in notes
