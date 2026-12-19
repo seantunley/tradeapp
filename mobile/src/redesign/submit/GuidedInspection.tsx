@@ -426,7 +426,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       if (ok && document.visibilityState === "visible" && !conn.isClosed()) {
         breakPaused.current = false;
         stopIntent.current = "none"; setStatus("listening"); setMessage("");
-        conn.photoUpdate(isGuided ? "The dealer resumed the inspection. Continue " + INSPECTION_STAGES[stageRef.current].title + "." : "The dealer resumed. Listen without interrupting breaths or thinking pauses. One brief natural acknowledgment after a clearly long silence (aim for at least 10 seconds) is fine; reply when explicitly addressed or finished.");
+        conn.photoUpdate(isGuided ? "The dealer resumed the inspection. Continue " + INSPECTION_STAGES[stageRef.current].title + "." : "The dealer resumed. Listen through breaths and pauses. A brief acknowledgment after 10 seconds of clear silence is fine. At explicit completion, recap stated findings, ask if that is everything, then on confirmation ask them to tap Finish and review notes.");
       } else { stopIntent.current = "pause"; setStatus("ending"); conn.stop(); }
     } finally { if (!signal.aborted) manualResume.current = false; }
   };
@@ -571,7 +571,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
           {active ? <GuideButton icon="x" label={starting ? "Cancel connection" : isGuided ? "End voice session" : "Finish and review notes"} onPress={endVoice} testID="inspection-stop-voice" />
             : <GuideButton primary icon="chat" label={status === "ended" || status === "unconfirmed" ? "Resume voice session" : isGuided ? "Start voice session" : "Start listening"} onPress={() => { void startVoice(); }} disabled={busy || ending || preparing || picking || !preference.ready || preference.saving} testID="inspection-start-voice" />}
           {status === "listening" ? <>
-            <Text style={s.mintText}>{isGuided ? "Speak naturally. Say “go back”, “skip this”, “give me a moment” or correct a finding." : "Listening. Describe what you see at your own pace."}</Text>
+            <Text style={s.mintText}>{isGuided ? "Speak naturally. Say “go back”, “skip this”, “give me a moment” or correct a finding." : "Listening. Describe what you see at your own pace. Say you’re finished when you’d like a spoken recap."}</Text>
             <GuideButton label={isGuided ? "Pause guide" : "Pause listening"} onPress={pauseVoice} testID="inspection-pause-voice" disabled={busy || picking} />
             {isGuided ? <GuideButton label={summaryRequested ? "Preparing spoken recap…" : "Hear spoken summary"} onPress={requestSummary} disabled={summaryRequested || busy || picking} testID="inspection-spoken-summary" /> : null}
             {isGuided && summaryReady ? <Text style={s.hint}>Recap complete. End voice to prepare and review the form.</Text> : null}

@@ -146,7 +146,7 @@ def test_inspection_modes_have_separate_behavior_and_validated_selection():
     with pytest.raises(HTTPException) as error:
         inspection.inspection_mode({"mode": "anything else"})
     assert error.value.status_code == 400
-    assert "Never ask a question" in inspection.voice_instructions("notes")
+    assert "Do not ask questions during dictation" in inspection.voice_instructions("notes")
     assert "no rigid confirmation grammar" in inspection.voice_instructions("notes").lower()
     assert "no valuations" in inspection.voice_instructions("notes").lower()
     assert "friendly, experienced colleague" in inspection.voice_instructions("guided")
@@ -159,7 +159,7 @@ def test_note_taker_resume_does_not_inject_guided_progress_or_photo_prompts():
     items = inspection.voice_resume_input(context, "notes")
     assert items[0]["content"][0]["text"] == "Both front tyres need replacing."
     summary = items[-1]["content"][0]["text"]
-    assert "never ask questions" in summary
+    assert "Never ask questions during dictation" in summary
     assert "Next required view" not in summary
     assert "Mechanical" not in summary
 
@@ -248,3 +248,21 @@ def test_condition_request_preserves_generic_damage_with_one_existing_extraction
             assert response.json()["marks"][0]["other"] == "Damaged"
             assert response.json()["unresolved"] == []
     assert calls == ["inspection_conditions"]
+
+
+def test_note_taker_closing_review_waits_for_confirmation_without_guided_checklist():
+    notes = inspection.voice_instructions("notes")
+    assert "finished with the whole inspection, not merely one part" in notes
+    assert "recap of their actual observations" in notes
+    assert "'Is that everything?' Wait for the dealer's answer" in notes
+    assert "If they add or correct anything, accept it and return to listening" in notes
+    assert "tap Finish and review notes" in notes
+    assert "Never infer final confirmation from silence" in notes
+    assert "Never end the session yourself" in notes
+    assert "never missing items" in notes
+    context = {"stage": 0, "coverage": ["pending"] * 5, "next_photo": None,
+               "history": [{"role": "user", "text": "I'm done."}]}
+    summary = inspection.voice_resume_input(context, "notes")[-1]["content"][0]["text"]
+    assert "ask once whether that is everything" in summary
+    assert "Wait for explicit confirmation" in summary
+    assert "tap Finish and review notes" in summary
