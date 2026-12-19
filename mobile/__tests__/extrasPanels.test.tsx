@@ -1,4 +1,4 @@
-/** #631: Submit's Extras fitted chips and Body panels map choose what the server stores, and the car pages read it. */
+/** #631: Body panels and historical extras on car pages. Extras input is retired. */
 import { describe, expect, it, jest } from "@jest/globals";
 import React, { useEffect, useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -32,8 +32,6 @@ import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, 
 // eslint-disable-next-line import/first
 import { InteractivePanelDiagram, PanelDiagram, PanelMap, PartPhotos, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
-import { Extras } from "@/src/redesign/submit/StepVehicle";
-// eslint-disable-next-line import/first
 import { ReconTab } from "@/src/redesign/vehicle/Tabs";
 // eslint-disable-next-line import/first
 import { EditConditionSheet, EditPanelsSheet } from "@/src/redesign/vehicle/ConditionEditor";
@@ -41,30 +39,15 @@ import { EditConditionSheet, EditPanelsSheet } from "@/src/redesign/vehicle/Cond
 let last: any = null;
 /** The form's three fields as useSubmitFields holds them. */
 function Harness({ children }: { children: (vm: any) => React.ReactNode }) {
-  const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
-  const [extrasOther, setExtrasOther] = useState("");
   const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>([]);
   const [panelPhotos, setPanelPhotos] = useState<Record<string, string>>({});
-  const vm = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels, panelPhotos,
+  const vm = { markedPanels, setMarkedPanels, panelPhotos,
     pickPanelPhoto: (panel: string) => setPanelPhotos(previous => ({ ...previous, [panel]: "data:image/jpeg;base64,photo" })),
     removePanelPhoto: (panel: string) => setPanelPhotos(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== panel))),
   };
   useEffect(() => { last = vm; }); // the test reads the latest, after each render commits
   return <>{children(vm)}</>;
 }
-
-describe("Extras fitted", () => {
-  it("toggles each extra and takes other extras typed", async () => {
-    await render(<Harness>{(vm) => <Extras vm={vm} />}</Harness>);
-    expect(screen.getByText("Pick all that apply. Covering dealers ask about these.")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("extra-Tow bar"));
-    await fireEvent.press(screen.getByTestId("extra-Canopy"));
-    await fireEvent.press(screen.getByTestId("extra-Tow bar"));
-    await fireEvent.changeText(screen.getByTestId("extras-other"), "Spotlights");
-    expect(last.extrasFitted).toEqual(["Canopy"]);
-    expect(last.extrasOther).toBe("Spotlights");
-  });
-});
 
 describe("Body panels", () => {
   it("keeps every outline inside a distinct touch target on its own view", () => {
@@ -398,6 +381,14 @@ describe("car pages", () => {
     await fireEvent.press(screen.getByTestId("edit-overall"));
     await fireEvent.press(screen.getByTestId(`Overall condition: ${word}`));
   };
+
+  it("does not expose extras controls or overwrite previously recorded extras on a condition edit", async () => {
+    const save = await openRatings({ ...rated, extras_fitted: ["Canopy"], extras_other: "Spotlights" });
+    expect(screen.queryByText("Extras fitted")).toBeNull();
+    expect(screen.queryByText("Other extras")).toBeNull();
+    await fireEvent.press(screen.getByTestId("edit-rate-history-Poor"));
+    expect(await save()).toEqual({ history_condition: 3 });
+  });
 
   it("fills the four areas in from a new overall word and lets the dealer change one (#1037)", async () => {
     const save = await openRatings(rated);
