@@ -4,7 +4,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { Sheet } from "../Sheet";
 import { NavIcon } from "../NavIcon";
 import { phone as p, Disclosure } from "../Phone";
-import { C, HOME } from "../tokens";
+import { C, CONTROL, HOME } from "../tokens";
 import { Btn, Chip, Chips, Field, Toggle } from "../ui";
 import {
   BAND_LABELS,
@@ -155,15 +155,11 @@ export function AppFilters({ g, apply, close }: FilterProps & { close: () => voi
               onPress={() => set({ reports: v })}
               style={[
                 p.grow,
-                { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 8 },
-                f.reports === v && {
-                  backgroundColor: HOME.actions.give.surface[0],
-                  borderWidth: 1,
-                  borderColor: C.sky,
-                },
+                { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: CONTROL.radius, backgroundColor: CONTROL.surface, borderWidth: 1, borderColor: CONTROL.edge },
+                f.reports === v && { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
               ]}
             >
-              <Text style={p.small}>{label}</Text>
+              <Text style={[p.small, { color: f.reports === v ? CONTROL.selectedText : CONTROL.text, textAlign: "center" }]}>{label}</Text>
             </Pressable>
           ))}
         </View>
