@@ -18,7 +18,7 @@ import { phoneMotion } from "../phoneMotion";
 import { PageHead } from "../Page";
 import { C, LAYOUT, radius, useDesk, CONTROL } from "../tokens";
 import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows } from "../ui";
-import { Pill, PillRow } from "./controls";
+import { Seg } from "../ui";
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
 
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
@@ -157,10 +157,11 @@ export function FeedDays({ vm }: { vm: SubmitVehicleVM }) {
   return (
     <View style={{ gap: 8, marginTop: 22 }} testID="feed-days">
       <Label>How long should the car be open for covers?</Label>
-      <PillRow label="Days open for covers">
-        {DAYS.map(d => <Pill key={d} label={`${d} days`} on={!other && vm.feedDays === d} onPress={() => pick(d)} testID={`feed-days-${d}`} />)}
-        <Pill label="Other" on={other} onPress={() => { if (!other) pick("", true); }} testID="feed-days-other" />
-      </PillRow>
+      <View role="group" accessibilityLabel="Days open for covers">
+        <Seg options={[...DAYS.map(d => ({ key: d, label: `${d} days` })), { key: "other", label: "Other" }]}
+          value={other ? "other" : vm.feedDays} onChange={d => { if (d !== "other") pick(d); else if (!other) pick("", true); }}
+          testID="feed-days" />
+      </View>
       {other ? (
         <Labelled label={`Number of days, 1 to ${MAX_FEED_DAYS}`} error={vm.feedDays && !days ? FEED_DAYS_ERROR : undefined} style={{ maxWidth: 260 }}>
           <Field value={vm.feedDays} onChangeText={t => pick(digits(t), true)} keyboardType="number-pad" inputMode="numeric" maxLength={2} testID="feed-days-input" />
@@ -250,7 +251,7 @@ const s = StyleSheet.create({
   stepHover: { borderColor: C.fog },
   stepCurrent: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
   stepLabel: { ...body(600), fontSize: 13, lineHeight: 18, color: C.paper },
-  stepLabelCurrent: { color: C.void },
+  stepLabelCurrent: { color: CONTROL.selectedText },
   bars: { flexDirection: "row", gap: 6, marginTop: 14, marginBottom: 18 },
   bar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: C.mist },
   summary: { width: 300, backgroundColor: C.ink, borderWidth: 1, borderColor: C.mist, borderRadius: radius.block, paddingVertical: 16, paddingHorizontal: 18, gap: 6, alignSelf: "flex-start" },
