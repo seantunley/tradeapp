@@ -110,7 +110,7 @@ def _at(doc: dict, path: str) -> Any:
     return doc
 
 
-async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: tuple) -> Any:
+async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: tuple, *, force: bool = False) -> Any:
     """Derive one stored report's ownership again (``doc``: the record as read; its report at ``prefix``) and write it
     only if the record is still the one read: compare-and-set on its version fields (status, completion, the last
     callback, the order's client GUID), the report's ownership status and stamp, and the stored callback and PDF
@@ -121,7 +121,7 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     stored value that no longer decrypts reads as unreadable, so its "no record" becomes "unknown"."""
     report = _at(doc, prefix.rstrip(".")) or {}
     stamp = report.get("ownership_derivation") or {}
-    known = stamp.get("source") if stamp.get("v") == OWNERSHIP_DERIVATION_VERSION else None
+    known = stamp.get("source") if not force and stamp.get("v") == OWNERSHIP_DERIVATION_VERSION else None
     try:  # the PDF on the record, or its file in the store (#588); opened in the worker either way
         pdf = await cartrust_files.value(report, "pdf_b64")
     except cartrust_files.Unavailable as e:  # not "unreadable": never derived from a store that didn't answer
