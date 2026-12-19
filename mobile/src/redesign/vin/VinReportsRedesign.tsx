@@ -267,7 +267,7 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
         <Text nativeID="vin-report-label" style={sand}>Report</Text>
         {v.reports.length ? (
           <View role="group" aria-labelledby="vin-report-label">
-            <Chips>{v.reports.map((r) => <Chip key={r.id} label={r.label} style={desk ? undefined : [s.choice, v.pick === r.id && p.primary]} on={v.pick === r.id} onPress={() => v.setPick(r.id)} testID={`vin-report-${r.id}`} />)}</Chips>
+            <Chips>{v.reports.map((r) => <Chip key={r.id} label={r.label} style={desk ? undefined : s.choice} on={v.pick === r.id} onPress={() => v.setPick(r.id)} testID={`vin-report-${r.id}`} />)}</Chips>
           </View>
         ) : null}
         {v.reportsFailed ? (
@@ -380,7 +380,7 @@ const s = StyleSheet.create({
   orderLayout: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 14 },
   orderForm: { flex: 1, minWidth: 350 },
   orderSummary: { flexBasis: 285, flexGrow: 0 },
-  choice: { paddingHorizontal: 10, maxWidth: "100%", borderRadius: 10, borderColor: HOME.edge, backgroundColor: HOME.panel },
+  choice: { paddingHorizontal: 10, maxWidth: "100%" },
   inline: { flexDirection: "row", alignItems: "center", gap: 10 },
   pair: { flexDirection: "row", gap: 14 },
   chevron: { position: "absolute", right: 14, pointerEvents: "none" },
