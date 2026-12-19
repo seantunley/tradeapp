@@ -17,8 +17,7 @@ import { PhoneMark } from "../PhoneMark";
 import { phoneMotion } from "../phoneMotion";
 import { PageHead } from "../Page";
 import { C, LAYOUT, radius, useDesk, CONTROL } from "../tokens";
-import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows } from "../ui";
-import { Seg } from "../ui";
+import { Btn, Callout, Field, Label, Labelled, Panel, Plate, Row, Rows, Seg } from "../ui";
 import { blank, digits, monthYear, pillOf, SERVICE, stepsFor, type Step } from "./model";
 
 const webOnly = (o: object) => (Platform.OS === "web" ? o : {});
@@ -155,7 +154,7 @@ export function FeedDays({ vm }: { vm: SubmitVehicleVM }) {
   const days = feedDaysOf(vm.feedDays);
   const pick = (value: string, typed = false) => { setOther(typed); vm.setFeedDays(value); vm.setError(null); };
   return (
-    <View style={{ gap: 8, marginTop: 22 }} testID="feed-days">
+    <View style={{ gap: 8, marginTop: 22 }}>
       <Label>How long should the car be open for covers?</Label>
       <View role="group" accessibilityLabel="Days open for covers">
         <Seg options={[...DAYS.map(d => ({ key: d, label: `${d} days` })), { key: "other", label: "Other" }]}
