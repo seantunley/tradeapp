@@ -109,3 +109,8 @@ it("accepts conversational guided transitions and confirmations without mechanic
   expect(parseInspectionCue("I'll change the left front door to scratches, 1500 rand.")).toMatchObject({ kind: "finding", correction: true, mark: { recon_zar: 1500 } });
   expect(parseInspectionCue("I'll remove the left front door finding.")).toEqual({ kind: "withdraw", panel: "left_front_door" });
 });
+
+it("recognizes natural guided photo requests", () => {
+  expect(requestsPhoto("Let's take the front quarter photo.", "front_quarter")).toBe(true);
+  expect(requestsPhoto("Could you take the driver's side photo?", "driver_side")).toBe(true);
+});
