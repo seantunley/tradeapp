@@ -40,6 +40,13 @@ export const C = {
   washGlyph: "rgba(255,255,255,0.14)",
 } as const;
 
+/** Dealer interaction surfaces. Status badges and NOC tokens deliberately remain separate. */
+export const CONTROL = {
+  surface: "#242B2D", hover: "#30393B", edge: "#465052",
+  selected: C.green, selectedHover: "#96E6B8", selectedText: "#10251B",
+  text: "#E4E8E6", inactiveThumb: "#A0ACAD", radius: 10,
+} as const;
+
 /** Shared surfaces and status colours for dealer vehicle tables and phone cards. */
 export const vehicleColors = {
   border: "#464d50",
