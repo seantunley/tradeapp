@@ -414,7 +414,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | DELETE | `/api/cover/submissions/{sub_id}/decline` | cover agent | Undo a decline (used by the client-side "Undo" toast after a swipe). Safe no-op if the decline was never persisted. |
 | POST | `/api/cover/submissions/{sub_id}/decline` | cover agent | Pricing agent swipes-to-decline a submission → it no longer appears in their `available to cover` list. This is a personal filter — the submission remains fully |
 | GET | `/api/cover/submissions/{sub_id}/history-arriving` | cover agent | Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its Trust Report is held, instead of the whole detail.  |
-| GET | `/api/cover/submissions/{sub_id}/trust-report.pdf` | signed in, or a download grant for this path | The full Trust Report rendered from the Give Cover view for an eligible covering dealer. |
+| GET | `/api/cover/submissions/{sub_id}/cover-certificate.pdf` (legacy alias `/trust-report.pdf`) | signed-in cover agent, bearer session only | Private certificate with the caller’s own active submitted cover, dealership, user and latest submission timestamp. No URL grants or original report; 403 without an eligible cover, 409 if changed during generation. |
 | GET | `/api/cover/thumbnails` | cover agent | Only live or standing cards still available to this agent. Sanitize as for inline lists. |
 | PUT | `/api/cover/views/{sub_id}` | cover agent | Record an opened Give cover detail for this user and acting dealership. |
 

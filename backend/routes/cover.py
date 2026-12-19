@@ -821,9 +821,11 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     can_place = open_for_cover(sub)
     if not can_place and not my_cover:
         raise HTTPException(404, "This vehicle is no longer open for covers.")
+    from core.cover_certificates import eligible_cover
+    can_download_certificate = eligible_cover(current, sub, my_cover)
     if meta:
         # The vehicle screen already has the car. Refresh only the logged-in dealer's offer controls.
-        return {"my_cover": my_cover, "cover_revision": sub.get("cover_revision", 0), "can_place_cover": can_place}
+        return {"my_cover": my_cover, "cover_revision": sub.get("cover_revision", 0), "can_place_cover": can_place, "can_download_certificate": can_download_certificate}
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
     # Its photos as links to their display copies, made for the allowlisted photos only (core/photo_store, #546); a
@@ -849,6 +851,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         "history_arriving": history_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
                                              hold=kct.get("hold")),
         "my_cover": my_cover,
+        "can_download_certificate": can_download_certificate,
         "cover_revision": sub.get("cover_revision", 0),
         "can_place_cover": can_place,  # give or change a cover now; the server checks again on every write
         "feed_until": feed_until(sub),

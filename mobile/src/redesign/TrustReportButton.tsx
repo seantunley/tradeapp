@@ -45,19 +45,19 @@ export function TrustSeal() {
   );
 }
 
-export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false, waiting = false, simple = false }: {
+export function TrustReportButton({ onPress, testID, pending = false, disabled = false, block = false, preview = false, waiting = false, simple = false, certificate = false, locked = false }: {
   onPress: () => void; testID: string; pending?: boolean; disabled?: boolean; block?: boolean; preview?: boolean;
   /** The vehicle history is still arriving (#838): the report can't be opened yet. */
-  waiting?: boolean; simple?: boolean;
+  waiting?: boolean; simple?: boolean; certificate?: boolean; locked?: boolean;
 }) {
   const [focused, setFocused] = useState(false);
   const face = `report-${useId().replace(/[^a-z0-9]/gi, "")}`;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${preview ? "Open" : "Download"} Trust Report PDF`}
-      accessibilityState={{ disabled: disabled || pending || waiting, busy: pending || waiting }} disabled={disabled || pending || waiting}
+    <Pressable accessibilityRole="button" accessibilityLabel={certificate ? (locked ? "Cover Certificate locked" : "Download Cover Certificate PDF") : `${preview ? "Open" : "Download"} Trust Report PDF`}
+      accessibilityState={{ disabled: disabled || pending || waiting || locked, busy: pending || waiting }} disabled={disabled || pending || waiting || locked}
       onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} testID={testID}
       style={({ pressed, hovered }) => [s.button, block && s.block, hovered && s.hover, pressed && s.pressed,
-        focused && s.focused, (pending || disabled || waiting) && s.disabled]}>
+        focused && s.focused, (pending || disabled || waiting || locked) && s.disabled]}>
       <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
         <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
           <Defs>
@@ -73,8 +73,8 @@ export function TrustReportButton({ onPress, testID, pending = false, disabled =
       {simple ? <FileCheck size={34} color={C.green} aria-hidden /> :
         <View style={s.mark} aria-hidden><TradeAppMark size={29} tone="onDark" /></View>}
       <View style={s.labels}>
-        <Text style={s.title}>{pending ? "Preparing PDF…" : waiting ? "Trust Report in progress" : simple ? "Trust Report PDF" : "Trust Report"}</Text>
-        <Text style={[s.sub, simple && { fontSize: 14, lineHeight: 19 }]}>{waiting ? "Vehicle history still arriving" : simple ? "Verified by TradeApp" : "PDF · Verified by TradeApp"}</Text>
+        <Text style={s.title}>{certificate ? (pending ? "Preparing certificate…" : "Cover Certificate") : pending ? "Preparing PDF…" : waiting ? "Trust Report in progress" : simple ? "Trust Report PDF" : "Trust Report"}</Text>
+        <Text style={[s.sub, simple && { fontSize: 14, lineHeight: 19 }]}>{certificate ? (locked ? "Submit an active cover to unlock" : waiting ? "Vehicle history still arriving" : "Private · Download PDF") : waiting ? "Vehicle history still arriving" : simple ? "Verified by TradeApp" : "PDF · Verified by TradeApp"}</Text>
       </View>
       {simple ? null : <TrustSeal />}
     </Pressable>

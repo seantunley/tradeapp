@@ -183,7 +183,8 @@ async def render(ctx: PdfContext) -> bytes:
     sub, story = ctx.sub, ctx.story
     ref = str(sub.get("reference") or sub.get("id") or "")[:24]
     buf = BytesIO()
-    doc = page_doc(buf, f"{REPORT_NAME} {ref}", REPORT_NAME)
+    report_name = "TradeAPP Cover Certificate" if ctx.certificate else REPORT_NAME
+    doc = page_doc(buf, f"{report_name} {ref}", report_name)
 
     # ============ CLOSING BLOCK ============
     # Kept with the last thing before it, so it is never alone on an otherwise empty final page.
@@ -212,9 +213,9 @@ async def render(ctx: PdfContext) -> bytes:
 
     make_model = car_name(None, sub.get("make_name"), sub.get("model_name"))[:64]
     sealed = panel is not None
-    footer = ("TradeAPP  ·  " + ("Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
+    footer = ("TradeAPP  ·  " + ("Cover certificate · Private use only  ·  " if ctx.certificate else "Dealer file · Internal use only  ·  " if ctx.dealer_file else "Confidential  ·  ")
               + ("Digitally sealed  ·  " if sealed else "") + "Values are indicative and subject to physical inspection.")
-    canvas = page_canvas(f"{REPORT_NAME.upper()}  ·  {ref}", make_model, footer, dealer_file=ctx.dealer_file)
+    canvas = page_canvas(f"{report_name.upper()}  ·  {ref}", make_model, footer, dealer_file=ctx.dealer_file)
     await report_pool.run(doc.build, story, canvasmaker=canvas)  # ReportLab layout is CPU-bound
     pdf = buf.getvalue()
     # Vendor PDFs are never appended (client, Feb 2027): the ownership timeline is printed natively above.

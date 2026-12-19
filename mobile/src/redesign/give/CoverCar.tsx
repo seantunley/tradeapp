@@ -6,7 +6,7 @@
  * same sections in one column, with the cover box inline and separate vehicle actions. A car out of the
  * live feed is read-only (#454).
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Image, Platform, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -35,7 +35,6 @@ import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
 import { conditionLabel } from "../vehicle/model";
 import { CoverCarDesktop } from "./CoverCarDesktop";
-import { TrustReportSheet } from "../TrustReportSheet";
 import { carTitle, CoverAction } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
 
@@ -114,8 +113,8 @@ function ReportsSheet({ open, onClose, d, onView, onTrustReport }: {
         <Text style={sand}>{[carTitle(sub), sub?.vin].filter(Boolean).join(" · ")}</Text>
         {d.hasTrustReport ? (
           <View style={s.trustReportEntry}>
-            <TrustReportButton preview waiting={d.historyArriving} testID="vin-open-trust-report" onPress={onTrustReport} />
-            <Text style={sand}>The full report includes the available VIN-linked findings.</Text>
+            <TrustReportButton certificate locked={!d.canDownloadCertificate} waiting={d.historyArriving} testID="vin-open-trust-report" onPress={onTrustReport} />
+            <Text style={sand}>Your private certificate includes the available VIN-linked findings and your submitted cover.</Text>
           </View>
         ) : null}
         {d.reports.length ? (
@@ -176,7 +175,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
   const market = useMarket(d.sub, !!d.sub);
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
-  const [reportView, setReportView] = useState<"preferred" | "trust" | "vin" | null>(openReportsOnLoad ? "preferred" : null);
+  const [reportView, setReportView] = useState<"preferred" | "vin" | null>(openReportsOnLoad ? "preferred" : null);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -191,27 +190,29 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   useEffect(() => { if (ownStock) router.replace(`/vehicle/${id}` as never); }, [ownStock, id, router]);
   const sub = d.sub;
   const title = carTitle(sub);
-  const trustReportPath = `/api/cover/submissions/${encodeURIComponent(id)}/trust-report.pdf`;
-  const trustReportFilename = `TradeAPP_Trust_Report_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
-  const openNativeTrustReport = useCallback(() => {
-    void openGuardedPdf(trustReportPath, trustReportFilename, "view", { isCurrent: () => alive.current, title: "Trust Report" })
-      .catch(error => { if (alive.current) toast.error("Couldn't open the Trust Report", error); });
-  }, [trustReportPath, trustReportFilename]);
-  // While the vehicle history is still arriving the Trust Report is held (#838): a link straight to it shows the VIN
-  // reports instead.
-  const trustReady = d.hasTrustReport && !d.historyArriving;
-  const showTrust = (reportView === "trust" && !d.historyArriving) || (reportView === "preferred" && trustReady);
-  const showVin = reportView === "vin" || (reportView === "preferred" && !trustReady);
-  useEffect(() => {
-    if (!sub || !showTrust || Platform.OS === "web") return;
-    let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      setReportView(null);
-      openNativeTrustReport();
-    });
-    return () => { active = false; };
-  }, [sub, showTrust, openNativeTrustReport]);
+  const trustReportPath = `/api/cover/submissions/${encodeURIComponent(id)}/cover-certificate.pdf`;
+  const trustReportFilename = `TradeAPP_Cover_Certificate_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
+  const trustReady = d.canDownloadCertificate && !d.historyArriving;
+  const certificateRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => certificateRequest.current?.abort(), [id]);
+  const downloadCertificate = () => {
+    if (!trustReady || certificateRequest.current) return;
+    if (Platform.OS !== "web") {
+      toast.error("Private certificate", "Open TradeApp in your signed-in phone browser to download your certificate.");
+      return;
+    }
+    const request = new AbortController();
+    certificateRequest.current = request;
+    void openGuardedPdf(trustReportPath, trustReportFilename, "download", { signal: request.signal, isCurrent: () => alive.current, title: "Cover Certificate" })
+      .catch(error => { if (alive.current && !request.signal.aborted) toast.error("Couldn't download the Cover Certificate", error); })
+      .finally(() => {
+        if (certificateRequest.current === request) {
+          certificateRequest.current = null;
+        }
+      });
+  };
+  // A report shortcut opens the VIN list, never downloads a certificate without an explicit press.
+  const showVin = reportView === "vin" || reportView === "preferred";
   const at = queue.indexOf(id);
   const go = (to: string) => feed ? feed.go(to) : router.replace(fromDesk
     ? { pathname: "/cover/[id]", params: { id: to, from: "trading-desk" } } : `/cover/${to}` as never);
@@ -260,10 +261,9 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   const sheets = (
     <>
       <ReportsSheet open={showVin} onClose={() => setReportView(null)} d={d}
-        onView={(r) => { setReportView(null); show(r); }} onTrustReport={() => setReportView("trust")} />
+        onView={(r) => { setReportView(null); show(r); }} onTrustReport={downloadCertificate} />
       <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => show(null)} onOpenPdf={(type) => openReport(sub, type, pdfFor())} />
       {listingSite ? <ListingsSheet open site={listingSite} onSite={setListingSite} onClose={() => setListingSite(null)} sub={sub} /> : null}
-      {showTrust && Platform.OS === "web" ? <TrustReportSheet path={trustReportPath} filename={trustReportFilename} onClose={() => setReportView(null)} /> : null}
     </>
   );
 
@@ -286,7 +286,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   return (
     <>
       <AppDetail d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
-        onTrust={() => setReportView("trust")} onReports={() => setReportView("vin")}
+        onTrust={downloadCertificate} onReports={() => setReportView("vin")}
         listings={<SiteButtons sites={market} onOpen={site => setListingSite(site.site)} />}
         cover={cover} decline={decline} />
       {sheets}
