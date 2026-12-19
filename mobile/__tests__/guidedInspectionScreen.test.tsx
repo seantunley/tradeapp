@@ -11,6 +11,7 @@ const mockConnect = jest.fn<typeof connectInspectionVoice>();
 const mockPick = jest.fn<(...args: unknown[]) => Promise<void>>();
 const mockDamage = jest.fn<(...args: unknown[]) => Promise<boolean>>();
 let contextSent: Parameters<typeof connectInspectionVoice>[5];
+let photoContext: ReturnType<typeof jest.fn>;
 jest.mock("@/src/api", () => ({ apiFetch: (...args: unknown[]) => mockApi(...args) }));
 jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: async () => ({ features: { guided_inspection: true } }) }));
 jest.mock("@/src/features/submit/inspectionVoice", () => ({
@@ -28,11 +29,11 @@ let resumed: ReturnType<typeof jest.fn<() => Promise<boolean>>>;
 let documentBefore: PropertyDescriptor | undefined;
 const visibility = new Set<() => void>();
 let visibilityState = "visible";
-function Form({ photos = empty, checking = false }: { photos?: Record<PhotoKey,string>; checking?: boolean }) {
+function Form({ photos = empty, checking = false, rejected = false }: { photos?: Record<PhotoKey,string>; checking?: boolean; rejected?: boolean }) {
   const [marks, setMarks] = useState<MarkedPanel[]>([{ panel: "left_front_door", state: "Dents", microns: 110, recon_zar: 600 }]);
   React.useEffect(() => { accepted = marks; }, [marks]);
   return <GuidedInspection vm={{ formEpoch: epoch, photos, markedPanels: marks, setMarkedPanels: setMarks,
-    pickPhoto: mockPick, pickGuidedPartPhoto: mockDamage, panelPhotos: {}, photoCheckFor: () => checking ? { status: "checking", uri: "", message: "Checking vehicle photo…" } : undefined } as unknown as SubmitVehicleVM} />;
+    pickPhoto: mockPick, pickGuidedPartPhoto: mockDamage, panelPhotos: {}, photoCheckFor: () => checking ? { status: "checking", uri: "", message: "Checking vehicle photo…" } : rejected ? { status: "rejected", uri: "", message: "Photo rejected" } : undefined } as unknown as SubmitVehicleVM} />;
 }
 beforeEach(() => {
   accepted = []; visibilityState = "visible"; visibility.clear();
@@ -49,7 +50,8 @@ beforeEach(() => {
     stopped = jest.fn(() => status("ended"));
     paused = jest.fn<() => boolean>(() => true);
     resumed = jest.fn<() => Promise<boolean>>().mockResolvedValue(true);
-    const connection: VoiceConnection = { stop: () => stopped(), close: jest.fn(), isClosed: () => false, resumeAudio: async () => true, photoUpdate: jest.fn(), pauseForPhoto: paused, resumeAfterPhoto: resumed };
+    photoContext = jest.fn();
+    const connection: VoiceConnection = { stop: () => stopped(), close: jest.fn(), isClosed: () => false, resumeAudio: async () => true, photoUpdate: photoContext, pauseForPhoto: paused, resumeAfterPhoto: resumed };
     status("listening");
     return connection;
   });
@@ -211,4 +213,58 @@ it("keeps manual voice pause during optional damage evidence", async () => {
   expect(resumed).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByTestId("inspection-damage-resume-paused"));
   expect(resumed).toHaveBeenCalledTimes(1);
+});
+
+it("announces accepted first photo and immediately offers the next slot without dealer speech", async () => {
+  const view = await render(<Form />);
+  await fireEvent.press(screen.getByTestId("inspection-open"));
+  await fireEvent.press(await screen.findByTestId("inspection-start-voice"));
+  await act(async () => { heard("guide", "Please take the front quarter photo."); });
+  let returnPhoto!: () => void;
+  mockPick.mockImplementationOnce(() => new Promise<void>(resolve => { returnPhoto = resolve; }));
+  await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+  await act(async () => { visibilityState = "hidden"; visibility.forEach(listener => listener()); });
+  await act(async () => { returnPhoto(); });
+  await view.rerender(<Form checking />);
+  await act(async () => { visibilityState = "visible"; visibility.forEach(listener => listener()); });
+  expect(photoContext).toHaveBeenCalledWith("The Front Quarter photograph is being checked. Wait for the result.");
+  expect(photoContext.mock.calls.filter(call => call[1] === true)).toHaveLength(0);
+  await view.rerender(<Form photos={{ ...empty, front_quarter: "accepted" }} />);
+  expect(photoContext).toHaveBeenCalledWith("Front Quarter photo accepted. Please take the Front photo next.", true);
+  expect(screen.getByText("1 of 6 photos captured · Next: Front")).toBeTruthy();
+  await view.rerender(<Form photos={{ ...empty, front_quarter: "accepted" }} />);
+  expect(photoContext.mock.calls.filter(call => call[1] === true)).toHaveLength(1);
+  await fireEvent.press(screen.getByTestId("inspection-photo-camera"));
+  expect(mockPick).toHaveBeenLastCalledWith("front", "camera", true);
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+  expect(mockApi).not.toHaveBeenCalled();
+});
+it("requests a retake, not the next view, when the first photo is rejected", async () => {
+  const view = await render(<Form />);
+  await fireEvent.press(screen.getByTestId("inspection-open"));
+  await fireEvent.press(await screen.findByTestId("inspection-start-voice"));
+  await act(async () => { heard("guide", "Please take the front quarter photo."); });
+  let returnPhoto!: () => void;
+  mockPick.mockImplementationOnce(() => new Promise<void>(resolve => { returnPhoto = resolve; }));
+  await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+  await view.rerender(<Form rejected />);
+  await act(async () => { returnPhoto(); });
+  expect(photoContext).toHaveBeenCalledWith("The Front Quarter photo was rejected. Please retake that same view.", true);
+  expect(screen.getByText("0 of 6 photos captured · Next: Front Quarter")).toBeTruthy();
+  expect(mockConnect).toHaveBeenCalledTimes(1);
+});
+it("announces completion after the last accepted required photograph", async () => {
+  const almost = { front_quarter: "a", front: "b", driver_side: "c", passenger_side: "d", rear: "e", interior: "" };
+  const view = await render(<Form photos={almost} />);
+  await fireEvent.press(screen.getByTestId("inspection-open"));
+  await fireEvent.press(await screen.findByTestId("inspection-start-voice"));
+  await act(async () => { heard("guide", "Please take the interior photo."); });
+  let returnPhoto!: () => void;
+  mockPick.mockImplementationOnce(() => new Promise<void>(resolve => { returnPhoto = resolve; }));
+  await fireEvent.press(await screen.findByTestId("inspection-photo-camera"));
+  await view.rerender(<Form photos={{ ...almost, interior: "accepted" }} />);
+  await act(async () => { returnPhoto(); });
+  expect(photoContext).toHaveBeenCalledWith("Interior photo accepted. All six required photographs are present. You can finish the photo walkthrough.", true);
+  expect(screen.getByText("6 of 6 photos captured · Complete")).toBeTruthy();
+  expect(screen.queryByTestId("inspection-photo-camera")).toBeNull();
 });

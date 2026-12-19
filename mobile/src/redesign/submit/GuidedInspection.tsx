@@ -112,6 +112,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const photoCue = useRef("");
   const lastPrepared = useRef("");
   const lastPhotoUpdate = useRef("");
+  const photoAttempt = useRef<PhotoKey | null>(null);
   const overflow = useRef(false);
   const stopIntent = useRef<"review" | "pause" | "none">("none");
   const stageRef = useRef(0);
@@ -145,17 +146,34 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   const photoKey = next?.key;
   const photoState = nextCheck?.status;
   useEffect(() => {
-    if (status !== "listening" || stage !== INSPECTION_STAGES.length - 1) return;
+    if (status !== "listening" || stage !== INSPECTION_STAGES.length - 1 || picking || busy || !voice.current) return;
     const label = next?.label ?? "";
-    const text = !next ? "All six required photographs are accepted. Do not ask for another required photo."
-      : photoState === "rejected" || photoState === "duplicate" ? "The " + label + " photo was rejected. Ask the dealer to retake that same view; do not advance."
-      : photoState === "checking" ? "The " + label + " photograph is being checked. Wait; do not request another view."
-      : "The next required photo is " + label + ". Request that view only and wait for app confirmation.";
-    if (voice.current && lastPhotoUpdate.current !== text) {
-      lastPhotoUpdate.current = text;
-      voice.current.photoUpdate(text);
+    const signature = (photoKey ?? "complete") + ":" + (photoState ?? "ready");
+    if (lastPhotoUpdate.current === signature) return;
+    lastPhotoUpdate.current = signature;
+    const attempt = photoAttempt.current;
+    // The accepted form slot, not the picker return or an utterance, is authoritative.
+    if (attempt && vm.photos[attempt] && attempt !== photoKey) {
+      const accepted = PHOTO_ORDER.find(item => item.key === attempt)?.label ?? "Vehicle";
+      photoAttempt.current = null;
+      voice.current.photoUpdate(next
+        ? accepted + " photo accepted. Please take the " + label + " photo next."
+        : accepted + " photo accepted. All six required photographs are present. You can finish the photo walkthrough.", true);
+    } else if (photoState === "checking") {
+      voice.current.photoUpdate("The " + label + " photograph is being checked. Wait for the result.");
+    } else if (photoState === "rejected" || photoState === "duplicate") {
+      photoAttempt.current = null;
+      voice.current.photoUpdate("The " + label + " photo was rejected. Please retake that same view.", true);
+    } else if (attempt) {
+      // Cancelled or rejected by the local quality gate before a candidate was queued.
+      photoAttempt.current = null;
+      voice.current.photoUpdate(next ? "Ready for the " + label + " photo. Please take that view." : "All six required photographs are present.", true);
+    } else {
+      voice.current.photoUpdate(next
+        ? "The next required photo is " + label + ". Request that view only and wait for app confirmation."
+        : "All six required photographs are present. Do not ask for another required photo.");
     }
-  }, [status, stage, photoKey, photoState, next]);
+  }, [status, stage, photoKey, photoState, next, picking, busy, vm.photos]);
   async function resumePicker() {
     const flight = photoFlight.current;
     if (!flight || !flight.settled || flight.resuming || flight.signal.aborted || !current() || document.visibilityState !== "visible") return;
@@ -184,6 +202,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     const cancel = () => { photoFlight.current = null; voice.current?.stop(); abort.current.abort(); voice.current?.close(); voice.current = null; };
     const changed = () => {
       cancel(); lock.current = false; setBusy(false); setStage(null); setStatus("idle");
+      photoAttempt.current = null;
       stageRef.current = 0; coverageRef.current = emptyInspectionCoverage(); cueTail.current = ""; offeredDamage.current.clear(); manualResume.current = false; breakPaused.current = false;
       setCoverage(emptyInspectionCoverage()); setCoverageOpen(false); setSpokenMarks([]); setFindingsOpen(false);
       setDamagePanel(null); setDamageCondition(null); setSummaryRequested(false); setSummaryReady(false);
@@ -350,7 +369,10 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
   };
   const pickGuidedPhoto = (key: PhotoKey, source: "camera" | "gallery") => {
     if (nextRef.current?.key !== key) return;
-    void runGuidedPicker(() => vm.pickPhoto(key, source, true));
+    void runGuidedPicker(() => {
+      photoAttempt.current = key;
+      return vm.pickPhoto(key, source, true);
+    });
   };
   const pickDamagePhoto = (source: "camera" | "gallery") => {
     if (!damagePanel || evidenceCount >= 3 || (!damageExisting && !damageChoice)) return;
@@ -599,12 +621,15 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
               <Text style={s.heroTitle}>{next ? next.label : "All six photos captured"}</Text></View>
             </View>
             <View style={s.progress}>{[0,1,2,3,4,5].map(i => <View key={i} style={[s.track, { backgroundColor: i < Object.values(vm.photos).filter(Boolean).length ? MINT : "#40524F" }]} />)}</View>
+            <Text testID="inspection-photo-progress" accessibilityLiveRegion="polite" style={s.mintText}>
+              {capturedCount} of 6 photos captured{next ? " · Next: " + next.label : " · Complete"}
+            </Text>
             {next ? <>
               <Text style={s.sub}>{PHOTO_GUIDANCE[next.key]}</Text>
               {nextCheck ? <Text accessibilityLiveRegion="polite" style={[s.hint, { color: nextCheck.status === "rejected" || nextCheck.status === "duplicate" ? C.red : MINT }]}>{nextCheck.message}</Text> : null}
-              <GuideButton primary icon="camera" label="Take photo" testID="inspection-photo-camera" onPress={() => { void pickGuidedPhoto(next.key, "camera"); }} disabled={picking || busy || nextCheck?.status === "checking"} />
+              <GuideButton primary icon="camera" label={nextCheck?.status === "checking" ? "Checking photograph…" : "Take photo"} testID="inspection-photo-camera" onPress={() => { void pickGuidedPhoto(next.key, "camera"); }} disabled={picking || busy || nextCheck?.status === "checking"} />
               <GuideButton icon="gallery" label="Choose from gallery" testID="inspection-photo-gallery" onPress={() => { void pickGuidedPhoto(next.key, "gallery"); }} disabled={picking || busy || nextCheck?.status === "checking"} />
-              <Text style={s.hint}>Use landscape. A rejected image stays on this view. {status === "paused" ? "Your manual voice pause stays in place until you resume." : "Voice is muted while the picker is open and resumes on return if the connection survives."}</Text>
+              <Text style={s.hint}>Use landscape. A rejected image stays on this view. {status === "paused" ? "Your manual voice pause stays in place until you resume." : "The next photo is shown as soon as the current one is accepted. You can continue even if voice is quiet."}</Text>
             </> : <Text style={s.mintText}>All required photographs are present. Return to review your inspection.</Text>}
             {picking ? <Text accessibilityLiveRegion="polite" style={s.mintText}>Camera or gallery open · Voice muted</Text> : status === "photo-paused" ? <Text style={s.mintText}>Resuming your voice guide…</Text> : status === "paused" ? <Text style={s.hint}>Voice paused for up to one minute from your original pause.</Text> : null}
             {!picking && status === "paused" ? <GuideButton primary label="Resume guide" onPress={() => { void resumeVoice(); }} testID="inspection-photo-resume-paused" /> : null}

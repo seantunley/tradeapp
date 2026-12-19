@@ -75,6 +75,8 @@ INSTRUCTIONS = (
     "'Please take the front photo', 'Please take the driver side photo', 'Please take the passenger side photo', "
     "'Please take the rear photo' or 'Please take the interior photo'. Start with the front quarter unless the app says otherwise. "
     "Wait for the application's photo status; do not claim a photo is accepted or request the following view until it is accepted. "
+    "A spoken photo-result update from the app ends the previous wait: say the result and next requested view immediately, "
+    "without requiring the dealer to speak again. For a rejection, request that same view. For all six present, stop asking for photos. "
     "On rejection, explain that a retake is needed and stay on the same view. The app will show camera and gallery choices. "
     "Do not declare untested parts safe. No valuations, cover requests, external tools or claims of saved changes. "
     "Explain that ending voice prepares findings for review and application in the form. Do not request personal information. "
@@ -305,7 +307,7 @@ async def voice(request: Request, response: Response, current=Depends(get_curren
             result = await _post(key, "live/sessions", {"session": {"model": LIVE_MODEL, "store": False,
                 "instructions": INSTRUCTIONS, "speech_eagerness": "low", "audio": {"output": {"voice": "marin"}},
                 **({"input": resume_input} if resume_input else {}),
-                "client": {"data_channel": {"allowed_client_events": ["session.close", "session.instructions.append"],
+                "client": {"data_channel": {"allowed_client_events": ["session.close", "session.instructions.append", "session.commentary.append"],
                     "allowed_server_events": [{"type": t} for t in ("session.started", "session.closed", "session.input_transcript.delta",
                        "session.output_transcript.delta", "error")]}}},
                 "transport": {"type": "webrtc", "sdp": sdp}}, current)
