@@ -3,7 +3,7 @@ import { apiFetch } from "@/src/api";
 import type { InspectionMode, InspectionResumeContext } from "./guidedInspection";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
-export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string) => void; pauseForPhoto: (reason?: "photo" | "break") => boolean; resumeAfterPhoto: () => Promise<boolean> };
+export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string, speak?: boolean) => void; pauseForPhoto: (reason?: "photo" | "break") => boolean; resumeAfterPhoto: () => Promise<boolean> };
 
 class VoiceStartupError extends Error {}
 const permissionError = "Microphone access was blocked. Allow microphone access in your phone or browser settings, then try again.";
@@ -161,10 +161,10 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     await waitForVoice(pc.setRemoteDescription({ type: "answer", sdp: answer.sdp }), local.signal, 8000, "The voice connection could not be negotiated. Try again.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
     deadline = setTimeout(stop, 295_000);
-    const photoUpdate = (message: string) => {
+    const photoUpdate = (message: string, speak = false) => {
       if (closed || stopping || dc?.readyState !== "open" || photoEvent >= 24) return;
       try {
-        dc.send(JSON.stringify({ type: "session.instructions.append", event_id: "inspection-photo-" + (++photoEvent), delegation_id: null, content: message.slice(0, 300) }));
+        dc.send(JSON.stringify({ type: speak ? "session.commentary.append" : "session.instructions.append", event_id: "inspection-photo-" + (++photoEvent), delegation_id: null, content: message.slice(0, 300) }));
       } catch { /* The on-screen photo workflow remains authoritative. */ } // silent-ok: A failed context update cannot accept a photo or break the local capture flow.
     };
     // An explicit photo picker may hide the PWA briefly. Keep this same paid session

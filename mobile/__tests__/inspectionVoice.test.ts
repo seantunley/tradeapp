@@ -222,3 +222,20 @@ it("sends the selected note-taker mode on the single voice-start request", async
     expect(request).toHaveBeenCalledTimes(2);
   } finally { ctrl.abort(); b.restore(); }
 });
+
+it("uses spoken commentary for a terminal photo result and retains the same connection on event errors", async () => {
+  const b = browser();
+  const request = jest.mocked(apiFetch);
+  request.mockReset();
+  request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+  const ctrl = new AbortController();
+  try {
+    const connection = await connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+    connection.photoUpdate("The photo is being checked.");
+    connection.photoUpdate("Front Quarter photo accepted. Please take the Front photo next.", true);
+    expect(b.dc.send).toHaveBeenCalledWith(JSON.stringify({ type: "session.commentary.append", event_id: "inspection-photo-2", delegation_id: null, content: "Front Quarter photo accepted. Please take the Front photo next." }));
+    b.emit("error", { error: { client_event_id: "inspection-photo-2" } });
+    expect(connection.isClosed()).toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally { ctrl.abort(); b.restore(); }
+});
