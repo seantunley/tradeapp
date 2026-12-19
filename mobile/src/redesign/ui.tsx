@@ -160,7 +160,7 @@ export function Chip({ label, on, onPress, icon, style, testID }: { label: strin
   return (
     <Pressable onPress={onPress} testID={testID} accessibilityRole="button" accessibilityState={{ selected: !!on }}
       {...webOnly({ "aria-pressed": !!on })}
-      style={({ hovered, pressed }: any) => [s.chip, { minHeight: desk ? 34 : 44, paddingHorizontal: desk ? 12 : 12 }, !on && hovered && s.chipHover, on && s.chipOn, pressed && { opacity: 0.82 }, style]}>
+      style={({ hovered, pressed }: any) => [s.chip, { minHeight: desk ? 34 : 44, paddingHorizontal: 12 }, !on && hovered && s.chipHover, on && s.chipOn, pressed && { opacity: 0.82 }, style]}>
       {icon ? <NavIcon name={icon} size={16} color={on ? CONTROL.selectedText : CONTROL.text} /> : null}
       <Text style={[body(600), { fontSize: 14, lineHeight: 20, color: on ? CONTROL.selectedText : CONTROL.text, textAlign: "center", flexShrink: 1 }]}>{label}</Text>
     </Pressable>
@@ -247,7 +247,7 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint 
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
             style={mint ? [s.mintTab, on && s.mintActive] : segmented ? [s.segment, on && { backgroundColor: CONTROL.selected }] : [s.tab, { borderBottomColor: on ? CONTROL.selected : "transparent" }]}>
-            <Text style={[body(600), mint ? { color: on ? HOME.tiles.get.light : HOME.muted, fontSize: 14, textAlign: "center" } : segmented
+            <Text style={[body(600), mint ? { color: on ? CONTROL.selectedText : CONTROL.text, fontSize: 14, textAlign: "center" } : segmented
               ? { fontSize: 13, lineHeight: 18, color: on ? CONTROL.selectedText : C.white }
               : { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
           </Pressable>
@@ -531,10 +531,10 @@ const s = StyleSheet.create({
   tab: { paddingVertical: 12, paddingHorizontal: 14, borderBottomWidth: 2, flexShrink: 0 }, // no -1 overlap: the row clips (as the prototype's)
   mintBar: { borderRadius: 13, padding: 4, borderWidth: 1, borderColor: HOME.edge, gap: 4, backgroundColor: C.ink },
   mintTab: { flex: 1, minWidth: 0, padding: 6, alignItems: "center", justifyContent: "center", minHeight: 44,
-    borderWidth: 1, borderColor: "transparent", borderRadius: 10 },
-  mintActive: { borderColor: HOME.actions.get.edge, backgroundColor: HOME.tiles.get.inset },
+    borderWidth: 1, borderColor: CONTROL.edge, borderRadius: CONTROL.radius, backgroundColor: CONTROL.surface },
+  mintActive: { borderColor: CONTROL.selected, backgroundColor: CONTROL.selected },
   segmented: { alignSelf: "flex-start", maxWidth: "100%", borderWidth: 1, borderColor: C.fog, borderRadius: 8, padding: 2, backgroundColor: C.slate, gap: 2 },
-  segment: { minWidth: 96, flexShrink: 0, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 5, alignItems: "center" },
+  segment: { minWidth: 96, flexShrink: 0, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 7, alignItems: "center", backgroundColor: CONTROL.surface },
   tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },
   tagWrap: { height: "auto", minHeight: 24, paddingVertical: 4, flexShrink: 1, borderRadius: radius.nav },
   tagWrapText: { flexShrink: 1 },
