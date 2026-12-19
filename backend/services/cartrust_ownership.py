@@ -235,6 +235,12 @@ def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: O
     return bool(hold.get("open")) if status == "completed" and isinstance(hold, dict) else True
 
 
+def submission_report_arriving(status: Any, ordered_at: Any, ownership_status: Any,
+                               now: Optional[datetime] = None, hold: Any = None) -> bool:
+    """Vehicle report availability is independent of background ownership enrichment."""
+    return status != "completed" and history_arriving(status, ordered_at, ownership_status, now, hold)
+
+
 def needs_ownership(report: dict) -> bool:
     """A completed report never derived by this version (unstamped, or an older version): it is derived in full. A
     stamped one was derived from its content when that was written (every content write stamps it or clears the
