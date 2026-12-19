@@ -27,7 +27,7 @@ from core.deals import compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
 from core.stored_documents import audience, fingerprint, stored_pdf
 from core.tenancy import owns
-from services.cartrust_ownership import HISTORY_IN_PROGRESS, history_arriving
+from services.cartrust_ownership import HISTORY_IN_PROGRESS, submission_report_arriving
 from pdf_documents.reconditioning import _build_reconditioning_pdf
 
 router = APIRouter()
@@ -208,11 +208,11 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
         # copy is looked up, because the fingerprint that would find it includes the certificate.
         logger.exception("the Trust Report cannot be sealed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
-    # Not built while the vehicle history is still arriving (#838): a small read of the ownership report's state.
+    # Only the first delivery blocks the report; ownership enrichment never does.
     held = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **{f"reports.kredo_cartrust.{k}": 1 for k in (
         "status", "ordered_at", "ownership_status", "hold.open")}})
     report = ((held or {}).get("reports") or {}).get("kredo_cartrust") or {}
-    if history_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
+    if submission_report_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
                         hold=report.get("hold")):
         raise HTTPException(409, HISTORY_IN_PROGRESS)
     try:
