@@ -19,10 +19,10 @@ export const OVERALL: [string, string][] = [
 ];
 
 /** The pills stand for the 1-10 ratings the valuation reads (owner's decision, 3 December 2026). */
-export type Pill = "Poor" | "Fair" | "Good";
-export const PILLS: Pill[] = ["Poor", "Fair", "Good"];
-export const PILL_SCORE: Record<Pill, number> = { Poor: 3, Fair: 6, Good: 9 };
-export const pillOf = (n: number | null): Pill | null => (n == null ? null : n <= 3 ? "Poor" : n <= 6 ? "Fair" : "Good");
+export type Pill = "Poor" | "Fair" | "Good" | "Excellent";
+export const PILLS: Pill[] = ["Poor", "Fair", "Good", "Excellent"];
+export const PILL_SCORE: Record<Pill, number> = { Poor: 3, Fair: 6, Good: 9, Excellent: 10 };
+export const pillOf = (n: number | null): Pill | null => (n == null ? null : n <= 3 ? "Poor" : n <= 6 ? "Fair" : n < 10 ? "Good" : "Excellent");
 
 /** The four areas in the design's order. */
 export const AREAS = [
@@ -36,7 +36,7 @@ export type Area = (typeof AREAS)[number][0];
 /** Picking an Overall word pre-sets the pills, paired as the prototype's sample cars pair them (cosmetic, interior,
  * mechanical, general). */
 export const PRESET: Record<string, Pill[]> = {
-  Excellent: ["Good", "Good", "Good", "Good"],
+  Excellent: ["Excellent", "Excellent", "Excellent", "Excellent"],
   "Very good": ["Good", "Good", "Good", "Good"],
   Good: ["Fair", "Good", "Good", "Good"],
   Fair: ["Fair", "Fair", "Poor", "Fair"],
