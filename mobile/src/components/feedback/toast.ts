@@ -85,3 +85,8 @@ export function subscribeToasts(fn: (list: Toast[]) => void): () => void {
 
 /** How long each kind stays: errors longest, so they can be read. Hovering a toast (web) holds it. */
 export const DURATION_MS: Record<ToastKind, number> = { success: 4500, info: 4500, warning: 7000, error: 10000 };
+
+/** A deliberate upward swipe, not a tap, horizontal drag, or multi-touch gesture. */
+export function isToastSwipeUp(dx: number, dy: number, touches: number, threshold = 44): boolean {
+  return touches <= 1 && dy <= -threshold && -dy >= 1.5 * Math.abs(dx);
+}
