@@ -38,8 +38,8 @@ import { EditConditionSheet, EditPanelsSheet } from "@/src/redesign/vehicle/Cond
 
 let last: any = null;
 /** The form's three fields as useSubmitFields holds them. */
-function Harness({ children }: { children: (vm: any) => React.ReactNode }) {
-  const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>([]);
+function Harness({ children, initialMarks = [] }: { children: (vm: any) => React.ReactNode; initialMarks?: MarkedPanel[] }) {
+  const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>(initialMarks);
   const [panelPhotos, setPanelPhotos] = useState<Record<string, string>>({});
   const vm = { markedPanels, setMarkedPanels, panelPhotos,
     pickPanelPhoto: (panel: string) => setPanelPhotos(previous => ({ ...previous, [panel]: "data:image/jpeg;base64,photo" })),
@@ -138,12 +138,12 @@ describe("Body panels", () => {
     expect(screen.queryByTestId("panel-map-vehicle")).toBeNull();
     for (const key of WHEELS) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
     await press("panel-left_front_tyre");
-    await press("pstate-Uneven wear");
-    await press("pstate-Other");
-    await type("panel-other", "   ");
-    expect(panelError(last.markedPanels)).toContain("Left front tyre");
-    await type("panel-other", "Slow valve leak");
-    await type("tyre-tread", "2,5");
+    for (const label of ["Uneven wear", "Puncture", "Sidewall damage", "Other"]) {
+      expect(screen.queryByTestId("pstate-" + label)).toBeNull();
+    }
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    expect(screen.getByTestId("pstate-No damage").props.accessibilityState.checked).toBe(true);
+    await press("pstate-Needs replacing");
     await type("panel-cost", "1650");
     await press("add-panel-photo");
     await press("panel-left_front_rim");
@@ -169,11 +169,22 @@ describe("Body panels", () => {
     expect(last.markedPanels[2]).toMatchObject({ panel: "suspension", state: "Knocking", other: "Loose mount" });
     expect(Object.keys(last.panelPhotos)).toEqual(["left_front_tyre", "left_front_rim", "suspension"]);
     await press("panel-row-left_front_tyre");
-    expect(screen.getByTestId("tyre-tread").props.value).toBe("2.5");
-    expect(screen.getByTestId("panel-other").props.value).toBe("Slow valve leak");
-    await press("pstate-Other");
-    expect(last.markedPanels[0].other).toBeUndefined();
-    expect(last.markedPanels[0].tread_mm).toBe(2.5);
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    expect(screen.getByTestId("pstate-Needs replacing").props.accessibilityState.checked).toBe(true);
+    expect(last.markedPanels[0]).toMatchObject({ panel: "left_front_tyre", state: "Needs replacing", recon_zar: 1650 });
+    await press("pstate-No damage");
+    expect(last.markedPanels.some((mark: MarkedPanel) => mark.panel === "left_front_tyre")).toBe(false);
+  });
+
+  it("preserves a historical tyre measurement and detailed finding during a cost-only edit", async () => {
+    const original: MarkedPanel = { panel: "left_front_tyre", state: "Uneven wear", tread_mm: 2.5, microns: null };
+    await render(<Harness initialMarks={[original]}>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    await fireEvent.press(screen.getByTestId("condition-Tyres & Rims"));
+    await fireEvent.press(screen.getByTestId("panel-left_front_tyre"));
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    expect(screen.queryByTestId("pstate-Uneven wear")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "1200");
+    expect(last.markedPanels[0]).toEqual({ ...original, recon_zar: 1200 });
   });
 
   it("totals selected detailing services, validates Other and attaches evidence to the service", async () => {
