@@ -63,7 +63,7 @@ describe("Submit step 1", () => {
     licenseDiskInfo: null, scannedIdentity: false, webScanning: false, webScanError: null, manualEntry: false,
     yearOfProduction: null, yearRegistered: null, make: null, model: null, derivative: null, colour: null, mileage: "", bodyType: null, unseen: false,
     setYearRegistered: jest.fn(), setColour: jest.fn(), setMileage: jest.fn(), setBodyType: jest.fn(), setUnseen: jest.fn(), setManualEntry: jest.fn(),
-    extrasFitted: [], extrasOther: "", setExtrasFitted: jest.fn(), setExtrasOther: jest.fn(), // #631: step 1's Extras fitted, phone too
+    extrasFitted: [], extrasOther: "", setExtrasFitted: jest.fn(), setExtrasOther: jest.fn(), // Retained draft fields; extras input is retired
   }) as any;
   const cat = { values: {}, options: () => [], setters: {}, pick: jest.fn(), invalidate: jest.fn(), mmCode: null } as any;
 
@@ -77,6 +77,16 @@ describe("Submit step 1", () => {
     expect(vinProblem(PASTED_BAD)).toBe(VIN_RULE);
     expect(vinProblem(PASTED_GOOD)).toBeNull();
     expect(typedVin(PASTED_GOOD)).toBe(CANONICAL); // what useSubmitAction sends
+  });
+
+  it("does not show the retired extras input on phone or desktop layouts", async () => {
+    for (const cols of [1, 3]) {
+      const view = await render(<StepVehicle vm={vmFor(jest.fn())} cat={cat} cols={cols} forId={null} linked={null} />);
+      expect(screen.queryByText("Extras fitted")).toBeNull();
+      expect(screen.queryByTestId("extra-Canopy")).toBeNull();
+      expect(screen.queryByTestId("extras-other")).toBeNull();
+      await view.unmount();
+    }
   });
 
   it("takes Get cover's VIN as it came, without upper-casing it", async () => {
