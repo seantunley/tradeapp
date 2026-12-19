@@ -6,7 +6,7 @@ import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 
 import { Detailing } from "./Detailing";
 import { ConditionParts } from "./ConditionParts";
-import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, TREAD_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
+import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { phoneMotion, liftPanel } from "../phoneMotion";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -347,26 +347,6 @@ export function useConditionNavigation(marks: MarkedPanel[], initial?: string) {
   return { view, sel, select, change, collapsed, setCollapsed, listing, setListing };
 }
 
-function TreadField({ value, change }: { value?: number; change: (value: number | null) => void }) {
-  const [text, setText] = useState(value == null ? "" : String(value));
-  const [error, setError] = useState(false);
-  return <View style={[s.half, { gap: 6 }]}>
-    <Text style={s.label}>Tread depth <Text style={s.hint}>(mm)</Text></Text>
-    <Field keyboardType="decimal-pad" accessibilityLabel="Tread depth in millimetres" testID="tyre-tread"
-      placeholder="Optional" value={text} onChangeText={raw => {
-        const v = raw.replace(",", ".");
-        if (v && (!/^\d{1,2}(\.\d?)?$/.test(v) || Number(v) > TREAD_MAX)) {
-          setError(true);
-          return;
-        }
-        setError(false);
-        setText(v);
-        change(v ? Number(v) : null);
-      }} />
-    {error ? <Text accessibilityRole="alert" style={s.hint}>Unchanged. Enter 0–50 mm to one decimal place.</Text> : null}
-  </View>;
-}
-
 export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, inSheet = false, navigation, valet }: {
   valet?: number;
   marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean; inSheet?: boolean;
@@ -378,13 +358,13 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const stacked = !desk || (width != null && width < 620);
   const partsTotal = desk ? 0 : panelCostTotal(marks);
   const choices = statesFor(sel);
-  const options = [NONE, ...choices.filter(item => item !== CLEAR)];
+  const tyre = sel?.endsWith("_tyre");
+  const options = tyre ? [NONE, "Needs replacing"] : [NONE, ...choices.filter(item => item !== CLEAR)];
   const idx = PANELS.findIndex(([id]) => id === sel);
   const name = PANELS[idx]?.[1];
   const cur = marks.find(p => p.panel === sel);
   const conditions = panelConditions(cur);
   const [costError, setCostError] = useState<string | null>(null);
-  const tyre = sel?.endsWith("_tyre");
   const wheel = view === "wheels";
   const mechanical = view === "mechanical";
   const defaultChecked = mechanical ? conditions.includes(CLEAR) : !conditions.length && !cur?.recon_zar;
@@ -399,7 +379,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
     if (!sel) return;
     setCostError(null);
     const [state, ...others] = choices.filter(item => items.includes(item) && !(item === CLEAR && cost));
-    const next: MarkedPanel = { panel: sel, state: state ?? null, microns, ...(cost ? { recon_zar: cost } : {}),
+    const next: MarkedPanel = { panel: sel, state: state ?? null, microns, ...(cur?.note ? { note: cur.note } : {}), ...(cost ? { recon_zar: cost } : {}),
       ...(items.includes("Other") ? { other: other ?? "" } : {}),
       ...(tread != null ? { tread_mm: tread } : {}),
       ...(others.length ? { additional_states: others } : {}) };
@@ -409,6 +389,12 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
     setMarks(PANELS.flatMap(([id]) => all.get(id) ?? []));
   };
   const toggle = (value: string) => {
+    if (tyre) {
+      // Explicit changes replace the legacy condition choice, not a saved measurement or note.
+      // Cost-only edits still use the complete legacy vocabulary and preserve historical findings.
+      set(value === NONE ? [] : ["Needs replacing"], value === NONE ? undefined : cur?.recon_zar);
+      return;
+    }
     const faults = conditions.filter(state => state !== CLEAR);
     const items = value === NONE ? (mechanical && !conditions.includes(CLEAR) ? [CLEAR] : []) :
       faults.includes(value) ? faults.filter(state => state !== value) : [...faults, value];
@@ -465,14 +451,17 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
         {!sel ? <Text style={s.hint}>{prompt}</Text> : <Reveal open={!stacked || !collapsed} style={{ gap: 8 }}>
           <View style={s.section}>
             <Text style={s.label}>{conditionLabel}</Text>
-            <Text style={s.hint}>Select all that apply</Text>
+            <Text style={s.hint}>{tyre ? "Select one" : "Select all that apply"}</Text>
           </View>
           {Array.from({ length: Math.ceil(options.length / 2) }, (_, i) => options.slice(i * 2, i * 2 + 2)).map(pair => <View key={pair[0]} style={s.pair}>
             {pair.map(label => <Choice key={label} label={label} mechanical={mechanical}
               checked={label === NONE ? defaultChecked : conditions.includes(label)}
               press={() => toggle(label)} />)}
           </View>)}
-          {conditions.includes("Other") ? <>
+          {tyre && conditions.some(value => value !== "Needs replacing") ? <Text style={s.hint}>
+            Previously recorded: {panelDetails(cur ?? {}).join(" · ")}
+          </Text> : null}
+          {!tyre && conditions.includes("Other") ? <>
             <Text style={s.label}>{mechanical ? "Describe other issue" : "Describe other damage"}</Text>
             <Field value={cur?.other ?? ""} maxLength={OTHER_MAX} testID="panel-other" accessibilityLabel="Other description"
               placeholder="Required" bad={!cur?.other?.trim()}
@@ -480,9 +469,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           </> : null}
           <View style={s.cost}>
             <View style={s.pair}>
-              {tyre ? <TreadField key={sel} value={cur?.tread_mm}
-                change={v => set(conditions, cur?.recon_zar, cur?.microns, cur?.other, v)} /> : null}
-              <View style={[s.half, { gap: 6 }]}>
+              <View style={[s.half, tyre && { flex: 1, flexBasis: "100%" }, { gap: 6 }]}>
                 <Text style={s.label}>Recon cost <Text style={s.hint}>(optional)</Text></Text>
                 <Field prefix="R" value={cur?.recon_zar ? rand(cur.recon_zar).slice(2) : ""} keyboardType="number-pad"
                   placeholder="0" accessibilityLabel="Panel recon cost in rand" testID="panel-cost"
