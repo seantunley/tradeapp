@@ -1,12 +1,11 @@
 """The one time the system, not a dealer, orders an ownership report (owner, 15 Dec 2026, #1114).
 
 A car's report delivered without an ownership section (`not_included`) gets a `hold` record from its delivery
-(open_hold, written in the callback's own transaction): held 15 minutes from the delivery, never past 90 minutes from
-the original order. The report stays held (history_arriving reads `hold.open`) until a check closes the hold, so it
-never opens and then turns pending again. Then:
+(open_hold, written in the callback's own transaction): held 15 minutes from the delivery, never past 30 minutes from
+the original order. The report remains available; the hold tracks background ownership enrichment until a check closes it. Then:
   * the owners came in meanwhile: the hold closes, nothing to do;
-  * still `not_included`: ordered again once, as the dealer who ordered it, free to the dealer, and held 15 more
-    minutes (never past the original 90). The first report stays in place, its `ack` now the re-order's, the first
+  * still `not_included`: ordered again once, as the dealer who ordered it, free to the dealer, and checked for 15 more
+    minutes (never past the original 30). The first report stays in place, its `ack` now the re-order's, the first
     order's guid kept in auto_reorder.first_client_guid: callbacks of either order are matched
     (routes/cartrust._apply_callback), each order with its own signing order. The re-order's parts take the existing
     "later callback for a completed report" path: owners in replace it, nothing is charged;
@@ -95,7 +94,7 @@ def _when(value) -> str:
 
 
 def open_hold(ordered_at, now: datetime) -> Optional[dict]:
-    """A delivered report's hold: due 15 minutes from the delivery, never past 90 minutes from the original order.
+    """A delivered report's hold: due 15 minutes from the delivery, never past 30 minutes from the original order.
     None once that ceiling has passed (the report is final, as any report ordered that long ago is, #838)."""
     ceiling = (_dt(ordered_at) or now) + HISTORY_WAIT
     if now >= ceiling:
@@ -176,11 +175,11 @@ async def check(sub_id: str) -> None:
         return
     if state is None:
         if r.get("ownership_status") != "not_included":
-            # The evidence changed (the document became unreadable, or "no record"): the 90-minute rule (#838) holds
+            # The evidence changed (the document became unreadable, or "no record"): the 30-minute rule (#838) holds
             # it, with no re-order.
             await db.submissions.update_one({"id": sub_id, **_exact(r)}, {"$unset": {P + "hold": ""}})
         elif now >= _ceiling(r):
-            await _alert(sub_id, "No ownership section by the 90-minute limit; the report was not re-ordered.",
+            await _alert(sub_id, "No ownership section by the 30-minute limit; the report was not re-ordered.",
                          expect=_exact(r))
         else:
             await _reorder(row)
@@ -352,8 +351,8 @@ async def _dispatch(sub_id: str) -> None:
              "vin": auto.get("pinned_vin"), P + "vin": auto.get("pinned_report_vin"),
              "dealership_id": auto.get("pinned_dealership_id"), "retracted": {"$ne": True}, "deleted_at": None,
              "status": {"$ne": "draft"}}
-    if datetime.now(timezone.utc) >= _ceiling(_report(row)):  # never a paid call past the original 90 minutes
-        await _skip_claim(sub_id, _report(row), "the 90-minute limit passed")
+    if datetime.now(timezone.utc) >= _ceiling(_report(row)):  # never a paid call past the original 30 minutes
+        await _skip_claim(sub_id, _report(row), "the 30-minute limit passed")
         return
     why = me = sub = None
     moved = False
