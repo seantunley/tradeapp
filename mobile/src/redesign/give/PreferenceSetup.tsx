@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { apiFetch } from "@/src/api";
 import { body, heading } from "../fonts";
-import { C } from "../tokens";
+import { C, CONTROL } from "../tokens";
 import type { GiveCar } from "./filters";
 import { availablePicks, bands, bodies, changePick, orderMakes, makeKey, points, preferred, type Picks } from "./picks";
 import { PickBubbles } from "./PickBubbles";
@@ -187,7 +187,7 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
         </View>}
         {step === 2 ? <View style={[s.bar, { maxWidth: wide ? 530 : undefined }]}>
           <Text style={[s.small, { flex: 1, paddingRight: 10 }]}>Learn from cars I’ve viewed or covered in the last 90 days</Text>
-          <Switch accessibilityLabel="Learn from views and covers" disabled={busy} value={learning} onValueChange={setLearning} trackColor={{ true: mint }} />
+          <Switch accessibilityLabel="Learn from views and covers" disabled={busy} value={learning} onValueChange={setLearning} trackColor={{ false: CONTROL.surface, true: CONTROL.selected }} thumbColor={learning ? CONTROL.selectedText : CONTROL.inactiveThumb} />
         </View> : null}
         {error ? <Text accessibilityRole="alert" style={s.text}>Couldn’t save your picks. Try again.</Text> : null}
         <View style={{ flexDirection: "row", gap: 10, maxWidth: wide ? 530 : undefined }}>
