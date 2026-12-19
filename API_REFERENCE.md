@@ -464,7 +464,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/kredo/cartrust/callback` | signed webhook (HMAC, checked in the handler) | Webhook receiver for Kredo CarTrust PDF completions. |
 | POST | `/api/kredo/cartrust/order` | signed in | Order a CarTrust PDF report for a submission. |
 | GET | `/api/kredo/cartrust/pdf/{submission_id}` | signed in, or a download grant for this path | Stream the CarTrust PDF back to authorised callers. ``?certificate=1`` (admins only, #471): the certificate Kredo sends beside the report. |
-| GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll the current CarTrust order status for a submission. |
+| GET | `/api/kredo/cartrust/status/{submission_id}` | signed in | Poll submission ownership report status. Completed reports open immediately; `arriving` means first delivery is pending, and optional `ownership_arriving` indicates background ownership enrichment. |
 | GET | `/api/kredo/derivatives` | signed in |  |
 | GET | `/api/kredo/makes` | signed in | Return the list of vehicle makes Kredo supports. |
 | GET | `/api/kredo/models` | signed in |  |
