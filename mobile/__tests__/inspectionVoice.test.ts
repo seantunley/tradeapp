@@ -259,7 +259,7 @@ describe("note-taker spoken readiness", () => {
       await Promise.resolve();
       expect(status.mock.calls.at(-1)?.[0]).toBe("listening");
       const greeting = JSON.stringify({ type: "session.commentary.append", event_id: "inspection-photo-1",
-        delegation_id: null, content: "I'm here, I'm listening. Take your time." });
+        delegation_id: null, content: "Hi, I'm Ava, your automotive valuation assistant. I'm listening. Take your time." });
       expect(b.dc.send).toHaveBeenCalledWith(greeting);
       b.emit("session.started");
       b.emit("session.input_transcript.delta", { delta: "Bonnet scratched" });

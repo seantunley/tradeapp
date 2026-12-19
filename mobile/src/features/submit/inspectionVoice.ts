@@ -125,7 +125,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
               // One audible ready signal for the passive mode, after server acknowledgement.
               // Do not interrupt a dealer who has already begun dictating.
               if (mode === "notes" && !dealerHasSpoken && !photoPaused && document.visibilityState === "visible")
-                photoUpdate(context?.history.length ? "I'm here, listening again." : "I'm here, I'm listening. Take your time.", true);
+                photoUpdate(context?.history.length ? "I'm here, listening again." : "Hi, I'm Ava, your automotive valuation assistant. I'm listening. Take your time.", true);
             }
           }).catch(() => {
             if (!closed && !stopping) ended("The voice connection expired before it was ready. Try again.");
