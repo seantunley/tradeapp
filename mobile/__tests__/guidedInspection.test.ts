@@ -98,3 +98,14 @@ it("seeds a replacement session with speaker-separated in-form history and cover
   expect(context.history).toEqual([{ role: "user", text: "Scratch on the bonnet." }, { role: "assistant", text: "Noted: bonnet, scratches." }]);
   expect(context.stage).toBe(1);
 });
+
+it("accepts conversational guided transitions and confirmations without mechanical announcements", () => {
+  expect(parseInspectionCue("We've covered bodywork.")).toEqual({ kind: "coverage", stage: 0, outcome: "reviewed" });
+  expect(parseInspectionCue("That's bodywork done.")).toEqual({ kind: "coverage", stage: 0, outcome: "reviewed" });
+  expect(parseInspectionCue("Let's look at the interior next.")).toEqual({ kind: "stage", stage: 1 });
+  expect(parseInspectionCue("We'll leave interior for now.")).toEqual({ kind: "coverage", stage: 1, outcome: "skipped" });
+  expect(parseInspectionCue("Let's go back to bodywork.")).toEqual({ kind: "stage", stage: 0 });
+  expect(parseInspectionCue("I've got the left front door down for scratches, 800 rand.")).toMatchObject({ kind: "finding", mark: { panel: "left_front_door", recon_zar: 800 } });
+  expect(parseInspectionCue("I'll change the left front door to scratches, 1500 rand.")).toMatchObject({ kind: "finding", correction: true, mark: { recon_zar: 1500 } });
+  expect(parseInspectionCue("I'll remove the left front door finding.")).toEqual({ kind: "withdraw", panel: "left_front_door" });
+});

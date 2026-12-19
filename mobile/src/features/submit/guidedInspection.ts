@@ -136,6 +136,7 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
 /** #1360: best-effort cues from complete spoken guide sentences, not authoritative findings.
  * No cue writes the form, opens a device picker or certifies a system. Explicit review is required.
  */
+export type InspectionMode = "guided" | "notes";
 export type InspectionSectionState = "pending" | "reviewed" | "skipped";
 export const emptyInspectionCoverage = (): InspectionSectionState[] => Array.from({ length: 5 }, () => "pending");
 export type InspectionResumeContext = {
@@ -175,16 +176,24 @@ function stageFor(text: string): number {
 function partFor(text: string): string | undefined { return partNames.get(spokenKey(text).replace(/^the /, "")); }
 export function parseInspectionCue(sentence: string): InspectionCue | null {
   const text = sentence.trim().replace(/[.!?]+$/, "").trim();
-  let m = /^(?:moving to|returning to|let['’]s move to|let['’]s return to)\s+(.+)$/i.exec(text);
+  let m = /^(?:moving to|returning to|let['’]s move to|let['’]s return to|let['’]s look at|let['’]s go back to|let['’]s check|let['’]s take a look at)\s+(?:the )?(.+?)(?:\s+next)?$/i.exec(text);
   if (m) { const stage = stageFor(m[1]); return stage >= 0 ? { kind: "stage", stage } : null; }
-  m = /^(reviewed|skipping)\s+(.+?)(?:\s+for now)?$/i.exec(text);
-  if (m) { const stage = stageFor(m[2]); return stage >= 0 && stage < 5 ? { kind: "coverage", stage, outcome: spokenKey(m[1]) === "reviewed" ? "reviewed" : "skipped" } : null; }
+  m = /^(reviewed|skipping|we['’]ve covered|we['’]ll leave|let['’]s skip)\s+(?:the )?(.+?)(?:\s+for now)?$/i.exec(text);
+  if (m) { const stage = stageFor(m[2]); return stage >= 0 && stage < 5 ? { kind: "coverage", stage, outcome: /^(reviewed|we['’]ve covered)$/i.test(m[1]) ? "reviewed" : "skipped" } : null; }
+  m = /^that['’]s\s+(?:the )?(.+?)\s+done$/i.exec(text);
+  if (m) { const stage = stageFor(m[1]); return stage >= 0 && stage < 5 ? { kind: "coverage", stage, outcome: "reviewed" } : null; }
   m = /^would you like (?:a |to take a )damage photo of\s+(.+)$/i.exec(text);
   if (m) { const panel = partFor(m[1]); return panel ? { kind: "damage", panel } : null; }
-  m = /^withdrawn[:,]\s*(.+)$/i.exec(text);
+  m = /^withdrawn[:,]\s*(.+)$/i.exec(text) ?? /^i['’]ll remove (?:the )?(.+?) finding$/i.exec(text);
   if (m) { const panel = partFor(m[1]); return panel ? { kind: "withdraw", panel } : null; }
   if (/^ready for your review$/i.test(text)) return { kind: "summary" };
   m = /^(noted|correction)[:,]\s*([^,]+),\s*(.+)$/i.exec(text);
+  if (!m) {
+    const natural = /^(?:i['’]ve got|got)\s+(?:the )?(.+?)\s+down for\s+(.+)$/i.exec(text);
+    const correction = /^i['’]ll change\s+(?:the )?(.+?)\s+to\s+(.+)$/i.exec(text);
+    if (natural) m = [natural[0], "noted", natural[1], natural[2]] as unknown as RegExpExecArray;
+    else if (correction) m = [correction[0], "correction", correction[1], correction[2]] as unknown as RegExpExecArray;
+  }
   if (!m) return null;
   const panel = partFor(m[2]);
   if (!panel) return null;

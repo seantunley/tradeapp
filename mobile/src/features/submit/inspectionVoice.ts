@@ -1,6 +1,6 @@
 /** Browser-only Live transport, allocated only after explicit user action. No microphone capture on mount. */
 import { apiFetch } from "@/src/api";
-import type { InspectionResumeContext } from "./guidedInspection";
+import type { InspectionMode, InspectionResumeContext } from "./guidedInspection";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
 export type VoiceConnection = { stop: () => void; close: () => void; isClosed: () => boolean; resumeAudio: () => Promise<boolean>; photoUpdate: (message: string) => void; pauseForPhoto: (reason?: "photo" | "break") => boolean; resumeAfterPhoto: () => Promise<boolean> };
@@ -36,7 +36,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   onText: (speaker: "dealer" | "guide", fragment: string, timing?: { startMs?: number; endMs?: number }) => void,
   onStatus: (status: VoiceStatus, message?: string) => void,
   onPlaybackBlocked: (blocked: boolean) => void = () => undefined,
-  context?: InspectionResumeContext): Promise<VoiceConnection> {
+  context?: InspectionResumeContext, mode: InspectionMode = "guided"): Promise<VoiceConnection> {
   if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined" || typeof document === "undefined")
     throw new VoiceStartupError("This browser cannot start a microphone session. Open TradeApp in a supported phone browser or continue manually.");
@@ -150,7 +150,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       if (local.signal.aborted) cancel(); else check();
     });
     const answer = await waitForVoice(apiFetch("/api/inspection/voice", {
-      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, ...(context ? { context } : {}) })
+      method: "POST", generation, signal: local.signal, body: JSON.stringify({ sdp: pc.localDescription?.sdp, mode, ...(context ? { context } : {}) })
     }), local.signal, 40_000, "The voice service did not respond. Try again or continue manually.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
     if (typeof answer?.sdp !== "string" || typeof answer?.ticket !== "string")

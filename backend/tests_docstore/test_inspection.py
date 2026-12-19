@@ -138,3 +138,27 @@ def test_voice_resume_context_only_accepts_bounded_history_and_fixed_progress():
     ):
         with pytest.raises(ValueError):
             inspection.voice_resume_input(bad)
+
+def test_inspection_modes_have_separate_behavior_and_validated_selection():
+    from fastapi import HTTPException
+    assert inspection.inspection_mode({}) == "guided"
+    assert inspection.inspection_mode({"mode": "notes"}) == "notes"
+    with pytest.raises(HTTPException) as error:
+        inspection.inspection_mode({"mode": "anything else"})
+    assert error.value.status_code == 400
+    assert "Never ask a question" in inspection.voice_instructions("notes")
+    assert "no rigid confirmation grammar" in inspection.voice_instructions("notes").lower()
+    assert "no valuations" in inspection.voice_instructions("notes").lower()
+    assert "friendly, experienced colleague" in inspection.voice_instructions("guided")
+    assert "never ask a question" not in inspection.voice_instructions("guided").lower()
+
+
+def test_note_taker_resume_does_not_inject_guided_progress_or_photo_prompts():
+    context = {"stage": 3, "coverage": ["pending"] * 5, "next_photo": "rear",
+               "history": [{"role": "user", "text": "Both front tyres need replacing."}]}
+    items = inspection.voice_resume_input(context, "notes")
+    assert items[0]["content"][0]["text"] == "Both front tyres need replacing."
+    summary = items[-1]["content"][0]["text"]
+    assert "never ask questions" in summary
+    assert "Next required view" not in summary
+    assert "Mechanical" not in summary
