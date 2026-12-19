@@ -187,17 +187,16 @@ export function parseInspectionCue(sentence: string): InspectionCue | null {
   m = /^withdrawn[:,]\s*(.+)$/i.exec(text) ?? /^i['’]ll remove (?:the )?(.+?) finding$/i.exec(text);
   if (m) { const panel = partFor(m[1]); return panel ? { kind: "withdraw", panel } : null; }
   if (/^ready for your review$/i.test(text)) return { kind: "summary" };
-  m = /^(noted|correction)[:,]\s*([^,]+),\s*(.+)$/i.exec(text);
-  if (!m) {
-    const natural = /^(?:i['’]ve got|got)\s+(?:the )?(.+?)\s+down for\s+(.+)$/i.exec(text);
-    const correction = /^i['’]ll change\s+(?:the )?(.+?)\s+to\s+(.+)$/i.exec(text);
-    if (natural) m = [natural[0], "noted", natural[1], natural[2]] as unknown as RegExpExecArray;
-    else if (correction) m = [correction[0], "correction", correction[1], correction[2]] as unknown as RegExpExecArray;
-  }
-  if (!m) return null;
-  const panel = partFor(m[2]);
+  const canonical = /^(noted|correction)[:,]\s*([^,]+),\s*(.+)$/i.exec(text);
+  const natural = /^(?:i['’]ve got|got)\s+(?:the )?(.+?)\s+down for\s+(.+)$/i.exec(text);
+  const changed = /^i['’]ll change\s+(?:the )?(.+?)\s+to\s+(.+)$/i.exec(text);
+  const finding = canonical ? { name: canonical[2], detail: canonical[3], correction: spokenKey(canonical[1]) === "correction" }
+    : natural ? { name: natural[1], detail: natural[2], correction: false }
+    : changed ? { name: changed[1], detail: changed[2], correction: true } : null;
+  if (!finding) return null;
+  const panel = partFor(finding.name);
   if (!panel) return null;
-  let detail = m[3], cost: number | undefined;
+  let detail = finding.detail, cost: number | undefined;
   const amount = /,\s*(?:R\s*([\d][\d, ]*)|([\d][\d, ]*)\s*rand)$/i.exec(detail);
   if (amount) {
     cost = Number((amount[1] ?? amount[2]).replace(/[, ]/g, ""));
@@ -211,7 +210,7 @@ export function parseInspectionCue(sentence: string): InspectionCue | null {
   if (!states.length) return null;
   try {
     const mark = validateInspectionMarks([{ panel, state: states[0], additional_states: states.slice(1), ...(cost === undefined ? {} : { recon_zar: cost }) }])[0];
-    return { kind: "finding", mark, correction: spokenKey(m[1]) === "correction" };
+    return { kind: "finding", mark, correction: finding.correction };
   } catch { return null; } // silent-ok: Noncanonical confirmations are retained in the conversation for review.
 }
 export function readInspectionCues(previous: string, delta: string): { tail: string; cues: InspectionCue[] } {

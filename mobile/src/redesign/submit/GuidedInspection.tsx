@@ -213,7 +213,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         setStatus("ending"); voice.current.stop();
       } else if (lock.current) {
         cancel(); abort.current = new AbortController(); lock.current = false;
-        setPicking(false); setBusy(false); setStatus("idle"); setMessage("Voice paused when the app went into the background. Start again when ready.");
+        setPicking(false); setBusy(false); setStatus("idle"); setSessionMode(null); setMessage("Voice paused when the app went into the background. Start again when ready.");
       }
     };
     const unsub = subscribeAuthGeneration(changed);
@@ -239,7 +239,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     if (voice.current) { stopIntent.current = "review"; setStatus("ending"); voice.current.stop(); return; }
     if (preparing || lock.current) { setMessage("Please finish or cancel the current inspection action first."); return; }
     // Collapse the guide, but retain the observations and proposals for this form.
-    setPhotoOpen(false); setDamagePanel(null); setStage(null); setStatus("idle"); setPlaybackBlocked(false);
+    setPhotoOpen(false); setDamagePanel(null); setStage(null); setStatus("idle"); setPlaybackBlocked(false); setSessionMode(null);
   };
   const noteCoverage = (index: number, outcome: InspectionSectionState) => {
     if (index < 0 || index >= 5) return;
@@ -266,7 +266,8 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     const selectedMode = mode;
     const guidedSession = selectedMode === "guided";
     setSessionMode(selectedMode);
-    setPhotoOpen(false); setDamagePanel(null);
+    // A guided reconnect from a photo sheet must keep that sheet open.
+    if (!guidedSession) { setPhotoOpen(false); setDamagePanel(null); }
     if (overflow.current) { setMessage("Your observations are at the review limit. Apply or correct them before starting again."); return; }
     lock.current = true; setBusy(true); setStatus("permission"); setMessage(""); setPlaybackBlocked(false);
     voiceSequence.current += 1; guideTail.current = ""; cueTail.current = ""; lastPhotoUpdate.current = ""; photoCue.current = ""; stopIntent.current = "none";
@@ -315,7 +316,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         if (state === "ended" || state === "unconfirmed") {
           const wasBreakPaused = breakPaused.current;
           breakPaused.current = false;
-          voice.current = null; setPlaybackBlocked(false); setSummaryRequested(false); manualResume.current = false; setSessionMode(null);
+          voice.current = null; setPlaybackBlocked(false); setSummaryRequested(false); manualResume.current = false;
           const intent = stopIntent.current;
           stopIntent.current = "none";
           if (intent === "review" && transcriptRef.current.trim() && (editedPrefix.current.trim() || fragments.current.some(f => f.speaker === "dealer" && f.delta.trim())))
@@ -406,13 +407,12 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
     } finally { if (!signal.aborted) manualResume.current = false; }
   };
   const requestSummary = () => {
-    if (!voice.current || !current() || status !== "listening" || summaryRequested) return;
+    if (!isGuided || !voice.current || !current() || status !== "listening" || summaryRequested) return;
     const outstanding = coverageRef.current.flatMap((item, i) => item === "reviewed" ? [] : [INSPECTION_STAGES[i].title]);
     const photo = nextRef.current;
-    voice.current.photoUpdate(isGuided ? "Give a brief spoken recap of actual dealer-reported defects, costs and corrections. " +
+    voice.current.photoUpdate("Give a brief spoken recap of actual dealer-reported defects, costs and corrections. " +
       "Not reviewed: " + (outstanding.join(", ") || "none") + ". " +
-      (photo ? "Required photos remain." : "All required photos present.") + " End with Ready for your review. Do not claim saved."
-      : "The dealer requested a brief recap of only their stated observations and costs. No questions, missing items or suggestions. Do not claim saved.");
+      (photo ? "Required photos remain." : "All required photos present.") + " End with Ready for your review. Do not claim saved.");
     setSummaryRequested(true); setSummaryReady(false); if (isGuided) setCoverageOpen(true);
     setMessage("Listen to the recap, then end voice to prepare the report.");
   };
@@ -549,8 +549,8 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
           {status === "listening" ? <>
             <Text style={s.mintText}>{isGuided ? "Speak naturally. Say “go back”, “skip this”, “give me a moment” or correct a finding." : "Listening. Take your time and describe what you see."}</Text>
             <GuideButton label={isGuided ? "Pause guide" : "Pause listening"} onPress={pauseVoice} testID="inspection-pause-voice" disabled={busy || picking} />
-            <GuideButton label={summaryRequested ? "Preparing spoken recap…" : "Hear spoken summary"} onPress={requestSummary} disabled={summaryRequested || busy || picking} testID="inspection-spoken-summary" />
-            {summaryReady ? <Text style={s.hint}>Recap complete. End voice to prepare and review the form.</Text> : null}
+            {isGuided ? <GuideButton label={summaryRequested ? "Preparing spoken recap…" : "Hear spoken summary"} onPress={requestSummary} disabled={summaryRequested || busy || picking} testID="inspection-spoken-summary" /> : null}
+            {isGuided && summaryReady ? <Text style={s.hint}>Recap complete. End voice to prepare and review the form.</Text> : null}
           </> : status === "paused" ? <GuideButton primary label={isGuided ? "Resume guide" : "Resume listening"} onPress={() => { void resumeVoice(); }} testID="inspection-resume-paused" /> : null}
           {playbackBlocked && active ? <GuideButton primary label="Enable voice audio" onPress={() => { void voice.current?.resumeAudio(); }} disabled={busy} icon="chat" /> : null}
           {status === "unconfirmed" ? <Text style={s.hint}>Voice ended without a confirmed close. Check your transcript.</Text> : null}

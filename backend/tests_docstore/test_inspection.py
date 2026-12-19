@@ -162,3 +162,20 @@ def test_note_taker_resume_does_not_inject_guided_progress_or_photo_prompts():
     assert "never ask questions" in summary
     assert "Next required view" not in summary
     assert "Mechanical" not in summary
+
+def test_invalid_mode_rejected_before_provider_admission(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(inspection.router)
+    app.dependency_overrides[inspection.get_current_user] = lambda: {
+        "id": "u", "role": "dealer", "dealership_id": "d", "active": True}
+    monkeypatch.setattr(inspection.config, "APP_STAGE", "development")
+    monkeypatch.setenv("OPENAI_INSPECTION_API_KEY", "fake-test-value")
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("Invalid mode reached paid provider")
+    monkeypatch.setattr(inspection, "_post", forbidden)
+    with TestClient(app) as client:
+        assert client.post("/inspection/voice", json={"sdp": "v=0", "mode": "arbitrary"}).status_code == 400
+        assert client.post("/inspection/voice", json={"sdp": "v=0", "mode": []}).status_code == 400

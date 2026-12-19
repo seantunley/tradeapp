@@ -12,6 +12,7 @@ const mockConnect = jest.fn<typeof connectInspectionVoice>();
 const mockPick = jest.fn<(...args: unknown[]) => Promise<void>>();
 const mockDamage = jest.fn<(...args: unknown[]) => Promise<boolean>>();
 let contextSent: Parameters<typeof connectInspectionVoice>[5];
+let photoContext: ReturnType<typeof jest.fn>;
 jest.mock("@/src/api", () => ({ apiFetch: (...args: unknown[]) => mockApi(...args) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "inspection-test" } }) }));
 jest.mock("@/src/features/submit/inspectionModePreference", () => ({
@@ -57,7 +58,8 @@ beforeEach(() => {
     stopped = jest.fn(() => status("ended"));
     paused = jest.fn<() => boolean>(() => true);
     resumed = jest.fn<() => Promise<boolean>>().mockResolvedValue(true);
-    const connection: VoiceConnection = { stop: () => stopped(), close: jest.fn(), isClosed: () => false, resumeAudio: async () => true, photoUpdate: jest.fn(), pauseForPhoto: paused, resumeAfterPhoto: resumed };
+    photoContext = jest.fn();
+    const connection: VoiceConnection = { stop: () => stopped(), close: jest.fn(), isClosed: () => false, resumeAudio: async () => true, photoUpdate: photoContext, pauseForPhoto: paused, resumeAfterPhoto: resumed };
     status("listening");
     return connection;
   });
@@ -233,8 +235,10 @@ it("note-taker has no stages, missing-item reminders or automatic photo/damage r
   expect(mockConnect.mock.calls[0][6]).toBe("notes");
   expect(screen.getByTestId("inspection-note-taker")).toBeTruthy();
   expect(screen.queryByTestId("inspection-coverage-toggle")).toBeNull();
+  expect(screen.queryByTestId("inspection-spoken-summary")).toBeNull();
+  expect(photoContext).not.toHaveBeenCalled();
   await act(async () => {
-    heard("dealer", "Left rear door dent, fifteen hundred rand. Both front tyres need replacing. Full valet.");
+    heard("dealer", "Left rear door dent, fifteen hundred rand. Both front tyres need replacing. Full valet. There is a scratch on one bumper.");
     heard("guide", "Got it. Moving to Photos. Please take the front quarter photo. Would you like a damage photo of the left rear door?");
   });
   expect(screen.queryByTestId("inspection-photo-camera")).toBeNull();
