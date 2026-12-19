@@ -6,6 +6,7 @@ import os
 import base64 as _base64
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -135,6 +136,9 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
         return {}
     fields = ownership_fields(status, summary, report.get("ownership_status"), source,
                               open_summary(report.get("ownership_summary")))  # owners on record are kept (#1087)
+    if force:
+        fields["ownership_derivation"]["checked_at"] = datetime.now(timezone.utc).isoformat()
+        fields["ownership_derivation"]["classification"] = status
     paths = (*version_fields, *(prefix + k for k in (
         "ownership_status", "ownership_derivation.v", "ownership_derivation.source", "pdf_b64", "pdf_key")))
     match = {p: _at(doc, p) for p in paths}
