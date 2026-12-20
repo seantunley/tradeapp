@@ -343,3 +343,6 @@ Compare mixed fuel and transmission results, conflicting body types and differen
 ## Inspection provider admission (#1350, in review)
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+
+
+The automatic ownership re-order verification projects only the fields used by derivation and its dispatch fence (including legacy inline PDF where present). Transient verification failures use a persisted 1, 2, 4, then 8 minute backoff, clamped to the original 30-minute ceiling. No backoff authorises a supplier request; a fresh successful derivation is still mandatory.
