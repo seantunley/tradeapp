@@ -28,14 +28,20 @@ No schema migration. The current cover row and dealership/user records determine
 
 Before placement: locked even if a report exists. Amended amounts produce a new fingerprint. Revoked, expired, cancelled or declined covers and concluded/archived/retracted cars cannot download. Standing covers beyond the feed remain valid under #454 until the cover or deal ends. Other users/dealerships cannot retrieve the copy. All-dealership view cannot act. No data goes to suppliers; no supplier costs. Uses existing bounded PDF queues, media cache and sealing. Adds zero persisted PDF bytes per certificate or revision. Certificate downloads emit `document.cover_certificate_downloaded` on the existing audit trail; no certificate version is stored. Previously downloaded PDFs cannot be revoked or prevented from manual redistribution; the document states private use and point-in-time validity.
 
+## Report availability (#1370)
+
+The certificate and owner Trust Report routes wait only for the vehicle report's first delivery (`submission_report_arriving` in `services/cartrust_ownership.py`). Ownership enrichment that is still arriving no longer blocks a certificate; the PDF marks ownership as incomplete, missing or unverified instead. Certificates are still built on demand, so a later ownership update appears in the next download without any stored copy to refresh.
+
 ## Frontend
 
 [Give Cover detail](../../mobile/src/redesign/give/CoverCar.tsx) and shared report button show the locked state and explicit download on phone PWA and desktop. Report shortcuts open the VIN list without auto-download. No new native sharing surface; signed-in mobile browser is required for native clients.
 
 ## Testing and deployment
 
-[Backend integration](../../backend/tests_docstore/test_cover_trust_report.py) covers no-cover refusal, private fields, legacy alias, amendment, revocation, wrong dealership, expiry and media reuse. [Frontend regression](../../mobile/__tests__/redesignCoverCar.test.tsx) covers locked/unlocked and shortcut behaviour. Local test execution unavailable to this connector; CI and independent review required. Reconcile report lifecycle changes in #1371 before merge; deploy to development and verify both form factors and an owner copy. Roll back via reviewed code revert; no migration.
+[Backend integration](../../backend/tests_docstore/test_cover_trust_report.py) covers no-cover refusal, private fields, legacy alias, amendment, revocation, wrong dealership, expiry and media reuse. [Frontend regression](../../mobile/__tests__/redesignCoverCar.test.tsx) covers locked/unlocked and shortcut behaviour. The desktop test also checks that the pricing context (TransUnion strip, new list price) sits in the cover panel and not in the gallery's report strip (#1374). Report lifecycle changes from #1371 are reconciled above; deploy to development and verify both form factors and an owner copy. Roll back via reviewed code revert; no migration.
 
 ## Revision history
 
 2026-12-19 — initial implementation and regression coverage (#1379 / #1380); not deployed or independently verified.
+
+2026-12-20 — certificates wait only for the first report delivery, not ownership enrichment; desktop pricing context moved to the cover panel (#1370, #1374 / #1371).
