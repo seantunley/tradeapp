@@ -245,6 +245,10 @@ The VIN list and order form use a summary projection. A successful order still s
 
 PDF rendering and image preparation have separate bounded executors. Integrity checks and fingerprint work use their own slot so an unchanged private report avoids the full render queue. Authorisation and matching still run. Changed builder code can invalidate earlier fingerprints once. Compare the first authorised open with a repeat on identical inputs, then change an input and verify the previous version is withheld.
 
+## Private TradeApp Cover Certificate (#1379)
+
+Covering users receive a separately fingerprinted, private `valuation:cover-certificate` edition (audience `cover:<dealership_id>:<user_id>`). The legacy Give Cover Trust Report route is an equally protected alias and never delivers the original. Both routes require a bearer session and active submitted cover. The renderer includes dealership name, submitting user, value and latest cover timestamp with a private-use notice. Certificates are generated on demand with zero additional persisted PDF bytes per user or revision, using the bounded build queue and existing media cache. Rechecks include the full document fingerprint and current cover identity/version; no storage lookup or insertion. The owner edition is not modified; no supplier reorder. Downloaded files cannot be recalled.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -276,7 +280,3 @@ PDF rendering and image preparation have separate bounded executors. Integrity c
 | 2026-12-16 | 3.20 | Report inputs after photo writes moved outside the sweep lock (#923) and Cloudinary removed (#148). Only this paragraph was checked. |
 | 2026-12-16 | 3.21 | Report delivery records its named event in the same transaction (#326). Only this section was checked. |
 | 2026-12-17 | 3.22 | List photo order (#1275). Only this section was checked. |
-
-### Private TradeApp Cover Certificate (#1379)
-
-Covering users receive a separately fingerprinted, private `valuation:cover-certificate` edition (audience `cover:<dealership_id>:<user_id>`). The legacy Give Cover Trust Report route is an equally protected alias and never delivers the original. Both routes require a bearer session and active submitted cover. The renderer includes dealership name, submitting user, value and latest cover timestamp with a private-use notice. Certificates are generated on demand with zero additional persisted PDF bytes per user or revision, using the bounded build queue and existing media cache. Rechecks include the full document fingerprint and current cover identity/version; no storage lookup or insertion. The owner edition is not modified; no supplier reorder. Downloaded files cannot be recalled.
