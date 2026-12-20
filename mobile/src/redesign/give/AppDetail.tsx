@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Gauge from "lucide-react-native/icons/gauge";
+import Wrench from "lucide-react-native/icons/wrench";
+import { DetailGroup, DetailRow, VehicleDetailTabs } from "../vehicle/VehicleDetailTabs";
 import { km, rand } from "../format";
 import { InfoTip } from "../InfoTip";
 import { FEED_TIP } from "../keyTerms";
-import { phone as p, PhoneCard, PhoneHeader, Disclosure } from "../Phone";
+import { phone as p, PhoneCard, PhoneHeader } from "../Phone";
 import { TrustReportButton } from "../TrustReportButton";
 import { Btn } from "../ui";
 import { ActionBar } from "../TabBar";
@@ -13,7 +16,7 @@ import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
-import { Gallery } from "./OpenCar";
+import { Gallery, vehiclePhotos } from "./OpenCar";
 import type { CarDetail } from "./useCarDetail";
 import type { Give } from "./useGiveCover";
 import { reconTotal } from "./view";
@@ -42,7 +45,8 @@ export function AppDetail({
   back,
   feed,
   onTrust,
-  onReports,
+  reports,
+  requestMarket,
   listings,
   cover,
   decline,
@@ -56,7 +60,8 @@ export function AppDetail({
   back: () => void;
   feed?: FeedOpening;
   onTrust: () => void;
-  onReports: () => void;
+  reports: React.ReactNode;
+  requestMarket: () => void;
   listings: React.ReactNode;
   cover: React.ReactNode;
   decline?: () => void;
@@ -98,10 +103,19 @@ export function AppDetail({
     };
   }, []);
   const [zoom, setZoom] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const priceAt = useRef<number | null>(null);
   const bodyAt = useRef<number | null>(null);
   const jump = useRef(feed?.price);
   const sub = d.sub;
+  const photos = vehiclePhotos(sub.photos);
+  const readyReports = d.reports.filter(r => r.status === "delivered").length;
+  const openPhoto = (uri: string) => {
+    const index = photos.findIndex(photo => photo.uri === uri);
+    if (index < 0) return;
+    setPhotoIndex(index);
+    setZoom(true);
+  };
   const ready = feed?.ready;
   const index = queue.indexOf(id);
   const following = index >= 0 ? queue[index + 1] : undefined;
@@ -120,6 +134,7 @@ export function AppDetail({
     if (!d.pending() && queue[i]) go(queue[i]);
   };
   const total = reconTotal(sub);
+  const condition = sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ");
   const left = timeLeft({ id, open_until: d.feedUntil, can_place_cover: d.canPlace }, now);
   const navigation = index >= 0 && queue.length > 1;
   const leave = () => {
@@ -154,7 +169,8 @@ export function AppDetail({
         }}
       >
         <Gallery
-          sub={sub}
+          photos={photos}
+          selection={[photoIndex, setPhotoIndex]}
           title={title}
           thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
           warmNext
@@ -176,29 +192,17 @@ export function AppDetail({
             {left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
           </View>
           <IdentityHeading car={sub} />
+          {condition ? <Text style={p.meta}>Condition & recon · {condition}</Text> : null}
           {feed?.declined && !d.mine ? <Text style={p.meta}>Previously declined by you</Text> : null}
-          <View>
-            <Disclosure
-              card
-              title="Condition & recon"
-              summary={sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ")}
-              testID="condition-recon"
-            >
-              {sub.unseen ? <SubjectToView /> : <>
-                <ConditionService sub={sub} compact section="condition" />
-                <Recon sub={sub} />
-              </>}
-            </Disclosure>
-            <TrustReportButton
-              block
-              simple
-              certificate
-              locked={!d.canDownloadCertificate}
-              waiting={d.historyArriving}
-              testID="open-trust-report"
-              onPress={onTrust}
-            />
-          </View>
+          <TrustReportButton
+            block
+            simple
+            certificate
+            locked={!d.canDownloadCertificate}
+            waiting={d.historyArriving}
+            testID="open-trust-report"
+            onPress={onTrust}
+          />
           <TradeFigures car={sub} />
           <View
             ref={panel}
@@ -213,28 +217,27 @@ export function AppDetail({
               {cover}
             </PhoneCard>
           </View>
-          <View>
-            <Disclosure card title="Identity & mileage" summary={km(sub.mileage)}>
+          <DetailGroup title="Vehicle checks">
+            <DetailRow icon={Gauge} title="Identity & mileage" summary={km(sub.mileage)}>
               <Identity sub={sub} columns={2} />
               <MileageIndicator sub={sub} />
-            </Disclosure>
-            <Disclosure card title="Service & recalls" summary={serviceLabel(sub) ?? undefined}>
+            </DetailRow>
+            <DetailRow icon={Wrench} secondary title="Service & recalls" summary={serviceLabel(sub)}>
               <ConditionService sub={sub} compact section="service" />
               <Recalls sub={sub} />
-            </Disclosure>
-            <Disclosure card title="Market & listings" summary="Compare">
-              <TuValues sub={sub} />
-              {listings}
-            </Disclosure>
-            <Btn
-              small
-              kind="link"
-              label={d.reports.length ? `VIN reports · ${d.reports.length} ordered` : "VIN reports · None ordered"}
-              onPress={onReports}
-              testID="open-reports"
-              style={{ minHeight: 48, alignSelf: "flex-start" }}
-            />
-          </View>
+            </DetailRow>
+          </DetailGroup>
+          <VehicleDetailTabs
+            photos={sub.photos} onPhoto={openPhoto} requestMarket={requestMarket}
+            market={<><TuValues sub={sub} />{listings}</>}
+            reconSummary={sub.unseen ? "" : condition}
+            recon={sub.unseen ? <SubjectToView /> : <>
+              <ConditionService sub={sub} compact section="condition" />
+              <Recon sub={sub} compact />
+            </>}
+            reportSummary={d.reports.length ? `${readyReports} of ${d.reports.length} ready` : "None ordered"}
+            reports={reports}
+          />
           {navigation ? (
             <Pager
               index={index}

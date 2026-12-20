@@ -29,7 +29,10 @@ jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src
 jest.mock("@/src/components/feedback/toast", () => ({ toast: mockToast }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
-jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
+const mockMarket = jest.fn((_sub: unknown, _enabled: boolean) => []);
+jest.mock("@/src/redesign/vehicle/useMarket", () => ({
+  useMarket: (sub: unknown, enabled: boolean) => mockMarket(sub, enabled),
+}));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null }));
 let mockPdf: { args: unknown[]; reject: (e: unknown) => void }[] = [];
 jest.mock("@/src/utils/guardedPdf", () => ({
@@ -97,6 +100,7 @@ async function giveCover(amount: string) {
 beforeEach(() => {
   mockDesk = true;
   mockPhoneMotion = false;
+  mockMarket.mockClear();
   mockPending = [];
   mockUser = { id: "u1", role: "dealer", dealership_id: "DA" };
   mockParams = { id: "c1" };
@@ -107,6 +111,43 @@ beforeEach(() => {
 });
 
 describe("the covering dealer's car page (#621)", () => {
+  it("keeps a phone cover draft across the shared tabs and waits for Market before comparing", async () => {
+    mockDesk = false;
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, overall_condition: "Good" } });
+    expect(screen.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("Good");
+    await fireEvent.changeText(screen.getByTestId("cover-value"), "245000");
+    for (const label of ["Identity & mileage", "Service & recalls"]) {
+      await fireEvent.press(screen.getByText(label));
+    }
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    expect(mockMarket.mock.calls.some(([, enabled]) => enabled)).toBe(false);
+    await fireEvent.press(screen.getByTestId("tab-market"));
+    expect(mockMarket).toHaveBeenLastCalledWith(expect.anything(), true);
+    await fireEvent.press(screen.getByTestId("tab-reports"));
+    expect(screen.getByTestId("cover-value").props.value).toBe("245 000");
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("1 of 1 ready");
+    expect(screen.queryByText(/Order a/)).toBeNull();
+    await fireEvent.press(screen.getByTestId("open-trust-report"));
+    expect(mockPdf).toHaveLength(0);
+    await fireEvent.press(screen.getByTestId("report-view-bmw_options"));
+    expect(screen.getByTestId("report-sheet")).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("opens a legacy side photo from Photos in the correct enlarged slot, even with missing photos", async () => {
+    mockDesk = false;
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, unseen: true, photos: { front: "front.jpg", side_left: "side.jpg" } } });
+    expect(screen.getByTestId("subject-to-view")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("2 photos");
+    await fireEvent.press(screen.getByLabelText("Photo: Passenger Side"));
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 2 · Passenger Side/);
+    expect(posts()).toHaveLength(0);
+  });
+
   it("keeps a standalone phone detail usable after a queue failure and gives renewal a 44px target", async () => {
     mockDesk = false;
     await render(<Route />);

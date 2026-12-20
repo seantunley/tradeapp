@@ -39,7 +39,7 @@ import { reconTotal, takesCovers } from "./view";
 
 export const carTitle = (c: GiveCar | null) => (c ? carName(yearOf(c), c.make_name, c.model_name, c.derivative_name) : "");
 
-const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
+export const vehiclePhotos = (photos: Parameters<typeof resolvePhoto>[0]) =>
   PHOTO_ORDER.flatMap(p => {
     const uri = resolvePhoto(photos, p.key, p.fallback);
     return uri ? [{ uri, label: p.label }] : [];
@@ -57,14 +57,17 @@ function SlowPhoto({ enlarged }: { enlarged: boolean }) {
 }
 
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
-export function Gallery({ sub, photos, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
+export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2, fill, thumbs = true, flat, preview, thumbnail, warmNext }: {
   thumbnail?: string | null; warmNext?: boolean;
+  /** A phone photo grid and the enlarged gallery share a selected slot. */
+  selection?: [number, (index: number) => void];
   sub?: any; photos?: ReturnType<typeof vehiclePhotos>; title: string; height?: number; aspectRatio?: number; fill?: boolean; thumbs?: boolean; flat?: boolean;
   preview?: { open: boolean; setOpen: (open: boolean) => void; arrowsOnPhoto?: boolean };
 }) {
   const box = [s.photo, height == null ? { aspectRatio } : { height }, fill && s.grow, flat && { borderRadius: 0 }];
   const list = photos ?? vehiclePhotos(sub?.photos);
-  const [i, setI] = useState(0);
+  const localSelection = useState(0);
+  const [i, setI] = selection ?? localSelection;
   const [ahead, setAhead] = useState(0);
   const [stepped, setStepped] = useState(false);
   // The photo and the enlarged window each load their own copy, so each says what it has on show (#943).
