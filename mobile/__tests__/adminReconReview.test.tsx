@@ -69,6 +69,12 @@ test("supports paging and a stale decision reloads rather than applying it to fr
   expect(screen.queryByTestId("reject-two")).toBeNull();
 });
 
+test("shows which guide prices have no publication date", async () => {
+  mockFetch.mockResolvedValueOnce({ rows: [{ ...row, sources: [{ ...source, guide: true, as_of: null }] }], more: false });
+  await render(<ReconReview />);
+  expect(await screen.findByText("Guide · Undated")).toBeTruthy();
+});
+
 test("a broken citation cannot be opened or approved, but can be rejected", async () => {
   mockFetch.mockResolvedValueOnce({ rows: [{ ...row, sources: [{ ...source, url: "javascript:void(0)" }] }], more: false });
   await render(<ReconReview />);

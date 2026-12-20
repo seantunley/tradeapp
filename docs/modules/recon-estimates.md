@@ -55,11 +55,17 @@ sequenceDiagram
 
 Market first uses the existing inspection provider to search for dated South African fitted prices, even if a dealership rate exists. After initial opt-in, the client checks cached evidence and schedules missing work after a further 1.2 seconds without edits. It holds back local fallback prices until the search finishes or polling stops. Dealership only skips external research for that vehicle. A mark without a repair operation never starts a search by itself.
 
-Use at most one price per site, up to four sites. Each source must appear in the completed search and quote a price no older than 180 days. For ranges use the midpoint. Exclude midpoints outside half to twice the median, require at least two remaining and decline an average if the highest exceeds twice the lowest. Show their arithmetic mean rounded to whole rand, range, count and latest date. Prices of R2 200, R2 400 and R3 500 give a provisional R2 700. Staff rejection removes the evidence from future estimates without changing accepted amounts.
+Use at most one price per site, up to four sites. Each source must appear in the completed search. Fitted prices require a date within 180 days. For ranges use the midpoint. Exclude midpoints outside half to twice the median, require at least two remaining and decline an average if the highest exceeds twice the lowest. Show their arithmetic mean rounded to whole rand, range, count and latest date. Prices of R2 200, R2 400 and R3 500 give a provisional R2 700. Staff rejection removes the evidence from future estimates without changing accepted amounts.
 
 Without a comparable market average, try a dealership rate, completed invoices, a verified supplier quote and finally a single staff-approved market price when available. Match the repairer tier and relevant vehicle, part, paint, province and tyre attributes. Replacement parts require closer matching than comparable bodywork. Ignore future dates and local prices older than 365 days.
 
 Within the most specific matching rate group, prefer the last 90 days. For invoices, use that shorter window when it supplies at least three samples. Broader matches need at least three retained invoices. With five or more observations, exclude midpoints farther from the median than the larger of three median absolute deviations or 30% of the median.
+
+### Cosmetic price guides
+
+The same request groups searches by trade. For independent resprays, panel repairs with paint, polishing, paintless dent removal, rim refinishing and full valets, search by work and area first. Widen to South Africa when necessary. Parts, mechanical work and approved repairers remain ineligible for this fallback.
+
+After local evidence and a single reviewed fitted price, a guide may combine one fitted observation with published service prices or use guide prices alone. It needs two distinct sites and the same spread checks. Conflicting fitted prices block the fallback. Remove the same guide range reused from one URL for different operations within a batch. A guide may lack a date or VAT detail. Known dates must be within 365 days. Return `guide: true`, low confidence and `as_of: null` if any retained price is undated. Ask the dealer to confirm local cost and VAT separately for each repair. Exclude these lines from bulk acceptance.
 
 Local suggestions use the median of retained midpoints, rounded half up to whole rand. The invoice mean is a separate benchmark, including alongside a market average. For example, three eligible invoices of R900, R1 000 and R1 400 yield a R1 000 local suggestion and a R1 100 average. The range spans retained endpoints. Wide ranges, old evidence and weak invoice matches lower confidence. Market estimates always have low confidence. Missing evidence yields a null amount.
 
@@ -97,7 +103,7 @@ Local pricing requires no external credentials. [Research](../../backend/service
 
 ## Security and privacy
 
-The manager write path rechecks authority under the dealership lock. The research path sends selected vehicle attributes, a mileage band and requested work. It excludes invoice references, dealer contacts, registration and VIN fields. Staff check dated HTTPS South African sources against the actual work and fitted price, including labour and VAT. Only multi-site averages may appear provisionally. Individual prices and predefined checks require approval. Source links stay in the staff queue.
+The manager write path rechecks authority under the dealership lock. The research path sends selected vehicle attributes, a mileage band and requested work. It excludes invoice references, dealer contacts, registration and VIN fields. A matched URL shows the search consulted a page. Staff must verify the published amount, scope and unit, reject starting prices and confirm labour and VAT for fitted prices. Guide sources retain their label after review. Only multi-site averages may appear provisionally. A single guide cannot set a price. Individual fitted prices and predefined checks require approval. Source links stay in the staff queue.
 
 An explicit [photo hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) uses a copy of a panel photo. The server decodes a bounded static image and produces a JPEG up to 1 024 pixels on its longest side. The hint cache stores no photo. Gallery upload rules and Ava remain independent.
 
@@ -105,11 +111,11 @@ An explicit [photo hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) us
 
 Rate storage is capped at 300 active rows per dealership. Invoice matching samples up to 64 exact and 64 comparable records, deduplicates them and checks submission status in a batch. The rolling 365-day summary considers up to 2 000 actuals and signals truncation. Reopened, withdrawn or revised submissions cannot supply stale observations.
 
-One research request claims up to eight missing items including checks. The client schedules at most three batches per stable request and offers a manual continuation. Each batch polls at most nine times. Research times out at 60 seconds and photo analysis at 45 seconds. Hints cache for one day. Live throughput and latency remain unmeasured.
+One research request claims up to eight missing items including checks. The client schedules at most three batches per stable request and offers a manual continuation. Each batch polls at most twelve times over 100 seconds. The search read timeout is 90 seconds with a 95-second worker deadline. Photo analysis retains its 45-second timeout and one-day cache. A single isolated development search took 67.3 seconds. Measure deployed latency and throughput separately.
 
 ## Reliability and failure
 
-A claim lasts two minutes. A late worker must still own the current unexpired revision. Search results without eligible evidence cache for three days. A failed request cools down for five minutes. Review evidence expires within 30 days and prices age out after 180 days. Rejected evidence stays out of estimates. A dealer can enter costs manually at any time.
+A claim lasts two minutes. A late worker must still own the current unexpired revision. Search results without eligible evidence cache for three days. A failed request cools down for five minutes. Review evidence expires within 30 days, shortened to seven days for any group containing a guide or sooner at the first price age limit. Rejected evidence stays out of estimates. A dealer can enter costs manually at any time.
 
 ## Monitoring and operations
 

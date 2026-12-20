@@ -24,8 +24,8 @@ USER = {"id": "a", "role": "dealer", "dealership_id": "d", "active": True, "_ses
 ADMIN = {"id": "adm", "role": "admin", "active": True, "_session": {"sv": 0}}
 SOURCE = "https://example.co.za/price"
 TODAY = rr._now().date()
-PRICE = dict(operation="body_spray", url=SOURCE, low=1000, high=3000, as_of=TODAY.isoformat(), check=None)
-REMINDER = dict(PRICE, operation="checks", check="belt", low=None, high=None)
+PRICE = dict(operation="body_spray", basis="fitted", url=SOURCE, low=1000, high=3000, as_of=TODAY.isoformat(), check=None)
+REMINDER = dict(PRICE, operation="checks", basis="check", check="belt", low=None, high=None)
 
 
 def output(*rows):
@@ -48,6 +48,33 @@ def test_source_and_value_validation():
     for url in ("http://example.co.za", "https://example.co.za@localhost", "https://example.co.za/?token=private",
                 "https://127.0.0.1", "file:///etc/passwd", "https://example.co.za.evil.com", "https://example.co.za\n"):
         assert rr._source_url(url) is None
+
+
+def test_guide_sources_are_bounded_and_do_not_recycle_a_generic_charge():
+    vehicle = rr._vehicle(dict(CAR, body_type="SUV"))
+    ops = {"body_spray:rear_bumper": "Respray", "body_repair:front_fender": "Dent and paint",
+           "detail_valet": "Valet", "rim_refinish": "Refinish", "brake_pads:brakes": "Pads",
+           "body_replace:bonnet": "Replace", "tyre_replace": "Tyre", "checks": "Checks"}
+    queries = json.loads(rr._request(vehicle, ops)["input"])["guide_queries"]
+    assert set(queries) == set(list(ops)[:4])
+    assert "SUV" in queries["detail_valet"] and "DUSTER" not in str(queries)
+    assert not rr._guide_queries(dict(vehicle, repairer="APPROVED"), ops)
+    row = dict(PRICE, operation="detail_valet", basis="guide", as_of=None)
+    def eligible(*rows):
+        return rr._evidence(output(*rows), ops, TODAY, queries)
+    for key in set(ops) - set(queries):
+        assert not eligible(dict(row, operation=key))[key]
+    for bad in (dict(row, basis="fitted"), dict(row, basis="from"), dict(row, basis="check"),
+                dict(row, as_of=(TODAY - timedelta(days=366)).isoformat()),
+                dict(row, as_of=(TODAY + timedelta(days=1)).isoformat())):
+        assert not eligible(bad)["detail_valet"]
+    repeated = [dict(row, operation=key) for key in list(ops)[:2]]
+    assert not any(eligible(*repeated).values())
+    assert sum(map(len, eligible(repeated[0], dict(repeated[1], high=4000)).values())) == 2
+    now = rr._now()
+    candidate = rr._candidate("detail_valet", eligible(row)["detail_valet"], now)
+    assert candidate["prices"] == [dict(low=1000, high=3000, guide=True, as_of=None)]
+    assert candidate["purge_at"] == now + timedelta(days=7)
 
 
 def test_private_fields_do_not_enter_queries_or_claims():
@@ -191,6 +218,32 @@ def test_automatic_market_average_needs_distinct_sites_and_respects_rejection(mo
     async def local(*args):
         return [dict(source="dealer", as_of=TODAY.isoformat(), low=1300, high=1300,
                      repairer="independent", operation="body_spray")]
+    run(scenario)
+
+
+@database
+def test_guide_cache_preserves_uncertainty_and_review_controls(monkeypatch):
+    async def scenario(db):
+        await setup(monkeypatch, db)
+        calls = []
+        ops = {"detail_valet": "Valet"}
+        async def web(*args):
+            calls.append(1)
+            urls = [SOURCE, "https://alternate.co.za/menu", "https://www.example.co.za/valet"]
+            result = output(*(dict(PRICE, operation="detail_valet", url=u, low=n, high=n,
+                                   basis="guide", as_of=None) for u, n in zip(urls, (900, 1000, 2000))))
+            result[0]["action"]["sources"] = [{"type": "url", "url": u} for u in urls]
+            return result
+        monkeypatch.setattr(rr, "_provider", web)
+        await rr.lookup(USER, CAR, ops, request=True)
+        await asyncio.gather(*rr._background)
+        result = await rr.lookup(USER, CAR, ops, request=True)
+        assert len(result["rows"]) == 2 and SOURCE not in str(result)
+        assert all(r["guide"] and r["provisional"] and r["as_of"] is None for r in result["rows"])
+        item, = (await rr.queue(Response(), 20, 0, ADMIN))["rows"]
+        assert item["sources"][0]["guide"]
+        await rr.review(item["id"], rr.Decision(decision="reject", revision=item["revision"]), ADMIN)
+        assert not (await rr.lookup(USER, CAR, ops, request=True))["rows"] and len(calls) == 1
     run(scenario)
 
 

@@ -63,6 +63,30 @@ it("keeps one operation per physical part and excludes explicit prices, readings
   expect(pendingRepairs([{ ...fender, additional_states: [] }], work)[0].operation).toBe("body_spray");
 });
 
+it("keeps checking a slow search without buying it twice and flags undated guide prices", async () => {
+  mockFetch.mockResolvedValueOnce({ ...offer, search_required: true })
+    .mockResolvedValue({ ...offer, research: "pending" });
+  await render(<Inspection review initial={[fender]} />);
+  await advance();
+  await advance(1200);
+  for (const delay of [2000, 4000, 6000, 8000, 10000, 10000, 10000, 10000, 10000, 10000]) await advance(delay);
+  mockFetch.mockResolvedValueOnce({ ...offer, research: "review", lines: [
+    { ...repair, market: true, provisional: true, guide: true, samples: 2, as_of: null, source: "SA price guide" },
+  ] });
+  await advance(10000);
+  expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/research"))).toHaveLength(1);
+  expect(screen.getByText(/SA price guide · 2 prices · Confirm local cost and VAT/)).toBeTruthy();
+  expect(screen.queryByText(/Provisional market average/)).toBeNull();
+});
+
+it("requires individual acceptance for guide prices", async () => {
+  mockFetch.mockResolvedValue({ ...offer, lines: offer.lines.map(line => ({ ...line, market: true, guide: true })) });
+  await render(<Inspection review />);
+  await advance();
+  expect(screen.queryByTestId("use-recon-estimates")).toBeNull();
+  expect(screen.getByTestId("use-estimate-" + fender.panel)).toBeTruthy();
+});
+
 it("makes no requests while off, unseen or editing faster than the debounce", async () => {
   const view = await render(<Inspection enabled={false} />);
   await advance();

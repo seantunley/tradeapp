@@ -165,7 +165,22 @@ def _range(rows):
     amount = int(median(r["low"] + r["high"] for r in rows) / 2 + .5)
     return dict(low=min(r["low"] for r in rows), high=max(r["high"] for r in rows),
                 average=int(sum(r["low"] + r["high"] for r in rows) / (2 * len(rows)) + .5),
-                amount=amount, as_of=max(r["as_of"] for r in rows), samples=len(rows))
+                amount=amount, as_of=max(r["as_of"] for r in rows) if all(r["as_of"] for r in rows) else None,
+                samples=len(rows))
+
+
+def _market_average(rows):
+    """One vote per site. A lone remaining observation cannot set an average."""
+    if len(rows) < 2:
+        return None
+    centre = median(r["low"] + r["high"] for r in rows)
+    comparable = [r for r in rows if centre / 2 <= r["low"] + r["high"] <= centre * 2]
+    mids = [r["low"] + r["high"] for r in comparable]
+    if len(mids) < 2 or max(mids) > 2 * min(mids):
+        return None
+    prices = _range(comparable)
+    return {**prices, "amount": prices["average"], "confidence": "Low", "market": True,
+            "provisional": any(r.get("provisional") for r in comparable)}
 
 
 def quote(car, panel, op, evidence, research, today: date):
@@ -207,18 +222,11 @@ def quote(car, panel, op, evidence, research, today: date):
         benchmark = f' Average R {avg} across {count} invoice {"line" if count == 1 else "lines"} · {history["basis"]}.'
     scope = " Includes diagnosis only. Repair costs are unknown." if op == "diagnose" else ""
     market = [r for r in research if r.get("operation") == op and 0 < r["low"] <= r["high"] <= 10_000_000]
-    if len(market) >= 2:
-        # One vote per site. Do not average wildly different work or a lone remaining observation.
-        centre = median(r["low"] + r["high"] for r in market)
-        comparable = [r for r in market if centre / 2 <= r["low"] + r["high"] <= centre * 2]
-        mids = [r["low"] + r["high"] for r in comparable]
-        if len(mids) >= 2 and max(mids) <= 2 * min(mids):
-            prices = _range(comparable)
-            provisional = any(r.get("provisional") for r in comparable)
-            reason = "Average of local prices, using the midpoint of each range. Confirm with the workshop."
-            return {**result, **prices, "amount": prices["average"], "confidence": "Low",
-                    "market": True, "provisional": provisional, "source": "Market average",
-                    "reason": reason + benchmark + scope}
+    fitted = [r for r in market if not r.get("guide")]
+    average = _market_average(fitted)
+    if average:
+        reason = "Average of local prices, using the midpoint of each range. Confirm with the workshop."
+        return {**result, **average, "source": "Market average", "reason": reason + benchmark + scope}
     for source, name in (("dealer", "Dealership rate"), ("invoice", "Workshop invoices"), ("supplier", "Verified price")):
         if source == "invoice":
             if history is None:
@@ -243,7 +251,14 @@ def quote(car, panel, op, evidence, research, today: date):
         if not recent:
             reason += " Older than 90 days. Confirm with the workshop."
         return {**result, **prices, "source": name, "confidence": confidence, "reason": reason + scope}
-    if len(market) == 1 and not market[0].get("provisional"):
-        return {**result, **_range(market), "confidence": "Low", "source": "Reviewed market range",
+    if len(fitted) == 1 and not fitted[0].get("provisional"):
+        return {**result, **_range(fitted), "confidence": "Low", "source": "Reviewed market range",
                 "reason": "One reviewed price. Confirm the scope and cost with a workshop." + scope}
+    # A weaker published range never displaces local evidence or resolves conflicting fitted quotes.
+    if len(fitted) < 2 and len(market) > len(fitted):
+        average = _market_average(market)
+        if average:
+            return {**result, **average, "guide": True, "source": "SA price guide",
+                    "reason": "Average of published service prices, using the midpoint of each range. "
+                              "Prices may be undated or from other provinces. Confirm the work and VAT."}
     return {**result, "reason": "No comparable price available. Enter a workshop cost manually." + scope}

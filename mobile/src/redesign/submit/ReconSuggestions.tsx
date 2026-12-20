@@ -91,7 +91,9 @@ function Estimate({ quote, line, review = false }: { quote: ReconSuggestions; li
       {hasPrice ? <Text style={s.price}>{rand(line.amount)}</Text> : null}
     </View>
     {hasPrice ? <Text style={s.hint}>{band(line.low, line.high)} · {initialCap(line.confidence)} confidence</Text> : null}
-    {hasPrice ? <Text style={s.hint}>{line.market
+    {hasPrice && line.guide ? <Text style={s.warning}>
+      SA price guide · {line.samples} prices · Confirm local cost and VAT
+    </Text> : hasPrice ? <Text style={s.hint}>{line.market
       ? (line.provisional ? "Provisional market average" : "Market average") + " · " + line.samples + " prices"
       : line.source}</Text> : null}
     {!hasPrice || details ? <View style={s.group}>
@@ -128,11 +130,13 @@ export function PanelSuggestion({ panel }: { panel: string }) {
 }
 
 function Review({ quote }: { quote: ReconSuggestions }) {
-  const pricedLines = quote.lines.filter(priced);
+  const pricedLines = quote.lines.filter(priced).filter(line => !line.guide);
+  const guides = quote.lines.filter(priced).filter(line => line.guide);
   const hasManual = quote.vm.reconItems.some(item => Number(item.amount.replace(/,/g, "")) > 0);
   const sum = (field: "low" | "amount" | "high") => pricedLines.reduce((total, line) => total + line[field], 0);
   return <>
     {quote.lines.map(line => <Estimate key={line.panel} line={line} quote={quote} review />)}
+    {guides.length ? <Text style={s.hint}>Confirm guide prices individually. They’re excluded from the group estimate.</Text> : null}
     {pricedLines.length > 1 && !hasManual ? <View style={s.group}>
       <Text style={s.title}>Additional recon · {rand(sum("amount"))}</Text>
       <Text style={s.hint}>Range for these {pricedLines.length} repairs · {band(sum("low"), sum("high"))}</Text>

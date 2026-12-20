@@ -18,7 +18,7 @@ import { sastLocaleDateString } from "@/src/utils/sast";
 const BASE = "/api/admin/recon-research";
 const LIMIT = 10;
 type Price = { low: number | null; high: number | null };
-type Source = Price & { url: string; as_of: string; check: string | null };
+type Source = Price & { url: string; as_of: string | null; check: string | null; guide?: boolean };
 type Vehicle = Partial<Record<"make" | "model" | "derivative" | "province" | "parts" | "paint" | "tyre_size" |
   "repairer" | "warranty" | "maintenance" | "service", string | null>> & { year?: number | null; mileage?: number | null };
 type Item = Price & {
@@ -54,7 +54,7 @@ function SourceLine({ source }: { source: Source }) {
           style={{ font: "600 14px AdminSans, sans-serif", color: c.info, overflowWrap: "anywhere" }}>{label}</a> :
         <Text accessibilityRole="link" style={{ color: c.info, textDecorationLine: "underline" }}
           onPress={() => Linking.openURL(link.href).catch(reportCaughtWithoutDetail("open a recon source"))}>{label}</Text>}
-      <Text style={s.label}>{day(source.as_of)}</Text>
+      <Text style={s.label}>{source.guide ? "Guide · " : ""}{source.as_of ? day(source.as_of) : "Undated"}</Text>
     </View>
   </View>;
 }
@@ -155,6 +155,8 @@ function Queue({ generation }: { generation: number }) {
       message={[name(decision.item.vehicle), decision.item.label, !checks && range(decision.item)].filter(Boolean).join(" · ")}
       note={!approve ? "Exclude this evidence from future estimates. Accepted costs stay unchanged." : checks
         ? "Confirm that the cited sources support each suggested check for this vehicle."
+        : decision.item.sources.some(source => source.guide)
+        ? "Check the work, unit and amount on each page. Reject mismatches or starting prices. Guide prices stay indicative after approval."
         : "Confirm comparable South African fitted prices including VAT, labour and the correct parts and repair scope."}
       confirmLabel={approve ? "Confirm approval" : "Confirm rejection"} generation={generation}
       onClose={() => choose(null)} run={review} testPrefix="recon-review" />}

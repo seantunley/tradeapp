@@ -14,7 +14,7 @@ type Basis = {
 };
 type Work = Record<string, { states: string; operation: string }>;
 export type CostLine = {
-  market?: boolean; provisional?: boolean;
+  market?: boolean; provisional?: boolean; guide?: boolean;
   panel: string; operation: string | null; label: string; samples: number;
   low: number | null; high: number | null; amount: number | null;
   source: string; as_of: string | null; confidence: string; reason: string;
@@ -94,7 +94,8 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
         });
         if (!current()) return;
         if (!Array.isArray(data?.lines) || !Array.isArray(data.checks)) throw new Error("Missing recon result");
-        const retry = data.research === "pending" && tries++ < 9;
+        // 2+4+6+8 seconds, then eight 10-second reads cover the 95-second worker deadline.
+        const retry = data.research === "pending" && tries++ < 12;
         // Wait for editing to settle. Only claim missing repair work, never photos or checks alone.
         const search = !research && data.search_required && data.research === "available" && batches < 3;
         setResult({ key, data, busy: retry || !!search });

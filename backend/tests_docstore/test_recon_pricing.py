@@ -87,6 +87,23 @@ def test_market_mean_takes_priority_but_keeps_invoices_and_local_fallback():
         assert quote(CAR, PANEL, "body_repair", [], sparse, TODAY)["amount"] is None
 
 
+def test_guide_average_does_not_override_stronger_evidence():
+    guides = [price(n, high=n+200, guide=True, as_of=None, provisional=True) for n in (2200, 2600)]
+    def estimate(local, web):
+        return quote(CAR, PANEL, "body_repair", local, web, TODAY)
+    result = estimate([], guides)
+    assert result["guide"] and result["amount"] == 2500 and result["as_of"] is None
+    assert result["confidence"] == "Low" and result["samples"] == 2
+    assert estimate([], guides[:1])["amount"] is None
+    assert estimate([], [dict(guides[0], provisional=False)])["amount"] is None
+    assert estimate([], [guides[0], price(9000, guide=True)])["amount"] is None
+    assert estimate([price(1500)], guides)["amount"] == 1500
+    assert estimate([], guides + [price(1900)])["amount"] == 1900
+    assert estimate([], guides + [price(1900), price(2100)])["amount"] == 2000
+    assert estimate([], guides + [price(1000), price(4500)])["amount"] is None
+    assert estimate([], [guides[0], price(2700, provisional=True)])["guide"]
+
+
 def test_research_search_fees_are_counted_once():
     now = datetime.now(SAST)
     book = dict(month=now.strftime("%Y-%m"), start=TODAY.isoformat(), groups={})
