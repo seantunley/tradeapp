@@ -6,7 +6,7 @@
 import { carName } from "@/src/utils/carName";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import Fuel from "lucide-react-native/icons/fuel";
 import Settings2 from "lucide-react-native/icons/settings-2";
@@ -184,7 +184,8 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft, app }: {
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft, app, amountRef }: {
+  amountRef?: React.Ref<TextInput>;
   d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; onSkip?: () => void; editingDraft?: boolean; app?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
@@ -225,7 +226,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
       <>
         {cancelled ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your previous cover was cancelled. Review the updated vehicle condition before giving a new price.</Text>
           : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is open for covers.`}</Text> : null}
-        <CoverBox app={app} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
+        <CoverBox app={app} amountRef={amountRef} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
       </>
     );
   }

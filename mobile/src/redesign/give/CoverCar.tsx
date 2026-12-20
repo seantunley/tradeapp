@@ -7,7 +7,7 @@
  * live feed is read-only (#454).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, StyleSheet, Text, type TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -175,6 +175,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   const backToDesk = useDeskBack(fromDesk);
   const now = useNow();
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
+  const amountRef = useRef<TextInput>(null);
   const [marketRequested, setMarketRequested] = useState(false);
   const market = useMarket(d.sub, !!d.sub && (desk || marketRequested));
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
@@ -260,7 +261,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     );
     return <Page>{nav}{body}</Page>;
   }
-  const cover = <CoverAction app={!desk} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
+  const cover = <CoverAction app={!desk} amountRef={desk ? undefined : amountRef} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
   const sheets = (
     <>
       <Sheet open={showVin} onClose={() => setReportView(null)} title="VIN-linked reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
@@ -290,7 +291,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   } : undefined;
   return (
     <>
-      <AppDetail d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
+      <AppDetail amountRef={amountRef} d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
         onTrust={downloadCertificate} reports={<SellerReports d={d} onView={show} onTrustReport={downloadCertificate} />}
         requestMarket={() => setMarketRequested(true)}
         listings={<SiteButtons sites={market} onOpen={site => setListingSite(site.site)} />}

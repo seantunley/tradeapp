@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Platform, ScrollView, Text, View } from "react-native";
+import { Platform, ScrollView, Text, type TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Gauge from "lucide-react-native/icons/gauge";
 import Wrench from "lucide-react-native/icons/wrench";
@@ -43,6 +43,7 @@ export function AppDetail({
   go,
   back,
   feed,
+  amountRef,
   onTrust,
   reports,
   requestMarket,
@@ -58,6 +59,7 @@ export function AppDetail({
   go: (id: string) => void;
   back: () => void;
   feed?: FeedOpening;
+  amountRef: React.RefObject<TextInput | null>;
   onTrust: () => void;
   reports: React.ReactNode;
   requestMarket: () => void;
@@ -143,6 +145,11 @@ export function AppDetail({
     if (priceAt.current == null || bodyAt.current == null) return;
     jump.current = false;
     scroll.current?.scrollTo({ y: Math.max(0, bodyAt.current + priceAt.current - 10), animated: false });
+  };
+  const placeCover = () => {
+    jumpToPrice();
+    // Keep focus in the tap gesture so mobile browsers can open the number pad.
+    amountRef.current?.focus();
   };
   const vehicle = (
     <>
@@ -256,7 +263,7 @@ export function AppDetail({
         ...(decline ? [{ key: "decline", label: "Decline", icon: "x" as const, color: C.amber,
           onPress: decline, disabled: d.busy, testID: "cover-decline" }] : []),
         ...(d.canPlace ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
-          onPress: jumpToPrice, disabled: d.busy, testID: "bar-place-cover" }] : []),
+          onPress: placeCover, disabled: d.busy, testID: "bar-place-cover" }] : []),
       ]}>
         {vehicle}
       </ActionBar>

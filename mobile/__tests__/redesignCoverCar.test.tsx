@@ -126,6 +126,9 @@ describe("the covering dealer's car page (#621)", () => {
     checkPanel("recon");
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("Good");
     await fireEvent.changeText(screen.getByTestId("cover-value"), "245000");
+    await fireEvent.press(screen.getByTestId("bar-place-cover"));
+    expect(screen.getByTestId("cover-value").props.value).toBe("245 000");
+    expect(screen.queryByTestId("confirm-cover")).toBeNull();
     for (const label of ["Identity & mileage", "Service & recalls"]) {
       await fireEvent.press(screen.getByText(label));
     }
