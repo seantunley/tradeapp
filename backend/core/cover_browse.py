@@ -218,6 +218,12 @@ def _sort(key):
                              WHEN seen IS NOT NULL THEN -1 ELSE 0 END""", None: "0"}[key]
 
 
+def _seen(db, w, user_id, reach):
+    return f"""SELECT doc->>'submission_id' AS seen FROM {db.cover_vehicle_views._tbl}
+        WHERE doc @> {w.arg(json.dumps({'user_id': user_id}))}::jsonb
+          AND doc->>'dealership_id' = ANY({w.arg(reach)}::text[])"""
+
+
 def _joins(db, w, key, request, user_id, reach):
     # Expensive joins are needed only when the requested filter/order uses the corresponding fact.
     joins = ""
@@ -226,9 +232,8 @@ def _joins(db, w, key, request, user_id, reach):
             FROM {db.cover_offers._tbl} WHERE coalesce(doc->>'status','active') = 'active' GROUP BY 1) counts
             ON counted = doc->>'id'"""
     if key == "status":
-        joins += f""" LEFT JOIN (SELECT DISTINCT doc->>'submission_id' AS seen FROM {db.cover_vehicle_views._tbl}
-            WHERE doc @> {w.arg(json.dumps({'user_id': user_id}))}::jsonb
-              AND doc->>'dealership_id' = ANY({w.arg(reach)}::text[])) views ON seen = doc->>'id'"""
+        joins += f""" LEFT JOIN (SELECT DISTINCT seen FROM ({_seen(db, w, user_id, reach)}) v) views
+            ON seen = doc->>'id'"""
     if request.f.reports:
         joins += f""" LEFT JOIN (SELECT DISTINCT doc->>'submission_id' AS reported FROM {db.stored_documents._tbl}
             WHERE doc->>'audience' = 'owner' AND doc->>'kind' = ANY({w.arg(list(TRUST_REPORT_KINDS))}::text[])) reports
@@ -364,14 +369,14 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     if dashboard and totals:
         # Count the very same eligible keys as the preview. Keep the view join
         # personal and restricted to the currently visible dealership(s).
-        views = _joins(db, w, "status", request, current["id"], reach)
+        views = _seen(db, w, current["id"], reach)
         sql += f"""
             , available AS MATERIALIZED (
-                SELECT sid, seq, created, made, deadline, seen,
+                SELECT sid, seq, created, made, deadline,
                        (offered IS NOT NULL AND NOT standing) AS redo, 0 AS score, 0 AS affinity
-                  FROM live_cars {views} WHERE {live}
+                  FROM live_cars WHERE {live}
             )
-            SELECT count(*) AS available, count(seen) AS viewed,
+            SELECT count(*) AS available, count(*) FILTER (WHERE sid IN ({views})) AS viewed,
                    count(*) FILTER (WHERE deadline <= now() + interval '24 hours') AS "queueDue",
                    count(*) FILTER (WHERE (made AT TIME ZONE 'Africa/Johannesburg')::date =
                                            (SELECT (now() AT TIME ZONE 'Africa/Johannesburg')::date)) AS today,
