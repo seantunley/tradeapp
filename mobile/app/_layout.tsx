@@ -15,7 +15,7 @@ import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
-import { rootRedirect } from "@/src/navigation/returnTo";
+import { HOME, rootRedirect } from "@/src/navigation/returnTo";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
@@ -169,6 +169,10 @@ function RootNavigation() {
       pathname, params: params as Record<string, string>,
     });
     wasSignedIn.current = !!user;
+    // Warm only the selected destination, after authentication. Never mount a second screen or start its data reads.
+    if (Platform.OS === "web" && user?.role === "dealer" && to === HOME) {
+      void import("./(app)/index").catch(() => undefined); // silent-ok: the router owns loading and displaying any error
+    }
     if (to) router.replace(to as never);
   }, [user, loading, segments, router, pathname, params]);
 

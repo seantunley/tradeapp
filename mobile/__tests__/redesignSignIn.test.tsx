@@ -17,9 +17,9 @@ jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
 const mockApi = jest.fn<any>();
 jest.mock("@/src/api", () => ({ apiFetch: (...a: unknown[]) => mockApi(...a) }));
-jest.mock("@/src/redesign/fonts", () => ({
-  ...jest.requireActual<object>("@/src/redesign/fonts"),
-  useRedesignAssets: () => true,
+jest.mock("expo-font", () => ({
+  ...jest.requireActual<object>("expo-font"),
+  useFonts: () => [false, null],
 }));
 
 /** A login that stays in flight until `finish` is called. */
@@ -48,6 +48,13 @@ describe("redesigned sign-in", () => {
     Platform.OS = "web";
     (globalThis as any).window = globalThis;
     (globalThis as any).PublicKeyCredential = function PublicKeyCredential() {};
+  });
+
+  test("the web form accepts input before fonts finish loading", async () => {
+    await render(<SignInRedesign />);
+    expect(screen.queryByTestId("font-gate")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("login-email-input"), "dealer@example.com");
+    expect(screen.getByTestId("login-email-input").props.value).toBe("dealer@example.com");
   });
 
   test("a sign-out notice is separate from sign-in errors (#398)", async () => {

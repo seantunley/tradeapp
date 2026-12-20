@@ -1,0 +1,1 @@
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Split production web routes, serve smaller sign-in assets and show field errors on dealer access requests (#1385). |

@@ -106,7 +106,7 @@ export function DealerSidebar() {
             <Text style={sidebar.caption}>Working in</Text>
             <select aria-label="Working dealership" value={acting ?? "all"} onChange={event => choose(event.target.value)}
               style={{ colorScheme: "dark", width: "100%", height: 34, color: C.white, background: C.void, border: `1px solid ${C.mist}`,
-                borderRadius: radius.nav, paddingInline: 8, fontFamily: body(500).fontFamily, fontSize: 13 }}>
+                borderRadius: radius.nav, paddingInline: 8, fontFamily: body(500).fontFamily, fontWeight: 500, fontSize: 13 }}>
               <option value="all">All dealerships</option>
               {group.dealerships.map(dealer => <option key={dealer.id} value={dealer.id}>{dealer.name}</option>)}
             </select>

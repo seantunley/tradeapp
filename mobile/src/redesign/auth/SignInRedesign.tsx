@@ -7,6 +7,7 @@ import React, { useRef, useState } from "react";
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
+import { Asset } from "expo-asset";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
 import { signInError } from "@/src/features/auth/signInError";
@@ -177,7 +178,10 @@ function Photo({ desk }: { desk: boolean }) {
   const { height } = useWindowDimensions();
   return (
     <View style={[s.photo, desk ? { flex: 1 } : { height: Math.min(268, Math.max(142, height * 0.23)) }]}>
-      <Image source={SIGN_IN_PHOTO} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />
+      {Platform.OS === "web" ? React.createElement("img", {
+        src: Asset.fromModule(desk ? SIGN_IN_PHOTO : require("@/assets/images/stock/hilux-white-mobile.webp")).uri,
+        fetchPriority: "high", alt: "", style: { ...s.fill, objectFit: "cover" },
+      }) : <Image source={SIGN_IN_PHOTO} style={s.fill} resizeMode="cover" accessibilityIgnoresInvertColors />}
       <LinearGradient colors={["rgba(10,10,10,0)", "rgba(10,10,10,0.72)", C.void]} locations={[0, 0.45, 1]} style={s.scrim} />
       <View style={[s.brand, desk ? { left: 40, bottom: 40, right: 40 } : { left: 22, bottom: 18, right: 22 }]}>
         <Text accessibilityRole="header" style={[desk ? TYPE.displayLg : s.mobileTitle, { color: C.white }]}>{"Get cover.\nGive cover."}</Text>
