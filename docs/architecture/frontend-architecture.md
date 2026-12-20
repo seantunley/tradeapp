@@ -1090,6 +1090,8 @@ The vehicle loading condition step uses four equal non-wrapping blocks for Overa
 
 [Vehicle checks](../../mobile/src/features/submit/vehicleErrors.ts) supply the same ordered errors to the submission guard and [vehicle controls](../../mobile/src/redesign/submit/StepVehicle.tsx). Continue and final submission mark every invalid vehicle field and focus the first. Correcting a value clears its message without moving focus. A typed year needs four digits, registration is limited to 20 characters and the existing VIN and catalogue checks still apply.
 
+Required fields keep a visible asterisk. The browser exposes the required state separately while native controls say “required” in their accessible name. Continue and final submission both wait for [pending checks](../../mobile/__tests__/pwaCameraScope.test.tsx), including retakes where the previous photo remains in the slot.
+
 On a phone, [PhoneReview](../../mobile/src/redesign/submit/Frame.tsx) recaps vehicle identity, mileage, service, ratings and photo count directly on the last step. An unseen vehicle shows inspection pending and the photo count, without hidden answers. Edit returns to the relevant step. The forward button validates that step and returns to review. Submission still checks every step. No new requests, stored fields or dependencies. Regression tests cover [manual and resumed ratings](../../mobile/__tests__/conditionQuestionGrouping.test.tsx), [vehicle feedback](../../mobile/__tests__/redesignVinRaw.test.tsx) and [phone edits](../../mobile/__tests__/nativeCapture.test.tsx).
 
 

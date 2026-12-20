@@ -249,6 +249,8 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
    * redesigned Submit's four steps, #211). */
   const validateStep = (step: 1 | 2 | 3 | 4): string | null => {
     if (step === 1) return Object.values(vehicleErrors(prev)).find(Boolean) ?? null;
+    // A retake leaves the previous photo in the slot until the new one is accepted.
+    if (step === 3 && standardChecks.hasPending()) return "Please wait for the vehicle photo checks to finish.";
     if (step === 3) for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
     // Inspection-derived fields — skipped entirely when the dealer
     // toggled "Vehicle Unseen" (a desktop-only valuation request).

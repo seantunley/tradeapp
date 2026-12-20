@@ -71,6 +71,8 @@ describe("Submit step 1", () => {
     const vm = vmFor(jest.fn());
     const step = (attempt: number) => <StepVehicle vm={vm} cat={cat} cols={1} forId={null} linked={null} attempt={attempt} />;
     const view = await render(step(0));
+    expect(screen.getByTestId("pick-make").props.accessibilityLabel).toBe("Make, required");
+    expect(screen.getByTestId("mileage").props.accessibilityLabel).toBe("Current mileage (km), required");
     expect(screen.queryByTestId("submit-error")).toBeNull();
     await view.rerender(step(1));
     expect(screen.getByTestId("submit-error").props.children).toContain("Check 10 fields");
@@ -90,6 +92,7 @@ describe("Submit step 1", () => {
     vm.manualLicenseNumber = "X".repeat(21);
     vm.yearOfProduction = 20;
     await view.rerender(step(1));
+    expect(screen.getByTestId("manual-make").props.accessibilityLabel).toBe("Make, required");
     expect(screen.getByText("Use up to 20 characters for the registration.")).toBeTruthy();
     expect(screen.getByText("Enter a four-digit year of production.")).toBeTruthy();
     expect(screen.queryByText(/^Registration year cannot/)).toBeNull();
