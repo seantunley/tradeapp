@@ -301,6 +301,10 @@ Within one search the service compares each pair of advert and vehicle trim labe
 
 Compare mixed fuel and transmission results, conflicting body types and different derivatives against the same saved observation. Run the 200 concurrent indexed lookups with the original data and threshold. Expect less benefit from adverts with distinct trims. An uncached external search still depends on provider throughput.
 
+## A model number alone names the trim (#1399)
+
+Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim words, such a derivative has an engine figure and nothing else, and `same_trim` refused every pair without a real trim word. So an E 220d Cabriolet advert never matched our E 220d CABRIOLET exactly: the app's default view (exact, the car's own year) showed nothing, and the adverts only appeared under All adverts. Now, when neither side has a trim word, a three-digit model number ("220", "320", "250C") that is the same on both sides is an exact trim; a different number ("E 200") or an extra trim word on the advert ("320i M Sport") is not. A bare engine size ("1.5") still never names a trim. Fuel, gearbox and body are still checked as before.
+
 ## Revision history
 
 | Date | Version | Change |

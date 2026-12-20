@@ -557,6 +557,8 @@ def same_trim(advert_key: str, our_key: str) -> bool:
     engine = lambda key: sorted(w for w in key.split() if _ENGINE.fullmatch(w))  # noqa: E731
     words = lambda key: {w for w in key.split() if not _ENGINE.fullmatch(w)}  # noqa: E731
     ad, ours = words(advert_key), words(our_key)
+    if not ours and not ad:  # a model number names the trim ("E 220d", "320i"); an engine size ("1.5") never does (#1399)
+        return engine(our_key) == engine(advert_key) and any(re.fullmatch(r"[1-9]\d0[a-z]?", w) for w in engine(our_key))
     return (bool(ours) and engine(advert_key) == engine(our_key) and ad <= ours
             and (bool(ad - _TECH) or ad == ours))
 
