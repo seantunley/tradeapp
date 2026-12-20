@@ -30,7 +30,7 @@ export function TabBar() {
               if (!on) beginNavigation(i.to, e);
               tabPress(e?.currentTarget);
             }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label}
-              {...(Platform.OS === "web" ? { "aria-current": on ? "page" : undefined } : { accessibilityState: { selected: on } })}>
+              {...(Platform.OS === "web" ? { accessibilityRole: "link" as const, "aria-current": on ? "page" as const : undefined } : { accessibilityState: { selected: on } })}>
               <NavIcon name={i.icon} size={22} color={on ? (i.key === "getCover" ? C.green : C.sky) : color} />
               <Text numberOfLines={1} adjustsFontSizeToFit style={[body(on ? 600 : 400), s.label, { color }]}>{i.label}</Text>
             </Pressable>

@@ -171,7 +171,7 @@ export function useSubmissionsGridAndDesk(prev: ReturnType<typeof useSubmissions
                     R {item.dealer_offer_zar.toLocaleString()}
                   </Text>
                 ) : (
-                  <Text style={styles.offersRowValueMuted}>
+                  <Text style={[styles.offersRowValueMuted, { color: colors.textSecondary }]}>
                     Not set
                   </Text>
                 )}

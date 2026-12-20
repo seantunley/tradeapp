@@ -35,7 +35,7 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
           <Text style={styles.greeting}>{isAdmin ? "TradeAPP Admin" : "My Submissions"}</Text>
           <Text style={styles.subGreeting}>
             {isAdmin
-              ? `${queueCount(counts.incoming + counts.priced, counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`
+              ? `${queueCount((counts.incoming ?? 0) + (counts.priced ?? 0), counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`
               : `${items.length} ${items.length === 1 ? "vehicle" : "vehicles"}`}
           </Text>
         </View>

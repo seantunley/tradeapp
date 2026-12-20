@@ -2,8 +2,8 @@
 export const QUEUE_WINDOW = "the newest 4,000 cars";
 export const QUEUE_SCOPE = `Submission counts cover only ${QUEUE_WINDOW}.`;
 
-export function queueCount(n: number, partial = false) {
-  return n.toLocaleString("en-US") + (partial ? "+" : "");
+export function queueCount(n: number | undefined, partial = false) {
+  return (n ?? 0).toLocaleString("en-US") + (partial ? "+" : "");
 }
 
 export function incomingTile(n: number | null, partial: boolean) {

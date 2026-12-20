@@ -138,10 +138,17 @@ it("uses the same tabs in the installed apps, PWA and phone browser", async () =
       mockPath = "/get-cover";
       const v = await render(<TabBar />);
       expect(screen.queryByTestId("tab-history")).toBeNull();
-      expect(screen.getByTestId("tab-getCover").props.accessibilityState.selected).toBe(true);
+      const expectCurrent = (id: string) => {
+        const { props } = screen.getByTestId(id);
+        if (device === "web") {
+          expect(props.accessibilityRole).toBe("link");
+          expect(props["aria-current"]).toBe("page");
+        } else expect(props.accessibilityState.selected).toBe(true);
+      };
+      expectCurrent("tab-getCover");
       mockPath = "/history";
       await v.rerender(<TabBar />);
-      expect(screen.getByTestId("tab-more").props.accessibilityState.selected).toBe(true);
+      expectCurrent("tab-more");
       mockPath = "/cover/one";
       await v.rerender(<TabBar />);
       expect(screen.queryByTestId("tab-home")).toBeNull();
