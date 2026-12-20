@@ -66,6 +66,11 @@ def test_dealer_api_latency(monkeypatch):
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         await active_cover(db)
+        # The covered car moves to Given. Keep a separate eligible car in Waiting for its latency budget.
+        from test_api_core import RECENT
+        await db.submissions.insert_one({"id": "sub-waiting", "reference": "TA-10", "dealership_id": "DB",
+                                         "dealer_id": "ub", "status": "pending", "year": 2020,
+                                         "make_name": "VW", "model_name": "Polo", "created_at": RECENT})
         buf = io.BytesIO()
         Image.new("RGB", (1024, 768), "silver").save(buf, "JPEG")
         jpeg = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
@@ -97,7 +102,7 @@ def test_dealer_api_latency(monkeypatch):
                     elif name == "trust":
                         assert response.content.startswith(b"%PDF")
                     elif name == "give_cover":
-                        assert response.json()["submissions"][0]["id"] == "sub-b"
+                        assert [card["id"] for card in response.json()["submissions"]] == ["sub-waiting"]
                     elif name == "photo":
                         assert response.headers["content-type"].startswith("image/")
                     if i:
