@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Recon release checks (#1414, in review)
+
+Before merge, follow #1103 to prepare the new recon collections and indexes with the database owner and run the restricted-role check. Release the API before the new clients. Smoke-test manual entry with suggestions off, then an authorised dealer estimate, manager correction and a denied cross-dealership read. Verify paid features only in configured development. See [recon estimates](../modules/recon-estimates.md).
+
 ## Delivery architecture
 
 ```mermaid

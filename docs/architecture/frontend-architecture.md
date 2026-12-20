@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Optional inspection estimates (#1414, in review)
+
+Profile preferences apply to the user and acting dealership. Background reads span inspection steps. A new repair or explicit price choice can schedule a paid lookup. Returning to a draft performs a read. Tyre size is committed on blur and cannot schedule research. Status polls carry only claim IDs. Dealers accept planning allowances individually with confirmation. Managers control provincial participation in Recon costs. See [recon estimates](../modules/recon-estimates.md).
+
 ## Application layering
 
 ```mermaid

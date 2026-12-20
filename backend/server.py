@@ -203,6 +203,9 @@ from routes.vehicle_reports import router as vehicle_reports_router
 from routes.submission_pdfs import router as submission_pdfs_router
 from routes.submission_ai import router as submission_ai_router
 from routes.inspection import router as inspection_router
+from routes.recon import router as recon_router
+from routes.recon_costs import router as recon_costs_router
+from services.recon_research import router as recon_review_router
 from routes.submission_edits import router as submission_edits_router
 from routes.deal_log import router as deal_log_router
 from routes.submission_condition import router as submission_condition_router
@@ -250,6 +253,9 @@ api_router.include_router(vehicle_reports_router)
 api_router.include_router(submission_pdfs_router)
 api_router.include_router(submission_ai_router)
 api_router.include_router(inspection_router)
+api_router.include_router(recon_router)
+api_router.include_router(recon_costs_router)
+api_router.include_router(recon_review_router)
 from routes.outside_dealers import router as outside_dealers_router  # noqa: E402
 from routes.outside_guest import router as outside_guest_router  # noqa: E402
 api_router.include_router(outside_dealers_router)

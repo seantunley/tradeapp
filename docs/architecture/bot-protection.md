@@ -3,6 +3,10 @@
 Status: **proposal for the owner's sign-off** (12 December 2026). Part of #436 (protection from copying tools); this
 document is #897 (part D) and #898 (part E). Nothing here is switched on by merging it.
 
+## Recon read limits (#1414, in review)
+
+[Read budgets](../../backend/core/read_budget.py) charge each successful dealer estimate request to the account's detail allowance. The status endpoint accepts up to 81 opaque identifiers and checks only active claims for the selected dealership. Like other small status polls it sits outside the hourly detail allowance. The estimate and status paths require a signed-in dealer. A research request retains separate provider admission limits. Verify the boundary with [request budget tests](../../backend/tests_docstore/test_read_budget.py).
+
 ## Where #436 stands
 
 | Part | What it does | Where |

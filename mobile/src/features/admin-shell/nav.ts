@@ -4,6 +4,7 @@ import BellRing from "lucide-react-native/icons/bell-ring";
 import Bot from "lucide-react-native/icons/bot";
 import Building2 from "lucide-react-native/icons/building-2";
 import Car from "lucide-react-native/icons/car";
+import ClipboardCheck from "lucide-react-native/icons/clipboard-check";
 import Gauge from "lucide-react-native/icons/gauge";
 import Gift from "lucide-react-native/icons/gift";
 import Inbox from "lucide-react-native/icons/inbox";
@@ -39,6 +40,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: "home", label: "Overview", icon: LayoutDashboard, testID: "cockpit-view-home" },
       { key: "submissions", label: "Submissions", icon: Inbox, testID: "cockpit-view-submissions" },
+      { key: "recon-review", label: "Recon review", icon: ClipboardCheck, testID: "cockpit-view-recon-review" },
       { key: "dealers", label: "Accounts", icon: Building2, testID: "cockpit-view-dealers" },
       { key: "billing", label: "Billing", icon: Receipt, testID: "cockpit-view-billing" },
       { key: "rewards", label: "Rewards", icon: Gift, testID: "cockpit-view-rewards" },

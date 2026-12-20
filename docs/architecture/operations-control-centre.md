@@ -4,6 +4,10 @@
 
 **Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Replaces early stages 1–5 WIP description (historical Git history retained). Source inspected, live provider settings separately dated; no actual ops DB provisioning or incident mutation. [HA](ha-plan.md), [audit](audit-and-logging.md), [background](background-processing.md), [API](api-architecture.md).
 
+## Recon research review (#1414, in review)
+
+Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
+
 ## 1. Runtime and failure domains
 
 ```mermaid

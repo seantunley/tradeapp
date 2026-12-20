@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-380 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+395 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -203,6 +203,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/public-submissions/{sub_id}/market-values` | admin | Fetch Kredo Trade + Retail values for a public submission. |
 | POST | `/api/admin/public-submissions/{sub_id}/price` | admin |  |
 | POST | `/api/admin/public-submissions/{sub_id}/restore` | admin | Restore a soft-deleted lead back to its previous silo (Pending or Priced). Clears the `deleted_*` markers. If the lead was priced before deletion its price + pr |
+
+## admin/recon-research
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/admin/recon-research` | admin |  |
+| POST | `/api/admin/recon-research/{item_id}/review` | admin |  |
 
 ## admin/regional-managers
 
@@ -589,6 +596,24 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/push/events/{event_id}` | signed in | The details behind a notification, for its recipient only: a notification delivered late, or to a phone now signed in as someone else, shows nothing (#37 RR-7). |
 | POST | `/api/push/release` | no session | Logout from a device, without needing a session (which may have expired while the phone was offline): the device proves it is the one registered with the secret |
 | GET | `/api/push/web-key` | no session | The VAPID public key a browser subscribes with (#178); null when web push is switched off. |
+
+## recon
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/recon/actuals/{submission_id}` | signed in |  |
+| DELETE | `/api/recon/actuals/{submission_id}/{index}` | signed in |  |
+| PUT | `/api/recon/actuals/{submission_id}/{index}` | signed in |  |
+| POST | `/api/recon/estimate` | signed in |  |
+| PUT | `/api/recon/network` | signed in |  |
+| POST | `/api/recon/photo` | signed in |  |
+| GET | `/api/recon/rates` | signed in |  |
+| POST | `/api/recon/rates` | signed in |  |
+| DELETE | `/api/recon/rates/{rate_id}` | signed in |  |
+| PUT | `/api/recon/rates/{rate_id}` | signed in |  |
+| POST | `/api/recon/research` | signed in |  |
+| POST | `/api/recon/status` | signed in | Only report whether this dealership still has a live claim in this set. |
+| GET | `/api/recon/summary` | signed in |  |
 
 ## referral
 

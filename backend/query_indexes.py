@@ -26,6 +26,8 @@ HISTORY_ORDER = f"{string_key('created_at')} DESC NULLS LAST, {string_key('id')}
 HISTORY_LEGACY = f"({not_string('created_at')} OR {not_string('id')} OR {NUL_ROWS})"
 
 QUERY_INDEXES = {
+    "recon_costs": ["as_of"],
+    "recon_research": ["submitted_at"],
     "submissions": ["created_at", "priced_at", "dealer_id", "dealership_id"],
     "users": ["created_at", "id", "dealership_id"],
     "dealerships": ["name", "created_at", "id", "province"],
@@ -72,6 +74,19 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
             (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
         ]
+    if coll == "recon_costs":
+        by_dealer = f"{string_key('dealership_id')}, {string_key('kind')}"
+        recent = f"{string_key('as_of')} DESC NULLS LAST"
+        specs += [
+            (f"{base}__pricing", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                  f"({by_dealer}, {string_key('operation')}, {recent})"),
+            (f"{base}__results", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({by_dealer}, {recent})"),
+            (f"{base}__province_body", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                       f"({string_key('kind')}, {string_key('province')}, {string_key('body_key')}, {recent})"),
+        ]
+    if coll == "recon_research":
+        specs.append((f"{base}__queue", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                        f"({string_key('status')}, {string_key('submitted_at')} ASC NULLS FIRST)"))
     if coll == "submissions":
         date_key = """(coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C")"""
         specs += [

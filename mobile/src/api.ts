@@ -494,10 +494,11 @@ function groupedRead(path: string, signal: AbortSignal | null | undefined, gener
   });
 }
 
-// Search has a private request body. It must keep the whole acting scope and never invalidate a read as a write.
+// Private read bodies keep their requested scope without invalidating concurrent reads.
+const bodyReads = new Set(["/api/vehicle-page", "/api/recon/estimate", "/api/recon/status"]);
 function writesData(path: string, options: RequestInit) {
   const method = (options.method || "GET").toUpperCase();
-  return method !== "GET" && !(method === "POST" && path === "/api/vehicle-page");
+  return method !== "GET" && !(method === "POST" && bodyReads.has(path));
 }
 
 export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {

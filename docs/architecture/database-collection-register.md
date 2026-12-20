@@ -19,6 +19,10 @@
 
 Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
 
+## Recon collections (#1414, in review)
+
+`recon_costs` contains private rates, revisioned invoice lines and manager-controlled benchmark participation. `recon_research` stores scoped evidence, optional allowances, checks and photo hints. Separate published records contain only approved public price data and expiry metadata. Reads enforce expiry before cleanup. See [recon estimates](../modules/recon-estimates.md).
+
 ## Dealer valuation checkpoints (#1385)
 
 [Draft saves](../../backend/routes/drafts.py) use the existing `submission_drafts` collection. A new checkpoint checks both live drafts and `trash` under a lock for its dealer-scoped create key. A retry can claim only the untouched first revision. An update matches the prior save time and the dealer ID. The optional `generated_label` flag distinguishes automatically refreshed labels from custom ones. No new collection or backfill is required.

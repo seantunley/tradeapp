@@ -14,6 +14,7 @@ import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { Btn, Row, Rows } from "../ui";
 import { BodyPanels } from "./BodyPanels";
+import { ReconManagement } from "../recon/management/Entry";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
 import type { ConditionOwner } from "./useConditionEdit";
@@ -176,6 +177,8 @@ export function VehicleRecon({ x, compact, heading, noFacts }: { x: VehicleScree
         panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}
         photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     )}
+    {photoSubId && x.v.isOwningDealer && !x.sub.unseen && x.sub.deal?.done === true && x.sub.reconditioning_items?.length
+      ? <ReconManagement vehicle={x.sub} /> : null}
   </>;
 }
 

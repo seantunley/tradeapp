@@ -67,14 +67,21 @@ _windows: dict[tuple[str, str], list] = {}  # (user id, kind) -> [window start, 
 _swept = [0.0]
 
 
-def vehicle_page_read(method: str, path: str) -> bool:
-    """The only POST used for a list read. Keep private search terms out of URLs."""
-    return method == "POST" and path == "/api/vehicle-page"
+_BODY_READS = {
+    "/api/vehicle-page": "lists",
+    "/api/recon/estimate": "details",
+    "/api/recon/status": None,  # status only, like other lightweight polls
+}
+
+
+def body_read(method: str, path: str) -> bool:
+    """Exact read-only operations with private inputs kept out of URLs."""
+    return method == "POST" and path in _BODY_READS
 
 
 def classify(path: str, method: str = "GET") -> str | None:
     if method != "GET":
-        return "lists" if vehicle_page_read(method, path) else None
+        return _BODY_READS.get(path) if method == "POST" else None
     for kind, rx in _RULES:
         if rx.match(path):
             return kind

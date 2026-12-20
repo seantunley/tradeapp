@@ -204,6 +204,7 @@ function Tokens({ b, edit, set }: { b: CostBook; edit: Preferences; set: (p: Pre
             {g.purpose === "inspection_live" ? "Guided inspection voice" : (tasks[g.purpose] ?? "Other")} · {g.model} · {usd(g.actual)}
           </summary>
           <Item label={providers[g.provider] ?? "Other"} value={fmt(g.calls, 0) + " calls"} />
+          {g.web_search_calls != null ? <Item label="Web searches included" value={fmt(g.web_search_calls, 0)} /> : null}
           {g.purpose === "inspection_live" ? <>
             <Item label="Confirmed voice minutes" value={fmt((g.seconds ?? 0) / 60)} />
             <Item label="Active / standby minutes" value={fmt((g.active_seconds ?? 0) / 60) + " / " + fmt((g.paused_seconds ?? 0) / 60)} />

@@ -1,0 +1,22 @@
+docs/modules/inspection-assistance.md	| 2026-12-20 | {version} | Describe bounded JPEG hints and isolated search slots (#1414). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-20 | {version} | Separate pricing searches from live inspection admission (#1414). |
+docs/architecture/bot-protection.md	| 2026-12-20 | Classify estimate and status reads separately (#1414). |
+docs/architecture/pwa-architecture.md	| 2026-12-20 | Document scoped claim polling and client read tracking (#1414). |
+docs/architecture/tenancy-architecture.md	| 2026-12-20 | Verify dealership scope on pending research claims (#1414). |
+docs/architecture/data-governance.md	| 2026-12-20 | {version} | Document read semantics for successful estimates and status polls (#1414). |
+docs/architecture/security-architecture.md	| 2026-12-20 | {version} | Identify the exact dealer estimate and status read paths (#1414). |
+docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Separate dealer estimates, manager costs and administrator review (#1414). |
+docs/architecture/background-processing.md	| 2026-12-20 | {version} | Describe recon lookup claims and restart recovery (#1414). |
+docs/architecture/configuration-register.md	| 2026-12-20 | {version} | Record device preference and stage limits on paid recon actions (#1414). |
+docs/architecture/database-architecture.md	| 2026-12-20 | {version} | Document transactional recon indexes and revision checks (#1414). |
+docs/architecture/database-collection-register.md	| 2026-12-20 | {version} | Register private recon records and expiring research (#1414). |
+docs/architecture/deployment-and-release.md	| 2026-12-20 | {version} | Add recon database, release and access checks (#1414). |
+docs/architecture/disaster-recovery.md	| 2026-12-20 | {version} | Add recon invoice reconciliation and expired claim handling (#1414). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Explain scoped recon state and explicit acceptance (#1414). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-20 | Distinguish delayed research, provider cooldown and review (#1414). |
+docs/architecture/integrations-architecture.md	| 2026-12-20 | {version} | Specify separate research and photo payloads (#1414). |
+docs/architecture/operations-control-centre.md	| 2026-12-20 | {version} | Document recon reviews and separate cost visibility (#1414). |
+docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Describe recon acceptance and completed-deal reconciliation (#1414). |
+docs/modules/running-costs.md	| 2026-12-20 | {version} | Separate photo usage and research tool fees (#1414). |
+docs/architecture/technical-reference.md	| 2026-12-20 | {version} | Index recon estimates and actual costs (#1414). |
+docs/modules/recon-estimates.md	| 2026-12-20 | 1.0 | Cover invoice learning, provincial consent, public pricing reuse, planning allowances, background estimates, expandable repair rows and the invoice comparison chart (#1414). |

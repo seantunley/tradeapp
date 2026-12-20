@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Recovering recon costs (#1414, in review)
+
+Restore submissions, suppliers and `recon_costs` to the same recovery point. Compare a completed vehicle’s line revisions and actual costs with workshop invoices before relying on summary totals. Verify the review queue separately. Let expired research claims lapse and require a fresh request for missing work to avoid replaying a charge. See [recon estimates](../modules/recon-estimates.md).
+
 ## Verify monitoring settings after restoration (#1166)
 
 On the isolated restored system compare the `operations_settings` document with id `thresholds` and its revision against the last expected change before the restore point. The desktop Thresholds page distinguishes custom workflow pairs from inherited API values. A missing override is valid. Check the operator's recent change history for deliberate resets before recreating a setting. A restored audit trail and working display do not prove that the independent incident store or webhook works. Verify those paths separately before relying on notifications. Do not send test alerts to a live receiver from a recovery exercise. The [Operations reference](operations-control-centre.md) describes the snapshot and audit contracts.
