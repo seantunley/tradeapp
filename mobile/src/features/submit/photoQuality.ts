@@ -1,11 +1,11 @@
-/** #1347: quality gate for newly selected standard vehicle photos on the web/PWA.
+/** #1347: quality gate for new standard vehicle camera shots on the web/PWA.
  * Inspect the same orientation-normalised JPEG that would be staged, not the raw EXIF dimensions.
  * No network, provider calls, persistence or changes to evidence photos.
  */
 export type PhotoProblem = "orientation" | "resolution" | "dark" | "bright" | "detail" | "unreadable";
 
 export const PHOTO_PROBLEMS: Record<PhotoProblem, { title: string; message: string }> = {
-  orientation: { title: "Landscape photo required", message: "This photo is not in landscape orientation. Turn your phone sideways and retake it, or choose a landscape photo from your gallery." },
+  orientation: { title: "Landscape photo required", message: "Turn your phone sideways and retake the photo, or choose an existing photo from your gallery." },
   resolution: { title: "Photo resolution too low", message: "Please take a clearer, higher-resolution photo using your camera, or choose a larger original from your gallery." },
   dark: { title: "Photo too dark", message: "Please retake the photo in better light so the vehicle can be seen clearly." },
   bright: { title: "Photo too bright", message: "Please retake the photo away from direct glare or strong backlighting." },
