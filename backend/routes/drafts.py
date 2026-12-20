@@ -7,7 +7,7 @@ from typing import Optional
 
 import trash
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from core import draft_photos, photo_store
 from core.auth import get_current_user
@@ -33,22 +33,51 @@ class SubmissionDraft(BaseModel):
                            ("marked_panels", lambda value: clean_panels(value, draft=True))):
             if key in data:
                 data[key] = clean(data[key])
+        if cls is not Checkpoint and draft_photos.spots(data, reuse=True):
+            raise ValueError("Photo reuse requires a draft checkpoint")
         if "panel_photos" in data:
-            data["panel_photos"] = clean_panel_photos(data["panel_photos"], data.get("marked_panels", []))
+            data["panel_photos"] = clean_panel_photos(
+                data["panel_photos"], data.get("marked_panels", []), allow_keep=cls is Checkpoint)
         return data
 
 
+class Checkpoint(SubmissionDraft):
+    revision: Optional[str] = None
+    create_key: str = Field(min_length=8, max_length=100)
+
+
+def draft_label(data: dict) -> str:
+    vehicle = " ".join(str(x).strip() for x in (
+        data.get("year_registered") or data.get("year_of_production") or data.get("year"),
+        data.get("make_name"), data.get("model_name")) if x).strip()
+    plate = str(data.get("license_number") or "").strip().upper()
+    vin = str(data.get("vin") or "").strip().upper()
+    identity = plate if plate and plate != "TBC" else f"VIN …{vin[-6:]}" if len(vin) > 6 else ""
+    return " · ".join(part for part in (vehicle, identity) if part) or "Untitled draft"
+
+
+def _label(row: dict) -> str:
+    if row.get("generated_label", row.get("label") in (None, "", "Untitled draft")):
+        return draft_label(row["data"])
+    return row["label"]
+
+
 @router.get("/drafts")
-async def list_drafts(current: dict = Depends(get_current_user)):
+async def list_drafts(current: dict = Depends(get_current_user), before: Optional[str] = None,
+                      before_id: Optional[str] = None):
     """The dealer's drafts, newest first, without their photos, disc or recon lines (#590): the lists show a label and
     a date, and opening a draft reads it whole. Trimmed inside Postgres, so the photos never leave the database."""
     if current.get("role") == "admin":
         # Admins do not have their own drafts to submit vehicles.
         return {"drafts": []}
-    drafts = await db.submission_drafts.find(
-        {"dealer_id": current["id"]}, draft_photos.LIST_PROJECTION
-    ).sort("updated_at", -1).to_list(200)
-    return {"drafts": drafts}
+    query = {"dealer_id": current["id"]}
+    if before and before_id:
+        query["$or"] = [{"updated_at": {"$lt": before}}, {"updated_at": before, "id": {"$lt": before_id}}]
+    drafts = await db.submission_drafts.find(query, draft_photos.LIST_PROJECTION).sort(
+        [("updated_at", -1), ("id", -1)]).limit(201).to_list(201)
+    for row in drafts[:200]:
+        row["label"] = _label(row)
+    return {"drafts": drafts[:200], "has_more": len(drafts) > 200}
 
 
 @router.get("/drafts/{draft_id}")
@@ -61,6 +90,12 @@ async def get_draft(draft_id: str, current: dict = Depends(get_current_user)):
     if not d:
         raise HTTPException(404, "Draft not found")
     return {"draft": await draft_photos.with_photos(d)}
+
+
+@router.post("/drafts/checkpoint")
+async def checkpoint(payload: Checkpoint, current: dict = Depends(get_current_user)):
+    """A separate route so a server predating checkpoints can never store photo markers as data."""
+    return await upsert_draft(payload, current)
 
 
 @router.post("/drafts")
@@ -77,66 +112,92 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
     The answer carries the draft without its photos (the app doesn't read them back; it has them)."""
     if current.get("role") == "admin":
         raise HTTPException(403, "Drafts are dealer-only")
-    now = now_utc()
     # Ownership first, before anything is stored: an id the caller doesn't own is refused outright.
     existing = None
+    checkpoint = isinstance(payload, Checkpoint)
+    conflict = HTTPException(409, "This draft changed. Reopen it from Saved drafts.")
     if payload.id:
-        existing = await db.submission_drafts.find_one({"id": payload.id, "dealer_id": current["id"]},
-                                                       draft_photos.LIST_PROJECTION)
+        projection = draft_photos.LIST_PROJECTION
+        if checkpoint:
+            projection = {"updated_at": 1, "label": 1, "generated_label": 1}
+            # Read only media groups with requested same-slot reuse, never unrelated form fields.
+            reuse = draft_photos.spots(payload.data, reuse=True)
+            if reuse:
+                projection.update({"media": 1, "media_at": 1})
+                projection.update({f"data.{path[0]}": 1 for path, _ in reuse})
+        existing = await db.submission_drafts.find_one({"id": payload.id, "dealer_id": current["id"]}, projection)
         if not existing:
             raise HTTPException(404, "Draft not found")
+        if checkpoint and (not payload.revision or existing.get("updated_at") != payload.revision):
+            raise conflict
     draft_id = payload.id or str(uuid.uuid4())
+    if checkpoint and not payload.id:
+        draft_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'draft:{current["id"]}:{payload.create_key}'))
     data = dict(payload.data or {})
     on = photo_store.refs_on()
     media = await draft_photos.prepare(data) if on else {"media": [], "blobs": {}}  # off the event loop, before the tx
+    if checkpoint:
+        try:
+            data, retained = draft_photos.keep_photos(data, existing or {})
+        except ValueError:
+            raise conflict
+        if retained and not on:
+            raise conflict
+        media["media"].extend(retained)
     kept = draft_photos.stripped(data, media["media"]) if on and photo_store.off_record() else data
-    refs = {"$set": {"media": media["media"], "media_at": now}} if on else {"$unset": {"media": "", "media_at": ""}}
     import docstore
-    await docstore.prepare(db, ["submission_drafts"])
-    if existing:
-        update = {
+    await docstore.prepare(db, ["submission_drafts", "trash"] if checkpoint and not payload.id else ["submission_drafts"])
+    async with docstore.transaction(db):
+        if checkpoint and not payload.id:
+            # The first reply may have been lost. Accept a retry only against the original, untouched revision.
+            await docstore.lock(f"draft:{draft_id}")
+            existing = await db.submission_drafts.find_one(
+                {"id": draft_id}, {"dealer_id": 1, "created_at": 1, "updated_at": 1, "label": 1, "generated_label": 1})
+            if existing and (existing.get("dealer_id") != current["id"] or not existing.get("created_at")
+                             or existing.get("updated_at") != existing["created_at"]):
+                raise conflict
+            if await db.trash.find_one({"collection": "submission_drafts", "entity_id": draft_id}, {"id": 1}):
+                raise conflict
+        now = now_utc()
+        generated = not existing or existing.get("generated_label", existing.get("label") in (None, "", "Untitled draft"))
+        fields = {
             "data": kept,
-            "label": payload.label or existing.get("label"),
+            "label": payload.label or (draft_label(data) if generated else existing["label"]),
+            "generated_label": bool(generated and not payload.label),
             "updated_at": now,
         }
-        async with docstore.transaction(db):  # the row first (its lock), then the bytes under the sweep lock
+        refs = {"media": media["media"], "media_at": now} if on else {}
+        if existing:
+            match = {"id": draft_id, "dealer_id": current["id"]}
+            if checkpoint:
+                match["updated_at"] = existing["updated_at"]
             r = await db.submission_drafts.update_one(
-                {"id": payload.id, "dealer_id": current["id"]},
-                {"$set": {**update, **refs.get("$set", {})}, **({"$unset": refs["$unset"]} if "$unset" in refs else {})}
-            )
-            if not r.matched_count:  # deleted meanwhile
+                match, {"$set": {**fields, **refs}, **({} if on else {"$unset": {"media": "", "media_at": ""}})})
+            if not r.matched_count:
+                if checkpoint:
+                    raise conflict
                 raise HTTPException(404, "Draft not found")
-            await photo_store.store_blobs(media["blobs"])
-        return {"draft": {**existing, **update, "data": draft_photos.without_photos(data)}}
-    # New draft — synthesize a friendly label from the vehicle bits if the
-    # client didn't provide one.
-    label = payload.label or " ".join(
-        str(x) for x in [
-            data.get("year_registered") or data.get("year_of_production") or data.get("year"),
-            data.get("make_name"),
-            data.get("model_name"),
-        ] if x
-    ) or "Untitled draft"
-    doc = {
-        "id": draft_id,
-        "dealer_id": current["id"],
-        "data": kept,
-        "label": label,
-        "created_at": now,
-        "updated_at": now,
-    }
-    async with docstore.transaction(db):
-        await db.submission_drafts.insert_one({**doc, **refs.get("$set", {})})
+            doc = {**existing, **fields}
+        else:
+            doc = {"id": draft_id, "dealer_id": current["id"], "created_at": now, **fields}
+            await db.submission_drafts.insert_one({**doc, **refs})
         await photo_store.store_blobs(media["blobs"])
+    if checkpoint:
+        return {"draft": {"id": draft_id, "updated_at": now}}
     return {"draft": {**doc, "data": draft_photos.without_photos(data)}}
 
 
 @router.delete("/drafts/{draft_id}")
-async def delete_draft(draft_id: str, current: dict = Depends(get_current_user)):
-    draft = await db.submission_drafts.find_one({"id": draft_id, "dealer_id": current["id"]}, {"_id": 0, "label": 1})
+async def delete_draft(draft_id: str, current: dict = Depends(get_current_user), revision: Optional[str] = None):
+    draft = await db.submission_drafts.find_one({"id": draft_id, "dealer_id": current["id"]}, {"id": 1})
     if not draft:
         raise HTTPException(404, "Draft not found")
     # The row and the photos it names go to the trash together (trash.py holds the photo sweep's lock for it).
-    await trash.move_to_trash(db, "submission_drafts", {"id": draft_id, "dealer_id": current["id"]},
-                              label=f"Draft {draft.get('label') or draft_id}", reason="Discarded by the dealer")
+    match = {"id": draft_id, "dealer_id": current["id"]}
+    if revision:
+        match["updated_at"] = revision
+    moved = await trash.move_to_trash(db, "submission_drafts", match,
+                                      label=f"Draft {draft_id}", reason="Discarded by the dealer")
+    if not moved:
+        raise HTTPException(409, "This draft changed. Refresh Saved drafts.")
     return {"status": "deleted"}

@@ -21,6 +21,7 @@ const mockChoose = jest.fn();
 const mockAlert = jest.fn<(...a: unknown[]) => Promise<void>>();
 const mockCheck = jest.fn<(uri: string) => Promise<import("@/src/features/submit/photoQuality").PhotoProblem | null>>();
 jest.mock("expo-image-picker", () => ({
+  requestCameraPermissionsAsync: async () => ({ granted: true }),
   launchCameraAsync: (...a: unknown[]) => mockCamera(...a),
   launchImageLibraryAsync: (...a: unknown[]) => mockLibrary(...a),
   MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" },
@@ -111,6 +112,37 @@ test("a computer opens the file picker", async () => {
   await pickWhile(() => {});
   expect(mockLibrary).toHaveBeenCalledTimes(1);
   expect(mockCamera).not.toHaveBeenCalled();
+  expect(mockCheck).not.toHaveBeenCalled();
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+});
+
+test("a guided gallery upload skips local and external checks even on a phone", async () => {
+  const h = await setup();
+  mockCheck.mockResolvedValue("dark");
+  mockLibrary.mockResolvedValue(picked);
+  await act(async () => { await h.result.current.pickPhoto("front", "gallery", true); });
+  expect(mockCheck).not.toHaveBeenCalled();
+  expect(mockAlert).not.toHaveBeenCalled();
+  expect(h.result.current.photoCheckFor("front")).toBeUndefined();
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  expect(h.setPhotos).toHaveBeenCalledTimes(1);
+});
+
+test.each(["ios", "android"])("%s requires landscape only for new vehicle camera shots", async os => {
+  const h = await setup();
+  Object.defineProperty(Platform, "OS", { get: () => os, configurable: true });
+  const portrait = { canceled: false, assets: [{ width: 500, height: 960, uri: "p", base64: "AA" }] };
+  mockCamera.mockResolvedValueOnce(portrait);
+  mockLibrary.mockResolvedValueOnce(portrait);
+  await act(async () => { await h.result.current.pickPhoto("front", "camera", true); });
+  expect(mockAlert).toHaveBeenCalledWith("Landscape photo required", expect.any(String));
+  expect(mockUpload).not.toHaveBeenCalled();
+  await act(async () => { await h.result.current.pickPhoto("front", "gallery", true); });
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  expect(mockAlert).toHaveBeenCalledTimes(1);
+  mockCamera.mockResolvedValueOnce({ canceled: false, assets: [{ width: 960, height: 500, uri: "l", base64: "AA" }] });
+  await act(async () => { await h.result.current.pickPhoto("front", "camera", true); });
+  expect(mockUpload).toHaveBeenCalledTimes(2);
 });
 
 test.each(SOURCES)("A→B: a session change while the %s picker is open drops the photo, with no upload", async (_name, source) => {

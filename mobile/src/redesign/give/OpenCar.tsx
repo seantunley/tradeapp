@@ -215,7 +215,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     action = <Callout tone="ok" lead={`You covered ${rand(mine.price_zar)}`}>
       <Text style={[TYPE.textSm, { color: C.paper }]}>It stays open until the dealer records the outcome.</Text>
       {mine.status !== "closed" && mine.status !== "accepted" ? <Btn small kind="graphite" label="Revise or renew cover"
-        onPress={() => setEditing(true)} testID="revise-cover" /> : null}
+        style={app ? { minHeight: 44 } : undefined} onPress={() => setEditing(true)} testID="revise-cover" /> : null}
     </Callout>;
   } else {
     action = (

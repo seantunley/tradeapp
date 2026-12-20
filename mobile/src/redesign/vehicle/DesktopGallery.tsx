@@ -55,7 +55,7 @@ export function DesktopTimeline({ sub, now, bare, headingStyle }: { sub: any; no
   return <View style={bare ? null : [ds.panel, s.timeline]} testID="submission-timeline">
     <Text accessibilityRole="header" style={headingStyle ?? ds.heading}>Valuation timeline</Text>
     <View accessibilityRole="list" style={{ marginTop: 10 }}>
-      {submissionTimeline(sub, now).map((step, i) => <View key={step.label} style={s.step} accessibilityLabel={`${step.label}: ${step.detail}`}>
+      {submissionTimeline(sub, now).map((step, i) => <View key={step.label} role="listitem" style={s.step} accessibilityLabel={`${step.label}: ${step.detail}`}>
         {i < 3 ? <View style={[s.connector, step.complete && { backgroundColor: "#4C9A63" }]} /> : null}
         <View style={[s.dot, step.complete ? s.done : step.current ? s.current : s.pending]}>{step.complete ? <Check size={13} color="#102418" /> : <Text style={[ds.small, { color: step.current ? D.green : "#17191A", fontWeight: "700" }]}>{i + 1}</Text>}</View>
         <View style={{ flex: 1, minWidth: 0 }}><Text style={[ds.text, { fontSize: 13, lineHeight: 17, fontWeight: "600", color: !step.current && !step.complete ? "#A0A0A0" : D.text }]}>{step.label}</Text><Text style={ds.small}>{step.detail}</Text></View>

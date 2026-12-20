@@ -243,9 +243,11 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       }));
       // If this submission originated from a saved draft, delete the draft now
       // that the vehicle is officially submitted to avoid clutter.
-      if (loadedDraftId) {
+      if (!resubmitFromId && (loadedDraftId || prev.writer)) {
         try {
-          await apiFetch(`/api/drafts/${loadedDraftId}`, { method: "DELETE" });
+          // Wait for any in-flight create. A newer edit on another device must survive this submission.
+          if (prev.writer) await prev.writer.remove();
+          else await apiFetch(`/api/drafts/${loadedDraftId}`, { method: "DELETE", generation });
         } catch { /* silent-ok: apiFetch reports a failed request; a leftover draft can be deleted from the list */ }
       }
       // Aug 2026 fix: reset every form field back to its initial

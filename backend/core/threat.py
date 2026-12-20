@@ -333,8 +333,8 @@ class ThreatMiddleware:
                 await _safe_act(self.db(), ctx, key, "honeypot")
             return await _respond(send, 404, b'{"detail":"Not Found"}')
         kind = who = None
-        if not shared and read_budget.MODE != "off" and scope["method"] == "GET":  # per account (#896), never per address
-            kind = read_budget.classify(path)
+        if not shared and read_budget.MODE != "off":  # per account (#896), never per address
+            kind = read_budget.classify(path, scope["method"])
             who = kind and (sub or _grant_sub(scope, path))  # a photo or PDF link carries its grant, not a header
             over = who and read_budget.refused(who, kind, now)
             if over:

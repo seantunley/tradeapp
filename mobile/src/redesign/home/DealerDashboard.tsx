@@ -10,7 +10,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { takeScannedDisc } from "@/src/features/scan/discScan";
-import { sastLocaleDateString, sastMonth, sastMonthStart } from "@/src/utils/sast";
+import { sastLocaleDateString, sastLocaleTimeString, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { AccountHold } from "../billing/Billing";
 import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
@@ -205,7 +205,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const full = rolling ? monthly?.earlier_deals && monthly.deals.concat(monthly.earlier_deals) : monthly?.deals;
   const breakdown = dealBreakdown(full ?? data?.mine ?? [], rolling ? { now } : month);
   // Even a complete active list can omit archived deals when analytics hit the vehicle or cover cap.
-  const dealsCut = !full && (!!data?.mineCut || !!analytics.snapshot?.partial);
+  const dealsCut = !full && (!!data?.mineCut || data?.totals.mine != null || !!analytics.snapshot?.partial);
   const short = desk && height < 1000;
   const narrow = desk && w <= 1170;
   const compact = narrow || short;
@@ -235,7 +235,10 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const group = breakdown.groups.find(g => g.key === filter);
   const give = () => router.push("/cover" as never);
   const get = () => router.push("/get-cover" as never);
-  const dealsReady = !!data || (!desk && !h.error && !!full);
+  // The exact-count preview contains open cars only. It cannot stand in for
+  // the outcomes read if analytics is still loading or unavailable.
+  const needsOutcomes = !full && data?.totals.mine != null;
+  const dealsReady = !needsOutcomes && (!!data || (!desk && !h.error && !!full));
   const total = count(breakdown.deals.length, dealsCut, dealsReady);
   const buttons = { get, give, tu: () => { clearShortcut(); showLookup({ vin: "", plate: "" }); } };
 
@@ -246,7 +249,9 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     return <View style={[s.row, { gap }]}>{list.map(({ key, icon: Icon, label }) => {
       const pending = key === "covered" && data?.detailsPending;
       const early = !desk && key === "mine" ? h.earlyMine : null;
-      const value = early ? count(early.count, early.cut, true) : count(cars[key].length, cut[key], !!data && !pending);
+      const exact = data?.totals[key];
+      const value = early ? count(early.count, early.cut, true) :
+        count(exact ?? cars[key].length, exact == null && cut[key], !!data && !pending);
       const review = key === "mine" && h.calls > 0;
       const size = desk ? 17 : 20;
       const space = desk ? 5 : 7;
@@ -261,7 +266,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         <View style={[s.inline, { marginLeft: size + space, gap: 9 }]}>
           <Text style={[s.number, { fontSize: desk ? 32 : 28 }]}>{value}</Text>
           {review && <Text style={[s.label, s.flex, { fontSize: 13, color: C.green }]}>
-            {`${h.calls}${cut.mine ? "+" : ""} to review`}
+            {`${h.calls}${cut.mine && data?.totals.calls == null ? "+" : ""} to review`}
           </Text>}
         </View>
       </Card>;
@@ -269,8 +274,10 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   }
 
   function summary({ title, source, first, second, total: vehicles, unit, color, due }: typeof cars.summaries[number]) {
-    const partial = vehicles !== first.rows.length + second.rows.length || cut[source];
-    const percentage = data && vehicles && !partial ? Math.round(first.rows.length * 100 / vehicles) : null;
+    const all = data?.totals[source] ?? vehicles;
+    const tally = (part: typeof first | typeof second | typeof due) => data?.totals[part.key] ?? part.rows.length;
+    const partial = all !== tally(first) + tally(second) || (cut[source] && data?.totals[source] == null);
+    const percentage = data && all && !partial ? Math.round(tally(first) * 100 / all) : null;
     return <View style={[s.panel, { width: side, paddingHorizontal: narrow ? 12 : 17, paddingTop: compact ? 11 : 16, paddingBottom: 4 }]}>
       <Surface />
       <View style={[s.inline, { justifyContent: "space-between", gap: 4, flexWrap: "wrap" }]}>
@@ -286,14 +293,14 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
           disabled={!data} onPress={() => open(item.key)}
           style={({ pressed, hovered }) => [s.summaryCell, { minHeight: compact ? 31 : 37 }, (pressed || hovered) && s.tint]}>
           <Text style={[s.muted, s.flex]}>{item.label}</Text>
-          <Text style={[s.number, { fontSize: 19 }]}>{count(item.rows.length, partial)}</Text>
+          <Text style={[s.number, { fontSize: 19 }]}>{count(tally(item), partial)}</Text>
           <NavIcon name="chevron" size={15} color={HOME.hint} />
         </Pressable>)}
       <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)} {...FOCUS_ROOM}
         style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 34 : 45, marginTop: snug ? 2 : 6 }, (pressed || hovered) && s.tint]}>
-        <NavIcon name="clock" size={16} color={due.rows.length ? C.amber : HOME.muted} />
+        <NavIcon name="clock" size={16} color={tally(due) ? C.amber : HOME.muted} />
         <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Closing for covers within 24h</Text>
-        <Text style={[s.number, { fontSize: 17, color: due.rows.length ? C.amber : C.white }]}>{count(due.rows.length, cut[source])}</Text>
+        <Text style={[s.number, { fontSize: 17, color: tally(due) ? C.amber : C.white }]}>{count(tally(due), cut[source] && data?.totals[due.key] == null)}</Text>
         <NavIcon name="chevron" size={15} color={HOME.hint} />
       </Pressable>
     </View>;
@@ -304,16 +311,18 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     <View style={[s.inline, { gap: 6, flexWrap: "wrap" }]}>
       <Text accessibilityRole="header" style={[s.bold, { marginRight: "auto", fontSize: desk ? 17 : 19 }]}>Deals done</Text>
       <Card id="dashboard-month" tone="dark" label={"Change deal period, " + dealLabel} onPress={() => { clearShortcut(); showPeriod(true); }}
-        style={{ ...s.button, paddingHorizontal: 9, minHeight: desk ? 31 : 42 }}>
+        style={{ ...s.button, paddingHorizontal: 9, minHeight: desk ? 31 : 44 }}>
         <Text style={s.label}>{dealLabel}</Text>
         <NavIcon name="down" size={16} color={C.white} />
       </Card>
     </View>
-    {!full && data && <Text style={s.warning}>Partial results · loaded valuations only</Text>}
+    {!full && data && <Text style={s.warning}>{needsOutcomes ?
+      (analytics.error || analytics.snapshot?.partial ? "Deal totals unavailable" : "Checking deals…")
+      : "Partial results · loaded valuations only"}</Text>}
     <View style={{ flexGrow: 1, flexDirection: "row", gap: 12, marginTop: snug ? 2 : 6, alignItems: "center" }}>
       <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: desk ? 4 : 12 }}>
         <Pressable testID="dashboard-deals" accessibilityRole="button" accessibilityLabel={`Deals done, ${dealLabel}, ${spoken(total)}`}
-          disabled={!data} onPress={() => open("deals")} style={({ pressed }) => [s.dial, { width: dial }, pressed && s.pressed]}>
+          disabled={!data || needsOutcomes} onPress={() => open("deals")} style={({ pressed }) => [s.dial, { width: dial }, pressed && s.pressed]}>
           <DealRing {...breakdown} size={dial} />
           <View style={[StyleSheet.absoluteFill, s.centre]}>
             <Text style={[s.number, { fontSize: Math.round(dial * (total.length > 3 ? .16 : .24)) }]}>{total}</Text>
@@ -323,7 +332,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       </View>
       <View style={s.flex}>
         {breakdown.groups.map(({ key, label, color, rows }) =>
-          <Pressable key={key} accessibilityRole="button" testID={"dashboard-" + key} disabled={!data} {...FOCUS_ROOM}
+          <Pressable key={key} accessibilityRole="button" testID={"dashboard-" + key} disabled={!data || needsOutcomes} {...FOCUS_ROOM}
             accessibilityLabel={!desk && !dealsReady && !h.error ? label + ", Loading" : undefined}
             onPress={() => open(key)} style={({ pressed }) => [s.segment, { gap: small ? 5 : 9, minHeight: desk ? 32 : 44 }, pressed && s.pressed]}>
             <View style={[s.swatch, { backgroundColor: color }]} />
@@ -339,7 +348,9 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
     paddingBottom: desk ? verticalPad : 0, gap, backgroundColor: HOME.canvas }}>
     <View style={[s.inline, { gap: 12 }]}>
       <Text accessibilityRole="header" style={[s.flex, desk ? TYPE.displayMd : { ...body(700), fontSize: 21 }, { color: C.white }]}>Home</Text>
-      <Card id="dashboard-worklist" label="Worklist" onPress={worklist} style={{ ...s.button, paddingHorizontal: 14, minHeight: 42 }}>
+      {data && (data.totals.mine != null || data.totals.available != null) &&
+        <Text style={s.muted}>As of {sastLocaleTimeString(data.at, "en-GB", { hour: "2-digit", minute: "2-digit" })} SAST</Text>}
+      <Card id="dashboard-worklist" label="Worklist" onPress={worklist} style={{ ...s.button, paddingHorizontal: 14, minHeight: 44 }}>
         <NavIcon name="submissions" size={18} color={mint} /><Text style={s.label}>Worklist</Text>
       </Card>
     </View>
@@ -410,7 +421,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       <TextLink inline size={14} label="Contact support" onPress={() => router.push("/support" as never)} testID="home-no-agent-support" />
     </View>}
     <HomeAnalytics key={h.scope} wide={wide} now={now} month={month} mine={cars.mine} ready={!!data}
-      cut={cut.mine} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
+      cut={cut.mine} totals={data?.totals} gap={gap} onOpenDetails={clearShortcut} {...analytics} />
     <ActivityStrip feed={activity} onOpenDetails={clearShortcut} />
     {period && <Sheet open title="Deal period" onClose={() => showPeriod(false)}>
       {dealPeriods.map(i => <Pressable key={i} accessibilityRole="button" testID={"dashboard-period-" + i}
@@ -436,7 +447,7 @@ const s = StyleSheet.create({
   inline: { flexDirection: "row", alignItems: "center" },
   centre: { alignItems: "center", justifyContent: "center" },
   center: { textAlign: "center" },
-  work: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 42, paddingHorizontal: 4 },
+  work: { flexDirection: "row", alignItems: "center", gap: 7, minHeight: 44, paddingHorizontal: 4 },
   panel: { backgroundColor: HOME.panel, borderWidth: 1, borderColor: HOME.edge, borderTopColor: HOME.light,
     borderBottomColor: HOME.base, borderRadius: 13, minWidth: 0, overflow: "hidden", boxShadow: HOME.panelShadow },
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 8, gap: 8,

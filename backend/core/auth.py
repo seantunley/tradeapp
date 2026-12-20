@@ -431,8 +431,9 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     signed in again in another window), the change is refused (409) rather than done under the new sign-in from a stale screen."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
+    read = request.method in ("GET", "HEAD", "OPTIONS") or read_budget.vehicle_page_read(request.method, request.url.path)
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                        writing=request.method not in ("GET", "HEAD", "OPTIONS"),
+                                        writing=not read,
                                         request_method=request.method, request_path=request.url.path)
     # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
     expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")

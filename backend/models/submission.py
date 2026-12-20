@@ -217,7 +217,7 @@ def panel_recon_lines(marks):
                    "area": f"{area} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
 
 
-def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
+def clean_panel_photos(value, marks, *, allow_upload=False, allow_keep=False) -> dict:
     """The original slot keeps its name. Only two extra slots are legal per marked part."""
     from core.media_safety import check_image_value
 
@@ -227,6 +227,8 @@ def clean_panel_photos(value, marks, *, allow_upload=False) -> dict[str, str]:
     for panel, photo in value.items():
         if panel not in marked:
             raise ValueError("A panel photo must belong to a marked panel.")
+        if allow_keep and photo == {"keep_photo": True}:
+            continue
         check_image_value(photo, "Panel photo")
         if not isinstance(photo, str) or not (
             re.match(r"^data:image/(jpeg|png|webp);base64,", photo)

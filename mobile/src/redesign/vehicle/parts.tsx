@@ -28,7 +28,7 @@ export function Timeline({ track }: { track: { label: string; sub: string; on: b
   return (
     <View style={s.timeline} accessibilityRole="list">
       {track.map((st) => (
-        <View key={st.label} style={[s.step, { borderTopColor: st.on ? C.white : C.mist }]} accessibilityLabel={`${st.label}: ${st.sub}${st.on ? "" : " (not yet)"}`}>
+        <View key={st.label} role="listitem" style={[s.step, { borderTopColor: st.on ? C.white : C.mist }]} accessibilityLabel={`${st.label}: ${st.sub}${st.on ? "" : " (not yet)"}`}>
           <Text style={[body(700), { fontSize: 14, lineHeight: 20, color: C.white }]}>{st.label}</Text>
           <Text style={[TYPE.textXs, body(400), { color: C.sand }]}>{st.sub}</Text>
         </View>
@@ -204,7 +204,9 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
           </> : <Btn kind="success" block={!desk} label="Review sale" testID="outside-review" disabled={!o.saleReason || !o.canSave || o.saving || (o.outsideSale && !buyer)}
               onPress={() => o.setReview(true)} />}
         </> : <>
-          <Btn kind="success" block={!desk} style={btn} label={o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
+          <Btn kind="success" block={!desk} style={btn} label={o.chosen?.key === "stock"
+            ? (o.final ? `Keep for stock · ${rand(o.final)}` : "Keep for stock")
+            : o.chosen ? `Save: sold to ${o.chosen.name}` : "Choose who bought it"}
             onPress={save} disabled={!o.canSave || o.saving} testID="save-outcome" />
           <Btn block={!desk} style={btn} label="Cancel" onPress={onClose} />
         </>}>

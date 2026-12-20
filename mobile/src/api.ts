@@ -494,8 +494,14 @@ function groupedRead(path: string, signal: AbortSignal | null | undefined, gener
   });
 }
 
+// Search has a private request body. It must keep the whole acting scope and never invalidate a read as a write.
+function writesData(path: string, options: RequestInit) {
+  const method = (options.method || "GET").toUpperCase();
+  return method !== "GET" && !(method === "POST" && path === "/api/vehicle-page");
+}
+
 export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {
-  const writing = (options.method || "GET").toUpperCase() !== "GET";
+  const writing = writesData(path, options);
   if (!writing) {
     if ((batchable.has(path) || /^\/api\/dealer\/home-analytics\?months_back=\d{1,2}$/.test(path)) &&
         Object.keys(options).every(k => k === "signal" || k === "generation" || k === "method")) {
@@ -519,7 +525,7 @@ export async function apiFetch(path: string, options: RequestInit & { generation
  * call is used. Either way the request goes out with the session and dealership it was asked for, or not at all. */
 async function apiFetchInner(path: string, { generation, ...options }: RequestInit & { generation?: number } = {}) {
   const asked = generation ?? authGeneration();
-  const writing = (options.method || "GET").toUpperCase() !== "GET";
+  const writing = writesData(path, options);
   const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
   // The credentials, the session and the dealership go on at the moment of sending, never earlier: a sign-in change waits
   // its turn in the queue (below), and what it was asked under is checked again when its turn comes.

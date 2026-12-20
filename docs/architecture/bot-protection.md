@@ -44,6 +44,8 @@ Admins are never restricted automatically, in either mode. The partner API has i
 Home's dealer analytics endpoint shares the authenticated list budget with the valuation list
 and activity ticker. Each selected month is a list read. Opening a local gap comparison, expanding
 the analytics section or viewing another batch of already loaded rows does not issue a request.
+The exact `POST /api/vehicle-page` route shares that list allowance in both local and shared modes.
+This includes searches, sorts, page changes and export batches. Other POSTs stay outside this hourly list rule.
 See [classification tests](../../backend/tests_docstore/test_read_budget.py).
 
 ### Evidence so far

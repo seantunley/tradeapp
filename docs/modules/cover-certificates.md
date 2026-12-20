@@ -34,6 +34,8 @@ The certificate and owner Trust Report routes wait only for the vehicle report's
 
 ## Frontend
 
+On a direct car link [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) reads navigation IDs independently of the detail (#1385). An ID never enables certificate download. The fresh detail controls the button even if Previous and Next could not load, and the download still checks eligibility on the server.
+
 [Give Cover detail](../../mobile/src/redesign/give/CoverCar.tsx) and shared report button show the locked state and explicit download on phone PWA and desktop. Report shortcuts open the VIN list without auto-download. No new native sharing surface; signed-in mobile browser is required for native clients.
 
 ## Testing and deployment

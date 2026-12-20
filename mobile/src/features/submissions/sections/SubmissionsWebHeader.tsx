@@ -1,8 +1,9 @@
+import { queueCount, QUEUE_SCOPE } from "../queueCounts";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/src/api";
-import { DONE_DEAL_GREEN, type DealBucket } from "@/src/features/submissions/model";
+import { type DealBucket } from "@/src/features/submissions/model";
 import type { DashboardScreenVM } from "@/src/features/submissions/useDashboardScreen";
 import { sastLocaleString } from "@/src/utils/sast";
 
@@ -34,7 +35,7 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
           <Text style={styles.greeting}>{isAdmin ? "TradeAPP Admin" : "My Submissions"}</Text>
           <Text style={styles.subGreeting}>
             {isAdmin
-              ? `${counts.incoming + counts.priced} active · ${counts.archived} archived`
+              ? `${queueCount((counts.incoming ?? 0) + (counts.priced ?? 0), counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`
               : `${items.length} ${items.length === 1 ? "vehicle" : "vehicles"}`}
           </Text>
         </View>
@@ -55,7 +56,7 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
           {(["incoming", "priced"] as const).map((b) => {
             const active = bucket === b;
             const label = b === "incoming" ? "Incoming" : "Priced";
-            const n = counts[b] || 0;
+            const n = queueCount(counts[b] || 0, counts.partial);
             return (
               <TouchableOpacity
                 key={b}
@@ -96,26 +97,26 @@ export function SubmissionsWebHeader({ view }: { view: DashboardScreenVM }) {
             {
               key: "deal_done",
               label: "Deal Done",
-              tint: DONE_DEAL_GREEN,
+              tint: colors.queuePositive,
             },
             {
               key: "no_deal",
               label: "No Deal",
-              tint: colors.danger,
+              tint: colors.queueNegative,
             },
           ] as { key: DealBucket; label: string; tint: string }[]).map((c) => {
             const active = dealFilter === c.key;
-            const n = dealCounts[c.key] || 0;
+            const n = queueCount(dealCounts[c.key] || 0, isAdmin && counts.partial);
             // Persistent accent colouring per Change 12. The border +
             // label + count badge always take the tile's intrinsic
             // tint; selection just intensifies the stroke and adds a
-            // soft fill. Unselected tiles keep a muted border/text so
+            // soft fill. Unselected tiles keep a muted border so
             // dealers can still read the colour code.
             const borderColor = active ? c.tint : c.tint + "99";
-            const textColor = active ? c.tint : c.tint + "CC";
+            const textColor = c.tint;
             const borderWidth = active ? 2.5 : 1.5;
             const fillColor = active ? c.tint + "26" : "transparent";
-            const countBg = c.tint + (active ? "33" : "22");
+            const countBg = c.tint + (active ? "18" : "12");
             return (
               <TouchableOpacity
                 key={c.key}

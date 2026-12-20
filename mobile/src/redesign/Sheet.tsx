@@ -174,7 +174,7 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, fullSc
                   style={[heading(700), desk ? s.titleDesk : s.titlePhone, s.title]}>{title}{titleDetail ? (
                     <Text style={[body(400), { fontSize: 15, textTransform: "none", color: C.paper }]}>   {titleDetail}</Text>
                   ) : null}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={6}
+                <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose}
                   style={({ hovered }) => [s.x, hovered && s.xHover]}
                   testID={testID ? `${testID}-x` : undefined}>
                   <NavIcon name="x" size={20} color={C.sand} />
@@ -208,7 +208,7 @@ const s = StyleSheet.create({
   title: { color: C.white, flex: 1, minWidth: 0 },
   titleDesk: { fontSize: 25, lineHeight: 30 },
   titlePhone: { fontSize: 30, lineHeight: 34 },
-  x: { width: 34, height: 34, borderRadius: radius.nav, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: C.mist, backgroundColor: C.slate },
+  x: { width: 44, height: 44, borderRadius: radius.nav, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: C.mist, backgroundColor: C.slate },
   xHover: { borderColor: C.fog, backgroundColor: C.washGlyph },
   foot: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: C.mist },
   actionsDesk: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" },

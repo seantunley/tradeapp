@@ -142,7 +142,7 @@ export function useSubmissionsData() {
       }
       if (isAdmin && data) {
         if (data.counts) {
-          setCounts(data.counts);
+          setCounts({ ...data.counts, partial: data.counts_truncated === true });
         } else {
           // Fallback: derive counts client-side.
           const c: BucketCounts = { incoming: 0, priced: 0, archived: 0 };
@@ -150,7 +150,7 @@ export function useSubmissionsData() {
             const b = s.bucket || (s.status === "priced" || s.status === "declined" ? "priced" : "incoming");
             c[b] = (c[b] || 0) + 1;
           });
-          setCounts(c);
+          setCounts({ ...c, partial: data.counts_truncated === true });
         }
       }
     } catch (e) {

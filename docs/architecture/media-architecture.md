@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Reusing saved draft photos (#1385)
+
+The checkpoint endpoint accepts a `keep_photo` marker only for reuse at the same position in the dealer's previous revision. [Draft media](../../backend/core/draft_photos.py) carries forward that slot's server-owned reference or its original inline value. Only groups with a reuse marker are projected from the saved data. Unmigrated rows can still transfer and rewrite inline photos for those groups. New and replaced photos take the normal store path. Removing a photo sends an empty slot or omits it. A missing source slot fails the write. Panel photo markers still require a matching marked part. The list excludes the disc, parsed disc details, recon lines, photo bytes and media references. Only the owning dealer can request the complete saved form.
+
 ## Object flow
 
 ```mermaid
@@ -228,26 +232,28 @@ Image decodes, photo transformations and profile checks use the image executor. 
 
 ### On-device standard vehicle photo quality (#1347)
 
-Proposed code change: [photo quality](../../mobile/src/features/submit/photoQuality.ts) is invoked by [the shared submission hook](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx) after the existing compression step and before slot mutation or staging. Applies to newly picked front quarter, front, driver side, passenger side, rear and interior photos on web and installed PWA (camera and gallery/file selection). No changes to previously saved photos, licence discs, damage/panel and recon evidence, documents, profile photos or native app flows.
+In [the shared submission hook](../../mobile/src/features/submit/hooks/usePhotosAndRecon.tsx), the requested picker determines whether the six standard vehicle views receive photo checks. Phone camera shots must be landscape. Native builds use picker dimensions. Browsers and installed PWAs use [photo quality](../../mobile/src/features/submit/photoQuality.ts) after compression. Gallery and desktop uploads bypass orientation, quality, duplicate and provider checks, retain normal file processing and supersede any pending camera result for that slot. Licence discs, panel and recon evidence, documents and profile photos are unchanged. The diagram shows the browser flow.
 
 ```mermaid
 flowchart TD
   Pick[Camera or gallery] --> Compress[Existing local compression]
   Compress --> Scope{Session and form current}
-  Scope -->|Yes| Decode[Decode displayed JPEG]
+  Scope -->|Yes| Source{Requested picker}
+  Source -->|Gallery or file| Stage[Update slot and background upload]
+  Source -->|Camera| Decode[Decode displayed JPEG]
   Scope -->|No| Discard[Discard]
   Decode --> Check[Dimensions and bounded pixel sample]
   Check -->|Rejected| Dialog[Themed retake guidance]
   Check -->|Accepted| Current{Session and form current}
   Current -->|No| Discard
-  Current -->|Yes| Stage[Update slot and background upload]
+  Current -->|Yes| Stage
 ```
 
 Initial thresholds: width must exceed height, minimum 800 x 480 pixels, sample long edge 160 pixels, severe dark/bright exposure based on luminance mean and pixel distribution, and low detail based on Laplacian energy and gradient. A decode failure or 5-second decode timeout refuses the selection. Browser decoding uses displayed orientation (including EXIF when the existing compressor falls back to an original). No automatic rotation or crop to disguise a portrait capture. No AI/provider request, additional transfer, persistence or API contract change; additional local decode plus at most 25,600 sampled pixels, not on navigation or server request paths. No actual phone timings or field false-positive rates measured yet; calibrate with varied vehicle colours, interiors, lighting, real iOS/Android camera/gallery EXIF cases and compare selection-to-preview latency before release. Synthetic cases in [photoQuality.test.ts](../../mobile/__tests__/photoQuality.test.ts) cover the deterministic thresholds. Heuristics cannot determine vehicle identity, framing or angle and are not a server-side enforcement/security guarantee.
 
 ### Automatic mobile view checks (#1350, draft PR #1349)
 
-After the local gate accepts a new standard photo, both standard and guided mobile web/PWA capture use the same bounded [photo-check queue](../../mobile/src/features/submit/hooks/useStandardPhotoChecks.ts). The original upload waits for the candidate decision; other inspection work remains independent. A 640 px JPEG copy is sent only when the development feature flag permits, after exact duplicate checking. One check at a time per form, latest selection per slot, no automatic retry, no check on restored photos or desktop/native capture. Confirmed non-vehicle and duplicate results reject; other feedback is advisory and attached to the current slot; replaced photos and session/form changes invalidate late results. Provider failure preserves the original and manual review remains available. No additional paid calls from the guide itself.
+After the local gate accepts a new standard camera shot, both standard and guided mobile web/PWA capture use the same bounded [photo-check queue](../../mobile/src/features/submit/hooks/useStandardPhotoChecks.ts). The original upload waits for the candidate decision; other inspection work remains independent. A 640 px JPEG copy is sent only when the development feature flag permits, after exact duplicate checking. One check at a time per form, latest selection per slot, no automatic retry, no check on restored photos or desktop/native capture. Confirmed non-vehicle and duplicate results reject; other feedback is advisory and attached to the current slot; replaced photos and session/form changes invalidate late results. Provider failure preserves the original and manual review remains available. No additional paid calls from the guide itself.
 
 CI calibration follow-up (#1347): the severe-dark mean cutoff is 25 on the 0–255 luminance scale (with over 90% of pixels below 50); the textured 16/42 synthetic dark scene remains eligible, while uniform 15 and textured 8/32 still reject. Real vehicle and device calibration remains outstanding. Camera scope tests substitute a deterministic quality result for the synthetic picker URL and cover rejection, evidence bypass and a session change during the check.
 

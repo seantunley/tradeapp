@@ -130,7 +130,7 @@ export function fmtMoneyZar(x: number | null | undefined): string {
   }
 }
 
-export type BucketCounts = { incoming: number; priced: number; archived: number };
+export type BucketCounts = { partial?: boolean; incoming: number; priced: number; archived: number };
 
 export type Draft = {
   id: string;
