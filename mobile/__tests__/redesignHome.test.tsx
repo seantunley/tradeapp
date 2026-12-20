@@ -639,6 +639,8 @@ describe("Home dashboard", () => {
     expect(afterScan({ ...typed, km: "85000" }, { vin: "WVWZZZ1KZAW000001", plate: "" }).km).toBe("85000"); // same car: its mileage stays (#1399)
     expect(afterScan({ vin: "", plate: "", km: "85000" }, { vin: "AHTKB3CD702614573", plate: "" }).km).toBe("85000"); // typed first, then scanned
     expect(afterScan({ ...typed, km: "85000" }, { vin: "AHTKB3CD702614573", plate: "GP9988" }).km).toBeUndefined(); // another car: not its mileage (#1400 review)
+    expect(afterScan({ ...typed, km: "85000" }, { vin: "AHTKB3CD702614573", plate: typed.plate }).km).toBeUndefined(); // same plate, another VIN: another car
+    expect(afterScan({ ...typed, km: "85000" }, { vin: typed.vin, plate: "GP9988" }).km).toBe("85000"); // same VIN, new registration
   });
 
   it("uses the existing TransUnion logo on the phone lookup tile", async () => {
