@@ -180,6 +180,10 @@ Cars made before the change get their list photo again once: `photo_store.refres
 
 In a running server, the post-commit signal and the explicit delivery request wake the same tracked worker. Its event clears before each pass. A full batch asks for another pass immediately. The ordered cursor requests only the due batch and the idle check requests one time. Database leases still arbitrate across workers. A process without a registered worker retains immediate dispatch. Track age of the oldest pending notice, especially when a provider responds slowly. The test harness waits for outstanding fallback tasks before dropping its private schema.
 
+## Push text on the phone (#1399)
+
+When the outbox delivers a push, [push_direct](../../backend/push_direct.py) now sends the event's title and, if its link names a car, "On {reference}. Tap to see it." instead of one generic line (owner, 20 Dec 2026). That costs one projected read of the car's `reference` per push event, inside the same delivery pass; retries and backoff are unchanged. The message itself (who, how much) is still only stored as the push event.
+
 ## Worker separation and drain (#1304)
 
 `TRADEAPP_SCHEDULES=replica` keeps request handling and governance but skips primary scheduled jobs. One owner handles periodic checks, retention and the collector. The external notification process drains the existing leased outbox and stops taking new claims on termination. Market search leases expire after 30 seconds and a late writer loses publication rights. Monitor each service separately.
