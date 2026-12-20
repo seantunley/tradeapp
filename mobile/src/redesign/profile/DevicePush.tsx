@@ -51,7 +51,7 @@ export function DevicePush() {
         <Text testID="device-push-state" role={state === "denied" ? "alert" : undefined}
           style={[TYPE.textSm, { color: state === "on" ? C.green : C.sand }]}>{line(state)}</Text>
       </View>
-      {state === "default" ? <Btn small label={busy ? "Turning on…" : "Turn on"} onPress={turnOn} disabled={busy}
+      {state === "default" ? <Btn small kind="primary" label={busy ? "Turning on…" : "Turn on"} onPress={turnOn} disabled={busy}
         testID="device-push-on" accessibilityLabel="Turn on push notifications for this device" /> : null}
     </View>
   );
