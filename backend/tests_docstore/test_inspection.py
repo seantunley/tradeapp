@@ -266,3 +266,22 @@ def test_note_taker_closing_review_waits_for_confirmation_without_guided_checkli
     assert "ask once whether that is everything" in summary
     assert "Wait for explicit confirmation" in summary
     assert "tap Finish and review notes" in summary
+
+
+def test_note_taker_welcome_does_not_repeat_during_dictation():
+    notes = inspection.voice_instructions("notes")
+    assert "one brief spoken readiness greeting" in notes
+    assert "Do not add another unsolicited introduction" in notes
+    assert "at least 10 seconds without speech" in notes
+    assert "tap Finish and review notes" in notes
+
+
+def test_ava_identity_in_both_inspection_modes():
+    guided = inspection.voice_instructions("guided")
+    notes = inspection.voice_instructions("notes")
+    for instructions in (guided, notes):
+        assert "Ava, TradeApp's Automotive Valuation Assistant" in instructions
+        assert "No valuations" in instructions
+    assert "Hi, I'm Ava, your automotive valuation assistant." in guided
+    assert "do not repeat the introduction on resume" in guided
+    assert "Do not add another unsolicited introduction" in notes

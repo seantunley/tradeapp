@@ -616,6 +616,18 @@ describe("Home dashboard", () => {
     expect(afterScan(typed, null)).toBe(typed); // cancelled or Type it
   });
 
+  it("uses the existing TransUnion logo on the phone lookup tile", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
+    try {
+      await render(<HomeRedesign />);
+      await answer(0, 0);
+      const tile = screen.getByTestId("dashboard-action-tu");
+      expect(within(tile).getByLabelText("TransUnion")).toBeTruthy();
+      await fireEvent.press(tile);
+      expect(await screen.findByTestId("tu-guide-vin-input")).toBeTruthy();
+    } finally { desk.mockRestore(); }
+  });
+
   it("coming back from a cancelled scan reopens the lookup with what was typed", async () => {
     await render(<HomeRedesign />);
     await answer(0, 0);
