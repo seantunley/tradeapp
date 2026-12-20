@@ -697,14 +697,16 @@ async def _my_rows(subs, current, compact, cover_activity, accept):
 
 
 @router.post("/vehicle-page")
-async def dealer_vehicle_page(payload: VehiclePage, current: dict = Depends(get_current_user),
+async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: dict = Depends(get_current_user),
                               accept: Optional[str] = Header(None)):
     """Read a filtered page of My Valuations or History. Search terms belong in the body only."""
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     if current["role"] != "dealer":
         raise HTTPException(403, "Only dealers can view these lists")
+    if payload.history and payload.export:
+        request.scope["_vehicle_export"] = True  # retain the export trail without logging search terms
     version = await live_changes.read_version(current)
-    query = await my_submissions_scope({**current, "_writing": False})  # read-only, including a manager’s All view
+    query = await my_submissions_scope(current)
     ids, page = await vehicle_ids(db, query, payload, _LIST_VALUE_FIELDS)
     if payload.history and payload.export:
         fields = dict.fromkeys(("id", "reference", "vin", "mileage", "created_at", "year", "year_registered",

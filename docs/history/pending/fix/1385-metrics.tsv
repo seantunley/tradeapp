@@ -1,6 +1,6 @@
 docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Document independent Home totals, bounded previews and the direct analytics limits (#1385). |
 docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Show exact Home counters with labelled previews and scoped fallback behaviour (#1385). |
-docs/modules/capacity.md	| 2026-12-20 | {version} | Record the active-stock query plan and Home transfer measurements (#1385). |
+docs/modules/capacity.md	| 2026-12-20 | {version} | Record the active-stock query plan, 115-row preview limit and Home timings at 20,000 scoped vehicles (#1385, #1393). |
 docs/architecture/configuration-register.md	| 2026-12-20 | {version} | Update Home comparison and preview limits (#1385). |
 docs/architecture/integrations-architecture.md	| 2026-12-20 | {version} | Document stored inputs for owner and queue totals (#1385). |
 docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Distinguish scoped totals from preview records (#1385). |
