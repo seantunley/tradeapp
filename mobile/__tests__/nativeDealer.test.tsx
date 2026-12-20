@@ -116,12 +116,16 @@ beforeEach(() => {
         ? { submission: demo("one"), cover_revision: 7, can_place_cover: true }
         : {},
     );
+  const lists = {
+    waiting: [demo("one"), demo("two")],
+    given: [{ ...demo("given"), my_cover: { price_zar: 240000 } }],
+    declined: [],
+  };
   mockCars = {
-    lists: {
-      waiting: [demo("one"), demo("two")],
-      given: [{ ...demo("given"), my_cover: { price_zar: 240000 } }],
-      declined: [],
-    },
+    lists,
+    results: Object.fromEntries(Object.entries(lists).map(([tab, submissions]) => [tab, { submissions }])),
+    failed: [],
+    windows: {},
     saved: ["two", "given"],
     cut: {},
     started: 0,

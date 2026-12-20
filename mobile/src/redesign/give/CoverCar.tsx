@@ -80,11 +80,16 @@ function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; bac
 export function useQueue(scope: string) {
   const [queue, setQueue] = useState<{ scope: string; ids: string[] }>({ scope, ids: [] });
   useEffect(() => {
-    let live = true;
-    apiFetch("/api/cover/submissions")
-      .then((r: any) => { if (live) setQueue({ scope, ids: (r?.submissions ?? []).map((c: any) => c.id) }); })
+    const controller = new AbortController();
+    apiFetch("/api/cover/submissions?queue_only=1", { signal: controller.signal })
+      .then(r => {
+        if (controller.signal.aborted) return;
+        // An older server ignores queue_only and returns cards.
+        const ids = r?.ids ?? r?.submissions?.map((car: { id: string }) => car.id);
+        if (Array.isArray(ids)) setQueue({ scope, ids });
+      })
       .catch(() => {}); // silent-ok: apiFetch reports a failed request; Previous and Next don't show; the car loads on its own
-    return () => { live = false; };
+    return () => controller.abort();
   }, [scope]);
   return queue.scope === scope ? queue.ids : []; // another scope's list never shows while this one loads
 }

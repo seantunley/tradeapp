@@ -83,6 +83,12 @@ The admin queue searches its bounded window on device and exports without images
 
 Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
+### Give cover loading and price entry (#1385)
+
+[Give cover](../../mobile/src/redesign/give/useGiveCover.ts) publishes each first page as it arrives. [The scoped loader](../../mobile/src/redesign/useScopedLoad.ts) lets a preview replace an earlier preview. An unknown count displays a dash. During initial loading, a failed tab offers its own Retry, preserving an unfinished Waiting visit. A refresh that loses any previously loaded tab keeps the last finished snapshot, including the personal order, saved cars, counts and visit baseline. Retry then refreshes the whole set. A refusal with 401, 403 or 404 removes the entire snapshot even after a transient error in another tab.
+
+In [phone detail](../../mobile/src/redesign/give/AppDetail.tsx), web focus and window or visual viewport resize events schedule a single layout check per frame. Only the focused price panel scrolls into view. If there is too little room for Review and the amount, the amount takes priority. Native scrolling keeps its keyboard insets. The phone renewal button has a minimum height of 44.
+
 ### Busy responses (14 December 2026, #361)
 
 `apiFetch` reads `Retry-After` on HTTP 429 and 503 in seconds or HTTP date form.

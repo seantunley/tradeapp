@@ -30,15 +30,13 @@ function phonePreview() {
   return !network?.saveData && network?.effectiveType !== "2g" && network?.effectiveType !== "slow-2g";
 }
 
-/** The three lists. A load the person did not start (focus, foreground) is a visit, for "New since your last visit". */
-export async function loadGive(signal: AbortSignal, visit: boolean, desktop = false) {
-  const generation = authGeneration();
-  const started = Date.now(); // before the reads: a save answered after this is newer than what they return (#688)
-  const all = await Promise.all(TAB_LIST.map(tab => {
-    const visiting = tab === "waiting" && visit;
-    const picture = visiting && !desktop && phonePreview() ? "&first_picture=1" : "";
-    return readDealerList(pathFor(tab, visiting) + picture + orderFor(tab, desktop), "thumbnail", signal, tab);
-  }));
+type TabResult = Awaited<ReturnType<typeof readDealerList>>;
+type Batch = { generation: number; desktop: boolean; started: number; visit: boolean };
+type Results = Partial<Record<Tab, TabResult>>;
+
+function snapshotOf(batch: Batch, results: Results, failed: Tab[]) {
+  const { generation, desktop, started } = batch;
+  const all = TAB_LIST.map(tab => results[tab]);
   const windows: Partial<Record<Tab, GiveWindow>> = {};
   const lists = {} as Record<Tab, GiveCar[]>;
   const next = {} as Record<Tab | "saved", number | null>;
@@ -55,8 +53,45 @@ export async function loadGive(signal: AbortSignal, visit: boolean, desktop = fa
   const picks = all[0]?.picks as Picks | null | undefined; // undefined on an older server, null on first visit
   // Saved has its own indexed list when some saved cars are beyond the first three pages.
   next.saved = TAB_LIST.some(k => next[k] != null) && all[0]?.saved_ids?.length ? 0 : null;
-  return { lists, windows, desktop, generation, next, cut, version, picks, learning: all[0]?.learning === true,
+  return { batch, results, failed, lists, windows, desktop, generation, next, cut, version, picks, learning: all[0]?.learning === true,
     updatedAt: Date.now(), lastVisit: (all[0]?.last_visit_at ?? null) as string | null, saved: (all[0]?.saved_ids ?? []) as string[], started };
+}
+
+type Snapshot = ReturnType<typeof snapshotOf>;
+
+/** Publish each first page independently. Only a complete, matching set can skip a later change poll. */
+export async function loadGive(signal: AbortSignal, visit: boolean, desktop = false, publish?: (data: Snapshot) => void,
+  { previous, retryTab }: { previous?: Snapshot | null; retryTab?: Tab } = {}) {
+  // A retry keeps the earlier start so a late answer cannot overwrite newer saved-car presses (#688).
+  const retry = retryTab ? previous : null;
+  const batch = { generation: authGeneration(), desktop, visit, started: retry?.started ?? Date.now() };
+  const results = { ...retry?.results };
+  const failed = retry?.failed.filter(k => k !== retryTab) ?? [];
+  const reads = TAB_LIST.filter(tab => !results[tab] && !failed.includes(tab));
+  let remaining = reads.length;
+  let waitingError: unknown;
+  let refreshError: unknown;
+  await Promise.all(reads.map(async tab => {
+    const visiting = tab === "waiting" && visit;
+    const picture = visiting && !desktop && phonePreview() ? "&first_picture=1" : "";
+    try {
+      const value = await readDealerList(pathFor(tab, visiting) + picture + orderFor(tab, desktop), "thumbnail", signal, tab);
+      if (!Array.isArray(value?.submissions)) throw new Error("Couldn’t load these cars.");
+      results[tab] = value;
+    } catch (e: any) {
+      // A permission change invalidates the entire scoped snapshot, including any preview already shown.
+      if (signal.aborted || batch.generation !== authGeneration() || [401, 403, 404].includes(e?.status)) throw e;
+      if (tab === "waiting") waitingError = e;
+      if (previous?.generation === batch.generation && previous.results[tab]) refreshError = e || new Error("temporarily unavailable");
+      failed.push(tab);
+    }
+    if (--remaining && Object.keys(results).length) publish?.(snapshotOf(batch, { ...results }, [...failed]));
+  }));
+  // Wait for every sibling so a late refusal always clears the whole scope, even after a 503.
+  // Once loaded, no tab (including Waiting's saves and personal order) should disappear on refresh.
+  if (refreshError) throw refreshError;
+  if (!Object.keys(results).length) throw waitingError; // full outage: keep the last complete load and show Retry
+  return snapshotOf(batch, results, failed);
 }
 
 export function useGiveCover() {
@@ -69,14 +104,15 @@ export function useGiveCover() {
   }, []));
   // Skip matching poll notifications only. Focus must still record the visit and reread saved cars.
   const session = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
-  const { data: snapshot, error: listError, loading: listLoading, reload } = useScopedLoad((signal, visit) => loadGive(signal, visit, desktop), {
+  const { data: snapshot, error: listError, loading: listLoading, reload, retryWith } = useScopedLoad<Snapshot>((signal, visit, publish, previous) => loadGive(signal, visit, desktop, publish, { previous }), {
     requestKey: String(session), watch: true, clearOnDenied: true, versionOf: result => result.version,
   });
   // Even signing back in as the same user must discard pages and timers from the earlier session.
   const outdated = snapshot?.generation != null && snapshot.generation !== session;
   const data = outdated ? null : snapshot;
-  const lastVisit = data?.lastVisit ?? null;
   const [tab, setTab] = useState<Tab>("waiting");
+  // Until the visit answers, another tab's own baseline keeps its first page usable without an extra query.
+  const lastVisit = data?.results.waiting ? data.lastVisit : data?.windows[tab]?.last_visit_at ?? null;
   const [sort, setSort] = useState<GiveSort>(FIRST_SORT); // the desktop table's column sort; the phone's feed keeps the list order
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [sideShut, setSideShut] = useState(false);
@@ -85,17 +121,24 @@ export function useGiveCover() {
   const [manual, setManual] = useState(false);
   const active = savedOnly ? "saved" : tab;
   // Older servers omit the whole-list totals. Keep their local filters and continuation protocol.
-  const source = data?.windows?.[savedOnly ? "waiting" : tab];
+  const key = savedOnly ? "waiting" : tab;
+  const source = data?.windows?.[key];
+  const failedTab = data?.failed.includes(key) ? key : savedOnly && !source ? data?.failed[0] : undefined;
+  const awaiting = !!data && !failedTab && (!data.results[key] || (savedOnly && !source && TAB_LIST.some(t => !data.results[t])));
+  const retry = () => {
+    if (!data || !failedTab || listError || data.generation !== authGeneration()) return reload();
+    const visiting = data.batch.visit && !data.results.waiting && !data.failed.includes("waiting");
+    retryWith(signal => loadGive(signal, visiting, data.desktop, undefined, { previous: data, retryTab: failedTab }));
+  };
   const remote = !!source;
   const order = orderFor(active, desktop, sort, manual);
   const initial = source && active !== "saved" && !filtersOn(f) && order === orderFor(active, !!data?.desktop)
     && (source.last_visit_at ?? null) === lastVisit ? source : undefined;
   const query = pathFor(active) + order + queryFor(f, lastVisit);
-  const remoteList = useGiveWindow(remote ? data : null, active, query, initial, focused, !!f.q.trim(), reload);
+  const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, initial, focused, !!f.q.trim(), reload);
   const page = remote ? remoteList.page : undefined;
-  const loading = listLoading || (outdated && !listError) || (remote && !page && !remoteList.error);
-  const error = listError ?? (!page ? remoteList.error ?? null : null);
-  type Snapshot = NonNullable<typeof data>;
+  const loading = listLoading || (!listError && (outdated || awaiting || (remote && !page && !remoteList.error)));
+  const error = listError ?? (failedTab ? "temporarily unavailable" : !page ? remoteList.error ?? null : null);
   type Pages = { base: Snapshot; lists: Snapshot["lists"]; next: Snapshot["next"]; saved: GiveCar[] };
   const [pages, setPages] = useState<Pages | null>(null);
   const [pending, setPending] = useState<Snapshot | null>(null);
@@ -214,10 +257,10 @@ export function useGiveCover() {
   const view = savedOnly ? { res: base.res.filter(isSaved), fresh: base.fresh.filter(isSaved), older: base.older.filter(isSaved) } : base;
   // Saved cars that are in none of the three lists any more (sold, out of the live feed with no cover from this user,
   // withdrawn): said, with a way to remove them. Only said when no list was cut, since then it could just be hidden.
-  const uncut = !!data && (!Object.values(data.cut).some(Boolean) || (!!extra && data.next.saved === 0 && next?.saved == null));
+  const uncut = !!data && TAB_LIST.every(k => data.results[k]) && (!Object.values(data.cut).some(Boolean) || (!!extra && data.next.saved === 0 && next?.saved == null));
   const unavailable = remote ? (page?.unavailable_saved_ids ?? []).filter(savedCars.has) : uncut ? (data?.saved ?? []).filter((id) => savedCars.has(id) && !byId.has(id)) : [];
   const [flashText, setFlashText] = useState<string | null>(null);
-  const count = (key: Tab) => !lists ? "–" : (key === active ? page?.unfiltered_total : undefined)
+  const count = (key: Tab) => !lists || !data?.results[key] ? "–" : (key === active ? page?.unfiltered_total : undefined)
     ?? data?.windows?.[key]?.unfiltered_total ?? (next?.[key] != null ? lists[key].length + "+" : lists[key].length);
   const total = page ? Math.max(0, page.total - removed) : view.res.length;
   return {
@@ -229,7 +272,7 @@ export function useGiveCover() {
     // Restart the phone pager once the personalised window arrives. An older favourite may have been
     // beyond the previous read cap. Routine refreshes must still keep the current car by identity.
     preferenceKey: JSON.stringify([picks, learning, awaitingWindow]),
-    cars, updatedAt: data?.updatedAt, loading, error, hasData: !!lists && (!remote || !!page), tab, setTab, sort,
+    cars, updatedAt: data?.updatedAt, loading, error, hasData: !!lists && !awaiting && !failedTab && (!remote || !!page), tab, setTab, sort,
     sortBy: (key: GiveSortKey) => {
       setManual(true);
       setSort(s => forYou ? { key, dir: 1 } : nextSort(s, key));
@@ -245,11 +288,11 @@ export function useGiveCover() {
     // Before the lists load (or when they fail) the tabs show a dash, not a reassuring zero.
     counts: { waiting: count("waiting"), given: count("given"), declined: count("declined") },
     on,
-    countLine: lists && (!remote || page) ? countLine(total, on, active) : "",
+    countLine: lists && !awaiting && !failedTab && (!remote || page) ? countLine(total, on, active) : "",
     makes, provinces, years,
     ...view,
     recommendations: base.recommendations,
-    reload,
+    reload, retry,
   };
 }
 

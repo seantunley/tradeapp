@@ -33,6 +33,10 @@ Measure both the active pool and a mostly expired pool. Compare the ordered IDs,
 
 Budget one additional indexed lookup on the existing database connection for the first candidate on an opted-in personalised visit. Up to 128 KiB of checked inline image text can accompany the response. All remaining rows keep the compact projection. An empty page has no picture lookup. Measure time to the first visible picture as well as response size and server duration. To return to mounted thumbnail batches alone, remove `first_picture=1` from the Waiting request in `mobile/src/redesign/give/useGiveCover.ts` and redeploy the client, or revert this change. There is no runtime switch.
 
+### First windows and independent navigation (#1385)
+
+The three 40-row Give cover reads still start in parallel. [Paging](../../mobile/src/redesign/give/useGiveWindow.ts) uses the identity of the visit batch so a sibling response does not invalidate an in-flight continuation. Retrying a failed tab keeps the successful first pages. Direct vehicle links request a bounded list of keys for navigation and skip the card, thumbnail and report projections. This saves transfer and enrichment work. The queue still checks the open window and the agent's offers and declines on every read.
+
 ### Local market comparisons (#1306)
 
 The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request.
