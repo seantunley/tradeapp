@@ -79,12 +79,12 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
         let seen: Map<string,Decision> | undefined;
         try {
           if (!current(job)) continue;
-          // A shared app-config read only after a capture. Explicitly disabled retains the ordinary local gate.
+          // Local camera checks apply even when external checks are disabled or unavailable.
+          if (duplicatePhoto(latestPhotos.current, key, uri)) { finish(job, DUPLICATE); continue; }
           config.current ??= readAppConfig().then(c => c.features?.guided_inspection === true);
           const enabled = await config.current;
           if (!current(job)) continue;
           if (!enabled) { finish(job); continue; }
-          if (duplicatePhoto(latestPhotos.current, key, uri)) { finish(job, DUPLICATE); continue; }
           const blob = await smallInspectionPhoto(uri);
           if (!current(job)) continue;
           digest = await inspectionPhotoDigest(blob);
@@ -138,17 +138,21 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
   };
 
   // A gallery replacement must invalidate a pending camera verdict even when the bytes are identical.
-  const replaceUnchecked = (key: PhotoKey, uri: string) => {
+  const cancelCamera = (key: PhotoKey) => {
     const pending = jobs.current.get(key);
     jobs.current.delete(key);
     pending?.controller.abort();
-    latestPhotos.current = { ...latestPhotos.current, [key]: uri };
     setChecks(previous => {
       if (!previous[key]) return previous;
       const next = { ...previous };
       delete next[key];
       return next;
     });
+  };
+
+  const replaceUnchecked = (key: PhotoKey, uri: string) => {
+    cancelCamera(key);
+    latestPhotos.current = { ...latestPhotos.current, [key]: uri };
   };
 
   const photoCheckFor = (key: PhotoKey): PhotoCheck | undefined => {
@@ -159,5 +163,5 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
     return undefined;
   };
   const hasPending = () => [...jobs.current.values()].some(owns);
-  return { capture, replaceUnchecked, photoCheckFor, hasPending };
+  return { capture, cancelCamera, replaceUnchecked, photoCheckFor, hasPending };
 }

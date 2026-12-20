@@ -153,7 +153,11 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     try {
       const asset = await pickAsset(origin, !!slot);
       if (!asset || !alive.current || session !== authGeneration() || form !== formEpoch.current) return null;
-      if (slot) selections.current[slot] = token;
+      if (slot) {
+        selections.current[slot] = token;
+        // An older camera verdict must not stage while the gallery image is converting.
+        if (origin === "gallery") standardChecks.cancelCamera(slot);
+      }
       if (camera && Platform.OS !== "web" && !(asset.width > asset.height && asset.height > 0)) {
         const { title, message } = PHOTO_PROBLEMS.orientation;
         await photoDialog.alert(title, message);

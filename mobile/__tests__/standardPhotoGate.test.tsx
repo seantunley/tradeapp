@@ -94,6 +94,28 @@ describe("standard vehicle candidate gate", () => {
     expect(h.accept).toHaveBeenCalledTimes(1);
     expect(h.result.current.hasPending()).toBe(false);
   });
+  it("blocks duplicate camera shots locally even when external checks are off", async () => {
+    mockConfig.mockResolvedValue({ features: { guided_inspection: false } });
+    const h = await setup();
+    await act(async () => { h.capture("rear", "previous"); });
+    expect(h.result.current.photoCheckFor("rear")?.status).toBe("duplicate");
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(mockConfig).not.toHaveBeenCalled();
+    expect(mockApi).not.toHaveBeenCalled();
+  });
+  it("discards a late camera verdict while a selected gallery file is still converting", async () => {
+    let finish!: (v: unknown) => void;
+    let began!: () => void;
+    const started = new Promise<void>(r => { began = r; });
+    mockApi.mockImplementation(() => { began(); return new Promise(r => { finish = r; }); });
+    const h = await setup();
+    await act(async () => { h.capture(); await started; });
+    await act(async () => { h.result.current.cancelCamera("front"); });
+    await act(async () => { finish({ status: "ok", issues: [] }); });
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.result.current.photoCheckFor("front")).toBeUndefined();
+    expect(h.result.current.hasPending()).toBe(false);
+  });
   it("a gallery replacement clears the pending camera result and permits identical uploads", async () => {
     let finish!: (v: unknown) => void;
     let began!: () => void;
