@@ -34,7 +34,7 @@ type BtnProps = {
    * (`.link`). `graphite` is for raised secondary actions. `secondary` is the old name for ghost.
    */
   kind?: "primary" | "ghost" | "danger" | "link" | "secondary" | "graphite" | keyof typeof buttonAccents;
-  /** `.btn.sm`: 40 high on the phone, 32 on desktop. */
+  /** `.btn.sm`: 44 high on the phone, 32 on desktop. */
   small?: boolean;
   /** `.btn.block`: full width. */
   block?: boolean;
@@ -81,8 +81,8 @@ export function Btn({ label, onPress, kind = "ghost", small, block, icon, iconCo
       aria-expanded={expanded}
       {...(link ? FOCUS_ROOM : null)}
       style={({ hovered, pressed }: any) => [
-        link ? s.link : [s.btn, {
-          minHeight: small ? (desk ? 32 : 40) : desk ? 40 : 52,
+        link ? [s.link, !desk && { minHeight: 44, minWidth: 44 }] : [s.btn, {
+          minHeight: small ? (desk ? 32 : 44) : desk ? 40 : 52,
           paddingHorizontal: small ? (desk ? 12 : 16) : desk ? 18 : 22,
           borderColor: accent ?? (kind === "danger" ? C.red : filled ? CONTROL.selected : CONTROL.edge),
           backgroundColor: accent ?? (filled ? (hovered && !disabled ? CONTROL.selectedHover : CONTROL.selected) : kind === "danger" ? (hovered && !disabled ? C.wash : "transparent") : hovered && !disabled ? CONTROL.hover : CONTROL.surface),
@@ -384,9 +384,9 @@ export function PasswordField({ testID, style, ...props }: FieldProps) {
   return (
     <View style={{ justifyContent: "center" }}>
       <Field autoCapitalize="none" autoCorrect={false} {...props} secureTextEntry={!shown} testID={testID} style={[style, { paddingRight: 48 }]} />
-      <Pressable onPress={() => setShown((v) => !v)} hitSlop={10} accessibilityRole="button"
+      <Pressable onPress={() => setShown((v) => !v)} accessibilityRole="button"
         accessibilityLabel={shown ? "Hide password" : "Show password"} testID={testID ? `${testID}-toggle` : undefined}
-        style={{ position: "absolute", right: 6, padding: 10 }}>
+        style={{ position: "absolute", right: 4, width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
         <NavIcon name={shown ? "x" : "eye"} size={22} color={C.sand} />
       </Pressable>
     </View>

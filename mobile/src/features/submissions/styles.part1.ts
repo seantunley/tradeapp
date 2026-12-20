@@ -42,7 +42,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
   // padding so the row doesn't bleed closer to the screen edge than
   // the title above it. Each tile carries its intrinsic accent
   // colour PERSISTENTLY (not only when selected) — border + label +
-  // count all take the colour at full opacity when selected, muted
+  // count stay opaque for contrast. Only borders are muted
   // when unselected. The old dot indicator was removed to cut
   // visual noise; the tile itself IS the colour chip.
   dealFilterRow: {
@@ -129,6 +129,7 @@ export const makeStylesPart1 = (colors: Palette) => StyleSheet.create({
     backgroundColor: colors.bg,
   },
   silo: {
+    minHeight: 44,
     flex: 1,
     flexDirection: "row",
     alignItems: "center",

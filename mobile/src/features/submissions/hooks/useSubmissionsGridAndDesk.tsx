@@ -163,15 +163,15 @@ export function useSubmissionsGridAndDesk(prev: ReturnType<typeof useSubmissions
                 ]}
               >
                 <View style={[styles.offersDot, { backgroundColor: MY_OFFER_ACCENT }]} />
-                <Text style={[styles.offersRowLabel, { color: MY_OFFER_ACCENT }]}>
+                <Text style={[styles.offersRowLabel, { color: colors.queuePositive }]}>
                   {isAdmin ? "Dealer Offer" : "My Offer"}
                 </Text>
                 {item.dealer_offer_zar != null ? (
-                  <Text style={[styles.offersRowValue, { color: MY_OFFER_ACCENT, fontSize: 14 }]}>
+                  <Text style={[styles.offersRowValue, { color: colors.queuePositive, fontSize: 14 }]}>
                     R {item.dealer_offer_zar.toLocaleString()}
                   </Text>
                 ) : (
-                  <Text style={[styles.offersRowValueMuted, { color: MY_OFFER_ACCENT + "99" }]}>
+                  <Text style={[styles.offersRowValueMuted, { color: colors.textSecondary }]}>
                     Not set
                   </Text>
                 )}
