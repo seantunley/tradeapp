@@ -50,6 +50,8 @@ For a drill select `deploy`. The existing restore workflow reads the release by 
 
 After preflight, six concurrent uploads stage a prefix keyed by the digest of the served tree. The receipt keeps the selected archive digest. A conditional write changes the CloudFront key. The job checks the deep link, worker script, manifest, scanner and entry bytes plus response headers. It also checks the shared and runtime scripts when the shell loads them. Probe failure attempts to restore the prior pointer using the new ETag. If another writer won or a run was interrupted, inspect the active key and verify the prior digest manually. To roll back select a previous archive digest and deploy. On first deployment removing the key returns the site to 503. The 30-release rotation applies only to the archive. The restore role cannot delete staged site trees. Remove unused prefixes only after checking the active and rollback releases.
 
+The probe also checks the bytes and response headers of the smallest renamed vehicle detail script, or the renamed fallback script if it is the only route available. Earlier builds without either file need no extra request. If the archive rejects an unsafe asset, the job log identifies its relative path with control characters escaped. Check the export against the path rules before retrying.
+
 Before sending users to the isolated hostname, exercise sign-in, protected API calls, PWA updates and media in a clean browser. Recheck the primary site before directing users back. No production domain or DNS changes are automated. Recovery time and application availability require an end-to-end drill.
 
 ### Offline recovery

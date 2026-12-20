@@ -68,7 +68,10 @@ def startup(files):
 
 def validate(files, endpoint):
     require(0 < len(files) <= 3000 and sum(map(len, files.values())) <= LIMIT, "Release too large")
-    require(all(safe(p) and len(d) <= 25 * 1024 * 1024 for p, d in files.items()), "Unsafe asset")
+    for path, data in files.items():
+        if not safe(path) or len(data) > 25 * 1024 * 1024:
+            # Escape control characters so an unexpected name stays on one log line.
+            raise ValueError(f"Unsafe asset {path[:500]!a}")
     for p in ("index.html", "sw.js", "offline.html", "manifest.webmanifest", "zxing_reader.wasm"):
         require(files.get(p), "Incomplete PWA")
     paths = startup(files)

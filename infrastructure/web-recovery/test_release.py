@@ -93,10 +93,37 @@ class Recovery(unittest.TestCase):
                 pack({**SPLIT, **changes}, REV)
 
     def test_brackets_only_in_generated_dynamic_routes(self):
-        for path in ("[id].js", "assets/[id].js", DETAIL.replace("[id]", "[other]"),
+        for path in ("[id].js", "assets/[id].js", DETAIL.replace("[id]", "[vin]"), "bad\nname.js",
                      DETAIL.replace("[id]", "../[id]"), DETAIL.replace("d"*32, "abc")):
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Unsafe asset"):
-                pack({**FILES, path: b"x"}, REV)
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(ValueError, "Unsafe asset") as caught:
+                    pack({**FILES, path: b"x"}, REV)
+                self.assertIn(ascii(path), str(caught.exception))
+
+    def test_probe_checks_one_renamed_route_and_rejects_stale_bytes(self):
+        host = "https://d123.cloudfront.net"
+        raw = pack(SPLIT, REV)
+        tree = recovery_for_site(verify(raw, REV, sha(raw)), host)
+        detail, fallback = (url[1:] for url in json.loads(tree[startup(tree)["entry"]]))
+        larger = DETAIL.replace("[id]", "route-id")
+        tree[larger] = tree[detail] + b" "
+        requested = []
+
+        def fetch(url):
+            path = url.removeprefix(host + "/")
+            if "/route-" in path:
+                requested.append(path)
+            body = tree["index.html" if path == "login" else path]
+            return body, {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "connect-src 'self'"}
+
+        with patch("release.fetch", side_effect=fetch):
+            smoke(host, tree)
+            self.assertEqual(requested, [detail])
+            with self.assertRaisesRegex(ValueError, "content mismatch"):
+                smoke(host, {**tree, detail: b"stale"})
+            requested.clear()
+            smoke(host, {p: data for p, data in tree.items() if p not in (detail, larger)})
+            self.assertEqual(requested, [fallback])
 
     def test_deployment_probes_shared_script(self):
         def fetch(url):
