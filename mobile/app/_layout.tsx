@@ -29,6 +29,16 @@ import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src
 import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
 
+// Start a directly requested worklist alongside the session check. Code only.
+// Reading the list still waits for the authenticated, scoped screen to mount.
+if (Platform.OS === "web" && typeof window !== "undefined") {
+  const path = window.location.pathname;
+  if (path === "/submissions" || path === "/history") {
+    const route = path === "/submissions" ? import("./(app)/submissions") : import("./(app)/history");
+    void route.catch(() => undefined); // silent-ok: normal navigation handles the actual load failure
+  }
+}
+
 /** Restart the app's JavaScript after a crash that "Try again" did not clear (ErrorBoundary). On a phone this is the
  * equivalent of reloading the page; it throws in a development build, and the crash screen then says to close the app. */
 async function restartApp() {
