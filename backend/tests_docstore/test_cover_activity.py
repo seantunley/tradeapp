@@ -31,7 +31,7 @@ def test_cover_controls_and_small_books_skip_redundant_reads(monkeypatch):
         meta = await api.get(path + "?meta=1", headers=agent)
         assert meta.status_code == 200, meta.text
         assert not {"report_orders", "stored_documents"} & set(calls)
-        assert set(meta.json()) == {"my_cover", "cover_revision", "can_place_cover"}
+        assert set(meta.json()) == {"my_cover", "cover_revision", "can_place_cover", "can_download_certificate"}
         assert meta.json()["my_cover"]["id"] == "ua" and meta.json()["cover_revision"] == 3
         detail = (await api.get(path, headers=agent)).json()
         assert meta.json() == {k: detail[k] for k in meta.json()}

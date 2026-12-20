@@ -1,0 +1,41 @@
+# Private TradeApp Cover Certificates
+
+## Identity and scope
+
+Issue #1379; implementation in PR #1380. Give Cover only. Owner Trust Reports and independent VIN reports retain their existing access rules. Source links below; CI and independent security review pending.
+
+## Architecture and implementation
+
+```mermaid
+flowchart TD
+  A[Give Cover vehicle detail] --> B{Server confirms active cover}
+  B -->|No| C[Locked certificate button]
+  B -->|Yes| D[Explicit authenticated download]
+  D --> E[Validate user and dealership against cover]
+  E --> F[Build private edition without persistence]
+  F --> G[Recheck current cover and fingerprint]
+  G --> H[Audit authorised download]
+  H --> I[Private PDF attachment]
+```
+
+[Cover eligibility](../../backend/core/cover_certificates.py) matches submission ID, submitting user ID, acting dealership and active state; invalid or incomplete records fail closed. [PDF routes](../../backend/routes/submission_pdfs.py) reuse the existing allowlisted report projection and [renderer](../../backend/pdf_valuation/header.py), adding the authoritative dealership name, submitting user, latest submitted cover amount and timestamp. No dealership branding is added. Every newly generated copy is rechecked; the final download audit is committed before delivery. Existing storage limits and the digital seal apply.
+
+## Data and API
+
+No schema migration. The current cover row and dealership/user records determine the identity and fingerprint. Logical kind `valuation:cover-certificate`, audience `cover:<dealership_id>:<user_id>`; generated on demand, never persisted. GET `/api/cover/submissions/{id}/cover-certificate.pdf` and legacy `/trust-report.pdf` alias both require a bearer session. No query-token grants; no preview or external share action; attachment with private no-store headers. Access errors use existing 401/403/404; changed fingerprints return 409. The cover detail includes `can_download_certificate`.
+
+## Security, lifecycle and cost
+
+Before placement: locked even if a report exists. Amended amounts produce a new fingerprint. Revoked, expired, cancelled or declined covers and concluded/archived/retracted cars cannot download. Standing covers beyond the feed remain valid under #454 until the cover or deal ends. Other users/dealerships cannot retrieve the copy. All-dealership view cannot act. No data goes to suppliers; no supplier costs. Uses existing bounded PDF queues, media cache and sealing. Adds zero persisted PDF bytes per certificate or revision. Certificate downloads emit `document.cover_certificate_downloaded` on the existing audit trail; no certificate version is stored. Previously downloaded PDFs cannot be revoked or prevented from manual redistribution; the document states private use and point-in-time validity.
+
+## Frontend
+
+[Give Cover detail](../../mobile/src/redesign/give/CoverCar.tsx) and shared report button show the locked state and explicit download on phone PWA and desktop. Report shortcuts open the VIN list without auto-download. No new native sharing surface; signed-in mobile browser is required for native clients.
+
+## Testing and deployment
+
+[Backend integration](../../backend/tests_docstore/test_cover_trust_report.py) covers no-cover refusal, private fields, legacy alias, amendment, revocation, wrong dealership, expiry and media reuse. [Frontend regression](../../mobile/__tests__/redesignCoverCar.test.tsx) covers locked/unlocked and shortcut behaviour. Local test execution unavailable to this connector; CI and independent review required. Reconcile report lifecycle changes in #1371 before merge; deploy to development and verify both form factors and an owner copy. Roll back via reviewed code revert; no migration.
+
+## Revision history
+
+2026-12-19 — initial implementation and regression coverage (#1379 / #1380); not deployed or independently verified.

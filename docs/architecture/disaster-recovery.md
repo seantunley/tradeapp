@@ -136,6 +136,10 @@ the readiness checks in the recovery drill to establish the time service returne
 
 The list of active catalogue queries and fifteen minutes of phase timings live only in process memory. Expect both to start empty. Use a synthetic submission in an isolated test and keep external retrieval disabled. Check the link response, refusal for another dealership, and absence of catalogue work on the disabled path. Do not replay searches to rebuild a timing history.
 
+## Cover Certificate recovery (#1379)
+
+Private certificates are not stored or restored as personalised PDF objects. Recover the underlying submission, active cover, dealer identity, report inputs and media, then verify an authenticated download on the restored environment. Confirm that an ineligible or revoked cover cannot download and that the authorised download audit is recorded. Do not create a new supplier order to regenerate the certificate. Owner stored documents retain their existing backup and recovery procedure.
+
 ## R2 recovery dependency
 
 EU-jurisdiction destination historically corroborated; details private. Recover bucket in appropriate jurisdiction, restore encrypted bytes and object names, coordinate field encryption key restoration and PostgreSQL references, then verify hashes/decryptability. Provider lifecycle and lock rules, current object inventory and independent backups remain unknown; no recovery drill performed. Do not create replacement bucket merely because default-jurisdiction API returns 404.

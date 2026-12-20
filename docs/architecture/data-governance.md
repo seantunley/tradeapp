@@ -320,3 +320,7 @@ The worker writes only the public projection after winning publication. It remov
 The outside_contacts and outside_sales audit projections omit encrypted personal details, destination fingerprints, access material and binding hashes. The sales row retains the seller amount and current response state. An unmatched buyer amount never enters a document. Outside limits contain keyed identifiers and timestamps. An email suppression is stored separately from the contact so editing the directory cannot bypass it.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+### Private TradeApp Cover Certificate (#1379)
+
+Each authorised certificate download emits `document.cover_certificate_downloaded` with the cover ID, submission ID, dealership, amount, cover timestamp and fingerprint through the business event trail. The PDF itself is never included in audit payloads. Certificates are generated on demand and not persisted; owner documents retain the existing stored-document insert audit. The certificate delivery path writes its download event in a transaction before returning bytes.

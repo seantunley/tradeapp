@@ -18,14 +18,15 @@ from core.media_execution import reports as report_pool
 from core.pdf_seal import SealError
 from pdf_valuation import _build_valuation_pdf
 
-from core import photo_store
-from core.auth import get_user_flexible
+from core import business_events, photo_store
+from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.db import db
+from core.cover_certificates import certificate_for
 from core.dealerships import _get_user_dealership_id
 from core.deals import compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
-from core.stored_documents import audience, fingerprint, stored_pdf
+from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from services.cartrust_ownership import HISTORY_IN_PROGRESS, submission_report_arriving
 from pdf_documents.reconditioning import _build_reconditioning_pdf
@@ -157,7 +158,8 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     raw = await coverable_car(user, sub_id, projection={**_DETAIL_FIELDS, "unseen": 1})
     if raw is None:
         raise HTTPException(404, "This vehicle isn't available in Give cover.")
-    expired = compute_bucket(raw) == "archived"
+    certificate = await certificate_for(user, raw)
+    expired = False  # certificate_for refuses archived/concluded cars; no expired snapshot edition.
     raw = await current_ai_results(raw)
     media, load = await photo_store.cover_pdf_inputs(raw)
     orders = await db.report_orders.find({"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS) \
@@ -184,16 +186,16 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
 
     def identity():
         valuation = _compute_valuation_pdf_etag(sub, reports, [], expired=expired)
-        return fingerprint("cover-display-v1", projection=COVER_VIEW_CODE, valuation=valuation,
-                           media=media, inline=inline)
+        return fingerprint("cover-certificate-v1", projection=COVER_VIEW_CODE, valuation=valuation,
+                           media=media, inline=inline, certificate=certificate)
 
     fp = await check_pool.run(identity)
 
     async def build():
         pdf_sub = await report_pool.run(project, await load())
-        return await _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True)
+        return await _build_valuation_pdf(pdf_sub, reports, expired=expired, cover_agent=True, certificate=certificate)
 
-    return audience(False, user), fp, build, {"reference": sub.get("reference")}
+    return f"cover:{certificate['dealership_id']}:{user['id']}", fp, build, {"reference": sub.get("reference"), "certificate": certificate}
 
 
 async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: str | None = None,
@@ -218,7 +220,8 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
     try:
         kind = f"valuation:{edition}" if edition else "valuation"
         pdf_bytes = await stored_pdf(sub_id, kind, aud, fp, build, requested_by=current,
-                                     recheck=lambda u: prepare(sub_id, u), check_when_disabled=aud == "owner")
+                                     recheck=lambda u: prepare(sub_id, u), check_when_disabled=True,
+                                     persist=edition != "cover-certificate")
     except HTTPException:
         raise
     except photo_store.Incomplete:
@@ -234,14 +237,31 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
 
     suffix = {"customer-offer": "_Customer_Offer", "dealer-file": "_Dealer_File"}.get(edition, "")
     reference = re.sub(r"[^A-Za-z0-9._-]+", "_", str(sub.get("reference") or sub_id))
-    filename = f"TradeAPP_Trust_Report_{reference}{suffix}.pdf"
-    # `inline` so mobile in-app browsers preview the PDF instead of prompting to
-    # download. On the web/desktop flow the frontend fetches as a blob and
-    # triggers a download link itself, so `inline` is fine for both cases.
+    certificate = sub.get("certificate")
+    if certificate:
+        # Authorise a release against the live cover and write the sensitive download
+        # audit durably. Never reuse an earlier signed download link or cached grant.
+        from core.auth import reload_user
+        from routes.cover import _DETAIL_FIELDS, coverable_car, require_pricing_agent
+        fresh_user = await reload_user(current)
+        await require_pricing_agent(fresh_user)
+        fresh_car = await coverable_car(fresh_user, sub_id, projection={**_DETAIL_FIELDS, "unseen": 1})
+        if fresh_car is None:
+            raise HTTPException(404, "This vehicle isn't available in Give cover.")
+        if await certificate_for(fresh_user, fresh_car) != certificate:
+            raise HTTPException(409, "Your cover changed. Download the updated certificate.")
+        async with business_events.change():
+            await business_events.emit("document.cover_certificate_downloaded", "Cover certificate download authorised",
+                                       "cover_offers", certificate["id"],
+                                       dealership_id=certificate["dealership_id"], submission_id=sub_id,
+                                       price_zar=certificate["price_zar"], cover_at=certificate["at"], fingerprint=fp)
+    filename = (f"TradeAPP_Cover_Certificate_{reference}.pdf" if certificate
+                else f"TradeAPP_Trust_Report_{reference}{suffix}.pdf")
+    # Owner PDFs keep the inline response. Private certificates are attachments only.
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"', **PDF_HEADERS},
+        headers={"Content-Disposition": f'{"attachment" if certificate else "inline"}; filename="{filename}"', **PDF_HEADERS},
     )
 
 
@@ -266,9 +286,10 @@ async def download_valuation_dealer_file(sub_id: str, include_offer: bool = True
 
 
 @router.get("/cover/submissions/{sub_id}/trust-report.pdf")
-async def download_cover_trust_report(sub_id: str, current: dict = Depends(get_user_flexible)):
-    """The full Trust Report rendered from the Give Cover view for an eligible covering dealer."""
-    return await _valuation_response(sub_id, current, _cover_valuation)
+@router.get("/cover/submissions/{sub_id}/cover-certificate.pdf")
+async def download_cover_trust_report(sub_id: str, current: dict = Depends(get_current_user)):
+    """Private certificate; the legacy URL is equally gated and never returns an original report."""
+    return await _valuation_response(sub_id, current, _cover_valuation, edition="cover-certificate")
 
 
 async def _reconditioning(sub_id: str, user: dict) -> tuple:

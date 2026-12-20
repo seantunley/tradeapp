@@ -153,7 +153,8 @@ export function AppDetail({
             <TrustReportButton
               block
               simple
-              preview
+              certificate
+              locked={!d.canDownloadCertificate}
               waiting={d.historyArriving}
               testID="open-trust-report"
               onPress={onTrust}

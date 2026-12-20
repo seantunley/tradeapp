@@ -512,7 +512,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
       <View style={s.hero}>
         <ScanArt />
         <View style={s.heroCopy}>
-          <View style={s.badge}><View style={s.dot} /><Text style={s.badgeText}>INSPECTION ASSISTANT</Text></View>
+          <View style={s.badge}><View style={s.dot} /><Text style={s.badgeText}>AVA · AUTOMOTIVE VALUATION ASSISTANT</Text></View>
           <Text style={s.heroTitle}>{isGuided ? "Walk it. Check it." : "You talk. I take notes."}</Text>
           <Text style={s.sub}>{isGuided ? "A conversational walkthrough of your vehicle’s condition and photos." : "Describe what you notice. Your assistant listens and prepares your findings."}</Text>
         </View>
@@ -559,7 +559,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
         <View style={s.sectionHead}>
           <View style={s.iconDisc}><NavIcon name="chat" size={21} color={MINT} /></View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.sectionTitle}>{isGuided ? "Live voice guide" : "Live note-taker"}</Text>
+            <Text style={s.sectionTitle}>{isGuided ? "Ava · Live voice guide" : "Ava · Live note-taker"}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               {starting || ending || availability === "loading" ? <ActivityIndicator size="small" color={MINT} /> : <View style={[s.dot, { backgroundColor: status === "listening" ? MINT : "#839B94" }]} />}
               <Text testID="inspection-voice-status" accessibilityLiveRegion="polite" style={s.hint}>{availability === "loading" ? "Checking availability…" : availability === "unavailable" ? "Voice unavailable · Continue manually" : STATUS_TEXT[status]}</Text>

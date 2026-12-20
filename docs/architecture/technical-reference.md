@@ -65,6 +65,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 - [Billing NOC](../modules/billing-noc.md) covers the read-only billing wall, invoice and receipt calculations, account holds and recovery checks (#1066, in review).
 - [Security NOC and incident replay](../modules/security-noc.md) covers application evidence, the optional Cloudflare zone feed and separate activation checks (#1053, in review).
 - [External dealer directory and outside purchase confirmation](../modules/outside-sales.md)
+- [Private Cover Certificates](../modules/cover-certificates.md): active-cover authorisation, on-demand PDF generation and download audit.
 
 - [Rewards, referrals and voucher ledger](rewards-architecture.md)
 - [Advertising placements and images](advertising-architecture.md)

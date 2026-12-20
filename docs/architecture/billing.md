@@ -239,6 +239,12 @@ Shared market dispatch handles public comparisons only. Chargeable report orders
 ## Ownership re-order cost control (#1370)
 A completed report is available while ownership enrichment continues. A single free-to-dealer automatic re-order is permitted only after fresh local PDF/callback verification finds a missing ownership section. Unknown, unreadable and explicit no-record evidence never authorise a supplier charge. Local retry backoff is capped by the original 30-minute order deadline; ambiguous supplier acceptance is reconciled, not retried. Existing quota and billing guards remain in place.
 
+## Private TradeApp Cover Certificate (#1379)
+
+Cover Certificate generation uses the existing allowlisted report inputs and cached supplier results. It does not initiate a supplier order or capture a new Trust Report charge; the owner's existing billing rules remain unchanged.
+
+Certificates are rendered on demand, with no persisted PDF versions and no additional supplier order or billing capture. The owner's stored Trust Report and its once-per-car charge remain unchanged.
+
 ## Revision history
 
 | Date | Change | Scope |

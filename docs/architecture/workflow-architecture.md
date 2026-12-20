@@ -719,3 +719,7 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 ## Development inspection assistance · #1350 (PR #1349 in review)
 
 Standard take-on remains the default inspection form. In phone browser/PWA development, newly accepted required photos are checked automatically in either inspection mode. An optional guided session records observations for dealer review; extraction proposes allowed condition marks, and explicit apply adds only new parts to the draft. Existing marks are not overwritten; the ordinary form and submission remain authoritative. No inspection-assistance endpoint creates a vehicle, changes a cover or submits a report. See [Inspection assistance](../modules/inspection-assistance.md).
+
+### Private TradeApp Cover Certificate (#1379)
+
+The certificate unlock follows a successful server-side cover placement, not a price typed into the form. Withdrawn, expired, declined, cancelled or invalid covers and closed/archived/retracted cars are refused. A standing cover is not itself expired merely because new covers are no longer accepted (#454). An amended active cover invalidates the earlier PDF fingerprint.

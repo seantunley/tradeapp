@@ -1,9 +1,19 @@
-"""Give cover's Trust Report uses the same vehicle access and projections as its detail page."""
+"""Private Cover Certificate authorisation, isolation, versioning and media regression tests."""
 from io import BytesIO
 
 import pdfplumber
 
 from test_api_core import auth, pytestmark, run  # noqa: F401
+from core.util import now_utc
+
+
+async def active_cover(db):
+    at = now_utc()
+    await db.cover_offers.insert_one({"id": "cover-a", "submission_id": "sub-b",
+                                      "agent_user_id": "ua", "agent_dealership_id": "DA",
+                                      "status": "active", "price_zar": 257000,
+                                      "created_at": at, "updated_at": at})
+
 
 
 def test_incomplete_report_media_identifies_submission_without_publishing(monkeypatch):
@@ -12,6 +22,7 @@ def test_incomplete_report_media_identifies_submission_without_publishing(monkey
 
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await active_cover(db)
         log = Mock()
         monkeypatch.setattr(route, "logger", log)
         monkeypatch.setattr(route, "stored_pdf", AsyncMock(side_effect=route.photo_store.Incomplete("missing")))
@@ -30,9 +41,13 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
     async def scenario(api, tokens, db):
         agent, owner = auth(tokens["a"]), auth(tokens["b"])
 
-        async def listed_car():
-            cards = (await api.get("/api/cover/submissions", headers=agent)).json()["submissions"]
-            return next(card for card in cards if card["id"] == "sub-b")
+        async def listed_car(given=False):
+            endpoint = "/api/cover/mine" if given else "/api/cover/submissions"
+            response = await api.get(endpoint, headers=agent)
+            assert response.status_code == 200, response.text
+            cards = [card for card in response.json()["submissions"] if card["id"] == "sub-b"]
+            assert len(cards) == 1, response.json()
+            return cards[0]
 
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {
             "license_number": "CA 432 100",
@@ -60,34 +75,61 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         own = (await api.get("/api/submissions/my", headers=owner)).json()["submissions"]
         assert next(car for car in own if car["id"] == "sub-b")["license_number"] == "CA 432 100"
 
-        response = await api.get(path, headers=agent)
+        assert detail_payload["can_download_certificate"] is False
+        assert (await api.get(path, headers=agent)).status_code == 403
+        certificate_path = "/api/cover/submissions/sub-b/cover-certificate.pdf"
+        assert (await api.get(certificate_path, headers=agent)).status_code == 403
+        await active_cover(db)
+        assert (await api.get(detail_path, headers=agent)).json()["can_download_certificate"] is True
+        response = await api.get(certificate_path, headers=agent)
         assert response.status_code == 200, response.text
+        assert "attachment" in response.headers["content-disposition"]
+        assert "Cover_Certificate" in response.headers["content-disposition"]
         assert response.headers["content-type"] == "application/pdf"
         assert "no-store" in response.headers["cache-control"]
         with pdfplumber.open(BytesIO(response.content)) as pdf:
             report = "\n".join(page.extract_text() or "" for page in pdf.pages)
-        assert "TRADEAPP TRUST REPORT" in report and "Front bumper" in report
+        assert "TRADEAPP COVER CERTIFICATE" in report and "Front bumper" in report
+        assert "A Motors" in report and "R257,000.00" in report
+        assert "Cover submitted / updated" in report and "cover-a" in report
         assert "TransUnion trade" in report and "R250,000.00" in report
         assert "CA432100" in report and "64046082" in report
         for private in ("private-owner@example.com", "0820107654", "R123,456.00", "COVERS RECEIVED"):
             assert private not in report
-        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "agent:ua"}) == 1
-        assert (await listed_car())["has_trust_report"] is False
+        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 0
+        assert (await listed_car(given=True))["has_trust_report"] is False
         assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is False
 
         owner_response = await api.get("/api/submissions/sub-b/valuation.pdf", headers=owner)
         assert owner_response.status_code == 200, owner_response.text
         assert await db.stored_documents.count_documents(
             {"submission_id": "sub-b", "kind": "valuation", "audience": "owner"}) == 1
-        assert (await listed_car())["has_trust_report"] is True
+        assert (await listed_car(given=True))["has_trust_report"] is True
         assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is True
         assert (await api.get("/api/submissions/sub-b/valuation.pdf", headers=agent)).status_code == 403
 
-        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"created_at": "2020-01-01T12:00:00Z"}})
-        assert (await api.get(path, headers=agent)).status_code == 404  # no longer in the feed
-        await db.cover_offers.insert_one({"id": "cover-a", "submission_id": "sub-b", "agent_user_id": "ua",
-                                          "status": "active", "price_zar": 257000})
-        assert (await api.get(path, headers=agent)).status_code == 200  # their previous cover remains viewable
+        repeat = await api.get(path, headers=agent)
+        assert repeat.status_code == 200
+        with pdfplumber.open(BytesIO(repeat.content)) as pdf:
+            assert "R257,000.00" in "\n".join(page.extract_text() or "" for page in pdf.pages)
+        await db.cover_offers.update_one({"id": "cover-a"}, {"$set": {"price_zar": 259000, "updated_at": now_utc()}})
+        revised = await api.get(certificate_path, headers=agent)
+        assert revised.status_code == 200
+        with pdfplumber.open(BytesIO(revised.content)) as pdf:
+            revised_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+        assert "R259,000.00" in revised_text and "R257,000.00" not in revised_text
+        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "kind": "valuation:cover-certificate"}) == 0
+        for status in ("withdrawn", "expired", "declined", "cancelled"):
+            await db.cover_offers.update_one({"id": "cover-a"}, {"$set": {"status": status}})
+            assert (await api.get(path, headers=agent)).status_code == 403
+            assert (await api.get(certificate_path, headers=agent)).status_code == 403
+        await db.cover_offers.update_one({"id": "cover-a"}, {"$set": {"status": "active", "agent_dealership_id": "DB"}})
+        assert (await api.get(certificate_path, headers=agent)).status_code == 403
+        await db.cover_offers.update_one({"id": "cover-a"}, {"$set": {"agent_dealership_id": "DA", "expired_at": now_utc()}})
+        assert (await api.get(certificate_path, headers=agent)).status_code == 403
+        await db.cover_offers.update_one({"id": "cover-a"}, {"$unset": {"expired_at": ""}})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"status": "priced", "created_at": "2020-01-01T12:00:00Z"}})
+        assert (await api.get(certificate_path, headers=agent)).status_code == 403
 
     run(monkeypatch, scenario)
 
@@ -98,6 +140,7 @@ def test_cover_trust_report_shows_the_ownership_history(monkeypatch):
     async def scenario(api, tokens, db):
         agent = auth(tokens["a"])
         await db.users.update_many({"id": {"$in": ["ua", "ub"]}}, {"$set": {"is_cover_agent": True}})
+        await active_cover(db)
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": {
             "status": "completed", "ordered_at": "2026-12-01T08:00:00+00:00", "ownership_status": "populated",
             "ownership_summary": {"count": 2, "last_change": "2024-03-01", "timeline": [
@@ -146,7 +189,8 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
             reads.append(set(keys))
             return {key: blobs[key] for key in reads[-1]}
 
-        async def render(car, reports, *, expired, cover_agent):
+        async def render(car, reports, *, expired, cover_agent, certificate):
+            assert certificate["price_zar"] == 257000
             assert cover_agent and set(car["photos"]) == {"front", "rear"}
             assert car["reconditioning_items"][0]["photos"] == [car["photos"]["front"]]
             renders.append(car)
@@ -155,6 +199,7 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
         agent = auth(tokens["a"])
         path = "/api/cover/submissions/sub-b/trust-report.pdf"
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await active_cover(db)
         await db.submissions.update_one({"id": "sub-b"}, {"$unset": {"photos": 1},
                                                           "$set": {"reconditioning_items": [item]}})
         monkeypatch.setattr(photo_store, "_manifest", manifest)
@@ -166,8 +211,9 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
 
         first = await api.get(path, headers=agent)
         assert first.status_code == 200
-        assert (await api.get(path, headers=agent)).content == first.content
-        assert reads == [{front["display"]["key"], rear["display"]["key"]}] and len(renders) == 1
+        repeat = await api.get(path, headers=agent)
+        assert repeat.status_code == 200 and repeat.content != first.content
+        assert reads == [{front["display"]["key"], rear["display"]["key"]}] and len(renders) == 2
 
         # Swap positions without changing the key set. A fresh copy is required, even with warm displays.
         slots["front"], slots["rear"] = rear, front
@@ -175,13 +221,13 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
         assert set(photo_store._CACHE) == {front["display"]["key"], rear["display"]["key"]}
         second = await api.get(path, headers=agent)
         assert second.status_code == 200 and second.content != first.content
-        assert len(reads) == 1 and len(renders) == 2
+        assert len(reads) == 1 and len(renders) == 3
 
         # A different key with corrupt bytes cannot be used to render or publish a new version.
         slots["rear"] = hidden
         photo_store._CACHE[hidden["display"]["key"]] = (b"changed", "image/png")
         assert (await api.get(path, headers=agent)).status_code == 500
-        assert len(renders) == 2
+        assert len(renders) == 3
 
         # A photo replacement while rendering must fail the final check before storage or release.
         photo_store._CACHE.update(blobs)
@@ -193,6 +239,6 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
 
         monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", render_during_change)
         assert (await api.get(path, headers=agent)).status_code == 409
-        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "agent:ua"}) == 2
+        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 0
 
     run(monkeypatch, scenario)
