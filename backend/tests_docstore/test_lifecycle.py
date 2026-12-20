@@ -658,13 +658,18 @@ def test_push_payload_holds_no_account_data(monkeypatch):
     async def scenario(api, tokens, db):
         await db.push_tokens.insert_one({"device_token": "t", "user_id": "ua", "platform": "android",
                                          "updated_at": "2099-01-01T00:00:00+00:00"})
-        await push_direct.send(db, ["ua"], {"title": "Cover placed on TA-000123", "action_url": "/submission/s1",
-                                            "message": "R92,000 cover on your BMW", "dealership_id": "DA"})
+        await db.submissions.insert_one({"id": "s1", "reference": "TA-000123", "dealership_id": "DA"})
+        await push_direct.send(db, ["ua"], {"title": "New Cover Offer", "action_url": "/vehicle/s1",
+                                            "message": "Sipho · Fourbuy placed a cover of R92,000 on TA-000123",
+                                            "dealership_id": "DA"})
+        await push_direct.send(db, ["ua"], {"message": "R92,000 cover on your BMW", "dealership_id": "DA"})
 
     run(monkeypatch, scenario)
-    title, body, extra = sent[0]
-    assert title == push_direct.NOTIFICATION_TITLE and body == push_direct.LOCK_SCREEN_BODY
-    assert list(extra) == ["event_id"]                     # no title, message, amount, reference or link on the wire
+    # What happened and the car, never who or how much (owner, 20 Dec 2026, #1399).
+    assert sent[0] == ("New Cover Offer", "On TA-000123. Tap to see it.", {"event_id": sent[0][2]["event_id"]})
+    assert "92" not in sent[0][1] and "Sipho" not in sent[0][1]
+    assert sent[1][:2] == (push_direct.NOTIFICATION_TITLE, push_direct.LOCK_SCREEN_BODY)  # no title: the generic line
+    assert all(list(extra) == ["event_id"] for _, _, extra in sent)  # no message, amount or link on the wire
 
 
 def test_stale_report_completions_are_dropped(monkeypatch):

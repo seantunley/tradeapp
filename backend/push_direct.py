@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -194,12 +195,25 @@ def _reason(r: httpx.Response) -> str:
 # A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets
 # pushes: a phone that was handed over or left signed out stops receiving the old account's alerts.
 PUSH_BINDING_DAYS = 30
-# What a notification shows and carries: nothing about the account. The title, message and link are stored as a
-# push event; the app fetches them with its current session, so they reach only a signed-in recipient, never a
-# lock screen, a notification log, or a phone now signed in as someone else (PR #3 R3-2; #37 RR-7).
+# What a notification shows: what happened (its title, which never holds a name or an amount) and the car's
+# reference, no more (owner, 20 Dec 2026, #1399; before, a generic line only, PR #3 R3-2). The message (who, how
+# much) and the link are stored as a push event; the app fetches them with its current session, so they reach only
+# a signed-in recipient, never a lock screen, a notification log, or a phone now signed in as someone else (#37 RR-7).
 NOTIFICATION_TITLE = "TradeAPP"
 LOCK_SCREEN_BODY = "You have a new update. Open TradeAPP to see it."
 EVENTS = "push_events"
+_CAR_LINK = re.compile(r"^/(?:vehicle|cover|submission)/([\w-]{1,64})$")
+
+
+async def lock_screen(db, data: dict) -> tuple[str, str]:
+    """(title, body) a notification shows: the event's title, and the car's reference when the link names a car."""
+    title = data.get("title") if isinstance(data.get("title"), str) and data.get("title").strip() else None
+    if not title:
+        return NOTIFICATION_TITLE, LOCK_SCREEN_BODY
+    found = _CAR_LINK.match(str(data.get("action_url") or ""))
+    car = await db.submissions.find_one({"id": found.group(1)}, {"_id": 0, "reference": 1}) if found else None
+    ref = (car or {}).get("reference")
+    return title.strip()[:80], (f"On {ref}. Tap to see it." if isinstance(ref, str) and ref else "Tap to see it.")
 
 
 async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = None) -> dict:
@@ -227,7 +241,7 @@ async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = N
              "data": data, "created_at": datetime.now(timezone.utc)}  # a datetime: the 30-day expiry index reads it
     await db[EVENTS].create_index("created_at", expireAfterSeconds=PUSH_BINDING_DAYS * 86400)  # in-process; no DB work
     await db[EVENTS].insert_one(event)
-    title, body, extra = NOTIFICATION_TITLE, LOCK_SCREEN_BODY, {"event_id": event["id"]}
+    (title, body), extra = await lock_screen(db, data), {"event_id": event["id"]}
     skipped = set()
     async with httpx.AsyncClient(http2=True, timeout=10) as client:
         for row in rows:
