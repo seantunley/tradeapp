@@ -79,7 +79,7 @@ export function ReportSheet({ report, car, vin, onClose, onOpenPdf }: {
   onClose: () => void; onOpenPdf: (type: string) => void;
 }) {
   return (
-    <Sheet open={!!report} onClose={onClose} title={report?.name || "VIN report"} testID="report-sheet" accent={C.sky} icon="vinReports"
+    <Sheet open={!!report} onClose={onClose} title={report?.name || "Report"} testID="report-sheet" accent={C.sky} icon="vinReports"
       actions={<>
         {report?.status === "delivered" ? <Btn block kind="info" icon="eye" label="Open the full report PDF" onPress={() => report && onOpenPdf(report.type)} testID="open-report-pdf" /> : null}
         <Btn block label="Close" onPress={onClose} testID="close-report-viewer" />

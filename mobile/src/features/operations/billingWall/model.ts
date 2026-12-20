@@ -57,7 +57,7 @@ export const exact = (n = 0) => rand(n, true);
 export const share = (n = 0, total = 0) => total > 0 ? (100 * n / total).toFixed(1) + "%" : "—";
 export const labels: Record<string, string> = {
   subscription: "Subscriptions", trust_report: "Trust Report", ownership_report: "Ownership history",
-  vin_report: "VIN reports", accident_report: "Accident & claims", service_report: "Service history", other: "Other fees",
+  vin_report: "Reports", accident_report: "Accident & claims", service_report: "Service history", other: "Other fees",
 };
 export const bands: [string, string, Tone][] = [
   ["current", "Not past due", "mint"], ["week", "1–7 days", "sky"], ["month", "8–30 days", "aqua"],

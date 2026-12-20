@@ -166,7 +166,7 @@ async def order_submission_report(
 
     if payload.type not in _LIVE_SUBMISSION_REPORTS:
         # The remaining catalogue types only had a mock generator behind them: never sell mock data.
-        raise HTTPException(400, "This report can't be ordered here. Use VIN Reports for accident and claim history.")
+        raise HTTPException(400, "This report can't be ordered here. Use Reports for accident and claim history.")
     existing = await db.report_orders.find_one(
         {"submission_id": sub_id, "type": payload.type}
     )

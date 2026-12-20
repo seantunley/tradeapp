@@ -82,7 +82,7 @@ describe("app layout", () => {
     expect(screen.getByTestId("dad-joke")).toBeTruthy();
     expect(screen.getByText("Signed in as")).toBeTruthy();
     expect(screen.getByText("Valuation History")).toBeTruthy();
-    expect(screen.queryByText("VIN reports")).toBeNull(); // in Settings
+    expect(screen.queryByText("Reports")).toBeNull(); // in Settings
     expect(screen.getByText("Test User")).toBeTruthy();
     mockCanGive = true;
     await page.rerender(<DealerSidebar />);

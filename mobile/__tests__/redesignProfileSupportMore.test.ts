@@ -39,7 +39,7 @@ describe("Support FAQ", () => {
 describe("More", () => {
   it("keeps support in More without marketing or policy pages and respects the Rewards flag", () => {
     expect(shownWith(MORE_LIST, { rewards: false }).map((i) => i.label)).toEqual(
-      ["Get cover", "VIN reports", "Profile", "Recon suppliers", "Support & FAQs"]);
+      ["Get cover", "Reports", "Profile", "Recon suppliers", "Support & FAQs"]);
     expect(shownWith(MORE_LIST, { rewards: true }).map((i) => i.to)).toContain("/rewards");
   });
 });

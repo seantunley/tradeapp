@@ -25,7 +25,7 @@ const TOPIC_ICON: Record<FaqTopic, IconName> = {
   "Getting started": "getCover", Covers: "giveCover", "Reports & values": "vinReports", Account: "user",
 };
 const COMMON = ["How long do covers stay open?", "Do I have to sell to the highest cover?", "Which Trust Report do I give the customer?",
-  "Where are VIN reports?", "How do I change my password?"];
+  "Where do I find Reports?", "How do I change my password?"];
 /** The rail stays in view while the page scrolls (web only: React Native has no sticky position). */
 const sticky = { position: "sticky", top: 0 } as unknown as ViewStyle;
 const faqs = FAQ.map((item, index) => ({ item, index }));

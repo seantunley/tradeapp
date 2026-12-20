@@ -50,7 +50,7 @@ function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
 function VinReports({ rows }: { rows: ReportRow[] }) {
   const { width, fontScale } = useWindowDimensions();
   const narrow = width < 360 || fontScale > 1.2;
-  if (!rows.length) return <Text style={p.small}>No VIN reports available for this vehicle.</Text>;
+  if (!rows.length) return <Text style={p.small}>No reports available for this vehicle.</Text>;
   return (
     <View>
       {rows.map((r, i) => {
