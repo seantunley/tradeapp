@@ -13,7 +13,7 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import type { CarouselPhoto } from "@/src/components/PhotoCarousel";
 import { LiveListingsResults, type ListingsStyles } from "@/src/components/vehicle/LiveListingsResults";
 import ReportResultBody from "@/src/components/vehicle/ReportResultBody";
-import { SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { LISTING_ORDER, SITE_META, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import type { CartrustReport } from "@/src/features/vehicle/vehicleTypes";
 import { body, heading, mono, TYPE } from "../fonts";
 import { Sheet } from "../Sheet";
@@ -47,8 +47,6 @@ export function PhotosSheet({ open, title, photos, onClose }: { open: boolean; t
   );
 }
 
-const SITES: ListingsSite[] = ["autotrader", "webuycars", "carscoza"];
-
 /** app.js siteSheet: one site's adverts for this car, with the app's filters and figures. */
 export function ListingsSheet({ open, site, onSite, onClose, sub }: {
   open: boolean; site: ListingsSite; onSite: (s: ListingsSite) => void; onClose: () => void; sub: any;
@@ -61,7 +59,7 @@ export function ListingsSheet({ open, site, onSite, onClose, sub }: {
       actions={<Btn block label="Close" onPress={onClose} />}>
       <View style={{ gap: 14 }}>
         <View role="group" aria-label="Listing site">
-          <Chips>{SITES.map((k) => <Chip key={k} label={SITE_META[k].label} on={k === site} onPress={() => onSite(k)} testID={`listings-site-${k}`} />)}</Chips>
+          <Chips>{LISTING_ORDER.map((k) => <Chip key={k} label={SITE_META[k].label} on={k === site} onPress={() => onSite(k)} testID={`listings-site-${k}`} />)}</Chips>
         </View>
         {open ? (
           <LiveListingsResults key={site} site={site} make={sub?.make_name} model={sub?.model_name} derivative={sub?.derivative_name}
