@@ -384,9 +384,9 @@ export function PasswordField({ testID, style, ...props }: FieldProps) {
   return (
     <View style={{ justifyContent: "center" }}>
       <Field autoCapitalize="none" autoCorrect={false} {...props} secureTextEntry={!shown} testID={testID} style={[style, { paddingRight: 48 }]} />
-      <Pressable onPress={() => setShown((v) => !v)} hitSlop={10} accessibilityRole="button"
+      <Pressable onPress={() => setShown((v) => !v)} accessibilityRole="button"
         accessibilityLabel={shown ? "Hide password" : "Show password"} testID={testID ? `${testID}-toggle` : undefined}
-        style={{ position: "absolute", right: 6, padding: 10 }}>
+        style={{ position: "absolute", right: 4, width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
         <NavIcon name={shown ? "x" : "eye"} size={22} color={C.sand} />
       </Pressable>
     </View>
