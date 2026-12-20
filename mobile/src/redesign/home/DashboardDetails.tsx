@@ -32,11 +32,13 @@ export function DashboardDetails({ filter, title, rows, partial, active, standin
     <View style={{ gap: 12 }}>
       {filter === "outside" && user?.role === "dealer" && (user.is_manager ?? user.is_pricing_agent) &&
         <Btn label="Monthly outside sales & confirmations" onPress={() => go("/external-dealers?view=sales")} />}
-      {partial && <Text style={s.note}>{covered ? "Showing loaded vehicles. See History → Covers given for earlier records." : "Only part of the list is available. Counts are minimums."}</Text>}
+      {partial && <Text style={s.note}>{covered ? "Showing loaded vehicles. See History → Covers given for earlier records." : "Showing a preview. Search applies to the vehicles shown here."}</Text>}
+      {partial && (queue || mine) && <Btn small label={queue ? "Open Give Cover" : "Open My Valuations"}
+        onPress={() => go(queue ? "/cover" : "/submissions")} />}
       {covered && !standingCut && <Seg options={[{ key: "all", label: "All" }, { key: "active", label: "Active" }, { key: "closed", label: "Closed" }]}
         value={tab} onChange={v => { setTab(v); setLimit(25); }} testID="dashboard-status" />}
       <ListSearch fluid placeholder="Search vehicle or reference" value={query} onChangeText={v => { search(v); setLimit(25); }} testID="dashboard-search" />
-      {!matches.length && <Text style={s.note}>{rows.length ? "No matching vehicles." : "No vehicles in this list yet."}</Text>}
+      {!matches.length && <Text style={s.note}>{partial ? "No matches in this preview." : rows.length ? "No matching vehicles." : "No vehicles in this list yet."}</Text>}
       {matches.slice(0, limit).map(row => {
         const status = active.has(row.id) ? "Active" : standingCut ? "Status unavailable" : "Closed";
         const detail = queue ? row.queueLabel : covered ? `${status} · ${rand(row.my_cover?.price_zar)}` : mine ? coversLine(row)

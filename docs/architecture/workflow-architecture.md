@@ -264,6 +264,12 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 ### Opening dealer lists (#914)
 
+The [Home dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) distinguishes exact
+numbers from the records available to inspect. Short previews link to My Valuations or Give
+Cover. The server checks membership again when loading preview cards. A changed membership
+invalidates the exact counts for that read. The dashboard records its read time in SAST and
+retains the existing sign-in and acting dealership boundaries during refresh.
+
 [Worklist selection](../../backend/core/dealer_worklist.py) counts the newest eligible window by outcome. A true deal status means Deal Done and false means No Deal Done. All other values mean In Progress. A declined valuation still in progress also appears under Check valuation. This extra count overlaps In Progress. The count of all vehicles excludes retracted cars. Only the selected page goes through image projection and cover enrichment.
 
 My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.

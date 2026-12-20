@@ -565,13 +565,21 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
                              worklist: bool = False,
                              outcome: Outcome = "all",
                              accept: Optional[str] = Header(None),
-                             dashboard: bool = False):
+                             dashboard: bool = False, totals: bool = False):
     from services.kredo_support import PLATE_INPUT_FIELDS
     # Scope by dealership so ALL users of a dealership see the same list.
     version = await live_changes.read_version(current)
     query = await my_submissions_scope(current)
     # Only Home's complete, unfiltered request can use the smaller contract.
     compact = dashboard and not (worklist or cover_activity or offset) and limit is None and outcome == "all"
+    summary = None
+    if compact and totals:
+        from services.home_analytics import owner_totals
+        summary = await owner_totals(db, query, datetime.now(SAST))
+        if summary is not None:
+            counts, ids = summary
+            # Reauthorise preview keys. Never expose a car that changed scope during a read.
+            query = {"$and": [query, {"id": {"$in": ids}, "deal.done": None}]}
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
     # out by every write through docstore and used only while the read finds it still matches the car's fields), so
     # Postgres leaves out the archived ones: they are not read at all. The rest have their dates read and compute_bucket
@@ -616,6 +624,10 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
     visible = await _my_rows(subs, current, compact, cover_activity, accept)
+    if summary is not None:
+        stable = len(visible) == len(ids) and {s["id"] for s in visible} == set(ids)
+        return {"submissions": visible, "change_version": version, "truncated": not stable or counts["mine"] > len(ids),
+                "totals": counts if stable else None}
     if worklist:
         return {"submissions": visible, "change_version": version, **page}
     return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
