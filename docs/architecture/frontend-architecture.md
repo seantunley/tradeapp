@@ -1114,3 +1114,7 @@ Each conditional answer in the shared Get Cover condition form stays inside its 
 ### Home TransUnion lookup mark (#1382)
 
 The mobile Home lookup tile in `DealerDashboard.tsx` reuses the existing monochrome `TransUnionMark` from `TransUnionLogo.tsx`, white on the existing dark gold tile. Its icon occupies the same height as the other two action tiles. The desktop already uses the full wordmark, which is unchanged. No asset fetch, new dependency, paid call or navigation change. The Home regression checks the logo and existing lookup action; CI and device verification remain pending.
+
+### Body styles as site models (#1397)
+
+WeBuyCars (and Cars.co.za, which shares its names) lists some body styles as models of their own: "E Class Cabriolet", "C Class Coupe", "CLK Class Cabriolet". `siteNames` in [liveListingsNames.ts](../../mobile/src/features/vehicle/liveListingsNames.ts) first matches the model as before ("E CLASS" -> "E Class"), then uses "<model> <body>" when a word of the derivative completes an exact catalogue name ("E 220d CABRIOLET" -> "E Class Cabriolet"). A prefix guess never counts, so "E 200 E" stays "E Class". It is still one search per site; only the model sent changes. The server reuses the names the app searched with, so its estimate follows.
