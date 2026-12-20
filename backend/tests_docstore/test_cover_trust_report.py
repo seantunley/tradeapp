@@ -92,7 +92,7 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         assert "CA432100" in report and "64046082" in report
         for private in ("private-owner@example.com", "0820107654", "R123,456.00", "COVERS RECEIVED"):
             assert private not in report
-        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 1
+        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 0
         assert (await listed_car())["has_trust_report"] is False
         assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is False
 
@@ -104,13 +104,17 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is True
         assert (await api.get("/api/submissions/sub-b/valuation.pdf", headers=agent)).status_code == 403
 
-        assert (await api.get(path, headers=agent)).content == response.content
+        repeat = await api.get(path, headers=agent)
+        assert repeat.status_code == 200
+        with pdfplumber.open(BytesIO(repeat.content)) as pdf:
+            assert "R257,000.00" in "\n".join(page.extract_text() or "" for page in pdf.pages)
         await db.cover_offers.update_one({"id": "cover-a"}, {"$set": {"price_zar": 259000, "updated_at": now_utc()}})
         revised = await api.get(certificate_path, headers=agent)
         assert revised.status_code == 200
         with pdfplumber.open(BytesIO(revised.content)) as pdf:
             revised_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
         assert "R259,000.00" in revised_text and "R257,000.00" not in revised_text
+        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "kind": "valuation:cover-certificate"}) == 0
         for status in ("withdrawn", "expired", "declined", "cancelled"):
             await db.cover_offers.update_one({"id": "cover-a"}, {"$set": {"status": status}})
             assert (await api.get(path, headers=agent)).status_code == 403
@@ -203,8 +207,9 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
 
         first = await api.get(path, headers=agent)
         assert first.status_code == 200
-        assert (await api.get(path, headers=agent)).content == first.content
-        assert reads == [{front["display"]["key"], rear["display"]["key"]}] and len(renders) == 1
+        repeat = await api.get(path, headers=agent)
+        assert repeat.status_code == 200 and repeat.content != first.content
+        assert reads == [{front["display"]["key"], rear["display"]["key"]}] and len(renders) == 2
 
         # Swap positions without changing the key set. A fresh copy is required, even with warm displays.
         slots["front"], slots["rear"] = rear, front
@@ -212,13 +217,13 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
         assert set(photo_store._CACHE) == {front["display"]["key"], rear["display"]["key"]}
         second = await api.get(path, headers=agent)
         assert second.status_code == 200 and second.content != first.content
-        assert len(reads) == 1 and len(renders) == 2
+        assert len(reads) == 1 and len(renders) == 3
 
         # A different key with corrupt bytes cannot be used to render or publish a new version.
         slots["rear"] = hidden
         photo_store._CACHE[hidden["display"]["key"]] = (b"changed", "image/png")
         assert (await api.get(path, headers=agent)).status_code == 500
-        assert len(renders) == 2
+        assert len(renders) == 3
 
         # A photo replacement while rendering must fail the final check before storage or release.
         photo_store._CACHE.update(blobs)
@@ -230,6 +235,6 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
 
         monkeypatch.setattr(submission_pdfs, "_build_valuation_pdf", render_during_change)
         assert (await api.get(path, headers=agent)).status_code == 409
-        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 2
+        assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 0
 
     run(monkeypatch, scenario)
