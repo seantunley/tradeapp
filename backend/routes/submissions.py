@@ -24,6 +24,7 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
+from core.vehicle_page import VehiclePage, vehicle_ids
 from core.regional import counted
 from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
 from core.deals import _enrich_submissions_with_covers, compute_bucket, deal_open, feed_days, listed_now
@@ -564,8 +565,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
                              outcome: Outcome = "all",
                              accept: Optional[str] = Header(None),
                              dashboard: bool = False):
-    from core.value_estimate import estimate
-    from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
+    from services.kredo_support import PLATE_INPUT_FIELDS
     # Scope by dealership so ALL users of a dealership see the same list.
     version = await live_changes.read_version(current)
     query = await my_submissions_scope(current)
@@ -614,6 +614,16 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     subs = subs[:page_size]
     if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
+    visible = await _my_rows(subs, current, compact, cover_activity, accept)
+    if worklist:
+        return {"submissions": visible, "change_version": version, **page}
+    return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
+            "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
+
+
+async def _my_rows(subs, current, compact, cover_activity, accept):
+    from core.value_estimate import estimate
+    from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Hide archived + retracted submissions from the dealer's active My
     # Evaluations list. Retracted ones are the originals of an Edit &
     # Re-submit chain — they still exist for audit trail in /history but
@@ -670,10 +680,49 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     else:
         await _enrich_submissions_with_covers(visible, activity=cover_activity)
         reuse_thumbnails(visible, "front_photo", accept, current["id"])
-    if worklist:
-        return {"submissions": visible, "change_version": version, **page}
-    return {"submissions": visible, "truncated": truncated, "limit": page_size, "change_version": version,
-            "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
+    return visible
+
+
+@router.post("/vehicle-page")
+async def dealer_vehicle_page(payload: VehiclePage, current: dict = Depends(get_current_user),
+                              accept: Optional[str] = Header(None)):
+    """Read a filtered page of My Valuations or History. Search terms belong in the body only."""
+    from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
+    if current["role"] != "dealer":
+        raise HTTPException(403, "Only dealers can view these lists")
+    version = await live_changes.read_version(current)
+    query = await my_submissions_scope({**current, "_writing": False})  # read-only, including a manager’s All view
+    ids, page = await vehicle_ids(db, query, payload, _LIST_VALUE_FIELDS)
+    if payload.history and payload.export:
+        fields = dict.fromkeys(("id", "reference", "vin", "mileage", "created_at", "year", "year_registered",
+                                "make_name", "model_name", "derivative_name", "status", "price", "deal.done"), 1)
+    else:
+        fields = {**_LIST_FIELDS, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}
+        if not payload.history:
+            fields.update(_LIST_VALUE_FIELDS)
+    # Check membership again. Sorting the returned page in memory avoids a second database sort.
+    flt = {"$and": [query, {"id": {"$in": ids}}, {"retracted": {"$ne": True}}]}
+    rows = await db.submissions.find(flt, {**fields, "_id": 0}).to_list(len(ids)) if ids else []
+    by_id = {row["id"]: row for row in rows}
+    selected = [by_id[sid] for sid in ids if sid in by_id]
+    if not payload.history:
+        selected = await _my_rows(selected, current, False, True, accept)
+    else:
+        for row in selected:
+            if not payload.export:
+                without_vendor_report(row)
+                row["license_number"] = row.get("license_number") or _extract_plate_from_license_disk(row)
+                for key in PLATE_INPUT_FIELDS:
+                    if key != "license_number":
+                        row.pop(key, None)
+                row["front_photo"] = row.pop("thumbnail", None)
+        await _enrich_submissions_with_covers(selected)
+        if payload.export:
+            selected = [{k: v for k, v in row.items() if k in fields or k in ("deal", "highest_cover_zar")}
+                        for row in selected]
+        else:
+            reuse_thumbnails(selected, "front_photo", accept, current["id"])
+    return {"submissions": selected, "change_version": version, **page}
 
 
 def _match_search(sub: dict, q: str) -> bool:

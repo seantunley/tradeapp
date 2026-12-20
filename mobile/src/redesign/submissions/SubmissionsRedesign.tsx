@@ -16,7 +16,7 @@ import { SelectBox } from "../give/SelectBox";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls, PageHead } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
-import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
 import { COVERS_TIP, FEED_TIP } from "../keyTerms";
 import { phone as p } from "../Phone";
 import { PhoneFilters } from "../PhoneFilters";
@@ -26,7 +26,9 @@ import { useNow } from "../useNow";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { vehicleIdentityColumns } from "../VehicleIdentityColumns";
 import { CoverDeadline, CoverStatus, CoverVehicle, EditAction, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
-import { counts, DEFAULT_FILTER, editable, feedStatus, FILTERS, pick, type Card, type Filter } from "./board";
+import { counts, DEFAULT_FILTER, editable, feedStatus, FILTERS, type Card, type Filter } from "./board";
+import { VehiclePager } from "./VehiclePager";
+import { useScopeKey } from "../useScopeKey";
 import { useBoard, type Board } from "./useBoard";
 import { useScreenPerformance } from "@/src/utils/useScreenPerformance";
 
@@ -44,7 +46,7 @@ function LoadError({ board }: { board: Board }) {
 function SubmissionsEmpty({ board, clear }: { board: Board; clear: () => void }) {
   if (board.loading) return <Empty text="Loading your valuations…" />;
   if (!board.hasData) return null;
-  if (!(board.facets?.all ?? board.cards.length)) return <Empty text="No valuations yet." />;
+  if (!board.q.trim() && !(board.facets?.all ?? board.cards.length)) return <Empty text="No valuations yet." />;
   return <Empty text="No valuations match this view.">
     <Btn small kind="graphite" label="Clear filters" onPress={clear} testID="subs-clear" />
   </Empty>;
@@ -101,8 +103,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
   const grid = vehicleLayout.layout === "grid";
   const menuColumns = grid ? sortColumns.filter(c => c.sortValue) : identifiers;
   const menuActive = menuColumns.some(c => c.key === sort.key);
-  const matches = useMemo(() => pick(cards, f, q), [cards, f, q]);
-  const rows = sortTableRows(matches, sortColumns.find(c => c.key === sort.key)?.sortValue, sort.dir);
+  const rows = cards;
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const empty = <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />;
   return (
@@ -125,7 +126,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
         {board.error ? <LoadError board={board} /> : null}
       </PageControls>
       {grid ? (
-        <VehicleBlocks onEnd={board.onEnd} label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
+        <VehicleBlocks key={board.offset} label="Your valuations" rows={rows} rowKey={c => c.id} empty={empty} testID="subs-blocks" renderBlock={c => {
           const feed = feedStatus(c, now);
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
@@ -143,38 +144,36 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
           );
         }} />
       ) : (
-        <DTable onEnd={board.onEnd} vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
+        <DTable key={board.offset} vehicleRows label="Your valuations" columns={columns} rows={rows} rowKey={c => c.id} onOpen={open}
           sort={sort} onSort={sortBy} testID="subs-table" empty={empty} />
       )}
-      {board.more ? <Btn small label={board.moreLabel} onPress={board.more} testID="subs-more" /> : null}
+      <VehiclePager page={board} id="subs" />
     </Page>
   );
 }
 
 function Filters({ board, f, setF }: BoardView) {
-  const { cards, cut, hasData } = board;
+  const { cards, hasData } = board;
   const desk = useDesk();
   const n = useMemo(() => board.facets ?? counts(cards), [board.facets, cards]);
-  const more = cut ? "+" : "";
   return (
     <View style={s.filters}>
       <View style={s.filterControls}>
         {desk ? <View role="group" accessibilityLabel="Valuation status" style={s.statusFilters}>
           <Chips>
             {FILTERS.map((o) => (
-              <Chip key={o.key} label={hasData ? `${o.label} · ${n[o.key]}${more}` : o.label} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
+              <Chip key={o.key} label={hasData ? `${o.label} · ${n[o.key]}` : o.label} on={f === o.key} onPress={() => setF(o.key)} testID={`subs-f-${o.key}`} />
             ))}
           </Chips>
         </View> : <View style={{ width: "100%" }}>
           <PhoneFilters label="Valuation status" choices={FILTERS.map(o => ({
-            label: o.label, count: hasData ? `${n[o.key]}${more}` : undefined, selected: f === o.key,
+            label: o.label, count: hasData ? `${n[o.key]}` : undefined, selected: f === o.key,
             onPress: () => setF(o.key), testID: `subs-f-${o.key}`,
           }))} />
         </View>}
         {n.check || f === "check" ? <Btn small kind="graphite" on={f === "check"} icon="info" iconColor={f === "check" ? C.void : C.amber}
-          label={hasData ? `${CHECK_SUBMISSION} · ${n.check}${more}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? DEFAULT_FILTER : "check")} testID="subs-f-check" /> : null}
+          label={hasData ? `${CHECK_SUBMISSION} · ${n.check}` : CHECK_SUBMISSION} onPress={() => setF(f === "check" ? DEFAULT_FILTER : "check")} testID="subs-f-check" /> : null}
       </View>
-      {cut ? <Text style={[s.sand, { marginTop: 8 }]} testID="subs-cut">Only your newest cars are listed. Older ones are in {desk ? "Valuation History" : "History"}.</Text> : null}
     </View>
   );
 }
@@ -185,9 +184,9 @@ function Phone({ board, f, setF }: BoardView) {
   const now = useNow();
   const { width } = useWindowDimensions();
   const [searchOpen, setSearchOpen] = useState(!!q);
-  const shown = useMemo(() => pick(cards, f, q), [cards, f, q]);
+  const shown = cards;
   return (
-    <Page onEnd={board.onEnd} testID="subs-page" style={p.page}>
+    <Page key={board.offset} testID="subs-page" style={p.page}>
       <View style={s.phoneHead}>
         <Text accessibilityRole="header" style={[p.title, p.grow, width < 360 && { fontSize: 27 }]}>My Valuations</Text>
         <Btn small kind="graphite" iconColor={HOME.tiles.get.light} icon={searchOpen ? "x" : "search"}
@@ -208,17 +207,21 @@ function Phone({ board, f, setF }: BoardView) {
           </VehicleListCard>
         ))}
         {!shown.length ? <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} /> : null}
-        {board.more ? <Btn small label={board.moreLabel} onPress={board.more} testID="subs-more" /> : null}
+        <VehiclePager page={board} id="subs" />
       </View>
     </Page>
   );
 }
 
 export function SubmissionsRedesign() {
+  return <Screen key={useScopeKey()} />;
+}
+
+function Screen() {
   const desk = useDesk();
   const [f, setF] = useState<Filter>(DEFAULT_FILTER);
   const [sort, setSort] = useState<TableSort>({ key: "submitted", dir: -1 });
-  const b = useBoard(f, desk && (sort.key !== "submitted" || sort.dir !== -1));
+  const b = useBoard(f, desk ? sort : undefined);
   useScreenPerformance("submissions", b.hasData, !!b.error);
   return desk
     ? <Desktop board={b} f={f} setF={setF} sort={sort} setSort={setSort} />

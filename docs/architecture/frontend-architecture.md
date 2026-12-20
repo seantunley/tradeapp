@@ -780,7 +780,7 @@ The Home Worklist and Give Cover can share thumbnail fingerprints within the cur
 
 ## Long histories and session timers (#1302)
 
-History builds its search fields once per dataset. The trading desk shares the next deadline timer. Superseded vehicle reads are cancelled and a cover control refresh can request metadata only. The session warning countdown updates while visible. Incomplete dashboard totals carry a lower-bound marker even when the current vehicle list fits.
+History sends its filters to the server. The trading desk shares the next deadline timer. Superseded vehicle reads are cancelled and a cover control refresh can request metadata only. The session warning countdown updates while visible. Incomplete dashboard totals carry a lower-bound marker even when the current vehicle list fits.
 
 ## Phone dashboard and gallery readiness (#1312)
 
@@ -817,6 +817,12 @@ The [Worklist](../../mobile/src/redesign/home/HomeRedesign.tsx), [Deal outcomes]
 [Saved drafts](../../mobile/src/redesign/getcover/SavedDrafts.tsx) maps the last desktop step to the final phone step and keeps deletion behind confirmation. [Expired vehicles](../../mobile/src/redesign/vehicle/CarUnavailable.tsx) retain guarded snapshot download and resubmission. [VIN reports](../../mobile/src/redesign/vin/VinReportsRedesign.tsx) separates New report and My reports on phones. On the landing screen, My reports stays selected while the initial list is loading; the first-order form opens automatically only after a successful empty read. Explicit tab choices and the new-order route still take precedence. The [order hook](../../mobile/src/redesign/vin/useVinReports.ts) retains input and any unresolved request across tab changes. Success returns to the unfiltered list. Looking at a stored report never orders another.
 
 The desktop Worklist overview still links to Recent activity (`/since`). Received-cover events in the [activity model](../../mobile/src/redesign/home/model.ts) can open `/covers/[id]`. Preserve both routes until their links and outstanding deep links have replacement destinations. Phone changes do not alter the desktop controls, backend contracts or notification destinations.
+
+## Complete dealer lists (#1385)
+
+[useListPages](../../mobile/src/redesign/submissions/useListPages.ts) waits 250 ms after typing. The selected timeframe, query, sort, outcome and offset identify one response. Changing filters starts from the first page. [Previous and Next](../../mobile/src/redesign/submissions/VehiclePager.tsx) replace the displayed page on phone, desktop table and grid. This bounds mounted cards and resets scrolling when the page changes. Returning from a detail retains the mounted screen and its position. Changing account or dealership remounts it. Covers given keeps its own pagination.
+
+[History CSV](../../mobile/src/redesign/history/useHistory.ts) starts at offset zero with the same filters and order. The client verifies count, version, continuation and unique IDs before saving. A shifted page requires a fresh export. A sign-in or dealership change cancels delivery. The CSV still uses formula-safe cells and a temporary share file on phones.
 
 ## Revision history
 

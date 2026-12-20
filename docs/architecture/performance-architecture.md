@@ -225,6 +225,12 @@ In a local synthetic AutoTrader search with 25 adverts, adding 25 thumbnail link
 
 In a separate disposable PostgreSQL run with 200 simultaneous indexed searches of 25 adverts each, every result retained its expected first thumbnail and p95 was 171.3 ms. This measures local service work only. Measure marketplace image delivery separately on a device.
 
+## Bounded vehicle pages (#1385)
+
+[PostgreSQL](../../backend/core/vehicle_page.py) counts all scoped matches and returns a stable page of IDs ordered by the chosen key, submission time and ID. Only that page needs thumbnail and offer detail. Searching can require legacy plate extraction. Sorting by Source needs projected guide inputs and sorting by offer figures aggregates offers. Those explicit operations cost more than the default sort. No supplier call is made. Exact counts still scan the matching scope and later offsets cost more. A CSV retains the final text and seen IDs on the client.
+
+A [local integration run](../../backend/tests_docstore/test_vehicle_page.py) on 20 December 2026 used synthetic rows with tiny thumbnails. For 4,006 visible History rows, the legacy response was 2,290,965 decoded bytes in 525 ms and the new first page was 23,092 bytes in 53 ms. For 4,005 active valuations the corresponding readings were 749,028 bytes in 399 ms and 30,092 bytes in 69 ms. These single samples cover in-process requests including serialization. They exclude hosted network and rendering time.
+
 ## Revision history
 
 | Date | Version | Change |

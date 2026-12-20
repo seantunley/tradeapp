@@ -1,0 +1,6 @@
+docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Private vehicle search (#1385). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Complete dealer lists (#1385). |
+docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Finding older valuations (#1385). |
+docs/architecture/security-architecture.md	| 2026-12-20 | {version} | Private vehicle filters (#1385). |
+docs/architecture/pwa-architecture.md	| 2026-12-20 | {version} | Private search and offline behaviour (#1385). |
+docs/architecture/performance-architecture.md	| 2026-12-20 | {version} | Bounded vehicle pages (#1385). |

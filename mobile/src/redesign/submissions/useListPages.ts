@@ -1,48 +1,49 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useScopedLoad } from "../useScopedLoad";
+import type { TableSort } from "../Table";
 import { readDealerList } from "./listThumbnails";
+import type { Filter, Row } from "./board";
 
-export type ListPage<T> = { path: string; rows: T[]; next: number | null; version?: string | null };
-type Tail<T> = { first: ListPage<T>; rows: T[]; next: number | null; busy: boolean; failed: boolean; denied: boolean };
+type Options = { outcome: Filter; sort?: TableSort; history?: boolean; start?: string; end?: string };
+export const VEHICLE_PAGE = "/api/vehicle-page";
 
-/** More pages belong to the exact first response. A new filter, dealership or refresh discards the tail. */
-export function useListPages<T extends { id?: string }>(first: ListPage<T> | null, reload: () => void) {
-  const [tail, setTail] = useState<Tail<T> | null>(null);
-  if (tail && tail.first !== first) setTail(null);
-  const flight = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    flight.current?.abort();
-    flight.current = null;
-  }, [first]);
-  const active = tail?.first === first ? tail : null;
-  const rows = active?.rows ?? first?.rows ?? [];
-  const next = active ? active.next : first?.next;
-  const more = async () => {
-    if (!first || !next || flight.current) return;
-    const controller = new AbortController();
-    flight.current = controller;
-    setTail({ first, rows, next, busy: true, failed: false, denied: false });
-    try {
-      const data = await readDealerList(`${first.path}&offset=${next}`, "front_photo", controller.signal);
-      if (controller.signal.aborted) return;
-      const added: T[] = data.submissions;
-      const ids = new Set(rows.map(row => row.id));
-      if (first.version !== data.change_version || added.some(row => ids.has(row.id))) {
-        // A changing queue can shift an offset. Never append a different version or repeat a vehicle.
-        setTail({ first, rows, next, busy: false, failed: true, denied: false });
-        reload();
-        return;
-      }
-      setTail({ first, rows: rows.concat(added), next: data.next_offset > next ? data.next_offset : null,
-        busy: false, failed: false, denied: false });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      const denied = [401, 403, 404].includes((error as { status?: number })?.status ?? 0);
-      setTail({ first, rows: denied ? [] : rows, next, busy: false, failed: true, denied });
-    } finally {
-      if (flight.current === controller) flight.current = null;
-    }
+/** A page replaces its predecessor. Search terms are private, in-memory request keys, never URLs. */
+export function useListPages({ outcome, sort, history = false, start, end }: Options) {
+  const [q, setText] = useState("");
+  const term = q.trim();
+  const [settled, setSettled] = useState("");
+  const setQ = (value: string) => {
+    setText(value);
+    if (!value.trim()) setSettled("");
   };
-  return { rows, denied: !!active?.denied, onEnd: next && !active?.failed && !active?.busy ? more : undefined,
-    more: next ? (active?.denied ? reload : more) : undefined,
-    moreLabel: active?.failed ? "Retry loading vehicles" : active?.busy ? "Loading vehicles…" : "Load more vehicles" };
+  useEffect(() => {
+    if (!term) return;
+    const timer = setTimeout(() => setSettled(term), 250);
+    return () => clearTimeout(timer);
+  }, [term]);
+
+  const query = { history, outcome, start, end, q: settled, sort: sort?.key, direction: sort?.dir };
+  const key = JSON.stringify(query);
+  const [position, setPosition] = useState({ key, offset: 0 });
+  const offset = position.key === key ? position.offset : 0;
+  if (position.key !== key) setPosition({ key, offset });
+  const body = JSON.stringify({ ...query, offset });
+  const load = useScopedLoad(async signal => {
+    const page = await readDealerList(VEHICLE_PAGE, "front_photo", signal, "shared", body);
+    return { body, rows: page.submissions as Row[], total: page.total as number, limit: page.limit as number,
+      facets: page.facets as Record<Filter, number>, next: page.next_offset as number | null,
+      version: page.change_version as string | null };
+  }, { requestKey: body, key: () => body, watch: !history, skipUnchanged: true, clearOnDenied: true,
+    versionOf: result => result.version });
+  const pending = term !== settled;
+  const data = !pending && load.data?.body === body ? load.data : null;
+  const limit = data?.limit ?? 40;
+  const total = data?.total ?? 0;
+  // A refresh can remove the entire last page.
+  if (data && offset && offset >= total) setPosition({ key, offset: 0 });
+  const error = pending ? null : load.error;
+  return { q, setQ, data, query, loading: !data && !error, error, reload: load.reload,
+    offset, total, limit,
+    previous: offset ? () => setPosition({ key, offset: Math.max(0, offset - limit) }) : undefined,
+    more: data?.next != null ? () => setPosition({ key, offset: data.next! }) : undefined };
 }
