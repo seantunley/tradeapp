@@ -323,4 +323,4 @@ See the [outside sales reference](../modules/outside-sales.md) for the state tra
 
 ### Private TradeApp Cover Certificate (#1379)
 
-Each authorised certificate download emits `document.cover_certificate_downloaded` with the cover ID, submission ID, dealership, amount, cover timestamp and fingerprint through the business event trail. The PDF itself is never included in audit payloads. The existing stored-document insert audit records a persisted new version. The certificate delivery path writes its download event in a transaction before returning bytes.
+Each authorised certificate download emits `document.cover_certificate_downloaded` with the cover ID, submission ID, dealership, amount, cover timestamp and fingerprint through the business event trail. The PDF itself is never included in audit payloads. Certificates are generated on demand and not persisted; owner documents retain the existing stored-document insert audit. The certificate delivery path writes its download event in a transaction before returning bytes.
