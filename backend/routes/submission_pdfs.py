@@ -159,7 +159,7 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
         raise HTTPException(404, "This vehicle isn't available in Give cover.")
     from core.cover_certificates import certificate_for
     certificate = await certificate_for(user, raw)
-    expired = False
+    expired = False  # certificate_for refuses archived/concluded cars; no expired snapshot edition.
     raw = await current_ai_results(raw)
     media, load = await photo_store.cover_pdf_inputs(raw)
     orders = await db.report_orders.find({"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS) \
@@ -220,7 +220,8 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
     try:
         kind = f"valuation:{edition}" if edition else "valuation"
         pdf_bytes = await stored_pdf(sub_id, kind, aud, fp, build, requested_by=current,
-                                     recheck=lambda u: prepare(sub_id, u), check_when_disabled=True)
+                                     recheck=lambda u: prepare(sub_id, u), check_when_disabled=True,
+                                     persist=edition != "cover-certificate")
     except HTTPException:
         raise
     except photo_store.Incomplete:
