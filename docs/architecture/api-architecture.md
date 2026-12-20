@@ -374,10 +374,11 @@ POST /api/submissions: dealer only; optional Idempotency-Key max length 100; exi
 | Route | Inputs/output and scope |
 | --- | --- |
 | POST /api/photo-uploads | Raw image bytes (not JSON/base64), active dealer; stream-count limit; temporary ref scoped to dealer and dealership. On a reconditioning line the ref is written `upload://<id>` |
-| GET /api/drafts | Own drafts, light projection excluding photos/disc/recon; admin handled separately |
+| GET /api/drafts | Own drafts without photos, disc or recon. Continue when has_more is true by passing the final updated_at as before and its id as before_id. |
 | GET /api/drafts/{draft_id} | Owner draft; rebuilt photos and full data |
 | POST /api/drafts | SubmissionDraft model; create/update own draft |
-| DELETE /api/drafts/{draft_id} | Owner check; 404 absent |
+| POST /api/drafts/checkpoint | Dealer-only save with create_key. Updates require the draft id and revision from the last updated_at. Reuse unchanged media by slot. Returns id and updated_at, 404 if absent or 409 for conflicting changes. |
+| DELETE /api/drafts/{draft_id} | Owner check, 404 absent. Optional revision protects newer edits and returns 409 if the draft changed. |
 | GET /api/submissions/my | Scoped list, cap MY_CAP=1000. Optional `cover_activity=1` (default off) adds `last_cover_activity` to each car: `first`, `new`, `raised`, `lowered`, `declined`, `updated`, or null with no cover. It also picks the latest cover by instant rather than by timestamp text, and counts a decline at the time of the decline, in `last_cover_at` too. Other callers get the same response as before |
 | GET /api/trading-desk/receiving | Dealer and rollout checks apply to each page. Receiving keeps the existing cursor and uses the same optional image negotiation as My Valuations (#586). |
 | GET /api/cover/submissions | Cars taking cover. Optional `worklist=1` (default off) adds `viewed_before` for this account: for one dealership by stored id, for a group viewed together in one read of this account's own views, filtered by its permitted dealerships and the listed cars. `visit=1` records a visit |

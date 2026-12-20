@@ -1,3 +1,5 @@
+docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Describe draft checkpoints, pagination and versioned deletion (#1385). |
+docs/architecture/database-collection-register.md	| 2026-12-20 | {version} | Record draft and trash checks for repeated saves (#1385). |
 docs/architecture/database-architecture.md	| 2026-12-20 | {version} | Document dealer draft revision checks, labels and paging (#1385). |
 docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Explain wizard recovery, save status and draft navigation (#1385). |
 docs/architecture/media-architecture.md	| 2026-12-20 | {version} | Document same-slot photo reuse in saved drafts (#1385). |
