@@ -40,6 +40,27 @@ export function TabBar() {
   );
 }
 
+export type BarAction = { key: string; label: string; icon: React.ComponentProps<typeof NavIcon>["name"];
+  color?: string; onPress: () => void; disabled?: boolean; testID?: string };
+
+/** A car page's own actions in the tab bar's place and look (owner, 20 Dec 2026, #1399): Back, then the page's actions. */
+export function ActionBar({ actions }: { actions: BarAction[] }) {
+  const insets = useSafeAreaInsets();
+  const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
+  return (
+    <View nativeID="car-actions" style={[s.bar, { height, paddingBottom: insets.bottom }]} accessibilityRole="toolbar">
+      {actions.map(a => (
+        <Pressable key={a.key} onPress={e => { tabPress(e?.currentTarget); a.onPress(); }} disabled={a.disabled}
+          style={[s.tab, a.disabled && { opacity: 0.45 }]} testID={a.testID ?? `bar-${a.key}`}
+          accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{ disabled: !!a.disabled }}>
+          <NavIcon name={a.icon} size={22} color={a.color ?? C.dusk} />
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[body(a.color ? 600 : 400), s.label, { color: a.color ?? C.dusk }]}>{a.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   bar: { flexDirection: "row", backgroundColor: C.void, borderTopWidth: 1, borderTopColor: C.mist },
   tab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4 },

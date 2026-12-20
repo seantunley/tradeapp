@@ -2,7 +2,6 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { BuyerStatus } from "../ExternalDealers";
-import { SUBMISSION_STATUS } from "../carStatus";
 import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Reveal } from "../Reveal";
@@ -104,7 +103,7 @@ function FactRow({ items, testID }: { items: readonly Fact[]; testID: string }) 
   );
 }
 
-export function ReceivedApp({ x, now, canClose, figures }: { x: VehicleScreen; now: number; canClose: boolean; figures?: React.ReactNode }) {
+export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number; figures?: React.ReactNode }) {
   const [zoom, setZoom] = useState(false);
   const decided = !!x.committed || x.sub?.deal?.done != null;
   const current = decided ? [] : x.covers.filter(isOpen);
@@ -171,32 +170,7 @@ export function ReceivedApp({ x, now, canClose, figures }: { x: VehicleScreen; n
             ["My offer", rand(x.offer.saved)],
           ]}
         />
-        {canClose ? (
-          <View style={p.row}>
-            <Btn
-              kind="graphite"
-              small
-              icon="x"
-              label={SUBMISSION_STATUS.nodeal.label}
-              disabled={x.outcome.saving}
-              onPress={x.sheet.noDeal}
-              style={[p.btn, p.grow]}
-              textStyle={{ color: C.amber, flexShrink: 1 }}
-              testID="no-deal"
-            />
-            <Btn
-              kind="primary"
-              small
-              icon="check"
-              label={SUBMISSION_STATUS.done.label}
-              disabled={x.outcome.saving}
-              onPress={x.sheet.record}
-              style={[p.btn, p.primary, p.grow]}
-              textStyle={{ flexShrink: 1 }}
-              testID="record-sale"
-            />
-          </View>
-        ) : null}
+        {/* Deal Done and No Deal sit in the bottom bar (owner, 20 Dec 2026, #1399). */}
         {x.committed && x.canEdit && x.outcome.outsideSale ?
           <BuyerStatus id={x.sub.id} vehicleDealershipId={x.sub.dealership_id}
             key={x.sub.id + x.sub.deal.updated_at} reopen={x.outcome.reopenOutside}

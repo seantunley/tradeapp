@@ -294,7 +294,7 @@ it("keeps the next waiting position and the open car's pager after a middle car 
   expect(car.getByTestId("vehicle-actions")).toBeTruthy();
   expect(car.getByTestId("cover-prev").props.accessibilityState.disabled).toBe(false);
   expect(car.getByTestId("cover-next").props.accessibilityState.disabled).toBe(false);
-  await fireEvent.press(car.getByLabelText("Back"));
+  await fireEvent.press(car.getByTestId("bar-back")); // the bottom bar's Back (#1399)
   expect(screen.getByTestId("card-two")).toBeTruthy();
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.slice(0, 3) } };
   await view.rerender(<Feed />);

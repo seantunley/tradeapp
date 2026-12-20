@@ -15,6 +15,8 @@ import { rand, reconRand } from "../format";
 import { body } from "../fonts";
 import { Disclosure, Figures, PhoneHeader, phone as p } from "../Phone";
 import { C, HOME } from "../tokens";
+import { ActionBar } from "../TabBar";
+import { SUBMISSION_STATUS } from "../carStatus";
 import { useNow } from "../useNow";
 import { Overlays } from "./Overlays";
 import { OutcomeSheets } from "./parts";
@@ -116,7 +118,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
   const canClose = !x.committed && x.canEdit && x.stage !== "await";
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={p.frame}>
+    <SafeAreaView edges={["top"]} style={p.frame}>
       {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
       {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
       <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
@@ -125,9 +127,19 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 28 }}
       >
-        <ReceivedApp x={x} now={now} canClose={canClose} figures={<ReferenceFigures tu={x.tu} />} />
+        <ReceivedApp x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
         <VehicleDetails key={x.sub?.id} x={x} />
       </ScrollView>
+      {/* Back | Deal Done | No Deal, in the tab bar's place (owner, 20 Dec 2026, #1399). */}
+      <ActionBar actions={[
+        { key: "back", label: "Back", icon: "back", onPress: back, testID: "bar-back" },
+        ...(canClose ? [
+          { key: "done", label: SUBMISSION_STATUS.done.label, icon: "check" as const, color: C.green,
+            onPress: x.sheet.record, disabled: x.outcome.saving, testID: "record-sale" },
+          { key: "nodeal", label: "No Deal", icon: "x" as const, color: C.amber,
+            onPress: x.sheet.noDeal, disabled: x.outcome.saving, testID: "no-deal" },
+        ] : []),
+      ]} />
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
       <Overlays v={x.v} />
     </SafeAreaView>

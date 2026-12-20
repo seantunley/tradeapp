@@ -7,6 +7,8 @@ import { FEED_TIP } from "../keyTerms";
 import { phone as p, PhoneCard, PhoneHeader, Disclosure } from "../Phone";
 import { TrustReportButton } from "../TrustReportButton";
 import { Btn } from "../ui";
+import { ActionBar } from "../TabBar";
+import { C } from "../tokens";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
@@ -84,18 +86,19 @@ export function AppDetail({
   const total = reconTotal(sub);
   const left = timeLeft({ id, open_until: d.feedUntil, can_place_cover: d.canPlace }, now);
   const navigation = index >= 0 && queue.length > 1;
+  const leave = () => {
+    if (!d.pending()) back();
+  };
   const jumpToPrice = () => {
     if (priceAt.current == null || bodyAt.current == null) return;
     jump.current = false;
     scroll.current?.scrollTo({ y: Math.max(0, bodyAt.current + priceAt.current - 10), animated: false });
   };
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={p.frame} testID="cover-car">
+    <SafeAreaView edges={["top"]} style={p.frame} testID="cover-car">
       <PhoneHeader
         title="Give cover"
-        back={() => {
-          if (!d.pending()) back();
-        }}
+        back={leave}
         right={
           <View style={p.row}>
             {feed ? <Bookmark id={id} saved={feed.saved} /> : null}
@@ -219,6 +222,12 @@ export function AppDetail({
           ) : null}
         </View>
       </ScrollView>
+      {/* Back | Place cover, in the tab bar's place (owner, 20 Dec 2026, #1399). Place cover brings up the price box. */}
+      <ActionBar actions={[
+        { key: "back", label: "Back", icon: "back", onPress: leave, testID: "bar-back" },
+        ...(d.canPlace ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
+          onPress: jumpToPrice, disabled: d.busy, testID: "bar-place-cover" }] : []),
+      ]} />
     </SafeAreaView>
   );
 }

@@ -1,3 +1,4 @@
 docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Home lookup asks for the mileage, and for the model when TransUnion can't link the VIN (#1399). |
 docs/architecture/integrations-architecture.md	| 2026-12-20 | {version} | A model number alone (E 220d, 320i) names the trim, so such adverts match exactly (#1399). |
 docs/architecture/configuration-register.md	| 2026-12-20 | {version} | Model-number trims need no setting (#1399). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Phone car pages get a bottom action bar: Back, Deal Done, No Deal; Back, Place cover (#1399). |
