@@ -41,9 +41,13 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
     async def scenario(api, tokens, db):
         agent, owner = auth(tokens["a"]), auth(tokens["b"])
 
-        async def listed_car():
-            cards = (await api.get("/api/cover/submissions", headers=agent)).json()["submissions"]
-            return next(card for card in cards if card["id"] == "sub-b")
+        async def listed_car(given=False):
+            endpoint = "/api/cover/mine" if given else "/api/cover/submissions"
+            response = await api.get(endpoint, headers=agent)
+            assert response.status_code == 200, response.text
+            cards = [card for card in response.json()["submissions"] if card["id"] == "sub-b"]
+            assert len(cards) == 1, response.json()
+            return cards[0]
 
         await db.submissions.update_one({"id": "sub-b"}, {"$set": {
             "license_number": "CA 432 100",
@@ -93,14 +97,14 @@ def test_cover_trust_report_is_the_covering_dealers_copy(monkeypatch):
         for private in ("private-owner@example.com", "0820107654", "R123,456.00", "COVERS RECEIVED"):
             assert private not in report
         assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 0
-        assert (await listed_car())["has_trust_report"] is False
+        assert (await listed_car(given=True))["has_trust_report"] is False
         assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is False
 
         owner_response = await api.get("/api/submissions/sub-b/valuation.pdf", headers=owner)
         assert owner_response.status_code == 200, owner_response.text
         assert await db.stored_documents.count_documents(
             {"submission_id": "sub-b", "kind": "valuation", "audience": "owner"}) == 1
-        assert (await listed_car())["has_trust_report"] is True
+        assert (await listed_car(given=True))["has_trust_report"] is True
         assert (await api.get(detail_path, headers=agent)).json()["has_trust_report"] is True
         assert (await api.get("/api/submissions/sub-b/valuation.pdf", headers=agent)).status_code == 403
 
