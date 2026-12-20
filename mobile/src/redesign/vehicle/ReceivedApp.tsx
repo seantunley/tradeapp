@@ -10,6 +10,7 @@ import { C, HOME } from "../tokens";
 import { Btn, Tag } from "../ui";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
+import type { DetailPhotos } from "./useDetailPhotos";
 import { TrustReportButton } from "../TrustReportButton";
 import { Contact, StateCallout } from "./parts";
 import { PhoneMark } from "../PhoneMark";
@@ -103,8 +104,9 @@ function FactRow({ items, testID }: { items: readonly Fact[]; testID: string }) 
   );
 }
 
-export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number; figures?: React.ReactNode }) {
-  const [zoom, setZoom] = useState(false);
+export function ReceivedApp({ x, now, figures, gallery }: {
+  x: VehicleScreen; now: number; figures?: React.ReactNode; gallery: DetailPhotos["gallery"];
+}) {
   const decided = !!x.committed || x.sub?.deal?.done != null;
   const current = decided ? [] : x.covers.filter(isOpen);
   const past = decided ? x.covers : x.covers.filter((c) => !isOpen(c));
@@ -126,13 +128,12 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
     <>
       <View>
         <Gallery
-          sub={x.sub}
+          {...gallery}
           title={x.title}
           warmNext
           height={200}
           thumbs={false}
           flat
-          preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
         />
         {/* The status sits on the photo, bottom right (owner, 16 Dec 2026, #1220). */}
         <View pointerEvents="box-none" style={{ position: "absolute", right: 12, bottom: 12 }}>

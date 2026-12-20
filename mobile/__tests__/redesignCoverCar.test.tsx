@@ -162,6 +162,28 @@ describe("the covering dealer's car page (#621)", () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it("groups repair photos under Photos and steps between repair and vehicle images", async () => {
+    mockDesk = false;
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, photos: { front: "front.jpg" },
+      reconditioning_items: [{ category: "Dent", photos: ["first.jpg", "second.jpg"], photo: "first.jpg" },
+        { label: "Rim", photo: "rim.jpg" }] } });
+    expect(screen.queryByText("Recon photos")).toBeNull();
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    expect(screen.getByText("Recon photos")).toBeTruthy();
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("4 photos");
+    await fireEvent.press(screen.getByLabelText("Photo: Recon · Dent 2"));
+    const viewer = screen.getByTestId("give-photos-sheet");
+    expect(viewer).toHaveTextContent("3 of 4 · Recon · Dent 2");
+    await fireEvent.press(within(viewer).getByLabelText("Next photo"));
+    expect(viewer).toHaveTextContent("4 of 4 · Recon · Rim");
+    await fireEvent.press(within(viewer).getByLabelText("Next photo"));
+    expect(viewer).toHaveTextContent("1 of 4 · Front");
+    await fireEvent.press(within(viewer).getByLabelText("Previous photo"));
+    expect(viewer).toHaveTextContent("4 of 4 · Recon · Rim");
+    expect(posts()).toHaveLength(0);
+  });
+
   it("keeps a standalone phone detail usable after a queue failure and gives renewal a 44px target", async () => {
     mockDesk = false;
     await render(<Route />);

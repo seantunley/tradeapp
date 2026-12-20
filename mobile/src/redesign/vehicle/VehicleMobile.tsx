@@ -21,6 +21,7 @@ import { useNow } from "../useNow";
 import { Overlays } from "./Overlays";
 import { MyOffer, OutcomeSheets, Timeline } from "./parts";
 import { ReceivedApp } from "./ReceivedApp";
+import { useDetailPhotos, type DetailPhotos } from "./useDetailPhotos";
 import { liveInFeed, ShareButton } from "./ShareCar";
 import { reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -80,7 +81,7 @@ function VinReports({ rows }: { rows: ReportRow[] }) {
   );
 }
 
-function VehicleDetails({ x }: { x: VehicleScreen }) {
+function VehicleDetails({ x, photos }: { x: VehicleScreen; photos: DetailPhotos }) {
   const items = x.sub?.reconditioning_items;
   // The Trust Report has its own button above the deal and is not a VIN order.
   const reports = x.reportRows.filter(r => r.key !== "pdf");
@@ -98,7 +99,7 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
         </DetailRow>
       </DetailGroup>
       <VehicleDetailTabs
-        photos={x.sub?.photos} onPhoto={x.openPhoto} requestMarket={x.requestMarket}
+        photos={photos} requestMarket={x.requestMarket}
         market={<SiteButtons sites={x.market} onOpen={site => x.openListings(site.site)} />}
         reconSummary={x.sub?.unseen ? "" : [x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}
         recon={<VehicleRecon x={x} noFacts />}
@@ -111,6 +112,7 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
 
 export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDesk?: () => void }) {
   const now = useNow();
+  const photos = useDetailPhotos(x.sub);
   const router = useRouter();
   const canClose = !x.committed && x.canEdit && x.stage !== "await";
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
@@ -133,8 +135,8 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: 28 }}
         >
-          <ReceivedApp x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
-          <VehicleDetails key={x.sub?.id} x={x} />
+          <ReceivedApp gallery={photos.gallery} x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
+          <VehicleDetails key={x.sub?.id} x={x} photos={photos} />
         </ScrollView>
       </ActionBar>
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />

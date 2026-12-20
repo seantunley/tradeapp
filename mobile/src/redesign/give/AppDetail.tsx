@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { Platform, ScrollView, Text, type TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Gauge from "lucide-react-native/icons/gauge";
@@ -15,7 +15,8 @@ import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
-import { Gallery, vehiclePhotos } from "./OpenCar";
+import { Gallery } from "./OpenCar";
+import { useDetailPhotos } from "../vehicle/useDetailPhotos";
 import type { CarDetail } from "./useCarDetail";
 import type { Give } from "./useGiveCover";
 import { reconTotal } from "./view";
@@ -103,20 +104,12 @@ export function AppDetail({
       window.removeEventListener("resize", reveal);
     };
   }, []);
-  const [zoom, setZoom] = useState(false);
-  const [photoIndex, setPhotoIndex] = useState(0);
   const priceAt = useRef<number | null>(null);
   const bodyAt = useRef<number | null>(null);
   const jump = useRef(feed?.price);
   const sub = d.sub;
-  const photos = vehiclePhotos(sub.photos);
+  const photos = useDetailPhotos(sub);
   const readyReports = d.reports.filter(r => r.status === "delivered").length;
-  const openPhoto = (uri: string) => {
-    const index = photos.findIndex(photo => photo.uri === uri);
-    if (index < 0) return;
-    setPhotoIndex(index);
-    setZoom(true);
-  };
   const ready = feed?.ready;
   const index = queue.indexOf(id);
   const following = index >= 0 ? queue[index + 1] : undefined;
@@ -175,15 +168,13 @@ export function AppDetail({
         }}
       >
         <Gallery
-          photos={photos}
-          selection={[photoIndex, setPhotoIndex]}
+          {...photos.gallery}
           title={title}
           thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
           warmNext
           height={190}
           thumbs={false}
           flat
-          preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
         />
         <View
           style={[p.page, { gap: 10 }]}
@@ -234,7 +225,7 @@ export function AppDetail({
             </DetailRow>
           </DetailGroup>
           <VehicleDetailTabs
-            photos={sub.photos} onPhoto={openPhoto} requestMarket={requestMarket}
+            photos={photos} requestMarket={requestMarket}
             market={<><TuValues sub={sub} />{listings}</>}
             reconSummary={sub.unseen ? "" : condition}
             recon={sub.unseen ? <SubjectToView /> : <>

@@ -110,7 +110,7 @@ describe("Covers received on phones", () => {
     expect(bar.props.role).toBe("tablist");
     const tabs = within(bar);
     expect(tabs.getAllByRole("tab").map(tab => tab.props.accessibilityLabel)).toEqual([
-      "Market & listings", "Condition & recon", "Photos", "VIN reports",
+      "Condition & recon", "Photos", "Market & listings", "Reports",
     ]);
     expect(tabs.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/Good · R 600$/);
@@ -131,7 +131,8 @@ describe("Covers received on phones", () => {
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/3 photos$/);
     expect(screen.queryByText("Recon estimate")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Photo: Driver's Side"));
-    expect(v.setCarouselIdx).toHaveBeenCalled();
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent("2 of 3 · Driver's Side");
+    await fireEvent.press(screen.getByTestId("give-photos-sheet-x"));
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
     const next = { ...v, sub: { ...v.sub, id: "s2" } };
     await rendered.rerender(<VehicleRedesign view={next} />);
