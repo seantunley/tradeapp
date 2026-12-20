@@ -9,6 +9,7 @@ import { Text, View } from "react-native";
 
 import { toast } from "@/src/components/feedback/toast";
 import { enableWebPush, webPushState, type WebPushState } from "@/src/pwa/webPush";
+import { reportCaught } from "@/src/utils/reportError";
 import { TYPE } from "../fonts";
 import { C } from "../tokens";
 import { Btn } from "../ui";
@@ -38,7 +39,13 @@ export function DevicePush() {
 
   const turnOn = async () => {
     setBusy(true);
-    const next = await enableWebPush().finally(() => setBusy(false));
+    // A failed subscribe or registration leaves Turn on to try again; it is reported, and the dealer is told.
+    const next = await enableWebPush().catch(reportCaught<WebPushState | null>("turn on web push", null));
+    setBusy(false);
+    if (!next) {
+      toast.error("Couldn't turn on notifications", undefined, "Please try again in a moment.");
+      return;
+    }
     setState(next);
     if (next === "on") toast.success("Notifications are on for this device");
   };
