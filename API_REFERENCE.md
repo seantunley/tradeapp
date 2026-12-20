@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-378 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+379 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -432,6 +432,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/drafts` | signed in | The dealer's drafts, newest first, without their photos, disc or recon lines (#590): the lists show a label and a date, and opening a draft reads it whole. Trim |
 | POST | `/api/drafts` | signed in | Create or update a submission draft for the current dealer. |
+| POST | `/api/drafts/checkpoint` | signed in | A separate route so a server predating checkpoints can never store photo markers as data. |
 | DELETE | `/api/drafts/{draft_id}` | signed in |  |
 | GET | `/api/drafts/{draft_id}` | signed in | One draft, its data exactly as saved: photos (and the disc) rebuilt from the store, for the dealer who drafted it only. Every app reads it as before. |
 

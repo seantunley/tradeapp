@@ -117,7 +117,7 @@ Paths relative to /api; each route must apply its own authorization.
 
 ### Interrupted valuation (#1385)
 
-The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). A dealer-scoped create key prevents a repeated first request from creating a second copy. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
+The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). If the first response is lost, a retry with the same dealer-scoped create key applies the latest form to the original untouched revision. A row edited since creation or moved to trash returns 409. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
 
 Generated titles follow vehicle details and include a registration or masked VIN suffix where available. An explicit custom label stays fixed. [API tests](../../backend/tests_docstore/test_draft_checkpoint.py) exercise ownership, repeated creates, stale updates and deletes, media reuse, tied page boundaries and labels.
 

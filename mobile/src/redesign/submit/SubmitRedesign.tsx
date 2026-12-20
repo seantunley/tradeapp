@@ -77,14 +77,16 @@ function DealerWizard() {
   const last = steps.length as Step;
   const cols = desk ? (width >= 1240 ? 3 : 2) : width >= 600 ? 2 : 1;
   const [asked, setStep] = useState<Step>(1);
-  const step = Math.min(asked, last) as Step; // the window narrowed from desktop's step 5 to the phone's four
-  const draftStatus = useAutoDraft(vm, step);
   const [sent, setSent] = useState<Sent | null>(null);
   const [openedDraft, setOpenedDraft] = useState<string | null>(null);
+  // Seed autosave with the restored step on this render too. Resuming alone must leave the revision untouched.
+  const restoring = vm.loadedDraftId && vm.loadedDraftId !== openedDraft ? draftStep(vm.loadedWizardStep) : null;
   if (vm.loadedDraftId !== openedDraft) {
     setOpenedDraft(vm.loadedDraftId);
-    if (vm.loadedDraftId) setStep(draftStep(vm.loadedWizardStep));
+    if (restoring) setStep(restoring);
   }
+  const step = Math.min(restoring ?? asked, last) as Step; // the phone has four steps, desktop has five
+  const draftStatus = useAutoDraft(vm, step);
   const [forId, setForId] = useState(submitDealershipId);
   // The one dealership this car is for, named the way the submit names it (useSubmitAction): an edited car's own (#1117),
   // else the scan link's, else the one picked. The TransUnion lookup, the VIN check and the submit all use it, so a

@@ -21,7 +21,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 ## Dealer valuation checkpoints (#1385)
 
-[Draft saves](../../backend/routes/drafts.py) use the existing `submission_drafts` collection. A new checkpoint checks both live drafts and `trash` under a lock for its dealer-scoped create key. An update matches the prior save time and the dealer ID. The optional `generated_label` flag distinguishes automatically refreshed labels from custom ones. No new collection or backfill is required.
+[Draft saves](../../backend/routes/drafts.py) use the existing `submission_drafts` collection. A new checkpoint checks both live drafts and `trash` under a lock for its dealer-scoped create key. A retry can claim only the untouched first revision. An update matches the prior save time and the dealer ID. The optional `generated_label` flag distinguishes automatically refreshed labels from custom ones. No new collection or backfill is required.
 
 ## Give cover preferences (#1159)
 
