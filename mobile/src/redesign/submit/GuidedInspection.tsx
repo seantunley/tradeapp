@@ -638,7 +638,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
           <GuideButton primary icon="camera" label={nextCheck?.status === "checking" ? "Checking vehicle photo…" : "Open " + next.label + " photo"} onPress={() => setPhotoOpen(true)} disabled={starting || ending || busy || nextCheck?.status === "checking"} />
           {status === "listening" ? <Text style={s.hint}>Voice is muted during the camera or gallery, then resumes when your phone returns if the connection survives.</Text> : null}
         </> : <Text style={s.mintText}>All required photographs captured. Review your report before submitting.</Text>}
-        <Text style={s.hint}>Photo checks also appear in the shared slots below. Rejected photos do not fill a required slot.</Text>
+        <Text style={s.hint}>Camera shots are checked. Gallery uploads skip photo checks.</Text>
       </View> : null}
       {isGuided ? <><View style={s.footer}>
         {stage > 0 ? <View style={{ flex: 1 }}><GuideButton label="Back" icon="back" onPress={() => goSection(stage - 1)} disabled={picking} /></View> : null}
@@ -664,7 +664,7 @@ export function GuidedInspection({ vm }: { vm: SubmitVehicleVM }) {
               {nextCheck ? <Text accessibilityLiveRegion="polite" style={[s.hint, { color: nextCheck.status === "rejected" || nextCheck.status === "duplicate" ? C.red : MINT }]}>{nextCheck.message}</Text> : null}
               <GuideButton primary icon="camera" label={nextCheck?.status === "checking" ? "Checking photograph…" : "Take photo"} testID="inspection-photo-camera" onPress={() => { void pickGuidedPhoto(next.key, "camera"); }} disabled={picking || busy || nextCheck?.status === "checking"} />
               <GuideButton icon="gallery" label="Choose from gallery" testID="inspection-photo-gallery" onPress={() => { void pickGuidedPhoto(next.key, "gallery"); }} disabled={picking || busy || nextCheck?.status === "checking"} />
-              <Text style={s.hint}>Use landscape. A rejected image stays on this view. {status === "paused" ? "Your manual voice pause stays in place until you resume." : "The next photo is shown as soon as the current one is accepted. You can continue even if voice is quiet."}</Text>
+              <Text style={s.hint}>Take new photos in landscape or choose an existing photo in any orientation. {status === "paused" ? "Your manual voice pause stays in place until you resume." : "The next photo is shown as soon as the current one is accepted. You can continue even if voice is quiet."}</Text>
             </> : <Text style={s.mintText}>All required photographs are present. Return to review your inspection.</Text>}
             {picking ? <Text accessibilityLiveRegion="polite" style={s.mintText}>Camera or gallery open · Voice muted</Text> : status === "photo-paused" ? <Text style={s.mintText}>Resuming your voice guide…</Text> : status === "paused" ? <Text style={s.hint}>Voice paused for up to one minute from your original pause.</Text> : null}
             {!picking && status === "paused" ? <GuideButton primary label="Resume guide" onPress={() => { void resumeVoice(); }} testID="inspection-photo-resume-paused" /> : null}
