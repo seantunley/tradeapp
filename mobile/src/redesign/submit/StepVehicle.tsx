@@ -33,8 +33,10 @@ export function StepVehicle({ vm, cat, cols, forId, linked, attempt = 0, scroll 
   const errors = attempt ? vehicleErrors(vm) : undefined;
   const problems = Object.entries(errors ?? {}).filter(([, message]) => message);
   const first = React.useRef<TextInput | View | HTMLSelectElement | null>(null);
-  const target = (key: keyof ReturnType<typeof vehicleErrors>) =>
-    key === problems[0]?.[0] ? (node: typeof first.current) => { first.current = node; } : undefined;
+  const setFirst = React.useCallback((node: TextInput | View | HTMLSelectElement | null) => {
+    first.current = node;
+  }, []);
+  const target = (key: keyof ReturnType<typeof vehicleErrors>) => key === problems[0]?.[0] ? setFirst : undefined;
   // Only move on Continue or Submit. Editing one field must never move focus to another.
   React.useEffect(() => {
     const node = first.current;
