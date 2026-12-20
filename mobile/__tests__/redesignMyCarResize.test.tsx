@@ -503,10 +503,12 @@ describe("Trust Report builder", () => {
     const header = () => within(screen.getByTestId("vehicle-header-actions"));
     expect(header().getByTestId("share-open")).toBeTruthy();
     expect(header().getByLabelText("Open Trust Report PDF")).toBeEnabled();
+    expect(header().getByTestId("trust-report-seal", { includeHiddenElements: true })).toBeTruthy();
     expect(screen.getAllByTestId("download-pdf")).toHaveLength(1);
     await ui.rerender(<VehicleRedesign view={{ ...view({ feed_until: PAST }), cartrustArriving: true }} />);
     expect(header().queryByTestId("share-open")).toBeNull();
     expect(header().getByLabelText("Trust Report in progress")).toBeDisabled();
+    expect(header().queryByTestId("trust-report-seal", { includeHiddenElements: true })).toBeNull();
   });
 
   it("keeps R0 read-only without falling back to a previous amount", async () => {

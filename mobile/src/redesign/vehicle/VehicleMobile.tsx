@@ -16,6 +16,7 @@ import { body } from "../fonts";
 import { Figures, PhoneHeader, phone as p } from "../Phone";
 import { C, HOME } from "../tokens";
 import { ActionBar } from "../TabBar";
+import { TrustSeal } from "../TrustReportButton";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { useNow } from "../useNow";
 import { Overlays } from "./Overlays";
@@ -114,7 +115,9 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
   const now = useNow();
   const photos = useDetailPhotos(x.sub);
   const router = useRouter();
-  const compact = useWindowDimensions().width < 370;
+  const { width } = useWindowDimensions();
+  const compact = width < 370;
+  const tightReport = width < 385;
   const canClose = !x.committed && x.canEdit && x.stage !== "await";
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
@@ -135,9 +138,10 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
             <Pressable accessibilityRole="button" testID="download-pdf" onPress={x.openTrustReport}
               disabled={x.historyArriving} accessibilityState={{ disabled: x.historyArriving, busy: x.historyArriving }}
               accessibilityLabel={x.historyArriving ? "Trust Report in progress" : "Open Trust Report PDF"}
-              style={({ pressed }) => [styles.trust, (pressed || x.historyArriving) && { opacity: 0.65 }]}>
-              {x.historyArriving ? <Clock size={17} color={mint} aria-hidden /> : <FileCheck size={17} color={mint} aria-hidden />}
-              <Text style={styles.trustLabel}>{x.historyArriving ? "Preparing…" : "Trust Report"}</Text>
+              style={({ pressed }) => [styles.trust, tightReport && styles.tightReport, (pressed || x.historyArriving) && { opacity: 0.65 }]}>
+              <LinearGradient colors={["#28271f", "#1c1d1b"]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+              {x.historyArriving ? <Clock size={17} color={C.reportGold} aria-hidden /> : <TrustSeal compact />}
+              <Text style={[styles.trustLabel, tightReport && { fontSize: 12 }]}>{x.historyArriving ? "Preparing…" : "Trust Report"}</Text>
             </Pressable>
             {liveInFeed(x, now) ? <ShareButton sub={x.sub} compact={compact} /> : null}
           </View>
@@ -161,8 +165,9 @@ const mint = HOME.tiles.get.light;
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: 6 },
   trust: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, minHeight: 44,
-    backgroundColor: HOME.tiles.get.inset, borderColor: HOME.actions.get.edge, borderWidth: 1, borderRadius: 10, paddingHorizontal: 9 },
-  trustLabel: { ...body(600), fontSize: 13, color: mint },
+    overflow: "hidden", borderColor: "#736142", borderWidth: 1, borderRadius: 10, paddingLeft: 7, paddingRight: 10 },
+  trustLabel: { ...body(600), fontSize: 13, color: "#ffe6b1" },
+  tightReport: { paddingLeft: 4, paddingRight: 6, gap: 3 },
   report: { minHeight: 65, paddingVertical: 9, gap: 9 },
   rule: { borderTopWidth: 1, borderTopColor: HOME.divider },
   target: { minHeight: 44, justifyContent: "center", maxWidth: "45%" },
