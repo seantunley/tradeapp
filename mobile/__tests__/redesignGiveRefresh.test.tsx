@@ -75,6 +75,58 @@ async function openWindows() {
 }
 
 describe("whole-feed Give queries", () => {
+  it("shows Waiting and paginates while another tab is slow, then retries just the failed tab", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    const [waiting, given, declined] = mockReplies.splice(0);
+    await act(async () => waiting.resolve(windowPage(["first"])));
+    expect(result.current.hasData).toBe(true);
+    expect(result.current.counts).toEqual({ waiting: 81, given: "–", declined: "–" });
+    await act(() => { void result.current.loadMore(); });
+    const more = mockReplies.shift()!;
+    await act(async () => given.resolve(windowPage(["given"])));
+    await act(async () => declined.reject(Object.assign(new Error("Unavailable"), { status: 503 })));
+    await act(async () => more.resolve(windowPage(["second"], { next_start: null })));
+    expect(result.current.res.map(car => car.id)).toEqual(["first", "second"]);
+    expect(result.current.error).toBeNull();
+    await act(() => result.current.setTab("declined"));
+    expect(result.current.hasData).toBe(false);
+    expect(result.current.error).toBeTruthy();
+    await act(() => result.current.retry());
+    expect(mockReplies.map(reply => reply.path)).toEqual([declined.path]);
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["recovered"])));
+    expect(result.current.error).toBeNull();
+    expect(result.current.res.map(car => car.id)).toEqual(["recovered"]);
+    expect(result.current.lastVisit).toBe(baseline);
+  });
+
+  it("uses Given's own baseline if Waiting is offline without another visit", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    const [waiting, given, declined] = mockReplies.splice(0);
+    await act(async () => given.resolve(windowPage(["priced"])));
+    await act(() => result.current.setTab("given"));
+    expect(result.current.res.map(car => car.id)).toEqual(["priced"]);
+    await act(async () => waiting.reject(new Error("Offline")));
+    await act(async () => declined.resolve(windowPage([])));
+    expect(result.current.hasData).toBe(true);
+    expect(result.current.error).toBeNull();
+    expect(mockReplies).toHaveLength(0);
+    await act(() => result.current.setTab("waiting"));
+    expect(result.current.error).toBeTruthy();
+    await act(() => result.current.retry());
+    expect(mockReplies.map(reply => reply.path)).toEqual([waiting.path.replace("&visit=1", "")]);
+  });
+
+  it("discards an early page on a late permission refusal", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    const [waiting, given, declined] = mockReplies.splice(0);
+    await act(async () => waiting.resolve(windowPage(["first"])));
+    await act(async () => given.reject(Object.assign(new Error("No access"), { status: 403 })));
+    await act(async () => declined.resolve(windowPage(["hidden"])));
+    expect(result.current.hasData).toBe(false);
+    expect(result.current.res).toEqual([]);
+    expect(result.current.error).toBe("No access");
+  });
+
   it("debounces typing, cancels the previous query and sends the visit baseline without recording a visit", async () => {
     jest.useFakeTimers();
     try {

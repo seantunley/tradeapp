@@ -39,7 +39,7 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
-  const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null }>({ scope: null, data: null, error: null });
+  const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null; preview?: boolean }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
   const loader = useRef({ load, key, versionOf });
   useEffect(() => { loader.current = { load, key, versionOf }; });
@@ -49,7 +49,7 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
   // leaving the screen and a change of user or dealership.
   const owed = useRef<{ version: string | null; tries: number } | null>(null);
 
-  const refresh = useCallback(function refresh(auto: boolean, observed?: string | null, tries = 0) {
+  const refresh = useCallback(function refresh(auto: boolean, observed?: string | null, tries = 0, retry?: Loader<T>) {
     // An automatic load (with skipUnchanged) never cancels one under way: that one, perhaps the person's, answers it
     // too (#574 review). It is checked before anything is cancelled.
     if (auto && skipUnchanged && flight.current) return;
@@ -73,12 +73,13 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
       const g = check ? await gate.check(k, channel) : null;
       if (c.signal.aborted) return;
       if (auto && g?.fresh) { owed.current = null; return; }
-      const data = await fn(c.signal, auto, partial => {
+      const data = await (retry ?? fn)(c.signal, auto, partial => {
         if (c.signal.aborted) return;
         // This preview can replace the only complete snapshot. A switch back must reload even at the same version.
         gate.loaded(k, null);
-        setState(previous => previous.scope === scope && previous.data !== null
-          ? previous : { scope, data: partial, error: null });
+        // Successive parts of an initial load can arrive independently. Keep a completed result during refresh.
+        setState(previous => previous.scope === scope && previous.data !== null && !previous.preview
+          ? previous : { scope, data: partial, error: null, preview: true });
       });
       if (c.signal.aborted) return;
       owed.current = null;
@@ -119,7 +120,9 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
     if (healthy && owed.current && !flight.current) refresh(false, owed.current.version, owed.current.tries);
   }, !!versionOf, channel);
   const reload = useCallback(() => refresh(false), [refresh]);
+  // Retry one failed part through the same cancellation, version and permission checks as a whole read.
+  const retryWith = useCallback((read: Loader<T>) => refresh(false, undefined, 0, read), [refresh]);
 
   const mine = state.scope === scope;
-  return { data: mine ? state.data : null, error: mine ? state.error : null, loading: !mine, reload };
+  return { data: mine ? state.data : null, error: mine ? state.error : null, loading: !mine, reload, retryWith };
 }

@@ -1,5 +1,5 @@
-import React, { useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { km, rand } from "../format";
 import { InfoTip } from "../InfoTip";
@@ -59,6 +59,41 @@ export function AppDetail({
   decline?: () => void;
 }) {
   const scroll = useRef<ScrollView>(null);
+  const panel = useRef<View>(null);
+  // Phone browsers may shrink only the visual viewport when the number pad opens.
+  // Measure after layout and move just this ScrollView, only while the amount has focus.
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const box = panel.current as unknown as HTMLElement | null;
+    if (!box?.addEventListener) return;
+    const viewport = window.visualViewport;
+    let frame = 0;
+    const reveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const field = document.activeElement;
+        const scroller = scroll.current?.getScrollableNode() as HTMLElement | undefined;
+        if (!scroller || !field || field.tagName !== "INPUT" || !box.contains(field)) return;
+        const bounds = scroller.getBoundingClientRect();
+        const offset = viewport?.offsetTop ?? 0;
+        const top = Math.max(bounds.top, offset) + 10;
+        const bottom = Math.min(bounds.bottom, offset + (viewport?.height ?? window.innerHeight)) - 10;
+        const group = box.getBoundingClientRect();
+        const target = group.height <= bottom - top ? group : field.getBoundingClientRect();
+        if (target.top < top) scroller.scrollTop += target.top - top;
+        else if (target.bottom > bottom) scroller.scrollTop += target.bottom - bottom;
+      });
+    };
+    box.addEventListener("focusin", reveal);
+    viewport?.addEventListener("resize", reveal);
+    window.addEventListener("resize", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      box.removeEventListener("focusin", reveal);
+      viewport?.removeEventListener("resize", reveal);
+      window.removeEventListener("resize", reveal);
+    };
+  }, []);
   const [zoom, setZoom] = useState(false);
   const priceAt = useRef<number | null>(null);
   const bodyAt = useRef<number | null>(null);
@@ -162,6 +197,7 @@ export function AppDetail({
           </View>
           <TradeFigures car={sub} />
           <View
+            ref={panel}
             testID="cover-panel"
             onLayout={(e) => {
               priceAt.current = e.nativeEvent.layout.y;

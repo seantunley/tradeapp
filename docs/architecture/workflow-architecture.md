@@ -543,6 +543,10 @@ flowchart TD
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 
+### Previous and Next on a direct Give cover link (#1385)
+
+The route reads the requested car independently of the navigation queue. The queue returns IDs only, with the same dealership exclusions, open feed window, personal declines and existing cover checks as the standalone list. Cars needing a new price come first. An unavailable queue leaves the requested detail usable. The in-feed phone view keeps its own filtered order.
+
 ## Admin looking at one car (#1126, in review)
 
 ```mermaid

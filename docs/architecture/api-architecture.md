@@ -972,6 +972,10 @@ GET /api/live-listings with card=1 and card_year returns figures for the request
 
 The cover detail endpoint accepts `meta=1` for the dealer’s own cover, its revision and the current permission to place a cover. The full detail remains the default. The administrator’s dealer list accepts `group_choices=1` for non-archived IDs and emails. VIN recovery by request ID accepts the `application/json; view=summary` Accept header within the requesting user’s scope. Full replies remain available to older clients.
 
+## Standalone Give cover navigation (#1385)
+
+`GET /api/cover/submissions?queue_only=1` requires the usual cover agent access. It returns only `{"ids":["example-1","example-2"]}` in the ordinary standalone Waiting order. This option takes precedence over list options, including `visit`. It does not record a visit, clear declines, fetch saved IDs or enrich cards. The existing cap of 500 candidates plus up to 500 returned for another price applies before personal exclusions. Each detail read still checks access. See the [route](../../backend/routes/cover.py) and [queue parity test](../../backend/tests_docstore/test_give_cover_lists.py).
+
 ## First picture on the Waiting page (#1312)
 
 The indexed vehicle read selects the preview and the remaining text rows in one statement. The picture is tied to the first requested ID, even if the database returns the rows in another order. Eligibility and photo checks run before the response is built. The agent still receives a pending thumbnail if the first ID is unavailable or the image is too large.
