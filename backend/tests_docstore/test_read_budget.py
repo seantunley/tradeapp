@@ -102,6 +102,41 @@ def test_every_kind_has_its_paths():
         assert [classify(p) for p in paths] == [kind] * len(paths), (kind, paths)
 
 
+def test_private_vehicle_pages_count_as_reads_and_only_exports_and_refusals_hit_the_trail(monkeypatch):
+    from core import auth as sessions
+    from core.read_budget import classify
+
+    path = "/api/vehicle-page"
+    assert classify(path, "POST") == "lists"
+    assert classify(path + "/other", "POST") is None
+    assert classify("/api/submissions/my", "POST") is None
+    assert classify(path, "PUT") is None
+    small(monkeypatch, lists=3)
+    writes = []
+    original = sessions._session_from_token
+
+    async def track(*args, **kwargs):
+        writes.append(kwargs["writing"])
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(sessions, "_session_from_token", track)
+
+    async def scenario(api, tokens, db):
+        events = {"event": "api.request", "path": path}
+        for body in ({"q": "private"}, {"history": True, "offset": 40}):
+            assert (await api.post(path, headers=headers(tokens), json=body)).status_code == 200
+        assert writes == [False, False]
+        assert await db.audit_events.count_documents(events) == 0
+        export = await api.post(path, headers=headers(tokens), json={"history": True, "export": True})
+        assert export.status_code == 200
+        assert await db.audit_events.count_documents(events) == 1
+        assert (await api.post(path, headers=headers(tokens), json={})).status_code == 429
+        assert (await api.post(path, headers=headers(tokens, "admin"), json={})).status_code == 403
+        assert await db.audit_events.count_documents(events) == 2
+
+    scenario_with_governance(monkeypatch, scenario)
+
+
 def test_a_walk_past_the_budget_is_refused_and_recorded_once(monkeypatch):
     small(monkeypatch, lists=5)
 

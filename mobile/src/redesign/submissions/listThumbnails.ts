@@ -46,12 +46,12 @@ function remember(group: Group, page: Images) {
 }
 
 /** Always read fresh rows. Only the server can decide which pictures still match this request. */
-export async function readDealerList(path: string, field: "front_photo" | "thumbnail", signal: AbortSignal, group: Group = "shared") {
+export async function readDealerList(path: string, field: "front_photo" | "thumbnail", signal: AbortSignal, group: Group = "shared", body?: string) {
   const generation = authGeneration();
   // Pin the exact entries offered. A concurrent page may evict them while this one is in flight.
   const offered = images[group];
   const headers = { Accept: [PREFIX, ...offered.keys()].join(".") };
-  const response = await apiFetch(path, { signal, generation, headers });
+  const response = await apiFetch(path, { signal, generation, headers, ...(body ? { method: "POST", body } : {}) });
   if (signal.aborted || generation !== authGeneration()) {
     throw Object.assign(new Error("Dealer list read cancelled"), { name: "AbortError" });
   }
