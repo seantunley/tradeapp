@@ -8,9 +8,9 @@ import { apiFetch } from "@/src/api";
 import { LicenseDiskInfo } from "@/src/utils/licenseDisk";
 import { photosOfMarkedPanels, type PhotoKey, type ServiceHistory, type PaintQuality, type AccidentDamageType, type ReconCategory, type MarkedPanel } from "@/src/features/submit/options";
 import { FEED_DAYS } from "@/src/redesign/carStatus";
-import { isDesk } from "@/src/redesign/tokens";
 import { type WheelField } from "@/src/features/submit/fields";
 import { makeStyles } from "@/src/features/submit/styles";
+import { draftWriter } from "../draftCheckpoint";
 
 /** Every field of the submission form, with its setter. */
 export function useSubmitFields() {
@@ -120,14 +120,15 @@ export function useSubmitFields() {
   // "Save to Drafts" upserts back into the same document.
   const params = useLocalSearchParams<{ draft?: string; resubmit_from?: string; intent?: string }>();
   const [loadedDraftId, setLoadedDraftId] = useState<string | null>(null);
+  const [writer, setWriter] = useState(() => draftWriter());
   const navigation = useNavigation<{ setParams: (params: { draft: undefined }) => void }>();
   // The tab survives a save, reset or submission. Clear only this tab's draft link
   // so opening that same ID again triggers a fresh read, even after switching tabs.
-  const phone = !isDesk(_winWidth);
   const clearDraft = useCallback(() => {
+    setWriter(draftWriter());
     setLoadedDraftId(null);
-    if (phone && params.draft) navigation.setParams({ draft: undefined });
-  }, [phone, navigation, params.draft]);
+    if (params.draft) navigation.setParams({ draft: undefined });
+  }, [navigation, params.draft]);
   const [savingDraft, setSavingDraft] = useState(false);
   // Edit & Re-submit — when present, the Submit form is pre-populated
   // from an existing priced submission and, on final submit, POSTs to
@@ -178,6 +179,9 @@ export function useSubmitFields() {
     setYearRegistered(null);
     setLicenseDisk(null);
     setLicenseDiskInfo(null);
+    setLicenseDiskPhoto(null);
+    setUnseen(false);
+    setManualEntry(false);
     setManualLicenseNumber("");
     setColour(null);
     setVin("TBC");
@@ -202,6 +206,8 @@ export function useSubmitFields() {
     setExtrasFitted([]); setExtrasOther(""); setMarkedPanels([]); setPanelPhotos({});
     setFactoryWarrantyStatus(null);
     setMaintenancePlanStatus(null);
+    setServicePlanStatus(null);
+    setVariantYearRange(null);
     setError(null);
     clearDraft();
   }, [clearDraft]);
@@ -215,6 +221,11 @@ export function useSubmitFields() {
     derivative_name: derivative,
     year_registered: yearRegistered,
     license_disk_data: licenseDisk,
+    license_disk_info: licenseDiskInfo,
+    license_disk_photo: licenseDiskPhoto,
+    license_number: manualLicenseNumber,
+    manual_entry: manualEntry,
+    unseen,
     colour,
     vin,
     engine_number: engineNo,
@@ -242,7 +253,7 @@ export function useSubmitFields() {
     extras_other: extrasOther,
     marked_panels: markedPanels,
     panel_photos: photosOfMarkedPanels(panelPhotos, markedPanels),
-  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
+  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, licenseDiskInfo, licenseDiskPhoto, manualLicenseNumber, manualEntry, unseen, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
 
   return {
     formEpoch,
@@ -349,6 +360,8 @@ export function useSubmitFields() {
     setSubmittedReference,
     params,
     loadedDraftId,
+    writer,
+    setWriter,
     setLoadedDraftId,
     clearDraft,
     savingDraft,

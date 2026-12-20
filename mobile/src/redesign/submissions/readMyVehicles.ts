@@ -5,8 +5,8 @@ import type { Filter, Row } from "./board";
 import { startPhase, phaseOutcome } from "@/src/utils/performancePhases";
 
 export const VEHICLES = "/api/submissions/my?cover_activity=1";
-export const DASHBOARD_VEHICLES = "/api/submissions/my?dashboard=1";
-type VehicleList = { submissions: Row[]; truncated: boolean; changeVersion?: string | null;
+export const DASHBOARD_VEHICLES = "/api/submissions/my?dashboard=1&totals=1";
+type VehicleList = { submissions: Row[]; truncated: boolean; changeVersion?: string | null; totals?: Record<string, number>;
   facets?: Record<Filter, number>; next?: number | null };
 type Flight = { path: string; generation: number; writeVersion: number; controller: AbortController; readers: number; result: Promise<VehicleList> };
 let current: Flight | null = null;
@@ -20,7 +20,7 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean, path = V
   if (signal.aborted) return Promise.reject(cancelled());
   const generation = authGeneration();
   // A board may join Home's complete read. A partial or filtered page cannot answer a complete-list request.
-  if (!current || (current.path !== path && current.path !== VEHICLES) ||
+  if (!current || (current.path !== path && (current.path !== VEHICLES || path === DASHBOARD_VEHICLES)) ||
     current.generation !== generation || current.writeVersion !== committedWriteVersion || !automatic) {
     const controller = new AbortController();
     const unsubscribe = subscribeAuthGeneration(() => controller.abort());
@@ -31,6 +31,7 @@ export function readMyVehicles(signal: AbortSignal, automatic: boolean, path = V
     const result = request
       .then(response => ({ submissions: Array.isArray(response) ? response : response?.submissions ?? [],
         truncated: !!response?.truncated, changeVersion: response?.change_version,
+        ...(response?.totals ? { totals: response.totals } : {}),
         ...(response?.facets ? { facets: response.facets, next: response.next_offset ?? null } : {}) }))
       .finally(() => {
         unsubscribe();

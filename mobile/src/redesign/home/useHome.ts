@@ -91,6 +91,7 @@ async function readMonthlyCovers(signal: AbortSignal, now: Date) {
 const list = (r: any): Row[] => (Array.isArray(r) ? r : r?.submissions ?? []);
 
 type HomeData = {
+  totals: Record<string, number | undefined>;
   mine: Row[]; queue: Row[]; standing: Row[]; given: Row[] | null; covers: Record<string, Cover[]>;
   mineCut: boolean; queueCut: boolean; standingCut: boolean; givenCut: boolean; hasOlder?: boolean;
   unread: number; detailsPending: boolean; at: number; version?: string | null;
@@ -120,15 +121,16 @@ export function useHome(worklist = true) {
       (error: unknown) => ({ value: null, error })) : null;
     // Only the owner list determines the bounded amount batch. It can overlap the giving queue.
     // Settle an early failure even if another core request fails first. All reads share cancellation.
-    // Worklist keeps the full activity and photo contract. A full read can satisfy
-    // Home, but readMyVehicles never lets the smaller response fill a full list.
+    // Worklist keeps its own activity and photo contract. Home requests counts
+    // independent of its bounded detail preview.
     const owned = readMyVehicles(signal, auto, worklist ? undefined : DASHBOARD_VEHICLES).then(mineR => {
       if (signal.aborted) throw new Error("Cancelled");
       const mine = list(mineR).filter((s) => !s.retracted);
       // The dashboard can count the dealer's own cars independently. Never
       // publish a partial worklist or invent zeroes for the outstanding lists.
       if (agent && !worklist && auto && generation === authGeneration()) {
-        setEarly({ scope, generation, signal, count: todo(mine, [], {}, null).length, cut: !!mineR.truncated });
+        setEarly({ scope, generation, signal, count: mineR.totals?.mine ?? todo(mine, [], {}, null).length,
+          cut: !!mineR.truncated && mineR.totals?.mine == null });
       }
       const ready = worklist ? readyCars(mine) : [];
       const amounts = receivedCovers(ready.slice(0, COVER_READS), signal).then(
@@ -141,12 +143,13 @@ export function useHome(worklist = true) {
       // A previous API ignores dashboard=1 and returns a compatible superset.
       !agent ? null : worklist
         ? readDealerList("/api/cover/submissions?worklist=1&window=40", "thumbnail", signal, "waiting")
-        : apiFetch("/api/cover/submissions?worklist=1&window=40&dashboard=1", { signal }),
+        : apiFetch("/api/cover/submissions?worklist=1&window=40&dashboard=1&totals=1", { signal }),
       !agent ? null : worklist
         ? readDealerList("/api/cover/mine?window=40", "thumbnail", signal, "given")
         : apiFetch("/api/cover/mine?window=40&dashboard=1", { signal }),
     ]);
-    const core = { mine, queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
+    const core = { mine, totals: { ...mineR.totals, ...queueR?.totals },
+      queue: list(queueR), standing: list(standingR), standingCut: !!standingR?.truncated,
       mineCut: !!mineR?.truncated, queueCut: !!queueR?.truncated, at };
     if (signal.aborted) throw new Error("Cancelled");
     if (ready.length || agent) publishInitial({ ...core, given: null, givenCut: false, covers: {},
@@ -176,7 +179,7 @@ export function useHome(worklist = true) {
       if (row.k === "call") calls++;
       else if (row.k === "give") gives++;
     }
-    return { items, calls, gives };
+    return { items, calls: data?.totals.calls ?? calls, gives: data?.totals.available ?? gives };
   }, [data, since]);
   const plus = (cut: boolean) => (cut ? "+" : "");
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
@@ -190,8 +193,9 @@ export function useHome(worklist = true) {
       ? `Covers on ${data.unread} of your cars couldn't be checked here. Open My Valuations to see them.`
       : agent && data && !data.given ? "Cover history is unavailable." : null,
     /** The page's sub line, in parts: covers to review and the cover queue. */
-    reviewLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut)} with covers to review` : data.mineCut ? "Cars incomplete — open My Valuations" : "No covers to review",
-    waitLine: !agent || !data ? null : gives || !data.queueCut ? `${gives}${plus(data.queueCut)} waiting for your cover` : "Queue incomplete — open to check",
+    reviewLine: !data ? (error ? "Couldn't check" : "Checking…") : calls ? `${cars(calls, data.mineCut && data.totals.calls == null)} with covers to review` : data.mineCut && data.totals.calls == null ? "Cars incomplete — open My Valuations" : "No covers to review",
+    waitLine: !agent || !data ? null : gives || !data.queueCut || data.totals.available != null
+      ? `${gives}${plus(data.queueCut && data.totals.available == null)} waiting for your cover` : "Queue incomplete — open to check",
   };
 }
 

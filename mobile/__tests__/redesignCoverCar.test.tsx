@@ -84,7 +84,7 @@ async function failWith(path: string, message: string, status: number) {
 async function open(id = "c1", body: unknown = detail(id)) {
   mockParams = { id };
   const view = await render(<Route />);
-  await answer("/api/cover/submissions", { submissions: [{ id: "c0" }, { id }, { id: "c2" }] });
+  await answer("/api/cover/submissions?queue_only=1", { ids: ["c0", id, "c2"] });
   await answer(`/api/cover/submissions/${id}`, body);
   return view;
 }
@@ -107,6 +107,18 @@ beforeEach(() => {
 });
 
 describe("the covering dealer's car page (#621)", () => {
+  it("keeps a standalone phone detail usable after a queue failure and gives renewal a 44px target", async () => {
+    mockDesk = false;
+    await render(<Route />);
+    await failWith("/api/cover/submissions?queue_only=1", "Unavailable", 503);
+    await answer("/api/cover/submissions/c1", detail("c1", { my_cover: { status: "active", price_zar: 250000 } }));
+    expect(screen.queryByTestId("cover-next")).toBeNull();
+    expect(screen.getByTestId("revise-cover")).toHaveStyle({ minHeight: 44 });
+    await fireEvent.press(screen.getByTestId("revise-cover"));
+    expect(screen.getByTestId("cover-value")).toBeTruthy();
+    expect(posts()).toHaveLength(0);
+  });
+
   it("on a phone, the cover box is on the page: no bar fixed at the foot, no pop-up (owner, 9 Dec 2026, #687)", async () => {
     mockDesk = false;
     await open();
@@ -371,7 +383,7 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("cover-car")).toBeTruthy();
     expect(screen.queryByTestId("report-sheet")).toBeNull();
     expect(screen.queryByTestId("reports-sheet")).toBeNull();
-    expect(gets().filter((p) => p === "/api/cover/submissions")).toEqual([]); // the queue loaded once, not per car
+    expect(gets().filter((p) => p === "/api/cover/submissions?queue_only=1")).toEqual([]); // the queue loaded once, not per car
   });
 
   it("a report PDF goes through the guarded delivery, and one answering after the page closed says nothing", async () => {

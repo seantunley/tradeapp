@@ -161,8 +161,8 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
               </View>
             </View>;
           })}
-          {!covers.length ? <Text style={[ds.text, { paddingVertical: 24 }]}>{x.v.coversLoadedAt === null ? "Unable to load covers." :
-            x.v.coversLoadedAt === undefined ? "Loading covers…" : x.committed ? "No covers received." : "No covers yet. Dealer covers will appear here."}</Text> : null}
+          {!covers.length ? <View role="row"><View role="cell"><Text style={[ds.text, { paddingVertical: 24 }]}>{x.v.coversLoadedAt === null ? "Unable to load covers." :
+            x.v.coversLoadedAt === undefined ? "Loading covers…" : x.committed ? "No covers received." : "No covers yet. Dealer covers will appear here."}</Text></View></View> : null}
         </ScrollRegion>
       </View>
       <Outcome x={x} now={now} />

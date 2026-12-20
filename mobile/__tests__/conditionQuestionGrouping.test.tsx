@@ -1,11 +1,51 @@
 /** Conditional follow-ups belong to their own parent question on every viewport. */
 import { describe, expect, it, jest } from "@jest/globals";
 import React from "react";
-import { render, screen, within } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import { StepCondition } from "@/src/redesign/submit/StepCondition";
 
 jest.mock("@/src/redesign/submit/PanelMap", () => ({ PanelMap: () => null }));
 jest.mock("@/src/redesign/submit/GuidedInspection", () => ({ GuidedInspection: () => null }));
+const mockConfirm = jest.fn<() => Promise<boolean>>();
+jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: mockConfirm }) }));
+
+function Inspection({ resumed }: { resumed?: boolean }) {
+  const [overallCondition, setOverallCondition] = React.useState(resumed ? "Very good" : null);
+  const [mechanicalRating, setMechanicalRating] = React.useState(resumed ? 3 : null);
+  const [cosmeticRating, setCosmeticRating] = React.useState(resumed ? 9 : null);
+  const [historyRating, setHistoryRating] = React.useState<number | null>(null);
+  const [interiorRating, setInteriorRating] = React.useState<number | null>(null);
+  const vm = { photos: {}, formEpoch: { current: 0 }, overallCondition, setOverallCondition,
+    mechanicalRating, setMechanicalRating, cosmeticRating, setCosmeticRating,
+    historyRating, setHistoryRating, interiorRating, setInteriorRating } as any;
+  return <StepCondition vm={vm} cols={1} />;
+}
+const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+const checked = (id: string) => expect(screen.getByTestId(id).props.accessibilityState.checked).toBe(true);
+it("only updates suggestions, preserving deliberate taps even when the score equals its preset", async () => {
+  await render(<Inspection />);
+  await press("overall-Very good");
+  await press("rate-mechanical-Poor");
+  await press("rate-cosmetic-Good");
+  await press("overall-Excellent");
+  checked("rate-mechanical-Poor");
+  checked("rate-cosmetic-Good");
+  expect(screen.getByTestId("rate-mechanical-Good").props.accessibilityState.checked).toBe(false);
+  checked("rate-interior-Excellent");
+  checked("rate-history-Excellent");
+});
+it("protects resumed scores until the dealer confirms a reset", async () => {
+  await render(<Inspection resumed />);
+  await press("overall-Excellent");
+  checked("rate-mechanical-Poor");
+  checked("rate-cosmetic-Good");
+  mockConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await press("reset-ratings");
+  checked("rate-mechanical-Poor");
+  await press("reset-ratings");
+  checked("rate-mechanical-Excellent");
+  checked("rate-cosmetic-Excellent");
+});
 
 describe("Condition question grouping", () => {
   for (const cols of [1, 2, 3]) {

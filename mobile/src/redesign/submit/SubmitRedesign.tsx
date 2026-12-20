@@ -12,6 +12,7 @@ import { dialog, useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
+import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { feedDaysConfirmed, useFeatures } from "@/src/utils/features";
@@ -25,7 +26,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PhoneHeader, phone } from "../Phone";
 import { C, nativeApp, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
-import { Bars, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
+import { Bars, Done, FEED_DAYS_ERROR, FEED_DAYS_UNCONFIRMED, FeedAndNext, PhoneReview, Review, type Sent, sentFrom, Summary, WizardSteps } from "./Frame";
 import { ConfirmEditCovers } from "./ConfirmEditCovers";
 import { draftStep, provinceFor, type Step, stepsFor } from "./model";
 import { StepCondition } from "./StepCondition";
@@ -51,6 +52,13 @@ function confirmReset(yes: () => void) {
 }
 
 export function SubmitRedesign() {
+  const { user } = useAuth();
+  const { link, reg, vin, resubmit_from } = useLocalSearchParams();
+  // Cached tabs must never write a different car (or another account) into the previous draft.
+  return <DealerWizard key={JSON.stringify([user?.id, link, reg, vin, resubmit_from])} />;
+}
+
+function DealerWizard() {
   // The dealership a scan link was sent for: this car goes there whatever the switcher says (#239); the next car
   // doesn't (useScanLink ends the binding).
   const [linked, setLinked] = useState<string | null>(null);
@@ -69,13 +77,21 @@ export function SubmitRedesign() {
   const last = steps.length as Step;
   const cols = desk ? (width >= 1240 ? 3 : 2) : width >= 600 ? 2 : 1;
   const [asked, setStep] = useState<Step>(1);
+  const [vehicleAttempt, setVehicleAttempt] = useState(0);
+  const [reviewing, setReviewing] = useState(false);
+  const scroll = useRef<ScrollView>(null);
   const step = Math.min(asked, last) as Step; // the window narrowed from desktop's step 5 to the phone's four
   const [sent, setSent] = useState<Sent | null>(null);
   const [openedDraft, setOpenedDraft] = useState<string | null>(null);
   if (vm.loadedDraftId !== openedDraft) {
     setOpenedDraft(vm.loadedDraftId);
+    setVehicleAttempt(0);
+    setReviewing(false);
     if (vm.loadedDraftId) setStep(draftStep(vm.loadedWizardStep));
   }
+  // On the render that schedules the restored step, autosave must already see that step.
+  const restoring = vm.loadedDraftId && vm.loadedDraftId !== openedDraft;
+  const draftStatus = useAutoDraft(vm, restoring ? Math.min(draftStep(vm.loadedWizardStep), last) as Step : step);
   const [forId, setForId] = useState(submitDealershipId);
   // The one dealership this car is for, named the way the submit names it (useSubmitAction): an edited car's own (#1117),
   // else the scan link's, else the one picked. The TransUnion lookup, the VIN check and the submit all use it, so a
@@ -86,10 +102,16 @@ export function SubmitRedesign() {
     step === last, dealership); // a quote is per dealership
 
   const { setError } = vm;
-  const go = React.useCallback((n: Step) => { setError(null); setStep(n); }, [setError]);
+  const go = React.useCallback((n: Step) => {
+    setError(null); setStep(n); setVehicleAttempt(0); setReviewing(false);
+  }, [setError]);
+  const invalid = (n: Step, message: string) => {
+    setStep(n);
+    setError(n === 1 ? null : message);
+    if (n === 1) setVehicleAttempt((count) => count + 1);
+  };
   // validateStep(1) holds the one VIN rule (src/utils/vin, #456): a VIN typed wrong doesn't move on.
   const stepError = (n: Step) => (n > 4 ? null : vm.validateStep(n as 1 | 2 | 3 | 4))
-    ?? (n === 1 && !vm.bodyType ? "Choose the body type." : null)
     ?? (n === 3 && !vm.unseen && !vm.overallCondition ? "Choose the overall condition." : null);
   const [checking, setChecking] = useState(false);
   const { feedDays: daysKept } = useFeatures();
@@ -104,25 +126,25 @@ export function SubmitRedesign() {
   const next = async () => {
     if (checking) return;
     const e = stepError(step);
-    if (e) { vm.setError(e); return; }
+    if (e) { invalid(step, e); return; }
     if (step === 1) {
       setChecking(true);
       try { if (await vinCheck() === "back") return; } finally { setChecking(false); }
     }
-    go((step + 1) as Step);
+    go(reviewing && !desk ? 4 : (step + 1) as Step);
   };
   const submit = async () => {
     if (checking) return;
     for (const n of [1, 2, 3, 4] as Step[]) {
       const e = stepError(n);
-      if (e) { go(n); vm.setError(e); return; }
+      if (e) { invalid(n, e); return; }
     }
     if (daysKept && !feedDaysOf(vm.feedDays)) { vm.setError(FEED_DAYS_ERROR); return; } // chosen on this last step (#1063)
     let vin: Awaited<ReturnType<typeof checkVin>>;
     setChecking(true);
     try {
       const bad = await cat.check(); // the catalogue selection still holds (#239)
-      if (bad) { go(1); vm.setError(bad); return; }
+      if (bad) { go(1); setVehicleAttempt(1); vm.setError(bad); return; }
       // A number other than the usual 14 goes only to a server that says now that it keeps it (#1063 review).
       if (daysKept && feedDaysOf(vm.feedDays) !== FEED_DAYS && !(await feedDaysConfirmed())) { vm.setError(FEED_DAYS_UNCONFIRMED); return; }
       vin = await vinCheck(quote.id); // the model too, now that TransUnion has been asked
@@ -138,12 +160,12 @@ export function SubmitRedesign() {
   const save = async () => {
     if (await vm.saveAsDraft(step)) {
       setLinked(null);
-      setStep(1);
+      go(1);
     }
   };
-  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
+  const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); go(1); });
 
-  const busy = vm.submitting || checking || (!desk && vm.savingDraft);
+  const busy = vm.submitting || checking || vm.savingDraft;
   // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
   const editing = !!vm.resubmitFromId;
   const resubmitFrom = useLocalSearchParams<{ resubmit_from?: string }>().resubmit_from;
@@ -166,12 +188,14 @@ export function SubmitRedesign() {
   }, [desk, focused, vm.submittedModalOpen, previous]);
   const back = <Btn label="Back" onPress={() => go((step - 1) as Step)} testID="back" />;
   const forward = step < last
-    ? <Btn kind="primary" label="Continue" disabled={checking || (!desk && busy)} onPress={next} testID="continue" />
+    ? <Btn kind="primary" label={reviewing && !desk ? "Back to review" : "Continue"} disabled={checking || (!desk && busy)} onPress={next} testID="continue" />
     : <Btn kind="primary" label={busy ? (editing ? "Saving…" : "Submitting…") : editing ? "Save changes" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
   const nextText = QUOTE_TEXT[quote.state](quote.trade);
 
   const body = (
     <>
+      {draftStatus ? <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 8 }]}
+        accessibilityLiveRegion="polite" testID="draft-status">{draftStatus}</Text> : null}
       {editing ? (
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-editing">
           {`Editing ${vm.resubmitFromRef ?? "this vehicle"}. Saving loads it again as a new version with a new TransUnion value, and cancels its active covers.`}
@@ -183,11 +207,16 @@ export function SubmitRedesign() {
           {`This car is for ${linkedName ?? "the dealership the scan link was sent for"} (from the scan link).`}
         </Text>
       ) : <SubmitDealershipPicker onChoose={setForId} />}
-      {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} linked={linked} /> : null}
+      {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} linked={linked} scroll={scroll} attempt={vehicleAttempt} /> : null}
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
-      {step === 3 ? <StepCondition vm={vm} cols={cols} /> : null}
+      {step === 3 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
       {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
-      {step === 4 && !desk ? <FeedAndNext vm={vm} text={nextText} /> : null}
+      {step === 4 && !desk ? (
+        <>
+          <PhoneReview vm={vm} edit={(n) => { go(n); setReviewing(true); }} />
+          <FeedAndNext vm={vm} text={nextText} />
+        </>
+      ) : null}
       {step === 5 ? <Review vm={vm} province={provinceFor(user, linked ?? acting, forId)} go={go} next={nextText} /> : null}
       {vm.error ? <Text role="alert" style={[TYPE.textSm, { color: C.red, marginTop: 12 }]} testID="submit-error">{vm.error}</Text> : null}
     </>
@@ -205,6 +234,14 @@ export function SubmitRedesign() {
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }
   const mintInspection = Platform.OS === "web" && !desk && isTouchScreen() && step === 3;
+  if (!resubmitFrom && vm.params?.draft && vm.params.draft !== vm.loadedDraftId) {
+    return <Page>
+      <Text accessibilityLiveRegion="polite" style={[TYPE.textMd, { color: C.white }]}>
+        {vm.failedDraft === vm.params.draft ? "Couldn’t open this draft. Check your connection." : "Opening draft…"}
+      </Text>
+      <Btn label="Saved drafts" onPress={() => router.replace("/saved-drafts" as never)} />
+    </Page>;
+  }
   const title = (
     <View style={{ flexShrink: 1 }}>
       <Text accessibilityRole="header" style={[phone.title, { color: C.white }, mintInspection && { ...bodyFont(700), fontSize: 29, lineHeight: 34, letterSpacing: -.7 }]}>{steps[step - 1]}</Text>
@@ -239,7 +276,7 @@ export function SubmitRedesign() {
                 : <Btn label="Get cover" onPress={() => router.push("/get-cover")} testID="rail-back" />}
               <View style={s.desktopActions}>
                 {/* A draft doesn't keep the car being edited, so an edit has no draft or reset (#1117). */}
-                {editing ? null : <Btn kind="link" label="Reset" onPress={reset} testID="reset" />}
+                {editing ? null : <Btn kind="link" label="Reset" disabled={busy} onPress={reset} testID="reset" />}
                 {editing ? null : <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />}
                 {forward}
               </View>
@@ -257,7 +294,7 @@ export function SubmitRedesign() {
         <Btn kind="link" small label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save}
           disabled={busy} style={{ minHeight: 44 }} textStyle={{ color: C.green }} testID="save-draft" />
       } />
-      <ScrollView key={step} testID="submit-phone" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
+      <ScrollView ref={scroll} key={step} testID="submit-phone" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
         contentContainerStyle={[phone.page, { paddingBottom: 24 }]}>
         <View><Bars step={step} mint={mintInspection} />{title}</View>
         {body}
@@ -265,7 +302,7 @@ export function SubmitRedesign() {
           <Btn label="Back" disabled={busy} onPress={previous} testID="back" />
           {forward}
         </View>
-        {editing ? null : <Btn kind="link" small label="Reset" disabled={busy} onPress={reset} testID="reset" />}
+        {editing ? null : <Btn kind="link" small label="Reset" disabled={busy} onPress={reset} testID="reset" style={{ minHeight: 44, minWidth: 44 }} />}
       </ScrollView>
       {confirmCovers}
     </SafeAreaView>

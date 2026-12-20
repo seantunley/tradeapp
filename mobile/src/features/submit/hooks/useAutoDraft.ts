@@ -1,0 +1,66 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AppState, Platform } from "react-native";
+import { dayMonthTime } from "@/src/redesign/format";
+import { checkpointValues } from "../draftCheckpoint";
+import type { SubmitVehicleVM } from "../useSubmitVehicle";
+
+const offline = () => Platform.OS === "web" && typeof navigator !== "undefined" && navigator.onLine === false;
+const savedAt = (revision?: string) => revision ? `Saved at ${dayMonthTime(revision).split(" · ").pop()} · Saved drafts` : "";
+
+/** Dealer wizard only. No customer data goes into browser/device storage. */
+export function useAutoDraft(vm: SubmitVehicleVM, step: number) {
+  const { writer, collectDraftPayload, blank, params, loadedDraftId } = vm;
+  const current = useMemo(() => {
+    if (!writer) return null;
+    const data = collectDraftPayload();
+    if (!writer.snapshot() && JSON.stringify(checkpointValues(data, data)) === blank) return null;
+    return { token: Symbol(), data, step };
+  }, [writer, step, blank, collectDraftPayload]);
+  const [result, setResult] = useState<{ token: symbol; message: string } | null>(null);
+  const [initial, setInitial] = useState({ writer, token: current?.token });
+  if (initial.writer !== writer) setInitial({ writer, token: current?.token });
+  const pristine = writer?.opened && !writer.interrupted && initial.token === current?.token;
+  const last = useRef(step);
+  const blocked = !!(params?.resubmit_from || vm.resubmitFromId || vm.resubmitLoading || vm.submittedModalOpen
+    || (params?.draft && params.draft !== loadedDraftId));
+  const paused = blocked || vm.savingDraft || vm.submitting;
+  useEffect(() => {
+    const changedStep = last.current !== step;
+    last.current = step;
+    if (!current || paused || pristine || !writer.live()) return;
+    const setMessage = (message: string) => setResult({ token: current.token, message });
+    let active = true;
+    let started = false;
+    const save = async () => {
+      if (!active || started || !writer.live()) return;
+      if (offline()) { setMessage("Offline · Unsaved"); return; }
+      started = true;
+      setMessage("Saving…");
+      try {
+        await writer.save({ ...current.data, wizard_step: step });
+        if (active && writer.live()) setMessage(savedAt(writer.snapshot()?.updated_at));
+      } catch (error: any) {
+        if (!active || !writer.live()) return;
+        const stale = error?.status === 409 || error?.status === 404;
+        started = stale;
+        setMessage(stale ? "Unsaved · Check Saved drafts for changes"
+          : offline() ? "Offline · Unsaved" : "Unsaved · Tap Save draft to retry");
+      }
+    };
+    const timer = setTimeout(save, changedStep ? 0 : 1500);
+    const sub = AppState.addEventListener("change", () => { void save(); });
+    const web = Platform.OS === "web" && typeof window !== "undefined" ? window : null;
+    web?.addEventListener("online", save);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      sub.remove();
+      web?.removeEventListener("online", save);
+    };
+  }, [writer, step, paused, current, pristine]);
+  if (blocked || !current) return "";
+  if (!writer.live()) return "Session changed · Reopen the form";
+  if (pristine) return savedAt(writer.snapshot()?.updated_at);
+  if (result?.token === current.token) return result.message;
+  return offline() ? "Offline · Unsaved" : "Saving…";
+}

@@ -62,6 +62,8 @@ export const COCKPIT_PALETTE: Palette = {
   warning: "#FBBF24",
   success: "#4ADE80",
   danger: "#F87171",
+  queuePositive: "#34D399",
+  queueNegative: "#FF889B",
   text: "#F6F6F4",
   textSecondary: "#B9B9B9",
   textDisabled: "#8A8A8A",

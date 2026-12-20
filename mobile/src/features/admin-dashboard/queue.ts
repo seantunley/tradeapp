@@ -3,6 +3,7 @@
  * (routes/admin_submissions.queue_state). TradeAPP does not price cars (#331), so nothing here waits for a price.
  * Pure, so the wording is tested without rendering anything.
  */
+import { QUEUE_WINDOW } from "../submissions/queueCounts";
 import { carName } from "@/src/utils/carName";
 import { dayMonth } from "@/src/redesign/format";
 import { latestNoPrice } from "@/src/features/vehicle/tuAnswer";
@@ -102,7 +103,7 @@ export function emptyText(tab: QueueState, search: string, truncated: boolean): 
 }
 
 /** The counts cover the newest 4,000 cars; `counts_truncated` says older ones were left out. */
-export const QUEUE_WINDOW = "the newest 4,000 cars";
+export { QUEUE_WINDOW };
 
 export const rowCar =(s: Submission) => carName(s.year, s.make_name, s.model_name) || "Vehicle details missing";
 export const rowDealership = (s: Submission) => s.dealership_name || s.company_name || null;

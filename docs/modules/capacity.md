@@ -6,11 +6,36 @@ This is the implementation contract for #1304. All new distributed services are 
 
 ### Phone first response (#1312)
 
-For the Home dashboard, [the page query](../../backend/core/cover_browse.py) reads the first 40 ordered keys and at most one more to detect truncation. This bounds the result sent to the API. Waiting can still scan the live pool. The dashboard drops media after the indexed status predicate to avoid repeatedly decompressing the same record. Ordinary Give Cover keeps its earlier historical rejection and its full filter calculations.
+For the Home dashboard, [the page query](../../backend/core/cover_browse.py) reads the first 40 ordered keys. The ordinary window uses one extra key to detect truncation. The Waiting window with `totals=1` counts the eligible keys independently of the preview. Both paths reject historical records early. Small uncompressed rows skip media removal inside PostgreSQL. Other rows are compacted before repeated field reads. Only keys, aggregates and authorised card fields leave the database.
+
+### Active stock and Home totals (#1385)
+
+Waiting keeps the materialised eligible keys for exact facets and inlines the matching subset for pagination. Canonical timestamps retain PostgreSQL validity checks. Filter values and visibility are resolved on each request. There is no new shared cache or index.
+
+Local in-process tests used 20,001 synthetic pending vehicles, 6,666 owned and 13,335 eligible to cover. In a development comparison the median of four warm requests for the personalised 40-card page changed from 243 to 214 ms at 16,625 decoded JSON bytes. A PostgreSQL plan with buffer counts showed 13,335 eligible rows and 3,310 shared buffer hits in both builds. The second materialised subset disappeared. The query still processes the whole eligible set. These timings vary with host load and do not establish hosted capacity.
+
+In that fixture the owner preview changed from 1,000 rows and 335,769 bytes to 40 rows and 13,564 bytes, with the full count available. The [owner preview](../../backend/services/home_analytics.py) includes the newest 40 open vehicles plus up to 25 each for the largest offer gaps, the longest waits and deadlines within 24 hours. Removing duplicate IDs leaves at most 115 vehicles. [Home tests](../../backend/tests_docstore/test_home_analytics.py) also check 6,600 scoped vehicles and 13,200 placements in a 20,000-vehicle fixture. Existing version and scope checks on [shared rollups](../../backend/services/home_rollups.py) remain in force.
+
+#### One dealership at the 20,000-vehicle limit (#1393)
+
+On 20 December 2026 a separate isolated PostgreSQL 18 run used 20,000 pending vehicles from one dealership, all listed this month, and 20,000 active offers without revisions. Of those vehicles, 25 had two offers below the dealer's price, 25 had no offer after 30 hours and 25 others were due within 24 hours. These groups were separate from the newest 40. Each measurement used five sequential warm runs after one warm-up, excluding setup. Both the owner count and the monthly comparison included all 20,000 vehicles.
+
+| Local operation | Median | Observed range | Result |
+| --- | ---: | ---: | --- |
+| `owner_totals` | 546 ms | 425–876 ms | 19,975 vehicles with cover, 115 preview IDs |
+| Direct `_compute` for the current month, warmed make cache | 1,530 ms | 1,230–9,027 ms | Complete summary, one offer per vehicle on average |
+| `GET /api/submissions/my?dashboard=1` | 223 ms | 188–318 ms | 1,000 rows, 314,028 decoded bytes |
+| Same request with `totals=1` | 586 ms | 548–1,000 ms | 115 rows, 35,939 decoded bytes and exact totals |
+
+The two authenticated requests ran in process on the same build and data. Exact owner totals reduced decoded response size by 88.6% and added 363 ms to the median. Counting the full scope and aggregating its offers costs more than returning a capped list. The direct monthly comparison now checks up to 20,001 candidates instead of stopping at 5,001 to signal a partial result. One monthly run took 9 seconds on the shared local host. Its cause is unconfirmed. Repeat at representative concurrency before drawing conclusions about hosted latency.
 
 Measure both the active pool and a mostly expired pool. Compare the ordered IDs, truncation, compressed bytes and time with the ordinary window. [Route tests](../../backend/tests_docstore/test_give_cover_lists.py) also check the detail fields and authorisation. Remove the two dashboard query flags from the client to revert to ordinary windows. No cache or migration is required.
 
 Budget one additional indexed lookup on the existing database connection for the first candidate on an opted-in personalised visit. Up to 128 KiB of checked inline image text can accompany the response. All remaining rows keep the compact projection. An empty page has no picture lookup. Measure time to the first visible picture as well as response size and server duration. To return to mounted thumbnail batches alone, remove `first_picture=1` from the Waiting request in `mobile/src/redesign/give/useGiveCover.ts` and redeploy the client, or revert this change. There is no runtime switch.
+
+### First windows and independent navigation (#1385)
+
+The three 40-row Give cover reads still start in parallel. [Paging](../../mobile/src/redesign/give/useGiveWindow.ts) uses the identity of the visit batch so a sibling response does not invalidate an in-flight continuation. Retrying a failed tab keeps the successful first pages. Direct vehicle links request a bounded list of keys for navigation and skip the card, thumbnail and report projections. This saves transfer and enrichment work. The queue still checks the open window and the agent's offers and declines on every read.
 
 ### Local market comparisons (#1306)
 

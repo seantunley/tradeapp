@@ -43,8 +43,7 @@ describe("the estimate tag", () => {
   it("keeps a 44px touch target around the small icon", async () => {
     await render(<EstimateTag />);
     const box = screen.getByTestId("estimate-info");
-    expect(box.props.style).toMatchObject({ padding: 6 });     // 16 + 12 = 28...
-    expect(box.props.hitSlop).toBe(8);                         // ...+ 16 = 44
+    expect(box).toHaveStyle({ minWidth: 44, minHeight: 44 });
   });
 
   it("opens on focus and closes on blur, for the keyboard", async () => {

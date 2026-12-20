@@ -162,8 +162,8 @@ function GetCover() {
   const { user } = useAuth();
   const { link, send, sending } = useScanLink();
   const { data: drafts } = useScopedLoad(loadDrafts);
-  const latest = drafts?.[0];
-  const draftsLabel = drafts ? `Saved drafts (${drafts.length})` : "Saved drafts";
+  const latest = drafts?.rows[0];
+  const draftsLabel = drafts ? `Saved drafts (${drafts.rows.length}${drafts.next ? "+" : ""})` : "Saved drafts";
   const deskRead = useDeskRead();
   const [mode, setMode] = useState<DiscMethod>("phone");
   const [reg, setReg] = useState("");

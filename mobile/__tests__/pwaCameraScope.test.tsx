@@ -10,6 +10,9 @@ import { Platform } from "react-native";
 import { useState } from "react";
 import type { MarkedPanel } from "@/src/features/submit/options";
 
+const mockConfig = jest.fn<() => Promise<{ features: { guided_inspection: boolean } }>>();
+jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: () => mockConfig() }));
+
 const mockCamera = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockLibrary = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockUpload = jest.fn<(b64: string) => void>();
@@ -18,6 +21,7 @@ const mockChoose = jest.fn();
 const mockAlert = jest.fn<(...a: unknown[]) => Promise<void>>();
 const mockCheck = jest.fn<(uri: string) => Promise<import("@/src/features/submit/photoQuality").PhotoProblem | null>>();
 jest.mock("expo-image-picker", () => ({
+  requestCameraPermissionsAsync: async () => ({ granted: true }),
   launchCameraAsync: (...a: unknown[]) => mockCamera(...a),
   launchImageLibraryAsync: (...a: unknown[]) => mockLibrary(...a),
   MediaTypeOptions: { Images: "Images" }, CameraType: { back: "back", front: "front" },
@@ -108,6 +112,37 @@ test("a computer opens the file picker", async () => {
   await pickWhile(() => {});
   expect(mockLibrary).toHaveBeenCalledTimes(1);
   expect(mockCamera).not.toHaveBeenCalled();
+  expect(mockCheck).not.toHaveBeenCalled();
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+});
+
+test("a guided gallery upload skips local and external checks even on a phone", async () => {
+  const h = await setup();
+  mockCheck.mockResolvedValue("dark");
+  mockLibrary.mockResolvedValue(picked);
+  await act(async () => { await h.result.current.pickPhoto("front", "gallery", true); });
+  expect(mockCheck).not.toHaveBeenCalled();
+  expect(mockAlert).not.toHaveBeenCalled();
+  expect(h.result.current.photoCheckFor("front")).toBeUndefined();
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  expect(h.setPhotos).toHaveBeenCalledTimes(1);
+});
+
+test.each(["ios", "android"])("%s requires landscape only for new vehicle camera shots", async os => {
+  const h = await setup();
+  Object.defineProperty(Platform, "OS", { get: () => os, configurable: true });
+  const portrait = { canceled: false, assets: [{ width: 500, height: 960, uri: "p", base64: "AA" }] };
+  mockCamera.mockResolvedValueOnce(portrait);
+  mockLibrary.mockResolvedValueOnce(portrait);
+  await act(async () => { await h.result.current.pickPhoto("front", "camera", true); });
+  expect(mockAlert).toHaveBeenCalledWith("Landscape photo required", expect.any(String));
+  expect(mockUpload).not.toHaveBeenCalled();
+  await act(async () => { await h.result.current.pickPhoto("front", "gallery", true); });
+  expect(mockUpload).toHaveBeenCalledTimes(1);
+  expect(mockAlert).toHaveBeenCalledTimes(1);
+  mockCamera.mockResolvedValueOnce({ canceled: false, assets: [{ width: 960, height: 500, uri: "l", base64: "AA" }] });
+  await act(async () => { await h.result.current.pickPhoto("front", "camera", true); });
+  expect(mockUpload).toHaveBeenCalledTimes(2);
 });
 
 test.each(SOURCES)("A→B: a session change while the %s picker is open drops the photo, with no upload", async (_name, source) => {
@@ -145,6 +180,34 @@ test("a picker that fails shows a message and changes nothing", async () => {
   expect(mockUpload).not.toHaveBeenCalled();
 });
 
+
+test.each(["previous", ""])("a pending camera shot blocks Continue and Submit with previous slot '%s'", async front => {
+  let finish!: () => void;
+  mockConfig.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ features: { guided_inspection: false } });
+  }));
+  const formEpoch = { current: 0 };
+  const h = await renderHook(() => {
+    const [photos, setPhotos] = useState({ front_quarter: "fq", front, driver_side: "driver",
+      passenger_side: "passenger", rear: "rear", interior: "interior" });
+    const hook = usePhotosAndRecon({ formEpoch, photos, setPhotos, vin: "TBC", yearRegistered: 2021,
+      yearOfProduction: 2021, make: "Volkswagen", model: "Polo", derivative: "TSI", colour: "White",
+      fuelType: "Petrol", transmission: "Manual", mileage: "40000", bodyType: "Hatchback", serviceHistory: "Full",
+      mechanicalRating: 4, cosmeticRating: 4, interiorRating: 4, historyRating: 4, markedPanels: [], reconItems: [] } as never);
+    return { ...hook, photos };
+  });
+  Object.defineProperty(Platform, "OS", { get: () => "web", configurable: true });
+  await act(async () => { release(picked); await h.result.current.pickPhoto("front", "camera", true); });
+  expect(h.result.current.photos.front).toBe(front);
+  expect(mockUpload).not.toHaveBeenCalled();
+  const pending = "Please wait for the vehicle photo checks to finish.";
+  expect(h.result.current.validateStep(3)).toBe(pending);
+  expect(h.result.current.validate()).toBe(pending);
+  await act(async () => { finish(); });
+  expect(h.result.current.photos.front).toBe("data:image/jpeg;base64,LATE");
+  expect(h.result.current.validateStep(3)).toBeNull();
+  expect(h.result.current.validate()).toBeNull();
+});
 
 test("a rejected standard photo shows retake guidance without staging an upload", async () => {
   mockCheck.mockResolvedValue("orientation");

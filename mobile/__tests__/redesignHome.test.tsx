@@ -163,7 +163,7 @@ describe("Home model", () => {
 async function answer(mine: number, queue: number, cut = false) {
   const batch = mockPending.splice(0);
   await act(async () => {
-    batch.forEach((p) => p.resolve(["/api/submissions/my?cover_activity=1", "/api/submissions/my?dashboard=1"].includes(p.path)
+    batch.forEach((p) => p.resolve(["/api/submissions/my?cover_activity=1", "/api/submissions/my?dashboard=1&totals=1"].includes(p.path)
       ? { submissions: Array.from({ length: mine }, (_, i) => car(`s${i}`, 1)), truncated: false }
       : p.path.startsWith("/api/cover/submissions?worklist=1&window=40") ? { submissions: Array.from({ length: queue }, (_, i) => ({ id: `c${i}` })), truncated: cut }
         : p.path.startsWith("/api/cover/mine?window=40") ? { submissions: [] } : { covers: [] }));
@@ -574,9 +574,9 @@ describe("Home dashboard", () => {
   it("shows reviews and current-month statuses without reading the received batch", async () => {
     await render(<HomeRedesign />);
     expect(mockPending.filter(p => p.path.startsWith("/api/submissions/my")).map(p => p.path))
-      .toEqual(["/api/submissions/my?dashboard=1"]);
+      .toEqual(["/api/submissions/my?dashboard=1&totals=1"]);
     expect(mockPending.map(p => p.path).filter(path => path.includes("window=")).sort()).toEqual([
-      "/api/cover/mine?window=40&dashboard=1", "/api/cover/submissions?worklist=1&window=40&dashboard=1",
+      "/api/cover/mine?window=40&dashboard=1", "/api/cover/submissions?worklist=1&window=40&dashboard=1&totals=1",
     ]);
     const active = { id: "live", my_cover: cover("a", 300000, 0), make_name: "Ford" };
     const closed = { id: "past", my_cover: cover("b", 290000, 0, "closed"), make_name: "Kia" };
@@ -590,6 +590,27 @@ describe("Home dashboard", () => {
     await fireEvent.press(screen.getByTestId("dashboard-covered"));
     expect(screen.getByText(/Active · R 300 000/)).toBeTruthy();
     expect(screen.getByText(/Closed · R 290 000/)).toBeTruthy();
+  });
+
+  it("shows exact totals independently of both truncated previews", async () => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    try {
+      await render(<HomeRedesign />);
+      await act(async () => {
+        mockPending.splice(0).forEach(p => p.resolve(p.path.includes("totals=1")
+          ? { submissions: [], truncated: true, totals: p.path.includes("worklist")
+            ? { available: 14000, viewed: 7000, unseen: 7000, today: 0, queueDue: 4 }
+            : { mine: 6000, hasCover: 1500, needsCover: 4500, mineDue: 15, calls: 99, gaps: 0, gapTotal: 0, waiting: 0 } }
+          : { submissions: [] }));
+      });
+      expect(screen.getByLabelText("Valuations in progress, 6000, 99 cars with covers to review")).toBeTruthy();
+      expect(screen.getByText("50% viewed")).toBeTruthy();
+      expect(screen.getByText("25% with cover")).toBeTruthy();
+      await fireEvent.press(screen.getByTestId("dashboard-queueDue"));
+      expect(screen.getByText("Open Give Cover")).toBeTruthy();
+    } finally {
+      desk.mockRestore();
+    }
   });
 
   it("Scan disc hands the typed form over, and a scanned form opens filled (#1231)", async () => {

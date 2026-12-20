@@ -1,3 +1,4 @@
+import { QUEUE_SCOPE } from "../../submissions/queueCounts";
 import { View, Text, Platform } from "react-native";
 import { VideoView } from "expo-video";
 import TradeAppWordmark from "@/src/components/TradeAppWordmark";
@@ -42,7 +43,7 @@ export function HomeHeroAndActions({ view }: { view: HomeScreenVM }) {
                 </Text>
               ) : isAdmin ? (
                 <Text style={styles.welcomeSub} numberOfLines={2}>
-                  Manage submissions, dealers and rewards from one place.
+                  {view.incomingPartial ? QUEUE_SCOPE : "Manage submissions, dealers and rewards from one place."}
                 </Text>
               ) : null}
             </View>

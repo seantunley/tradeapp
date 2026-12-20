@@ -31,11 +31,11 @@ logger = logging.getLogger(__name__)
 DRAFTS = "submission_drafts"
 DISC = ("license_disk_data", "license_disk_photo")
 # What a drafts list leaves out: the photos, the disc and the recon lines (which hold photos); no list screen shows them.
-LIST_PROJECTION = {"_id": 0, "media": 0, "media_at": 0, "data.photos": 0, "data.recon_items": 0,
+LIST_PROJECTION = {"_id": 0, "media": 0, "media_at": 0, "data.photos": 0, "data.recon_items": 0, "data.license_disk_info": 0,
                    "data.panel_photos": 0, **{f"data.{k}": 0 for k in DISC}}
 
 
-def spots(data) -> list:
+def spots(data, *, reuse=False) -> list:
     """[(path, value)] of every place in a draft's data that can hold a photo, with a value long enough to be one."""
     if not isinstance(data, dict):
         return []
@@ -48,7 +48,26 @@ def spots(data) -> list:
                 out.append((["recon_items", i, "photo"], item["photo"]))
             if isinstance(item.get("photos"), list):
                 out += [(["recon_items", i, "photos", j], v) for j, v in enumerate(item["photos"])]
+    if reuse:
+        return [(p, v) for p, v in out if v == {"keep_photo": True}]
     return [(p, v) for p, v in out if isinstance(v, str) and len(v) > 64]
+
+
+def keep_photos(data: dict, previous: dict) -> tuple[dict, list]:
+    """A checkpoint can reuse the same slot in the same dealer's row only. Carry forward server-written
+    references directly without reading stored bytes or creating another blob. Preserve old inline copies too."""
+    original = previous.get("data", {})
+    inline = {tuple(p): v for p, v in spots(original)}
+    refs = {tuple(m["at"]): m for m in _fresh(previous)}
+    values, retained = [], []
+    for path, _ in spots(data, reuse=True):
+        key = tuple(path)
+        if key not in inline and key not in refs:
+            raise ValueError("No saved photo in this position")
+        if key in refs:
+            retained.append(refs[key])
+        values.append((path, inline.get(key)))
+    return _with(data, values), retained
 
 
 def _at(data, path):

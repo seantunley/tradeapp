@@ -8,6 +8,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewS
 
 import WheelPicker from "@/src/components/WheelPicker";
 import { body, TYPE } from "../fonts";
+import { radioKeys } from "./radioKeys";
 import { NavIcon } from "../NavIcon";
 import { C, CONTROL, radius, useDesk } from "../tokens";
 import { Chip, Chips, FieldInfo, Labelled, Seg } from "../ui";
@@ -92,18 +93,20 @@ export function RatingBlocks({ options, value, onChange, label, testID }: {
   options: string[]; value: string | null; onChange: (v: string) => void; label: string; testID: string;
 }) {
   return (
-    <View role="group" accessibilityLabel={label} testID={`${testID}-row`}
+    <View role="radiogroup" accessibilityLabel={label} testID={`${testID}-row`}
       style={{ flexDirection: "row", flexWrap: "nowrap", gap: 6, width: "100%" }}>
       {options.map(option => {
         const selected = value === option;
         return <Pressable key={option} testID={`${testID}-${option}`} accessibilityRole="radio"
+          aria-checked={selected} {...radioKeys(selected || (!options.includes(value ?? "") && option === options[0]))}
           accessibilityState={{ checked: selected, selected }} onPress={() => onChange(option)}
           style={({ pressed }) => ({
             flex: 1, minWidth: 0, minHeight: 48, borderRadius: CONTROL.radius, borderWidth: 1,
             borderColor: selected ? CONTROL.selected : CONTROL.edge, backgroundColor: selected ? CONTROL.selected : CONTROL.surface,
-            justifyContent: "center", alignItems: "center", paddingHorizontal: 3, paddingVertical: 9,
+            justifyContent: "center", alignItems: "center", paddingHorizontal: 3, paddingVertical: 12,
             opacity: pressed ? 0.8 : 1,
           })}>
+          {selected ? <View style={{ position: "absolute", top: 1, right: 3 }}><NavIcon name="check" size={11} color={CONTROL.selectedText} /></View> : null}
           <Text style={[body(600), { fontSize: 13, lineHeight: 17, textAlign: "center", color: selected ? CONTROL.selectedText : CONTROL.text }]}>
             {option}
           </Text>

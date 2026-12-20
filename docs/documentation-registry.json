@@ -1040,6 +1040,7 @@
         "backend/core/db.py",
         "backend/core/deal_log.py",
         "backend/core/dealer_worklist.py",
+        "backend/core/vehicle_page.py",
         "backend/core/dealerships.py",
         "backend/core/deals.py",
         "backend/core/desk_cover_activity.py",

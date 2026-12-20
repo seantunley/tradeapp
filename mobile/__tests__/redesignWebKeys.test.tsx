@@ -15,6 +15,7 @@ const { createRoot } = require("react-dom/client") as { createRoot: (el: Element
 jest.mock("react-native", () => jest.requireActual("react-native-web"));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock("@/src/components/feedback/ToastHost", () => ({ ToastHost: () => null }));
+jest.mock("@/src/components/WheelPicker", () => () => null);
 jest.mock("@/src/redesign/NavIcon", () => ({ NavIcon: () => null }));
 jest.mock("@/src/redesign/fonts", () => ({ body: () => ({}), heading: () => ({}), mono: {}, tabular: {}, TYPE: {} }));
 jest.mock("@/src/hooks/usePrefersReducedMotion", () => ({ usePrefersReducedMotion: () => true })); // no animation waits
@@ -26,6 +27,7 @@ import { Pressable, Text, View } from "react-native";
 import { DTable, type Col } from "@/src/redesign/Table";
 import { Sheet } from "@/src/redesign/Sheet";
 import { MainArea, SkipLink } from "@/src/redesign/SkipLink";
+import { RatingBlocks } from "@/src/redesign/submit/controls";
 import { Field, Labelled, TabsBar } from "@/src/redesign/ui";
 /* eslint-enable import/first */
 
@@ -53,6 +55,21 @@ const title = (dialog: HTMLElement) => document.getElementById(dialog.getAttribu
 const frames = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const selected = (prefix: string) => [...document.querySelectorAll(`[data-testid^="${prefix}-row-"]`)]
   .filter((r) => r.getAttribute("aria-selected") === "true").map((r) => r.getAttribute("data-testid")!.slice(prefix.length + 5));
+
+it("makes the checked rating the tab stop and moves it with an arrow", async () => {
+  function Ratings() {
+    const [value, setValue] = useState("Poor");
+    return <RatingBlocks label="Mechanical" testID="rating" options={["Poor", "Fair", "Good"]} value={value} onChange={setValue} />;
+  }
+  await show(<Ratings />);
+  expect(byId("rating-row").getAttribute("role")).toBe("radiogroup");
+  expect(byId("rating-Poor").getAttribute("aria-checked")).toBe("true");
+  expect(byId("rating-Fair").tabIndex).toBe(-1);
+  await press(byId("rating-Poor"), "ArrowRight");
+  expect(document.activeElement).toBe(byId("rating-Fair"));
+  expect(byId("rating-Fair").getAttribute("aria-checked")).toBe("true");
+  expect(byId("rating-Poor").getAttribute("aria-checked")).toBe("false");
+});
 
 type Row = { id: string };
 const cols = (onAct: (id: string) => void, extra?: (r: Row) => React.ReactNode): Col<Row>[] => [

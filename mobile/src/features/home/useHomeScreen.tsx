@@ -1,3 +1,4 @@
+import { incomingTile } from "../submissions/queueCounts";
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import * as React from "react";
 import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
@@ -259,16 +260,16 @@ export function useHomeScreen() {
   // a glance whether there's fresh work in the queue. Uses the tiny
   // `/api/admin/submissions/counts` endpoint (no submission payload)
   // so it's safe to refresh on every focus.
-  const [incomingCount, setIncomingCount] = useState<number | null>(null);
+  const [incoming, setIncoming] = useState<{ count: number; partial: boolean } | null>(null);
   const loadIncomingCount = useCallback(async () => {
     if (user?.role !== "admin") {
-      setIncomingCount(null);
+      setIncoming(null);
       return;
     }
     try {
       const r = await apiFetch("/api/admin/submissions/counts");
       const n = (r as any)?.counts?.incoming;
-      if (typeof n === "number") setIncomingCount(n);
+      if (typeof n === "number") setIncoming({ count: n, partial: r.counts_truncated === true });
     } catch { /* silent-ok: apiFetch reports a failed request; the tile falls back to its base hint */ }
   }, [user?.role]);
   useFocusEffect(useCallback(() => { loadIncomingCount(); }, [loadIncomingCount]));
@@ -337,15 +338,10 @@ export function useHomeScreen() {
         {
           key: "submissions",
           label: "Submissions",
-          hint: incomingCount != null && incomingCount > 0
-            ? `${incomingCount} incoming · tap to review`
-            : incomingCount === 0
-              ? "No incoming submissions"
-              : "Incoming · priced · archived",
+          ...incomingTile(incoming?.count ?? null, incoming?.partial ?? false),
           icon: "car-sport",
           to: "/(app)/submissions",
           tint: "#A78BFA",
-          badge: incomingCount && incomingCount > 0 ? String(incomingCount) : undefined,
         },
         { key: "vin-reports", label: "VIN Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text", to: "/(app)/vin-reports", tint: "#22C55E" },
         // Partner API — Kredo & other resellers. Manage API keys,
@@ -440,8 +436,7 @@ export function useHomeScreen() {
     coversAvailable,
     setCoversAvailable,
     loadCoversAvailable,
-    incomingCount,
-    setIncomingCount,
+    incomingPartial: incoming?.partial === true,
     loadIncomingCount,
     activeAds,
     setActiveAds,

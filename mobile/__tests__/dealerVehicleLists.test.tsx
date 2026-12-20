@@ -8,7 +8,7 @@ import { SubmissionsRedesign } from "@/src/redesign/submissions/SubmissionsRedes
 import { card } from "@/src/redesign/submissions/board";
 
 const mockPush = jest.fn();
-let mockCut = false;
+const mockNext = jest.fn();
 let mockDesk = false;
 const mockCards = [
   card({ id: "open", reference: "TA-1", year_registered: 2022, make_name: "Ford", model_name: "Ranger 2016 ON",
@@ -21,7 +21,15 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockDesk, nativeApp: () => false }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/utils/useScreenPerformance", () => ({ useScreenPerformance: () => {} }));
-jest.mock("@/src/redesign/submissions/useBoard", () => ({ useBoard: () => ({ cards: mockCards, hasData: true, q: "", cut: mockCut }) }));
+jest.mock("@/src/redesign/useScopeKey", () => ({ useScopeKey: () => "u" }));
+jest.mock("@/src/redesign/submissions/useBoard", () => ({
+  useBoard: (filter: string, sort?: { key: string; dir: number }) => {
+    const cards = mockCards.filter(c => filter === "all" || c.status === filter);
+    if (sort?.key === "top") cards.sort((a, b) => ((a.topValue ?? 0) - (b.topValue ?? 0)) * sort.dir);
+    if (sort?.key === "covers") cards.sort((a, b) => (a.covers - b.covers) * sort.dir);
+    return { cards, hasData: true, q: "", total: 100, offset: 0, limit: 40, more: mockNext };
+  },
+}));
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -31,13 +39,14 @@ beforeEach(() => {
 afterEach(() => { jest.useRealTimers(); });
 
 describe("Dealer vehicle lists", () => {
-  it.each([[true, "Valuation History"], [false, "History"]])("a shortened list names History as its own menu does (desktop: %s)", async (desk, name) => {
+  it.each([true, false])("shows page controls on either layout (desktop: %s)", async desk => {
     mockDesk = desk;
-    mockCut = true;
-    try {
-      await render(<SubmissionsRedesign />);
-      expect(screen.getByTestId("subs-cut")).toHaveTextContent(`Only your newest cars are listed. Older ones are in ${name}.`);
-    } finally { mockCut = false; }
+    mockNext.mockClear();
+    await render(<SubmissionsRedesign />);
+    expect(screen.getByText("1–40 of 100")).toBeTruthy();
+    expect(screen.getByTestId("subs-previous")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("subs-more"));
+    expect(mockNext).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the vehicle, source, covers, deadline and status in sortable desktop columns", async () => {

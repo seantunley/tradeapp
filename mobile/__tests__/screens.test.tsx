@@ -28,6 +28,11 @@ jest.mock("@/src/api", () => ({
   buildAssetUrl: (p: string) => p,
   openAuthedPdf: jest.fn(),
   apiFetch: jest.fn(async (path: string) => {
+    if (path === "/api/vehicle-page")
+      return {
+        submissions: [SUB], total: 1, limit: 40, offset: 0, next_offset: null, change_version: "v1",
+        facets: { all: 1, progress: 1, done: 0, nodeal: 0, check: 0 },
+      };
     if (/^\/api\/submissions\/sub-1(\?|$)/.test(path)) return { submission: SUB };
     if (path.startsWith("/api/submissions/my") || path.startsWith("/api/admin/submissions"))
       return { submissions: [SUB], items: [SUB], total: 1, counts: {} };
@@ -83,6 +88,8 @@ describe.each([
     const Screen = load();
     await render(<Screen />);
     await waitFor(() => expect(screen.toJSON()).toBeTruthy());
+    if (user.role === "dealer" && _name === "submissions")
+      expect(await screen.findAllByText(/Corolla/i)).not.toHaveLength(0);
   });
 
   test("vehicle detail shows the vehicle", async () => {
