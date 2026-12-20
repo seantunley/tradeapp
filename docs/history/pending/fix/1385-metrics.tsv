@@ -1,0 +1,3 @@
+docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Document independent Home totals, bounded previews and the direct analytics limits (#1385). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Show exact Home counters with labelled previews and scoped fallback behaviour (#1385). |
+docs/modules/capacity.md	| 2026-12-20 | {version} | Record the active-stock query plan and Home transfer measurements (#1385). |

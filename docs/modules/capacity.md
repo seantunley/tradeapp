@@ -6,7 +6,15 @@ This is the implementation contract for #1304. All new distributed services are 
 
 ### Phone first response (#1312)
 
-For the Home dashboard, [the page query](../../backend/core/cover_browse.py) reads the first 40 ordered keys and at most one more to detect truncation. This bounds the result sent to the API. Waiting can still scan the live pool. The dashboard drops media after the indexed status predicate to avoid repeatedly decompressing the same record. Ordinary Give Cover keeps its earlier historical rejection and its full filter calculations.
+For the Home dashboard, [the page query](../../backend/core/cover_browse.py) reads the first 40 ordered keys. The ordinary window uses one extra key to detect truncation. The Waiting window with `totals=1` counts the eligible keys independently of the preview. Both paths reject historical records early. Small uncompressed rows skip media removal inside PostgreSQL. Other rows are compacted before repeated field reads. Only keys, aggregates and authorised card fields leave the database.
+
+### Active stock and Home totals (#1385)
+
+Waiting keeps the materialised eligible keys for exact facets and inlines the matching subset for pagination. Canonical timestamps retain PostgreSQL validity checks. Filter values and visibility are resolved on each request. There is no new shared cache or index.
+
+Local in-process tests used 20,001 synthetic pending vehicles, 6,666 owned and 13,335 eligible to cover. In a development comparison the median of four warm requests for the personalised 40-card page changed from 243 to 214 ms at 16,625 decoded JSON bytes. A PostgreSQL plan with buffer counts showed 13,335 eligible rows and 3,310 shared buffer hits in both builds. The second materialised subset disappeared. The query still processes the whole eligible set. These timings vary with host load and do not establish hosted capacity.
+
+The owner preview changed from 1,000 rows and 335,769 bytes to 40 rows and 13,564 bytes, with the full count available. Counting all open vehicles can increase database work relative to the old capped list. [Home tests](../../backend/tests_docstore/test_home_analytics.py) also check 6,600 scoped vehicles and 13,200 placements in a 20,000-vehicle fixture. Existing version and scope checks on [shared rollups](../../backend/services/home_rollups.py) remain in force.
 
 Measure both the active pool and a mostly expired pool. Compare the ordered IDs, truncation, compressed bytes and time with the ordinary window. [Route tests](../../backend/tests_docstore/test_give_cover_lists.py) also check the detail fields and authorisation. Remove the two dashboard query flags from the client to revert to ordinary windows. No cache or migration is required.
 
