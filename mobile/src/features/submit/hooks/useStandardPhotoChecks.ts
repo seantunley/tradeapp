@@ -137,13 +137,27 @@ export function useStandardPhotoChecks(formEpoch: { current: number }, photos: R
     void pump();
   };
 
+  // A gallery replacement must invalidate a pending camera verdict even when the bytes are identical.
+  const replaceUnchecked = (key: PhotoKey, uri: string) => {
+    const pending = jobs.current.get(key);
+    jobs.current.delete(key);
+    pending?.controller.abort();
+    latestPhotos.current = { ...latestPhotos.current, [key]: uri };
+    setChecks(previous => {
+      if (!previous[key]) return previous;
+      const next = { ...previous };
+      delete next[key];
+      return next;
+    });
+  };
+
   const photoCheckFor = (key: PhotoKey): PhotoCheck | undefined => {
     const uri = photos[key] || "";
     const result = checks[key];
     if (result?.uri === uri && result.epoch === formEpoch.current && result.generation === authGeneration()) return result;
-    if (duplicatePhoto(photos, key, uri)) return { uri, status: "duplicate", message: duplicateMessage };
+    // Only the live camera queue checks for duplicates. Restored and uploaded slots need no verdict.
     return undefined;
   };
   const hasPending = () => [...jobs.current.values()].some(owns);
-  return { capture, photoCheckFor, hasPending };
+  return { capture, replaceUnchecked, photoCheckFor, hasPending };
 }

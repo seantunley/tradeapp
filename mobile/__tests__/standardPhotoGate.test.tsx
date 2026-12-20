@@ -94,6 +94,25 @@ describe("standard vehicle candidate gate", () => {
     expect(h.accept).toHaveBeenCalledTimes(1);
     expect(h.result.current.hasPending()).toBe(false);
   });
+  it("a gallery replacement clears the pending camera result and permits identical uploads", async () => {
+    let finish!: (v: unknown) => void;
+    let began!: () => void;
+    const started = new Promise<void>(r => { began = r; });
+    mockApi.mockImplementation(() => { began(); return new Promise(r => { finish = r; }); });
+    const h = await setup();
+    await act(async () => { h.capture(); await started; });
+    await act(async () => {
+      h.result.current.replaceUnchecked("front", candidate);
+      h.result.current.replaceUnchecked("rear", candidate);
+      h.result.current.setAccepted({ ...photos, front: candidate, rear: candidate });
+    });
+    expect(h.result.current.hasPending()).toBe(false);
+    await act(async () => { finish({ status: "ok", issues: [] }); });
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(mockApi).toHaveBeenCalledTimes(1);
+    expect(h.result.current.photoCheckFor("front")).toBeUndefined();
+    expect(h.result.current.photoCheckFor("rear")).toBeUndefined();
+  });
   it("discards a late response after auth changes", async () => {
     let finish!: (v: unknown) => void;
     let began!: () => void;

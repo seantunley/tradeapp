@@ -20,7 +20,7 @@ export const INSPECTION_STAGES = [
   { title: "Tyres & rims", instruction: "Check each tyre and rim separately. For tyres, record whether replacement is needed; do not request a tread measurement." },
   { title: "Mechanical", instruction: "Record observed symptoms in suspension, gearbox, drivetrain, engine, electrical and brakes. Do not certify untested systems." },
   { title: "Detailing", instruction: "Record any cleaning or detailing needed and known repair costs." },
-  { title: "Photos", instruction: "Capture all six required views. Keep each photograph landscape, clear and well lit." },
+  { title: "Photos", instruction: "Add all six required views. Take new photos in landscape. Gallery photos can be in any orientation." },
 ] as const;
 
 const ids = new Set(PANELS.map(([id]) => id));
