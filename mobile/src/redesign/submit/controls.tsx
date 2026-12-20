@@ -10,7 +10,7 @@ import WheelPicker from "@/src/components/WheelPicker";
 import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
 import { C, CONTROL, radius, useDesk } from "../tokens";
-import { Chip, Chips, Labelled, Seg } from "../ui";
+import { Chip, Chips, FieldInfo, Labelled, Seg } from "../ui";
 
 /** `.field`: a 14 sand label over its control. A Field inside is named by the label. */
 export function Box({ label, children, style }: { label: string; children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -19,6 +19,7 @@ export function Box({ label, children, style }: { label: string; children: React
 
 type SelectProps<T extends string | number> = {
   leadingIcon?: React.ReactNode;
+  controlRef?: (control: View | HTMLSelectElement | null) => void;
   value: T | null; options: T[]; onChange: (v: T) => void; title: string; placeholder?: string; disabled?: boolean; testID?: string;
 };
 
@@ -26,19 +27,22 @@ type SelectProps<T extends string | number> = {
 const CHEVRON = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23C7B9A6' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") right 14px center no-repeat`;
 
 /** `.input select`: a browser select on the web; a bottom-sheet wheel on the phone. 52 high (44 on desktop). */
-export function Select<T extends string | number>({ value, options, onChange, title, placeholder = "", disabled, testID, leadingIcon }: SelectProps<T>) {
+export function Select<T extends string | number>({ value, options, onChange, title, placeholder = "", disabled, testID, leadingIcon, controlRef }: SelectProps<T>) {
   const desk = useDesk();
+  const info = React.useContext(FieldInfo);
   const [open, setOpen] = useState(false);
   const [focus, setFocus] = useState(false);
   if (Platform.OS === "web") {
     const select = React.createElement(
       "select",
       {
-        value: value ?? "", disabled, "data-testid": testID, "aria-label": title,
+        value: value ?? "", disabled, "data-testid": testID, "aria-label": title, ref: controlRef,
+        "aria-required": info?.label.endsWith(" *") || undefined,
+        "aria-invalid": info?.error ? true : undefined, "aria-describedby": info?.noteId,
         onFocus: () => setFocus(true), onBlur: () => setFocus(false),
         onChange: (e: any) => { const o = options.find((x) => String(x) === e.target.value); if (o != null) onChange(o); },
         style: {
-          height: leadingIcon ? (desk ? 52 : 44) : desk ? 44 : 52, borderRadius: leadingIcon ? 9 : desk ? 10 : radius.field, border: `1.5px solid ${focus ? C.white : leadingIcon ? C.fog : C.mist}`,
+          height: leadingIcon ? (desk ? 52 : 44) : desk ? 44 : 52, borderRadius: leadingIcon ? 9 : desk ? 10 : radius.field, border: `1.5px solid ${focus ? C.white : info?.error ? C.red : leadingIcon ? C.fog : C.mist}`,
           background: `${CHEVRON}, ${C.ink}`, padding: leadingIcon ? "0 34px 0 43px" : "0 38px 0 14px", appearance: "none", WebkitAppearance: "none",
           color: C.white, fontFamily: body(400).fontFamily, fontSize: 16, width: "100%", minWidth: 0, outline: "none",
           colorScheme: "dark", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.6 : 1,
@@ -52,8 +56,9 @@ export function Select<T extends string | number>({ value, options, onChange, ti
   }
   return (
     <>
-      <Pressable onPress={() => !disabled && setOpen(true)} testID={testID} accessibilityRole="button" accessibilityLabel={title}
-        style={[s.select, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field }, leadingIcon ? { minHeight: 44, borderColor: C.fog, borderRadius: 9 } : null]}>
+      <Pressable ref={controlRef} onPress={() => !disabled && setOpen(true)} testID={testID} accessibilityRole="button"
+        accessibilityLabel={info?.label ?? title} accessibilityHint={info?.error} accessibilityValue={{ text: String(value ?? placeholder) }}
+        style={[s.select, { minHeight: desk ? 44 : 52, borderRadius: desk ? 10 : radius.field }, leadingIcon ? { minHeight: 44, borderColor: C.fog, borderRadius: 9 } : null, info?.error && { borderColor: C.red }]}>
         {leadingIcon}
         <Text numberOfLines={1} style={[TYPE.textMd, { flex: 1, color: value == null ? C.dusk : C.white }]}>{value ?? placeholder}</Text>
         {disabled ? null : <NavIcon name="down" size={16} color={C.sand} />}
@@ -96,9 +101,10 @@ export function RatingBlocks({ options, value, onChange, label, testID }: {
           style={({ pressed }) => ({
             flex: 1, minWidth: 0, minHeight: 48, borderRadius: CONTROL.radius, borderWidth: 1,
             borderColor: selected ? CONTROL.selected : CONTROL.edge, backgroundColor: selected ? CONTROL.selected : CONTROL.surface,
-            justifyContent: "center", alignItems: "center", paddingHorizontal: 3, paddingVertical: 9,
+            justifyContent: "center", alignItems: "center", paddingHorizontal: 3, paddingVertical: 12,
             opacity: pressed ? 0.8 : 1,
           })}>
+          {selected ? <View style={{ position: "absolute", top: 1, right: 3 }}><NavIcon name="check" size={11} color={CONTROL.selectedText} /></View> : null}
           <Text style={[body(600), { fontSize: 13, lineHeight: 17, textAlign: "center", color: selected ? CONTROL.selectedText : CONTROL.text }]}>
             {option}
           </Text>

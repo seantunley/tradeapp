@@ -1,6 +1,6 @@
 import { toUploadDataUrl } from "@/src/utils/photo";
 import { uploadInBackground } from "@/src/utils/photoUploads";
-import { vinProblem, vinUnknown } from "@/src/utils/vin";
+import { vehicleErrors } from "@/src/features/submit/vehicleErrors";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { authGeneration } from "@/src/context/authGeneration";
 import { Platform } from "react-native";
@@ -51,26 +51,17 @@ export async function pickImage(source?: PhotoSource): Promise<string | null> {
 
 export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker>) {
   const {
-    make,
     setMake,
-    fuelType,
     setFuelType,
-    yearOfProduction,
     setYearOfProduction,
-    transmission,
     setTransmission,
-    model,
     setModel,
-    derivative,
     setDerivative,
-    yearRegistered,
     setYearRegistered,
     setLicenseDisk,
     setLicenseDiskInfo,
     setLicenseDiskPhoto,
-    colour,
     setColour,
-    vin,
     setVin,
     setEngineNo,
     unseen,
@@ -89,7 +80,6 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setLastServiceMileage,
     photos,
     setPhotos,
-    mileage,
     setMileage,
     paintEvidence,
     setPaintEvidence,
@@ -112,14 +102,12 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
     setServicePlanStatus,
-    variantYearRange,
     setVariantYearRange,
     setError,
     clearDraft,
     setResubmitFromId,
     setResubmitFromRef,
     setResubmitDealershipId,
-    manualEntry,
     setManualEntry,
     bumpForm,
     formEpoch,
@@ -260,24 +248,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   /** The first problem in one part of the form: 1 vehicle, 2 service history, 3 condition and photos, 4 recon (the
    * redesigned Submit's four steps, #211). */
   const validateStep = (step: 1 | 2 | 3 | 4): string | null => {
-    if (step === 1) {
-      if (!make || !fuelType || !yearOfProduction || !transmission || !model || !derivative) return "Please complete all vehicle spec fields.";
-      if (!yearRegistered) return "Please choose year registered.";
-      // Kredo variant-range guard doesn't apply to free-text entries —
-      // they explicitly bypass the M&M catalogue so there's no manufacture
-      // range to compare against.
-      if (!manualEntry && variantYearRange && yearRegistered < variantYearRange.min) {
-        return `Registration year cannot be earlier than ${variantYearRange.min} — the first year this variant was built.`;
-      }
-      if (!mileage || isNaN(parseInt(mileage.replace(/,/g, "")))) return "Enter mileage.";
-      // A VIN typed wrong stops the dealer here; one not yet known (empty or TBC) doesn't (#456).
-      const badVin = vinProblem(vin);
-      if (badVin) return `Check the VIN. ${badVin}`;
-      // If no VIN from scan and no manual colour picked → force colour.
-      if (vinUnknown(vin) && !colour) return "Please pick a colour (or scan the license disc).";
-      return null;
-    }
-    if (step === 3 && standardChecks.hasPending()) return "Please wait for the vehicle photo checks to finish.";
+    if (step === 1) return Object.values(vehicleErrors(prev)).find(Boolean) ?? null;
     if (step === 3) for (const p of PHOTO_ORDER) if (!photos[p.key]) return `Photo missing: ${p.label}`;
     // Inspection-derived fields — skipped entirely when the dealer
     // toggled "Vehicle Unseen" (a desktop-only valuation request).

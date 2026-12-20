@@ -309,7 +309,7 @@ export function Callout({ lead, children, tone = "amber", style, testID }: { lea
 // ---------------------------------------------------------------- fields
 
 /** What a Labelled gives the Field inside it: its label, and the hint or error that describes it. */
-const FieldInfo = createContext<{ label: string; labelId: string; noteId?: string; error?: string } | null>(null);
+export const FieldInfo = createContext<{ label: string; labelId: string; noteId?: string; error?: string } | null>(null);
 
 /**
  * `.field` label (and hint): 14 sand above the control, 6 apart; an error turns the hint red. The Field inside is

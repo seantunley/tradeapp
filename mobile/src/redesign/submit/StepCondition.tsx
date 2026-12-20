@@ -2,6 +2,7 @@
 import React from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { useDialog } from "@/src/components/feedback/dialog";
 import { ACCIDENT_DAMAGE_OPTIONS, PAINT_QUALITY_OPTIONS, PHOTO_ORDER } from "@/src/features/submit/options";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -9,6 +10,7 @@ import { body, TYPE } from "../fonts";
 import { move, phoneMotion } from "../phoneMotion";
 import { NavIcon } from "../NavIcon";
 import { C, radius, useDesk } from "../tokens";
+import { Btn } from "../ui";
 import { Box, Grid, Pill, PillRow, Pills, RatingBlocks } from "./controls";
 import { PanelMap } from "./PanelMap";
 import { GuidedInspection } from "./GuidedInspection";
@@ -39,9 +41,25 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
     cosmetic: [vm.cosmeticRating, vm.setCosmeticRating], interior: [vm.interiorRating, vm.setInteriorRating],
     mechanical: [vm.mechanicalRating, vm.setMechanicalRating], history: [vm.historyRating, vm.setHistoryRating],
   };
-  const pickOverall = (word: string) => {
+  // Only a value suggested here is safe to replace. A saved score (even one matching a preset)
+  // may have been the dealer's deliberate choice. Do not infer authorship from the score alone.
+  const suggestions = React.useRef<Partial<Record<Area, number>>>({});
+  const pageDialog = useDialog();
+  const pickOverall = (word: string, reset = false) => {
     vm.setOverallCondition(word);
-    PRESET[word].forEach((p, i) => rating[AREAS[i][0]][1](PILL_SCORE[p]));
+    PRESET[word].forEach((p, i) => {
+      const key = AREAS[i][0];
+      const [current, set] = rating[key];
+      if (!reset && current != null && current !== suggestions.current[key]) return;
+      suggestions.current[key] = PILL_SCORE[p];
+      set(PILL_SCORE[p]);
+    });
+  };
+  const resetRatings = async () => {
+    const word = vm.overallCondition;
+    if (!word || !PRESET[word]) return;
+    if (await pageDialog.confirm({ title: "Reset all ratings?", message: `Replace all four ratings with the suggestions for ${word}?`,
+      confirmLabel: "Reset ratings", destructive: true })) pickOverall(word, true);
   };
   const animatePhotos = !desk && phoneMotion();
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
@@ -61,16 +79,23 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
             <RatingBlocks label="Overall condition" options={OVERALL.map(([word]) => word)}
               value={vm.overallCondition} onChange={pickOverall} testID="overall" />
             <Text style={[TYPE.textSm, { color: C.sand }]}>
-              {OVERALL.find(([w]) => w === vm.overallCondition)?.[1] ?? "Choose the one that fits best."}
+              {OVERALL.find(([w]) => w === vm.overallCondition)?.[1] ?? "Choose the one that fits best."} Overall suggests ratings below. Your changes and saved ratings stay in place.
             </Text>
           </Box>
           <Grid cols={two}>
             {AREAS.map(([key, label]) => (
               <Box key={key} label={label}>
-                <RatingBlocks label={label} options={PILLS} value={pillOf(rating[key][0])} onChange={(p) => rating[key][1](PILL_SCORE[p as PillName])} testID={`rate-${key}`} />
+                <RatingBlocks label={label} options={PILLS} value={pillOf(rating[key][0])} onChange={(p) => {
+                  delete suggestions.current[key];
+                  rating[key][1](PILL_SCORE[p as PillName]);
+                }} testID={`rate-${key}`} />
               </Box>
             ))}
           </Grid>
+          {vm.overallCondition && PRESET[vm.overallCondition] ? (
+            <Btn kind="link" label="Reset all ratings" testID="reset-ratings" onPress={resetRatings}
+              style={{ alignSelf: "flex-start", minHeight: 44 }} />
+          ) : null}
         </>
       )}
       <Box label={`Photos · ${taken} of 6 photos`} style={{ marginTop: 2 }}>
@@ -86,20 +111,19 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
                 {/* Tapping the slot opens the live camera on a phone and the file picker on a computer (#619). */}
                 <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, undefined, true) : vm.pickPhoto(key)} testID={`photo-${key}`} accessibilityRole="button"
                   accessibilityLabel={uri ? `${PHOTO_LABEL[key]} photo, tap to replace` : `Add the ${PHOTO_LABEL[key]} photo`}
-                  style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field },
+                  style={({ hovered }: any) => [s.shot, { borderRadius: desk ? 10 : radius.field }, touch ? s.touchShot : { aspectRatio: 4 / 3 },
                     uri ? { borderStyle: "solid", borderColor: phoneWeb ? C.green : C.white } : { borderColor: phoneWeb && check?.status === "checking" ? C.green : hovered ? C.sand : C.fog },
                     phoneWeb && { backgroundColor: "#1B2827" }]}>
                   {/* A taken photo shows itself under its name and a tick (owner, 5 December 2026); tap to replace it. */}
                   {animatePhotos ? <PhonePhoto uri={uri} slot={key} /> : uri ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} resizeMode="cover" testID={`photo-preview-${key}`} /> : null}
                   <NavIcon name={uri ? "check" : "plus"} size={22} color={uri ? (phoneWeb ? C.green : C.white) : C.sand} />
-                  <Text numberOfLines={1} style={[body(600), { fontSize: 12, lineHeight: 18, color: uri ? C.white : C.sand }]}>{PHOTO_LABEL[key]}</Text>
+                  <Text style={[body(600), { fontSize: 12, lineHeight: 18, textAlign: "center", color: uri ? C.white : C.sand }]}>{PHOTO_LABEL[key]}</Text>
                 </Pressable>
-                {/* The gallery, a smaller choice in the corner: a sibling of the slot, never inside it, so one tap
-                    never fires both. */}
+                {/* Separate full target so choosing a file never covers the camera or its label. */}
                 {touch ? (
                   <Pressable onPress={() => phoneWeb ? vm.pickPhoto(key, "gallery", true) : vm.pickPhoto(key, "gallery")} testID={`photo-gallery-${key}`} accessibilityRole="button"
-                    accessibilityLabel={`Choose the ${PHOTO_LABEL[key]} photo from your gallery`} hitSlop={8} style={s.gallery}>
-                    <NavIcon name="gallery" size={14} color={C.white} />
+                    accessibilityLabel={`Choose the ${PHOTO_LABEL[key]} photo from your gallery`} style={s.gallery}>
+                    <View style={s.galleryIcon}><NavIcon name="gallery" size={17} color={C.white} /></View>
                   </Pressable>
                 ) : null}
                 {check ? <Text testID={`photo-check-${key}`} accessibilityLiveRegion="polite" style={[TYPE.textSm, { color: check.status === "ok" ? C.green : check.status === "rejected" || check.status === "duplicate" ? C.red : check.status === "checking" ? C.sand : C.amber, marginTop: 5 }]}>{check.message}</Text> : null}
@@ -142,7 +166,9 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
 }
 
 const s = StyleSheet.create({
-  shot: { aspectRatio: 4 / 3, borderWidth: 1.5, borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 4, overflow: "hidden", paddingHorizontal: 4 },
-  gallery: { position: "absolute", top: 5, right: 5, width: 26, height: 26, borderRadius: 999, borderWidth: 1, borderColor: C.mist,
+  shot: { borderWidth: 1.5, borderStyle: "dashed", alignItems: "center", justifyContent: "center", gap: 4, overflow: "hidden", paddingHorizontal: 4 },
+  touchShot: { paddingTop: 44, paddingBottom: 8, minHeight: 100 },
+  gallery: { position: "absolute", top: 0, right: 0, width: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  galleryIcon: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.mist,
     backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
 });

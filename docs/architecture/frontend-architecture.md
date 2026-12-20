@@ -1082,7 +1082,15 @@ The full desktop Give Cover detail places the source wordmark or estimate/unavai
 
 ### Condition rating blocks (#1375)
 
-The vehicle loading condition step uses four equal non-wrapping blocks for Overall condition and each area, with a mint selected state. Area ratings support Poor (3), Fair (6), Good (9), and Excellent (10); stored 7–9 remain Good and 10 is Excellent. The Overall Excellent preset sets all four areas to 10. Other presets and existing saved scores are unchanged; the condition editor uses the same area rating blocks and preserves stored scores on unchanged bands. No new data fields, dependencies or requests.
+The vehicle loading condition step uses four equal non-wrapping blocks for Overall condition and each area, with a mint selected state and a tick. Area ratings support Poor (3), Fair (6), Good (9), and Excellent (10). Stored 7–9 remain Good and 10 is Excellent. Overall Excellent suggests 10 in each area. The condition editor uses the same area rating blocks and preserves stored scores on unchanged bands.
+
+### Inspection corrections and phone review (#1385)
+
+[StepCondition](../../mobile/src/redesign/submit/StepCondition.tsx) updates empty areas and suggestions from the current visit only. Tapping a rating protects it even if it matches the suggestion. Reopening the step or loading a draft treats all existing scores as deliberate. Reset all ratings replaces them with the current preset after confirmation. The gallery targets on standard and part photos are 44 pixels across, separate from the camera label.
+
+[Vehicle checks](../../mobile/src/features/submit/vehicleErrors.ts) supply the same ordered errors to the submission guard and [vehicle controls](../../mobile/src/redesign/submit/StepVehicle.tsx). Continue and final submission mark every invalid vehicle field and focus the first. Correcting a value clears its message without moving focus. A typed year needs four digits, registration is limited to 20 characters and the existing VIN and catalogue checks still apply.
+
+On a phone, [PhoneReview](../../mobile/src/redesign/submit/Frame.tsx) recaps vehicle identity, mileage, service, ratings and photo count directly on the last step. An unseen vehicle shows inspection pending and the photo count, without hidden answers. Edit returns to the relevant step. The forward button validates that step and returns to review. Submission still checks every step. No new requests, stored fields or dependencies. Regression tests cover [manual and resumed ratings](../../mobile/__tests__/conditionQuestionGrouping.test.tsx), [vehicle feedback](../../mobile/__tests__/redesignVinRaw.test.tsx) and [phone edits](../../mobile/__tests__/nativeCapture.test.tsx).
 
 
 ### Simplified tyre entry (#1377)
