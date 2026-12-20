@@ -110,6 +110,10 @@ identity header chooses a budget key. An invalid download grant is refused
 before any allowance is charged. An admitted request still requires the route's
 ordinary role and object authorization.
 
+The [session dependency](../../backend/core/auth.py) treats `POST /api/vehicle-page` as a read before group resolution.
+An authorised manager can page across their live dealerships in All mode. Selecting one dealership limits the page to
+that dealership and the same personal legacy rows as My Valuations. Other POSTs retain the write rule.
+
 In cookie mode [the middleware](../../backend/core/session_cookie.py) selects exactly the cookie named by the browser
 request before normal identity checks. The selector has no dealership authority. [api.ts](../../mobile/src/api.ts) sends
 the family and acting dealership for this transport as it does for a bearer. A dealership switch changes the local

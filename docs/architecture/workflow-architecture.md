@@ -270,6 +270,12 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 
 ### Opening dealer lists (#914)
 
+The [Home dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) distinguishes exact
+numbers from the records available to inspect. Short previews link to My Valuations or Give
+Cover. The server checks membership again when loading preview cards. A changed membership
+invalidates the exact counts for that read. The dashboard records its read time in SAST and
+retains the existing sign-in and acting dealership boundaries during refresh.
+
 [Worklist selection](../../backend/core/dealer_worklist.py) counts the newest eligible window by outcome. A true deal status means Deal Done and false means No Deal Done. All other values mean In Progress. A declined valuation still in progress also appears under Check valuation. This extra count overlaps In Progress. The count of all vehicles excludes retracted cars. Only the selected page goes through image projection and cover enrichment.
 
 My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.
@@ -644,6 +650,10 @@ Test a fresh visit and a later page. Open a row as soon as its thumbnail appears
 ## Reading paged worklists (#1304)
 
 First visits mark the Waiting baseline once. Following pages preserve it. New work, previous offers and declines are rechecked before returning each card. A saved item outside the current page can be requested separately. Committed writes publish scoped change signals after releasing the transaction connection. A failed publish cannot undo a dealer action and the minute version boundary forces a refresh.
+
+## Finding older valuations (#1385)
+
+The [dealer selector](../../backend/core/vehicle_page.py) counts records matching the dealership scope, search and timeframe before applying the selected outcome. A declined valuation with no decision still belongs to In Progress and Check valuation. Retracted originals stay out of both lists. A pending vehicle remains in My Valuations regardless of age. Priced and declined vehicles leave that list after their archive deadline, including any relist extension. History retains archived cars. The [route](../../backend/routes/submissions.py) rechecks scope for the selected IDs and resolves legacy registrations using the same rules as My Valuations.
 
 ## Revision history
 

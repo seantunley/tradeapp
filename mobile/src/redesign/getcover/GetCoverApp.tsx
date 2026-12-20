@@ -114,7 +114,7 @@ export function GetCoverApp() {
             <NavIcon name="chevron" size={16} color={C.sky} />
           </Pressable>
         </View>
-        {board.error || board.denied ? (
+        {board.error ? (
           <View style={p.row}>
             <Text role="alert" style={[p.small, p.grow]}>
               Couldn’t refresh valuations.

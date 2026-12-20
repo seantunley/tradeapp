@@ -468,6 +468,10 @@ The key cannot select a vehicle, redeem a photo or establish list freshness. Ses
 
 Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/cover/mine` for standing covers and `GET /api/cover/declined-submissions` (#1240). [The handlers](../../backend/routes/cover.py) apply it to the final authorised rows after the image checks. A match suppresses only `thumbnail`. Visits, viewed flags, prices and list versions still come from each read. History (`all=1`) remains unchanged.
 
+### Private vehicle search (#1385)
+
+`POST /api/vehicle-page` is a dealer-only read. Deploy the [route](../../backend/routes/submissions.py) before the new app. Keep the existing GET contracts below for older clients. The [body](../../backend/core/vehicle_page.py) takes `history` (default false), literal `q` (up to 160 characters), inclusive `start`, exclusive `end`, `outcome`, `sort`, `direction` (1 or −1), a nonnegative `offset` and `export`. Normal pages return up to 40 submissions, `limit`, `offset`, `next_offset`, `facets`, `total` and `change_version`. History export pages return up to 500 rows with only CSV inputs and IDs. Invalid sort, outcome, length or offset returns 422. The optional thumbnail header applies only to display rows.
+
 ### Paged worklists (#586)
 
 | Read | Worklist contract |
@@ -590,7 +594,12 @@ The response includes the pre-read `change_version`. Compare it with `dealer_ver
 `/api/changes` for the same session. It excludes queue and vehicle-view changes while retaining
 writes that affect the dealer's own submissions and covers.
 
-When dealer limits are exceeded, `partial` replaces the period and revision results.
+Both direct reads and shared rollups accept 20,000 scoped vehicle candidates. The direct
+placement budget is 25,000 and the rollup budget is 50,000. Both check at most 25,000
+revision candidates. The [metric reader](../../backend/services/home_analytics.py)
+projects fixed fields in PostgreSQL and rechecks visibility in the API. Unusual records
+fall back to the ordinary document reader. When dealer limits are exceeded, `partial`
+replaces the period and revision results.
 `revisions_partial` indicates a lower bound on confirmed changes. A null make list means the
 ranking cannot be established. See [route tests](../../backend/tests_docstore/test_home_analytics.py).
 
@@ -863,6 +872,22 @@ For the dealer’s own vehicles, [My Submissions](../../backend/routes/submissio
 [Cover routes](../../backend/routes/cover.py) accept `dashboard=1` on the first ordinary window for `GET /api/cover/submissions` with `worklist=1` and `GET /api/cover/mine`. The client asks for 40 rows. The existing maximum is 60. The compact response has `submissions`, `change_version` and `truncated`. It omits totals, continuation offsets, filter choices, pictures and saved selections. A truncated result is a lower bound. Personalised visits, searches, explicit sorts and subsequent windows keep the full protocol. Old clients omit the flag and old servers return a compatible superset.
 
 Both reads require cover-agent permission. Candidate selection precedes a fresh dealership, offer and deal check. The extra candidate is only a truncation signal. No rejected row is replaced or exposed. [Window tests](../../backend/tests_docstore/test_give_cover_lists.py) compare ordered rows with the ordinary responses and check that anonymous and non-agent access still fail.
+
+#### Scoped totals and previews (#1385)
+
+The optional `totals=1` flag on the plain owner dashboard returns `totals` and a preview of
+the 40 newest open vehicles plus up to 25 each for largest gaps, longest waits and imminent
+deadlines. IDs are deduplicated and checked again against the caller's scope. The counters
+cover all eligible vehicles. The fields are `mine`, `calls`, `hasCover`, `needsCover`,
+`mineDue`, `waiting`, `oldest` (milliseconds), `gaps` and `gapTotal` (rand). More than 20,000
+candidate records or uncertain offer totals restore the ordinary bounded contract.
+
+With `totals=1` the plain Waiting dashboard returns `available`, `viewed`, `unseen`,
+`queueDue` and `today` (SAST) under `totals`. Its query uses the same eligible stock for
+the counts and ordered keys. Views are limited to this user and visible dealerships.
+In either response `truncated` describes the rows. Missing or null totals mean that only
+the rows can be used. An unsuccessful membership recheck discards the aggregate.
+Filtered and personalised requests keep the existing contract.
 
 ## Sign-in and cover list reads (#1196)
 

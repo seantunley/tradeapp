@@ -1,5 +1,6 @@
 """Compact Home reads. Only aggregate make counts are ever shared across dealerships."""
 import asyncio
+import json
 from collections import Counter, defaultdict
 from datetime import timedelta
 from statistics import median
@@ -11,7 +12,7 @@ from core import scale_store
 from core.config import MAX_FEED_DAYS
 from core.cover_activity import PROJECTION
 from core.cover_versions import cover_time, latest_revision, valid_cover_price
-from core.deals import feed_days
+from core.deals import _dashboard_cover_totals, compute_bucket, feed_days
 from core.sast import in_sast
 from core.util import month_bounds
 
@@ -20,7 +21,7 @@ DATES = ("created_at", "submitted_at", "deal.sold_at", "deal.purchased_at", "dea
 CAR_FIELDS = {"_id": 0, **dict.fromkeys((*IDENTITY, *DATES, "deal.done", "deal.buyer.kind", "deal.auto_expired", "feed_days",
                                                "cover_relisted_at"), 1)}
 ELIGIBLE = {"retracted": {"$ne": True}, "status": {"$ne": "draft"}}
-CAR_LIMIT = 5000
+CAR_LIMIT = 20000
 COVER_LIMIT = 25000
 MAKE_LIMIT = 50000
 _make_cache = {}
@@ -206,8 +207,114 @@ async def dashboard_summary(db, scope, now, offset):
     return await read(db, scope, now, offset)
 
 
+async def _metric_cars(db, match, limit, *, owner=False):
+    """A bounded, scalar read. Recheck the exact scope even when SQL only narrowed it.
+
+    The generic projection walks every field of every object. Home knows these
+    fields up front and can extract them directly. Fall back to docstore for
+    unusual raw records or filters this projection cannot represent.
+    """
+    fields = {"id", "dealer_id", "dealership_id", "status", "retracted", "created_at",
+              "submitted_at", "cover_relisted_at", "feed_days"}
+    if owner:
+        fields.update(("priced_at", "declined_at", "dealer_offer_zar", "resubmit_in_progress"))
+    else:
+        fields.update(IDENTITY)
+    deal = {"done", "dealer_offer_zar"} if owner else {"done", "sold_at", "purchased_at", "updated_at", "auto_expired"}
+    projection = {**dict.fromkeys(fields, 1), **dict.fromkeys(("deal." + k for k in deal), 1), "_id": 0}
+    cars = db.submissions
+
+    async def ordinary():
+        return await cars.find(match, projection if owner else CAR_FIELDS).limit(limit).to_list(limit)
+
+    if not isinstance(cars, docstore.Collection) or not docstore._filter_paths(match) <= set(projection):
+        return await ordinary()
+    pool = await cars._conn_pool()
+    w = cars._where()
+    where = w.filter(match)
+    whole = docstore._read_whole_sql(cars._flags_tbl, w.args)
+    # Only fixed source field names enter this expression. Preserve the
+    # distinction between a cleared dealer offer and a missing one.
+    # Fixed-order scalars avoid repeating every field name in thousands of rows.
+    keys = sorted(fields)
+    cols = [f"doc->'{k}'" for k in keys]
+    nested = [f"'{k}', doc->'deal'->'{k}'" for k in sorted(deal)]
+    if owner:
+        cols.append("(doc->'deal' ? 'dealer_offer_zar')")
+        keys.append("offer_set")
+    else:
+        nested.append("'buyer', json_build_object('kind', doc #> '{deal,buyer,kind}')")
+    keys.append("deal")
+    cols.append(f"CASE WHEN doc ? 'deal' THEN json_strip_nulls(json_build_object({','.join(nested)})) END")
+    sql = f"""SELECT CASE WHEN {whole} THEN NULL ELSE
+                     json_build_array({','.join(cols)})::text END AS item
+                FROM {cars._tbl} WHERE {where or 'true'} LIMIT {w.arg(limit)}"""
+    async with docstore._acquire(pool) as conn:
+        rows = await conn.fetch(sql, *w.args)
+    exact = docstore._for_recheck(match)
+    out = []
+    for i, row in enumerate(rows):
+        if row["item"] is None:
+            return await ordinary()
+        if i and i % 512 == 0:
+            await asyncio.sleep(0)
+        car = {k: v for k, v in zip(keys, json.loads(row["item"]), strict=True) if v is not None}
+        if car.pop("offer_set", False):
+            car["deal"].setdefault("dealer_offer_zar", None)
+        if docstore._match(car, exact):
+            out.append(car)
+    if len(rows) == limit and len(out) < limit:
+        return await ordinary()
+    return out
+
+
+async def owner_totals(db, scope, now):
+    """Count the entire scoped open set independently of Home's detail preview."""
+    match = {"$and": [scope, {"retracted": {"$ne": True}, "deal.done": None}]}
+    candidates = await _metric_cars(db, match, CAR_LIMIT + 1, owner=True)
+    if len(candidates) > CAR_LIMIT:
+        return None
+    cars = [car for car in candidates if car.get("id") and compute_bucket(car) not in ("archived", "retracted")]
+    amounts = await _dashboard_cover_totals([car["id"] for car in cars]) if cars else {}
+    if amounts is None:
+        return None
+    result = dict(mine=len(cars), calls=0, hasCover=0, mineDue=0, waiting=0, gaps=0, gapTotal=0, oldest=0)
+    picks = {"gaps": [], "waiting": [], "mineDue": []}
+    day = timedelta(days=1)
+    for i, car in enumerate(cars):
+        if i and i % 512 == 0:
+            await asyncio.sleep(0)
+        sid = car["id"]
+        total, opened, top = amounts.get(sid, (0, 0, None))
+        if opened:
+            result["hasCover"] += 1
+            result["calls"] += car.get("status") == "priced"
+            offer = (car.get("deal") or {}).get("dealer_offer_zar", car.get("dealer_offer_zar"))
+            if type(offer) in (int, float) and type(top) in (int, float) and offer > top > 0:
+                picks["gaps"].append((top - offer, sid))
+                result["gapTotal"] += offer - top
+        if car.get("resubmit_in_progress") or (car.get("status") or "pending") not in ("pending", "priced"):
+            continue
+        start = _listed(car)
+        fed = _fed(car, start)
+        if not fed or (deadline := fed + timedelta(days=feed_days(car))) <= now:
+            continue
+        if deadline <= now + day:
+            picks["mineDue"].append((deadline, sid))
+        if not total and start and start <= now - day:
+            picks["waiting"].append((start, sid))
+            result["oldest"] = max(result["oldest"], int((now - start).total_seconds() * 1000))
+    result["needsCover"] = result["mine"] - result["hasCover"]
+    # The first screen and the most urgent follow-ups each have a bounded preview.
+    ids = [car["id"] for car in sorted(cars, key=lambda c: str(c.get("created_at") or ""), reverse=True)[:40]]
+    for key, items in picks.items():
+        result[key] = len(items)
+        ids.extend(sid for _, sid in sorted(items)[:25])
+    return result, list(dict.fromkeys(ids))
+
+
 async def _compute(db, scope, now, offset, *, expanded=False):
-    car_limit = 20000 if expanded else CAR_LIMIT
+    car_limit = CAR_LIMIT
     offer_limit = 50000 if expanded else COVER_LIMIT
     selected, prior = _periods(now, offset)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -222,8 +329,7 @@ async def _compute(db, scope, now, offset, *, expanded=False):
         candidates.extend({field: _window(earliest, now)} for field in DATES[:2])
 
     async def read_cars():
-        return await db.submissions.find({"$and": [scope, ELIGIBLE, {"$or": candidates}]},
-                                         CAR_FIELDS).limit(car_limit + 1).to_list(car_limit + 1)
+        return await _metric_cars(db, {"$and": [scope, ELIGIBLE, {"$or": candidates}]}, car_limit + 1)
 
     cars, makes = await home_reads(db, read_cars, lambda: _makes(db, today.replace(day=1), now + timedelta(microseconds=1)))
     cars = [car for car in cars if car.get("id")]

@@ -7,7 +7,7 @@ Audit trail (`audit_events`)
     partner API client, or the system task), what (collection, document id, the fields that changed with
     their old and new values, or the whole document for an insert or delete), when, and from where (request
     id, method, path, IP, user agent). Secrets are redacted and very long values truncated. Besides data
-    changes, every non-GET API request, every data export (PDF/CSV) and every refused request (401/403) is
+    changes, every API write, every data export (PDF/CSV) and every refused request (401/403) is
     recorded as an `api.request` event, so failed logins and access attempts are on the trail too. A refused
     request with no signed-in user is recorded once per address, method and status a minute; repeats are
     counted in the system log (#311).
@@ -42,7 +42,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import docstore
-from core import live_changes
+from core import live_changes, read_budget
 
 AUDIT_COLLECTION = docstore.AUDIT_COLLECTION
 SYSTEM_LOG_COLLECTION = "system_logs"
@@ -926,8 +926,10 @@ class GovernanceMiddleware:
         finally:
             try:
                 code = status["code"]
+                write = (scope["method"] not in ("GET", "HEAD", "OPTIONS")
+                         and not read_budget.vehicle_page_read(scope["method"], ctx["path"]))
                 if ctx["path"].startswith("/api") and ctx["path"] not in NOT_ON_REQUEST_TRAIL and (
-                        scope["method"] not in ("GET", "HEAD", "OPTIONS")
+                        write or scope.get("_vehicle_export")
                         or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)) and (
                         ctx["actor"] or not 400 <= code < 500
                         or _first_anonymous_refusal(ctx["ip"], scope["method"], code)):
