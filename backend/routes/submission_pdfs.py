@@ -22,6 +22,7 @@ from core import business_events, photo_store
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.db import db
+from core.cover_certificates import certificate_for
 from core.dealerships import _get_user_dealership_id
 from core.deals import compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
@@ -157,7 +158,6 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     raw = await coverable_car(user, sub_id, projection={**_DETAIL_FIELDS, "unseen": 1})
     if raw is None:
         raise HTTPException(404, "This vehicle isn't available in Give cover.")
-    from core.cover_certificates import certificate_for
     certificate = await certificate_for(user, raw)
     expired = False  # certificate_for refuses archived/concluded cars; no expired snapshot edition.
     raw = await current_ai_results(raw)
@@ -242,7 +242,6 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
         # Authorise a release against the live cover and write the sensitive download
         # audit durably. Never reuse an earlier signed download link or cached grant.
         from core.auth import reload_user
-        from core.cover_certificates import certificate_for
         from routes.cover import _DETAIL_FIELDS, coverable_car, require_pricing_agent
         fresh_user = await reload_user(current)
         await require_pricing_agent(fresh_user)
