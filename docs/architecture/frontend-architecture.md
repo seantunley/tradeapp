@@ -85,7 +85,7 @@ Give cover passes a version selector to `useScopedLoad` without enabling focus s
 
 ### Give cover loading and price entry (#1385)
 
-[Give cover](../../mobile/src/redesign/give/useGiveCover.ts) publishes each first page as it arrives. [The scoped loader](../../mobile/src/redesign/useScopedLoad.ts) lets a preview replace an earlier preview and keeps a completed snapshot during refresh. An unknown count displays a dash. A failed tab offers its own Retry, sharing the same scope, cancellation and access checks. Total network failure keeps the last loaded snapshot. A refusal with 401, 403 or 404 removes the entire snapshot.
+[Give cover](../../mobile/src/redesign/give/useGiveCover.ts) publishes each first page as it arrives. [The scoped loader](../../mobile/src/redesign/useScopedLoad.ts) lets a preview replace an earlier preview. An unknown count displays a dash. During initial loading, a failed tab offers its own Retry, preserving an unfinished Waiting visit. A refresh that loses any previously loaded tab keeps the last finished snapshot, including the personal order, saved cars, counts and visit baseline. Retry then refreshes the whole set. A refusal with 401, 403 or 404 removes the entire snapshot even after a transient error in another tab.
 
 In [phone detail](../../mobile/src/redesign/give/AppDetail.tsx), web focus and window or visual viewport resize events schedule a single layout check per frame. Only the focused price panel scrolls into view. If there is too little room for Review and the amount, the amount takes priority. Native scrolling keeps its keyboard insets. The phone renewal button has a minimum height of 44.
 

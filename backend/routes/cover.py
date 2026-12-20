@@ -649,7 +649,7 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     query = _open_for_cover_query(my_dealerships)
     # Previous / Next needs just the key and the fields for the final open_for_cover check.
     fields = {"_id": 0, "id": 1, "created_at": 1, "submitted_at": 1, "priced_at": 1, "status": 1,
-              "retracted": 1, "resubmit_in_progress": 1, "deal": 1, "cover_relisted_at": 1,
+              "retracted": 1, "resubmit_in_progress": 1, "deal.done": 1, "cover_relisted_at": 1,
               "feed_days": 1} if queue_only else _LIST_FIELDS
     if picks is not None:
         subs = await cover_picks.ranked_window(db, query, _LIST_FIELDS, picks, learned, WAITING_CAP + 1, current["id"],

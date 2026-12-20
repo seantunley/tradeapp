@@ -21,7 +21,7 @@ import { reloadGate } from "./reloadGate";
 import { useChangeWatch, type ChangeChannel } from "./useChangeWatch";
 
 /** `auto`: started by focus, the foreground or a change of user or dealership, not by the person (Retry, a reload). */
-export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (data: T) => void) => Promise<T>;
+export type Loader<T> = (signal: AbortSignal, auto: boolean, publishInitial: (data: T) => void, previous: T | null) => Promise<T>;
 
 /** `key`: what the loader asks for besides the user and dealership (a timeframe, a filter), so data loaded for one
  * question is never taken as the answer to another. */
@@ -41,6 +41,9 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
   const [state, setState] = useState<{ scope: string | null; data: T | null; error: string | null; preview?: boolean }>({ scope: null, data: null, error: null });
   const flight = useRef<AbortController | null>(null);
+  // Only a finished load for this same request can guide refresh handling. A pending poll may
+  // run immediately after a successful load, before the corresponding React render.
+  const finished = useRef<{ key: string; requestKey?: string; data: T } | null>(null);
   const loader = useRef({ load, key, versionOf });
   useEffect(() => { loader.current = { load, key, versionOf }; });
   const [gate] = useState(reloadGate);
@@ -55,6 +58,7 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
     if (auto && skipUnchanged && flight.current) return;
     const { load: fn, key: ask, versionOf: version } = loader.current;
     const k = `${scope}|${ask?.() ?? ""}`;
+    if (finished.current?.key !== k || finished.current.requestKey !== requestKey) finished.current = null;
     if (version && observed !== undefined) {
       // A slow first load must not be cancelled by the first poll. Compare once the read finishes.
       if (flight.current) { pendingChange.current = observed; return; }
@@ -80,9 +84,10 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
         // Successive parts of an initial load can arrive independently. Keep a completed result during refresh.
         setState(previous => previous.scope === scope && previous.data !== null && !previous.preview
           ? previous : { scope, data: partial, error: null, preview: true });
-      });
+      }, finished.current?.data ?? null);
       if (c.signal.aborted) return;
       owed.current = null;
+      finished.current = { key: k, requestKey, data };
       if (version || skipUnchanged) gate.loaded(k, (version ? version(data) : g?.v) ?? null);
       setState({ scope, data, error: null });
     };
@@ -95,6 +100,7 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
       owed.current = due && due.tries < MISSED_TRIES && (!e?.status || e.status >= 500)
         ? { version: due.version, tries: due.tries + 1 } : null;
       const denied = clearOnDenied && [401, 403, 404].includes(e?.status);
+      if (denied) finished.current = null;
       setState((s) => ({ scope, data: s.scope === scope && !denied ? s.data : null, error: e?.message || "Couldn't load" }));
     }).finally(() => {
       if (flight.current !== c) return;
@@ -103,7 +109,7 @@ export function useScopedLoad<T>(load: Loader<T>, { requestKey, channel = "versi
       pendingChange.current = undefined;
       if (!c.signal.aborted && pending !== undefined) refresh(false, pending);
     });
-  }, [scope, skipUnchanged, gate, clearOnDenied, channel]);
+  }, [scope, requestKey, skipUnchanged, gate, clearOnDenied, channel]);
 
   useFocusEffect(useCallback(() => {
     refresh(true);

@@ -31,7 +31,7 @@ function phonePreview() {
 }
 
 type TabResult = Awaited<ReturnType<typeof readDealerList>>;
-type Batch = { generation: number; desktop: boolean; started: number };
+type Batch = { generation: number; desktop: boolean; started: number; visit: boolean };
 type Results = Partial<Record<Tab, TabResult>>;
 
 function snapshotOf(batch: Batch, results: Results, failed: Tab[]) {
@@ -61,14 +61,16 @@ type Snapshot = ReturnType<typeof snapshotOf>;
 
 /** Publish each first page independently. Only a complete, matching set can skip a later change poll. */
 export async function loadGive(signal: AbortSignal, visit: boolean, desktop = false, publish?: (data: Snapshot) => void,
-  retry?: { previous: Snapshot; tab: Tab }) {
+  { previous, retryTab }: { previous?: Snapshot | null; retryTab?: Tab } = {}) {
   // A retry keeps the earlier start so a late answer cannot overwrite newer saved-car presses (#688).
-  const batch = { generation: authGeneration(), desktop, started: retry?.previous.started ?? Date.now() };
-  const results = { ...retry?.previous.results };
-  const failed = retry?.previous.failed.filter(k => k !== retry.tab) ?? [];
+  const retry = retryTab ? previous : null;
+  const batch = { generation: authGeneration(), desktop, visit, started: retry?.started ?? Date.now() };
+  const results = { ...retry?.results };
+  const failed = retry?.failed.filter(k => k !== retryTab) ?? [];
   const reads = TAB_LIST.filter(tab => !results[tab] && !failed.includes(tab));
   let remaining = reads.length;
   let waitingError: unknown;
+  let refreshError: unknown;
   await Promise.all(reads.map(async tab => {
     const visiting = tab === "waiting" && visit;
     const picture = visiting && !desktop && phonePreview() ? "&first_picture=1" : "";
@@ -80,10 +82,14 @@ export async function loadGive(signal: AbortSignal, visit: boolean, desktop = fa
       // A permission change invalidates the entire scoped snapshot, including any preview already shown.
       if (signal.aborted || batch.generation !== authGeneration() || [401, 403, 404].includes(e?.status)) throw e;
       if (tab === "waiting") waitingError = e;
+      if (previous?.generation === batch.generation && previous.results[tab]) refreshError = e || new Error("temporarily unavailable");
       failed.push(tab);
     }
     if (--remaining && Object.keys(results).length) publish?.(snapshotOf(batch, { ...results }, [...failed]));
   }));
+  // Wait for every sibling so a late refusal always clears the whole scope, even after a 503.
+  // Once loaded, no tab (including Waiting's saves and personal order) should disappear on refresh.
+  if (refreshError) throw refreshError;
   if (!Object.keys(results).length) throw waitingError; // full outage: keep the last complete load and show Retry
   return snapshotOf(batch, results, failed);
 }
@@ -98,7 +104,7 @@ export function useGiveCover() {
   }, []));
   // Skip matching poll notifications only. Focus must still record the visit and reread saved cars.
   const session = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
-  const { data: snapshot, error: listError, loading: listLoading, reload, retryWith } = useScopedLoad<Snapshot>((signal, visit, publish) => loadGive(signal, visit, desktop, publish), {
+  const { data: snapshot, error: listError, loading: listLoading, reload, retryWith } = useScopedLoad<Snapshot>((signal, visit, publish, previous) => loadGive(signal, visit, desktop, publish, { previous }), {
     requestKey: String(session), watch: true, clearOnDenied: true, versionOf: result => result.version,
   });
   // Even signing back in as the same user must discard pages and timers from the earlier session.
@@ -121,7 +127,8 @@ export function useGiveCover() {
   const awaiting = !!data && !failedTab && (!data.results[key] || (savedOnly && !source && TAB_LIST.some(t => !data.results[t])));
   const retry = () => {
     if (!data || !failedTab || listError || data.generation !== authGeneration()) return reload();
-    retryWith(signal => loadGive(signal, false, data.desktop, undefined, { previous: data, tab: failedTab }));
+    const visiting = data.batch.visit && !data.results.waiting && !data.failed.includes("waiting");
+    retryWith(signal => loadGive(signal, visiting, data.desktop, undefined, { previous: data, retryTab: failedTab }));
   };
   const remote = !!source;
   const order = orderFor(active, desktop, sort, manual);
@@ -131,7 +138,7 @@ export function useGiveCover() {
   const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, initial, focused, !!f.q.trim(), reload);
   const page = remote ? remoteList.page : undefined;
   const loading = listLoading || (!listError && (outdated || awaiting || (remote && !page && !remoteList.error)));
-  const error = listError ?? (failedTab ? "Try again in a moment" : !page ? remoteList.error ?? null : null);
+  const error = listError ?? (failedTab ? "temporarily unavailable" : !page ? remoteList.error ?? null : null);
   type Pages = { base: Snapshot; lists: Snapshot["lists"]; next: Snapshot["next"]; saved: GiveCar[] };
   const [pages, setPages] = useState<Pages | null>(null);
   const [pending, setPending] = useState<Snapshot | null>(null);

@@ -116,6 +116,61 @@ describe("whole-feed Give queries", () => {
     expect(mockReplies.map(reply => reply.path)).toEqual([waiting.path.replace("&visit=1", "")]);
   });
 
+  it("carries the unfinished Waiting visit through Retry on another tab", async () => {
+    const { result } = await renderHook(() => useGiveCover());
+    const [waiting, given, declined] = mockReplies.splice(0);
+    await act(async () => given.resolve(windowPage(["given"])));
+    await act(async () => declined.reject(new Error("Offline")));
+    await act(() => result.current.setTab("declined"));
+    await act(() => result.current.retry());
+    expect(mockReplies.map(reply => reply.path)).toEqual([waiting.path, declined.path]);
+    expect(waiting.path).toContain("visit=1");
+    await act(async () => { mockReplies.splice(0).forEach(r => r.resolve(windowPage([]))); });
+    await act(async () => waiting.resolve(windowPage(["stale"])));
+    expect(result.current.waitingCars).toEqual([]);
+  });
+
+  it.each(["given", "waiting"] as const)("preserves all three lists and personal settings after a %s refresh failure", async tab => {
+    const { result } = await openWindows();
+    await act(() => result.current.setTab(tab));
+    const initial = result.current;
+    await act(() => mockWatch("aa.cc"));
+    const [waiting, given, declined] = mockReplies.splice(0);
+    await act(async () => {
+      const lost = tab === "given" ? given : waiting;
+      lost.reject(Object.assign(new Error("Offline"), { status: 503 }));
+      (tab === "given" ? waiting : given).resolve(windowPage(["changed"]));
+    });
+    await act(async () => declined.resolve(windowPage(["changed"])));
+    expect(result.current.error).toBe("Offline");
+    expect(result.current.hasData).toBe(true);
+    expect(result.current.res).toEqual(initial.res);
+    expect(result.current.counts).toEqual(initial.counts);
+    expect(result.current.picks).toEqual({ toyota: 2 });
+    expect(result.current.lastVisit).toBe(baseline);
+    expect(result.current.savedCars.has("first")).toBe(true);
+    expect(result.current.savedN).toBe(initial.savedN);
+    expect(result.current.listedCar("hidden")).toBeTruthy();
+    await act(() => result.current.retry());
+    expect(mockReplies).toHaveLength(3);
+    await act(async () => { mockReplies.splice(0).forEach(r => r.resolve(windowPage(["back"]))); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.res.map(c => c.id)).toEqual(["back"]);
+  });
+
+  it("drops all retained lists if a refusal follows a transient failure during refresh", async () => {
+    const { result } = await openWindows();
+    await act(() => result.current.reload());
+    const [waiting, given, declined] = mockReplies.splice(0);
+    await act(async () => given.reject(Object.assign(new Error("Offline"), { status: 503 })));
+    await act(async () => waiting.resolve(windowPage(["other"])));
+    await act(async () => declined.reject(Object.assign(new Error("No access"), { status: 403 })));
+    expect(result.current.error).toBe("No access");
+    expect(result.current.res).toEqual([]);
+    expect(result.current.savedN).toBe(0);
+    expect(result.current.hasData).toBe(false);
+  });
+
   it("discards an early page on a late permission refusal", async () => {
     const { result } = await renderHook(() => useGiveCover());
     const [waiting, given, declined] = mockReplies.splice(0);
