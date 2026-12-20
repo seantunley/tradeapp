@@ -63,8 +63,11 @@ jest.mock("@/src/redesign/trading-desk/access", () => ({ useTradingDeskAccess: (
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/redesign/useScopedLoad", () => ({
-  useScopedLoad: (fn: Function) => ({
-    data: fn.name === "loadDrafts" ? [{ id: "draft", label: "Hilux", data: { wizard_step: 3 } }] : mockCars,
+  useScopedLoad: (fn: Function, options?: { requestKey?: string }) => ({
+    // Get cover uses loadDrafts directly. Saved drafts supplies an anonymous loader keyed by its cursor.
+    data: fn.name === "loadDrafts" || options?.requestKey === ""
+      ? { rows: [{ id: "draft", label: "Hilux", data: { wizard_step: 3 } }], cursor: "", next: null }
+      : mockCars,
     reload: mockReload,
   }),
 }));
@@ -113,12 +116,16 @@ beforeEach(() => {
         ? { submission: demo("one"), cover_revision: 7, can_place_cover: true }
         : {},
     );
+  const lists = {
+    waiting: [demo("one"), demo("two")],
+    given: [{ ...demo("given"), my_cover: { price_zar: 240000 } }],
+    declined: [],
+  };
   mockCars = {
-    lists: {
-      waiting: [demo("one"), demo("two")],
-      given: [{ ...demo("given"), my_cover: { price_zar: 240000 } }],
-      declined: [],
-    },
+    lists,
+    results: Object.fromEntries(Object.entries(lists).map(([tab, submissions]) => [tab, { submissions }])),
+    failed: [],
+    windows: {},
     saved: ["two", "given"],
     cut: {},
     started: 0,

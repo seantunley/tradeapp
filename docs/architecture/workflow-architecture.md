@@ -105,7 +105,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Legacy dealer's first dealership | start-up, or a dealer request with no home | dealerships, users; bound ID numbers re-sealed in the linking write, matched on their ciphertext (#363) |
 | Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
 | Dealer permissions | PATCH /admin/users/{id}/permissions | users; stored flags read FOR UPDATE in the write transaction, so overlapping changes merge (#1085) |
-| Draft save | POST /drafts | submission_drafts, scoped media |
+| Draft save | POST /drafts or POST /drafts/checkpoint | submission_drafts, scoped media |
 | Stage photo | POST /photo-uploads | photo_uploads, blob claim |
 | Submit | POST /submissions | submissions, media; unique idempotency |
 | Resubmit | POST /submissions/{id}/resubmit | old/new version, claim and retraction |
@@ -118,6 +118,12 @@ Paths relative to /api; each route must apply its own authorization.
 | Return | POST /submissions/{id}/untransfer-from-stock | stock and submission |
 | Mark sold | POST /stock/{id}/mark-sold | sale fields |
 | Admin delete | DELETE /admin/submissions/{id} | trash, related records, audit |
+
+### Interrupted valuation (#1385)
+
+The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). If the first response is lost, a retry with the same dealer-scoped create key applies the latest form to the original untouched revision. A row edited since creation or moved to trash returns 409. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
+
+Generated titles follow vehicle details and include a registration or masked VIN suffix where available. An explicit custom label stays fixed. [API tests](../../backend/tests_docstore/test_draft_checkpoint.py) exercise ownership, repeated creates, stale updates and deletes, media reuse, tied page boundaries and labels.
 
 ### Dealer worklist and access decisions (#990)
 
@@ -267,6 +273,12 @@ A renewal never repeats an earlier price change, and a cover without a usable st
 ## 5. Historical cover, negotiation and deal outcome invariants
 
 ### Opening dealer lists (#914)
+
+The [Home dashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) distinguishes exact
+numbers from the records available to inspect. Short previews link to My Valuations or Give
+Cover. The server checks membership again when loading preview cards. A changed membership
+invalidates the exact counts for that read. The dashboard records its read time in SAST and
+retains the existing sign-in and acting dealership boundaries during refresh.
 
 [Worklist selection](../../backend/core/dealer_worklist.py) counts the newest eligible window by outcome. A true deal status means Deal Done and false means No Deal Done. All other values mean In Progress. A declined valuation still in progress also appears under Check valuation. This extra count overlaps In Progress. The count of all vehicles excludes retracted cars. Only the selected page goes through image projection and cover enrichment.
 
@@ -547,6 +559,10 @@ flowchart TD
 
 The page never shows ownership details, covers or offers. A cover given after signing in is an ordinary cover: the sharing dealership sees it and can sell to that dealer, as with any other cover.
 
+### Previous and Next on a direct Give cover link (#1385)
+
+The route reads the requested car independently of the navigation queue. The queue returns IDs only, with the same dealership exclusions, open feed window, personal declines and existing cover checks as the standalone list. Cars needing a new price come first. An unavailable queue leaves the requested detail usable. The in-feed phone view keeps its own filtered order.
+
 ## Admin looking at one car (#1126, in review)
 
 ```mermaid
@@ -642,6 +658,10 @@ Test a fresh visit and a later page. Open a row as soon as its thumbnail appears
 ## Reading paged worklists (#1304)
 
 First visits mark the Waiting baseline once. Following pages preserve it. New work, previous offers and declines are rechecked before returning each card. A saved item outside the current page can be requested separately. Committed writes publish scoped change signals after releasing the transaction connection. A failed publish cannot undo a dealer action and the minute version boundary forces a refresh.
+
+## Finding older valuations (#1385)
+
+The [dealer selector](../../backend/core/vehicle_page.py) counts records matching the dealership scope, search and timeframe before applying the selected outcome. A declined valuation with no decision still belongs to In Progress and Check valuation. Retracted originals stay out of both lists. A pending vehicle remains in My Valuations regardless of age. Priced and declined vehicles leave that list after their archive deadline, including any relist extension. History retains archived cars. The [route](../../backend/routes/submissions.py) rechecks scope for the selected IDs and resolves legacy registrations using the same rules as My Valuations.
 
 ## Revision history
 

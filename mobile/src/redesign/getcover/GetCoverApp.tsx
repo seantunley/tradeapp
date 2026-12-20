@@ -42,7 +42,7 @@ export function GetCoverApp() {
   const board = useBoard("progress");
   // A shared, in-flight Home read may include completed valuations.
   const current = board.cards.filter((c) => c.status === "progress").slice(0, 3);
-  const count = drafts.data?.length;
+  const count = drafts.data?.rows.length;
   return (
     <Page head={false} style={p.page} testID="get-cover">
       <Text accessibilityRole="header" style={p.title}>
@@ -93,7 +93,7 @@ export function GetCoverApp() {
             <NavIcon name="edit" size={18} color={C.white} />
             <Text style={[p.label, p.grow]}>Saved drafts</Text>
             <Text style={p.meta}>
-              {drafts.error ? "Retry" : count == null ? "…" : `${count} draft${count === 1 ? "" : "s"}`}
+              {drafts.error ? "Retry" : count == null ? "…" : `${count}${drafts.data?.next ? "+" : ""} draft${count === 1 ? "" : "s"}`}
             </Text>
             <NavIcon name="chevron" size={17} color={C.paper} />
           </View>
@@ -114,7 +114,7 @@ export function GetCoverApp() {
             <NavIcon name="chevron" size={16} color={C.sky} />
           </Pressable>
         </View>
-        {board.error || board.denied ? (
+        {board.error ? (
           <View style={p.row}>
             <Text role="alert" style={[p.small, p.grow]}>
               Couldn’t refresh valuations.

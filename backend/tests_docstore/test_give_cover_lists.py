@@ -82,6 +82,40 @@ def test_give_cover_reuses_only_matching_authorised_thumbnails(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_standalone_queue_preserves_waiting_order_without_enrichment_or_visit(monkeypatch):
+    import routes.cover as cover
+
+    async def scenario(api, tokens, db):
+        path = "/api/cover/submissions"
+        headers = auth(tokens["a"])
+        assert (await api.get(path + "?queue_only=1")).status_code == 401
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        template = await db.submissions.find_one({"id": "sub-b"}, {"_id": 0})
+        rows = ["redo", "hidden", "covered", "available"]
+        await db.submissions.insert_many([{**template, "id": name, "reference": "TEST-" + name,
+                                           "created_at": _naive(timedelta(minutes=i + 1))}
+                                          for i, name in enumerate(rows)])
+        await db.cover_offers.insert_many([{"id": "offer-" + key, "submission_id": key, "agent_user_id": "ua",
+                                            "status": status, "price_zar": 100000, "created_at": RECENT}
+                                           for key, status in [("redo", "declined"), ("covered", "active")]])
+        await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "hidden", "declined_at": RECENT})
+        cards = await api.get(path, headers=headers)
+        expected = [row["id"] for row in cards.json()["submissions"]]
+        assert expected[0] == "redo" and "available" in expected
+        assert not {"hidden", "covered", "sub-a"}.intersection(expected)
+
+        async def unexpected(*args, **kwargs):
+            pytest.fail("Previous / Next should not enrich cards or load visit data")
+
+        monkeypatch.setattr(cover, "_list_cards", unexpected)
+        monkeypatch.setattr(cover, "_visit_baseline", unexpected)
+        queue = await api.get(path + "?queue_only=1&visit=1", headers=headers)
+        assert queue.json() == {"ids": expected}
+        assert len(queue.content) < len(cards.content)
+
+    run(monkeypatch, scenario)
+
+
 def test_waiting_rejects_history_before_projection(monkeypatch):
     """Exercise the exact subquery used for first page, filters and Load more."""
     from core.cover_browse import _waiting_stock
@@ -681,6 +715,14 @@ def test_dashboard_windows_match_browse_without_card_enrichment(monkeypatch):
         original = {path: await get(path) for path in paths}
         assert "makes" in await get(waiting + "&dashboard=1&sort_key=car")
         assert "picks" in await get(waiting + "&dashboard=1&personal=1")
+        await db.cover_vehicle_views.insert_many([
+            {"user_id": user, "dealership_id": dealer, "submission_id": sid}
+            for user, dealer, sid in [("ua", "DA", "legacy"), ("ub", "DB", "redo"), ("ua", "DB", "relisted")]])
+        small = await get(paths[-1] + "&dashboard=1&totals=1")
+        assert len(small["submissions"]) == 2 and small["truncated"]
+        assert small["totals"]["available"] == 4 and small["totals"]["viewed"] == 1
+        assert small["totals"]["unseen"] == 3 and small["totals"]["queueDue"] == 0
+        assert "totals" not in await get(waiting + "&dashboard=1&totals=1&sort_key=car")
 
         async def unexpected(*args, **kwargs):
             raise AssertionError("Dashboard entered Give Cover card enrichment")

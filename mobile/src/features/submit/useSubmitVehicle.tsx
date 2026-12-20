@@ -3,6 +3,7 @@ import { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormSta
 import { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { useSubmitAction } from "@/src/features/submit/hooks/useSubmitAction";
+import { toast } from "@/src/components/feedback/toast";
 
 /** State, data loading and handlers of the SubmitVehicle screen, returned as one view model. `seekingCover`: the
  * redesigned Submit's cars all come in through Get cover (#211); every other caller leaves it false. */
@@ -11,7 +12,14 @@ export function useSubmitVehicle({ seekingCover = false, dealershipId = null }: 
   const s2 = { ...s1, ...useVehiclePicker(s1) };
   const s3 = { ...s2, ...usePhotosAndRecon(s2) };
   const s4 = { ...s3, ...useSubmitAction(s3, seekingCover, dealershipId) };
-  return s4;
+  // Explicit Reset discards the automatic copy of a new valuation. A draft opened by the dealer stays saved.
+  const resetForm = () => {
+    if (!s4.writer.opened) {
+      void s4.writer.remove().catch(() => toast.warning("Form cleared", "Check Saved drafts for a remaining copy."));
+    }
+    s4.resetForm();
+  };
+  return { ...s4, resetForm };
 }
 
 export type SubmitVehicleVM = ReturnType<typeof useSubmitVehicle>;

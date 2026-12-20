@@ -51,7 +51,7 @@ MODE = os.environ.get("READ_BUDGETS_MODE", "observe").strip().lower()
 if MODE not in ("enforce", "observe", "off"):
     raise RuntimeError(f"READ_BUDGETS_MODE must be enforce, observe or off, not {MODE!r}.")
 
-# Every kind's paths, first match wins (a list before a record: /submissions/my is not a car). GET only.
+# Every kind's GET paths, first match wins (a list before a record: /submissions/my is not a car).
 _RULES = tuple((kind, re.compile(rx)) for kind, rx in (
     ("photos", r"^/api/cover/thumbnails$"),
     ("photos", r"^/api/submissions/[^/]+/(photos/[^/]+|panel-photos|people/[^/]+/photos/[^/]+)$"),
@@ -67,7 +67,14 @@ _windows: dict[tuple[str, str], list] = {}  # (user id, kind) -> [window start, 
 _swept = [0.0]
 
 
-def classify(path: str) -> str | None:
+def vehicle_page_read(method: str, path: str) -> bool:
+    """The only POST used for a list read. Keep private search terms out of URLs."""
+    return method == "POST" and path == "/api/vehicle-page"
+
+
+def classify(path: str, method: str = "GET") -> str | None:
+    if method != "GET":
+        return "lists" if vehicle_page_read(method, path) else None
     for kind, rx in _RULES:
         if rx.match(path):
             return kind
@@ -214,8 +221,8 @@ class RequestBudgets:
             keys = [(category, slot, value) for category in (("all", work) if work else ("all",))
                     for slot, value in enumerate((user["id"], user.get("dealership_id"))) if value]
         kind = None
-        if count_reads and MODE != "off" and method == "GET" and user.get("role") != "admin":
-            kind = classify(path)
+        if count_reads and MODE != "off" and user.get("role") != "admin":
+            kind = classify(path, method)
         if not keys and not kind:
             return 0, 0, None
         wait, over, full, hourly, first, *counts = await shared_limits.admit(

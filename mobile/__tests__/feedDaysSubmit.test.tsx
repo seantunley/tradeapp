@@ -7,6 +7,7 @@ import React from "react";
 let mockConfirmed = true;
 const mockAsked = jest.fn();
 const mockSend = jest.fn();
+let mockResume: Record<string, unknown> | null = null;
 let mockDays = "21";
 jest.mock("expo-router", () => ({ useRouter: () => ({}), useIsFocused: () => true, useLocalSearchParams: () => ({}), usePathname: () => "/submit", Link: "Link" }));
 jest.mock("@/src/utils/features", () => ({
@@ -28,7 +29,7 @@ jest.mock("@/src/features/submit/useSubmitVehicle", () => ({
     const { useState } = jest.requireActual<typeof import("react")>("react");
     const [error, setError] = useState<string | null>(null);
     const form: any = { error, setError, feedDays: mockDays, unseen: true, bodyType: "SUV", photos: {}, loadedDraftId: null,
-      validateStep: () => null, handleSubmit: mockSend };
+      validateStep: () => null, handleSubmit: mockSend, ...mockResume };
     return new Proxy(form, { get: (o, k: string) => (k in o ? o[k] : /^set/.test(k) ? () => {} : undefined) });
   },
 }));
@@ -42,6 +43,28 @@ async function submit() {
   await press("submit");
 }
 beforeEach(() => { mockConfirmed = true; mockDays = "21"; mockAsked.mockClear(); mockSend.mockClear(); });
+
+it("restores a later wizard step without saving until the next deliberate step change", async () => {
+  jest.useFakeTimers();
+  try {
+    const save = jest.fn(async () => {});
+    const view = await render(<SubmitRedesign />);
+    mockResume = {
+      loadedDraftId: "resume", loadedWizardStep: 2,
+      writer: { opened: true, live: () => true, snapshot: () => ({ updated_at: "2026-12-20T09:00:00Z" }), save },
+      collectDraftPayload: () => ({ mileage: "22000" }),
+    };
+    await view.rerender(<SubmitRedesign />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(save).not.toHaveBeenCalled();
+    await press("continue");
+    await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+    expect(save).toHaveBeenCalledWith({ mileage: "22000", wizard_step: 3 });
+  } finally {
+    mockResume = null;
+    jest.useRealTimers();
+  }
+});
 
 it("sends another number once the server confirms it keeps it", async () => {
   await submit();

@@ -233,15 +233,19 @@ Detailed binding, endpoint and deployment inventories are private. See the [publ
 ## Home analytics limits (#941, #1017)
 
 [Home analytics](../../backend/services/home_analytics.py) has no new environment settings.
-The service limits one dealer comparison to 5,000 candidate valuations and 25,000 cover rows
-per query. The platform make ranking has a 50,000 request limit and a 120 second process cache.
+The service limits one dealer comparison to 20,000 candidate valuations and 25,000 placements
+on direct reads. Shared rollups allow 50,000 placements. Both paths limit revision candidates
+to 25,000. The separate owner preview accepts 20,000 scoped candidates and uses the
+ordinary bounded list if that limit is exceeded. These are code limits. The platform make
+ranking has a 50,000 request limit and a 120 second process cache.
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
 
 The Deals done window is fixed at 30 SAST calendar days in the service and
 [dashboard model](../../mobile/src/redesign/home/dashboardModel.ts). It runs independently of
 the cover feed duration. Earlier deals share the candidate limit above. If the service returns
-a partial summary, Home flags the counts and uses only loaded valuations.
+a partial summary, Home flags the counts when loaded outcomes are available. A preview
+with only open vehicles cannot supply a fallback deal count.
 
 ## Condition change feed and notification settings (#873)
 

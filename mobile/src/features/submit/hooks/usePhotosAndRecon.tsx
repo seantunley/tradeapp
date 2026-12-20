@@ -22,14 +22,21 @@ export type PhotoSource = "camera" | "gallery";
 export const isTouchScreen = (): boolean =>
   Platform.OS !== "web" || (typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches);
 
+const resolveSource = (source?: PhotoSource): PhotoSource => source ?? (isTouchScreen() ? "camera" : "gallery");
+
 /** Opens the camera or the gallery and returns a data URL, or null when cancelled (#619). With no source, a phone opens
  * the live camera straight away (the web app asks for it with capture=environment, because Android 13+'s Photo Picker
  * never offers the camera for a plain file input, #616) and a computer opens the file picker. "gallery" always opens
  * the library; the native app needs no photos permission for it, as the system picker shows only what the dealer
  * chooses (#334 review). */
 export async function pickImage(source?: PhotoSource): Promise<string | null> {
+  const asset = await pickAsset(resolveSource(source), false);
+  return asset ? toUploadDataUrl(asset) : null;
+}
+
+async function pickAsset(source: PhotoSource, standard: boolean) {
   const web = Platform.OS === "web";
-  const camera = (source ?? (isTouchScreen() ? "camera" : "gallery")) === "camera";
+  const camera = source === "camera";
   if (camera && !web && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
     toast.warning(
       "Camera access needed",
@@ -41,12 +48,12 @@ export async function pickImage(source?: PhotoSource): Promise<string | null> {
   const res = await open({
     base64: true,
     quality: 0.5,
-    allowsEditing: !web, // web crop UI is jank; skip it
+    allowsEditing: !web && !standard, // preserve the original framing of standard vehicle photos
     mediaTypes: ImagePicker.MediaTypeOptions.Images,
     cameraType: ImagePicker.CameraType.back, // the rear camera: on the web capture="environment", not the front one
   });
   if (res.canceled || !res.assets?.[0]) return null;
-  return toUploadDataUrl(res.assets[0]);
+  return res.assets[0];
 }
 
 export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker>) {
@@ -134,19 +141,36 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   /** A photo counts only for the session, form and screen that asked for it: one coming back from the camera or the
    * gallery after a sign-out, a dealership switch, a form reset or leaving the screen is dropped, never kept or
    * uploaded under the new one (#617 review). */
-  const pickForThisForm = async (source?: PhotoSource, standardVehiclePhoto = false): Promise<string | null> => {
+  const selections = useRef<Partial<Record<PhotoKey, symbol>>>({});
+  const pickForThisForm = async (source?: PhotoSource, slot?: PhotoKey): Promise<string | null> => {
     const session = authGeneration(), form = formEpoch.current;
+    const origin = resolveSource(source);
+    const camera = !!slot && origin === "camera";
+    const token = Symbol();
+    const current = () => alive.current && session === authGeneration() && form === formEpoch.current &&
+      (!slot || selections.current[slot] === token);
     let b64: string | null;
     try {
-      b64 = await pickImage(source);
+      const asset = await pickAsset(origin, !!slot);
+      if (!asset || !alive.current || session !== authGeneration() || form !== formEpoch.current) return null;
+      if (slot) {
+        selections.current[slot] = token;
+        // An older camera verdict must not stage while the gallery image is converting.
+        if (origin === "gallery") standardChecks.cancelCamera(slot);
+      }
+      if (camera && Platform.OS !== "web" && !(asset.width > asset.height && asset.height > 0)) {
+        const { title, message } = PHOTO_PROBLEMS.orientation;
+        await photoDialog.alert(title, message);
+        return null;
+      }
+      b64 = await toUploadDataUrl(asset);
     } catch {
       toast.warning("Photo not added", "The camera or gallery couldn't be opened. Please try again.");
       return null;
     }
-    const current = () => alive.current && session === authGeneration() && form === formEpoch.current;
     if (!b64 || !current()) return null;
     // The browser/PWA can inspect the actual processed image locally. Keep damage and recon unrestricted.
-    if (standardVehiclePhoto && Platform.OS === "web") {
+    if (camera && Platform.OS === "web") {
       const problem = await checkVehiclePhoto(b64).catch(() => "unreadable" as const);
       if (!current()) return null;
       if (problem) {
@@ -160,15 +184,20 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   /** A car photo: the camera on a phone, the file picker on a computer, or the gallery when asked (#619). */
   const pickPhoto = async (key: PhotoKey, source?: PhotoSource, checkView = false) => {
     const generation = authGeneration(), epoch = formEpoch.current;
-    const b64 = await pickForThisForm(source, true);
+    const origin = resolveSource(source);
+    const b64 = await pickForThisForm(origin, key);
     if (!b64 || !alive.current || generation !== authGeneration() || epoch !== formEpoch.current) return;
     const accept = () => {
       if (!alive.current || generation !== authGeneration() || epoch !== formEpoch.current) return;
       setPhotos((p) => ({ ...p, [key]: b64 }));
       uploadInBackground(b64); // only accepted standard photos enter staging (#1353)
     };
-    if (checkView && Platform.OS === "web" && isTouchScreen()) standardChecks.capture(key, b64, epoch, generation, accept);
-    else accept();
+    if (origin === "camera" && checkView && Platform.OS === "web" && isTouchScreen()) {
+      standardChecks.capture(key, b64, epoch, generation, accept);
+    } else {
+      standardChecks.replaceUnchecked(key, b64);
+      accept();
+    }
   };
   const pickPanelPhoto = async (panel: string, source?: PhotoSource) => {
     const photo = await pickForThisForm(source);

@@ -146,7 +146,8 @@ export function PreferenceSetup({ initial, cars, cancel, saved, learn }: {
   return <Modal visible animationType="fade" onRequestClose={close}>
     <SafeAreaView style={s.frame}>
       {welcome ? <>
-        <Image source={require("@/assets/images/stock/hilux-white.jpg")} style={s.cover} />
+        <Image source={require("@/assets/images/stock/hilux-white.jpg")} resizeMode="cover"
+          style={wide ? s.cover : [s.phoneCover, { width, height: Math.min(width * 1.35, height * .64) }]} />
         <View style={[StyleSheet.absoluteFill, { backgroundColor: "#05080977" }]} />
       </> : null}
       <View style={s.bar}>
@@ -203,6 +204,7 @@ const s = StyleSheet.create({
   frame: { flex: 1, backgroundColor: C.void, paddingHorizontal: 18, paddingTop: 6 },
   page: { flexGrow: 1, paddingTop: 12, paddingBottom: 18, gap: 14 },
   cover: { position: "absolute", top: 0, bottom: 0, left: -18, right: -18 },
+  phoneCover: { position: "absolute", top: 0, left: 0 },
   welcome: { flexGrow: 1, justifyContent: "flex-end", gap: 12, paddingBottom: 14, maxWidth: 490 },
   bar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   progress: { flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 6 },
