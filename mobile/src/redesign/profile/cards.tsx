@@ -3,7 +3,7 @@
  * section on the phone) with its title and Edit; the details as `.kv`, Sign-in security and Notifications as `.rows`.
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/src/api";
 import { PopupModal } from "@/src/components/PopupModal";
@@ -14,6 +14,7 @@ import { TYPE } from "../fonts";
 import { C, radius } from "../tokens";
 import { Btn, KV, Panel, Row, Rows, Toggle } from "../ui";
 import { NOT_SET, passkeyLine, type Row as Item } from "./model";
+import { DevicePush } from "./DevicePush";
 import { PasswordChange } from "./PasswordChange";
 import { usePrefs, type Channel, type PrefMeta } from "./usePrefs";
 
@@ -123,6 +124,7 @@ export function NotificationsCard({ inline = false }: { inline?: boolean } = {})
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 8 }]}>
           Choose how to hear about your vehicles. Push alerts go to your signed-in devices; email goes to your account address.
         </Text>
+        {Platform.OS === "web" ? <DevicePush /> : null}
         {p.loading ? <Text role="status" style={{ color: C.sand }}>Loading notification settings…</Text> : null}
         {p.loadError ? <View style={{ gap: 8, alignItems: "flex-start" }}>
           <Text role="alert" style={{ color: C.sand }}>Couldn’t load notification settings.</Text>
