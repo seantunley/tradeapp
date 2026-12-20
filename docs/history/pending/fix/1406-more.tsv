@@ -1,1 +1,1 @@
-docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Keep vehicle buttons visible with More open (#1406). Move Decline into the Give cover bar (#1408) and refresh beside the Waiting count (#1409). Simplify the Home update time (#1410). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Keep vehicle buttons visible with More open (#1406). Move Decline into the Give cover bar (#1408) and refresh beside the Waiting count (#1409). Simplify the Home update time (#1410). Group the customer deal and use vehicle detail tabs (#1411). |

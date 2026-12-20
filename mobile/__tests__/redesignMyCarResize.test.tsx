@@ -106,9 +106,15 @@ describe("Covers received on phones", () => {
     expect(screen.queryByText("CA 123 456")).toBeNull();
     expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
     expect(screen.queryByText(/128 400 km ·/)).toBeNull(); // mileage and condition only in the facts, not the line above (#1242)
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Good · R 600$/);
-    expect(screen.getByTestId("tab-photos")).toHaveTextContent(/3 photos$/);
+    const bar = screen.getByTestId("tab");
+    expect(bar.props.role).toBe("tablist");
+    const tabs = within(bar);
+    expect(tabs.getAllByRole("tab").map(tab => tab.props.accessibilityLabel)).toEqual([
+      "Market & listings", "Condition & recon", "Photos", "VIN reports",
+    ]);
+    expect(tabs.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/Good · R 600$/);
+    expect(screen.queryByLabelText("Photo: Driver's Side")).toBeNull();
     // Identity & mileage is gone: colour, service history, M&M code and VIN sit in fact blocks under the four facts (#1342).
     expect(screen.queryByTestId("vehicle-identity")).toBeNull();
     expect(screen.getByTestId("vehicle-facts-more")).toHaveTextContent(/^ColourSilverService history.+M&M code05012345$/);
@@ -122,12 +128,15 @@ describe("Covers received on phones", () => {
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
     await fireEvent.press(screen.getByTestId("tab-market"));
     await fireEvent.press(screen.getByTestId("tab-photos"));
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/3 photos$/);
+    expect(screen.queryByText("Recon estimate")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Photo: Driver's Side"));
     expect(v.setCarouselIdx).toHaveBeenCalled();
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
     const next = { ...v, sub: { ...v.sub, id: "s2" } };
     await rendered.rerender(<VehicleRedesign view={next} />);
     expect(mockMarket).toHaveBeenLastCalledWith(next.sub, false);
+    expect(screen.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
     expect(screen.queryByLabelText("Photo: Driver's Side")).toBeNull();
     mockDesk = true;
     await rendered.rerender(<VehicleRedesign view={next} />);
@@ -163,8 +172,8 @@ describe("Covers received on phones", () => {
       setViewingReport: jest.fn(), setConfirmReport: jest.fn(), showNoManagerAlert: jest.fn(),
     };
     const rendered = await render(<VehicleRedesign view={model} />);
-    expect(screen.getByTestId("tab-reports")).toHaveTextContent(/1 of 2 ready$/);
     await fireEvent.press(screen.getByTestId("tab-reports"));
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/1 of 2 ready$/);
     expect(screen.getByText("OEM Datacard")).toBeTruthy();
     expect(screen.queryByTestId("report-pdf")).toBeNull();
     expect(screen.getByTestId("download-pdf")).toBeTruthy();
@@ -178,7 +187,7 @@ describe("Covers received on phones", () => {
     expect(model.setConfirmReport).toHaveBeenCalledWith({ type: "kredo_vin_history", name: "Accident / Claim History" });
     await rendered.rerender(<VehicleRedesign view={{ ...model, orderedReportTypes: new Set(["kredo_vin_history"]) }} />);
     expect(screen.getByTestId("report-kredo_vin_history")).toBeDisabled();
-    expect(screen.getByTestId("tab-reports")).toHaveTextContent(/1 of 2 ready$/);
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/1 of 2 ready$/);
   });
 });
 
@@ -420,6 +429,11 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
     await render(<VehicleRedesign view={view({ dealer_offer_zar: 215000 })} />);
     await fireEvent.press(screen.getByText("My offer to customer"));
     expect(screen.getByTestId("my-offer").props.value).toBe("215 000");
+    await fireEvent.changeText(screen.getByTestId("my-offer"), "260000");
+    await fireEvent.press(screen.getByText("Timeline"));
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    expect(screen.getByTestId("my-offer").props.value).toBe("260 000");
+    expect(screen.getByText("Unsaved")).toBeTruthy();
     expect(screen.queryByTestId("sale-sheet")).toBeNull();
     expect(patches()).toHaveLength(0);
   });
@@ -542,7 +556,7 @@ describe("Trust Report builder", () => {
     const r = await render(<VehicleRedesign view={view()} />);
     await fireEvent.press(screen.getByTestId("download-pdf"));
     expect(screen.getByTestId("trust-report-offer")).toBeDisabled();
-    await fireEvent.press(screen.getByText("Add offer"));
+    await fireEvent.press(screen.getByTestId("trust-report-add-offer"));
     await fireEvent.changeText(screen.getByTestId("trust-report-offer-amount"), "145000");
     await r.rerender(<VehicleRedesign view={view({ deal: { dealer_offer_zar: 160000 } })} />);
     expect(screen.queryByTestId("trust-report-save-offer")).toBeNull();
@@ -597,8 +611,7 @@ describe("Condition & recon panel (#1330)", () => {
     mockDesk = desk;
     await render(<VehicleRedesign view={owned({ unseen: true })} />);
     if (!desk) {
-      expect(screen.getByTestId("tab-recon")).toHaveTextContent(/Subject to View$/);
-      await fireEvent.press(screen.getByTestId("tab-recon"));
+      expect(screen.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
     }
     expect(screen.getByTestId("recon-unseen")).toHaveTextContent("Subject to View");
     for (const gone of ["Recon estimate", "Extras fitted", "Tyres"]) expect(screen.queryByText(gone)).toBeNull();

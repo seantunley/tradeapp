@@ -225,7 +225,8 @@ export function nextTab(keys: string[], current: string, key: string): string | 
 const TABS_SCROLL = { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" };
 
 export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint }: {
-  tabs: { key: string; label: string }[]; value: string; onChange: (k: string) => void;
+  tabs: { key: string; label: string; icon?: React.ComponentType<{ color: string; size: number }>; accessibilityLabel?: string }[];
+  value: string; onChange: (k: string) => void;
   label?: string; testID?: string; segmented?: boolean; mint?: boolean;
 }) {
   const els = useRef(new Map<string, unknown>());
@@ -242,12 +243,16 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint 
     <View style={[s.tabsbar, segmented && s.segmented, mint && s.mintBar, webOnly(TABS_SCROLL) as ViewStyle]} role="tablist" accessibilityLabel={label} testID={testID} {...({ onKeyDown } as object)}>
       {tabs.map((tb) => {
         const on = tb.key === value;
+        const Icon = mint && tb.icon;
+        const ink = on ? HOME.tiles.get.light : HOME.muted;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
+            accessibilityLabel={tb.accessibilityLabel}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}
-            style={mint ? [s.mintTab, on && s.mintActive] : segmented ? [s.segment, on && { backgroundColor: CONTROL.selected }] : [s.tab, { borderBottomColor: on ? CONTROL.selected : "transparent" }]}>
-            <Text style={[body(600), mint ? { color: on ? CONTROL.selectedText : CONTROL.text, fontSize: 14, textAlign: "center" } : segmented
+            style={Icon ? [s.iconTab, on && s.iconActive] : mint ? [s.mintTab, on && s.mintActive] : segmented ? [s.segment, on && { backgroundColor: CONTROL.selected }] : [s.tab, { borderBottomColor: on ? CONTROL.selected : "transparent" }]}>
+            {Icon ? <Icon size={20} color={ink} aria-hidden /> : null}
+            <Text style={[body(600), Icon ? { color: ink, fontSize: 12, lineHeight: 16, textAlign: "center" } : mint ? { color: on ? CONTROL.selectedText : CONTROL.text, fontSize: 14, textAlign: "center" } : segmented
               ? { fontSize: 13, lineHeight: 18, color: on ? CONTROL.selectedText : C.white }
               : { fontSize: 14, lineHeight: 20, color: on ? C.white : C.sand }]}>{tb.label}</Text>
           </Pressable>
@@ -539,6 +544,9 @@ const s = StyleSheet.create({
   mintTab: { flex: 1, minWidth: 0, padding: 6, alignItems: "center", justifyContent: "center", minHeight: 44,
     borderWidth: 1, borderColor: CONTROL.edge, borderRadius: CONTROL.radius, backgroundColor: CONTROL.surface },
   mintActive: { borderColor: CONTROL.selected, backgroundColor: CONTROL.selected },
+  iconTab: { flex: 1, minWidth: 56, alignItems: "center", justifyContent: "center", minHeight: 54,
+    borderRadius: 9, borderWidth: 1, borderColor: "transparent", paddingVertical: 5, gap: 4 },
+  iconActive: { backgroundColor: HOME.tiles.get.inset, borderColor: HOME.actions.get.edge },
   segmented: { alignSelf: "flex-start", maxWidth: "100%", borderWidth: 1, borderColor: C.fog, borderRadius: 8, padding: 2, backgroundColor: C.slate, gap: 2 },
   segment: { minWidth: 96, flexShrink: 0, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 7, alignItems: "center", backgroundColor: CONTROL.surface },
   tag: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 10, borderRadius: radius.pill },

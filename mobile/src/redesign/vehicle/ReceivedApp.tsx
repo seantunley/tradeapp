@@ -11,7 +11,7 @@ import { Btn, Tag } from "../ui";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
 import { TrustReportButton } from "../TrustReportButton";
-import { Contact, MyOffer, StateCallout, Timeline } from "./parts";
+import { Contact, StateCallout } from "./parts";
 import { PhoneMark } from "../PhoneMark";
 import { feedBanner, isOpen, mmCodeOf, type Cover } from "./model";
 import { coverDealerName, coverAgentName, coverStatus } from "./view";
@@ -216,18 +216,6 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
           onPress={x.openTrustReport}
           testID="download-pdf"
         />
-        <View>
-          <Disclosure
-            initiallyOpen={decided || !x.canEdit}
-            title="My offer to customer"
-            summary={x.offer.dirty ? "Unsaved" : rand(x.offer.saved)}
-          >
-            <MyOffer x={x} />
-          </Disclosure>
-          <Disclosure card title="Timeline" summary={x.statusBadge.label}>
-            <Timeline track={x.track} />
-          </Disclosure>
-        </View>
       </View>
     </>
   );
