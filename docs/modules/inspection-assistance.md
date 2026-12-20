@@ -115,3 +115,7 @@ The existing single condition extraction preserves a nonspecific damage descript
 ### Natural spoken closing review
 
 When the dealer explicitly finishes the whole inspection, the Note-Taker recaps only actual stated observations, costs and corrections, asks once if that is everything, and waits for the answer. Additions or corrections return the conversation to dictation; silence or completion of one part does not end it. On confirmation, she asks the dealer to tap **Finish and review notes**. The dealer retains the explicit session-end and Apply controls and can finish directly without a recap. No guided checklist, missing-item prompt, automatic session close or extra extraction request. Closing recap is part of the existing live conversation, so it consumes ordinary voice output within existing limits, without a new supplier call. Prompt-level behavior is not a verified live transcript; tests exercise the closing instructions and simulated transcript/app control boundary. Actual conversational delivery requires phone verification.
+
+
+### Tyre entry and condition ratings (#1375, #1377)
+The shared tyre editor offers No damage or Needs replacing; tread measurement is no longer an input or a requested guided observation. Rim checks, photographs, optional recon costs and historical tyre fields remain supported. Volunteered observations are not guessed or discarded by the guide. Individual area choices map Poor/Fair/Good/Excellent to 3/6/9/10; overall Excellent presets all four to 10. Existing data and server validation remain compatible.
