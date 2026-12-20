@@ -26,6 +26,10 @@ flowchart TD
 
 A cover is an offer, not a completed acquisition. Admin and group management act within their permitted scope. Access requests and invitations precede authorized dealership use; account status and scope are resolved on sign-in and API calls. Regional-manager work is not assumed merged.
 
+### Closing a trade into stock (#1385)
+
+Choosing the stock option keeps the agreed-price input and saves the existing stock buyer kind. Both layouts show the price in the confirmation action once entered. Selecting an open cover instead still shows the buyer's name and rechecks that cover before saving. Viewing the vehicle timeline or a comparison without offers does not change the outcome.
+
 ## 2. Submission sequence
 
 ```mermaid

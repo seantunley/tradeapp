@@ -1,1 +1,4 @@
 docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Clarify queue limits and stock wording, enlarge phone controls and correct navigation and vehicle semantics (#1385). |
+docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Admin submission count responses (#1385). |
+docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Closing a trade into stock (#1385). |
+docs/architecture/tenancy-architecture.md	| 2026-12-20 | {version} | Admin queue visibility (#1385). |

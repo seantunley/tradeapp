@@ -47,6 +47,10 @@ Sources: [tenancy](../../backend/core/tenancy.py), [dealerships](../../backend/c
 
 A new group session resolves the live membership with `attach_group` and starts at home. The switcher receives IDs, names and provinces in home-first order. A suspended member stays out. Restore uses the already validated acting context for the selected dealership, so changing dealership updates the province without changing home membership. The displayed list never grants access on a later request.
 
+### Admin queue visibility (#1385)
+
+The inbox and its count badge are available to the administrator role. A partial count reflects a bounded snapshot within that scope. The phone uses that response directly, without requesting additional vehicles or substituting an unscoped dealer count. Dealer tiles and submission lists remain separate. The display warning grants no access to older rows.
+
 ## 2. Detailed authorization semantics
 | Function | Source behavior |
 | --- | --- |

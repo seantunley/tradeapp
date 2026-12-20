@@ -43,6 +43,10 @@ flowchart LR
 
 Sources: [server.py](../../backend/server.py), [routes](../../backend/routes/), [core](../../backend/core/), [services](../../backend/services/), [mobile api.ts](../../mobile/src/api.ts).
 
+### Admin submission count responses (#1385)
+
+Both `GET /api/admin/submissions` and `GET /api/admin/submissions/counts` send `counts_truncated` alongside `counts`. The phone reads both fields together, marking counts as lower bounds if older records were excluded. Home uses the counts-only endpoint. The inbox derives outcome filters from the returned set, with the same scope warning. The wire format and server cap remain unchanged.
+
 ## 2. Complete API inventory and versioning
 
 [API_REFERENCE.md](../../API_REFERENCE.md) is the canonical generated route list. It contains **260 operations in 59 families** at this baseline (HEAD and OPTIONS deliberately omitted). The access label represents minimum dependency access plus reviewed overrides; a no-session label does not establish unrestricted access. For example /api/changes manually validates JWT claims; registration always refuses 403. Actual handler ownership, scope, feature flags and side effects remain authoritative. Most internal paths have /api without a version segment; partner endpoints use /api/partner/v1. No global deprecation policy verified. Counts reflect repository inventory, not live route discovery.
