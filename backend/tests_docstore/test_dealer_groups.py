@@ -1,7 +1,6 @@
 """Dealer groups: a group manager works across the group's dealerships from one login (all of them at once on list
 screens, or one at a time), and nobody else's isolation changes. Groups are managed by admins only."""
-from test_api_core import URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
-from datetime import datetime, timedelta, timezone
+from test_api_core import RECENT, URL, auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 
 def acting(token, dealership):
@@ -19,8 +18,7 @@ def with_group(monkeypatch, scenario):
         monkeypatch.setattr(governance, "_db", db)
         await db.dealerships.insert_one({"id": "DC", "name": "C Motors"})
         base = {"status": "priced", "year": 2021, "make_name": "Kia", "model_name": "Rio", "vin": "KNADN512AM0000001",
-                # a day old, never a fixed date: cars older than the archive window drop out of the lists (#1383)
-                "created_at": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}
+                "created_at": RECENT}  # keep the isolation fixture within the active list window
         await db.submissions.insert_many([{**base, "id": "sub-a", "reference": "TA-1", "dealership_id": "DA", "dealer_id": "ua"},
                                           {**base, "id": "sub-c", "reference": "TA-3", "dealership_id": "DC", "dealer_id": "uc"}])
         adm = auth(tokens["admin"])
