@@ -12,7 +12,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { body, heading, TYPE } from "./fonts";
 import { metrics, needsAttention, type Report } from "./outsideMetrics";
 import { rand, signed, dayMonthYear, dayMonthTime } from "./format";
-import { C, HOME, useDesk } from "./tokens";
+import { C, CONTROL, HOME, useDesk } from "./tokens";
 import { Sheet } from "./Sheet";
 import { Page, PageHead } from "./Page";
 import { Btn, Chip, Chips, Field, Labelled } from "./ui";
@@ -277,8 +277,7 @@ function Sales({ contactId, close }: { contactId?: string; close?: () => void })
       </View>
     </View>}
     <Chips>{[["all", "All " + count], ["attention", "Follow up " + m.attention], ["pending", "Waiting"], ["matched", "Confirmed"]].map(([id, name]) =>
-      <Chip key={id} label={name} style={desk ? undefined : [filter === id ? p.primary : s.metal,
-        narrow ? { flexBasis: "47%", flexGrow: 1 } : { paddingHorizontal: 9, flexGrow: 1 }]}
+      <Chip key={id} label={name} style={desk ? undefined : narrow ? { flexBasis: "47%", flexGrow: 1 } : { paddingHorizontal: 9, flexGrow: 1 }}
         on={filter === id} onPress={() => { setFilter(id); setLimit(20); }} />)}</Chips>
     <View style={[s.card, !desk && s.metal, { paddingVertical: 0, gap: 0 }]}>
       {!shown.length && <Text style={[s.hint, { paddingVertical: 18 }]}>No sales match this filter.</Text>}
@@ -325,7 +324,7 @@ export function ExternalDealers() {
         <View accessibilityRole="tablist" accessibilityLabel="External dealers" style={s.segments}>
           {(["Dealer list", "Sales history"] as const).map((name, i) => {
             const active = report === (i === 1);
-            const color = active ? mint : HOME.muted;
+            const color = active ? CONTROL.selectedText : CONTROL.text;
             return <Pressable key={name} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected: active }}
               onPress={() => setReport(i === 1)} style={[p.row, p.grow, s.segment, active && s.active]}>
               <NavIcon name={i ? "history" : "user"} color={color} size={17} />
@@ -390,8 +389,8 @@ export function BuyerStatus({ id, vehicleDealershipId, choose, reopen }: {
 const s = StyleSheet.create({
   metal: { backgroundColor: HOME.panel, borderColor: HOME.edge, borderRadius: 14 },
   segments: { ...p.row, gap: 4, padding: 4, borderWidth: 1, borderColor: HOME.edge, borderRadius: 14, backgroundColor: C.ink },
-  segment: { minHeight: 44, borderRadius: 10, gap: 7, paddingHorizontal: 4, justifyContent: "center", borderWidth: 1, borderColor: "transparent" },
-  active: { backgroundColor: HOME.tiles.get.inset, borderColor: HOME.actions.get.edge },
+  segment: { minHeight: 44, borderRadius: CONTROL.radius, gap: 7, paddingHorizontal: 4, justifyContent: "center", borderWidth: 1, borderColor: CONTROL.edge, backgroundColor: CONTROL.surface },
+  active: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
   archive: { minHeight: 52, paddingHorizontal: 14, borderWidth: 1, borderColor: HOME.edge, borderRadius: 13, backgroundColor: HOME.panel },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   tile: { flexGrow: 1, flexBasis: 330, maxWidth: "100%" },

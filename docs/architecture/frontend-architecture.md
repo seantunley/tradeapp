@@ -1069,6 +1069,36 @@ The existing single condition extraction preserves a nonspecific damage descript
 
 When the dealer explicitly finishes the whole inspection, the Note-Taker recaps only actual stated observations, costs and corrections, asks once if that is everything, and waits for the answer. Additions or corrections return the conversation to dictation; silence or completion of one part does not end it. On confirmation, she asks the dealer to tap **Finish and review notes**. The dealer retains the explicit session-end and Apply controls and can finish directly without a recap. No guided checklist, missing-item prompt, automatic session close or extra extraction request. Closing recap is part of the existing live conversation, so it consumes ordinary voice output within existing limits, without a new supplier call. Prompt-level behavior is not a verified live transcript; tests exercise the closing instructions and simulated transcript/app control boundary. Actual conversational delivery requires phone verification.
 
+
+### Retired extras entry (#1372)
+
+The shared phone/desktop vehicle-loading step no longer renders Extras Fitted chips or Other extras, and the submission sidebar and recap no longer show the retired entry. The condition editor no longer offers extras inputs or sends extras changes. Existing extras fields remain in draft hydration and submission compatibility so editing or resubmitting a historical car does not erase its recorded details; historical vehicle/report displays and server validation are unchanged. No new requests or schema changes.
+
+
+### Desktop Give Cover valuation context (#1374)
+
+The full desktop Give Cover detail places the source wordmark or estimate/unavailable indicator, reference update date and new list price in the cover panel above trade and retail values and below the cover input. The gallery footer retains the VIN reports button. Existing offers and read-only detail states retain the same reference context. Phone and expanded feed-row layouts are unchanged; no pricing, provider or request changes.
+
+
+### Condition rating blocks (#1375)
+
+The vehicle loading condition step uses four equal non-wrapping blocks for Overall condition and each area, with a mint selected state. Area ratings support Poor (3), Fair (6), Good (9), and Excellent (10); stored 7–9 remain Good and 10 is Excellent. The Overall Excellent preset sets all four areas to 10. Other presets and existing saved scores are unchanged; the condition editor uses the same area rating blocks and preserves stored scores on unchanged bands. No new data fields, dependencies or requests.
+
+
+### Simplified tyre entry (#1377)
+
+In the shared tyre editor, the only new condition choices are No damage and Needs replacing. Tread depth is not an input; recon cost remains optional and tyre/rim amounts remain separate. Rim, mechanical and other part controls are unchanged. Historical detailed tyre findings and measurements still display and survive unrelated or cost-only edits; an explicit condition selection can replace the previous condition. Server validation and stored records retain the legacy vocabulary and measurements. The inspection guide does not ask for tread depth; volunteered observations remain valid. No migration or additional request.
+
+
+### Swipe-to-dismiss toasts (#1378)
+
+The shared toast views on phones accept deliberate upward swipes on the popup only. A gesture must be predominantly vertical and reach 44 logical pixels before dismissal; a second touch cancels eligibility. The existing tap or close action, timeout and reduced-motion behaviour remain. The timeout pauses while a swipe is captured. The gesture dismisses only that local toast ID, never Alerts history, and makes no requests. Desktop web retains its existing interaction.
+
+
+### Dealer control design standard (#1381)
+
+The dealer interface shares `CONTROL` in `redesign/tokens.ts` for mint selected states, gunmetal unselected surfaces, contrast text and a 10px corner radius. `Btn`, `Chip`, `Seg`, `Toggle`, `TabsBar`, condition rating blocks, submission checkboxes and phone counted filters use this palette. Existing semantic danger, warning, information and report accents, disabled states, status badges and circular icon-only controls are retained. Single-row segments use equal flexible widths and wrap labels inside blocks instead of clipping text; long or dynamic filter lists can wrap or scroll. Cover duration uses one row with the same option IDs and selection behaviour. Custom report filters, VIN report choices, outside-sales tabs, report inclusion toggles and learning preferences align with the shared controls. Phone and desktop share the standard without new dependencies or requests. The Operations, Security, Billing and Backup NOC controls retain their separate styles; no NOC source or theme changes. Future dealer choice controls should reuse the shared primitives instead of introducing independent pill styling. Runtime visual regression and CI remain required.
+
 ### Private TradeApp Cover Certificate (#1379)
 
 The Give Cover mobile/PWA and desktop detail screens use a server-owned `can_download_certificate` flag. The locked certificate button cannot fetch a PDF before cover placement. An eligible explicit download uses authenticated guarded delivery, not the Trust Report preview or a public URL. Native installed app sharing is deliberately disabled for certificates; use the signed-in mobile browser. Owner-side report controls remain unchanged.

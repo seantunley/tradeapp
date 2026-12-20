@@ -9,7 +9,7 @@ import { body, TYPE } from "../fonts";
 import { move, phoneMotion } from "../phoneMotion";
 import { NavIcon } from "../NavIcon";
 import { C, radius, useDesk } from "../tokens";
-import { Box, Grid, Pill, PillRow, Pills } from "./controls";
+import { Box, Grid, Pill, PillRow, Pills, RatingBlocks } from "./controls";
 import { PanelMap } from "./PanelMap";
 import { GuidedInspection } from "./GuidedInspection";
 import { nextRequiredPhoto, PHOTO_GUIDANCE } from "@/src/features/submit/guidedInspection";
@@ -58,11 +58,8 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
       {vm.unseen ? null : (
         <>
           <Box label="Overall condition">
-            <PillRow label="Overall condition">
-              {OVERALL.map(([word]) => (
-                <Pill key={word} label={word} on={vm.overallCondition === word} onPress={() => pickOverall(word)} testID={`overall-${word}`} />
-              ))}
-            </PillRow>
+            <RatingBlocks label="Overall condition" options={OVERALL.map(([word]) => word)}
+              value={vm.overallCondition} onChange={pickOverall} testID="overall" />
             <Text style={[TYPE.textSm, { color: C.sand }]}>
               {OVERALL.find(([w]) => w === vm.overallCondition)?.[1] ?? "Choose the one that fits best."}
             </Text>
@@ -70,7 +67,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
           <Grid cols={two}>
             {AREAS.map(([key, label]) => (
               <Box key={key} label={label}>
-                <Pills label={label} options={PILLS} value={pillOf(rating[key][0])} onChange={(p) => rating[key][1](PILL_SCORE[p as PillName])} testID={`rate-${key}`} />
+                <RatingBlocks label={label} options={PILLS} value={pillOf(rating[key][0])} onChange={(p) => rating[key][1](PILL_SCORE[p as PillName])} testID={`rate-${key}`} />
               </Box>
             ))}
           </Grid>

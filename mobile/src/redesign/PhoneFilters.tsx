@@ -2,7 +2,7 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { body } from "./fonts";
-import { C, HOME } from "./tokens";
+import { C, CONTROL } from "./tokens";
 
 type Choice = {
   label: string;
@@ -28,13 +28,13 @@ export function PhoneFilters({ label, choices }: { label: string; choices: Choic
 const s = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
   option: { flexDirection: "row", flexBasis: "46%", flexGrow: 1, alignItems: "center", justifyContent: "space-between",
-    minHeight: 45, paddingVertical: 6, paddingHorizontal: 10, gap: 4, borderRadius: 11,
-    backgroundColor: HOME.panel, borderWidth: 1, borderColor: HOME.edge },
+    minHeight: 45, paddingVertical: 6, paddingHorizontal: 10, gap: 4, borderRadius: CONTROL.radius,
+    backgroundColor: CONTROL.surface, borderWidth: 1, borderColor: CONTROL.edge },
   center: { justifyContent: "center" },
   third: { flexBasis: "29%", flexDirection: "column", justifyContent: "center", paddingHorizontal: 3, gap: 1 },
-  active: { backgroundColor: HOME.tiles.get.inset, borderColor: HOME.actions.get.rim },
-  label: { ...body(600), fontSize: 13, lineHeight: 18, color: HOME.muted, flexShrink: 1, textAlign: "center" },
+  active: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
+  label: { ...body(600), fontSize: 13, lineHeight: 18, color: CONTROL.text, flexShrink: 1, textAlign: "center" },
   count: { ...body(700), fontSize: 15, lineHeight: 20, color: C.white, fontVariant: ["tabular-nums"] },
-  mint: { color: HOME.tiles.get.light },
+  mint: { color: CONTROL.selectedText },
   pressed: { opacity: 0.75 },
 });

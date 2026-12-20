@@ -6,19 +6,19 @@
  */
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import React from "react";
-import { AccessibilityInfo, Animated, Platform } from "react-native";
+import { AccessibilityInfo, Animated, Platform, StyleSheet } from "react-native";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock("react-native-screens", () => ({ FullWindowOverlay: ({ children }: any) => children }));
 
 /* eslint-disable import/first */
-import { toast, subscribeToasts } from "@/src/components/feedback/toast";
+import { toast, subscribeToasts, isToastSwipeUp } from "@/src/components/feedback/toast";
 import { ToastHost, useToastPill } from "@/src/components/feedback/ToastHost";
 import { Sheet } from "@/src/redesign/Sheet";
 import { stepRow } from "@/src/redesign/Table";
-import { dealerWideFrom, isDesk, LAYOUT, railWidth } from "@/src/redesign/tokens";
-import { Btn, Chip, Field, Labelled, nextTab } from "@/src/redesign/ui";
+import { CONTROL, dealerWideFrom, isDesk, LAYOUT, railWidth } from "@/src/redesign/tokens";
+import { Btn, Chip, Field, Labelled, nextTab, Seg, Toggle } from "@/src/redesign/ui";
 /* eslint-enable import/first */
 
 const clearToasts = () => act(async () => {
@@ -98,12 +98,39 @@ describe("controls", () => {
     expect(screen.getByText("Enter a 10-digit mobile number.").props.role).toBe("alert");
   });
 
+  it("uses the shared mint and gunmetal choice and switch surfaces", async () => {
+    const choose = jest.fn();
+    await render(<>
+      <Seg options={[{ key: "yes", label: "Yes" }, { key: "no", label: "No" }]} value="yes" onChange={choose} testID="choice" />
+      <Toggle value label="Alerts" onChange={choose} testID="switch-on" />
+      <Toggle value={false} label="Other alerts" onChange={choose} testID="switch-off" />
+    </>);
+    const styleOf = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style);
+    expect(styleOf("choice-yes")).toMatchObject({ backgroundColor: CONTROL.selected, borderRadius: CONTROL.radius });
+    expect(styleOf("choice-no")).toMatchObject({ backgroundColor: CONTROL.surface, borderRadius: CONTROL.radius });
+    expect(styleOf("switch-on").backgroundColor).toBe(CONTROL.selected);
+    expect(styleOf("switch-off").backgroundColor).toBe(CONTROL.surface);
+    await fireEvent.press(screen.getByTestId("choice-no"));
+    expect(choose).toHaveBeenCalledWith("no");
+  });
+
   it("a chip says whether it is chosen; a disabled button does nothing", async () => {
     const pressed = jest.fn();
     await render(<><Chip label="Fair" on testID="chip" /><Btn label="Send" disabled onPress={pressed} testID="btn" /></>);
     expect(screen.getByTestId("chip").props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
     fireEvent.press(screen.getByTestId("btn"));
     expect(pressed).not.toHaveBeenCalled();
+  });
+});
+
+describe("toast swipe direction", () => {
+  it("accepts only a deliberate single-finger upward swipe", () => {
+    expect(isToastSwipeUp(5, -65, 1)).toBe(true);
+    expect(isToastSwipeUp(5, -65, 0)).toBe(true); // last finger released
+    expect(isToastSwipeUp(5, -20, 1)).toBe(false);
+    expect(isToastSwipeUp(5, 65, 1)).toBe(false);
+    expect(isToastSwipeUp(70, -50, 1)).toBe(false);
+    expect(isToastSwipeUp(0, -65, 2)).toBe(false);
   });
 });
 

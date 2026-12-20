@@ -9,7 +9,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewS
 import WheelPicker from "@/src/components/WheelPicker";
 import { body, TYPE } from "../fonts";
 import { NavIcon } from "../NavIcon";
-import { C, radius, useDesk } from "../tokens";
+import { C, CONTROL, radius, useDesk } from "../tokens";
 import { Chip, Chips, Labelled, Seg } from "../ui";
 
 /** `.field`: a 14 sand label over its control. A Field inside is named by the label. */
@@ -82,6 +82,32 @@ export function Pills({ options, value, onChange, label, testID }: { options: st
   );
 }
 
+/** Equal, non-wrapping condition tiles. Labels may wrap inside their own tile on narrow screens. */
+export function RatingBlocks({ options, value, onChange, label, testID }: {
+  options: string[]; value: string | null; onChange: (v: string) => void; label: string; testID: string;
+}) {
+  return (
+    <View role="group" accessibilityLabel={label} testID={`${testID}-row`}
+      style={{ flexDirection: "row", flexWrap: "nowrap", gap: 6, width: "100%" }}>
+      {options.map(option => {
+        const selected = value === option;
+        return <Pressable key={option} testID={`${testID}-${option}`} accessibilityRole="radio"
+          accessibilityState={{ checked: selected, selected }} onPress={() => onChange(option)}
+          style={({ pressed }) => ({
+            flex: 1, minWidth: 0, minHeight: 48, borderRadius: CONTROL.radius, borderWidth: 1,
+            borderColor: selected ? CONTROL.selected : CONTROL.edge, backgroundColor: selected ? CONTROL.selected : CONTROL.surface,
+            justifyContent: "center", alignItems: "center", paddingHorizontal: 3, paddingVertical: 9,
+            opacity: pressed ? 0.8 : 1,
+          })}>
+          <Text style={[body(600), { fontSize: 13, lineHeight: 17, textAlign: "center", color: selected ? CONTROL.selectedText : CONTROL.text }]}>
+            {option}
+          </Text>
+        </Pressable>;
+      })}
+    </View>
+  );
+}
+
 /** Equal columns, as the prototype's `repeat(n, minmax(0, 1fr))` grids: cells carry no padding so the split is exact. */
 export function Grid({ cols, gap = 14, colGap = gap, children }: { cols: number; gap?: number; colGap?: number; children: React.ReactNode }) {
   const items = React.Children.toArray(children).filter(Boolean);
@@ -98,12 +124,12 @@ export function Grid({ cols, gap = 14, colGap = gap, children }: { cols: number;
   );
 }
 
-/** `.check`: an 18px box (white when ticked) and its 14px label. */
+/** `.check`: an 18px box (mint when ticked) and its 14px label. */
 export function Check({ on, onPress, label, testID }: { on: boolean; onPress: () => void; label: string; testID?: string }) {
   return (
     <Pressable onPress={onPress} testID={testID} accessibilityRole="checkbox" accessibilityState={{ checked: on }} aria-checked={on}
       accessibilityLabel={label} style={s.check}>
-      <View style={[s.box, { backgroundColor: on ? C.white : "transparent", borderColor: on ? C.white : C.sand }]}>
+      <View style={[s.box, { backgroundColor: on ? CONTROL.selected : CONTROL.surface, borderColor: on ? CONTROL.selected : CONTROL.edge }]}>
         {on ? <NavIcon name="check" size={14} color={C.void} /> : null}
       </View>
       <Text style={[TYPE.textSm, { flex: 1, color: C.white }]}>{label}</Text>

@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { body, heading, TYPE } from "./fonts";
-import { C, HOME } from "./tokens";
+import { C, HOME, CONTROL } from "./tokens";
 import { NavIcon } from "./NavIcon";
 import { InfoTip } from "./InfoTip";
 import type { TermTip } from "./keyTerms";
@@ -26,8 +26,8 @@ export const phone = StyleSheet.create({
   meta: { ...body(400), fontSize: 13, lineHeight: 19, color: HOME.hint },
   link: { ...TYPE.textSm, ...body(600), color: C.sky },
   icon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  btn: { minHeight: 48, paddingHorizontal: 8, borderRadius: 10 },
-  primary: { backgroundColor: HOME.tiles.get.light, borderColor: HOME.tiles.get.light },
+  btn: { minHeight: 48, paddingHorizontal: 8, borderRadius: CONTROL.radius },
+  primary: { backgroundColor: CONTROL.selected, borderColor: CONTROL.selected },
   photo: {
     width: 80,
     height: 68,

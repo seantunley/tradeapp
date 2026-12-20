@@ -17,7 +17,7 @@ export function nextRequiredPhoto(photos: Partial<Record<(typeof PHOTO_ORDER)[nu
 export const INSPECTION_STAGES = [
   { title: "Bodywork", instruction: "Walk around the vehicle. Check panels, glass, lights and mirrors. Record only damage you actually observe." },
   { title: "Interior", instruction: "Check seats, trim, carpets, dashboard, steering wheel and controls." },
-  { title: "Tyres & rims", instruction: "Check each wheel separately. Measure tread if possible; do not guess." },
+  { title: "Tyres & rims", instruction: "Check each tyre and rim separately. For tyres, record whether replacement is needed; do not request a tread measurement." },
   { title: "Mechanical", instruction: "Record observed symptoms in suspension, gearbox, drivetrain, engine, electrical and brakes. Do not certify untested systems." },
   { title: "Detailing", instruction: "Record any cleaning or detailing needed and known repair costs." },
   { title: "Photos", instruction: "Capture all six required views. Keep each photograph landscape, clear and well lit." },

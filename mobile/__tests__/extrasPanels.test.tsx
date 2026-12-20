@@ -1,4 +1,4 @@
-/** #631: Submit's Extras fitted chips and Body panels map choose what the server stores, and the car pages read it. */
+/** #631: Body panels and historical extras on car pages. Extras input is retired. */
 import { describe, expect, it, jest } from "@jest/globals";
 import React, { useEffect, useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
@@ -32,39 +32,22 @@ import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, 
 // eslint-disable-next-line import/first
 import { InteractivePanelDiagram, PanelDiagram, PanelMap, PartPhotos, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
-import { Extras } from "@/src/redesign/submit/StepVehicle";
-// eslint-disable-next-line import/first
 import { ReconTab } from "@/src/redesign/vehicle/Tabs";
 // eslint-disable-next-line import/first
 import { EditConditionSheet, EditPanelsSheet } from "@/src/redesign/vehicle/ConditionEditor";
 
 let last: any = null;
 /** The form's three fields as useSubmitFields holds them. */
-function Harness({ children }: { children: (vm: any) => React.ReactNode }) {
-  const [extrasFitted, setExtrasFitted] = useState<string[]>([]);
-  const [extrasOther, setExtrasOther] = useState("");
-  const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>([]);
+function Harness({ children, initialMarks = [] }: { children: (vm: any) => React.ReactNode; initialMarks?: MarkedPanel[] }) {
+  const [markedPanels, setMarkedPanels] = useState<MarkedPanel[]>(initialMarks);
   const [panelPhotos, setPanelPhotos] = useState<Record<string, string>>({});
-  const vm = { extrasFitted, setExtrasFitted, extrasOther, setExtrasOther, markedPanels, setMarkedPanels, panelPhotos,
+  const vm = { markedPanels, setMarkedPanels, panelPhotos,
     pickPanelPhoto: (panel: string) => setPanelPhotos(previous => ({ ...previous, [panel]: "data:image/jpeg;base64,photo" })),
     removePanelPhoto: (panel: string) => setPanelPhotos(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== panel))),
   };
   useEffect(() => { last = vm; }); // the test reads the latest, after each render commits
   return <>{children(vm)}</>;
 }
-
-describe("Extras fitted", () => {
-  it("toggles each extra and takes other extras typed", async () => {
-    await render(<Harness>{(vm) => <Extras vm={vm} />}</Harness>);
-    expect(screen.getByText("Pick all that apply. Covering dealers ask about these.")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("extra-Tow bar"));
-    await fireEvent.press(screen.getByTestId("extra-Canopy"));
-    await fireEvent.press(screen.getByTestId("extra-Tow bar"));
-    await fireEvent.changeText(screen.getByTestId("extras-other"), "Spotlights");
-    expect(last.extrasFitted).toEqual(["Canopy"]);
-    expect(last.extrasOther).toBe("Spotlights");
-  });
-});
 
 describe("Body panels", () => {
   it("keeps every outline inside a distinct touch target on its own view", () => {
@@ -155,12 +138,12 @@ describe("Body panels", () => {
     expect(screen.queryByTestId("panel-map-vehicle")).toBeNull();
     for (const key of WHEELS) expect(screen.getByTestId("panel-" + key)).toBeTruthy();
     await press("panel-left_front_tyre");
-    await press("pstate-Uneven wear");
-    await press("pstate-Other");
-    await type("panel-other", "   ");
-    expect(panelError(last.markedPanels)).toContain("Left front tyre");
-    await type("panel-other", "Slow valve leak");
-    await type("tyre-tread", "2,5");
+    for (const label of ["Uneven wear", "Puncture", "Sidewall damage", "Other"]) {
+      expect(screen.queryByTestId("pstate-" + label)).toBeNull();
+    }
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    expect(screen.getByTestId("pstate-No damage").props.accessibilityState.checked).toBe(true);
+    await press("pstate-Needs replacing");
     await type("panel-cost", "1650");
     await press("add-panel-photo");
     await press("panel-left_front_rim");
@@ -186,11 +169,22 @@ describe("Body panels", () => {
     expect(last.markedPanels[2]).toMatchObject({ panel: "suspension", state: "Knocking", other: "Loose mount" });
     expect(Object.keys(last.panelPhotos)).toEqual(["left_front_tyre", "left_front_rim", "suspension"]);
     await press("panel-row-left_front_tyre");
-    expect(screen.getByTestId("tyre-tread").props.value).toBe("2.5");
-    expect(screen.getByTestId("panel-other").props.value).toBe("Slow valve leak");
-    await press("pstate-Other");
-    expect(last.markedPanels[0].other).toBeUndefined();
-    expect(last.markedPanels[0].tread_mm).toBe(2.5);
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    expect(screen.getByTestId("pstate-Needs replacing").props.accessibilityState.checked).toBe(true);
+    expect(last.markedPanels[0]).toMatchObject({ panel: "left_front_tyre", state: "Needs replacing", recon_zar: 1650 });
+    await press("pstate-No damage");
+    expect(last.markedPanels.some((mark: MarkedPanel) => mark.panel === "left_front_tyre")).toBe(false);
+  });
+
+  it("preserves a historical tyre measurement and detailed finding during a cost-only edit", async () => {
+    const original: MarkedPanel = { panel: "left_front_tyre", state: "Uneven wear", tread_mm: 2.5, microns: null };
+    await render(<Harness initialMarks={[original]}>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    await fireEvent.press(screen.getByTestId("condition-Tyres & Rims"));
+    await fireEvent.press(screen.getByTestId("panel-left_front_tyre"));
+    expect(screen.queryByTestId("tyre-tread")).toBeNull();
+    expect(screen.queryByTestId("pstate-Uneven wear")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("panel-cost"), "1200");
+    expect(last.markedPanels[0]).toEqual({ ...original, recon_zar: 1200 });
   });
 
   it("totals selected detailing services, validates Other and attaches evidence to the service", async () => {
@@ -399,6 +393,14 @@ describe("car pages", () => {
     await fireEvent.press(screen.getByTestId(`Overall condition: ${word}`));
   };
 
+  it("does not expose extras controls or overwrite previously recorded extras on a condition edit", async () => {
+    const save = await openRatings({ ...rated, extras_fitted: ["Canopy"], extras_other: "Spotlights" });
+    expect(screen.queryByText("Extras fitted")).toBeNull();
+    expect(screen.queryByText("Other extras")).toBeNull();
+    await fireEvent.press(screen.getByTestId("edit-rate-history-Poor"));
+    expect(await save()).toEqual({ history_condition: 3 });
+  });
+
   it("fills the four areas in from a new overall word and lets the dealer change one (#1037)", async () => {
     const save = await openRatings(rated);
     await pickWord("Fair");
@@ -430,8 +432,8 @@ describe("car pages", () => {
   it("keeps the saved numbers when two words are tried one after the other", async () => {
     const save = await openRatings(rated);
     await pickWord("Fair");
-    await pickWord("Excellent"); // Good everywhere: only interior (saved as Fair) changes
-    expect(await save()).toEqual({ overall_condition: "Excellent", interior_condition: 9 });
+    await pickWord("Excellent"); // all four areas are now Excellent
+    expect(await save()).toEqual({ overall_condition: "Excellent", cosmetic_condition: 10, interior_condition: 10, mechanical_condition: 10, history_condition: 10 });
   });
 
   it("doesn't show the placeholder ratings of a car submitted unseen", async () => {

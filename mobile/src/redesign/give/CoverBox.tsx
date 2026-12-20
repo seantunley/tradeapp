@@ -8,10 +8,11 @@ import Lock from "lucide-react-native/icons/lock";
 import { StyleSheet, Text, View } from "react-native";
 
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
-import { parseRand, rand } from "../format";
+import { dayMonth, parseRand, rand } from "../format";
+import { TransUnionWordmark } from "../DesktopValuation";
 import { body, tabular, TYPE } from "../fonts";
 import { Gauge } from "../Gauge";
-import { InfoTip } from "../InfoTip";
+import { EstimateTag, InfoTip } from "../InfoTip";
 import { valueTip } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
 import { phone } from "../Phone";
@@ -35,6 +36,25 @@ export function CoverField({ d, hint = true }: { d: CarDetail; hint?: boolean })
         {ADJ.map(([l, n]) => <Btn key={l} small label={l} onPress={() => d.adjust(n)} style={{ flex: 1 }} accessibilityLabel={`${n > 0 ? "Add" : "Take off"} R ${Math.abs(n) / 1000} 000`} />)}
       </View>
     </>
+  );
+}
+
+/** Desktop detail only: keep the reference source, date and list price with the offer and its comparison values. */
+export function ReferenceSource({ sub }: { sub: CarDetail["sub"] }) {
+  const v = carValues(sub);
+  return (
+    <View style={s.sourceStrip} testID="tu-strip">
+      {v.estimate ? <View testID="spec-estimate"><EstimateTag answered={v.answered} wrap /></View>
+        : v.trade != null || v.retail != null ? <TransUnionWordmark />
+        : <Text style={s.sourceLabel}>Reference figures unavailable</Text>}
+      {sub?.tu_values_fetched_at ? <Text style={s.sourceLabel}>{`Updated ${dayMonth(sub.tu_values_fetched_at)}`}</Text> : null}
+      {sub?.tu_values_list_price != null ? (
+        <View style={s.sourcePriceRow}>
+          <Text style={s.sourceLabel}>New list price</Text>
+          <Text style={s.sourcePrice}>{rand(sub.tu_values_list_price)}</Text>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -100,6 +120,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
       <View style={s.detail}>
         {stepper}
         <CoverDifference d={d} />
+        <ReferenceSource sub={d.sub} />
         <ReferenceValues sub={d.sub} />
         <View style={s.lock}>
           <Lock size={17} color={C.paper} aria-hidden />
@@ -186,6 +207,10 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
 const s = StyleSheet.create({
   inline: { flexGrow: 1, justifyContent: "space-between", gap: 8 },
   detail: { flexGrow: 1, gap: 8, justifyContent: "space-between" },
+  sourceStrip: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 8, rowGap: 4, paddingHorizontal: 6 },
+  sourceLabel: { ...body(500), color: C.paper, fontSize: 12, lineHeight: 16 },
+  sourcePriceRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
+  sourcePrice: { ...body(700), ...tabular, color: C.white, fontSize: 14, lineHeight: 18 },
   lock: { flexDirection: "row", alignItems: "center", gap: 8 },
   detailLabel: { ...body(400), color: C.paper, fontSize: 15, lineHeight: 20 },
   delta: { ...body(600), fontSize: 17, lineHeight: 21, paddingLeft: 6 },

@@ -566,3 +566,7 @@ The action principal needs no direct ECS, database, vault or key administration 
 
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
+
+
+### Ownership verification and dealer control settings (#1370, #1381)
+The ownership hold ceiling is a code-level 30-minute limit, not a new environment setting. Local verification retries back off 1, 2, 4 and 8 minutes, bounded by that ceiling. Existing automatic re-order quota configuration remains unchanged. The dealer control palette is defined in `mobile/src/redesign/tokens.ts` (`CONTROL`); no runtime setting or NOC palette changes are required.

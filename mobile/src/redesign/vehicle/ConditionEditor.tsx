@@ -5,12 +5,12 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { authGeneration } from "@/src/context/authGeneration";
 import { pickImage } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { uploadInBackground, useHeldUploads } from "@/src/utils/photoUploads";
-import { EXTRAS, EXTRAS_OTHER_MAX, manualCategories, manualValet, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, panelError, panelCostTotal, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
+import { manualCategories, manualValet, RECON_CATEGORIES, SERVICE_HISTORY, panelConditions, panelError, panelCostTotal, photographedParts, photosOfMarkedPanels, type MarkedPanel } from "@/src/features/submit/options";
 import { TYPE } from "../fonts";
 import { reconRand } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Sheet } from "../Sheet";
-import { Box, Grid, Pill, PillRow, Pills, Select } from "../submit/controls";
+import { Box, Grid, RatingBlocks, Select } from "../submit/controls";
 import { type Area, AREAS, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "../submit/model";
 import { PanelEditor, PartPhotos, useConditionNavigation, ViewSwitcher } from "../submit/PanelMap";
 import { C, useDesk } from "../tokens";
@@ -201,8 +201,6 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
       [areaKey(area), rated(area, PRESET[word][i])])) as AreaRatings);
   };
   const [service, setService] = useState(initial.service_history);
-  const [extras, setExtras] = useState(initial.extras_fitted ?? []);
-  const [other, setOther] = useState(initial.extras_other ?? "");
   const linked = initial.reconditioning_items.filter(line => !!line.body_panel);
   const manual = existing.filter(line => !initial.reconditioning_items[line.key].body_panel);
   const [lines, setLines] = useState(manual);
@@ -217,8 +215,6 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
     ...(initial.unseen ? {} : Object.fromEntries(AREAS.map(([area]) => areaKey(area))
       .filter(key => ratings[key] !== recorded[key]).map(key => [key, ratings[key]])) as Partial<AreaRatings>),
     ...(service !== initial.service_history ? { service_history: service } : {}),
-    ...(EXTRAS.some(extra => extras.includes(extra) !== !!initial.extras_fitted?.includes(extra)) ? { extras_fitted: extras } : {}),
-    ...(other.trim() !== (initial.extras_other ?? "") ? { extras_other: other.trim() || null } : {}),
     ...(reconChanged ? { reconditioning_items: recon } : {}),
   };
   const valid = lines.every(line => {
@@ -242,19 +238,12 @@ function ConditionForm({ initial, editor, onClose }: { initial: Snapshot; editor
     {initial.unseen ? null : <View style={{ gap: 10 }}>
       <Grid cols={desk ? 2 : 1}>
         {AREAS.map(([area, label]) => <Box key={area} label={label}>
-          <Pills label={label} options={PILLS} value={pillOf(ratings[areaKey(area)])} testID={`edit-rate-${area}`}
+          <RatingBlocks label={label} options={PILLS} value={pillOf(ratings[areaKey(area)])} testID={`edit-rate-${area}`}
             onChange={pill => setRatings(current => ({ ...current, [areaKey(area)]: rated(area, pill as PillName) }))} />
         </Box>)}
       </Grid>
       <Text style={s.note}>Choosing an overall condition fills these in. Change any that differ.</Text>
     </View>}
-    <PillRow label="Extras fitted">
-      {EXTRAS.map(extra => <Pill key={extra} label={extra} on={extras.includes(extra)}
-        onPress={() => setExtras(current => current.includes(extra) ? current.filter(value => value !== extra) : [...current, extra])} />)}
-    </PillRow>
-    <Box label="Other extras">
-      <Field value={other} onChangeText={setOther} maxLength={EXTRAS_OTHER_MAX} placeholder="Optional" />
-    </Box>
     <View style={s.reconHeader}>
       <Text accessibilityRole="header" style={s.heading}>Reconditioning items</Text>
       <Btn small kind="graphite" icon="plus" label="Add item" disabled={editor.saving} onPress={() => {

@@ -1,12 +1,11 @@
 """The one time the system, not a dealer, orders an ownership report (owner, 15 Dec 2026, #1114).
 
 A car's report delivered without an ownership section (`not_included`) gets a `hold` record from its delivery
-(open_hold, written in the callback's own transaction): held 15 minutes from the delivery, never past 90 minutes from
-the original order. The report stays held (history_arriving reads `hold.open`) until a check closes the hold, so it
-never opens and then turns pending again. Then:
+(open_hold, written in the callback's own transaction): held 15 minutes from the delivery, never past 30 minutes from
+the original order. The report remains available; the hold tracks background ownership enrichment until a check closes it. Then:
   * the owners came in meanwhile: the hold closes, nothing to do;
-  * still `not_included`: ordered again once, as the dealer who ordered it, free to the dealer, and held 15 more
-    minutes (never past the original 90). The first report stays in place, its `ack` now the re-order's, the first
+  * still `not_included`: ordered again once, as the dealer who ordered it, free to the dealer, and checked for 15 more
+    minutes (never past the original 30). The first report stays in place, its `ack` now the re-order's, the first
     order's guid kept in auto_reorder.first_client_guid: callbacks of either order are matched
     (routes/cartrust._apply_callback), each order with its own signing order. The re-order's parts take the existing
     "later callback for a completed report" path: owners in replace it, nothing is charged;
@@ -61,7 +60,7 @@ from core.tenancy import owns
 from core.util import SAST, now_utc, parse_iso
 from core.vin import VIN_RE, typed_vin
 from routes.cartrust import ORDER_FIELDS, _kredo_order
-from services.cartrust_ownership import HISTORY_WAIT, NOT_INCLUDED_WAIT
+from services.cartrust_ownership import HISTORY_WAIT, NOT_INCLUDED_WAIT, OWNERSHIP_DERIVATION_VERSION
 from services.cartrust_store import trimmed_ack
 
 P = "reports.kredo_cartrust."
@@ -95,7 +94,7 @@ def _when(value) -> str:
 
 
 def open_hold(ordered_at, now: datetime) -> Optional[dict]:
-    """A delivered report's hold: due 15 minutes from the delivery, never past 90 minutes from the original order.
+    """A delivered report's hold: due 15 minutes from the delivery, never past 30 minutes from the original order.
     None once that ceiling has passed (the report is final, as any report ordered that long ago is, #838)."""
     ceiling = (_dt(ordered_at) or now) + HISTORY_WAIT
     if now >= ceiling:
@@ -112,7 +111,8 @@ async def _read(sub_id: str) -> Optional[dict]:
         "_id": 0, "id": 1, "reference": 1, "vin": 1, "dealership_id": 1, "dealer_id": 1, "retracted": 1, "deleted_at": 1,
         "status": 1,
         **{P + k: 1 for k in ("status", "ordered_at", "completed_at", "ownership_status", "auto_reorder", "hold",
-                              "ack.client_guid", "ordered_by_id", "vin")}})
+                              "ack.client_guid", "ordered_by_id", "vin", "last_callback_at", "callback_signed_at",
+                              "ownership_derivation.v", "ownership_derivation.source", "pdf_key")}})
 
 
 def _report(row: Optional[dict]) -> dict:
@@ -130,11 +130,72 @@ def _exact(r: dict) -> dict:
     hold, auto = r.get("hold") or {}, r.get("auto_reorder") or {}
     fence = {P + "hold.open": True, P + "hold.phase": hold.get("phase"), P + "hold.due_at": hold.get("due_at"),
              P + "ack.client_guid": (r.get("ack") or {}).get("client_guid"), P + "status": r.get("status"),
-             P + "ownership_status": r.get("ownership_status")}
+             P + "ownership_status": r.get("ownership_status"), **_evidence_stamp(r)}
     if not auto.get("state"):
         return {**fence, P + "auto_reorder": {"$exists": False}}
     return {**fence, P + "auto_reorder.state": auto["state"], P + "auto_reorder.token": auto.get("token"),
             P + "auto_reorder.dispatch_token": auto.get("dispatch_token")}
+
+
+def _evidence_stamp(r: dict) -> dict:
+    stamp = r.get("ownership_derivation") or {}
+    return {P + "last_callback_at": r.get("last_callback_at"),
+            P + "callback_signed_at": r.get("callback_signed_at"),
+            P + "pdf_key": r.get("pdf_key"),
+            P + "ownership_derivation.v": stamp.get("v"),
+            P + "ownership_derivation.source": stamp.get("source")}
+
+
+async def _verify_latest(sub_id: str) -> Optional[tuple[str, dict]]:
+    """Re-open the stored PDF and callback before a paid send; no supplier call.
+    A fresh parse is mandatory even if the old fingerprint matches. The evidence fence
+    binds dispatch to the exact document checked. Busy, changed or unavailable means no send.
+    """
+    from routes import cartrust_reports
+    doc = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, **{P + k: 1 for k in (
+        "status", "completed_at", "last_callback_at", "callback_signed_at", "ack.client_guid",
+        "ownership_status", "ownership_summary", "ownership_derivation", "pdf_b64", "pdf_key", "callback_payload")}})
+    r = _report(doc)
+    if r.get("status") != "completed":
+        return None
+    if r.get("ownership_status") == "populated":
+        return "populated", _evidence_stamp(r)
+    fields = await cartrust_reports.rederive_ownership(
+        db.submissions, doc, P, cartrust_reports.SUB_VERSION, force=True)
+    if not fields:
+        return None
+    stamp = fields.get("ownership_derivation") or {}
+    if stamp.get("v") != OWNERSHIP_DERIVATION_VERSION or not stamp.get("source"):
+        return None
+    status = fields.get("ownership_status")
+    if status not in ("populated", "not_included", "no_record", "unknown"):
+        return None
+    fence = _evidence_stamp({**r, **fields})
+    fence.update({P + "completed_at": r.get("completed_at"),
+                  P + "ack.client_guid": (r.get("ack") or {}).get("client_guid"),
+                  P + "pdf_b64": r.get("pdf_b64")})
+    cb = r.get("callback_payload")
+    if isinstance(cb, dict):
+        fence.update({P + "callback_payload." + k: v for k, v in cb.items()})
+    else:
+        fence[P + "callback_payload"] = cb
+    fence.setdefault(P + "callback_payload.sealed", None)
+    return status, fence
+
+
+async def _defer_verification(sub_id: str, r: dict) -> None:
+    """Keep the claim/hold; retry only local verification, never a supplier request."""
+    now = datetime.now(timezone.utc)
+    if now >= _ceiling(r):
+        await _alert(sub_id, "Ownership evidence could not be verified within 30 minutes; no further order will be sent.",
+                     state=SKIPPED if (r.get("auto_reorder") or {}).get("state") == CLAIMED else None,
+                     expect=_exact(r))
+        return
+    retries = min(3, max(0, int((r.get("hold") or {}).get("verification_retries") or 0)))
+    delay = timedelta(minutes=2 ** retries)
+    await _set(sub_id, _exact(r), {
+        P + "hold.due_at": min(now + delay, _ceiling(r)).isoformat(),
+        P + "hold.verification_retries": min(3, retries + 1)})
 
 
 async def _close(sub_id: str, r: dict) -> None:
@@ -172,15 +233,40 @@ async def check(sub_id: str) -> None:
         else:
             await _close(sub_id, r)
             return
-    if due is not None and now < due:  # not yet
+    if due is not None and now < min(due, _ceiling(r)):  # not yet
         return
     if state is None:
+        if hold.get("verification_pending") and r.get("ownership_status") != "not_included":
+            verified = await _verify_latest(sub_id)
+            fresh_row = await _read(sub_id)
+            fresh = _report(fresh_row)
+            if not (fresh.get("hold") or {}).get("open") or (fresh.get("auto_reorder") or {}).get("state"):
+                return
+            if verified is None:
+                await _defer_verification(sub_id, fresh)
+            elif verified[0] == "populated":
+                await _set(sub_id, {**_exact(fresh), **verified[1], P + "ownership_status": "populated"},
+                           {P + "hold.open": False})
+            elif verified[0] == "not_included" and datetime.now(timezone.utc) < _ceiling(fresh):
+                await _reorder(fresh_row)
+            elif datetime.now(timezone.utc) >= _ceiling(fresh):
+                if verified[0] == "no_record":
+                    await _set(sub_id, {**_exact(fresh), **verified[1], P + "ownership_status": "no_record"},
+                               {P + "hold.open": False})
+                else:
+                    await _alert(sub_id, "Ownership evidence was unavailable at the 30-minute limit.",
+                                 expect={**_exact(fresh), **verified[1], P + "ownership_status": verified[0]})
+            else:
+                # Unreadable or explicitly empty: do not buy another report. Allow late callbacks until the ceiling.
+                await _set(sub_id, {**_exact(fresh), **verified[1], P + "ownership_status": verified[0]},
+                           {P + "hold.due_at": _ceiling(fresh).isoformat()})
+            return
         if r.get("ownership_status") != "not_included":
-            # The evidence changed (the document became unreadable, or "no record"): the 90-minute rule (#838) holds
+            # The evidence changed (the document became unreadable, or "no record"): the 30-minute rule (#838) holds
             # it, with no re-order.
             await db.submissions.update_one({"id": sub_id, **_exact(r)}, {"$unset": {P + "hold": ""}})
         elif now >= _ceiling(r):
-            await _alert(sub_id, "No ownership section by the 90-minute limit; the report was not re-ordered.",
+            await _alert(sub_id, "No ownership section by the 30-minute limit; the report was not re-ordered.",
                          expect=_exact(r))
         else:
             await _reorder(row)
@@ -195,9 +281,19 @@ async def check(sub_id: str) -> None:
                                  "have accepted it. Check the supplier for an order on this VIN before ordering again.",
                          state=UNKNOWN, force=True,
                          expect=_exact(r))
-    elif state == ACCEPTED:  # the re-order's wait is over and the owners are still missing
-        await _alert(sub_id, "No ownership section 15 minutes after the automatic re-order.",
-                     expect=_exact(r))
+    elif state == ACCEPTED:  # verify the final delivery before declaring ownership unavailable
+        verified = await _verify_latest(sub_id)
+        fresh = _report(await _read(sub_id))
+        if (fresh.get("auto_reorder") or {}).get("state") != ACCEPTED:
+            return
+        if verified is None:
+            await _defer_verification(sub_id, fresh)
+        elif verified[0] == "populated":
+            await _set(sub_id, {**_exact(fresh), **verified[1], P + "ownership_status": "populated"},
+                       {P + "hold.open": False})
+        else:
+            await _alert(sub_id, "Ownership information remains unavailable after the automatic re-order.",
+                         expect={**_exact(fresh), **verified[1], P + "ownership_status": verified[0]})
     elif state in (FAILED, UNKNOWN):  # their alert is written with the state; only an alert that did not commit gets here
         await _alert(sub_id, "The automatic re-order could not be placed.", force=state == UNKNOWN,
                      expect=_exact(r))
@@ -308,8 +404,8 @@ async def _reorder(row: dict) -> None:
     if why:
         claim["skipped"] = why
     claimed = await db.submissions.update_one(
-        {"id": sub_id, P + "ack.client_guid": guid, P + "status": "completed", P + "ownership_status": "not_included",
-         P + "hold.open": True, P + "hold.phase": 1, P + "auto_reorder": {"$exists": False}},
+        {"id": sub_id, **_exact(r), P + "ack.client_guid": guid, P + "status": "completed",
+         P + "ownership_status": "not_included", P + "hold.phase": 1},
         {"$set": {P + "auto_reorder": claim, **({P + "hold.open": False} if why else {})}})
     if not claimed.matched_count:
         return  # another worker holds the claim
@@ -344,16 +440,44 @@ async def _dispatch(sub_id: str) -> None:
     auto = _report(row).get("auto_reorder") or {}
     if auto.get("state") != CLAIMED:
         return
+    if datetime.now(timezone.utc) >= _ceiling(_report(row)):
+        await _alert(sub_id, "The 30-minute limit passed before a verified re-order could be sent.",
+                     state=SKIPPED, expect=_exact(_report(row)))
+        return
+    verified = await _verify_latest(sub_id)
+    if verified is None:
+        fresh = _report(await _read(sub_id))
+        if (fresh.get("auto_reorder") or {}).get("token") == auto.get("token"):
+            await _defer_verification(sub_id, fresh)
+        return
+    evidence_status, evidence = verified
+    if evidence_status != "not_included":
+        fresh = _report(await _read(sub_id))
+        if (fresh.get("auto_reorder") or {}).get("token") != auto.get("token"):
+            return
+        if evidence_status == "unknown":
+            await _defer_verification(sub_id, fresh)
+        else:
+            await _set(sub_id, {**_exact(fresh), **evidence, P + "ownership_status": evidence_status}, {
+                P + "auto_reorder.state": SKIPPED, P + "auto_reorder.skipped": "fresh evidence: " + evidence_status,
+                P + "auto_reorder.verified_at": now_utc(),
+                P + "auto_reorder.verified_source": evidence.get(P + "ownership_derivation.source"),
+                P + "auto_reorder.verified_status": evidence_status,
+                P + "hold.open": False})
+        return
     token = uuid.uuid4().hex
-    fence = {"id": sub_id, P + "auto_reorder.state": CLAIMED, P + "auto_reorder.token": auto.get("token"),
+    fence = {**evidence, "id": sub_id, P + "auto_reorder.state": CLAIMED, P + "auto_reorder.token": auto.get("token"),
              P + "auto_reorder.first_client_guid": auto.get("first_client_guid"),
              P + "ack.client_guid": auto.get("first_client_guid"), P + "status": "completed",
              P + "ownership_status": "not_included", P + "hold.open": True, P + "hold.phase": 1,
+             P + "hold.due_at": (_report(row).get("hold") or {}).get("due_at"),
+             P + "ordered_at": _report(row).get("ordered_at"),
              "vin": auto.get("pinned_vin"), P + "vin": auto.get("pinned_report_vin"),
              "dealership_id": auto.get("pinned_dealership_id"), "retracted": {"$ne": True}, "deleted_at": None,
              "status": {"$ne": "draft"}}
-    if datetime.now(timezone.utc) >= _ceiling(_report(row)):  # never a paid call past the original 90 minutes
-        await _skip_claim(sub_id, _report(row), "the 90-minute limit passed")
+    if datetime.now(timezone.utc) >= _ceiling(_report(row)):  # never a paid call past the original 30 minutes
+        await _alert(sub_id, "The 30-minute limit passed before dispatch.", state=SKIPPED,
+                     expect=_exact(_report(row)))
         return
     why = me = sub = None
     moved = False
@@ -363,12 +487,19 @@ async def _dispatch(sub_id: str) -> None:
     async with docstore.transaction(db):
         await docstore.lock(QUOTA_ID)  # one dispatch at a time across workers and replicas
         now = datetime.now(timezone.utc)  # read after the wait for the lock: the quota's hour and the dispatch time
+        if now >= _ceiling(_report(row)):
+            return  # next check closes the hold and alerts without sending
         moved = bool((await db.submissions.update_one(fence, {"$set": {
             P + "auto_reorder.state": DISPATCHING, P + "auto_reorder.dispatch_token": token,
-            P + "auto_reorder.dispatch_at": now.isoformat()}})).matched_count)
+            P + "auto_reorder.dispatch_at": now.isoformat(),
+            P + "auto_reorder.verified_at": now.isoformat(),
+            P + "auto_reorder.verified_source": evidence.get(P + "ownership_derivation.source"),
+            P + "auto_reorder.verified_status": evidence_status}})).matched_count)
         if moved:
             fresh = await _read(sub_id)  # the row, locked by the write above: nothing changes it until this commits
             why, me = await _authorize(fresh)
+            if not why and datetime.now(timezone.utc) >= _ceiling(_report(fresh)):
+                why = "the 30-minute limit passed"
             why = why or await _take_slot(sub_id, token, now)
             if why:
                 await db.submissions.update_one({"id": sub_id, P + "auto_reorder.dispatch_token": token}, {"$set": {
@@ -378,15 +509,35 @@ async def _dispatch(sub_id: str) -> None:
             else:
                 sub = await db.submissions.find_one({"id": sub_id}, car_fields(
                     *(f for f in ORDER_FIELDS if f != "reports.kredo_cartrust")))
-    if not moved:  # the report changed since the claim: nothing is sent, and it opens as it is
-        again = _report(await _read(sub_id))
-        if (again.get("auto_reorder") or {}).get("state") == CLAIMED:
-            await _skip_claim(sub_id, again, "the report changed")
+    if not moved:  # the report changed since verification; never send on stale evidence
+        again_row = await _read(sub_id)
+        again = _report(again_row)
+        claim = again.get("auto_reorder") or {}
+        if claim.get("state") == CLAIMED and claim.get("token") == auto.get("token"):
+            invalid = (
+                (again.get("ack") or {}).get("client_guid") != auto.get("first_client_guid")
+                or (again_row or {}).get("vin") != auto.get("pinned_vin")
+                or again.get("vin") != auto.get("pinned_report_vin")
+                or (again_row or {}).get("dealership_id") != auto.get("pinned_dealership_id")
+                or (again_row or {}).get("retracted") is True
+                or (again_row or {}).get("deleted_at")
+                or (again_row or {}).get("status") == "draft"
+                or again.get("status") != "completed"
+                or again.get("ownership_status") == "populated"
+            )
+            if invalid:
+                await _skip_claim(sub_id, again, "the report or vehicle no longer qualifies")
+            else:
+                await _defer_verification(sub_id, again)
         return
     if why:
         logger.warning("cartrust auto re-order skipped (%s) for %s", why, sub_id)
         return
     dispatched = {P + "auto_reorder.state": DISPATCHING, P + "auto_reorder.dispatch_token": token}
+    if datetime.now(timezone.utc) >= _ceiling(_report(row)):
+        await _alert(sub_id, "The 30-minute limit passed before the supplier call; no order was sent.",
+                     state=SKIPPED, force=True, expect=dispatched)
+        return
     try:
         ack = trimmed_ack(await _kredo_order(me, sub, typed_vin(auto.get("pinned_report_vin"))))
     except Exception as e:  # noqa: BLE001  (any failure: the report opens as it is, and staff query the supplier)

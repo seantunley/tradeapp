@@ -187,7 +187,7 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
                      existing_summary: Any = None) -> dict[str, Any]:
     """The fields a derivation writes (unprefixed), stamped with its version and the full content it read (source:
     source_fingerprint of the opened callback and PDF). ``populated`` writes its summary, sealed (#466); an authoritative
-    ``no_record`` clears a stale summary; ``unknown`` never replaces owners (populated); owners on record are never
+    ``no_record`` clears a stale summary unless owners have already been confirmed; ``unknown`` never replaces owners (populated); owners on record are never
     replaced by a delivery listing none (_keep_known_owners, existing_summary opened); ``unchanged`` (the same
     content, sealed again) writes the stamp only."""
     fields: dict[str, Any] = {"ownership_derivation": {"v": OWNERSHIP_DERIVATION_VERSION, "source": source}}
@@ -196,7 +196,11 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
         status, summary = "populated", kept
     if status == "populated":
         fields.update(ownership_status="populated", ownership_summary=seal_summary(summary))
-    elif status == "no_record":  # clears a stale summary; title holders alone are kept to show (#1087)
+    elif status == "no_record":
+        # A later delivery with no records must not erase already confirmed owners for the same report.
+        if existing_status == "populated" and isinstance(existing_summary, dict) and (
+                lists_owners(existing_summary) or (isinstance(existing_summary.get("count"), int) and existing_summary["count"] > 0)):
+            return fields
         fields.update(ownership_status="no_record", ownership_summary=seal_summary(summary) if summary else None)
     elif status in ("unknown", "not_included") and existing_status != "populated":
         # Owners once seen are kept; a "no record" whose evidence no longer holds (the PDF became unreadable) isn't.
@@ -206,13 +210,13 @@ def ownership_fields(status: str, summary: Optional[dict], existing_status: Any,
     return fields
 
 
-# Owner, 11 Dec 2026 (#838): wait up to 90 minutes after ordering for the owner details; until then no report opens.
-HISTORY_WAIT = timedelta(minutes=90)
+# Owner, 19 Dec 2026 (#1370): wait at most 30 minutes from the original order for ownership enrichment.
+HISTORY_WAIT = timedelta(minutes=30)
 # Owner, 15 Dec 2026 (#1114): a delivered car report whose document has no ownership section at all is held 15 minutes
 # from its delivery, then once more from the system's re-order (routes/cartrust_reorder). Never past HISTORY_WAIT.
 NOT_INCLUDED_WAIT = timedelta(minutes=15)
 HISTORY_IN_PROGRESS = ("This report is in progress: the vehicle history is still arriving. It is usually ready within "
-                       "90 minutes of ordering.")
+                       "30 minutes of ordering.")
 
 
 def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None,
@@ -224,7 +228,7 @@ def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: O
     `hold` (#1114, the report's `hold` record, only a car's report delivered without an ownership section has one):
     the report stays held while the hold is open, through the 15-minute wait, the re-order and its wait, until the
     check (routes/cartrust_reorder) closes it, so it never opens and then turns pending again. The original order time
-    stays the 90-minute ceiling either way."""
+    stays the 30-minute ceiling either way."""
     if status not in ("ordering", "pending", "completed") or (status == "completed" and ownership_status == "populated"):
         return False
     at = ordered_at if isinstance(ordered_at, datetime) else parse_iso(ordered_at if isinstance(ordered_at, str) else None)
@@ -233,6 +237,12 @@ def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: O
     if at is None or (now or datetime.now(timezone.utc)) - at >= HISTORY_WAIT:
         return False
     return bool(hold.get("open")) if status == "completed" and isinstance(hold, dict) else True
+
+
+def submission_report_arriving(status: Any, ordered_at: Any, ownership_status: Any,
+                               now: Optional[datetime] = None, hold: Any = None) -> bool:
+    """Vehicle report availability is independent of background ownership enrichment."""
+    return status != "completed" and history_arriving(status, ordered_at, ownership_status, now, hold)
 
 
 def needs_ownership(report: dict) -> bool:

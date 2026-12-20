@@ -13,7 +13,7 @@ describe("the ownership report's row", () => {
   it("names each outcome, and keeps the usual description otherwise", () => {
     expect(ownershipNote(done("not_included"))).toBe("Ownership history not included in this report");
     expect(ownershipNote(done("no_record"))).toBe("No ownership record returned");
-    expect(ownershipNote(done("pending"))).toBe("NaTIS owners query pending");
+    expect(ownershipNote(done("pending"))).toBe("Awaiting ownership information");
     expect(ownershipNote(done("unknown"))).toBe("Ownership details couldn't be read: open the report");
     expect(ownershipNote(done("populated", { ownership_summary: { count: 9 } }))).toBe("9 owners on record");
     expect(ownershipNote(done("populated", { ownership_summary: { count: 1 } }))).toBe("1 owner on record");

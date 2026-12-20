@@ -210,7 +210,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 - Cover terms: dealers don't choose "Subject to view" or "Firm". A cover is marked "subject to view" only when the car is unseen ("Vehicle unseen" on submit), as the code does (owner, 8 Dec 2026). Keeping the latest 5 versions per car, PDF type and audience is accepted (#364).
 
 ### Other dealer-portal decisions (3 to 4 Dec 2026, #211)
-- Submit wizard: the Overall condition word is stored as its own field and shown to other dealers; the condition pills are numbers for the valuation (Poor 3, Fair 6, Good 9); picking Overall pre-sets the pills. Phone gets the same four steps stacked (step strip on top, no summary). Keep the paint and accident follow-ups, recon line photos, the "Vehicle unseen" toggle and "Enter manually".
+- Submit wizard: the Overall condition word is stored as its own field and shown to other dealers; the condition pills are numbers for the valuation (Poor 3, Fair 6, Good 9, Excellent 10); picking Overall pre-sets the pills. Phone gets the same four steps stacked (step strip on top, no summary). Keep the paint and accident follow-ups, recon line photos, the "Vehicle unseen" toggle and "Enter manually".
 - Province is the dealership's province (admin sets it). Body type is picked on Submit.
 - Request access is stored on the server and emailed to support; admins still create accounts. Access requests are kept 180 days.
 - Support shows today's support contact details and hours, kept in one place. Send feedback is emailed to support, not stored.

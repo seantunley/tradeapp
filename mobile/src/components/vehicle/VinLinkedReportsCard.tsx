@@ -349,7 +349,7 @@ export function VinLinkedReportsCard({
                           style={styles.cartrustOwnershipChipText}
                           numberOfLines={2}
                         >
-                          NaTIS owners query pending
+                          Awaiting ownership information
                         </Text>
                       </View>
                     ) : cartrust.status === "completed" &&

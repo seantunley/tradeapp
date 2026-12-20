@@ -89,3 +89,7 @@ In **External dealers**, open **Dealer list** to search saved buyers, edit a con
 ## Alert centre and a switch for every push (#449, #1282)
 
 The buyer's reply push ([guest](../../backend/routes/outside_guest.py)) carries the dealer's own switch (`outside_reply`) and links to the car (`/vehicle/<id>`). It is also kept in the dealer's alerts. Nothing else in the confirmation changes. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
+
+
+### Directory and outside-sales controls (#1381)
+Directory and outside-sales selectors use the shared dealer control palette on desktop and phone. Filter selection uses mint blocks and inactive options use gunmetal; longer labels can wrap. Existing query values, dealership scope, confirmation links, sale and audit semantics are unchanged.

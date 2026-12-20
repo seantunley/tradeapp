@@ -28,7 +28,7 @@ from billing import capture as billing_capture
 from core import business_events
 from services import cartrust_files
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, trimmed_ack
-from core.auth import get_current_user, get_user_flexible
+from core.auth import get_current_user
 from core.car_fields import car_fields
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view
@@ -1087,13 +1087,15 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
     # A car's report delivered without its ownership section is held from its delivery: written with the completion, so
-    # its check is never lost with a timer (#1114). Not past 90 minutes from the original order (open_hold).
+    # its check is never lost with a timer (#1114). Not past 30 minutes from the original order (open_hold).
     hold: Optional[dict] = None
-    if sub_id and fetched and ownership_status == "not_included":
+    if sub_id and fetched and ownership_status in ("not_included", "unknown", None):
         from routes import cartrust_reorder
         hold = cartrust_reorder.open_hold(
             ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_at"), datetime.now(timezone.utc))
         if hold:
+            if ownership_status != "not_included":
+                hold["verification_pending"] = True
             first_completion["reports.kredo_cartrust.hold"] = hold
 
     applied = 0
