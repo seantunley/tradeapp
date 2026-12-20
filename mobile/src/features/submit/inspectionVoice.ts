@@ -56,6 +56,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   let photoPaused = false;
   let photoPauseTimer: ReturnType<typeof setTimeout> | undefined;
   let photoEvent = 0;
+  let dealerHasSpoken = false;
   let terminalMessage: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -91,6 +92,12 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     try { await audio.play(); if (!closed) onPlaybackBlocked(false); return !closed; }
     catch { if (!closed) onPlaybackBlocked(true); return false; }
   };
+  const photoUpdate = (message: string, speak = false) => {
+    if (closed || stopping || dc?.readyState !== "open" || photoEvent >= 24) return;
+    try {
+      dc.send(JSON.stringify({ type: speak ? "session.commentary.append" : "session.instructions.append", event_id: "inspection-photo-" + (++photoEvent), delegation_id: null, content: message.slice(0, 300) }));
+    } catch { /* The on-screen photo workflow remains authoritative. */ } // silent-ok: A failed context update cannot accept a photo or break the local capture flow.
+  };
   signal.addEventListener("abort", cleanup, { once: true });
   try {
     if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
@@ -115,13 +122,20 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
           }).then(() => {
             if (!closed && !stopping) {
               listening = true; clearTimeout(timer); onStatus("listening");
+              // One audible ready signal for the passive mode, after server acknowledgement.
+              // Do not interrupt a dealer who has already begun dictating.
+              if (mode === "notes" && !dealerHasSpoken && !photoPaused && document.visibilityState === "visible")
+                photoUpdate(context?.history.length ? "I'm here, listening again." : "Hi, I'm Ava, your automotive valuation assistant. I'm listening. Take your time.", true);
             }
           }).catch(() => {
             if (!closed && !stopping) ended("The voice connection expired before it was ready. Try again.");
           });
         }
         const timing = { startMs: Number.isFinite(data.start_ms) ? data.start_ms : undefined, endMs: Number.isFinite(data.end_ms) ? data.end_ms : undefined };
-        if (data.type === "session.input_transcript.delta" && typeof data.delta === "string") onText("dealer", data.delta, timing);
+        if (data.type === "session.input_transcript.delta" && typeof data.delta === "string") {
+          if (data.delta.trim()) dealerHasSpoken = true;
+          onText("dealer", data.delta, timing);
+        }
         if (data.type === "session.output_transcript.delta" && typeof data.delta === "string") onText("guide", data.delta, timing);
         if (data.type === "session.closed") { finalized = true; ended(); }
         if (data.type === "error" && !String(data.error?.client_event_id ?? data.client_event_id ?? "").startsWith("inspection-photo-")) ended("The voice service reported a connection problem. Try again or continue manually.");
@@ -161,12 +175,6 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     await waitForVoice(pc.setRemoteDescription({ type: "answer", sdp: answer.sdp }), local.signal, 8000, "The voice connection could not be negotiated. Try again.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
     deadline = setTimeout(stop, 295_000);
-    const photoUpdate = (message: string, speak = false) => {
-      if (closed || stopping || dc?.readyState !== "open" || photoEvent >= 24) return;
-      try {
-        dc.send(JSON.stringify({ type: speak ? "session.commentary.append" : "session.instructions.append", event_id: "inspection-photo-" + (++photoEvent), delegation_id: null, content: message.slice(0, 300) }));
-      } catch { /* The on-screen photo workflow remains authoritative. */ } // silent-ok: A failed context update cannot accept a photo or break the local capture flow.
-    };
     // An explicit photo picker may hide the PWA briefly. Keep this same paid session
     // alive only while its microphone track sends silence and output is muted.
     const pauseForPhoto = (reason: "photo" | "break" = "photo") => {

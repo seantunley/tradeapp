@@ -114,25 +114,29 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
       {vm.unseen ? null : (
         <>
           <Grid cols={two}>
-            {yesNo("Evidence of paint work", vm.paintEvidence, vm.setPaintEvidence, "paint")}
-            {yesNo("Previous accident damage", vm.accidentDamage, vm.setAccidentDamage, "accident")}
+            <View style={{ gap: 12 }} testID="paint-question-group">
+              {yesNo("Evidence of paint work", vm.paintEvidence, vm.setPaintEvidence, "paint")}
+              {vm.paintEvidence ? (
+                <Box label="Paint repair quality">
+                  <Pills label="Paint repair quality" options={[...PAINT_QUALITY_OPTIONS]} value={vm.paintQuality} onChange={(q) => vm.setPaintQuality(q as any)} testID="paint-quality" />
+                </Box>
+              ) : null}
+            </View>
+            <View style={{ gap: 12 }} testID="accident-question-group">
+              {yesNo("Previous accident damage", vm.accidentDamage, vm.setAccidentDamage, "accident")}
+              {vm.accidentDamage ? (
+                <Box label="Type of damage">
+                  <PillRow label="Type of damage">
+                    {ACCIDENT_DAMAGE_OPTIONS.map((d) => {
+                      const on = vm.accidentTypes.includes(d);
+                      return <Pill key={d} label={d} on={on} testID={`damage-${d}`}
+                        onPress={() => vm.setAccidentTypes(on ? vm.accidentTypes.filter((x) => x !== d) : [...vm.accidentTypes, d])} />;
+                    })}
+                  </PillRow>
+                </Box>
+              ) : null}
+            </View>
           </Grid>
-          {vm.paintEvidence ? (
-            <Box label="Paint repair quality">
-              <Pills label="Paint repair quality" options={[...PAINT_QUALITY_OPTIONS]} value={vm.paintQuality} onChange={(q) => vm.setPaintQuality(q as any)} testID="paint-quality" />
-            </Box>
-          ) : null}
-          {vm.accidentDamage ? (
-            <Box label="Type of damage">
-              <PillRow label="Type of damage">
-                {ACCIDENT_DAMAGE_OPTIONS.map((d) => {
-                  const on = vm.accidentTypes.includes(d);
-                  return <Pill key={d} label={d} on={on} testID={`damage-${d}`}
-                    onPress={() => vm.setAccidentTypes(on ? vm.accidentTypes.filter((x) => x !== d) : [...vm.accidentTypes, d])} />;
-                })}
-              </PillRow>
-            </Box>
-          ) : null}
           <PanelMap vm={vm} desk={desk} />
         </>
       )}
