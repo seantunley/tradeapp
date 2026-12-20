@@ -7,7 +7,7 @@
 
 ## From inspection to workshop invoice (#1414, in review)
 
-Market first automatically searches for matching repair prices after opt-in. Dealership only uses local evidence. Mark the affected parts, check the proposed work and accept selected amounts or enter costs manually. After a deal completes, a manager can record the invoiced amount against each condition line. Variance measures actual cost less estimate. Recording an invoice leaves the trade offer and original estimate intact. See [recon estimates](../modules/recon-estimates.md).
+Smart pricing prioritises reliable recent invoice history, eligible provincial comparisons and cached market evidence. Changed findings can trigger background research for missing costs. Dealership only skips shared pricing and external searches. Accept or override individual costs. Once a deal completes, managers can record invoices. Future estimates reflect actual spend without rewriting the offer or original estimate. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. Participants and vehicle lifecycle
 

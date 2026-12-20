@@ -116,6 +116,104 @@ def test_authority_is_rechecked_after_login_and_invoice_only_items_stay_unpriced
     run(monkeypatch, scenario)
 
 
+def test_network_is_opt_in_provincial_anonymous_and_reversible(monkeypatch):
+    async def scenario(api, tokens, db):
+        from services import recon_research
+        monkeypatch.setattr(recon_research, "_key", lambda: "")
+        path = "/api/recon/network"
+        owner = auth(tokens["b"])
+        join = {"enabled": True, "revision": 0}
+        assert (await api.put(path, json=join, headers=owner)).status_code == 403
+        await managers(db)
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Western Cape"}})
+        request = dict(vehicle=dict(make="Renault", model="Duster", body_type="SUV", warranty="expired"),
+                       marks=[dict(panel="bonnet", states=["Scratches"])])
+        async def read():
+            reply = await api.post("/api/recon/estimate", json=request, headers=owner)
+            assert reply.status_code == 200, reply.text
+            assert "private" not in reply.text.lower() and "submission_id" not in reply.text
+            return reply.json()["lines"][0]
+
+        shops, entries, cars = [], [], []
+        for i in range(5):
+            shop = f"private-{i}"
+            shops.append(dict(id=shop, active=True, province="Western Cape"))
+            entries.append(dict(id=f"consent-{i}", kind="network", dealership_id=shop, enabled=True))
+            for j in range(2):
+                car = f"private-{i}-{j}"
+                cars.append(dict(id=car, dealership_id=shop, deal={"done": True}, condition_revision=2))
+                entries.append(dict(invoice(amount=2031 + 100*i), id=car, dealership_id=shop,
+                                    source="invoice", kind="actual", submission_id=car, panel="bonnet",
+                                    province="Western Cape", body_key="suv"))
+        await db.dealerships.insert_many(shops)
+        await db.submissions.insert_many(cars)
+        await db.recon_costs.insert_many(entries)
+        assert (await read())["amount"] is None
+        assert (await api.get(RATES, headers=owner)).json()["network"] == {"enabled": False, "revision": 0}
+        assert (await api.put(path, json=join, headers=owner)).json()["network"] == {"enabled": True, "revision": 1}
+        assert (await api.put(path, json=join, headers=owner)).status_code == 409
+        line = await read()
+        assert line["network"] and line["samples"] == 10 and not line["search_pending"]
+        assert (line["low"], line["amount"], line["high"]) == (2150, 2250, 2350)
+        for key, value in (("pricing", "local"), ("body_type", "Sedan"), ("paint", "pearl"), ("repairer", "approved")):
+            vehicle = request["vehicle"]
+            request["vehicle"] = {**vehicle, key: value}
+            assert (await read())["amount"] is None, key
+            request["vehicle"] = vehicle
+        for collection, target, key, off, on in [
+            (db.recon_costs, "consent-1", "enabled", False, True),
+            (db.recon_costs, cars[0]["id"], "deleted_at", day(), None),
+            (db.recon_costs, cars[0]["id"], "as_of", day(-91), day()),
+            (db.dealerships, shops[0]["id"], "province", "Gauteng", "Western Cape"),
+            (db.dealerships, shops[0]["id"], "active", False, True),
+            (db.submissions, cars[0]["id"], "condition_revision", 3, 2),
+            (db.submissions, cars[0]["id"], "retracted", True, False),
+        ]:
+            await collection.update_one({"id": target}, {"$set": {key: off}})
+            assert (await read())["amount"] is None, key
+            await collection.update_one({"id": target}, {"$set": {key: on}})
+            assert (await read()).get("network"), key
+        leave = {"enabled": False, "revision": 1}
+        assert (await api.put(path, json=leave, headers=owner)).json()["network"] == {"enabled": False, "revision": 2}
+        assert (await read())["amount"] is None
+    run(monkeypatch, scenario)
+
+
+def test_recent_invoices_avoid_buying_the_same_search_and_relearn_on_correction(monkeypatch):
+    async def scenario(api, tokens, db):
+        from services import recon_research
+        await managers(db)
+        owner = auth(tokens["b"])
+        calls = []
+        async def provider(*args):
+            calls.append(1)
+            raise AssertionError("Covered work cannot start a paid request")
+        monkeypatch.setattr(recon_research, "_key", lambda: "fixture")
+        monkeypatch.setattr(recon_research, "_provider", provider)
+        for i, amount in enumerate((1800, 1900, 2000)):
+            await db.submissions.insert_one(dict(id=f"learn-{i}", dealership_id="DB", condition_revision=2,
+                deal={"done": True}, make_name="Renault", model_name="Duster", year_of_production=2022,
+                body_type="SUV", reconditioning_items=[dict(body_panel="bonnet", amount_zar=2500)]))
+            response = await api.put(f"/api/recon/actuals/learn-{i}/0", headers=owner, json=invoice(amount=amount))
+            assert response.status_code == 200, response.text
+        request = dict(vehicle=dict(make="Renault", model="Duster", body_type="SUV", year=2022),
+                       marks=[dict(panel="bonnet", states=["Scratches"])])
+        result = (await api.post("/api/recon/research", headers=owner, json=request)).json()
+        line, = result["lines"]
+        assert line["learned"] and line["amount"] == 1900 and "24% below" in line["reason"]
+        assert not result["search_required"] and not line["search_pending"] and not calls
+        assert await db.recon_research.count_documents({}) == 0
+        assert "vehicle_sample" not in str(result) and "learn-" not in str(result)
+        corrected = await api.put("/api/recon/actuals/learn-1/0", headers=owner, json=invoice(amount=2100, revision=1))
+        assert corrected.status_code == 200
+        result = (await api.post("/api/recon/estimate", headers=owner, json=request)).json()
+        assert result["lines"][0]["amount"] == 2000
+        await db.submissions.update_one({"id": "learn-1"}, {"$set": {"retracted": True}})
+        result = (await api.post("/api/recon/estimate", headers=owner, json=request)).json()
+        assert not result["lines"][0].get("learned") and result["search_required"] and not calls
+    run(monkeypatch, scenario)
+
+
 def test_evidence_reserves_a_bounded_sample_for_exact_vehicles(monkeypatch):
     async def scenario(api, tokens, db):
         import json
@@ -175,7 +273,7 @@ def test_actuals_use_server_amounts_and_never_touch_the_cover_or_original_budget
         assert first.status_code == 200, first.text
         assert first.json()["lines"][0]["actual"]["revision"] == 1
         assert (await api.put(path, json=invoice(), headers=owner)).status_code == 409
-        price = rate(source="invoice", low=1200, high=1200, year=2020, body_type="Hatchback",
+        price = rate(source="invoice", low=1200, high=1200, year=2020, body_type="Hatchback", estimate=950.25, vehicle_sample=0,
                      year_of_production=2019, mileage=65000, panel="bonnet", make="VW", model="Polo", province="Gauteng")
         assert await evidence("DB", ["body_spray"]) == [price]
         request = {"vehicle": {"make": "VW", "model": "Polo", "year": 2019, "body_type": "Hatchback"},

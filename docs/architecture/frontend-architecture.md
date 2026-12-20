@@ -7,7 +7,7 @@
 
 ## Optional inspection estimates (#1414, in review)
 
-Profile settings scope suggestions to the user and acting dealership on the device. `useReconSuggestions` waits 450 ms after changes, debounces missing market searches for a further 1.2 seconds, cancels stale requests and polls pending results through the estimate endpoint. Applying a suggestion writes a panel cost through the existing inspection form. Manager tools load separately from the inspection. See [recon estimates](../modules/recon-estimates.md).
+Profile preferences apply to the user and acting dealership. Background reads span inspection steps. A new repair or explicit price choice can schedule a paid lookup. Returning to a draft performs a read. Dealers accept planning allowances individually with confirmation. Managers control provincial participation in Recon costs. See [recon estimates](../modules/recon-estimates.md).
 
 ## Application layering
 

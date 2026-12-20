@@ -9,7 +9,7 @@ Evidence status: source-verified at the historical 9 December baseline only; cur
 
 ## Recon records and concurrency (#1414, in review)
 
-The transactional document store adds `recon_costs` and `recon_research` with unique application IDs. Cost scans use dealership, kind and descending date, optionally narrowed by operation. Review scans use status and submission time. A dealership write guard serialises manager edits. Invoice eligibility also requires a matching submission condition revision. See [recon estimates](../modules/recon-estimates.md).
+The transactional document store adds `recon_costs` and `recon_research` with unique application IDs. Cost indexes support dealership reads and a kind, province, body and date lookup for consenting peers. Review scans use status and submission time. Manager writes use the dealership guard. Invoice eligibility requires the current condition revision. Approving eligible prices writes a separate public price record within the review transaction. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. Physical model
 TradeAPP uses PostgreSQL through a custom Motor-compatible document store. It is not a MongoDB server or a conventional relational ORM. One normalized DB_NAME schema contains a table per collection; a separate native ops schema supports operations.

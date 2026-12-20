@@ -113,8 +113,11 @@ async def calculate(data, identity, request=False):
     today = datetime.now(SAST).date()
     lookup = {}
     keys = {}
+    local = {}
     for panel, op in repairs:
-        if not op or (op == "tyre_replace" and not vehicle.tyre_size):
+        line = local[panel] = quote(car, panel, op, rows, [], today)
+        if (not op or (op == "tyre_replace" and not vehicle.tyre_size)
+                or line.get("learned") or line.get("network")):
             continue
         if op.startswith(("tyre_", "rim_refinish", "detail_")):
             key, label = op, OPERATIONS[op]
@@ -124,13 +127,23 @@ async def calculate(data, identity, request=False):
             key, label = f"{op}:{part}", f"{OPERATIONS[op]} - {panel_name(part)}"
         lookup[key] = label
         keys[panel] = key
-    # Empty requests can still fetch vehicle-specific inspection advice.
-    research = (await recon_research.lookup(current, car, lookup, request=request)
-                if vehicle.pricing == "market" else {"rows": [], "checks": [], "status": "local"})
+    # A covered repair must not trigger a paid call just because the vehicle
+    # checklist is missing. Explicit empty requests can still ask for checks.
+    progress = {}
+    research = (await recon_research.lookup(current, car, lookup, request=request, progress=progress)
+                if vehicle.pricing == "market" and (lookup or not repairs)
+                else {"rows": [], "checks": [], "status": "local"})
     lines = []
     for panel, op in repairs:
-        market = [{**r, "operation": op} for r in research["rows"] if r["operation"] == keys.get(panel)]
-        lines.append(quote(car, panel, op, rows, market, today))
+        key = keys.get(panel)
+        market = [{**r, "operation": op} for r in research["rows"] if r["operation"] == key]
+        line = quote(car, panel, op, rows, market, today) if market else local[panel]
+        allowance = research.get("allowances", {}).get(key)
+        if line["amount"] is None and allowance and not market:
+            line = {**line, **allowance, "indicative": True, "confidence": "Low",
+                    "source": "Planning allowance", "reason": "This is a rough budget without a verified price. "
+                    "Confirm the work and cost with a workshop."}
+        lines.append({**line, "search_pending": progress.get(key) in ("pending", "missing")})
     return {"lines": lines, "repairer": repairer, "checks": list(dict.fromkeys(
         reminders(vehicle, data.marks) + research["checks"])), "research": research["status"],
         "search_required": bool(lookup) and research["status"] == "available",

@@ -155,18 +155,76 @@ def _match(row, car, panel, op):
     return score, "matching rates"
 
 
-def _range(rows):
+def _retained(rows):
+    if len(rows) < 5:
+        return rows
     mids = [(r["low"] + r["high"]) / 2 for r in rows]
-    if len(rows) >= 5:
-        mid = median(mids)
-        limit = max(3 * median(abs(x - mid) for x in mids), mid * .3)
-        rows = [r for r, x in zip(rows, mids) if abs(x - mid) <= limit]
+    mid = median(mids)
+    limit = max(3 * median(abs(x - mid) for x in mids), mid * .3)
+    return [r for r, x in zip(rows, mids) if abs(x - mid) <= limit]
+
+
+def _range(rows):
+    return _summary(_retained(rows))
+
+
+def _summary(rows):
     # Doubling the midpoint before rounding keeps half-rand ties deterministic.
     amount = int(median(r["low"] + r["high"] for r in rows) / 2 + .5)
     return dict(low=min(r["low"] for r in rows), high=max(r["high"] for r in rows),
                 average=int(sum(r["low"] + r["high"] for r in rows) / (2 * len(rows)) + .5),
                 amount=amount, as_of=max(r["as_of"] for r in rows) if all(r["as_of"] for r in rows) else None,
                 samples=len(rows))
+
+
+def _learned(invoices, panel, score, basis):
+    # One vehicle gets one vote even when several wheels or both fenders were repaired.
+    # Prefer the requested side, then the newest invoice. Sample keys never leave this function.
+    minimum = 3 if score >= 3 else 5
+    if len(invoices) < minimum:
+        return None
+    def priority(row):
+        return row.get("panel") == panel, row["as_of"]
+
+    distinct = {}
+    for row in invoices:
+        sample = row.get("vehicle_sample")
+        if sample is None or row["low"] != row["high"]:
+            continue
+        previous = distinct.get(sample)
+        if not previous or priority(row) > priority(previous):
+            distinct[sample] = row
+    retained = _retained(list(distinct.values()))
+    if len(retained) < minimum:
+        return None
+    prices = _summary(retained)
+    if prices["high"] > prices["low"] * 1.6:
+        return None
+    # Use actual costs directly. Applying the historic discount to that median again
+    # would double count it. Budgets inform the explanation only.
+    reason = f'Median cost across {prices["samples"]} vehicles in the last 90 days · {basis}.'
+    changes = [100 * (r["low"] / r["estimate"] - 1) for r in retained
+               if type(r.get("estimate")) in (int, float) and 0 < r["estimate"] <= 10_000_000]
+    if len(changes) >= 3:
+        variance = round(median(changes))
+        comparison = f'{abs(variance)}% {"above" if variance > 0 else "below"}' if variance else "in line with"
+        reason += f" Across {len(changes)} estimates, invoices were typically {comparison} budget."
+    return {**prices, "learned": True, "source": "Dealership invoices", "reason": reason,
+            "confidence": "High" if score >= 3 else "Medium"}
+
+
+def _network_price(row, panel, op):
+    # The network reader checks contributor diversity and matching vehicle dimensions.
+    # Only retain the public aggregate, even if a future reader adds internal fields.
+    if row.get("operation") != op or row.get("panel") != panel or len(row["as_of"]) != 10:
+        return None
+    fields = ("low", "amount", "high", "samples")
+    if (not all(type(row.get(k)) is int for k in fields) or row["samples"] < 10
+            or not row["low"] <= row["amount"] <= row["high"]):
+        return None
+    return {**{k: row[k] for k in fields}, "as_of": row["as_of"], "network": True,
+            "source": "Dealer network", "confidence": "Medium",
+            "reason": "Based on comparable completed repairs across dealerships. Confirm the cost locally."}
 
 
 def _market_average(rows):
@@ -193,8 +251,9 @@ def quote(car, panel, op, evidence, research, today: date):
     if op == "tyre_replace" and not car.get("tyre_size"):
         return {**result, "reason": "Enter the size from the tyre before estimating replacement."}
     grouped = {}
+    network = None
     for row in evidence:
-        if row.get("source") not in ("dealer", "invoice", "supplier"):
+        if row.get("source") not in ("dealer", "invoice", "supplier", "network"):
             continue
         try:
             age = (today - date.fromisoformat(row["as_of"][:10])).days
@@ -202,25 +261,33 @@ def quote(car, panel, op, evidence, research, today: date):
                 continue
         except (ValueError, KeyError, TypeError):
             continue
+        if row["source"] == "network":
+            if car.get("pricing") != "local" and network is None:
+                network = _network_price(row, panel, op)
+            continue
         match = _match(row, car, panel, op)
         if match is not None:
             grouped.setdefault((row["source"], *match), []).append(row)
     # Keep actual workshop costs separate from advertised prices.
+    scope = " Includes diagnosis only. Repair costs are unknown." if op == "diagnose" else ""
     history = None
     tiers = sorted(((score, label, rows) for (kind, score, label), rows in grouped.items() if kind == "invoice"), reverse=True)
     for score, basis, invoices in tiers:
         recent = [r for r in invoices if (today - date.fromisoformat(r["as_of"][:10])).days <= 90]
-        prices = _range(recent if len(recent) >= 3 else invoices)
-        if score < 3 and prices["samples"] < 3:
-            continue
-        history = {**prices, "basis": basis, "score": score}
-        break
+        learned = _learned(recent, panel, score, basis)
+        if learned:
+            return {**result, **learned, "reason": learned["reason"] + scope}
+        if history is None:
+            prices = _range(recent if len(recent) >= 3 else invoices)
+            if score >= 3 or prices["samples"] >= 3:
+                history = {**prices, "basis": basis, "score": score}
+    if network:
+        return {**result, **network, "reason": network["reason"] + scope}
     benchmark = ""
     if history:
         count = history["samples"]
         avg = f'{history["average"]:,}'.replace(",", " ")
         benchmark = f' Average R {avg} across {count} invoice {"line" if count == 1 else "lines"} · {history["basis"]}.'
-    scope = " Includes diagnosis only. Repair costs are unknown." if op == "diagnose" else ""
     market = [r for r in research if r.get("operation") == op and 0 < r["low"] <= r["high"] <= 10_000_000]
     fitted = [r for r in market if not r.get("guide")]
     average = _market_average(fitted)

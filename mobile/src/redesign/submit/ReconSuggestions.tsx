@@ -2,6 +2,7 @@
  * accept amounts, or enter them through the existing fields as before. */
 import React, { createContext, useContext, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useDialog } from "@/src/components/feedback/dialog";
 import { PANELS, photoSlots } from "@/src/features/submit/options";
 import { type CostLine, type ReconSuggestions, priced } from "@/src/features/submit/useReconSuggestions";
 import { body, TYPE } from "../fonts";
@@ -21,12 +22,12 @@ function Basis({ quote }: { quote: ReconSuggestions }) {
   return <View style={s.group}>
     <Text style={s.body}>Pricing</Text>
     <View style={s.row}>
-      <Btn small label="Market first" style={s.button} on={!basis.pricing}
+      <Btn small label="Smart pricing" style={s.button} on={!basis.pricing}
         onPress={() => change({ pricing: undefined })} />
       <Btn small label="Dealership only" style={s.button} on={basis.pricing === "local"}
         onPress={() => change({ pricing: "local" })} />
     </View>
-    <Text style={s.hint}>Market first searches for local repair prices automatically. Dealership only uses saved rates, invoices and quotes.</Text>
+    <Text style={s.hint}>Smart pricing checks past repairs and available benchmarks before searching for missing prices. Dealership only uses your own rates, invoices and quotes.</Text>
     <Text style={s.body}>Repairer</Text>
     <View style={s.row}>
       {(["approved", "independent"] as const).map(value =>
@@ -80,9 +81,19 @@ function Actions({ quote }: { quote: ReconSuggestions }) {
 
 function Estimate({ quote, line, review = false }: { quote: ReconSuggestions; line: CostLine; review?: boolean }) {
   const [details, setDetails] = useState(false);
+  const dialog = useDialog();
   const title = nameOf(line.panel);
   const options = line.options ?? [];
   const hasPrice = priced(line);
+  const accept = async () => {
+    if (!hasPrice) return;
+    if (line.indicative && !await dialog.confirm({
+      title: "Use this planning allowance?",
+      message: title + " · " + rand(line.amount) + ". No comparable prices support this amount. Confirm the cost with a workshop before relying on it.",
+      confirmLabel: "Use allowance",
+    })) return;
+    quote.apply([line]);
+  };
   const manual = quote.vm.reconItems.some(item => Number(item.amount.replace(/,/g, "")) > 0);
   return <View style={s.item} testID={"estimate-" + line.panel}>
     {review ? <Text style={s.title}>{title}</Text> : null}
@@ -91,14 +102,16 @@ function Estimate({ quote, line, review = false }: { quote: ReconSuggestions; li
       {hasPrice ? <Text style={s.price}>{rand(line.amount)}</Text> : null}
     </View>
     {hasPrice ? <Text style={s.hint}>{band(line.low, line.high)} · {initialCap(line.confidence)} confidence</Text> : null}
-    {hasPrice && line.guide ? <Text style={s.warning}>
+    {hasPrice && line.indicative ? <Text style={s.warning}>
+      Planning allowance · No comparable prices. Confirm with a workshop.
+    </Text> : hasPrice && line.guide ? <Text style={s.warning}>
       SA price guide · {line.samples} prices · Confirm local cost and VAT
     </Text> : hasPrice ? <Text style={s.hint}>{line.market
       ? (line.provisional ? "Provisional market average" : "Market average") + " · " + line.samples + " prices"
       : line.source}</Text> : null}
     {!hasPrice || details ? <View style={s.group}>
       {line.reason ? <Text style={s.hint}>{line.reason}</Text> : null}
-      {hasPrice ? <Text style={s.hint}>{[initialCap(line.source), line.samples + (line.samples === 1 ? " price" : " prices"),
+      {hasPrice && !line.indicative ? <Text style={s.hint}>{[initialCap(line.source), line.network ? line.samples + "+ vehicles" : line.samples + (line.samples === 1 ? " price" : " prices"),
         line.as_of && dayMonthYear(line.as_of)].filter(Boolean).join(" · ")}</Text> : null}
       {options.length > 1 || (options.length && !line.operation) ? <Select title={"Work on " + title} value={options.find(o => o.key === line.operation)?.label ?? null}
         options={options.map(o => o.label)} placeholder="Choose repair" testID={"work-" + line.panel}
@@ -109,8 +122,8 @@ function Estimate({ quote, line, review = false }: { quote: ReconSuggestions; li
     </View> : null}
     {hasPrice && manual ? <Text style={s.warning}>Check this work isn’t already covered by a manual line.</Text> : null}
     {hasPrice ? <View style={s.row}>
-      <Btn small kind="primary" label="Use estimate" testID={"use-estimate-" + line.panel} style={s.button}
-        accessibilityLabel={"Use " + rand(line.amount) + " for " + title} onPress={() => quote.apply([line])} />
+      <Btn small kind="primary" label={line.indicative ? "Review allowance" : "Use estimate"} testID={"use-estimate-" + line.panel} style={s.button}
+        accessibilityLabel={(line.indicative ? "Review allowance of " : "Use ") + rand(line.amount) + " for " + title} onPress={accept} />
       <Btn small kind="link" label={details ? "Hide details" : "How calculated"} style={s.button}
         expanded={details} onPress={() => setDetails(!details)} />
     </View> : null}
@@ -130,13 +143,13 @@ export function PanelSuggestion({ panel }: { panel: string }) {
 }
 
 function Review({ quote }: { quote: ReconSuggestions }) {
-  const pricedLines = quote.lines.filter(priced).filter(line => !line.guide);
-  const guides = quote.lines.filter(priced).filter(line => line.guide);
+  const prices = quote.lines.filter(priced);
+  const pricedLines = prices.filter(line => !line.guide && !line.indicative);
   const hasManual = quote.vm.reconItems.some(item => Number(item.amount.replace(/,/g, "")) > 0);
   const sum = (field: "low" | "amount" | "high") => pricedLines.reduce((total, line) => total + line[field], 0);
   return <>
     {quote.lines.map(line => <Estimate key={line.panel} line={line} quote={quote} review />)}
-    {guides.length ? <Text style={s.hint}>Confirm guide prices individually. They’re excluded from the group estimate.</Text> : null}
+    {prices.length > pricedLines.length ? <Text style={s.hint}>Confirm guide prices and planning allowances individually. They’re excluded from the group estimate.</Text> : null}
     {pricedLines.length > 1 && !hasManual ? <View style={s.group}>
       <Text style={s.title}>Additional recon · {rand(sum("amount"))}</Text>
       <Text style={s.hint}>Range for these {pricedLines.length} repairs · {band(sum("low"), sum("high"))}</Text>

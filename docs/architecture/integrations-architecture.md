@@ -7,7 +7,7 @@
 
 ## Recon searches and photo hints (#1414, in review)
 
-After opt-in, automatic research sends vehicle attributes and requested work through the inspection provider. Only dated evidence matched to returned South African search sources can reach staff review. The optional photo request sends a resized panel image without web tools. Neither flow sends invoice references or alters upload acceptance. See [recon estimates](../modules/recon-estimates.md).
+A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The photo request remains separate. Invoice evidence stays internal. See [recon estimates](../modules/recon-estimates.md).
 
 ## Adapter boundaries
 

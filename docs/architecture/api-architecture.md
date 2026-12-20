@@ -7,7 +7,7 @@
 
 ## Recon permissions (#1414, in review)
 
-Dealer calls to `POST /api/recon/estimate` read prices for one active dealership. Market pricing is the default. Dealership-only mode skips research. The client can schedule research on a cache miss. `POST /api/recon/research` and `POST /api/recon/photo` are separate requests that can incur costs. Managers maintain rates and invoices under `/api/recon`. Only administrators review market evidence at `/api/admin/recon-research`. A stale write returns 409 and requires a fresh read. See [recon estimates](../modules/recon-estimates.md).
+Dealers can read estimates for one active dealership. Managers use `PUT /api/recon/network` with `enabled` and `revision` to manage provincial participation, initially off. The rate book includes current participation. Only aggregate prices are returned across dealerships. Research and photo calls can incur separate fees. Only administrators review evidence. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. System boundaries and execution model
 

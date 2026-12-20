@@ -81,6 +81,8 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             (f"{base}__pricing", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
                                   f"({by_dealer}, {string_key('operation')}, {recent})"),
             (f"{base}__results", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({by_dealer}, {recent})"),
+            (f"{base}__province_body", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
+                                       f"({string_key('kind')}, {string_key('province')}, {string_key('body_key')}, {recent})"),
         ]
     if coll == "recon_research":
         specs.append((f"{base}__queue", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "

@@ -7,7 +7,7 @@
 
 ## On-demand recon research (#1414, in review)
 
-After opt-in the inspection client automatically requests missing repair prices. Each request claims missing operations under the dealership write guard. An in-process task then releases the request to poll for status and performs the lookup outside the transaction. A two-minute claim and revision check prevent late results from overwriting newer work. If the API restarts, a dealer can request missing details again after expiry. See [recon estimates](../modules/recon-estimates.md).
+After opt-in a changed finding or explicit choice can trigger a search for prices missing from eligible invoice history, provincial comparisons and cached research. The dealership guard serialises claims. A worker runs outside the transaction with a 95-second deadline and a two-minute claim. Polls only read results. Expired work can be requested again. See [recon estimates](../modules/recon-estimates.md).
 
 ## Execution and durability
 

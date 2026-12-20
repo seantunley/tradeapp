@@ -15,6 +15,7 @@ type Basis = {
 type Work = Record<string, { states: string; operation: string }>;
 export type CostLine = {
   market?: boolean; provisional?: boolean; guide?: boolean;
+  learned?: boolean; network?: boolean; indicative?: boolean; search_pending?: boolean;
   panel: string; operation: string | null; label: string; samples: number;
   low: number | null; high: number | null; amount: number | null;
   source: string; as_of: string | null; confidence: string; reason: string;
@@ -51,9 +52,12 @@ export function pendingRepairs(marks: MarkedPanel[], work: Work) {
 export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | null, enabled: boolean) {
   const generation = useSyncExternalStore(subscribeAuthGeneration, authGeneration, authGeneration);
   const epoch = vm.formEpoch?.current;
-  const scope = JSON.stringify([generation, dealership, epoch, vm.make, vm.model, vm.derivative, vm.yearRegistered, vm.yearOfProduction]);
-  const [prefs, setPrefs] = useState<{ scope: string; basis: Basis; work: Work }>({ scope, basis: {}, work: {} });
-  const { basis, work } = prefs.scope === scope ? prefs : { basis: {} as Basis, work: {} as Work };
+  const session = JSON.stringify([generation, dealership, epoch]);
+  const scope = JSON.stringify([session, vm.make, vm.model, vm.derivative, vm.yearRegistered, vm.yearOfProduction]);
+  const [prefs, setPrefs] = useState({ scope, session, basis: {} as Basis, work: {} as Work });
+  // Correcting the vehicle can invalidate part choices, but must never opt the dealer back in.
+  const { basis, work } = prefs.scope === scope ? prefs :
+    { basis: { pricing: prefs.session === session ? prefs.basis.pricing : undefined } as Basis, work: {} as Work };
   const active = enabled && !!dealership && !vm.unseen && !!vm.make?.trim() && !!vm.model?.trim();
   const marks = active ? pendingRepairs(vm.markedPanels, work) : [];
   const mileage = vm.mileage?.replace(/\D/g, "");
@@ -69,18 +73,39 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
   }) : "";
   const key = scope + body;
   const [result, setResult] = useState<Result>();
+  if (result && result.key !== key) setResult(undefined);
   const send = useRef<((research: boolean) => void) | null>(null);
+  const previous = useRef<{ scope: string; basis: string; requests: Set<string> } | null>(null);
+  const basisKey = JSON.stringify(basis);
   const { formEpoch } = vm;
+  const answer = result?.key === key && active ? result : null;
+  const committed = useRef<{ key: string; data?: Estimate } | null>(null);
+  useLayoutEffect(() => {
+    committed.current = { key, data: answer?.data };
+    return () => { committed.current = null; };
+  }, [key, answer?.data]);
   useEffect(() => {
-    if (!body) return;
+    if (!body) { previous.current = null; return; }
+    // Opening a draft or returning to the wizard only reads existing evidence. A
+    // changed finding or a pricing choice may start one bounded series of searches.
+    const prior = previous.current;
+    const requests = (JSON.parse(body).marks as unknown[]).map(mark => JSON.stringify(mark));
+    const snapshot = { scope, basis: basisKey, requests: new Set(requests) };
+    const canSearch = basis.pricing !== "local" && requests.length > 0;
+    let auto = canSearch && prior?.scope === scope &&
+      (prior.basis !== basisKey || requests.some(request => !prior.requests.has(request)));
+    // Until a claim starts, accepting an unrelated price must not strand the new finding.
+    if (!auto) previous.current = snapshot;
     let timer: ReturnType<typeof setTimeout>;
     let tries = 0;
     let batches = 0;
     let sending = false;
     const controller = new AbortController();
-    const current = () => !controller.signal.aborted && authGeneration() === generation && formEpoch?.current === epoch;
+    const current = () => !controller.signal.aborted && committed.current?.key === key
+      && authGeneration() === generation && formEpoch?.current === epoch;
     const load = async (research: boolean, poll = false) => {
       if (!current() || sending) return;
+      if (research) previous.current = snapshot;
       clearTimeout(timer);
       sending = true;
       if (!poll) {
@@ -97,33 +122,38 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
         // 2+4+6+8 seconds, then eight 10-second reads cover the 95-second worker deadline.
         const retry = data.research === "pending" && tries++ < 12;
         // Wait for editing to settle. Only claim missing repair work, never photos or checks alone.
-        const search = !research && data.search_required && data.research === "available" && batches < 3;
+        const search = auto && !research && data.search_required && data.research === "available" && batches < 3;
+        if (!retry && !search) previous.current = snapshot;
         setResult({ key, data, busy: retry || !!search });
         if (retry) timer = setTimeout(() => void load(false, true), Math.min(10000, 2000 * tries));
         else if (search) timer = setTimeout(() => { batches++; void load(true); }, 1200);
       } catch {
-        if (current()) setResult(prev => ({ key, error: true, data: prev?.key === key ? prev.data : undefined }));
+        if (current()) {
+          previous.current = snapshot;
+          setResult(prev => ({ key, error: true, data: prev?.key === key ? prev.data : undefined }));
+        }
       } finally { sending = false; }
     };
-    send.current = load;
+    send.current = research => {
+      if (sending || (research && basis.pricing === "local")) return;
+      // Manual retry/check buttons must remain read-only, even after a failed claim.
+      auto = canSearch && research;
+      batches = research ? 1 : 0;
+      void load(research);
+    };
     timer = setTimeout(() => void load(false), 450);
     return () => { controller.abort(); clearTimeout(timer); send.current = null; };
-  }, [body, dealership, epoch, formEpoch, generation, key]);
+  }, [body, basis.pricing, basisKey, dealership, epoch, formEpoch, generation, key, scope]);
 
-  const answer = result?.key === key && active ? result : null;
   const waiting = answer?.busy && (answer.data?.search_required || answer.data?.research === "pending");
-  // Avoid offering a fallback that could change under the dealer's finger as the search finishes.
+  // One slow lookup must not hide completed work for the other marked parts.
   const available = answer?.data?.lines.filter(line => marks.some(mark => mark.panel === line.panel))
-    .map(line => waiting && line.operation && !line.market && (line.operation !== "tyre_replace" || basis.tyre_size?.trim())
+    .map(line => waiting && line.search_pending && !line.learned && !line.network && !line.market
       ? { ...line, amount: null, reason: "Checking market prices…" } : line) ?? [];
-  const committedKey = useRef("");
-  useLayoutEffect(() => {
-    committedKey.current = key;
-    return () => { committedKey.current = ""; };
-  }, [key]);
   const apply = (lines: CostLine[]) => {
     if (vm.savingDraft || vm.submitting) return;
-    if (generation !== authGeneration() || committedKey.current !== key || formEpoch?.current !== epoch) return;
+    if (generation !== authGeneration() || committed.current?.key !== key
+        || committed.current.data !== answer?.data || formEpoch?.current !== epoch) return;
     const byPart = new Map(lines.filter(priced).map(line => [line.panel, line.amount]));
     // An edit or reviewed voice finding in the same tick wins over an old tap.
     vm.setMarkedPanels(current => current !== vm.markedPanels ? current : current.map((mark, i) => {
@@ -135,11 +165,12 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
   return {
     active, basis, dealership, generation, vm, data: answer?.data, error: answer?.error,
     busy: active && (!answer || !!answer.busy), lines: available, marks, apply,
-    read: () => send.current?.(false), research: () => send.current?.(true),
-    change: (patch: Basis) => setPrefs({ scope, basis: { ...basis, ...patch }, work }),
+    read: () => { if (committed.current?.key === key) send.current?.(false); },
+    research: () => { if (committed.current?.key === key) send.current?.(true); },
+    change: (patch: Basis) => setPrefs({ scope, session, basis: { ...basis, ...patch }, work }),
     choose: (panel: string, operation: string) => {
       const mark = marks.find(item => item.panel === panel);
-      if (mark) setPrefs({ scope, basis, work: { ...work, [panel]: { states: mark.states.join("|"), operation } } });
+      if (mark) setPrefs({ scope, session, basis, work: { ...work, [panel]: { states: mark.states.join("|"), operation } } });
     },
   };
 }

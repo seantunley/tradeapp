@@ -1,15 +1,17 @@
 /** A private, on-demand view. Mutations return the next complete snapshot. */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { apiFetch } from "@/src/api";
+import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
+import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { dayMonthYear, reconRand } from "../../format";
 import { phone as p, PhoneCard } from "../../Phone";
 import { Sheet } from "../../Sheet";
 import { C } from "../../tokens";
 import { Btn, Field, TabsBar } from "../../ui";
 import { CostEditor } from "./Editor";
-import { type Editor, type Invoices, type Rates, type Summary, type Totals, endpoint, workName } from "./contract";
+import { type Editor, type Invoices, type Network, type Rates, type Summary, type Totals, endpoint, workName } from "./contract";
 
 type Props = {
   generation: number;
@@ -26,6 +28,7 @@ const target = [p.row, { flexWrap: "wrap" as const, justifyContent: "space-betwe
 export default function Books({ generation, vehicle, close }: Props) {
   const [tab, select] = useState("rates");
   const [edit, setEdit] = useState<Editor | null>(null);
+  const [network, confirm] = useState<Network | null>(null);
   const [page, setPage] = useState<{ path: string; data: Book | null } | null>(null);
   const [version, refresh] = useState(0);
   const [notice, tell] = useState("");
@@ -40,11 +43,18 @@ export default function Books({ generation, vehicle, close }: Props) {
     return () => request.abort();
   }, [path, generation, version]);
   function reload() {
+    confirm(null);
     setEdit(null);
     setPage(null);
     tell("");
     refresh(n => n + 1);
   }
+  if (network) return <Benchmarks setting={network} generation={generation} cancel={() => confirm(null)}
+    reload={reload} saved={result => {
+      setPage({ path, data: result });
+      tell(result.network?.enabled ? "Provincial benchmarks turned on." : "Provincial benchmarks turned off.");
+      confirm(null);
+    }} />;
   if (edit) return <CostEditor edit={edit} path={path} generation={generation} cancel={() => setEdit(null)}
     reload={reload} saved={(result, removed) => {
       setPage({ path, data: result });
@@ -60,9 +70,68 @@ export default function Books({ generation, vehicle, close }: Props) {
         : data === null ? <>
           <Text role="alert" style={p.small}>Couldn’t load recon costs. Check your connection and selected dealership.</Text>
           <Btn label="Retry" onPress={reload} small testID="cost-retry" />
-        </> : "rates" in data ? <RateCard book={data} open={setEdit} />
+        </> : "rates" in data ? <>
+          {data.network ? <View style={target}>
+            <Text style={[p.label, p.grow]}>Provincial benchmarks · {data.network.enabled ? "On" : "Off"}</Text>
+            <Btn label="Manage" accessibilityLabel="Manage provincial benchmarks" small testID="cost-network"
+              onPress={() => confirm(data.network ?? null)} />
+          </View> : null}
+          <RateCard book={data} open={setEdit} />
+        </>
           : "lines" in data ? <InvoiceList book={data} open={setEdit} reference={vehicle?.reference} />
             : <Report book={data} />}
+    </View>
+  </Sheet>;
+}
+
+function Benchmarks({ setting, generation, cancel, reload, saved }: {
+  setting: Network; generation: number; cancel: () => void; reload: () => void; saved: (book: Rates) => void;
+}) {
+  const { user } = useAuth();
+  const dealer = useActingDealership() ?? user?.dealership_id;
+  const name = user?.dealer_group ? user.dealer_group.dealerships.find(d => d.id === dealer)?.name
+    : user?.dealership?.name || user?.company_info?.company_name;
+  const [busy, wait] = useState(false);
+  const [failure, fail] = useState("");
+  const flight = useRef(false);
+  const enabled = !setting.enabled;
+  const close = () => {
+    if (flight.current) return;
+    if (failure) reload();
+    else cancel();
+  };
+  const save = async () => {
+    if (!dealer || flight.current || generation !== authGeneration()) return;
+    flight.current = true;
+    wait(true);
+    try {
+      const result: Rates = await apiFetch("/api/recon/network", {
+        method: "PUT", generation, headers: { "X-Dealership-Id": dealer },
+        body: JSON.stringify({ enabled, revision: setting.revision }),
+      });
+      if (generation === authGeneration()) saved(result);
+    } catch (error: any) {
+      if (generation === authGeneration()) fail(error?.status === 409
+        ? "Another manager changed this setting. Reload to see the latest choice."
+        : "Couldn’t confirm the change. Reload to check the current setting.");
+    } finally {
+      flight.current = false;
+      wait(false);
+    }
+  };
+  return <Sheet open title="Provincial benchmarks" accent={C.green} testID="cost-network-review" onClose={close}
+    actions={failure ? <Btn label="Reload" small onPress={reload} testID="cost-network-reload" /> : <View style={target}>
+      <Btn label="Cancel" small onPress={close} disabled={busy} testID="cost-network-cancel" />
+      <Btn label={busy ? "Saving…" : enabled ? "Join benchmarks" : "Leave benchmarks"} kind="primary"
+        testID="cost-network-confirm" small onPress={() => { void save(); }} disabled={busy} />
+    </View>}>
+    <View style={{ gap: 12 }}>
+      <Text style={p.label}>{name || "This dealership"} · {setting.enabled ? "On" : "Off"}</Text>
+      <Text style={p.small}>Joining includes your dealership’s invoice amounts for completed cosmetic work by independent workshops over the past 90 days. This includes invoices already recorded.</Text>
+      <Text style={p.small}>Only participants receive provincial estimates. Each group needs at least 5 dealerships and 10 vehicles. Other dealers see grouped prices without names, vehicle identifiers or individual invoices.</Text>
+      <Text style={p.small}>{enabled ? "Joining applies to the whole dealership. A manager can leave at any time."
+        : "Leaving stops this dealership from contributing to and receiving future benchmarks."}</Text>
+      {failure ? <Text role="alert" style={[p.small, { color: C.amber }]}>{failure}</Text> : null}
     </View>
   </Sheet>;
 }
@@ -116,7 +185,7 @@ function InvoiceList({ book, open, reference }: { book: Invoices; open: (e: Edit
   const actual = paid.reduce((n, l) => n + l.actual!.amount, 0);
   const estimated = paid.reduce((n, l) => n + Math.round(Number(l.estimate) * 100), 0) / 100;
   return <>
-    <Text style={p.small}>{[reference, "Private to your dealership"].filter(Boolean).join(" · ")}</Text>
+    <Text style={p.small}>{[reference, "Individual invoices stay private to your dealership"].filter(Boolean).join(" · ")}</Text>
     {book.lines.length ? <View style={target}>
       <Text style={p.label}>{paid.length} of {book.lines.length} {book.lines.length === 1 ? "repair" : "repairs"} invoiced</Text>
       {paid.length ? <Text style={p.small}>{money(actual)} · {variance(actual - estimated)}</Text> : null}

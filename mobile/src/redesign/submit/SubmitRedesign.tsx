@@ -177,8 +177,11 @@ function DealerWizard() {
   const focused = useIsFocused();
   const preference = useReconPreference();
   const priceFor = dealership ?? acting ?? user?.dealership?.id ?? user?.dealership_id;
+  // Keep the request above the step views. Existing marks can load cached prices
+  // while the dealer checks the vehicle and service details or continues to review.
   const estimate = preference.enabled && !!priceFor && priceFor === preference.dealershipId
-    && focused && !vm.unseen && (step === 3 || step === 4) && !vm.submittedModalOpen && !vm.resubmitLoading;
+    && focused && !vm.unseen && (step === 3 || step === 4 || !!vm.markedPanels?.length)
+    && !vm.submittedModalOpen && !vm.resubmitLoading && !vm.submitting && !vm.savingDraft;
   const suggestions = useReconSuggestions(vm, priceFor ?? null, estimate);
   const previous = React.useCallback(() => {
     if (busy) return;

@@ -42,6 +42,54 @@ def test_invoice_median_after_extreme_removal_and_rate_precedence():
     assert agreed["amount"] == 5000 and "3 450" in agreed["reason"]
 
 
+def test_recent_actuals_lead_and_measure_variance_without_applying_a_discount_twice():
+    rows = [price(n, vehicle_sample=i, estimate=3000) for i, n in enumerate((2100, 2400, 2550, 9000, 2500))]
+    rows.extend([price(1800, panel="right_front_fender", vehicle_sample=1, estimate=1100),
+                 price(1000, vehicle_sample=5, estimate=3000, as_of=(TODAY - timedelta(days=91)).isoformat()),
+                 price(5100, source="dealer")])
+    network = price(4500, source="network", amount=4500, samples=30)
+    result = quote(CAR, PANEL, "body_repair", [network, *rows], [price(3700), price(3900)], TODAY)
+    assert result["learned"] and "network" not in result and "market" not in result
+    assert (result["samples"], result["low"], result["amount"], result["high"]) == (4, 2100, 2450, 2550)
+    assert result["confidence"] == "High" and "18% below budget" in result["reason"]
+    assert "vehicle_sample" not in result and "estimate" not in result
+    corrected = [price(2400, vehicle_sample=i, estimate=2000) for i in range(3)]
+    assert "20% above budget" in quote(CAR, PANEL, "body_repair", corrected, [], TODAY)["reason"]
+    corrected[0]["estimate"] = 0
+    assert "budget" not in quote(CAR, PANEL, "body_repair", corrected, [], TODAY)["reason"]
+
+
+def test_learning_requires_distinct_recent_vehicles_and_consistent_prices():
+    recent = [price(n, vehicle_sample=i) for i, n in enumerate((2200, 2300, 2400))]
+    market = [price(3100), price(3200)]
+    for change in ({"vehicle_sample": 0}, {"vehicle_sample": None}, {"repairer": "approved"},
+                   {"low": 5000, "high": 5000}, {"paint": "pearl"}, {"province": "Gauteng"},
+                   {"as_of": (TODAY - timedelta(days=91)).isoformat()}):
+        evidence = [*recent[:2], {**recent[2], **change}]
+        result = quote(CAR, PANEL, "body_repair", evidence, market, TODAY)
+        assert result["amount"] == 3150 and not result.get("learned")
+    similar = [price(2400, vehicle_sample=i, model="Kiger") for i in range(5)]
+    assert quote(CAR, PANEL, "body_repair", similar[:4], market, TODAY)["market"]
+    learned = quote(CAR, PANEL, "body_repair", similar, market, TODAY)
+    assert learned["learned"] and learned["amount"] == 2400 and learned["confidence"] == "Medium"
+
+
+def test_network_uses_only_prechecked_aggregate_and_never_overrides_local_only():
+    network = price(2400, source="network", high=2800, amount=2600, samples=10,
+                    supplier_id="PRIVATE", invoice="PRIVATE", dealer="PRIVATE")
+    fallback = [price(1000, source="dealer"), price(1100)]
+    market = [price(3000), price(3100)]
+    result = quote(CAR, PANEL, "body_repair", [*fallback, network], market, TODAY)
+    assert result["network"] and result["samples"] == 10 and result["amount"] == 2600
+    assert "PRIVATE" not in str(result)
+    local = quote(dict(CAR, pricing="local"), PANEL, "body_repair", [network, *fallback], [], TODAY)
+    assert local["amount"] == 1000 and not local.get("network")
+    for change in ({"samples": 9}, {"amount": 4000}, {"as_of": (TODAY + timedelta(days=1)).isoformat()},
+                   {"as_of": TODAY.isoformat() + "PRIVATE"},
+                   {"panel": "bonnet"}, {"operation": "body_spray"}):
+        assert quote(CAR, PANEL, "body_repair", [dict(network, **change)], market, TODAY)["market"]
+
+
 def test_comparable_models_only_contribute_compatible_labour():
     records = [price(q, model="Kiger", year=2021) for q in (2200, 2500, 2700)]
     for mismatch in ({"province": "Gauteng"}, {"repairer": "approved"}, {"paint": "pearl"},

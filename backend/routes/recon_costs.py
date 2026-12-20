@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from statistics import median
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -186,8 +187,28 @@ async def _rates(dealer):
     rows = await db.recon_costs.find(
         _scope(dealer, "rate"), _fields(*Rate.model_fields, "id")
     ).sort([("as_of", -1), ("id", 1)]).limit(MAX_RATES).to_text_page()
-    return {**await _options(dealer), "provinces": PROVINCES,
+    return {**await _options(dealer), "provinces": PROVINCES, "network": await _participation(dealer),
             "panels": {p: panel_name(p) for p in PANELS}, "rates": rows}
+
+
+class Participation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+    revision: Revision
+
+
+async def _participation(dealer):
+    return await db.recon_costs.find_one(_scope(dealer, "network"), _fields("enabled", "revision")) or {
+        "enabled": False, "revision": 0}
+
+
+@router.put("/network")
+async def participation(body: Participation, current: Manager):
+    async with _write(current) as dealer:
+        if (await _participation(dealer))["revision"] != body.revision:
+            _stale()
+        await _replace(_scope(dealer, "network"), body.revision, {"enabled": body.enabled}, current)
+    return await _rates(dealer)
 
 
 @router.get("/rates")
@@ -376,7 +397,7 @@ async def _sample(dealer, query, car):
     samples = {}
     for criteria in filters:
         rows = await db.recon_costs.find(
-            {**where, **criteria}, _fields("id", "submission_id", "condition_revision", "amount", *INVOICE_FIELDS)
+            {**where, **criteria}, _fields("id", "submission_id", "condition_revision", "amount", "estimate", *INVOICE_FIELDS)
         ).sort([("as_of", -1)]).limit(SAMPLE).to_text_page()
         samples.update((r["id"], r) for r in rows)
     return await _eligible(dealer, list(samples.values()))
@@ -403,10 +424,83 @@ async def evidence(dealership_id: str, operations: list[str], car: dict | None =
     rows = await _sample(dealership_id, query, car or {})
     observations = [{k: r[k] for k in PRICE_FIELDS if r.get(k) is not None}
                     for r in rates if not r.get("supplier_id") or r["supplier_id"] in active]
+    samples = {}
     for row in rows:
         observations.append({**{k: row[k] for k in INVOICE_FIELDS if row.get(k) is not None},
+                             "vehicle_sample": samples.setdefault(row["submission_id"], len(samples)),
+                             "estimate": row.get("estimate"),
                              "low": row["amount"], "high": row["amount"]})
+    if car and car.get("pricing") == "market":
+        observations.extend(await _benchmarks(dealership_id, car, wanted))
     return observations
+
+
+_COSMETIC = {"body_spray", "body_repair", "body_polish", "paintless", "rim_refinish", "detail_valet"}
+
+
+async def _benchmarks(dealer, car, operations):
+    """Read only consenting peers. Return fixed cohorts, never a selectable shop or an invoice."""
+    wanted = sorted(_COSMETIC.intersection(operations))
+    shape = _key(car.get("body_type"))
+    province = car.get("province")
+    if (not wanted or car.get("repairer") != "independent" or province not in PROVINCES
+            or shape not in {"suv", "bakkie", "hatchback", "sedan", "double cab", "single cab"}
+            or not (await _participation(dealer))["enabled"]):
+        return []
+    # Avoid materialising the national membership list or using unrelated invoice fields.
+    participants = await db.recon_costs.find(
+        {"kind": "network", "enabled": True, "deleted_at": None, "dealership_id": {"$ne": dealer}},
+        _fields("dealership_id")
+    ).limit(1000).to_list(1000)
+    peers = {row["dealership_id"] for row in participants}
+    if len(peers) < 5:
+        return []
+    shops = await db.dealerships.find({"id": {"$in": list(peers)}, "province": province},
+        _fields("id", "active", "deleted_at", "archived_at")).to_list(len(peers))
+    peers = {s["id"] for s in shops if live(s)}
+    if len(peers) < 5:
+        return []
+    today = _today()
+    query = {"kind": "actual", "source": "invoice", "deleted_at": None, "dealership_id": {"$in": list(peers)},
+             "body_key": shape, "repairer": "independent", "province": province, "operation": {"$in": wanted},
+             "as_of": {"$gte": (today - timedelta(days=90)).isoformat(), "$lte": today.isoformat()}}
+    rows = await db.recon_costs.find(query, _fields("submission_id", "dealership_id", "condition_revision",
+        "operation", "panel", "paint", "amount")).sort([("as_of", -1)]).limit(400).to_text_page()
+    ids = list({r["submission_id"] for r in rows})
+    if len(ids) < 10:
+        return []
+    cars = await db.submissions.find({"id": {"$in": ids}, "dealership_id": {"$in": list(peers)}},
+        _fields("id", "dealership_id", *_STATUS)).to_list(len(ids))
+    valid = {(s["dealership_id"], s["id"], s.get("condition_revision") or 0) for s in cars if _complete(s)}
+    groups = {}
+    for row in rows:
+        shop, vehicle = row["dealership_id"], row["submission_id"]
+        op, panel = row["operation"], row.get("panel")
+        if (shop, vehicle, row["condition_revision"]) not in valid or op not in PARTS.get(panel, ()):
+            continue
+        if op in {"body_spray", "body_repair"} and row.get("paint") != car.get("paint"):
+            continue
+        sample = groups.setdefault((op, panel), {}).setdefault(shop, {})
+        if len(sample) < 3:
+            sample.setdefault(vehicle, row["amount"])
+    results = []
+    for (op, panel), dealers in groups.items():
+        # At least two completed cars at each of five independent contributors.
+        # One vote per shop. No raw extremes, invoice dates or exact sample counts.
+        medians = sorted(median(v.values()) for v in dealers.values() if len(v) >= 2)
+        if len(medians) < 5:
+            continue
+        cut = len(medians) // 4
+        middle = medians[cut:-cut]
+        if middle[-1] > 1.6 * middle[0]:
+            continue
+        def rounded(value):
+            return max(50, int((value + 25) // 50) * 50)
+        count = sum(len(v) for v in dealers.values() if len(v) >= 2)
+        results.append(dict(source="network", operation=op, panel=panel, amount=rounded(median(middle)),
+                            low=rounded(middle[0]), high=rounded(middle[-1]), samples=count // 10 * 10,
+                            as_of=today.isoformat()))
+    return results
 
 
 def _totals(name, rows):

@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Image } from "react-native";
+import { Image, Pressable } from "react-native";
 
 import { type MarkedPanel, panelCostTotal } from "@/src/features/submit/options";
 import { mergeReviewedInspectionMarks } from "@/src/features/submit/guidedInspection";
@@ -11,6 +11,8 @@ import { PanelSuggestion, ReconContext, ReconSummary } from "@/src/redesign/subm
 import { StepRecon } from "@/src/redesign/submit/StepRecon";
 
 const mockFetch = jest.fn<(path: string, options: RequestInit) => Promise<unknown>>();
+const mockConfirm = jest.fn<() => Promise<boolean>>();
+jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: mockConfirm }) }));
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options: RequestInit) => mockFetch(path, options) }));
 jest.mock("expo-image-manipulator", () => ({ manipulateAsync: async () => ({ base64: "small" }), SaveFormat: { JPEG: "jpeg" } }));
 jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({ isTouchScreen: () => false }));
@@ -29,16 +31,17 @@ const offer = {
   repairer: "approved", lines: [repair, { ...repair, panel: tyre.panel, label: "Replace tyre", amount: 4000 }],
 };
 
-type Props = { enabled?: boolean; unseen?: boolean; review?: boolean; dealership?: string; initial?: MarkedPanel[] };
-function Inspection({ enabled = true, unseen = false, review = false, dealership = "dealer1", initial = [fender, tyre] }: Props) {
+type Props = { enabled?: boolean; unseen?: boolean; review?: boolean; dealership?: string; initial?: MarkedPanel[]; year?: number };
+function Inspection({ enabled = true, unseen = false, review = false, dealership = "dealer1", initial = [fender, tyre], year = 2021 }: Props) {
   const [markedPanels, setMarkedPanels] = React.useState(initial);
   const vm = {
-    formEpoch: React.useRef(0), unseen, make: "Ford", model: "Ranger", yearOfProduction: 2021, mileage: "50 000", bodyType: "Double Cab",
+    formEpoch: React.useRef(0), unseen, make: "Ford", model: "Ranger", yearOfProduction: year, mileage: "50 000", bodyType: "Double Cab",
     vin: "not-for-research", factoryWarrantyStatus: "active", markedPanels, setMarkedPanels, reconItems: [],
     panelPhotos: { left_front_fender: "data:image/jpeg;base64,ORIGINAL" }, reconTotal: panelCostTotal(markedPanels),
   } as unknown as SubmitVehicleVM;
   const quote = useReconSuggestions(vm, dealership, enabled);
   return <ReconContext.Provider value={enabled && !unseen ? quote : null}>
+    <Pressable testID="mark-fender" onPress={() => setMarkedPanels(previous => [...previous, fender])} />
     {review ? <StepRecon vm={vm} narrow /> : <>
       <ReconSummary />
       <PanelSuggestion panel={fender.panel} />
@@ -50,6 +53,7 @@ const advance = async (ms = 500) => act(async () => { await jest.advanceTimersBy
 const press = (id: string) => fireEvent.press(screen.getByTestId(id));
 beforeEach(() => {
   jest.useFakeTimers();
+  mockConfirm.mockReset();
   mockFetch.mockReset().mockResolvedValue(offer);
 });
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
@@ -66,7 +70,8 @@ it("keeps one operation per physical part and excludes explicit prices, readings
 it("keeps checking a slow search without buying it twice and flags undated guide prices", async () => {
   mockFetch.mockResolvedValueOnce({ ...offer, search_required: true })
     .mockResolvedValue({ ...offer, research: "pending" });
-  await render(<Inspection review initial={[fender]} />);
+  await render(<Inspection review initial={[]} />);
+  await press("mark-fender");
   await advance();
   await advance(1200);
   for (const delay of [2000, 4000, 6000, 8000, 10000, 10000, 10000, 10000, 10000, 10000]) await advance(delay);
@@ -85,6 +90,21 @@ it("requires individual acceptance for guide prices", async () => {
   await advance();
   expect(screen.queryByTestId("use-recon-estimates")).toBeNull();
   expect(screen.getByTestId("use-estimate-" + fender.panel)).toBeTruthy();
+});
+
+it("keeps planning allowances out of bulk acceptance and requires confirmation", async () => {
+  const allowance = { ...repair, indicative: true, confidence: "Low", source: "Planning allowance", as_of: null, samples: 0 };
+  mockFetch.mockResolvedValue({ ...offer, lines: [allowance, offer.lines[1]] });
+  mockConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await render(<Inspection review />);
+  await advance();
+  expect(screen.getByText(/Planning allowance · No comparable prices/)).toBeTruthy();
+  expect(screen.queryByTestId("use-recon-estimates")).toBeNull();
+  await press("use-estimate-" + fender.panel);
+  expect(screen.queryByTestId("recon-panel-" + fender.panel)).toBeNull();
+  await press("use-estimate-" + fender.panel);
+  expect(screen.getByTestId("recon-panel-" + fender.panel)).toHaveTextContent(/R 5 000/);
+  expect(mockConfirm).toHaveBeenCalledTimes(2);
 });
 
 it("makes no requests while off, unseen or editing faster than the debounce", async () => {
@@ -163,10 +183,11 @@ it("preserves reviewed costs and keeps external price research separate from pol
 it("automatically searches after edits settle, polls without repurchasing and allows dealership-only prices", async () => {
   const ready = { ...offer, research: "review", lines: [{ ...repair, market: true, provisional: true,
     source: "Market average", amount: 4750 }] };
-  mockFetch.mockResolvedValueOnce({ ...offer, search_required: true })
+  mockFetch.mockResolvedValueOnce({ ...offer, lines: [{ ...repair, search_pending: true }], search_required: true })
     .mockResolvedValueOnce({ ...offer, research: "pending" }).mockResolvedValueOnce(ready)
     .mockResolvedValueOnce({ ...offer, research: "local" });
-  await render(<Inspection review initial={[fender]} />);
+  await render(<Inspection review initial={[]} />);
+  await press("mark-fender");
   await advance(1600);
   expect(mockFetch).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId("use-estimate-" + fender.panel)).toBeNull();
@@ -185,11 +206,79 @@ it("automatically searches after edits settle, polls without repurchasing and al
 
 it("cancels a scheduled search when the user opts out", async () => {
   mockFetch.mockResolvedValue({ ...offer, search_required: true });
-  const view = await render(<Inspection />);
+  const view = await render(<Inspection initial={[]} />);
+  await press("mark-fender");
   await advance();
   await view.rerender(<Inspection enabled={false} />);
   await advance(5000);
   expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
+it("only reads on opening, refocus and retry until the dealer asks for remaining prices", async () => {
+  const restored = { ...offer, search_required: true };
+  mockFetch.mockResolvedValueOnce(restored).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(restored);
+  const view = await render(<Inspection review />);
+  await advance(5000);
+  await view.rerender(<Inspection enabled={false} />);
+  await view.rerender(<Inspection review />);
+  await advance(5000);
+  await fireEvent.press(screen.getByText("Retry"));
+  await advance(5000);
+  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(Array(3).fill("/api/recon/estimate"));
+  await press("recon-research");
+  expect(mockFetch.mock.calls[3][0]).toBe("/api/recon/research");
+});
+
+it.each(["learned", "network", "market", "local"])("retains %s prices while another item runs across steps", async source => {
+  const partial = { ...offer, search_required: true, lines: [
+    { ...repair, search_pending: true }, { ...offer.lines[1], [source]: true, search_pending: false },
+  ] };
+  mockFetch.mockResolvedValueOnce(partial).mockResolvedValueOnce({ ...partial, research: "pending" })
+    .mockResolvedValueOnce({ ...offer, research: "ready" });
+  const view = await render(<Inspection initial={[tyre]} />);
+  await press("mark-fender");
+  await advance(1750);
+  await view.rerender(<Inspection review />);
+  expect(screen.queryByTestId("use-estimate-" + fender.panel)).toBeNull();
+  expect(screen.getByTestId("use-estimate-" + tyre.panel)).toBeTruthy();
+  await advance(2100);
+  expect(screen.getByTestId("use-estimate-" + fender.panel)).toBeTruthy();
+  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(["/api/recon/estimate", "/api/recon/research", "/api/recon/estimate"]);
+});
+
+it("still researches the new mark if another estimate is accepted during debounce", async () => {
+  mockFetch.mockResolvedValue({ ...offer, search_required: true, lines: [
+    { ...repair, search_pending: true }, { ...offer.lines[1], learned: true, search_pending: false },
+  ] });
+  await render(<Inspection review initial={[tyre]} />);
+  await press("mark-fender");
+  await advance();
+  await press("use-estimate-" + tyre.panel);
+  await advance(2000);
+  const searches = mockFetch.mock.calls.filter(([path]) => path.endsWith("/research"));
+  expect(searches).toHaveLength(1);
+  expect(JSON.parse(searches[0][1].body as string).marks).toEqual([{ panel: fender.panel, states: ["Scratches", "Dents"] }]);
+});
+
+it("retains dealership-only mode through vehicle corrections and ignores a late market reply", async () => {
+  let finish!: (v: unknown) => void;
+  mockFetch.mockResolvedValueOnce({ ...offer, search_required: true })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ ...offer, research: "local" });
+  const view = await render(<Inspection initial={[]} />);
+  await press("mark-fender");
+  await advance(1800);
+  await press("recon-basis");
+  await fireEvent.press(screen.getByText("Dealership only"));
+  await view.rerender(<Inspection review year={2022} />);
+  await advance(600);
+  await act(async () => { finish({ ...offer, lines: [{ ...repair, amount: 5555 }], research: "pending" }); });
+  await advance(12000);
+  expect(mockFetch.mock.calls[1][1].signal?.aborted).toBe(true);
+  expect(JSON.parse(mockFetch.mock.calls[2][1].body as string).vehicle.pricing).toBe("local");
+  expect(mockFetch).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText("R 5 555")).toBeNull();
+  expect(screen.getByText("R 5 000")).toBeTruthy();
 });
 
 it("drops a late estimate when the dealership changes and retains a manual route on error", async () => {

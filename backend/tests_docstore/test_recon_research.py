@@ -248,6 +248,79 @@ def test_guide_cache_preserves_uncertainty_and_review_controls(monkeypatch):
 
 
 @database
+def test_service_cache_works_across_cars_and_only_publishes_after_review(monkeypatch):
+    async def scenario(db):
+        await setup(monkeypatch, db)
+        car = dict(CAR, body_type="SUV")
+        other = dict(car, make="Ford", model="Kuga", mileage=118000, year=2019)
+        peer = dict(USER, dealership_id="peer")
+        ops = {"body_spray:bonnet": "Respray bonnet"}
+        calls = []
+        async def web(*args):
+            calls.append(1)
+            urls = [SOURCE, "https://alternate.co.za/menu"]
+            result = output(*(dict(PRICE, operation="body_spray:bonnet", url=url) for url in urls), REMINDER)
+            result[0]["action"]["sources"] = [{"type": "url", "url": u} for u in urls]
+            return result
+        monkeypatch.setattr(rr, "_provider", web)
+        await rr.lookup(USER, car, ops, request=True)
+        await asyncio.gather(*rr._background)
+        result = await rr.lookup(USER, other, ops, request=True)
+        assert len(result["rows"]) == 2 and not result["checks"] and len(calls) == 1
+        assert not (await rr.lookup(peer, other, ops))["rows"]
+        queue = (await rr.queue(Response(), 20, 0, ADMIN))["rows"]
+        item = next(r for r in queue if r["operation"] != "checks")
+        await rr.review(item["id"], rr.Decision(decision="approve", revision=item["revision"]), ADMIN)
+        shared = await rr.lookup(peer, other, ops)
+        assert shared["status"] == "ready" and len(shared["rows"]) == 2 and not shared["checks"]
+        saved = await db.recon_research.find_one({"kind": "published"})
+        assert not {"vehicle", "sources", "dealership_id", "allowance", "reviewed_by"}.intersection(saved)
+        for attr, value in (("paint", "pearl"), ("province", "Free State"), ("repairer", "approved"),
+                            ("body_type", "Sedan"), ("warranty", "active")):
+            assert not (await rr.lookup(peer, {**other, attr: value}, ops))["rows"]
+        assert not rr._public_ids(rr._vehicle(car), {"brake_pads:brakes": "Pads", "body_replace:bonnet": "Bonnet"})
+        assert len(calls) == 1
+    run(scenario)
+
+
+@database
+def test_indicative_allowance_is_not_a_quote_or_a_second_search(monkeypatch):
+    async def scenario(db):
+        from routes import recon
+        await setup(monkeypatch, db)
+        calls = []
+        local = []
+        async def evidence(*args):
+            return local
+        async def web(user, dealer, purpose, payload):
+            calls.append(payload)
+            assert "allowances" in payload["text"]["format"]["schema"]["properties"]
+            result = output()
+            offered = [dict(operation=key, low=700, high=1100) for key in
+                       ("rim_refinish", "brake_pads:brakes", "checks", "body_replace:bonnet")]
+            result[1]["content"][0]["text"] = json.dumps({"rows": [], "allowances": offered})
+            return result
+        monkeypatch.setattr(recon, "evidence", evidence)
+        monkeypatch.setattr(rr, "_provider", web)
+        req = recon.Estimate(vehicle=dict(make="Renault", model="Duster", body_type="SUV"),
+                             marks=[dict(panel="left_front_rim", states=["Kerb rash"]),
+                                    dict(panel="brakes", states=["Worn pads"])])
+        who = USER, "Western Cape"
+        assert all(line["search_pending"] for line in (await recon.calculate(req, who))["lines"])
+        await recon.calculate(req, who, request=True)
+        await asyncio.gather(*rr._background)
+        rim, pads = (await recon.calculate(req, who, request=True))["lines"]
+        assert rim["indicative"] and rim["amount"] == 900 and rim["samples"] == 0 and rim["as_of"] is None
+        assert not rim["search_pending"] and not rim.get("market") and pads["amount"] is None
+        assert not (await rr.queue(Response(), 20, 0, ADMIN))["rows"]
+        local.append(dict(source="dealer", operation="rim_refinish", repairer="independent",
+                          low=800, high=800, as_of=TODAY.isoformat()))
+        assert (await recon.calculate(req, who))["lines"][0]["amount"] == 800
+        assert len(calls) == 1
+    run(scenario)
+
+
+@database
 def test_large_batch_needs_explicit_follow_up_and_failure_cools_down(monkeypatch):
     async def scenario(db):
         await setup(monkeypatch, db)

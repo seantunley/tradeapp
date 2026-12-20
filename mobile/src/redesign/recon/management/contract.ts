@@ -33,7 +33,8 @@ export type Choices = {
   panel_operations: Record<string, string[]>;
   suppliers: { id: string; name: string }[];
 };
-export type Rates = Choices & { rates: Rate[]; panels: Record<string, string>; provinces: string[] };
+export type Network = { enabled: boolean; revision: number };
+export type Rates = Choices & { rates: Rate[]; panels: Record<string, string>; provinces: string[]; network?: Network };
 export type Invoices = Choices & { condition_revision: number; lines: Line[] };
 export type Totals = {
   name: string; count: number; vehicles: number; estimated: number; actual: number;

@@ -21,7 +21,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 ## Recon collections (#1414, in review)
 
-`recon_costs` contains dealership rates and actual costs by submission and condition line. Managers remove records by marking `deleted_at`. `recon_research` contains scoped operation evidence, checklists and optional photo hints. Reads check `expires_at` before returning a result. The expiry job removes records using `purge_at`. See [recon estimates](../modules/recon-estimates.md).
+`recon_costs` contains private rates, revisioned invoice lines and manager-controlled benchmark participation. `recon_research` stores scoped evidence, optional allowances, checks and photo hints. Separate published records contain only approved public price data and expiry metadata. Reads enforce expiry before cleanup. See [recon estimates](../modules/recon-estimates.md).
 
 ## Dealer valuation checkpoints (#1385)
 

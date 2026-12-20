@@ -13,9 +13,11 @@ flowchart TD
   A["Inspection form"] --> B["Dealer estimate API"]
   B --> C["Repair matching and pricing"]
   C --> D["Dealership rates and eligible invoices"]
-  C --> E["Comparable market prices"]
+  C --> E["Reviewed public prices by province and repair"]
+  C --> J["Provincial invoice benchmarks"]
+  F -->|Manager opts in| J
   F["Manager cost editor"] --> D
-  A --> G["Automatic search after opt-in"]
+  A --> G["Search missing prices after an edit or explicit request"]
   G --> H["Development search service"]
   H --> I["Administrator review"]
   H -->|Two or more comparable sites| E
@@ -31,7 +33,8 @@ sequenceDiagram
   participant S as Document store
   participant R as Reviewer
   D->>A: Mark repairs with market pricing enabled
-  A->>S: Claim scoped work under dealer lock
+  A->>S: Match invoices, benchmarks and cached evidence
+  A->>S: Claim missing work under dealer lock
   A-->>D: Return current lines and status
   A->>A: Search outside transaction
   A->>S: Save evidence for current claim
@@ -53,7 +56,17 @@ sequenceDiagram
 
 ### Price selection
 
-Market first uses the existing inspection provider to search for dated South African fitted prices, even if a dealership rate exists. After initial opt-in, the client checks cached evidence and schedules missing work after a further 1.2 seconds without edits. It holds back local fallback prices until the search finishes or polling stops. Dealership only skips external research for that vehicle. A mark without a repair operation never starts a search by itself.
+Smart pricing starts with completed work at the active dealership. Three distinct matching vehicles or five comparable vehicles for broader cosmetic work can establish a price. Use the last 90 days, one vote per vehicle per matching tier and the median after outlier removal. The highest retained price cannot exceed 1.6 times the lowest. Three paired positive budgets allow a median percentage variance in the explanation. Recalculate from eligible invoices on each read so a correction, withdrawal or condition revision changes future suggestions. Never reapply the historical discount to the amount already paid.
+
+If local history is insufficient, try an eligible provincial benchmark. Both sources skip paid work for that operation. Next use cached research or search for missing repair prices. The inspection can read results across steps. A changed finding or pricing selection schedules work after a 450 ms read debounce and 1.2 seconds without further edits. Opening a restored draft, returning to the wizard and retrying a read do not buy a search. A manual button can request missing work. Completed lines remain visible during other searches. Dealership only skips external and network pricing.
+
+### Provincial benchmarks
+
+Managers can join or leave in Suppliers → Recon costs → Provincial benchmarks. Joining includes existing eligible invoices in the 90-day window. Participation starts off. Recheck the acting manager under the dealership write guard and reject stale revisions. Only participants can receive a benchmark. Match independent cosmetic work by province, body type, panel and operation, with paint matched for resprays and painted repairs. Exclude the requesting dealership and check current dealership and submission eligibility.
+
+Each contributing dealership must have at least two distinct completed vehicles. Use up to three per contributor. Require five other dealerships and ten vehicles. Use one median per dealership, discard the outer quarters of those medians and suppress excessive spread. Round the retained range and centre to R50. Report a vehicle count rounded down to tens and the calculation date. No invoice, agent, customer, workshop, vehicle or dealership identifier reaches the client. The bounded read considers up to 1 000 participating peers and 400 recent matching invoice lines. It can miss rare work. Withdrawal affects subsequent lookups and leaves accepted costs intact.
+
+### Market evidence
 
 Use at most one price per site, up to four sites. Each source must appear in the completed search. Fitted prices require a date within 180 days. For ranges use the midpoint. Exclude midpoints outside half to twice the median, require at least two remaining and decline an average if the highest exceeds twice the lowest. Show their arithmetic mean rounded to whole rand, range, count and latest date. Prices of R2 200, R2 400 and R3 500 give a provisional R2 700. Staff rejection removes the evidence from future estimates without changing accepted amounts.
 
@@ -67,7 +80,9 @@ The same request groups searches by trade. For independent resprays, panel repai
 
 After local evidence and a single reviewed fitted price, a guide may combine one fitted observation with published service prices or use guide prices alone. It needs two distinct sites and the same spread checks. Conflicting fitted prices block the fallback. Remove the same guide range reused from one URL for different operations within a batch. A guide may lack a date or VAT detail. Known dates must be within 365 days. Return `guide: true`, low confidence and `as_of: null` if any retained price is undated. Ask the dealer to confirm local cost and VAT separately for each repair. Exclude these lines from bulk acceptance.
 
-Local suggestions use the median of retained midpoints, rounded half up to whole rand. The invoice mean is a separate benchmark, including alongside a market average. For example, three eligible invoices of R900, R1 000 and R1 400 yield a R1 000 local suggestion and a R1 100 average. The range spans retained endpoints. Wide ranges, old evidence and weak invoice matches lower confidence. Market estimates always have low confidence. Missing evidence yields a null amount.
+A local fallback uses the median of retained midpoints rounded half up to whole rand. The invoice mean is a separate benchmark. The range spans retained endpoints. Wide ranges, old evidence and weak invoice matches lower confidence.
+
+If no stronger figure exists, the same external request may return a separate planning allowance for independent cosmetic work. Require a completed search and a positive whole-rand range with upper bound no more than three times the lower bound. Suppress it for two or more cited observations, rejection, or after three days. It has no price date, zero evidence samples and a separate confirmation. Exclude it from publication, grouped acceptance and invoice learning. Missing figures remain null.
 
 ## Data model
 
@@ -75,8 +90,8 @@ The [transactional document store](../../backend/docstore/runtime.py) uses two c
 
 | Collection | Contents and access |
 | --- | --- |
-| `recon_costs` | Dealer-scoped `rate` and `actual` records. Actuals identify the submission, condition revision and line index and retain the original estimate. Date indexes include dealership and kind, with a separate operation-specific path. Deleted rows carry a timestamp. |
-| `recon_research` | Expiring claims, sources, decisions and photo hints. Research keys include dealer, normalised vehicle, requested operation and label. Queue reads use status and submission time. Reads enforce `expires_at` independently of [cleanup](../../backend/core/startup.py) on `purge_at`. |
+| `recon_costs` | Private rate, invoice and versioned network participation records. Query indexes cover dealership, operation and date plus the provincial body-type sample. |
+| `recon_research` | Dealer-scoped evidence and planning allowances, vehicle checks, photo hints and reviewed public service prices. Eligible independent work reuses an operation by province, body type and relevant paint or wheel size. Other claims retain the vehicle scope. Staff approval of two or more public prices writes a separate expiring record with only the operation, price evidence and expiry metadata. No private source identifiers or reminders are published. Reads check expiry independently of [cleanup](../../backend/core/startup.py). |
 
 ## API and events
 
@@ -84,7 +99,8 @@ Paths below include the API prefix. Requests require authentication and the appr
 
 | Method and path | Contract |
 | --- | --- |
-| POST `/api/recon/estimate` | Send `vehicle` with make and model and up to 80 distinct `marks`. Each mark specifies a panel, 1–16 valid states and optional work. Returns lines, repairer, checks, research status and photo availability. |
+| POST `/api/recon/estimate` | Accept vehicle and up to 80 distinct marked parts. Return estimates, checks and research status. Each line has `search_pending` and optional `learned`, `network`, `guide` or `indicative` flags. |
+| PUT `/api/recon/network` | Manager supplies boolean `enabled` and integer `revision`. Returns updated rate book including participation. Stale writes return 409. |
 | POST `/api/recon/research` | Same body. Claim missing work automatically when the estimate returns `search_required`. Set `vehicle.pricing` to `local` to disable research. With no marked work a manual request can ask for vehicle checks. |
 | POST `/api/recon/photo` | Send `panel` and `image`. Returns a hint for the dealer to verify. |
 | GET, POST `/api/recon/rates` | Managers list or add prices in whole rand. A supplier quote needs a supplier and reference. |

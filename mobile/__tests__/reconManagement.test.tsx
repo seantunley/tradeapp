@@ -76,6 +76,64 @@ describe("private recon books", () => {
     });
   });
 
+  it("requires a manager to confirm sharing for the acting dealership, then allows withdrawal", async () => {
+    mockActing = "d2";
+    mockUser = { ...mockUser, dealer_group: { dealerships: [{ id: "d2", name: "Branch Two" }] } };
+    mockApi.mockResolvedValueOnce({ ...rates, network: { enabled: false, revision: 0 } })
+      .mockResolvedValueOnce({ ...rates, network: { enabled: true, revision: 1 } })
+      .mockResolvedValueOnce({ ...rates, network: { enabled: false, revision: 2 } });
+    await render(<ReconManagement />);
+    await press("recon-costs");
+    expect(await screen.findByText("Provincial benchmarks · Off")).toBeTruthy();
+    await press("cost-network");
+    expect(screen.getByText("Branch Two · Off")).toBeTruthy();
+    expect(screen.getByText(/past 90 days/)).toBeTruthy();
+    expect(screen.getByText(/5 dealerships and 10 vehicles/)).toBeTruthy();
+    await press("cost-network-cancel");
+    expect(mockApi).toHaveBeenCalledTimes(1);
+    await press("cost-network");
+    await press("cost-network-confirm");
+    expect(screen.getByText("Provincial benchmarks · On")).toBeTruthy();
+    expect(mockApi.mock.calls[1]).toEqual(["/api/recon/network", expect.objectContaining({
+      method: "PUT", headers: { "X-Dealership-Id": "d2" }, body: JSON.stringify({ enabled: true, revision: 0 }),
+    })]);
+    await press("cost-network");
+    await press("cost-network-confirm");
+    expect(JSON.parse(mockApi.mock.calls[2][1].body)).toEqual({ enabled: false, revision: 1 });
+    expect(screen.getByText("Provincial benchmarks · Off")).toBeTruthy();
+    expect(mockApi).toHaveBeenCalledTimes(3);
+  });
+
+  it("requires a fresh read after a stale sharing decision without retrying the write", async () => {
+    mockApi.mockResolvedValueOnce({ ...rates, network: { enabled: false, revision: 0 } })
+      .mockRejectedValueOnce({ status: 409 }).mockResolvedValueOnce({ ...rates, network: { enabled: true, revision: 1 } });
+    await render(<ReconManagement />);
+    await press("recon-costs");
+    await press("cost-network");
+    await press("cost-network-confirm");
+    expect(screen.getByText(/Another manager changed/)).toBeTruthy();
+    expect(screen.queryByTestId("cost-network-confirm")).toBeNull();
+    await press("cost-network-reload");
+    expect(await screen.findByText("Provincial benchmarks · On")).toBeTruthy();
+    expect(mockApi.mock.calls.filter(([url]) => url === "/api/recon/network")).toHaveLength(1);
+  });
+
+  it("disables repeated confirmation and drops a late response after switching dealerships", async () => {
+    let resolve!: (data: unknown) => void;
+    mockApi.mockResolvedValueOnce({ ...rates, network: { enabled: false, revision: 0 } })
+      .mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    const view = await render(<ReconManagement />);
+    await press("recon-costs");
+    await press("cost-network");
+    await press("cost-network-confirm");
+    expect(screen.getByTestId("cost-network-confirm")).toBeDisabled();
+    mockActing = "d2";
+    await view.rerender(<ReconManagement />);
+    await act(async () => resolve({ ...rates, network: { enabled: true, revision: 1 } }));
+    expect(screen.queryByTestId("cost-book")).toBeNull();
+    expect(screen.queryByTestId("cost-network-review")).toBeNull();
+  });
+
   it("loads only when opened, validates a range and reuses the returned rate list", async () => {
     mockApi.mockResolvedValueOnce(rates).mockResolvedValueOnce({
       ...rates, rates: [{ id: "abc", operation: "spray", revision: 1, repairer: "approved", source: "dealer", low: 4000, high: 6000, as_of: today() }],

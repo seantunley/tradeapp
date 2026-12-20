@@ -12,4 +12,4 @@ docs/architecture/operations-control-centre.md	| 2026-12-20 | {version} | Docume
 docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Describe recon acceptance and completed-deal reconciliation (#1414). |
 docs/modules/running-costs.md	| 2026-12-20 | {version} | Separate photo usage and research tool fees (#1414). |
 docs/architecture/technical-reference.md	| 2026-12-20 | {version} | Index recon estimates and actual costs (#1414). |
-docs/modules/recon-estimates.md	| 2026-12-20 | 1.0 | Introduce automatic market averages, evidence review and invoice variance (#1414). |
+docs/modules/recon-estimates.md	| 2026-12-20 | 1.0 | Cover invoice learning, provincial consent, public pricing reuse, planning allowances and background estimates (#1414). |
