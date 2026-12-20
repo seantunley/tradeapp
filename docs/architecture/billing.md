@@ -236,6 +236,9 @@ A small VIN order reply changes the fields read after delivery. The transaction 
 
 Shared market dispatch handles public comparisons only. Chargeable report orders remain on the authenticated order flow. A saturated render pool can defer opening a completed file. Retry the authorised document read against the existing order and reconcile the original charge before considering any new purchase.
 
+## Ownership re-order cost control (#1370)
+A completed report is available while ownership enrichment continues. A single free-to-dealer automatic re-order is permitted only after fresh local PDF/callback verification finds a missing ownership section. Unknown, unreadable and explicit no-record evidence never authorise a supplier charge. Local retry backoff is capped by the original 30-minute order deadline; ambiguous supplier acceptance is reconciled, not retried. Existing quota and billing guards remain in place.
+
 ## Revision history
 
 | Date | Change | Scope |
@@ -264,6 +267,3 @@ Shared market dispatch handles public comparisons only. Chargeable report orders
 | 2026-12-16 | #326 review 3 | Billing tables are opened before the paid-report transaction and before the supplier call. Only this section was checked. |
 | 2026-12-17 | #1297: billing emails go through the notification layer's email provider (Postmark) | The Emails bullet |
 
-
-### Ownership re-order cost control (#1370)
-A completed report is available while ownership enrichment continues. A single free-to-dealer automatic re-order is permitted only after fresh local PDF/callback verification finds a missing ownership section. Unknown, unreadable and explicit no-record evidence never authorise a supplier charge. Local retry backoff is capped by the original 30-minute order deadline; ambiguous supplier acceptance is reconciled, not retried. Existing quota and billing guards remain in place.
