@@ -152,7 +152,9 @@ async def _verify_latest(sub_id: str) -> Optional[tuple[str, dict]]:
     binds dispatch to the exact document checked. Busy, changed or unavailable means no send.
     """
     from routes import cartrust_reports
-    doc = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "reports.kredo_cartrust": 1})
+    doc = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, **{P + k: 1 for k in (
+        "status", "completed_at", "last_callback_at", "callback_signed_at", "ack.client_guid",
+        "ownership_status", "ownership_summary", "ownership_derivation", "pdf_b64", "pdf_key", "callback_payload")}})
     r = _report(doc)
     if r.get("status") != "completed":
         return None
@@ -189,7 +191,11 @@ async def _defer_verification(sub_id: str, r: dict) -> None:
                      state=SKIPPED if (r.get("auto_reorder") or {}).get("state") == CLAIMED else None,
                      expect=_exact(r))
         return
-    await _set(sub_id, _exact(r), {P + "hold.due_at": min(now + timedelta(seconds=60), _ceiling(r)).isoformat()})
+    retries = min(3, max(0, int((r.get("hold") or {}).get("verification_retries") or 0)))
+    delay = timedelta(minutes=2 ** retries)
+    await _set(sub_id, _exact(r), {
+        P + "hold.due_at": min(now + delay, _ceiling(r)).isoformat(),
+        P + "hold.verification_retries": min(3, retries + 1)})
 
 
 async def _close(sub_id: str, r: dict) -> None:
