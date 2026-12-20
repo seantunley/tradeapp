@@ -172,6 +172,7 @@ describe("Sheet", () => {
   it("shows its title and buttons, closes on Esc or the back button, and its veil is not a stop for screen readers", async () => {
     const onClose = jest.fn();
     await render(<Sheet open onClose={onClose} title="Decline this car?" testID="dlg" actions={<Btn label="Decline" testID="ok" />}>Text</Sheet>);
+    expect(screen.getByTestId("dlg-x")).toHaveStyle({ width: 44, height: 44 });
     expect(screen.getByText("Decline this car?")).toBeTruthy();
     expect(screen.getByTestId("ok")).toBeTruthy();
     // The veil closes it on a tap but is outside the dialog's modal part: screen readers never reach it.

@@ -19,7 +19,7 @@ export function TabBar() {
   // Count the home indicator towards the bar's normal spacing, keeping a 56pt tap row.
   const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
   return (
-    <View nativeID="dealer-phone-tabs" style={[s.bar, { height, paddingBottom: insets.bottom }]} accessibilityRole="tablist">
+    <View nativeID="dealer-phone-tabs" style={[s.bar, { height, paddingBottom: insets.bottom }]} role={Platform.OS === "web" ? "navigation" : undefined} accessibilityLabel="Dealer navigation">
       {TABS.map((i) => {
         const on = i.key === active;
         const color = on ? C.white : C.dusk;
@@ -29,7 +29,8 @@ export function TabBar() {
             <Pressable onPress={e => {
               if (!on) beginNavigation(i.to, e);
               tabPress(e?.currentTarget);
-            }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label} accessibilityState={{ selected: on }}>
+            }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label}
+              {...(Platform.OS === "web" ? { "aria-current": on ? "page" : undefined } : { accessibilityState: { selected: on } })}>
               <NavIcon name={i.icon} size={22} color={on ? (i.key === "getCover" ? C.green : C.sky) : color} />
               <Text numberOfLines={1} adjustsFontSizeToFit style={[body(on ? 600 : 400), s.label, { color }]}>{i.label}</Text>
             </Pressable>

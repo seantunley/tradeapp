@@ -65,11 +65,11 @@ export function InfoTip({ label, text, testID, below = false, start = false }: {
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
       {...NO_LABEL_BUBBLE}
       onHoverIn={reveal} onHoverOut={hide} onFocus={reveal} onBlur={hide}
-      onPress={press} hitSlop={8} style={{ padding: 6 }}>
+      onPress={press} style={s.trigger}>
       <InfoIcon active={open} />
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}
-          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 32 } : { bottom: 32 }, TYPE.textXs, body(400)]}>
+          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 44 + GAP } : { bottom: 44 + GAP }, TYPE.textXs, body(400)]}>
           {text}
         </Text>
       ) : null}
@@ -102,6 +102,7 @@ const estimateFinish = Platform.OS === "web" ? {
 } as ViewStyle : null;
 
 const s = StyleSheet.create({
+  trigger: { minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", zIndex: 2 },
   constrained: { maxWidth: "100%" },
   estimateBadge: { minHeight: 28, flexShrink: 1, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 4,

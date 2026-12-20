@@ -104,9 +104,9 @@ function DealLogSheet({ subId, vehicle, onClose }: { subId: string; vehicle: str
     {error ? <Text style={[s.intro, { color: C.red }]}>{error}</Text>
       : !entries ? <ActivityIndicator color={C.white} style={{ marginVertical: 24 }} />
       : !entries.length ? <Text style={s.intro}>Nothing has been recorded yet.</Text>
-      : <View accessibilityRole="list" testID="deal-log-entries">
+      : <View testID="deal-log-entries">
         {state.truncated ? <Text style={s.meta}>Showing the latest 1 000 entries.</Text> : null}
-        {byDay(entries).map(({ day, entries: list }) => <View key={day} style={s.day}>
+        <View role="list">{byDay(entries).map(({ day, entries: list }) => <View key={day} role="listitem" style={s.day}>
           <Text style={s.dayLabel} accessibilityRole="header">{day}</Text>
           {list.map((e, i) => <View key={`${e.at}-${i}`} style={s.row} accessibilityLabel={`${e.what}${e.detail ? `, ${e.detail}` : ""}, ${e.who}`}>
             <Text style={s.time}>{dayMonthTime(e.at).split(" · ")[1] || ""}</Text>
@@ -115,7 +115,7 @@ function DealLogSheet({ subId, vehicle, onClose }: { subId: string; vehicle: str
               <Text style={s.meta}>{[e.who, e.dealership, e.device].filter(Boolean).join(" · ")}</Text>
             </View>
           </View>)}
-        </View>)}
+        </View>)}</View>
       </View>}
   </Sheet>;
 }
