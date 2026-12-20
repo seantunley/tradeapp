@@ -56,28 +56,28 @@ function SlowPhoto({ enlarged }: { enlarged: boolean }) {
     accessibilityLiveRegion="polite" testID="photo-pending">Loading…</Text> : null;
 }
 
+function photoResponder(onStep: (direction: -1 | 1) => void) {
+  let x = 0, y = 0;
+  return PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => {
+      if (g.numberActiveTouches !== 1 || Math.abs(g.dx) <= Math.max(8, 2 * Math.abs(g.dy))) return false;
+      // The grant resets the gesture deltas. Keep the first movement for short flicks.
+      x = g.dx;
+      y = g.dy;
+      return true;
+    },
+    onPanResponderRelease: (_, g) => {
+      const dx = x + g.dx;
+      if (Math.abs(dx) >= Math.max(38, 2 * Math.abs(y + g.dy))) onStep(dx < 0 ? 1 : -1);
+    },
+  });
+}
+
 function SwipePhoto({ onStep, children }: {
   onStep: (direction: -1 | 1) => void; children: React.ReactNode;
 }) {
   const { height } = useWindowDimensions();
-  const step = React.useRef(onStep);
-  React.useLayoutEffect(() => { step.current = onStep; }, [onStep]);
-  const swipe = React.useMemo(() => {
-    let x = 0, y = 0;
-    return PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) => {
-        if (g.numberActiveTouches !== 1 || Math.abs(g.dx) <= Math.max(8, 2 * Math.abs(g.dy))) return false;
-        // The grant resets the gesture deltas. Keep the first movement for short flicks.
-        x = g.dx;
-        y = g.dy;
-        return true;
-      },
-      onPanResponderRelease: (_, g) => {
-        const dx = x + g.dx;
-        if (Math.abs(dx) >= Math.max(38, 2 * Math.abs(y + g.dy))) step.current(dx < 0 ? 1 : -1);
-      },
-    });
-  }, []);
+  const swipe = React.useMemo(() => photoResponder(onStep), [onStep]);
   return <View testID="photo-swipe" {...swipe.panHandlers}
     style={[s.enlarged, { height: Math.max(140, Math.min(height * 0.62, height * 0.88 - 220)) }]}>
     {children}

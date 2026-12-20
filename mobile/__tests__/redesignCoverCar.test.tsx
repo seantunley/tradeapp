@@ -157,6 +157,7 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("subject-to-view")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("tab-photos"));
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("2 photos");
+    expect(screen.queryByText("Recon photos")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Photo: Passenger Side"));
     expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 2 · Passenger Side/);
     expect(posts()).toHaveLength(0);
@@ -174,13 +175,13 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("4 photos");
     await fireEvent.press(screen.getByLabelText("Photo: Recon · Dent 2"));
     const viewer = screen.getByTestId("give-photos-sheet");
-    expect(viewer).toHaveTextContent("3 of 4 · Recon · Dent 2");
+    expect(viewer).toHaveTextContent(/3 of 4 · Recon · Dent 2$/);
     await fireEvent.press(within(viewer).getByLabelText("Next photo"));
-    expect(viewer).toHaveTextContent("4 of 4 · Recon · Rim");
+    expect(viewer).toHaveTextContent(/4 of 4 · Recon · Rim$/);
     await fireEvent.press(within(viewer).getByLabelText("Next photo"));
-    expect(viewer).toHaveTextContent("1 of 4 · Front");
+    expect(viewer).toHaveTextContent(/1 of 4 · Front$/);
     await fireEvent.press(within(viewer).getByLabelText("Previous photo"));
-    expect(viewer).toHaveTextContent("4 of 4 · Recon · Rim");
+    expect(viewer).toHaveTextContent(/4 of 4 · Recon · Rim$/);
     expect(posts()).toHaveLength(0);
   });
 

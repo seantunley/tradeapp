@@ -1,0 +1,7 @@
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Open on Recon and group repair photos in Photos (#1419). Simplify the pager and focus the amount on Place cover (#1420, #1421). Align marketplace order (#1422), move Trust Report to the phone header (#1423) and name the section Reports (#1424). |
+docs/modules/cover-certificates.md	| 2026-12-20 | {version} | Rename the seller report tab and sheet to Reports without changing certificate access (#1424). |
+docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Identify the Reports destination in the vehicle order error (#1424). |
+docs/architecture/billing.md	| 2026-12-20 | {version} | Clarify report item codes behind the display label (#1424). |
+docs/architecture/operations-control-centre.md	| 2026-12-20 | {version} | Clarify the scope of the Reports activity count (#1424). |
+docs/architecture/reporting-architecture.md	| 2026-12-20 | {version} | Distinguish Reports navigation from the Trust Report preview (#1424). |
+docs/modules/billing-noc.md	| 2026-12-20 | {version} | Map the Reports row to its original fee category (#1424). |

@@ -131,12 +131,12 @@ describe("Covers received on phones", () => {
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/3 photos$/);
     expect(screen.queryByText("Recon estimate")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Photo: Driver's Side"));
-    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent("2 of 3 · Driver's Side");
-    await fireEvent.press(screen.getByTestId("give-photos-sheet-x"));
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 3 · Driver's Side$/);
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
     const next = { ...v, sub: { ...v.sub, id: "s2" } };
     await rendered.rerender(<VehicleRedesign view={next} />);
     expect(mockMarket).toHaveBeenLastCalledWith(next.sub, false);
+    expect(screen.queryByTestId("give-photos-sheet")).toBeNull();
     expect(screen.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
     expect(screen.queryByLabelText("Photo: Driver's Side")).toBeNull();
     mockDesk = true;
@@ -161,6 +161,17 @@ describe("Covers received on phones", () => {
     expect(prices.getByText("—")).toBeTruthy();
     expect(prices.queryByText("TransUnion trade")).toBeNull();
     expect(prices.queryByTestId("figure-tu-mark")).toBeNull();  // an estimate is not TransUnion's
+  });
+
+  it("keeps the chosen repair selected when the main photos arrive later", async () => {
+    const v = view();
+    const sub = { ...v.sub, reconditioning_items: [{ label: "Dent", photos: ["", "dent.jpg"] }] };
+    const ui = await render(<VehicleRedesign view={{ ...v, sub }} />);
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    await fireEvent.press(screen.getByLabelText("Photo: Recon · Dent"));
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/1 of 1 · Recon · Dent$/);
+    await ui.rerender(<VehicleRedesign view={{ ...v, sub: { ...sub, photos: { front: "front.jpg" } } }} />);
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 2 · Recon · Dent$/);
   });
 
   it("counts delivered VIN reports only and preserves confirmation, role guards and pending orders", async () => {

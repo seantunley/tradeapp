@@ -29,11 +29,17 @@ function photoGroups(sub?: Vehicle) {
 /** One shared selection for the phone hero, thumbnail grid and enlarged viewer. */
 export function useDetailPhotos(sub?: Vehicle) {
   const groups = useMemo(() => photoGroups(sub), [sub]);
-  const [selection, setSelection] = useState({ id: sub?.id, hero: 0, zoom: null as number | null });
-  const { hero, zoom } = selection.id === sub?.id ? selection : { hero: 0, zoom: null };
-  const open = zoom !== null && !!groups.all[zoom];
+  const [selection, setSelection] = useState<{ id?: string; hero: number; open: boolean; repair?: number }>(
+    { id: sub?.id, hero: 0, open: false },
+  );
+  const sameCar = selection.id === sub?.id;
+  const hero = sameCar && groups.vehicle[selection.hero] ? selection.hero : 0;
+  // Get Cover can load its vehicle images after its repair lines. Index each group independently.
+  const zoom = selection.repair == null ? hero : groups.vehicle.length + selection.repair;
+  const open = sameCar && selection.open && !!groups.all[zoom];
   const select = (index: number, enlarge = open) => setSelection({
-    id: sub?.id, hero: index < groups.vehicle.length ? index : hero, zoom: enlarge ? index : null,
+    id: sub?.id, hero: index < groups.vehicle.length ? index : hero, open: enlarge,
+    repair: index >= groups.vehicle.length ? index - groups.vehicle.length : undefined,
   });
   return {
     ...groups,
