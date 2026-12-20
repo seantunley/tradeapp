@@ -87,7 +87,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
                       <Image source={{ uri: p }} style={StyleSheet.absoluteFill} />
                       <Pressable onPress={() => vm.removeReconPhoto(i, pi)} accessibilityRole="button" accessibilityLabel="Remove photo"
                         testID={`recon-photo-remove-${i}-${pi}`} style={s.thumbX}>
-                        <NavIcon name="x" size={12} color={C.white} />
+                        <View style={s.removeIcon}><NavIcon name="x" size={14} color={C.white} /></View>
                       </Pressable>
                     </View>
                   ))}
@@ -98,7 +98,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
         })}
       </View>
       <View style={s.foot}>
-        <Btn small label={priced.length ? "+ Add other repair" : "+ Add recon line"} onPress={vm.addReconItem} testID="recon-add" />
+        <Btn small label={priced.length ? "+ Add other repair" : "+ Add recon line"} onPress={vm.addReconItem} testID="recon-add" style={{ minHeight: 44 }} />
         <Text style={[TYPE.textMd, { color: C.sand }]}>
           {"Recon estimate  "}
           <Text style={[heading(600), { fontSize: 24, lineHeight: 26, color: C.white }]}>{rand(vm.reconTotal)}</Text>
@@ -113,5 +113,6 @@ const s = StyleSheet.create({
   round: { borderRadius: 999, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   foot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", marginTop: 12, gap: 12 },
   thumb: { width: 72, height: 48, borderRadius: 8, borderWidth: 1, borderColor: C.mist, overflow: "hidden" },
-  thumbX: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: C.overPhoto },
+  thumbX: { position: "absolute", top: 1, right: 1, width: 44, height: 44, alignItems: "flex-end" },
+  removeIcon: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: C.overPhoto },
 });

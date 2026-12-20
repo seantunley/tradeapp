@@ -1,5 +1,5 @@
 /** Submit step 3 (owner, 5 December 2026): a taken photo shows a preview on its tile while the car is being loaded,
- * with its name; tapping it replaces it. An empty tile still offers "+". #619: on a phone each tile also has a small
+ * with its name; tapping it replaces it. An empty tile still offers "+". #619: on a phone each tile also has a
  * gallery button in its corner, and each recon line a gallery button beside its camera; a computer has neither. */
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import React from "react";
@@ -39,10 +39,11 @@ describe("Submit photo tiles", () => {
     expect(pick).toHaveBeenCalledWith("front");
   });
 
-  it("on a phone, the corner button opens the gallery for that tile only", async () => {
+  it("on a phone, the gallery button opens the gallery for that tile only", async () => {
     const pick = jest.fn();
     await render(<StepCondition vm={vm({}, pick)} cols={3} />);
     expect(screen.getAllByLabelText(/from your gallery$/).length).toBe(6);
+    expect(screen.getByTestId("photo-gallery-rear").props.style.minHeight).toBeGreaterThanOrEqual(44);
     await fireEvent.press(screen.getByLabelText("Choose the Rear photo from your gallery"));
     expect(pick).toHaveBeenCalledTimes(1);
     expect(pick).toHaveBeenCalledWith("rear", "gallery");

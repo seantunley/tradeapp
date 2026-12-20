@@ -10,6 +10,9 @@ import { Platform } from "react-native";
 import { useState } from "react";
 import type { MarkedPanel } from "@/src/features/submit/options";
 
+const mockConfig = jest.fn<() => Promise<{ features: { guided_inspection: boolean } }>>();
+jest.mock("@/src/utils/appConfig", () => ({ readAppConfig: () => mockConfig() }));
+
 const mockCamera = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockLibrary = jest.fn<(...a: unknown[]) => Promise<unknown>>();
 const mockUpload = jest.fn<(b64: string) => void>();
@@ -177,6 +180,34 @@ test("a picker that fails shows a message and changes nothing", async () => {
   expect(mockUpload).not.toHaveBeenCalled();
 });
 
+
+test.each(["previous", ""])("a pending camera shot blocks Continue and Submit with previous slot '%s'", async front => {
+  let finish!: () => void;
+  mockConfig.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ features: { guided_inspection: false } });
+  }));
+  const formEpoch = { current: 0 };
+  const h = await renderHook(() => {
+    const [photos, setPhotos] = useState({ front_quarter: "fq", front, driver_side: "driver",
+      passenger_side: "passenger", rear: "rear", interior: "interior" });
+    const hook = usePhotosAndRecon({ formEpoch, photos, setPhotos, vin: "TBC", yearRegistered: 2021,
+      yearOfProduction: 2021, make: "Volkswagen", model: "Polo", derivative: "TSI", colour: "White",
+      fuelType: "Petrol", transmission: "Manual", mileage: "40000", bodyType: "Hatchback", serviceHistory: "Full",
+      mechanicalRating: 4, cosmeticRating: 4, interiorRating: 4, historyRating: 4, markedPanels: [], reconItems: [] } as never);
+    return { ...hook, photos };
+  });
+  Object.defineProperty(Platform, "OS", { get: () => "web", configurable: true });
+  await act(async () => { release(picked); await h.result.current.pickPhoto("front", "camera", true); });
+  expect(h.result.current.photos.front).toBe(front);
+  expect(mockUpload).not.toHaveBeenCalled();
+  const pending = "Please wait for the vehicle photo checks to finish.";
+  expect(h.result.current.validateStep(3)).toBe(pending);
+  expect(h.result.current.validate()).toBe(pending);
+  await act(async () => { finish(); });
+  expect(h.result.current.photos.front).toBe("data:image/jpeg;base64,LATE");
+  expect(h.result.current.validateStep(3)).toBeNull();
+  expect(h.result.current.validate()).toBeNull();
+});
 
 test("a rejected standard photo shows retake guidance without staging an upload", async () => {
   mockCheck.mockResolvedValue("orientation");

@@ -67,6 +67,39 @@ describe("Submit step 1", () => {
   }) as any;
   const cat = { values: {}, options: () => [], setters: {}, pick: jest.fn(), invalidate: jest.fn(), mmCode: null } as any;
 
+  it("shows every missing detail after Continue and clears individual messages as fields become valid", async () => {
+    const vm = vmFor(jest.fn());
+    const step = (attempt: number) => <StepVehicle vm={vm} cat={cat} cols={1} forId={null} linked={null} attempt={attempt} />;
+    const view = await render(step(0));
+    expect(screen.getByTestId("pick-make").props.accessibilityLabel).toBe("Make, required");
+    expect(screen.getByTestId("mileage").props.accessibilityLabel).toBe("Current mileage (km), required");
+    expect(screen.queryByTestId("submit-error")).toBeNull();
+    await view.rerender(step(1));
+    expect(screen.getByTestId("submit-error").props.children).toContain("Check 10 fields");
+    expect(screen.getByText("Choose the body type.")).toBeTruthy();
+    expect(screen.getByText("Choose a colour or scan the licence disc.")).toBeTruthy();
+    expect(screen.getByText("Enter the current mileage.")).toBeTruthy();
+    vm.vin = PASTED_BAD;
+    vm.bodyType = "SUV";
+    vm.yearRegistered = 2010;
+    vm.variantYearRange = { min: 2011, max: 2015 };
+    await view.rerender(step(1));
+    expect(screen.queryByText("Choose the body type.")).toBeNull();
+    expect(screen.getByText(`Check the VIN. ${VIN_RULE}`)).toBeTruthy();
+    expect(screen.getByText(/^Registration year cannot/)).toBeTruthy();
+    vm.vin = PASTED_GOOD;
+    vm.manualEntry = true;
+    vm.manualLicenseNumber = "X".repeat(21);
+    vm.yearOfProduction = 20;
+    await view.rerender(step(1));
+    expect(screen.getByTestId("manual-make").props.accessibilityLabel).toBe("Make, required");
+    expect(screen.getByText("Use up to 20 characters for the registration.")).toBeTruthy();
+    expect(screen.getByText("Enter a four-digit year of production.")).toBeTruthy();
+    expect(screen.queryByText(/^Registration year cannot/)).toBeNull();
+    expect(screen.queryByText(/^Check the VIN/)).toBeNull();
+    expect(screen.queryByText("Choose a colour or scan the licence disc.")).toBeNull();
+  });
+
   it("keeps the VIN field's raw text, so the step's VIN rule refuses the pasted one and passes the spaced one", async () => {
     const setVin = jest.fn<(v: string) => void>();
     await render(<StepVehicle vm={vmFor(setVin)} cat={cat} cols={1} forId={null} linked={null} />);

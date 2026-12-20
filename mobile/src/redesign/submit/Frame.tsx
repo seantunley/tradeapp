@@ -8,6 +8,7 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { panelCosts, panelsText, PHOTO_ORDER } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
+import { typedVin, vinUnknown } from "@/src/utils/vin";
 import { FEED_DAYS, feedDaysOf, MAX_FEED_DAYS } from "../carStatus";
 import { useFeatures } from "@/src/utils/features";
 import { body, heading, TYPE } from "../fonts";
@@ -81,6 +82,45 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
 
 const yesNo = (b: boolean | null | undefined) => (b ? "Yes" : "No");
 const plan = (v: string | null | undefined) => (v === "active" ? "Active" : v === "expired" ? "Expired" : "");
+
+/** On the phone, recon and availability are already visible on the same screen. */
+export function PhoneReview({ vm, edit }: { vm: SubmitVehicleVM; edit: (n: Step) => void }) {
+  const plate = vm.manualLicenseNumber?.trim().toUpperCase() || vm.licenseDiskInfo?.licenseNumber || vm.licenseDiskInfo?.licenceNo;
+  const vehicle = [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ");
+  const count = PHOTO_ORDER.filter(({ key }) => vm.photos[key]).length;
+  const sections: [Step, string, string[]][] = [
+    [1, "Vehicle", [
+      vehicle || "Vehicle details incomplete",
+      [plate || "Registration missing", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : "Mileage missing"].join(" · "),
+      vinUnknown(vm.vin) ? "VIN not entered" : `VIN ${typedVin(vm.vin)}`,
+    ]],
+  ];
+  const condition = [`${vm.unseen ? "Inspection pending" : vm.overallCondition || "Not rated"} · ${count} of ${PHOTO_ORDER.length} photos`];
+  if (!vm.unseen) {
+    sections.push([2, "Service history", [SERVICE.find(([key]) => key === vm.serviceHistory)?.[1] ?? "Not selected"]]);
+    const score = (n: number | null) => pillOf(n) ?? "—";
+    condition.push(
+      `Cosmetic ${score(vm.cosmeticRating)} · Interior ${score(vm.interiorRating)}`,
+      `Mechanical ${score(vm.mechanicalRating)} · General ${score(vm.historyRating)}`,
+    );
+  }
+  sections.push([3, "Condition & photos", condition]);
+  return (
+    <View style={{ marginTop: 24 }} testID="phone-review">
+      <Text accessibilityRole="header" style={[heading(600), { fontSize: 22, color: C.white }]}>Check before submitting</Text>
+      {sections.map(([n, title, lines]) => (
+        <View key={n} style={{ borderBottomWidth: 1, borderColor: C.mist, paddingBottom: 10 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={[body(700), { fontSize: 16, color: C.white }]}>{title}</Text>
+            <Btn kind="link" label="Edit" accessibilityLabel={`Edit ${title}`} testID={`review-edit-${n}`}
+              onPress={() => edit(n)} style={{ minHeight: 44, minWidth: 44, justifyContent: "flex-end" }} />
+          </View>
+          {lines.map((line, i) => <Text key={i} style={[TYPE.textSm, { color: C.sand }]}>{line}</Text>)}
+        </View>
+      ))}
+    </View>
+  );
+}
 
 /** The desktop's last step (app.js reviewBody): every answer by step, each with Edit, then what happens next. */
 export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; province: string | null; go: (n: Step) => void; next: string }) {

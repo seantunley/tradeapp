@@ -84,6 +84,25 @@ it("uses Android Back for each previous step before leaving the wizard", async (
     Platform.OS = os;
   }
 });
+it("shows the phone recap and returns from edits without submitting or repeating unrelated steps", async () => {
+  Object.assign(mockVehicle, { loadedDraftId: "draft", loadedWizardStep: 4, manualLicenseNumber: "TEST123",
+    mileage: "123", vin: "WVWZZZ6RZEY000125", photos: { front: "test" }, mechanicalRating: 3 });
+  const view = await render(<SubmitRedesign />);
+  expect(screen.getByText("TEST123 · 123 km")).toBeTruthy();
+  expect(screen.getByText("VIN WVWZZZ6RZEY000125")).toBeTruthy();
+  expect(screen.getByText("Good · 1 of 6 photos")).toBeTruthy();
+  expect(screen.getByText(/Mechanical Poor/)).toBeTruthy();
+  await press("review-edit-2");
+  expect(screen.getByText("Step 2 of 4")).toBeTruthy();
+  await press("continue");
+  expect(screen.getByText("Step 4 of 4")).toBeTruthy();
+  expect(mockVehicle.handleSubmit).not.toHaveBeenCalled();
+  mockVehicle.unseen = true;
+  await view.rerender(<SubmitRedesign />);
+  expect(screen.queryByText(/Mechanical Poor/)).toBeNull();
+  expect(screen.queryByTestId("review-edit-2")).toBeNull();
+  expect(screen.getByText("Inspection pending · 1 of 6 photos")).toBeTruthy();
+});
 it("resumes a desktop review draft at the final phone step and checks prior fields before submission", async () => {
   mockVehicle.loadedDraftId = "draft";
   mockVehicle.loadedWizardStep = 5;

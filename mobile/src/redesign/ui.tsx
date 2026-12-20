@@ -309,7 +309,7 @@ export function Callout({ lead, children, tone = "amber", style, testID }: { lea
 // ---------------------------------------------------------------- fields
 
 /** What a Labelled gives the Field inside it: its label, and the hint or error that describes it. */
-const FieldInfo = createContext<{ label: string; labelId: string; noteId?: string; error?: string } | null>(null);
+export const FieldInfo = createContext<{ label: string; labelId: string; noteId?: string; error?: string } | null>(null);
 
 /**
  * `.field` label (and hint): 14 sand above the control, 6 apart; an error turns the hint red. The Field inside is
@@ -321,10 +321,15 @@ export function Labelled({ label, hint, error, children, style, labelStyle }: {
 }) {
   const [id] = useState(() => `field-${++seq}`);
   const note = error || hint;
+  const required = label.endsWith(" *");
+  // Web controls expose aria-required separately. Native controls speak the requirement in their name.
+  const name = required && Platform.OS !== "web" ? label.slice(0, -2) + ", required" : label;
   return (
-    <FieldInfo.Provider value={{ label, labelId: `${id}-label`, noteId: note ? `${id}-note` : undefined, error }}>
+    <FieldInfo.Provider value={{ label: name, labelId: `${id}-label`, noteId: note ? `${id}-note` : undefined, error }}>
       <View style={[{ gap: 6, minWidth: 0 }, style]}>
-        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }, labelStyle]}>{label}</Text>
+        <Text nativeID={`${id}-label`} style={[TYPE.textSm, { color: C.sand }, labelStyle]}>
+          {required ? <>{label.slice(0, -2)}<Text aria-hidden> *</Text></> : label}
+        </Text>
         {children}
         {note ? (
           <Text nativeID={`${id}-note`} role={error ? "alert" : undefined} accessibilityLiveRegion={error ? "polite" : "none"}
@@ -355,7 +360,8 @@ export function Field({ bad, prefix, style, onFocus, onBlur, ...props }: FieldPr
   // The visible label names the field; a field given its own name keeps it (and never two names at once).
   const own = props.accessibilityLabel;
   const named = info ? (Platform.OS === "web"
-    ? { "aria-labelledby": own ? undefined : info.labelId, "aria-describedby": info.noteId, "aria-invalid": invalid || undefined }
+    ? { "aria-labelledby": own ? undefined : info.labelId, "aria-describedby": info.noteId, "aria-invalid": invalid || undefined,
+        "aria-required": info.label.endsWith(" *") || undefined }
     : { accessibilityLabel: own ?? info.label, accessibilityHint: info.error || undefined }) : {};
   const input = (
     <TextInput

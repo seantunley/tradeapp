@@ -1,0 +1,2 @@
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Protect dealer ratings, label required fields, show vehicle errors, enlarge photo targets and wait for pending photo checks before submission (#1385). |
+docs/modules/inspection-assistance.md	| 2026-12-20 | {version} | Document keyboard selection of inspection mode and scores (#1385). |
