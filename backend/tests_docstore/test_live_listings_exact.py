@@ -207,6 +207,16 @@ def test_an_advert_must_name_a_real_trim_word():
     assert not ll.same_trim("1.5", "1.5")                                              # no trim word on either side
 
 
+def test_a_model_number_alone_is_the_trim():
+    """Mercedes and BMW name the trim by its number: an E 220d Cabriolet advert is our E 220d CABRIOLET, exactly
+    (#1399: both WeBuyCars adverts showed only under All adverts). A bare engine size still never is."""
+    assert _same("E 220d Cabriolet", "E 220d CABRIOLET", "Mercedes-Benz", "E Class Cabriolet")
+    assert _same("320i", "320i A/T", "BMW", "3 Series")
+    assert not _same("E 200 Cabriolet", "E 220d CABRIOLET", "Mercedes-Benz", "E Class Cabriolet")
+    assert not _same("320i M Sport", "320i A/T", "BMW", "3 Series")
+    assert not ll.same_trim("1.5", "1.5")
+
+
 def test_the_catalogue_drive_keeps_4x4_and_4x2_apart(monkeypatch):
     """The catalogue's drive (F or R = 4x2, FR = 4x4) is the car's, so an advert stating the other drive is another
     car, even when our derivative doesn't say. Unknown: as before, an unstated drive is labelled, not blocked."""

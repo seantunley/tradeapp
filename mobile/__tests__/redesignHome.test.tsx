@@ -619,9 +619,10 @@ describe("Home dashboard", () => {
     await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
     await fireEvent.press(screen.getByTestId("tu-guide-scan"));
     expect(onScan).toHaveBeenCalledWith({ vin: "", plate: "CA123456" });
-    await render(<TuLookupSheet initial={{ vin: "wvwzzz1kzaw000001", plate: "CA 482-913" }} onScan={onScan} onClose={() => {}} />);
+    await render(<TuLookupSheet initial={{ vin: "wvwzzz1kzaw000001", plate: "CA 482-913", km: "85000" }} onScan={onScan} onClose={() => {}} />);  // the mileage typed before the scan comes back too (#1399)
     expect(screen.getByTestId("tu-guide-vin-input")).toHaveDisplayValue("WVWZZZ1KZAW000001");
     expect(screen.getByTestId("tu-guide-plate-input")).toHaveDisplayValue("CA482-913");
+    expect(screen.getByTestId("tu-guide-km-input")).toHaveDisplayValue("85000");
     expect(screen.getByTestId("tu-guide-fetch-btn")).toBeEnabled();
     expect(mockApiFetch).not.toHaveBeenCalledWith("/api/kredo/tu-values", expect.anything()); // never looked up by itself
   });
@@ -635,6 +636,11 @@ describe("Home dashboard", () => {
     expect(afterScan({ vin: "", plate: "CA123456" }, { vin: "AHTKB3CD702614573", plate: "" })).toEqual({ vin: "AHTKB3CD702614573", plate: "" });
     expect(afterScan(typed, { vin: "AHTKB3CD702614573", plate: "GP9988" })).toEqual({ vin: "AHTKB3CD702614573", plate: "GP9988" });
     expect(afterScan(typed, null)).toBe(typed); // cancelled or Type it
+    expect(afterScan({ ...typed, km: "85000" }, { vin: "WVWZZZ1KZAW000001", plate: "" }).km).toBe("85000"); // same car: its mileage stays (#1399)
+    expect(afterScan({ vin: "", plate: "", km: "85000" }, { vin: "AHTKB3CD702614573", plate: "" }).km).toBe("85000"); // typed first, then scanned
+    expect(afterScan({ ...typed, km: "85000" }, { vin: "AHTKB3CD702614573", plate: "GP9988" }).km).toBeUndefined(); // another car: not its mileage (#1400 review)
+    expect(afterScan({ ...typed, km: "85000" }, { vin: "AHTKB3CD702614573", plate: typed.plate }).km).toBeUndefined(); // same plate, another VIN: another car
+    expect(afterScan({ ...typed, km: "85000" }, { vin: typed.vin, plate: "GP9988" }).km).toBe("85000"); // same VIN, new registration
   });
 
   it("uses the existing TransUnion logo on the phone lookup tile", async () => {
@@ -670,16 +676,18 @@ describe("Home dashboard", () => {
     expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();
     await fireEvent.changeText(screen.getByTestId("tu-guide-vin-input"), "wvwzzz1kzaw000001");
     await fireEvent.changeText(screen.getByTestId("tu-guide-plate-input"), "ca 123456");
+    expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();  // the mileage is needed too (#1399)
+    await fireEvent.changeText(screen.getByTestId("tu-guide-km-input"), "85000");
     expect(mockPending).toHaveLength(0);
     await fireEvent.press(screen.getByTestId("tu-guide-fetch-btn"));
     expect(mockApiFetch).toHaveBeenCalledWith("/api/kredo/tu-values", {
-      method: "POST", body: JSON.stringify({ vin: "WVWZZZ1KZAW000001", reg: "CA123456" }),
+      method: "POST", body: JSON.stringify({ vin: "WVWZZZ1KZAW000001", reg: "CA123456", mileage: 85000 }),
     });
     await act(async () => mockPending[0].resolve({ result_code: "MSG039" }));
-    expect(screen.getByText(/couldn't match this VIN/)).toBeTruthy();
+    expect(screen.getByText(/couldn.t match this VIN/)).toBeTruthy();
     await fireEvent.press(screen.getByTestId("tu-guide-new-lookup-btn"));
     expect(screen.getByTestId("tu-guide-fetch-btn")).toBeDisabled();
-    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    expect(mockApiFetch.mock.calls.filter(([p]) => p === "/api/kredo/tu-values")).toHaveLength(1);  // the model lists are free
   });
 
   it("pauses and resumes ticker rotation while leaving the day sheet available", async () => {

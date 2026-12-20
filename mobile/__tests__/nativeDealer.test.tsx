@@ -308,7 +308,7 @@ it("keeps the next waiting position and the open car's pager after a middle car 
   expect(car.getByTestId("vehicle-actions")).toBeTruthy();
   expect(car.getByTestId("cover-prev").props.accessibilityState.disabled).toBe(false);
   expect(car.getByTestId("cover-next").props.accessibilityState.disabled).toBe(false);
-  await fireEvent.press(car.getByLabelText("Back"));
+  await fireEvent.press(car.getByTestId("bar-back")); // the bottom bar's Back (#1399)
   expect(screen.getByTestId("card-two")).toBeTruthy();
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.slice(0, 3) } };
   await view.rerender(<Feed />);
@@ -718,6 +718,22 @@ it("submits the reviewed price and current vehicle revision once, then refreshes
   expect(screen.queryByTestId("cover-confirmation")).toBeNull();
 });
 
+it("keeps the bar's More on the car page while a cover is being placed (#1400 review)", async () => {
+  let done!: () => void;
+  const base = mockFetch.getMockImplementation()!;
+  mockFetch.mockImplementation((path, init) => init?.method === "POST" ? new Promise(resolve => { done = () => resolve({}); }) : base(path, init));
+  await render(<Feed />);
+  await press("details-one");
+  const car = within(await screen.findByTestId("cover-car"));
+  await fireEvent.changeText(car.getByTestId("cover-value"), "150000");
+  await fireEvent.press(car.getByTestId("cover-give"));
+  await press("confirm-cover");
+  await fireEvent.press(car.getByTestId("bar-more"));
+  expect(mockRouter.push).not.toHaveBeenCalledWith("/more");
+  await act(async () => { done(); });
+  await fireEvent.press(screen.getByTestId("bar-more"));
+  expect(mockRouter.push).toHaveBeenCalledWith("/more");
+});
 it("does not post before review and invalidates the confirmation when the car leaves the feed", async () => {
   const view = await render(<Feed />);
   await press("place-one");

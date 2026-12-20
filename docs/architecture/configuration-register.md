@@ -472,6 +472,10 @@ Single API defaults are one owner, embedded notifications and local limits. Appl
 
 Each market search can reuse the comparison of two trim labels for its own result set. The temporary table of comparisons lives only for that call and is bounded by the number of adverts in the response. The same logic applies with local reads enabled or disabled. There is no new setting or shared storage. Existing permissions, provider budgets, expiry and the 300 ms indexed-read check remain in force.
 
+## Model-number trims (#1399)
+
+Market searches now treat a matching three-digit model number ("E 220d", "320i") as the same trim when neither side states another trim word. This is a rule in code only: no setting turns it on or off, and `LIVE_LISTINGS_ENABLED` and `MARKET_LISTINGS_STORE` behave as before. No extra site request is made; the same adverts are graded, more of them as exact.
+
 ## Market thumbnail rollout (#1331)
 
 Update the API and market worker together. No switch, migration or cache flush is needed. Older results lack thumbnail links until a successful refresh replaces them. Redis results expire after 30 minutes and saved comparisons stop serving after six hours. Reopen a freshly fetched detailed comparison to verify the image. Rolling back either reader or writer can restore the placeholder.

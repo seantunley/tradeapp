@@ -476,6 +476,10 @@ An empty feed-expiry pass finishes before querying delivery history. Commits wak
 
 The external worker registers all senders and the failed-delivery hook before claiming work. API commits keep their transactional outbox record. A process boundary prevents an in-memory wake, so external delivery sweeps every 15 seconds. Allow the current delivery to finish during shutdown, then inspect uncertain sends before replaying anything.
 
+## What a push shows on the phone (#1399)
+
+A push used to show only "TradeAPP / You have a new update. Open TradeAPP to see it." (PR #3 R3-2). Since 20 Dec 2026 (owner's decision) it shows what happened and the car, no more: a fixed label for what happened (`push_direct.SAFE_TITLES`: "New Cover Offer", "Cover raised", ...; a saved-search match shows just "New match", because the search's name is the dealer's own text) and, when its link names a car (`/vehicle/`, `/cover/` or `/submission/` and an id), "On TA-000016. Tap to see it." from one projected read of the car's `reference`. Who covered and for how much stay in the message, which is still stored as a push event and fetched by the signed-in app, never sent to the phone. Any title not on that list, or no title, gets the generic line; a reference that isn't in the TA-000016 form is left out. `push_direct.lock_screen` builds both lines; the same text goes to web push, Android and iOS. Cost: one small read per push event, not per device.
+
 ## Revision history
 
 | Date | Change | Source |
