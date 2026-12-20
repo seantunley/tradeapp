@@ -30,8 +30,7 @@ it("only updates suggestions, preserving deliberate taps even when the score equ
   await press("overall-Excellent");
   checked("rate-mechanical-Poor");
   checked("rate-cosmetic-Good");
-  expect(screen.getByTestId("rate-mechanical-Poor").props["aria-checked"]).toBe(true);
-  expect(screen.getByTestId("rate-mechanical-Good").props["aria-checked"]).toBe(false);
+  expect(screen.getByTestId("rate-mechanical-Good").props.accessibilityState.checked).toBe(false);
   checked("rate-interior-Excellent");
   checked("rate-history-Excellent");
 });
