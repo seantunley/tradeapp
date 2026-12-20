@@ -1,0 +1,1 @@
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Home lookup asks for the mileage, and for the model when TransUnion can't link the VIN (#1399). |

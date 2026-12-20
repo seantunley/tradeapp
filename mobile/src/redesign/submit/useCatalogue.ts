@@ -19,7 +19,7 @@ type Value = string | number | null;
 type Values = Record<CatalogueKey, Value>;
 
 const cache = new Map<string, Promise<Lists>>();
-function load(q: string): Promise<Lists> {
+export function loadOptions(q: string): Promise<Lists> {
   if (!cache.has(q)) {
     const p = apiFetch(`/api/vehicles/options${q ? `?${q}` : ""}`) as Promise<Lists>;
     cache.set(q, p);
@@ -37,7 +37,7 @@ const queryFor = (i: number, vals: Values) => {
 /** After field `i` is picked: the values of every field, each later one checked against the catalogue filtered by
  * all the fields before it. A field that is no longer offered is cleared with everything after it; an empty field
  * with a single answer is filled. */
-export async function settle(i: number, vals: Values, get: (q: string) => Promise<Lists> = load): Promise<Values> {
+export async function settle(i: number, vals: Values, get: (q: string) => Promise<Lists> = loadOptions): Promise<Values> {
   const out = { ...vals };
   for (let j = i + 1; j < CATALOGUE.length; j++) {
     const f = CATALOGUE[j];
@@ -68,7 +68,7 @@ export function useCatalogue(vm: SubmitVehicleVM) {
     if (vm.manualEntry) return;
     let live = true;
     for (const q of new Set(key.split("|"))) {
-      load(q).then((r) => live && setLists((l) => (l[q] ? l : { ...l, [q]: r }))).catch(() => {});  // silent-ok: apiFetch reports a failed request; the list loads again when the choices change
+      loadOptions(q).then((r) => live && setLists((l) => (l[q] ? l : { ...l, [q]: r }))).catch(() => {});  // silent-ok: apiFetch reports a failed request; the list loads again when the choices change
     }
     return () => { live = false; };
   }, [key, vm.manualEntry]);
