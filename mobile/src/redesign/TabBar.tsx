@@ -1,7 +1,7 @@
 /** Five dealer tabs above the safe area on every phone. */
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { Link, usePathname } from "expo-router";
+import { Link, usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { body } from "./fonts";
@@ -40,11 +40,14 @@ export function TabBar() {
   );
 }
 
+const MORE = TABS.find(t => t.key === "more")!;
+
 export type BarAction = { key: string; label: string; icon: React.ComponentProps<typeof NavIcon>["name"];
   color?: string; onPress: () => void; disabled?: boolean; testID?: string };
 
-/** A car page's own actions in the tab bar's place and look (owner, 20 Dec 2026, #1399): Back, then the page's actions. */
+/** A car page's own actions in the tab bar's place and look (owner, 20 Dec 2026, #1399): Back, the page's actions, then More. */
 export function ActionBar({ actions }: { actions: BarAction[] }) {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
   return (
@@ -57,6 +60,12 @@ export function ActionBar({ actions }: { actions: BarAction[] }) {
           <Text numberOfLines={1} adjustsFontSizeToFit style={[body(a.color ? 600 : 400), s.label, { color: a.color ?? C.dusk }]}>{a.label}</Text>
         </Pressable>
       ))}
+      {/* More stays, as on the tab bar (owner, 20 Dec 2026). */}
+      <Pressable onPress={e => { beginNavigation(MORE.to, e); tabPress(e?.currentTarget); router.push(MORE.to as never); }} style={s.tab}
+        testID="bar-more" accessibilityLabel={MORE.label}>
+        <NavIcon name={MORE.icon} size={22} color={C.dusk} />
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[body(400), s.label, { color: C.dusk }]}>{MORE.label}</Text>
+      </Pressable>
     </View>
   );
 }

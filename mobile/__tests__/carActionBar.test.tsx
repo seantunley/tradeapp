@@ -4,7 +4,8 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import { ActionBar } from "../src/redesign/TabBar";
 
-jest.mock("expo-router", () => ({ Link: ({ children }: { children: unknown }) => children, usePathname: () => "/" }));
+jest.mock("expo-router", () => ({ Link: ({ children }: { children: unknown }) => children, usePathname: () => "/", useRouter: () => ({ push: mockPush }) }));
+const mockPush = jest.fn();
 
 // The car pages' bottom bar (#1399): Back plus the page's own actions, each pressable unless disabled.
 describe("ActionBar", () => {
@@ -19,6 +20,8 @@ describe("ActionBar", () => {
     ]} />);
     expect(screen.getByText("Deal Done")).toBeTruthy();
     expect(screen.getByText("No Deal")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("bar-more")); // More stays last, as on the tab bar
+    expect(mockPush).toHaveBeenCalledWith("/more");
     await fireEvent.press(screen.getByTestId("bar-back"));
     await fireEvent.press(screen.getByTestId("record-sale"));
     await fireEvent.press(screen.getByTestId("no-deal"));
