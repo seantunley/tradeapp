@@ -205,6 +205,8 @@ The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still de
 
 ## Frontend and edge
 
+**Web route splitting (#1385, source checked 20 December 2026).** The Expo Router plugin in [app.json](../../mobile/app.json) sets `asyncRoutes.web` to `production`. This public build setting applies only to production web exports. Native and development builds retain the router defaults. There is no runtime environment variable, secret or API configuration for this switch. To revert it, remove the web override, keep `sitemap` disabled, rebuild the complete web export and redeploy it. Check the exported scripts on a cold visit to `/login`.
+
 Give cover setup (#1159) uses the [Expo Audio plugin](../../mobile/app.json) with `recordAudioAndroid`, `enableBackgroundRecording` and `enableBackgroundPlayback` disabled. Existing camera permissions are separate. The [picker](../../mobile/src/redesign/give/PreferenceSetup.tsx) stores the device mute choice under `giveCover.bubbles.muted` in local storage. It adds no server setting, remote sound URL or credential.
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.

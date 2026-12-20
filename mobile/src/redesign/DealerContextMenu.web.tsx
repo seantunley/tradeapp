@@ -181,7 +181,7 @@ const styles: Record<string, CSSProperties> = {
   menu: { zIndex: 1100, visibility: "hidden", boxSizing: "border-box", padding: 5, overflowY: "auto", border: `1px solid ${C.fog}`,
     borderRadius: radius.nav, background: C.ink, boxShadow: "0 10px 26px rgba(0,0,0,.45)", overscrollBehavior: "contain" },
   item: { appearance: "none", width: "100%", display: "flex", alignItems: "center", gap: 10, minHeight: 34, padding: "4px 9px",
-    color: C.white, background: "transparent", border: 0, borderRadius: radius.plate, textAlign: "left", fontFamily: body(500).fontFamily, fontSize: 13, cursor: "pointer" },
+    color: C.white, background: "transparent", border: 0, borderRadius: radius.plate, textAlign: "left", fontFamily: body(500).fontFamily, fontWeight: 500, fontSize: 13, cursor: "pointer" },
   active: { background: C.slate, outline: `1px solid ${C.fog}`, outlineOffset: -1 },
   key: { marginLeft: "auto", color: C.sand, fontSize: 11 },
   divider: { height: 1, background: C.mist, margin: "4px 3px" },

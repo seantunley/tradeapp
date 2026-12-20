@@ -460,6 +460,16 @@ The login route renders `mobile/src/redesign/auth/SignInRedesign.tsx` in a singl
 
 The primary button is mint when ready and subdued while waiting. The secondary passkey action has a face icon and an outlined surface. A slow web check shows a status line with motion disabled for people who prefer reduced motion.
 
+### First visit and dealer access (#1385)
+
+The [production web export](../../mobile/app.json) splits routes so the browser can open sign-in before downloading the inspection and reporting screens. The [root layout](../../mobile/app/_layout.tsx) starts loading the dealer Home module only when an authenticated dealer is being redirected there. A remembered scan link or shared car keeps its own destination. The module import does not mount a screen or read dealer records. Direct browser visits to `/submissions` and `/history` fetch only the requested worklist module alongside session startup. The existing account and dealership checks still precede the data request. An import failure leaves retry and error handling with the router. Opening a previously unvisited route can require an extra network request.
+
+The [sign-in panel](../../mobile/src/redesign/auth/SignInRedesign.tsx) prioritises the photo on that screen, using an 800-pixel WebP on narrow web displays. The [web font rules](../../mobile/src/redesign/fonts.ts) let people type before the fonts load. A single local variable face supplies body weights and the browser requests display weights as needed. Native builds retain their static fonts and existing navigation.
+
+[Request dealer access](../../mobile/src/redesign/auth/RequestAccessRedesign.tsx) starts with province and role unselected. After a submit attempt the form identifies each field needing attention, focuses the first and clears individual errors as the applicant corrects them. It accepts local mobile numbers with a leading zero or country code, and explicit international numbers. Email and telephone autofill are enabled. Invalid input never consumes a security token or sends a request. The server still validates every submitted request.
+
+To check a release, export web and open `/login` with a cold browser cache. Count all scripts loaded through first paint, including deferred layouts. Check that sign-in remains usable with font downloads blocked. At phone and desktop widths, submit `/register` empty, correct the highlighted fields and choose a province and role. [Public page tests](../../mobile/__tests__/redesignPublicPages.test.tsx) cover these checks on the form and [sign-in tests](../../mobile/__tests__/redesignSignIn.test.tsx) cover pending fonts.
+
 ## Changes to dealer groups
 
 [Dealer groups](../../mobile/src/features/dealers/sections/DealerGroupsModal.tsx) asks the server how many accounts would lose reporting access before a dealership is removed or a group is deleted. Cancel leaves the group intact. Confirmation includes the preview fingerprint. A conflict requires a fresh preview.

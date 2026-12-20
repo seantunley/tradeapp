@@ -15,7 +15,7 @@ import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
-import { rootRedirect } from "@/src/navigation/returnTo";
+import { HOME, rootRedirect } from "@/src/navigation/returnTo";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
@@ -28,6 +28,16 @@ import { ErrorBoundary } from "@/src/components/feedback/ErrorBoundary";
 import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src/utils/reportError";
 import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
+
+// Start a directly requested worklist alongside the session check. Code only.
+// Reading the list still waits for the authenticated, scoped screen to mount.
+if (Platform.OS === "web" && typeof window !== "undefined") {
+  const path = window.location.pathname;
+  if (path === "/submissions" || path === "/history") {
+    const route = path === "/submissions" ? import("./(app)/submissions") : import("./(app)/history");
+    void route.catch(() => undefined); // silent-ok: normal navigation handles the actual load failure
+  }
+}
 
 /** Restart the app's JavaScript after a crash that "Try again" did not clear (ErrorBoundary). On a phone this is the
  * equivalent of reloading the page; it throws in a development build, and the crash screen then says to close the app. */
@@ -169,6 +179,10 @@ function RootNavigation() {
       pathname, params: params as Record<string, string>,
     });
     wasSignedIn.current = !!user;
+    // Warm only the selected destination, after authentication. Never mount a second screen or start its data reads.
+    if (Platform.OS === "web" && user?.role === "dealer" && to === HOME) {
+      void import("./(app)/index").catch(() => undefined); // silent-ok: the router owns loading and displaying any error
+    }
     if (to) router.replace(to as never);
   }, [user, loading, segments, router, pathname, params]);
 

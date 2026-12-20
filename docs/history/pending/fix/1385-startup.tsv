@@ -1,0 +1,5 @@
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Split production web routes, serve smaller sign-in assets and show field errors on dealer access requests (#1385). |
+docs/architecture/configuration-register.md	| 2026-12-20 | {version} | Document the production web route setting and rollback (#1385). |
+docs/architecture/deployment-and-release.md	| 2026-12-20 | {version} | Verify deferred web scripts as part of the complete export (#1385). |
+docs/architecture/pwa-architecture.md	| 2026-12-20 | {version} | Explain first-visit route downloads and sign-in with slow fonts (#1385). |
+docs/architecture/security-architecture.md	| 2026-12-20 | {version} | Distinguish requested dealer roles from granted access (#1385). |
