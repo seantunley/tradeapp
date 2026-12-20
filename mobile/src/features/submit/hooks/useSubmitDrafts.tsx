@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
+import { draftWriter } from "../draftCheckpoint";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
@@ -14,9 +16,11 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
-  const uid = useAuth().user?.id;
+  const { user } = useAuth();
+  const uid = user?.id;
+  const dealer = user?.role === "dealer";
+  const [failedDraft, setFailedDraft] = useState<string | null>(null);
   const dlg = useDialog(); // closed with the screen and on a session change
-  const [loadedWizardStep, setLoadedWizardStep] = useState<unknown>(null);
   const {
     setMake,
     setFuelType,
@@ -38,7 +42,6 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setServiceHistory,
     setLastServiceDate,
     setLastServiceMileage,
-    photos,
     setPhotos,
     setMileage,
     setPaintEvidence,
@@ -58,6 +61,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setServicePlanStatus,
     params,
     loadedDraftId,
+    writer,
+    setWriter,
     setLoadedDraftId,
     setSavingDraft,
     setResubmitFromId,
@@ -70,13 +75,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     resetAll,
     collectDraftPayload,
     bumpForm,
-    licenseDiskInfo,
     setLicenseDiskInfo,
-    manualLicenseNumber,
     setManualLicenseNumber,
-    licenseDiskPhoto,
-    unseen,
-    manualEntry,
     resubmitFromId,
     resubmitFromRef,
     resubmitDealershipId,
@@ -93,6 +93,14 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setDerivative(d.derivative_name ?? null);
     setYearRegistered(d.year_registered ?? null);
     setLicenseDisk(d.license_disk_data ?? null);
+    const raw = d.license_disk_data;
+    const info = d.license_disk_info ?? (typeof raw === "string" && raw && raw.length < 4096 && !raw.startsWith("data:")
+      ? decodeLicenseDisk(raw) : null);
+    setLicenseDiskInfo(info);
+    setLicenseDiskPhoto(d.license_disk_photo ?? null);
+    setManualLicenseNumber(d.license_number ?? info?.licenseNumber ?? info?.licenceNo ?? "");
+    setManualEntry(d.manual_entry === true);
+    setUnseen(d.unseen === true);
     setColour(d.colour ?? null);
     setVin(d.vin ?? "TBC");
     setEngineNo(d.engine_number ?? "TBC");
@@ -103,16 +111,17 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setServiceHistory(d.service_history ?? null);
     setLastServiceDate(d.last_service_date ?? "");
     setLastServiceMileage(d.last_service_mileage != null ? formatMoneyInput(String(d.last_service_mileage)) : "");
-    if (d.photos && typeof d.photos === "object") {
+    {
+      const photos = d.photos ?? {};
       setPhotos({
-        front_quarter: d.photos.front_quarter ?? "",
-        front: d.photos.front ?? "",
-        driver_side: d.photos.driver_side ?? "",
-        passenger_side: d.photos.passenger_side ?? "",
-        rear: d.photos.rear ?? "",
-        interior: d.photos.interior ?? "",
+        front_quarter: photos.front_quarter ?? "",
+        front: photos.front ?? "",
+        driver_side: photos.driver_side ?? "",
+        passenger_side: photos.passenger_side ?? "",
+        rear: photos.rear ?? "",
+        interior: photos.interior ?? "",
       });
-      Object.values(d.photos).forEach((v) => typeof v === "string" && uploadInBackground(v)); // a draft or re-submit too (#565)
+      Object.values(photos).forEach((v) => typeof v === "string" && uploadInBackground(v)); // a draft or re-submit too (#565)
     }
     setMileage(d.mileage != null ? formatMoneyInput(String(d.mileage)) : "");
     setPaintEvidence(!!d.paint_evidence);
@@ -173,52 +182,56 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         : null,
     );
   }, [bumpForm]);
-  // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts). A draft holds
-  // most of it; the rest is what a draft leaves out. The dealership is chosen again, as with a draft.
+  // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts).
+  // Keep the last confirmed revision too, so a later edit from another device cannot be overwritten.
   useEffect(() => offerUnfinished(() => {
     const draft = collectDraftPayload();
-    if (!uid || (JSON.stringify(draft) === blank && !manualLicenseNumber)) return null;
-    return { uid, data: { draft, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId, licenseDiskInfo, licenseDiskPhoto,
-      manualLicenseNumber, unseen, manualEntry } };
-  }), [uid, blank, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId, licenseDiskInfo, licenseDiskPhoto,
-    manualLicenseNumber, unseen, manualEntry]);
+    if (!uid || JSON.stringify(draft) === blank) return null;
+    return { uid, data: { draft, saved: writer?.snapshot(), loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId } };
+  }), [uid, blank, writer, collectDraftPayload, loadedDraftId, resubmitFromId, resubmitFromRef, resubmitDealershipId]);
   // Opened for another car (a draft, a re-submit, a scan link, a plate typed in): the kept one waits for a plain visit.
   const asked = ["draft", "resubmit_from", "link", "reg", "vin"].some(k => !!(params as Record<string, unknown> | undefined)?.[k]);
   useEffect(() => {
     const kept = uid && !asked ? (takeUnfinished(uid) as any) : null;
     if (!kept) return;
     applyDraft(kept.draft);
-    setLoadedDraftId(kept.loadedDraftId);
+    setWriter(draftWriter(kept.saved, true));
+    setLoadedDraftId(kept.saved?.id ?? kept.loadedDraftId);
     setResubmitFromId(kept.resubmitFromId);
     setResubmitFromRef(kept.resubmitFromRef);
     setResubmitDealershipId(kept.resubmitDealershipId ?? null);
-    setLicenseDiskInfo(kept.licenseDiskInfo);
-    setLicenseDiskPhoto(kept.licenseDiskPhoto);
-    setManualLicenseNumber(kept.manualLicenseNumber);
-    setUnseen(kept.unseen);
-    setManualEntry(kept.manualEntry);
     toast.info("Your unfinished valuation is back", "Check it and carry on where you stopped.");
   }, [uid, asked, applyDraft]);
+  const restore = useCallback((draft: any) => {
+    applyDraft(draft.data);
+    setWriter(draftWriter(draft));
+    setLoadedDraftId(draft.id);
+    setResubmitFromId(null);
+    setResubmitFromRef(null);
+    setResubmitDealershipId(null);
+  }, [applyDraft, setWriter, setLoadedDraftId, setResubmitFromId, setResubmitFromRef, setResubmitDealershipId]);
   // Load draft when navigated to with ?draft=<id>. Runs once on mount / when id changes.
   useEffect(() => {
     const id = params?.draft;
-    if (!id || typeof id !== "string") return;
+    if (!id || typeof id !== "string" || params?.resubmit_from) return;
     const request = new AbortController();
+    const generation = authGeneration();
     (async () => {
       try {
         const res = await apiFetch(`/api/drafts/${encodeURIComponent(id)}`, { signal: request.signal });
-        if (request.signal.aborted) return;
-        if (res?.draft?.data) {
-          applyDraft(res.draft.data);
-          setLoadedWizardStep(res.draft.data.wizard_step ?? null);
-          setLoadedDraftId(res.draft.id);
-        }
+        if (request.signal.aborted || generation !== authGeneration()) return;
+        if (!res?.draft?.data) throw new Error("Draft not available");
+        setFailedDraft(null);
+        restore(res.draft);
       } catch {
-        if (!request.signal.aborted) toast.warning("Draft not found", "This draft may have been deleted.");
+        if (!request.signal.aborted && generation === authGeneration()) {
+          setFailedDraft(id);
+          toast.warning("Couldn’t open this draft", "Check your connection or return to Saved drafts.");
+        }
       }
     })();
     return () => request.abort();
-  }, [params?.draft, applyDraft]);
+  }, [params?.draft, params?.resubmit_from, restore]);
   // Edit & Re-submit — when navigated to with ?resubmit_from=<sub_id>,
   // fetch the original submission, prefill every editable field, and
   // remember the source id so the final submit knows to POST to the
@@ -264,21 +277,11 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
             : [],
         };
         applyDraft(draftShape);
-        // Preserve the licence-disc photo (not part of the draft schema)
-        // so admins still see the original disc image on the new record.
-        if (typeof sub.license_disk_photo === "string" && sub.license_disk_photo) {
-          setLicenseDiskPhoto(sub.license_disk_photo);
-        }
-        // Copy the "Vehicle Unseen" flag and manual-entry mode across
-        // so the re-submit stays on the same valuation track (desktop
-        // vs physical, catalogue vs free-text).
-        setUnseen(!!sub.unseen);
-        setManualEntry(!!sub.manual_entry);
+        setWriter(draftWriter());
+        setLoadedDraftId(null);
         setResubmitFromId(sub.id);
         setResubmitFromRef(sub.reference || null);
         setResubmitDealershipId(sub.dealership_id || null);
-        // The registration as stored, so an edit keeps it (a draft holds no plate; the disc may not have one).
-        if (typeof sub.license_number === "string" && sub.license_number) setManualLicenseNumber(sub.license_number);
       } catch {
         toast.error("Couldn't re-submit", "The original valuation couldn't be loaded. It may have been retracted already.");
       } finally {
@@ -286,24 +289,20 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       }
     })();
   }, [params?.resubmit_from, applyDraft]);
-  // Load the drafts list whenever the Submit screen gains focus. This covers
-  // both the first mount and any subsequent return from a nested screen.
+  // The dealer wizard opens Saved drafts separately. Only the old inline card uses this list.
   useFocusEffect(useCallback(() => {
-    reloadDrafts();
-  }, [reloadDrafts]));
+    if (!dealer) reloadDrafts();
+  }, [dealer, reloadDrafts]));
   /** Load a specific draft into the form (used by the inline drafts card). */
   const openDraft = useCallback(async (id: string) => {
     try {
       const res = await apiFetch(`/api/drafts/${id}`);
-      if (res?.draft?.data) {
-        applyDraft(res.draft.data);
-        setLoadedDraftId(res.draft.id);
-      }
+      if (res?.draft?.data) restore(res.draft);
     } catch {
       toast.warning("Draft not found", "This draft may have been deleted.");
       reloadDrafts();
     }
-  }, [applyDraft, reloadDrafts]);
+  }, [restore, reloadDrafts]);
   /** Delete a draft from the inline card (with a lightweight confirm). */
   const deleteDraft = useCallback(async (id: string) => {
     const generation = authGeneration(); // the delete goes out under this session or not at all
@@ -313,28 +312,31 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     if (!proceed) return;
     try {
       await apiFetch(`/api/drafts/${id}`, { method: "DELETE", generation });
-      // If the currently-loaded draft was deleted, drop the tracking id
-      // so the next save creates a fresh document.
-      if (loadedDraftId === id) setLoadedDraftId(null);
+      if (loadedDraftId === id) resetAll();
       reloadDrafts();
     } catch (e: any) {
       toast.error("Couldn't delete the draft", e);
     }
-  }, [dlg, loadedDraftId, reloadDrafts]);
+  }, [dlg, loadedDraftId, reloadDrafts, resetAll]);
   /** Save the current in-progress form as a draft and then reset the form. */
+  const latest = useRef(collectDraftPayload);
+  useEffect(() => { latest.current = collectDraftPayload; }, [collectDraftPayload]);
   const saveAsDraft = useCallback(async (wizardStep?: number) => {
+    if (!writer.live() || resubmitFromId || params?.resubmit_from || (params?.draft && loadedDraftId !== params.draft)) return false;
     setSavingDraft(true);
     setResetPromptOpen(false);
     try {
-      const body: any = { data: { ...collectDraftPayload(), ...(wizardStep === undefined ? {} : { wizard_step: wizardStep }) } };
-      if (loadedDraftId) body.id = loadedDraftId;
-      await apiFetch(`/api/drafts`, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      const data = { ...collectDraftPayload(), wizard_step: wizardStep };
+      if (loadedDraftId && !writer.snapshot()?.updated_at) {
+        // Legacy drafts without a revision always send the complete form.
+        await apiFetch("/api/drafts", { method: "POST", body: JSON.stringify({ id: loadedDraftId, data }), generation: authGeneration() });
+      } else {
+        await writer.save(data);
+      }
+      if (!writer.live() || latest.current !== collectDraftPayload) return false;
       resetAll();
       // Refresh the inline drafts list so the new entry appears immediately.
-      reloadDrafts();
+      if (!dealer) reloadDrafts();
       toast.success("Draft saved", "You can resume this valuation from Saved drafts.");
       return true; // saved and the form cleared
     } catch (e: any) {
@@ -343,7 +345,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     } finally {
       setSavingDraft(false);
     }
-  }, [collectDraftPayload, loadedDraftId, resetAll, reloadDrafts]);
+  }, [collectDraftPayload, loadedDraftId, params?.draft, params?.resubmit_from, resubmitFromId, writer, resetAll, reloadDrafts, dealer]);
   /**
    * Prompt: Reset (wipe) vs Save-to-Drafts vs Cancel.
    *
@@ -363,8 +365,10 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   }, [resetAll]);
 
   return {
+    blank,
+    failedDraft,
     applyDraft,
-    loadedWizardStep,
+    loadedWizardStep: writer?.openedStep,
     openDraft,
     deleteDraft,
     saveAsDraft,

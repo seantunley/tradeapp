@@ -1,0 +1,4 @@
+docs/architecture/database-architecture.md	| 2026-12-20 | {version} | Document dealer draft revision checks, labels and paging (#1385). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Explain wizard recovery, save status and draft navigation (#1385). |
+docs/architecture/media-architecture.md	| 2026-12-20 | {version} | Document same-slot photo reuse in saved drafts (#1385). |
+docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Record the checkpoint contract and dealer ownership checks (#1385). |

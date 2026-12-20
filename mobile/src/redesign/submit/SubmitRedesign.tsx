@@ -12,6 +12,7 @@ import { dialog, useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
+import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
 import { feedDaysConfirmed, useFeatures } from "@/src/utils/features";
@@ -51,6 +52,13 @@ function confirmReset(yes: () => void) {
 }
 
 export function SubmitRedesign() {
+  const { user } = useAuth();
+  const { link, reg, vin, resubmit_from } = useLocalSearchParams();
+  // Cached tabs must never write a different car (or another account) into the previous draft.
+  return <DealerWizard key={JSON.stringify([user?.id, link, reg, vin, resubmit_from])} />;
+}
+
+function DealerWizard() {
   // The dealership a scan link was sent for: this car goes there whatever the switcher says (#239); the next car
   // doesn't (useScanLink ends the binding).
   const [linked, setLinked] = useState<string | null>(null);
@@ -70,6 +78,7 @@ export function SubmitRedesign() {
   const cols = desk ? (width >= 1240 ? 3 : 2) : width >= 600 ? 2 : 1;
   const [asked, setStep] = useState<Step>(1);
   const step = Math.min(asked, last) as Step; // the window narrowed from desktop's step 5 to the phone's four
+  const draftStatus = useAutoDraft(vm, step);
   const [sent, setSent] = useState<Sent | null>(null);
   const [openedDraft, setOpenedDraft] = useState<string | null>(null);
   if (vm.loadedDraftId !== openedDraft) {
@@ -143,7 +152,7 @@ export function SubmitRedesign() {
   };
   const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); setStep(1); });
 
-  const busy = vm.submitting || checking || (!desk && vm.savingDraft);
+  const busy = vm.submitting || checking || vm.savingDraft;
   // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
   const editing = !!vm.resubmitFromId;
   const resubmitFrom = useLocalSearchParams<{ resubmit_from?: string }>().resubmit_from;
@@ -172,6 +181,8 @@ export function SubmitRedesign() {
 
   const body = (
     <>
+      {draftStatus ? <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 8 }]}
+        accessibilityLiveRegion="polite" testID="draft-status">{draftStatus}</Text> : null}
       {editing ? (
         <Text style={[TYPE.textSm, { color: C.sand, marginBottom: 12 }]} testID="submit-editing">
           {`Editing ${vm.resubmitFromRef ?? "this vehicle"}. Saving loads it again as a new version with a new TransUnion value, and cancels its active covers.`}
@@ -205,6 +216,14 @@ export function SubmitRedesign() {
     return <Page style={desk ? undefined : { paddingHorizontal: 0, flex: 1 }}>{done}</Page>;
   }
   const mintInspection = Platform.OS === "web" && !desk && isTouchScreen() && step === 3;
+  if (!resubmitFrom && vm.params?.draft && vm.params.draft !== vm.loadedDraftId) {
+    return <Page>
+      <Text accessibilityLiveRegion="polite" style={[TYPE.textMd, { color: C.white }]}>
+        {vm.failedDraft === vm.params.draft ? "Couldn’t open this draft. Check your connection." : "Opening draft…"}
+      </Text>
+      <Btn label="Saved drafts" onPress={() => router.replace("/saved-drafts" as never)} />
+    </Page>;
+  }
   const title = (
     <View style={{ flexShrink: 1 }}>
       <Text accessibilityRole="header" style={[phone.title, { color: C.white }, mintInspection && { ...bodyFont(700), fontSize: 29, lineHeight: 34, letterSpacing: -.7 }]}>{steps[step - 1]}</Text>
@@ -239,7 +258,7 @@ export function SubmitRedesign() {
                 : <Btn label="Get cover" onPress={() => router.push("/get-cover")} testID="rail-back" />}
               <View style={s.desktopActions}>
                 {/* A draft doesn't keep the car being edited, so an edit has no draft or reset (#1117). */}
-                {editing ? null : <Btn kind="link" label="Reset" onPress={reset} testID="reset" />}
+                {editing ? null : <Btn kind="link" label="Reset" disabled={busy} onPress={reset} testID="reset" />}
                 {editing ? null : <Btn label={vm.savingDraft ? "Saving…" : "Save draft"} onPress={save} disabled={vm.savingDraft || busy} testID="save-draft" />}
                 {forward}
               </View>
