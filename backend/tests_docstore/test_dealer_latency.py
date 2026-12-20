@@ -13,6 +13,7 @@ import pytest
 from PIL import Image
 
 from test_api_core import auth, run, URL
+from test_cover_trust_report import active_cover
 from test_market_snapshots import CAR, SITE, configure, observation
 
 LIMIT_MS = {"market": 300, "give_cover": 300, "home": 250, "trust": 1000, "photo": 100, "session": 150, "login": 800}
@@ -64,6 +65,7 @@ def test_dealer_api_latency(monkeypatch):
 
     async def scenario(api, tokens, db):
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        await active_cover(db)
         buf = io.BytesIO()
         Image.new("RGB", (1024, 768), "silver").save(buf, "JPEG")
         jpeg = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
