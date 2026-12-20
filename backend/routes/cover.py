@@ -46,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core.cover_certificates import eligible_cover
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
@@ -821,7 +822,6 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     can_place = open_for_cover(sub)
     if not can_place and not my_cover:
         raise HTTPException(404, "This vehicle is no longer open for covers.")
-    from core.cover_certificates import eligible_cover
     can_download_certificate = eligible_cover(current, sub, my_cover)
     if meta:
         # The vehicle screen already has the car. Refresh only the logged-in dealer's offer controls.
