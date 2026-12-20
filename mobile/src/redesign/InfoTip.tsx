@@ -12,7 +12,7 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type 
 import { ESTIMATE_TAG, estimateLine } from "@/src/features/vehicle/tuAnswer";
 import { body, TYPE } from "./fonts";
 import { InfoIcon } from "./InfoIcon";
-import { C, radius } from "./tokens";
+import { C, isDesk, radius } from "./tokens";
 
 const TIP_W = 280, TIP_H = 130, MARGIN = 12, GAP = 8;
 
@@ -42,6 +42,7 @@ export function InfoTip({ label, text, testID, below = false, start = false }: {
 }) {
   const [open, setOpen] = useState(false);
   const win = useWindowDimensions();
+  const size = isDesk(win.width) ? 28 : 44;
   const ref = useRef<View>(null);
   const [spot, setSpot] = useState<Spot>(() => ({ width: Math.min(TIP_W, win.width - 2 * MARGIN), left: -10, below }));
   // In a browser a tap or click focuses (or hovers) the ⓘ before its press arrives: the focus opens the tooltip and
@@ -65,11 +66,11 @@ export function InfoTip({ label, text, testID, below = false, start = false }: {
     <Pressable ref={ref} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={text} testID={testID}
       {...NO_LABEL_BUBBLE}
       onHoverIn={reveal} onHoverOut={hide} onFocus={reveal} onBlur={hide}
-      onPress={press} hitSlop={8} style={{ padding: 6 }}>
+      onPress={press} style={[s.trigger, { minWidth: size, minHeight: size }]}>
       <InfoIcon active={open} />
       {open ? (
         <Text role="tooltip" testID={testID ? `${testID}-text` : undefined}
-          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: 32 } : { bottom: 32 }, TYPE.textXs, body(400)]}>
+          style={[s.tip, { width: spot.width, left: spot.left }, spot.below ? { top: size + GAP } : { bottom: size + GAP }, TYPE.textXs, body(400)]}>
           {text}
         </Text>
       ) : null}
@@ -102,6 +103,7 @@ const estimateFinish = Platform.OS === "web" ? {
 } as ViewStyle : null;
 
 const s = StyleSheet.create({
+  trigger: { justifyContent: "center", alignItems: "center" },
   row: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", zIndex: 2 },
   constrained: { maxWidth: "100%" },
   estimateBadge: { minHeight: 28, flexShrink: 1, justifyContent: "center", paddingHorizontal: 8, paddingVertical: 4,

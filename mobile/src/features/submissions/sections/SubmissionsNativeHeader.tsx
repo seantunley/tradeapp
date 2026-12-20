@@ -1,3 +1,4 @@
+import { queueCount, QUEUE_SCOPE } from "../queueCounts";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -28,7 +29,7 @@ export function SubmissionsNativeHeader({ view }: { view: DashboardScreenVM }) {
               <Text style={v2Styles.headerTitle}>{isAdmin ? "TradeAPP Admin" : "My Submissions"}</Text>
               <Text style={v2Styles.headerSub}>
                 {isAdmin
-                  ? `${counts.incoming + counts.priced} active · ${counts.archived} archived`
+                  ? `${queueCount((counts.incoming ?? 0) + (counts.priced ?? 0), counts.partial)} active · ${queueCount(counts.archived, counts.partial)} archived${counts.partial ? `\n${QUEUE_SCOPE}` : ""}`
                   : `${items.length} ${items.length === 1 ? "vehicle" : "vehicles"}`}
               </Text>
             </View>
@@ -48,7 +49,7 @@ export function SubmissionsNativeHeader({ view }: { view: DashboardScreenVM }) {
               {(["incoming", "priced"] as const).map((b) => {
                 const active = bucket === b;
                 const label = b === "incoming" ? "Incoming" : "Priced";
-                const n = counts[b] || 0;
+                const n = queueCount(counts[b] || 0, counts.partial);
                 return (
                   <TouchableOpacity
                     key={b}
@@ -77,7 +78,7 @@ export function SubmissionsNativeHeader({ view }: { view: DashboardScreenVM }) {
                 { key: "no_deal", label: "No Deal", tone: "no" as const },
               ]).map((c) => {
                 const active = dealFilter === c.key;
-                const n = dealCounts[c.key as DealBucket] || 0;
+                const n = queueCount(dealCounts[c.key as DealBucket] || 0, isAdmin && counts.partial);
                 const badgeStyle =
                   c.tone === "done" ? v2Styles.tabBadgeDone :
                   c.tone === "no"   ? v2Styles.tabBadgeNo   :

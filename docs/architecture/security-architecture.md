@@ -41,6 +41,8 @@ use authenticated identities to bound work independently across addresses.
 No read path bypasses a failed limiter. Test the separate controls before tuning
 either policy.
 
+**Public access requests (#1385).** The [request form](../../mobile/src/redesign/auth/RequestAccessRedesign.tsx) requires the applicant to choose a province and role. These values describe the request and cannot grant privileges. The client rejects incomplete requests before submission and prevents a second send while the first is pending. The [server](../../backend/routes/access_requests.py) remains responsible for accepted values, verification of the web challenge and request limits. Web route splitting does not provide an access boundary. The [root navigation decision](../../mobile/src/navigation/returnTo.ts) still restricts the destinations that may be remembered across sign-in.
+
 ## 2. Identity and sessions
 
 ```mermaid
@@ -480,6 +482,10 @@ Same-family read misses on one event loop can share a recent live check within t
 
 In shared mode the database confirms the session family on each protected read. An atomic admission script counts opaque identities across replicas. Store failure prevents new shared admissions. Sign-out can still reach database revocation. Verify revocation on a second process with the first token and verify a failover cannot create a fresh bucket. Administrative security events remain the source for investigating more than one node.
 
+## Private vehicle filters (#1385)
+
+The [client](../../mobile/src/api.ts) and [session middleware](../../backend/core/auth.py) recognise only the exact `POST /api/vehicle-page` operation as a read for write tracking and acting scope. A manager browsing all dealerships keeps that scope when a specific record was open. The [handler](../../backend/routes/submissions.py) requires a dealer session, resolves visible dealerships on the server and reuses the personal fallback for legacy records. Neither scope nor IDs come from the request body. Search terms remain in the body, outside URL and query logs. The read uses bound parameters, an allowlisted sort and the regular generation checks. Both local and shared limits charge each page against the account’s list budget. The older GET routes retain their previous contracts.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -558,3 +564,7 @@ In shared mode the database confirms the session family on each protected read. 
 Outside purchase access uses a signed fragment link, a separate SMS challenge and a ten-minute host-only cookie scoped by a server-side request and browser flow. The verified guest sees a limited vehicle description. Access is single-response and does not inherit dealership privileges. Control of seller-provided contact channels is insufficient to establish the legal identity of a dealership.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Push turned on per device by the dealer (#1386)
+
+A browser is registered for push only from a tap (**Turn on** in Profile, Notifications, or the push banner), never by a prompt on page load; at sign-in an already-allowed browser moves to the account now signed in, as before. The Profile line shows only this device's own state, read locally (permission, the stored device token, the browser's own subscription); it sends nothing and shows no other device or account. Registration still goes through `/api/register-push` for the signed-in user only.

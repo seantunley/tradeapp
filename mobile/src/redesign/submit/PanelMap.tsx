@@ -263,17 +263,17 @@ export function PartPhotos({ panel, name, photos, saved = [], existing, pick, re
           round button in the tile's corner, as on the Photos step (#1076, owner 15 Dec 2026). It is a sibling of the
           tile, never inside it, so one tap never fires both. */}
       {free ? <View style={s.tile}>
-        <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add,
+        <Pressable disabled={busy} style={({ hovered, focused }: any) => [s.add, touch ? { paddingTop: 44, paddingBottom: 8 } : { aspectRatio: 1.7 },
           (hovered || focused) && { borderColor: C.green }]} accessibilityRole="button"
           accessibilityLabel={touch ? "Take a photo of " + name : "Add a photo of " + name}
           testID="add-panel-photo" onPress={() => pick(free)}>
           <NavIcon name="camera" size={24} color={C.paper} />
           <Text style={s.hint}>{busy ? "Opening…" : "Add photo"}</Text>
         </Pressable>
-        {touch ? <Pressable disabled={busy} accessibilityRole="button" hitSlop={8} style={s.gallery}
+        {touch ? <Pressable disabled={busy} accessibilityRole="button" style={s.gallery}
           accessibilityLabel={"Choose a photo of " + name + " from your photos"}
           testID="choose-panel-photo" onPress={() => pick(free, "gallery")}>
-          <NavIcon name="gallery" size={14} color={C.white} />
+          <View style={s.galleryIcon}><NavIcon name="gallery" size={17} color={C.white} /></View>
         </Pressable> : null}
       </View> : null}
     </View>
@@ -573,11 +573,12 @@ const s = StyleSheet.create({
   photoLabel: { ...body(700), fontSize: 14, color: C.white },
   optional: { ...body(400), color: C.sand },
   tile: { width: "31%", minWidth: 78 },
-  gallery: { position: "absolute", top: 5, right: 5, width: 26, height: 26, borderRadius: 999, borderWidth: 1, borderColor: C.mist,
+  gallery: { position: "absolute", top: 0, right: 0, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  galleryIcon: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: C.mist,
     backgroundColor: C.overPhoto, alignItems: "center", justifyContent: "center" },
   stagedPhoto: { width: "100%", aspectRatio: 1.45, borderRadius: 8, backgroundColor: C.void },
-  remove: { minHeight: 36, alignItems: "center", justifyContent: "center" },
-  add: { aspectRatio: 1.7, minHeight: 66, borderWidth: 1, borderRadius: 8, borderStyle: "dashed",
+  remove: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  add: { minHeight: 66, borderWidth: 1, borderRadius: 8, borderStyle: "dashed",
     borderColor: C.sand, gap: 4, alignItems: "center", justifyContent: "center" },
   photoActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

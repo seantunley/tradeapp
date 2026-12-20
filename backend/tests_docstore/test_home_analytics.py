@@ -129,6 +129,12 @@ def test_postgres_twenty_thousand_cars_and_forty_thousand_offers(monkeypatch):
             assert result["makes"] == [{"name": "Fixture", "count": 20000}]
             print(f"Home {dealer} {elapsed * 1000:.1f} ms")
             started = perf_counter()
+        # A skewed manager group beyond the former direct-read cap. The summary
+        # includes all of its placements, not just the first batch of IDs.
+        large = await home.dashboard_summary(db, {"dealership_id": {"$in": [f"group-{i}" for i in range(33)]}},
+                                             report_now, 0)
+        assert not large["partial"] and large["current"]["vehicles"] == 6600
+        assert large["current"]["average"] == 2 and large["current"]["first_minutes"] == 15
         # Use the stock read's filter, projection and order with a deterministic clock.
         from core import deals
 
@@ -200,7 +206,7 @@ def test_twenty_thousand_cars_two_hundred_visits_and_skew(monkeypatch):
             dealer = query["$and"][0]["dealership_id"]
             assert fields == home.CAR_FIELDS
             if dealer == "large":
-                return Cursor(self, "cars", self.cars[:5001])
+                return Cursor(self, "cars", self.cars + [{"id": "over", "created_at": created}])
             start = int(dealer) * 200
             return Cursor(self, "cars", self.cars[start:start + 200])
 
@@ -221,7 +227,7 @@ def test_twenty_thousand_cars_two_hundred_visits_and_skew(monkeypatch):
         large = await home.dashboard_summary(db, {"dealership_id": "large"}, now, 0)
         assert large["partial"] and "current" not in large and "revisions" not in large
         assert db.reads == {"makes": 1, "cars": 201, "offers": 200, "changes": 200}
-        assert db.rows["cars"] == 45001
+        assert db.rows["cars"] == 60001
 
     asyncio.run(scenario())
 
@@ -242,6 +248,38 @@ def test_calendar_comparisons_and_revisions():
     assert not incomplete
     assert list(events.values()) == [(100, 110), (110, 105)]
     assert home._changes({**cover, "history": versions[1:]}, today, now)[1]
+
+
+def test_dashboard_open_totals_and_followups_are_scoped_and_independent_of_preview(monkeypatch):
+    async def scenario(api, tokens, db):
+        now = datetime.now(SAST)
+        base = {"dealership_id": "DA", "dealer_id": "ua", "status": "priced", "dealer_offer_zar": 90000,
+                "created_at": (now - timedelta(hours=36)).isoformat(), "feed_days": 2}
+        await db.submissions.insert_many([
+            *[{**base, "id": f"open-{i}"} for i in range(55)],
+            {**base, "id": "gap", "deal": {"dealer_offer_zar": 80000}},
+            {**base, "id": "cleared", "deal": {"dealer_offer_zar": None}},
+            {**base, "id": "foreign", "dealership_id": "DB"},
+            {**base, "id": "withdrawn", "retracted": True},
+            {**base, "id": "closed", "deal": {"done": False}},
+            {**base, "id": "archived", "created_at": "2001-01-01T08:00:00Z"},
+        ])
+        await db.cover_offers.insert_many([
+            {"id": sid, "agent_user_id": "ub", "submission_id": sid, "status": "active", "price_zar": 70000}
+            for sid in ("gap", "cleared", "foreign")])
+        path = "/api/submissions/my?dashboard=1&totals=1"
+        assert (await api.get(path)).status_code == 401
+        result = (await api.get(path, headers=auth(tokens["a"]))).json()
+        counts = result["totals"]
+        assert counts.pop("oldest") >= 36 * 3600000
+        assert counts == dict(mine=57, mineDue=57, calls=2, hasCover=2, needsCover=55, gaps=1, gapTotal=10000, waiting=55)
+        ids = {r["id"] for r in result["submissions"]}
+        assert "gap" in ids and "foreign" not in ids and len(ids) <= 57
+        assert result["truncated"] == (len(ids) < 57)
+        monkeypatch.setattr(home, "CAR_LIMIT", 4)
+        assert "totals" not in (await api.get(path, headers=auth(tokens["a"]))).json()
+
+    run(monkeypatch, scenario)
 
 
 def test_dashboard_is_scoped_and_only_shares_make_totals(monkeypatch):

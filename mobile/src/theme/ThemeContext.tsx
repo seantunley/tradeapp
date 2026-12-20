@@ -32,6 +32,8 @@ export interface Palette {
   warning: string;
   success: string;
   danger: string;
+  queuePositive: string;
+  queueNegative: string;
 
   // Text
   text: string;
@@ -74,6 +76,8 @@ export const darkPalette: Palette = {
   warning: "#8E8E93",
   success: "#FFFFFF",
   danger: "#FF4D6D",
+  queuePositive: "#34D399",
+  queueNegative: "#FF889B",
 
   text: "#F5F5F5",
   textSecondary: "#8E8E93",
@@ -107,6 +111,8 @@ export const lightPalette: Palette = {
   warning: "#6E6E73",
   success: "#000000",
   danger: "#D32F2F",
+  queuePositive: "#005D40",
+  queueNegative: "#991B31",
 
   text: "#0A0A0A",
   textSecondary: "#5A5A5F",

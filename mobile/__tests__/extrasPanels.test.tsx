@@ -238,6 +238,7 @@ describe("Body panels", () => {
       await render(tiles());
       expect(screen.getByText("Add photo")).toBeTruthy();
       expect(screen.getByLabelText("Choose a photo of Front bumper from your photos")).toBeTruthy();
+      expect(screen.getByTestId("choose-panel-photo").props.style).toMatchObject({ width: 44, height: 44 });
       await fireEvent.press(screen.getByTestId("add-panel-photo"));
       await fireEvent.press(screen.getByTestId("choose-panel-photo"));
       expect(pick.mock.calls).toEqual([["front_bumper"], ["front_bumper", "gallery"]]);

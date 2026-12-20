@@ -17,7 +17,7 @@ export function ListStatus({ g, headerRefresh }: { g: Give; headerRefresh?: bool
       {g.error ? (
         <View testID="give-error" style={[s.box, { borderColor: t.danger }]}>
           {line(g.hasData ? `Couldn't refresh the cars (${g.error}). Showing the last ones loaded.` : `Couldn't load the cars (${g.error}).`, "give-error-text", t.text)}
-          <Btn label="Retry" size={13} onPress={g.reload} testID="give-retry" />
+          <Btn label="Retry" size={13} onPress={g.retry} testID="give-retry" />
         </View>
       ) : null}
       {g.more ? (

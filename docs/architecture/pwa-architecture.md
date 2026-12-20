@@ -114,6 +114,9 @@ The CSP and permissions headers are in [the web policy](../../infrastructure/clo
 For the development proxy, #1155 adds an optional fixed-category screening counter before forwarding or returning a Worker refusal. No page, service worker or browser makes a telemetry request to record it. The [Worker](../../infrastructure/cloudflare/worker.mjs) sends no request data to the counter and a failed write leaves caching, forwarding and the original response unchanged. The Security wall consumes the result through its existing administrator read.
 
 ## 5. Auth, startup and UI data loading
+
+**First visit (#1385).** Production web loads route scripts on demand. The [service worker](../../mobile/public/sw.js) can reuse previously requested hashed scripts and images. A cached shell alone cannot open a route whose script has never been downloaded while offline. The [sign-in form](../../mobile/src/redesign/auth/SignInRedesign.tsx) accepts typing while the browser fetches its fonts and photo. The narrow layout requests the 800-pixel image. The web check and sign-in itself still need connectivity. A dealer heading to Home starts loading its module after authentication, while a saved scan or shared car link retains its own destination.
+
 ```mermaid
 sequenceDiagram
  participant B as Browser
@@ -258,6 +261,10 @@ Passkeys stay web-only. The offer appears only where `PublicKeyCredential` repor
 
 The gateway still prevents shared caching of private API data. The PWA reuses short-lived in-flight work in the page, with no new service worker cache. The active gallery can warm a second neighbouring photo on a reported fast web connection only after a real step and a ready selection. Save-Data, slow 2G and 2G disable speculative images. Check both an installed window and a browser tab after the next bundle update.
 
+## Private search and offline behaviour (#1385)
+
+[Vehicle search](../../mobile/src/redesign/submissions/useListPages.ts) posts its filters to a fixed API path. It stays outside the service worker asset cache and the [GET sharing logic](../../mobile/src/api.ts). A warm visit can reuse the current page after a matching scoped change check. A failed refresh can show the current page with Retry. A new filter cannot show that page as its answer. The service worker stores neither the typed term nor the exported records.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -290,3 +297,7 @@ The gateway still prevents shared caching of private API data. The PWA reuses sh
 | 2026-12-16 | 3.22 | Service worker and web push registration failures are reported (#323). Only this section was checked. |
 | 2026-12-16 | 3.23 | Web hosting without Vercel (#1265). Only this section was checked. |
 | 2026-12-17 | 3.24 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+
+## Turning on push from Profile (#1386)
+
+The dealer Profile's Notifications card starts with a **This device** line ([DevicePush.tsx](../../mobile/src/redesign/profile/DevicePush.tsx), web and the Home Screen app only). It reads `webPushState()`: on, not yet (with **Turn on**), blocked (how to allow it in site settings), or unsupported (how to get a browser or Home Screen app that can). It is hidden when push is off on the server. "On" needs a stored device token **and** a live browser subscription (`pushManager.getSubscription()`); a token whose subscription the browser dropped reads as not yet, so Turn on subscribes again. The line reads again when the page becomes visible, so an unblock in the browser's settings shows on return. A failed Turn on is reported (`reportCaught`) and shown as an error message, and the button stays. No extra server call until Turn on.

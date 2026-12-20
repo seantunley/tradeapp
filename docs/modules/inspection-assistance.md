@@ -29,13 +29,17 @@ flowchart TD
 
 [Voice transport](../../mobile/src/features/submit/inspectionVoice.ts) uses microphone permission only after explicit activation. Dealer transcript review precedes condition extraction, which validates allowed part/state, explicit recon amounts and measurements. The client applies only new marks; the user retains control over submit. No automatic cover request, valuations or condition certification.
 
-[Shared photo checks](../../mobile/src/features/submit/hooks/useStandardPhotoChecks.ts) run on new standard mobile capture candidates in either inspection mode. Local resolution, orientation, blur and exposure checks run before upload. A small binary JPEG is queued for advisory review of required angle, framing, obstruction and suitability; the original upload waits for the candidate decision, while other inspection work continues. No automatic retries or checks of restored photos, evidence photos, desktop or native semantic capture. Exact duplicate candidates are rejected locally and recent shaped results cached in memory per user/dealer. The provider path may fail without blocking ordinary inspection.
+[Shared photo checks](../../mobile/src/features/submit/hooks/useStandardPhotoChecks.ts) run on new standard mobile web/PWA camera shots in either inspection mode. Gallery and desktop file selections skip every inspection check, including duplicates, and cancel any previous camera verdict for the slot. Native standard camera shots require landscape. Local resolution, orientation, blur and exposure checks run before upload. A small binary JPEG is queued for advisory review of required angle, framing, obstruction and suitability; the original upload waits for the candidate decision, while other inspection work continues. No automatic retries or checks of restored photos, evidence photos, desktop or native semantic capture. Exact duplicate candidates are rejected locally and recent shaped results cached in memory per user/dealer. The provider path may fail without blocking ordinary inspection.
 
 ## Configuration, privacy and cost
 
 The development API reads `OPENAI_INSPECTION_API_KEY` from Railway, independently of the subscription/text configuration. Cockpit reports presence, not validity. The key is never sent to the browser or written into the repository. No inspection raw photo, SDP or transcript is persisted by the inspection module; provider store is false. Photos and final condition information follow the existing submission pipeline on explicit dealer action. User-visible errors omit supplier names; provider safety identifier is a hash of the internal actor ID. No new schema or dependencies.
 
 Voice uses audio-only GPT-Live-1.2, stills and extraction use GPT-5.2. [Public model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) checked 18 December 2026: $0.05/min active audio and $0.02/min standby. The distinct video rate is not used. [Running costs](running-costs.md) stores confirmed terminal duration and missing readings separately from token usage, using the active rate as a conservative estimate if the provider reports only total seconds. Model pricing and projections are estimates, not invoices. The current book is aggregate, not a vehicle-attributed ledger.
+
+### Keyboard and assistive input (#1385)
+
+The mode selector exposes a labelled radio group. Each rating is a separate group whose selected state is explicit on the web. Tab enters the current choice or the first unselected option, and the arrow keys move within that group. Selecting a mode does not start microphone capture. Disabled modes remain unavailable during saving. Changing Overall preserves manual ratings.
 
 ## Verification and recovery
 

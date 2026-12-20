@@ -1,0 +1,6 @@
+docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Document the read-only navigation IDs option for standalone Give cover links (#1385). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Publish Give cover tabs separately and keep focused cover amounts visible on phone web (#1385). |
+docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Separate direct cover detail from Previous and Next (#1385). |
+docs/modules/cover-picks.md	| 2026-12-20 | {version} | Keep the first Waiting page independent and frame the welcome photo on phones (#1385). |
+docs/modules/cover-certificates.md	| 2026-12-20 | {version} | Document certificate eligibility independently of the navigation queue (#1385). |
+docs/modules/capacity.md	| 2026-12-20 | {version} | Retain pagination while Give cover tabs load and skip standalone card enrichment (#1385). |

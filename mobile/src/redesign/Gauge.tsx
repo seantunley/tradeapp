@@ -204,11 +204,11 @@ export function Gauge({ min, max, lo, hi, val, retail, dots = [], amount, title,
 
   const lbl = (v: number, rad: number) => {
     const [x, y] = pt(v, rad), a = t(v);
-    return <SvgText key={`l${v}`} x={x} y={y} fill={C.green} fontSize={compact ? 16 : 11} fontFamily={body(600).fontFamily as string}
+    return <SvgText key={`l${v}`} x={x} y={y} fill={C.green} fontSize={compact ? 16 : 11} fontFamily={body(600).fontFamily as string} fontWeight={body(600).fontWeight}
       textAnchor={a < 0.35 ? "end" : a > 0.65 ? "start" : "middle"}>{kRand(v)}</SvgText>;
   };
   const end = (x: number, v: number) => (
-    <SvgText x={x} y={cy + 38} fill={C.sand} fontSize={compact ? 14 : 10} fontFamily={body(500).fontFamily as string} textAnchor="middle">{kRand(v)}</SvgText>
+    <SvgText x={x} y={cy + 38} fill={C.sand} fontSize={compact ? 14 : 10} fontFamily={body(500).fontFamily as string} fontWeight={body(500).fontWeight} textAnchor="middle">{kRand(v)}</SvgText>
   );
   const label = `${title} ${rand(amount)}. Close to the trade value between ${rand(lo)} and ${rand(hi)}${val ? `, TransUnion trade ${rand(val)}` : ""}.`;
 

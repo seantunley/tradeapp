@@ -1,12 +1,12 @@
 /**
  * Antonio (display: car names, headings, plates, money; always uppercase, tabular figures) and Schibsted Grotesk
  * (everything you read), the Car Feed's fonts (#476); always loaded, as sign in uses them for everyone (#622). The
- * prototype self-hosts both as variable fonts; the app loads the static weights it uses: Antonio 400/600/700 and
- * Schibsted 400/500/600/700.
+ * web uses one variable Schibsted file. Native uses static weights for both families.
  */
 import { useEffect } from "react";
 import { Platform, type TextStyle } from "react-native";
 import { useFonts } from "expo-font";
+import { Asset } from "expo-asset";
 import { Antonio_400Regular } from "@expo-google-fonts/antonio/400Regular";
 import { Antonio_600SemiBold } from "@expo-google-fonts/antonio/600SemiBold";
 import { Antonio_700Bold } from "@expo-google-fonts/antonio/700Bold";
@@ -20,19 +20,27 @@ import { C } from "./tokens";
 type Weight = 400 | 500 | 600 | 700;
 
 /** Schibsted Grotesk at a weight as written in the prototype's CSS (`<b>` is 700). */
-export const body = (weight: Weight = 400): TextStyle => ({
+export const body = (weight: Weight = 400): TextStyle => Platform.OS === "web" ? {
+  fontFamily: "TradeBody, system-ui, sans-serif", fontWeight: weight,
+} : ({
   fontFamily: weight >= 700 ? "SchibstedGrotesk_700Bold" : weight === 600 ? "SchibstedGrotesk_600SemiBold" : weight === 500 ? "SchibstedGrotesk_500Medium" : "SchibstedGrotesk_400Regular",
 });
 
+// Keep headings and identifiers sans-serif while the web fonts load or their stylesheet is absent.
+function displayFamily(weight: Weight) {
+  const face = weight >= 700 ? "Antonio_700Bold" : weight >= 600 ? "Antonio_600SemiBold" : "Antonio_400Regular";
+  return Platform.OS === "web" ? `${face}, "Arial Narrow", sans-serif` : face;
+}
+
 /** Antonio, uppercase, with tabular figures (The Caps Are for Cars and Money Rule). */
 export const heading = (weight: Weight = 600): TextStyle => ({
-  fontFamily: weight >= 700 ? "Antonio_700Bold" : weight >= 600 ? "Antonio_600SemiBold" : "Antonio_400Regular",
+  fontFamily: displayFamily(weight),
   textTransform: "uppercase",
   fontVariant: ["tabular-nums"],
 });
 
 /** VIN, registration, engine number and references: Antonio tracked 0.06em (`.kv dd.mono`), size from the caller. */
-export const mono: TextStyle = { fontFamily: "Antonio_600SemiBold", letterSpacing: 1, fontVariant: ["tabular-nums"] };
+export const mono: TextStyle = { fontFamily: displayFamily(600), letterSpacing: 1, fontVariant: ["tabular-nums"] };
 
 /** Every number that can change. */
 export const tabular: TextStyle = { fontVariant: ["tabular-nums"] };
@@ -60,15 +68,27 @@ export const TYPE = {
   displayXl: { ...heading(700), fontSize: 96, lineHeight: 91 },
 } satisfies Record<string, TextStyle>;
 
-const FONTS = {
+const DISPLAY_FONTS = {
   Antonio_400Regular,
   Antonio_600SemiBold,
   Antonio_700Bold,
+};
+const FONTS = {
+  ...DISPLAY_FONTS,
   SchibstedGrotesk_400Regular,
   SchibstedGrotesk_500Medium,
   SchibstedGrotesk_600SemiBold,
   SchibstedGrotesk_700Bold,
 };
+
+/** One face for all body weights. The browser only requests the display weights actually on screen. */
+function webFaces() {
+  const bodyUrl = Asset.fromModule(require("@/assets/fonts/schibsted-grotesk-latin.woff2")).uri;
+  const display = Object.entries(DISPLAY_FONTS).map(([name, asset]) =>
+    `@font-face{font-family:${name};src:url("${Asset.fromModule(asset).uri}") format("truetype");font-display:swap}`,
+  );
+  return `@font-face{font-family:TradeBody;src:url("${bodyUrl}") format("woff2");font-weight:400 900;font-display:swap}` + display.join("\n");
+}
 
 /** The prototype's page-wide CSS that React Native has no style for: thin mist scrollbars, sand text selection
  * and font smoothing. The keyboard focus ring is in public/index.html, for every screen (framed fields: utils/focusFrame). */
@@ -94,13 +114,13 @@ body{background:${C.void};-webkit-font-smoothing:antialiased;caret-color:${C.whi
 /** Loads the fonts and, on the web, adds the page CSS. True once the fonts are ready (or failed to load). */
 export function useRedesignAssets(enabled: boolean): boolean {
   // Not tied to `enabled`: useFonts reads its map only on first mount, which comes before the signed-in user is known.
-  const [loaded, error] = useFonts(FONTS);
+  const [loaded, error] = useFonts(Platform.OS === "web" ? {} : FONTS);
   useEffect(() => {
     if (!enabled || Platform.OS !== "web" || typeof document === "undefined") return;
     const style = document.createElement("style");
-    style.textContent = PAGE_CSS;
+    style.textContent = webFaces() + PAGE_CSS;
     document.head.appendChild(style);
     return () => style.remove();
   }, [enabled]);
-  return loaded || !!error; // a failed load falls back to the system font rather than a blank screen
+  return Platform.OS === "web" || loaded || !!error;
 }

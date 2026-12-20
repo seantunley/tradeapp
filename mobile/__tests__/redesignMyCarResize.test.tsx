@@ -342,6 +342,18 @@ it("shows service history, identifiers and the timeline open, and mileage for it
 });
 
 describe("My car: a resize keeps the outcome dialog and its draft (#506 review)", () => {
+  it("keeps the agreed stock amount visible without naming a buyer on either layout", async () => {
+    const v = view();
+    const r = await render(<VehicleRedesign view={v} />);
+    await chooseOutcome("record-sale");
+    await fireEvent.press(screen.getByTestId("buyer-stock"));
+    expect(screen.getByText("Keep for stock")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("agreed-price"), "110 000");
+    expect(screen.getByText("Keep for stock · R 110 000")).toBeTruthy();
+    mockDesk = false;
+    await r.rerender(<VehicleRedesign view={v} />);
+    expect(screen.getByText("Keep for stock · R 110 000")).toBeTruthy();
+  });
   it("Deal done, a buyer chosen, a changed price, then a resize both ways: the dialog, buyer and price are kept", async () => {
     const v = view();
     const r = await render(<VehicleRedesign view={v} />);

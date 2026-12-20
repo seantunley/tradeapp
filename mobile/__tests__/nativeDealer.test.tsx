@@ -63,8 +63,11 @@ jest.mock("@/src/redesign/trading-desk/access", () => ({ useTradingDeskAccess: (
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/redesign/useScopedLoad", () => ({
-  useScopedLoad: (fn: Function) => ({
-    data: fn.name === "loadDrafts" ? [{ id: "draft", label: "Hilux", data: { wizard_step: 3 } }] : mockCars,
+  useScopedLoad: (fn: Function, options?: { requestKey?: string }) => ({
+    // Get cover uses loadDrafts directly. Saved drafts supplies an anonymous loader keyed by its cursor.
+    data: fn.name === "loadDrafts" || options?.requestKey === ""
+      ? { rows: [{ id: "draft", label: "Hilux", data: { wizard_step: 3 } }], cursor: "", next: null }
+      : mockCars,
     reload: mockReload,
   }),
 }));
@@ -113,12 +116,16 @@ beforeEach(() => {
         ? { submission: demo("one"), cover_revision: 7, can_place_cover: true }
         : {},
     );
+  const lists = {
+    waiting: [demo("one"), demo("two")],
+    given: [{ ...demo("given"), my_cover: { price_zar: 240000 } }],
+    declined: [],
+  };
   mockCars = {
-    lists: {
-      waiting: [demo("one"), demo("two")],
-      given: [{ ...demo("given"), my_cover: { price_zar: 240000 } }],
-      declined: [],
-    },
+    lists,
+    results: Object.fromEntries(Object.entries(lists).map(([tab, submissions]) => [tab, { submissions }])),
+    failed: [],
+    windows: {},
     saved: ["two", "given"],
     cut: {},
     started: 0,
@@ -138,10 +145,17 @@ it("uses the same tabs in the installed apps, PWA and phone browser", async () =
       mockPath = "/get-cover";
       const v = await render(<TabBar />);
       expect(screen.queryByTestId("tab-history")).toBeNull();
-      expect(screen.getByTestId("tab-getCover").props.accessibilityState.selected).toBe(true);
+      const expectCurrent = (id: string) => {
+        const { props } = screen.getByTestId(id);
+        if (device === "web") {
+          expect(props.accessibilityRole).toBe("link");
+          expect(props["aria-current"]).toBe("page");
+        } else expect(props.accessibilityState.selected).toBe(true);
+      };
+      expectCurrent("tab-getCover");
       mockPath = "/history";
       await v.rerender(<TabBar />);
-      expect(screen.getByTestId("tab-more").props.accessibilityState.selected).toBe(true);
+      expectCurrent("tab-more");
       mockPath = "/cover/one";
       await v.rerender(<TabBar />);
       expect(screen.queryByTestId("tab-home")).toBeNull();

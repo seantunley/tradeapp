@@ -61,7 +61,11 @@ def _number(path, low=0, high=100_000_000):
 
 def _date(text):
     # Legacy naive dates mean UTC. Reject malformed dates without failing another car's page.
-    return f"""CASE WHEN ({text}) ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}([T ][0-9:.]+(Z|[+-][0-9:]{{4,5}})?)?$'
+    # The normal UTC writer needn't run both regexes. Keep the validity check
+    # even for a matching shape (e.g. 31 February).
+    return f"""CASE WHEN translate(({text}), '123456789', '000000000') = '0000-00-00T00:00:00.000000+00:00'
+        THEN CASE WHEN pg_input_is_valid(({text}), 'timestamptz') THEN ({text})::timestamptz END
+        WHEN ({text}) ~ '^[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}([T ][0-9:.]+(Z|[+-][0-9:]{{4,5}})?)?$'
         AND pg_input_is_valid(({text}), 'timestamptz')
         THEN CASE WHEN ({text}) ~ '(Z|[+-][0-9:]{{4,5}})$' THEN ({text})::timestamptz
                   ELSE ({text})::timestamp AT TIME ZONE 'UTC' END END"""
@@ -214,6 +218,12 @@ def _sort(key):
                              WHEN seen IS NOT NULL THEN -1 ELSE 0 END""", None: "0"}[key]
 
 
+def _seen(db, w, user_id, reach):
+    return f"""SELECT doc->>'submission_id' AS seen FROM {db.cover_vehicle_views._tbl}
+        WHERE doc @> {w.arg(json.dumps({'user_id': user_id}))}::jsonb
+          AND doc->>'dealership_id' = ANY({w.arg(reach)}::text[])"""
+
+
 def _joins(db, w, key, request, user_id, reach):
     # Expensive joins are needed only when the requested filter/order uses the corresponding fact.
     joins = ""
@@ -222,9 +232,8 @@ def _joins(db, w, key, request, user_id, reach):
             FROM {db.cover_offers._tbl} WHERE coalesce(doc->>'status','active') = 'active' GROUP BY 1) counts
             ON counted = doc->>'id'"""
     if key == "status":
-        joins += f""" LEFT JOIN (SELECT DISTINCT doc->>'submission_id' AS seen FROM {db.cover_vehicle_views._tbl}
-            WHERE doc @> {w.arg(json.dumps({'user_id': user_id}))}::jsonb
-              AND doc->>'dealership_id' = ANY({w.arg(reach)}::text[])) views ON seen = doc->>'id'"""
+        joins += f""" LEFT JOIN (SELECT DISTINCT seen FROM ({_seen(db, w, user_id, reach)}) v) views
+            ON seen = doc->>'id'"""
     if request.f.reports:
         joins += f""" LEFT JOIN (SELECT DISTINCT doc->>'submission_id' AS reported FROM {db.stored_documents._tbl}
             WHERE doc->>'audience' = 'owner' AND doc->>'kind' = ANY({w.arg(list(TRUST_REPORT_KINDS))}::text[])) reports
@@ -232,37 +241,35 @@ def _joins(db, w, key, request, user_id, reach):
     return joins
 
 
-def _waiting_stock(table, *, dashboard=False):
+def _waiting_stock(table):
     # Apply the cheap rejection before the projection fence. The two containment
     # tests can use the existing jsonb_path_ops index. Include an extra calendar
     # day for ISO offsets and legacy naive times. The exact feed deadline below
     # still decides membership, including short feeds and newly relisted cars.
-    projected = """doc - ARRAY['thumbnail','photos','license_disk_photo','reports',
-                'reconditioning_items','submitter_profile_pic','submitter_cover_photo']"""
+    # Copying a small document to remove absent images costs more than keeping
+    # it. Large rows are still compacted once, before repeated field extraction.
+    projected = """CASE WHEN pg_column_size(doc) <= 2048 AND pg_column_compression(doc) IS NULL THEN doc ELSE
+                doc - ARRAY['thumbnail','photos','license_disk_photo','reports',
+                'reconditioning_items','submitter_profile_pic','submitter_cover_photo'] END"""
     status = """(doc @> '{"status":"pending"}'::jsonb OR doc @> '{"status":"priced"}'::jsonb)"""
-    if dashboard:
-        # Home reads no facets. Strip media once after the indexable status check,
-        # before the remaining predicates repeatedly decompress a large JSONB row.
-        table = f"(SELECT seq, {projected} AS doc FROM {table} WHERE {status} OFFSET 0) compact"
-        projected, status = "doc", "true"
     return f"""(SELECT seq, {projected} AS doc FROM {table}
                 WHERE {status} AND doc #>> '{{deal,done}}' IS NULL
                   AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
                   AND coalesce(doc->>'resubmit_in_progress','') = ''
                   AND greatest(doc->>'cover_relisted_at', coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at'))
-                      COLLATE "C" >= to_char((now() AT TIME ZONE 'UTC')::date - {MAX_FEED_DAYS + 1}, 'YYYY-MM-DD')
+                      COLLATE "C" >= (SELECT to_char((now() AT TIME ZONE 'UTC')::date - {MAX_FEED_DAYS + 1}, 'YYYY-MM-DD'))
                 OFFSET 0) stock"""
 
 
 async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned,
-               dashboard=False):
+               dashboard=False, totals=False):
     """Apply scope, tab, filters and order before LIMIT. Keep the materialised set to scalar keys and facet values."""
     personalised = tab == "waiting" and bool(picks or learned)
     key = None if request.auto and personalised else request.key
     tables = ["submissions", "dealerships", "cover_offers", "cover_declines"]
     if request.f.reports:
         tables.append("stored_documents")
-    if key == "status":
+    if key == "status" or totals:
         tables.append("cover_vehicle_views")
     await docstore.prepare(db, tables)
     cars = db.submissions
@@ -302,7 +309,13 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     saved_ids = "ARRAY(SELECT sid FROM eligible)" if tab == "saved" else "ARRAY[]::text[]"
     # Waiting examines the full pool. Strip heavy fields once before using the scalar
     # columns repeatedly. Keep sparse tabs on their ID index.
-    source = _waiting_stock(cars._tbl, dashboard=dashboard) if tab == "waiting" else cars._tbl
+    source = _waiting_stock(cars._tbl) if tab == "waiting" else cars._tbl
+    # _waiting_stock has already applied these checks before its projection.
+    state = "true" if tab == "waiting" else """
+        coalesce(doc->>'status','pending') IN ('pending','priced','')
+        AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
+        AND coalesce(doc->>'resubmit_in_progress','') = ''
+        AND doc #>> '{deal,done}' IS NULL"""
     sql = f"""
         WITH mine AS (
             SELECT doc->>'submission_id' AS offered,
@@ -334,10 +347,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc->>'id' <> ''
               AND jsonb_typeof(doc->'dealership_id') = 'string'
               AND NOT ((doc->>'dealership_id') = ANY({w.arg(scope)}::text[]))
-              AND coalesce(doc->>'status','pending') IN ('pending','priced','')
-              AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
-              AND coalesce(doc->>'resubmit_in_progress','') = ''
-              AND doc #>> '{{deal,done}}' IS NULL AND {eligible} {saved_filter}
+              AND {state} AND {eligible} {saved_filter}
             OFFSET 0
         ), dates AS (
             SELECT *, CASE WHEN coalesce(doc->>'created_at','') = ''
@@ -356,6 +366,28 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             OFFSET 0
         )
     """
+    if dashboard and totals:
+        # Count the very same eligible keys as the preview. Keep the view join
+        # personal and restricted to the currently visible dealership(s).
+        views = _seen(db, w, current["id"], reach)
+        sql += f"""
+            , available AS MATERIALIZED (
+                SELECT sid, seq, created, made, deadline,
+                       (offered IS NOT NULL AND NOT standing) AS redo, 0 AS score, 0 AS affinity
+                  FROM live_cars WHERE {live}
+            )
+            SELECT count(*) AS available, count(*) FILTER (WHERE sid IN ({views})) AS viewed,
+                   count(*) FILTER (WHERE deadline <= now() + interval '24 hours') AS "queueDue",
+                   count(*) FILTER (WHERE (made AT TIME ZONE 'Africa/Johannesburg')::date =
+                                           (SELECT (now() AT TIME ZONE 'Africa/Johannesburg')::date)) AS today,
+                   ARRAY(SELECT sid FROM available ORDER BY {order}, seq LIMIT {w.arg(size)}) AS ids
+              FROM available
+        """
+        async with docstore._acquire(await cars._conn_pool()) as conn:
+            counts = dict(await conn.fetchrow(sql, *w.args))
+        ids = counts.pop("ids")
+        counts["unseen"] = counts["available"] - counts["viewed"]
+        return ids, {"truncated": counts["available"] > size, "totals": counts}
     if dashboard:
         # Home requests only the first unfiltered, unranked Waiting or Given page.
         # Share the exact eligibility and order above. One extra key proves truncation
@@ -379,7 +411,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                    (offered IS NOT NULL AND NOT standing) AS redo, ({points}) AS score, ({bonus or '0'}) AS affinity,
                    ({filters}) AS matches, ({_sort(key)}) AS sort_value
             FROM labels {joins}
-        ), matching AS (
+        ), matching AS NOT MATERIALIZED (
             SELECT * FROM eligible WHERE matches AND {make_filter}
         )
         SELECT (SELECT count(*) FROM eligible) AS unfiltered_total,

@@ -1,5 +1,9 @@
 # Give cover preferences and recommendations
 
+## Opening Give cover (#1385)
+
+Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
+
 ## First picture on the phone (#1312)
 
 The preview uses the same vehicle query as the rest of the window. If the first candidate is no longer eligible, another candidate cannot inherit the preview. The agent’s saved vehicles keep their existing order and cap. A recent visit uses the current request’s authenticated visit timestamps, so repeated opens preserve the same New filter without another transaction.
@@ -11,6 +15,12 @@ The first candidate is chosen after ranking. A phone browser or installed web ap
 The client requests 40 cards at a time. The server orders redo candidates and applies the user's preferences before selecting IDs, then checks current eligibility and visibility. Additional pages use the returned offset. PostgreSQL filters and sorts the eligible set before paging. The same query returns facet choices, totals and fresh counts. Recommendation badges use the loaded cards. A saved-only read retrieves eligible favourites outside the first pages. The new protocol requests thumbnails separately for mounted cards. The older inline protocol remains available to earlier builds.
 
 ## Reusing pictures across Home and Waiting (#1302)
+
+The [Waiting query](../../backend/core/cover_browse.py) computes Home totals against the full
+set of live, eligible keys when requested. It checks viewed status against this agent's
+visible dealerships. Multiple views of one vehicle count once. The dashboard reads the
+first ordered keys without materialising a second filtered set. Give Cover still applies
+personal ranking, saved criteria and sort choices before choosing its page.
 
 The membership check reads the agent’s offers and declines for the selected IDs together. The same visibility and deal checks apply to personalised pages, saved cars and thumbnail requests. Only the agent’s own projected offer fields can reach a card. Ranking and visit writes are unchanged.
 

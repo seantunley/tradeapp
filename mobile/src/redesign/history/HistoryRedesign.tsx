@@ -11,7 +11,8 @@ import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { CoverStatus, CoverVehicle, OpenLabel, submittedTime, VehicleListCard, coverList as row } from "../CoverList";
 import { CHECK_SUBMISSION } from "../carStatus";
 import { heading, TYPE } from "../fonts";
-import { dayMonthYear, km, rand } from "../format";
+import { VehiclePager } from "../submissions/VehiclePager";
+import { dayMonthYear, km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { Page, PageControls, PageHead } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
@@ -107,9 +108,6 @@ function Top({ h, g }: { h: History; g: GivenPages | null }) {
       <Text accessibilityRole="header" style={desk ? [s.h3, { fontSize: 18, lineHeight: 21 }] : p.small} testID="history-summary">
         {given ? `${h.summary} · ${given}` : h.summary}
       </Text>
-      {h.partial ? (
-        <Text style={s.sand} testID="history-partial">Only your newest 4 000 cars are listed here; older ones are not shown.</Text>
-      ) : null}
       {h.refreshError ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }} testID="history-refresh-error">
           <Text style={[s.sand, { flex: 1 }]}>{"Couldn't refresh your history. Showing what loaded before."}</Text>
@@ -125,7 +123,7 @@ function Top({ h, g }: { h: History; g: GivenPages | null }) {
 }
 
 function MineSearch({ h }: { h: History }) {
-  return <Field value={h.q} onChangeText={h.setQ} style={{ borderRadius: 12, backgroundColor: HOME.panel }} placeholder="Search reference, make or model" accessibilityLabel="Search history"
+  return <Field value={h.q} onChangeText={h.setQ} style={{ borderRadius: 12, backgroundColor: HOME.panel }} placeholder={VEHICLE_SEARCH_PLACEHOLDER} accessibilityLabel="Search history"
     autoCorrect={false} testID="history-search" />;
 }
 
@@ -157,7 +155,7 @@ function HistoryControls({ h, g, children }: {
   return (
     <PageControls gap={14}>
       <PageHead title={mine ? "Valuation History" : "Covers given"} sub={mine ? "Review your vehicles and deal outcomes." : "Review your covers and their recorded outcomes."}
-        right={mine ? <Btn small icon="download" label={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null} />
+        right={mine ? <Btn small icon="download" label={h.busy ? "Exporting…" : `Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.busy || h.loading || !!h.error || !h.exportCount} testID="history-export" /> : null} />
       {mine ? <DealOutcomesLink /> : null}
       <Top h={h} g={g} />
       {children}
@@ -197,7 +195,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
     { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
   ];
   const sortColumns = [...columns, ...vehicleIdentityColumns<Mine>(r => r.raw)];
-  const rows = sortTableRows(h.shown, sortColumns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
+  const rows = h.shown;
   const empty = <Nothing h={h} text={NO_MATCH} />;
   return (
     <Page fit testID="history-page">
@@ -205,11 +203,11 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
         <>
           <HistoryControls h={h} g={g}>
             <HistoryToolbar listSort layout={layout} columns={sortColumns} sort={sort} onSort={setSort} testID="history-block-sort"
-              search={<ListSearch value={h.q} onChangeText={h.setQ} placeholder="Search reference, make or model" accessibilityLabel="Search history" testID="history-search" />}
+              search={<ListSearch value={h.q} onChangeText={h.setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} accessibilityLabel="Search history" testID="history-search" />}
               filters={<MineFilters h={h} />} />
           </HistoryControls>
           {layout.layout === "grid" ? (
-            <VehicleBlocks onEnd={h.onEnd} label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
+            <VehicleBlocks key={h.offset} label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
               <VehicleBlock photo={photo(r.raw)} vehicle={r.raw} fallback={r.raw.reference} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
                 titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
                 <VehicleBlockStats items={[
@@ -221,10 +219,10 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
               </VehicleBlock>
             )} />
           ) : (
-            <DTable onEnd={h.onEnd} vehicleRows label="My cars" columns={columns} rows={rows} rowKey={r => r.raw.id} testID="history-table"
+            <DTable key={h.offset} vehicleRows label="My cars" columns={columns} rows={rows} rowKey={r => r.raw.id} testID="history-table"
               sort={sort} onSort={key => setSort(previous => nextTableSort(previous, key))} onOpen={open} empty={empty} />
           )}
-          {h.more && !h.denied ? <Btn small label={h.moreLabel} onPress={h.more} testID="history-more" /> : null}
+          <VehiclePager page={h} id="history" />
         </>
       ) : g ? <GivenTab h={h} g={g} layout={layout} /> : null}
     </Page>
@@ -349,10 +347,10 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
 function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   return (
-    <Page style={[p.page, { gap: 10 }]} onEnd={h.tab === "mine" ? h.onEnd : undefined} testID="history-page">
+    <Page style={[p.page, { gap: 10 }]} key={h.tab === "mine" ? h.revision : "given"} testID="history-page">
       <View style={p.row}>
         <Text style={[p.title, p.grow]} accessibilityRole="header">History</Text>
-        {h.tab === "mine" ? <Btn small kind="graphite" icon="download" iconColor={HOME.tiles.get.light} label={`Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.loading || !!h.error} testID="history-export" /> : null}
+        {h.tab === "mine" ? <Btn small kind="graphite" icon="download" iconColor={HOME.tiles.get.light} label={h.busy ? "Exporting…" : `Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.busy || h.loading || !!h.error || !h.exportCount} testID="history-export" /> : null}
       </View>
       <Top h={h} g={g} />
       {h.tab === "mine" ? (
@@ -369,7 +367,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
               </VehicleListCard>
             ))}
             {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
-            {h.more && !h.denied ? <Btn small label={h.moreLabel} onPress={h.more} testID="history-more" /> : null}
+            <VehiclePager page={h} id="history" />
           </View>
         </>
       ) : g ? <GivenTab h={h} g={g} /> : null}

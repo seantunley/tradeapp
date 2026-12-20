@@ -205,6 +205,8 @@ The existing `LIVE_LISTINGS_ENABLED` gate and per-site link-only policy still de
 
 ## Frontend and edge
 
+**Web route splitting (#1385, source checked 20 December 2026).** The Expo Router plugin in [app.json](../../mobile/app.json) sets `asyncRoutes.web` to `production`. This public build setting applies only to production web exports. Native and development builds retain the router defaults. There is no runtime environment variable, secret or API configuration for this switch. To revert it, remove the web override, keep `sitemap` disabled, rebuild the complete web export and redeploy it. Check the exported scripts on a cold visit to `/login`.
+
 Give cover setup (#1159) uses the [Expo Audio plugin](../../mobile/app.json) with `recordAudioAndroid`, `enableBackgroundRecording` and `enableBackgroundPlayback` disabled. Existing camera permissions are separate. The [picker](../../mobile/src/redesign/give/PreferenceSetup.tsx) stores the device mute choice under `giveCover.bubbles.muted` in local storage. It adds no server setting, remote sound URL or credential.
 
 Use the source configuration and [PWA](pwa-architecture.md) for build-time versus runtime variables. Public client variables must not hold secrets. The exact deployed inventory is private.
@@ -233,15 +235,19 @@ Detailed binding, endpoint and deployment inventories are private. See the [publ
 ## Home analytics limits (#941, #1017)
 
 [Home analytics](../../backend/services/home_analytics.py) has no new environment settings.
-The service limits one dealer comparison to 5,000 candidate valuations and 25,000 cover rows
-per query. The platform make ranking has a 50,000 request limit and a 120 second process cache.
+The service limits one dealer comparison to 20,000 candidate valuations and 25,000 placements
+on direct reads. Shared rollups allow 50,000 placements. Both paths limit revision candidates
+to 25,000. The separate owner preview accepts 20,000 scoped candidates and uses the
+ordinary bounded list if that limit is exceeded. These are code limits. The platform make
+ranking has a 50,000 request limit and a 120 second process cache.
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
 
 The Deals done window is fixed at 30 SAST calendar days in the service and
 [dashboard model](../../mobile/src/redesign/home/dashboardModel.ts). It runs independently of
 the cover feed duration. Earlier deals share the candidate limit above. If the service returns
-a partial summary, Home flags the counts and uses only loaded valuations.
+a partial summary, Home flags the counts when loaded outcomes are available. A preview
+with only open vehicles cannot supply a fallback deal count.
 
 ## Condition change feed and notification settings (#873)
 

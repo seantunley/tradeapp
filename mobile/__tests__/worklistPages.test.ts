@@ -1,36 +1,50 @@
-import { beforeEach, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { act, renderHook } from "@testing-library/react-native";
 import { useListPages } from "@/src/redesign/submissions/useListPages";
 
-const mockFetch = jest.fn<(path: string) => Promise<unknown>>();
-jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockFetch(path) }));
-const page = { path: "/api/history?worklist=1", rows: [{ id: "one" }], next: 40, version: "v1" };
-const reload = jest.fn<() => void>();
-beforeEach(() => { mockFetch.mockReset(); reload.mockClear(); });
+const mockFetch = jest.fn<(path: string, init: RequestInit) => Promise<unknown>>();
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: RequestInit) => mockFetch(path, init) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
+jest.mock("expo-router", () => {
+  const R = require("react");
+  return { useFocusEffect: (fn: () => void | (() => void)) => R.useEffect(fn, [fn]) };
+});
+const page = { submissions: [{ id: "one" }], limit: 40, next_offset: 40, total: 61, change_version: "v1" };
+beforeEach(() => { jest.useFakeTimers(); mockFetch.mockReset().mockResolvedValue(page); });
+afterEach(() => { jest.useRealTimers(); });
 
-it("drops late pages after a filter switch and starts one read for simultaneous scroll events", async () => {
-  let finish!: (value: unknown) => void;
-  mockFetch.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  const { result, rerender } = await renderHook((first: typeof page) => useListPages(first, reload), { initialProps: page });
-  await act(() => { result.current.onEnd?.(); result.current.onEnd?.(); });
-  expect(mockFetch).toHaveBeenCalledTimes(1);
-  await rerender({ ...page, rows: [{ id: "another" }] });
-  await act(async () => { finish({ submissions: [{ id: "stale" }], change_version: "v1" }); });
-  expect(result.current.rows).toEqual([{ id: "another" }]);
+it("replaces a page, goes back, and keeps a debounced private search out of the URL", async () => {
+  const { result } = await renderHook(() => useListPages({ outcome: "progress" }));
+  await act(async () => {});
+  mockFetch.mockResolvedValueOnce({ ...page, submissions: [{ id: "two" }], next_offset: null });
+  await act(async () => { result.current.more?.(); result.current.more?.(); });
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  expect(result.current.data?.rows).toEqual([{ id: "two" }]);
+  await act(async () => { result.current.previous?.(); });
+  expect(result.current.data?.rows).toEqual(page.submissions);
+  await act(async () => { result.current.setQ("TA"); result.current.setQ("TA018000"); });
+  await act(async () => { await jest.advanceTimersByTimeAsync(249); });
+  expect(mockFetch).toHaveBeenCalledTimes(3);
+  await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+  expect(mockFetch).toHaveBeenCalledTimes(4);
+  const [path, init] = mockFetch.mock.calls[3];
+  expect(path).toBe("/api/vehicle-page");
+  expect(init.method).toBe("POST");
+  expect(JSON.parse(String(init.body))).toMatchObject({ offset: 0, q: "TA018000", outcome: "progress" });
 });
 
-it("preserves rows on a network failure, refreshes shifted pages and hides rows on denial", async () => {
-  const { result } = await renderHook(() => useListPages(page, reload));
-  mockFetch.mockRejectedValueOnce(new Error("offline"));
-  await act(async () => { await result.current.more?.(); });
-  expect(result.current.rows).toEqual(page.rows);
-  expect(result.current.onEnd).toBeUndefined();
-  mockFetch.mockResolvedValueOnce({ submissions: [{ id: "new" }], change_version: "v2" });
-  await act(async () => { await result.current.more?.(); });
-  expect(reload).toHaveBeenCalledTimes(1);
-  expect(result.current.rows).toEqual(page.rows);
-  mockFetch.mockRejectedValueOnce({ status: 403 });
-  await act(async () => { await result.current.more?.(); });
-  expect(result.current.rows).toEqual([]);
-  expect(result.current.denied).toBe(true);
+it("drops late requests after a filter switch and hides denied rows", async () => {
+  let finish!: (value: unknown) => void;
+  mockFetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { result, rerender } = await renderHook((done: boolean) => useListPages({ outcome: done ? "done" : "all" }),
+    { initialProps: false });
+  await rerender(true);
+  await act(async () => { finish({ ...page, submissions: [{ id: "stale" }] }); });
+  expect(result.current.data?.rows).toEqual(page.submissions);
+  mockFetch.mockRejectedValueOnce({ status: 403, message: "Denied" });
+  await act(async () => { result.current.reload(); });
+  expect(result.current.data).toBeNull();
+  expect(result.current.error).toBe("Denied");
 });

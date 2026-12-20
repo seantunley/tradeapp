@@ -1,0 +1,86 @@
+"""#1385. Exercise the app and real PostgreSQL, without external calls."""
+from time import perf_counter
+
+import pytest
+from test_api_core import URL, RECENT, auth, run
+
+pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set")
+
+
+def test_complete_dealer_pages(monkeypatch):
+    async def scenario(api, tokens, db):
+        path = "/api/vehicle-page"
+        assert (await api.post(path, json={})).status_code == 401
+        headers = auth(tokens["a"])
+
+        async def read(**body):
+            response = await api.post(path, headers=headers, json=body)
+            assert response.status_code == 200, response.text[:300]
+            return response.json()
+
+        car = {"dealership_id": "DA", "dealer_id": "ua", "status": "pending", "created_at": RECENT,
+               "make_name": "Alpha", "thumbnail": "data:image/jpeg;base64,YQ=="}
+        older = {**car, "id": "older", "reference": "TA018000", "license_number": "CA 123-456",
+                 "vin": "TESTVIN", "created_at": "2020-01-31T22:00:00Z", "mileage": 999999}
+        await db.submissions.insert_many([
+            *[{**car, "id": f"a{i:04}", "mileage": i} for i in range(4001)],
+            older, {**older, "id": "hidden", "retracted": True},
+            {**older, "id": "archived", "status": "priced", "price": 4, "deal": {"done": True}},
+            {**car, "id": "declined", "status": "declined"}, {**car, "id": "lost", "deal": {"done": False}},
+            {**car, "id": "legacy", "dealership_id": None, "license_plate": "CA654321"},
+        ])
+        await db.cover_offers.insert_many([
+            {"id": "offer", "submission_id": "older", "price_zar": 112},
+            {"id": "other", "submission_id": "sub-b", "price_zar": 10000},
+        ])
+        for history, legacy in ((True, "/api/history"), (False, "/api/submissions/my?cover_activity=1")):
+            for route in (legacy, path):
+                start = perf_counter()
+                response = await (api.get(route, headers=headers) if route == legacy else
+                                  api.post(path, headers=headers, json={"history": history}))
+                print(f"{route} history={history} {len(response.content)} bytes {(perf_counter()-start)*1000:.0f} ms")
+                assert response.status_code == 200
+            first = response.json()
+            assert first["facets"] == {"all": 4005 + int(history), "check": 1, "done": int(history),
+                                       "progress": 4004, "nodeal": 1}
+            assert len(first["submissions"]) == first["next_offset"] == 40
+            second = await read(history=history, offset=40)
+            assert second["submissions"][0]["id"] == "a0040"
+            assert (await read(history=history, offset=4000))["next_offset"] is None
+            for term in ("TA018000", " ca 123456 ", "testVIN"):
+                found = await read(history=history, q=term, outcome="progress")
+                assert found["total"] == 1 and found["submissions"][0]["id"] == "older"
+            assert (await read(history=history, q="ca654321"))["total"] == 1
+            assert not (await read(history=history, q="WVWZZZ1KZAW000001"))["total"]
+            assert not (await read(history=history, q="%"))["total"]
+            assert (await read(history=history, sort="km", outcome="progress"))["submissions"][0]["id"] == "older"
+            assert (await read(history=history, sort="top", outcome="progress"))["submissions"][0]["id"] == "older"
+            assert (await read(history=history, sort="covers", outcome="progress"))["submissions"][0]["id"] == "older"
+        for sort in ("ref", "car", "feed", "source", "plate", "val", "covers", "status"):
+            assert (await read(sort=sort, outcome="check"))["total"] == 1
+        period = dict(history=True, start="2020-02-01T00:00:00+02:00", end="2020-03-01T00:00:00+02:00")
+        exported = await read(**period, export=True, outcome="done")
+        assert exported["total"] == 1 and exported["facets"]["all"] == 2
+        row = exported["submissions"][0]
+        assert row["id"] == "archived" and row["deal"] == {"done": True}
+        assert "thumbnail" not in row and "front_photo" not in row and "dealer_id" not in row
+        assert (await read(history=True, end=period["start"]))["total"] == 0
+        for bad in ({"offset": -1}, {"sort": "bad"}, {"q": "x" * 161}):
+            assert (await api.post(path, headers=headers, json=bad)).status_code == 422
+
+    run(monkeypatch, scenario)
+
+
+def test_manager_scope_and_export(monkeypatch):
+    from test_dealer_groups import acting, ids, with_group
+
+    async def scenario(api, tokens, db, group):
+        for scope, expected in (("all", ["sub-a", "sub-b"]), ("DB", ["sub-b"]), ("DA", ["sub-a"])):
+            for body in ({}, {"history": True, "export": True}):
+                response = await api.post("/api/vehicle-page", headers=acting(tokens["a"], scope), json=body)
+                assert response.status_code == 200 and ids(response) == expected
+                assert response.json()["facets"]["all"] == len(expected)
+        outside = await api.post("/api/vehicle-page", headers=acting(tokens["a"], "DC"), json={})
+        assert outside.status_code == 403
+
+    with_group(monkeypatch, scenario)

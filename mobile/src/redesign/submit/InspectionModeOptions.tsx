@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { InspectionMode } from "@/src/features/submit/guidedInspection";
 import { C, HOME } from "../tokens";
 import { body, TYPE } from "../fonts";
+import { radioKeys } from "./radioKeys";
 import { NavIcon } from "../NavIcon";
 
 export const INSPECTION_MODE_LABELS: Record<InspectionMode,string> = {
@@ -17,6 +18,7 @@ export function InspectionModeOptions({ mode, onChange, disabled, saving, saveEr
 }) {
   return <View style={s.group} accessibilityRole="radiogroup" accessibilityLabel="Inspection assistant mode" testID={testID}>
     {options.map(item => <Pressable key={item.mode} accessibilityRole="radio" accessibilityLabel={INSPECTION_MODE_LABELS[item.mode]}
+      aria-checked={mode === item.mode} {...radioKeys(mode === item.mode)}
       accessibilityState={{ checked: mode === item.mode, disabled: !!disabled || !!saving }}
       testID={testID + "-" + item.mode} disabled={disabled || saving} onPress={() => onChange(item.mode)}
       style={[s.choice, mode === item.mode && s.selected, (disabled || saving) && { opacity: .7 }]}>

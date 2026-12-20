@@ -106,7 +106,7 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     fontFamily: fonts.number,
   },
   myOfferAmountMuted: {
-    color: MY_OFFER_ACCENT + "AA",
+    color: colors.queuePositive,
     fontSize: 14,
     fontWeight: "700",
     fontStyle: "italic",
@@ -245,6 +245,7 @@ export const makeStylesPart2 = (colors: Palette) => StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   offersRowValueMuted: {
+    color: colors.queuePositive,
     fontSize: 12,
     fontWeight: "700",
   },

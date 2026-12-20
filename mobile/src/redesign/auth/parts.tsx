@@ -14,7 +14,7 @@ export { Labelled, TextLink } from "../ui";
 export const useWide = useDesk;
 
 /**
- * Signed-out pages load the design's fonts themselves (the dealer layout isn't mounted). Until they're in, the loading mark
+ * Web shows the form immediately and swaps in fonts. Native shows the loading mark
  * (drawn, so it needs no font) rather than a blank screen; after 3 seconds the page shows in the system font and
  * switches to the design's fonts when they arrive (#394).
  */
@@ -23,9 +23,10 @@ export function FontGate({ children }: { children: React.ReactNode }) {
   useToastPill(true);
   const [late, setLate] = useState(false);
   useEffect(() => {
+    if (ready) return;
     const id = setTimeout(() => setLate(true), 3000);
     return () => clearTimeout(id);
-  }, []);
+  }, [ready]);
   if (ready || late) return <>{children}</>;
   return (
     <View style={{ flex: 1, backgroundColor: C.void, alignItems: "center", justifyContent: "center" }} testID="font-gate">

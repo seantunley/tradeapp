@@ -87,7 +87,7 @@ export function useGiveWindow(base: { generation: number } | null, tab: List, pa
 
   useEffect(() => {
     if (!base || !focused) return;
-    // The first three unfiltered pages arrive together. A changed query or Saved starts at zero.
+    // A changed query or Saved starts at zero. The other tabs can finish without replacing this query.
     const timer = initial ? undefined : setTimeout(() => { void request(); }, search ? 280 : 0);
     const cancel = () => {
       clearTimeout(timer);

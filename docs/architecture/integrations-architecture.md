@@ -193,6 +193,12 @@ and cover versions. It never requests a guide value or a marketplace report. A c
 is the dealer's recorded amount. Neither a trade estimate nor a retail value substitutes for it.
 Only explicit cover requests contribute to platform make totals. Public enquiries stay separate.
 
+The dashboard's [owner totals](../../backend/services/home_analytics.py) use stored open
+covers and the dealer's latest offer. Clearing an offer suppresses any legacy amount.
+The [queue totals](../../backend/core/cover_browse.py) count views for the authenticated
+agent within the visible dealerships. Neither request marks a car viewed, starts a
+valuation or adds a call to an external service.
+
 ## Notification providers (#866, stage 1)
 
 The notification layer (`backend/notifications/`) sends email through Postmark's HTTPS API by default, or through the owner's outgoing mail server over SMTP when an admin picks it (#1127; Railway blocks SMTP below Pro), and SMS through BulkSMS. Each channel sends through one account at a time, installed in the cockpit or taken from the Railway variables, with no automatic failover. The SMTP adapter connects to a checked public address, verifies TLS and calls `MAIL`, `RCPT` and `DATA` separately. The `354` reply to `DATA` is its point of no return. The Postmark adapter checks its server token by reading the server record (`GET /server`) without sending, posts one message per request and holds any request that may have reached Postmark. The BulkSMS adapter checks the token against the account profile without sending. A BulkSMS request that may have reached the provider is held, never repeated. Emails sent at once (`core/util.send_email`) use the same provider (#1297). Until stage 4 moves it, the SMS row above (the scan link) describes its current sender.

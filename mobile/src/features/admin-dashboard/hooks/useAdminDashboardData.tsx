@@ -7,7 +7,7 @@ import { useWindowDimensions, Platform } from "react-native";
 import { apiFetch } from "@/src/api";
 import { type Submission, type SubmissionFull, type CockpitView, type QueueState, type QueueCounts, type AttentionReasons } from "@/src/features/admin-dashboard/types";
 import { EMPTY_COUNTS, inQueue, matchesSearch, readCounts, readReasons } from "@/src/features/admin-dashboard/queue";
-import { type ListPage, useListPages } from "@/src/redesign/submissions/useListPages";
+import { type AdminPage, useAdminPages } from "./useAdminPages";
 
 /** Which cockpit section is showing. Owned by the admin shell (its sidebar) when given; otherwise kept here. */
 export type CockpitNav = { view: CockpitView; setView: (view: CockpitView) => void };
@@ -20,7 +20,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
   const [ownView, setOwnView] = useState<CockpitView>("home");
   const view = nav?.view ?? ownView;
   const setView = nav?.setView ?? setOwnView;
-  const [first, setFirst] = useState<ListPage<Submission> | null>(null);
+  const [first, setFirst] = useState<AdminPage<Submission> | null>(null);
   const [listError, setListError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [counts, setCounts] = useState<QueueCounts>(EMPTY_COUNTS);
@@ -101,7 +101,7 @@ export function useAdminDashboardData(nav?: CockpitNav) {
     setListError(true);
   } });
   const loadList = useCallback(() => setRevision(previous => previous + 1), []);
-  const pages = useListPages(queue && first?.path === listPath && !listOpening ? first : null, loadList);
+  const pages = useAdminPages(queue && first?.path === listPath && !listOpening ? first : null, loadList);
   const subs = pages.rows;
   const loading = listOpening;
   // Open the core record independently of photos and VIN matches. Each answer belongs to the selection

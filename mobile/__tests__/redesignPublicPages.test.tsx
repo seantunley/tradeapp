@@ -13,22 +13,41 @@ jest.mock("@/src/redesign/fonts", () => ({ ...jest.requireActual<object>("@/src/
 jest.mock("@/src/redesign/TopBar", () => ({ Logo: () => null, TopBar: () => null, HeaderActions: () => null }));
 
 // eslint-disable-next-line import/first
-import { requestProblem } from "@/src/redesign/auth/RequestAccessRedesign";
+import { RequestAccessRedesign, requestProblems } from "@/src/redesign/auth/RequestAccessRedesign";
 // eslint-disable-next-line import/first
 import { ForgotRedesign } from "@/src/redesign/auth/ForgotRedesign";
 // eslint-disable-next-line import/first
 import { SECTIONS } from "@/src/redesign/support/PrivacyRedesign";
 
-const ok = { first_name: "Thabo", surname: "Nkosi", dealership: "Nkosi Motors", email: "thabo@nkosi.co.za", mobile: "082 555 0142" };
+const ok = { first_name: "Thabo", surname: "Nkosi", dealership: "Nkosi Motors", email: "thabo@nkosi.co.za",
+  mobile: "082 555 0142", province: "Western Cape", role: "Sales executive", referral_code: "" };
 
 beforeEach(() => { jest.clearAllMocks(); });
 
 describe("Request dealer access", () => {
-  it("needs a name, a dealership, a work email and a mobile number", () => {
-    expect(requestProblem(ok)).toBeNull();
-    for (const bad of [{ first_name: " " }, { surname: "" }, { dealership: "" }, { email: "thabo@" }, { mobile: "082 555" }]) {
-      expect(requestProblem({ ...ok, ...bad })).toBe("Fill in your name, dealership, a work email and your mobile number.");
+  it("accepts local and international numbers, and flags individual invalid fields", () => {
+    for (const mobile of [ok.mobile, "+27 82 555 0142", "27825550142", "+44 7700 900000"]) {
+      expect(requestProblems({ ...ok, mobile })).toEqual({});
     }
+    for (const bad of [{ first_name: " " }, { surname: "" }, { dealership: "X" }, { email: "thabo@" }, { email: "a@b@c.org" },
+      { mobile: "123456789" }, { mobile: "082ABC5550142" }, { mobile: "+278255501" }, { referral_code: "a,b" }]) {
+      expect(Object.keys(requestProblems({ ...ok, ...bad }))).toEqual(Object.keys(bad));
+    }
+  });
+
+  it("requires explicit choices, names each error and preserves valid input on correction", async () => {
+    await render(<RequestAccessRedesign />);
+    expect(screen.getByTestId("ra-email").props.autoComplete).toBe("email");
+    expect(screen.queryByText("Enter your first name.")).toBeNull();
+    await fireEvent.changeText(screen.getByTestId("ra-email"), ok.email);
+    await fireEvent.press(screen.getByTestId("ra-send"));
+    expect(screen.getByText("Enter your first name.")).toBeTruthy();
+    expect(screen.getByText("Choose your province.")).toBeTruthy();
+    expect(screen.getByText("Choose your role.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("ra-first_name"), ok.first_name);
+    expect(screen.queryByText("Enter your first name.")).toBeNull();
+    expect(screen.getByTestId("ra-email").props.value).toBe(ok.email);
+    expect(mockApi).not.toHaveBeenCalled();
   });
 });
 
@@ -87,9 +106,9 @@ describe("An address the app doesn't have (#415)", () => {
     expect(mockRouter.push).toHaveBeenCalledWith("/support");
   });
 
-  it("the route list (expo-router's sitemap) is switched off in the app's settings", () => {
+  it("keeps the sitemap off and splits production web routes without changing native builds", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const plugins: unknown[] = require("../app.json").expo.plugins;
-    expect(plugins).toContainEqual(["expo-router", { sitemap: false }]);
+    expect(plugins).toContainEqual(["expo-router", { sitemap: false, asyncRoutes: { web: "production" } }]);
   });
 });

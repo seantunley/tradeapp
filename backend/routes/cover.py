@@ -339,15 +339,19 @@ def _plain_dashboard(browse):
                           and browse.f == cover_browse.Filters())
 
 
-async def _dashboard_window(current, tab, size):
+async def _dashboard_window(current, tab, size, *, reach=None):
     """The dashboard opens text-only detail lists. Worklist and Give Cover still use full cards."""
     from core.deals import feed_until
 
     scope = list(await dealership_scope(current) or [])
     ids, meta = await cover_browse.page(
-        db, current, tab, 0, size, scope, cover_browse.Browse(), since=None, saved=[], reach=[],
-        picks=None, learned=None, dashboard=True)
+        db, current, tab, 0, size, scope, cover_browse.Browse(), since=None, saved=[], reach=reach or [],
+        picks=None, learned=None, dashboard=True, totals=reach is not None)
     cars, extras = await _window_members(current, ids, tab, scope, dashboard=True)
+    if len(ids) != len(cars):
+        # Membership changed or ambiguous legacy records failed reauthorisation.
+        meta.pop("totals", None)
+        meta["truncated"] = True
     counts = await _standing_counts([s["id"] for s in cars]) if cars and tab == "waiting" else {}
     rows = []
     for car in cars:
@@ -582,14 +586,18 @@ async def _write_picks(user_id, *, settings=None, change=None):
 async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                  current: dict = Depends(require_pricing_agent), accept: str | None = Header(None),
                                  personal: bool = False, window: WindowSize = None,
+                                 totals: bool = False,
                                  start: WindowStart = 0, saved_only: bool = False, browse: BrowseOptions = None,
-                                 first_picture: bool = False, dashboard: bool = False):
+                                 first_picture: bool = False, dashboard: bool = False, queue_only: bool = False):
     """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
     With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap.
+    `totals=1` adds the eligible counts to a plain dashboard request.
     `visit=1` records a Give cover visit and returns the previous visit as `last_visit_at` (#211).
     `dashboard=1` with worklist and a plain first window returns only rows, truncation and version.
-
+    `queue_only=1` is read-only Previous / Next for a standalone car. It ignores all other options.
     """
+    if queue_only:
+        return await cover_queue(current, queue_only=True)
     version = await live_changes.read_version(current)
     reach = None
     learned = {}
@@ -613,7 +621,9 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
         result["learning"] = learning
     elif (dashboard and window and worklist and not start and not visit and not saved_only
           and not first_picture and _plain_dashboard(browse)):
-        result = await _dashboard_window(current, "waiting", window)
+        reach = await visible_dealerships(current) if totals else None
+        dealers = reach["$in"] if isinstance(reach, dict) else [reach] if reach else []
+        result = await _dashboard_window(current, "waiting", window, reach=dealers if totals else None)
     elif window:
         result = await _window(current, "waiting", window, start, visit=visit, saved_only=saved_only, browse=browse)
     else:
@@ -641,15 +651,19 @@ async def _available_cover_submissions(visit: bool, current: dict):
 
 async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
                       picks: Optional[dict] = None, learned: Optional[dict] = None, mark_redo: bool = False,
-                      version: str | None = None):
+                      version: str | None = None, queue_only: bool = False):
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     order = [("created_at", 1), ("id", 1)] if desk else [("created_at", -1)]
     query = _open_for_cover_query(my_dealerships)
+    # Previous / Next needs just the key and the fields for the final open_for_cover check.
+    fields = {"_id": 0, "id": 1, "created_at": 1, "submitted_at": 1, "priced_at": 1, "status": 1,
+              "retracted": 1, "resubmit_in_progress": 1, "deal.done": 1, "cover_relisted_at": 1,
+              "feed_days": 1} if queue_only else _LIST_FIELDS
     if picks is not None:
         subs = await cover_picks.ranked_window(db, query, _LIST_FIELDS, picks, learned, WAITING_CAP + 1, current["id"],
                                                scope=my_dealerships, version=version)
     else:
-        cursor = db.submissions.find(query, _LIST_FIELDS).sort(order)
+        cursor = db.submissions.find(query, fields).sort(order)
         subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
     truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
@@ -662,7 +676,7 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
             {"id": {"$in": [i for i in redo_ids if i not in seen]}, **_open_for_cover_query(my_dealerships)},
-            _LIST_FIELDS).to_list(len(redo_ids))
+            fields).to_list(len(redo_ids))
     subs = [s for s in subs if open_for_cover(s)]  # the query is this rule; this is its last word
     ids = [s["id"] for s in subs]
     # This agent's declines and covers on these cars only, so no separate cap can hide one.
@@ -674,6 +688,8 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     # Attach my own cover for each (if any) — so the UI can flip the
     # button to "Cover placed · R<amount>".
     offer_fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1}
+    if queue_only:
+        offer_fields = {"_id": 0, "submission_id": 1, "status": 1}
     if desk:
         offer_fields.update(agent_dealership_id=1, history=1, last_price_change=1, original_price_zar=1, declined_at=1)
     my_covers = await db.cover_offers.find(
@@ -700,7 +716,7 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
         if c:
-            if sid in declined_ids and not desk:
+            if sid in declined_ids and not desk and not queue_only:
                 # Auto-clear a lingering decline for a now-covered sub.
                 try:
                     await db.cover_declines.delete_one(
@@ -724,6 +740,8 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
         redo.sort(key=preference_order, reverse=True)
         filtered.sort(key=preference_order, reverse=True)
     visible = redo + filtered
+    if queue_only:
+        return {"ids": [s["id"] for s in visible]}
     cards = await _list_cards(visible)
     rows = [{**cards[s["id"]], "my_cover": covers_by_sub.get(s["id"])} for s in visible]
     if mark_redo:

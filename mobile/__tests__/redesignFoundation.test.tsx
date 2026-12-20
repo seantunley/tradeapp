@@ -90,6 +90,12 @@ describe("breakpoints and widths", () => {
 });
 
 describe("controls", () => {
+  it("keeps small phone actions at least 44 points tall", async () => {
+    await render(<><Btn small label="Export" testID="export" /><Btn kind="link" label="Edit" testID="edit" /></>);
+    expect(screen.getByTestId("export")).toHaveStyle({ minHeight: 44 });
+    expect(screen.getByTestId("edit")).toHaveStyle({ minHeight: 44, minWidth: 44 });
+  });
+
   it("a labelled field is named by its label and its error is announced (iOS/Android)", async () => {
     await render(<Labelled label="Mobile" error="Enter a 10-digit mobile number."><Field testID="mo" /></Labelled>);
     const field = screen.getByTestId("mo");
@@ -172,6 +178,7 @@ describe("Sheet", () => {
   it("shows its title and buttons, closes on Esc or the back button, and its veil is not a stop for screen readers", async () => {
     const onClose = jest.fn();
     await render(<Sheet open onClose={onClose} title="Decline this car?" testID="dlg" actions={<Btn label="Decline" testID="ok" />}>Text</Sheet>);
+    expect(screen.getByTestId("dlg-x")).toHaveStyle({ width: 44, height: 44 });
     expect(screen.getByText("Decline this car?")).toBeTruthy();
     expect(screen.getByTestId("ok")).toBeTruthy();
     // The veil closes it on a tap but is outside the dialog's modal part: screen readers never reach it.
