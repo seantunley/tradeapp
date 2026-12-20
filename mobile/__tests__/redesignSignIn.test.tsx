@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import { Platform } from "react-native";
 
+import { heading } from "@/src/redesign/fonts";
 import { SignInRedesign } from "@/src/redesign/auth/SignInRedesign";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -48,6 +49,11 @@ describe("redesigned sign-in", () => {
     Platform.OS = "web";
     (globalThis as any).window = globalThis;
     (globalThis as any).PublicKeyCredential = function PublicKeyCredential() {};
+  });
+
+  test("display text has a web fallback even before the font stylesheet mounts", () => {
+    expect(heading(700).fontFamily).toBe('Antonio_700Bold, "Arial Narrow", sans-serif');
+    expect(heading(600).fontFamily).toContain("sans-serif");
   });
 
   test("the web form accepts input before fonts finish loading", async () => {

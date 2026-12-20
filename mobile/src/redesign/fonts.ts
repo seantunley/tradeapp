@@ -26,15 +26,21 @@ export const body = (weight: Weight = 400): TextStyle => Platform.OS === "web" ?
   fontFamily: weight >= 700 ? "SchibstedGrotesk_700Bold" : weight === 600 ? "SchibstedGrotesk_600SemiBold" : weight === 500 ? "SchibstedGrotesk_500Medium" : "SchibstedGrotesk_400Regular",
 });
 
+// Keep headings and identifiers sans-serif while the web fonts load or their stylesheet is absent.
+function displayFamily(weight: Weight) {
+  const face = weight >= 700 ? "Antonio_700Bold" : weight >= 600 ? "Antonio_600SemiBold" : "Antonio_400Regular";
+  return Platform.OS === "web" ? `${face}, "Arial Narrow", sans-serif` : face;
+}
+
 /** Antonio, uppercase, with tabular figures (The Caps Are for Cars and Money Rule). */
 export const heading = (weight: Weight = 600): TextStyle => ({
-  fontFamily: weight >= 700 ? "Antonio_700Bold" : weight >= 600 ? "Antonio_600SemiBold" : "Antonio_400Regular",
+  fontFamily: displayFamily(weight),
   textTransform: "uppercase",
   fontVariant: ["tabular-nums"],
 });
 
 /** VIN, registration, engine number and references: Antonio tracked 0.06em (`.kv dd.mono`), size from the caller. */
-export const mono: TextStyle = { fontFamily: "Antonio_600SemiBold", letterSpacing: 1, fontVariant: ["tabular-nums"] };
+export const mono: TextStyle = { fontFamily: displayFamily(600), letterSpacing: 1, fontVariant: ["tabular-nums"] };
 
 /** Every number that can change. */
 export const tabular: TextStyle = { fontVariant: ["tabular-nums"] };
