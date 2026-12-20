@@ -28,13 +28,12 @@ import { C, LAYOUT, useDesk } from "./tokens";
  * (`.brand .logo img`, 40px).
  */
 export function Logo({ height }: { height: 26 | 22 | 40 }) {
-  // Owner, 8 Dec 2026 (green logo): bigger. The mark's height: 36 in the 56 desktop bar, 32 in the phone bar, and on
-  // the sign-in photo 84 on desktop, 64 on a phone; the name beside it, never the tagline (the headline says it).
+  // The phone header uses the full lockup. Desktop and sign-in keep the compact logo.
   const desk = useDesk();
   const mark = height === 26 ? 36 : height === 40 ? (desk ? 84 : 64) : 32;
   return (
     <View style={{ paddingVertical: 4 }} accessibilityLabel="TradeApp">
-      <Wordmark height={mark} tone="onDark" tagline={false} />
+      <Wordmark height={mark} tone="onDark" tagline={height === 22} />
     </View>
   );
 }
