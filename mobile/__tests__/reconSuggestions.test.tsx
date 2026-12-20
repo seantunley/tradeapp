@@ -136,6 +136,38 @@ it("preserves reviewed costs and keeps external price research separate from pol
   expect(screen.getByText(/Recon estimate.*R 6 350/)).toBeTruthy();
 });
 
+it("automatically searches after edits settle, polls without repurchasing and allows dealership-only prices", async () => {
+  const ready = { ...offer, research: "review", lines: [{ ...repair, market: true, provisional: true,
+    source: "Market average", amount: 4750 }] };
+  mockFetch.mockResolvedValueOnce({ ...offer, search_required: true })
+    .mockResolvedValueOnce({ ...offer, research: "pending" }).mockResolvedValueOnce(ready)
+    .mockResolvedValueOnce({ ...offer, research: "local" });
+  await render(<Inspection review initial={[fender]} />);
+  await advance(1600);
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId("use-estimate-" + fender.panel)).toBeNull();
+  await advance(2200);
+  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(["/api/recon/estimate", "/api/recon/research", "/api/recon/estimate"]);
+  expect(screen.getByText("Provisional market average · 3 prices")).toBeTruthy();
+  expect(screen.getByText("R 4 750")).toBeTruthy();
+  expect(screen.queryByTestId("recon-panel-" + fender.panel)).toBeNull();
+  await press("recon-basis");
+  await fireEvent.press(screen.getByText("Dealership only"));
+  await advance(5000);
+  expect(JSON.parse(mockFetch.mock.calls[3][1].body as string).vehicle.pricing).toBe("local");
+  expect(mockFetch).toHaveBeenCalledTimes(4);
+  expect(screen.queryByText("R 4 750")).toBeNull();
+});
+
+it("cancels a scheduled search when the user opts out", async () => {
+  mockFetch.mockResolvedValue({ ...offer, search_required: true });
+  const view = await render(<Inspection />);
+  await advance();
+  await view.rerender(<Inspection enabled={false} />);
+  await advance(5000);
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+});
+
 it("drops a late estimate when the dealership changes and retains a manual route on error", async () => {
   let finish!: (v: unknown) => void;
   mockFetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockRejectedValueOnce(new Error("private"));

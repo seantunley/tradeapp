@@ -93,7 +93,7 @@ function RateCard({ book, open }: { book: Rates; open: (e: Editor) => void }) {
       <Text style={[p.label, p.grow]}>{book.rates.length} {book.rates.length === 1 ? "rate" : "rates"}</Text>
       <Btn label="Add rate" icon="plus" testID="cost-add" kind="primary" small onPress={() => open({ book })} />
     </View>
-    <Text style={p.small}>Save a fixed price or a range for one repair. Only your dealership’s rates from the last 365 days guide its estimates.</Text>
+    <Text style={p.small}>Optional rates apply when a market average is missing or the dealer chooses Dealership only. Prices expire after 365 days.</Text>
     <List rows={book.rates} label="Search repairs, vehicles or suppliers" identify={describe} draw={r => {
       const specs = [r.year, r.make, r.model, r.derivative, r.province, r.paint, r.parts, r.tyre_size].filter(Boolean).join(" · ");
       const title = [book.operations[r.operation], r.panel && book.panels[r.panel]].filter(Boolean).join(" · ");

@@ -43,7 +43,7 @@ export function useReconPreference() {
   const dealershipId = user?.role === "dealer" && acting !== "all" && user.active !== false
     ? acting || user.dealership_id || user.dealership?.id || null : null;
   const key = user?.id && dealershipId
-    ? "tradeapp.recon.suggestions.v1:" + encodeURIComponent(user.id) + ":" + encodeURIComponent(dealershipId) : "";
+    ? "tradeapp.recon.suggestions.v2:" + encodeURIComponent(user.id) + ":" + encodeURIComponent(dealershipId) : "";
   const get = useCallback(() => states.get(key), [key]);
   const state = useSyncExternalStore(subscribe, get, get);
   useEffect(() => { if (key) void read(key); }, [key]);
@@ -60,7 +60,7 @@ export function ReconPreference() {
       <Toggle label="Suggest recon costs" testID="recon-enabled" value={enabled}
         disabled={!ready || saving} onChange={select} />
     </View>
-    <Text style={p.meta}>Show price ranges for repairs you mark. Only costs you accept count towards recon. Applies to this dealership on this device.</Text>
+    <Text style={p.meta}>Automatically search for local prices using vehicle details and marked repairs. External searches exclude photos, private notes and the VIN. Only accepted costs count. Applies to this dealership on this device.</Text>
     {error ? <Text accessibilityRole="alert" style={[p.meta, { color: C.amber }]}>
       Couldn’t save this setting. Suggestions are off for this session. Check the setting when you return.
     </Text> : null}

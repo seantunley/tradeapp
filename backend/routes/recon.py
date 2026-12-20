@@ -25,6 +25,7 @@ class StrictInput(BaseModel):
 
 
 class Vehicle(StrictInput):
+    pricing: Literal["market", "local"] = "market"
     make: str = Field(min_length=1, max_length=80)
     model: str = Field(min_length=1, max_length=120)
     derivative: str | None = Field(None, max_length=160)
@@ -110,29 +111,29 @@ async def calculate(data, identity, request=False):
     operations = sorted({op for _, op in repairs if op})
     rows = await evidence(current["dealership_id"], operations, car) if operations else []
     today = datetime.now(SAST).date()
-    lines = [quote(car, panel, op, rows, [], today) for panel, op in repairs]
     lookup = {}
     keys = {}
-    for line in lines:
-        op, panel = line["operation"], line["panel"]
-        if not op or line["amount"] or (op == "tyre_replace" and not vehicle.tyre_size):
+    for panel, op in repairs:
+        if not op or (op == "tyre_replace" and not vehicle.tyre_size):
             continue
-        if op.endswith("_replace") and op != "tyre_replace":
-            key, label = f"{op}:{panel}", f"{OPERATIONS[op]} - {panel_name(panel)}"
-        else:
+        if op.startswith(("tyre_", "rim_refinish", "detail_")):
             key, label = op, OPERATIONS[op]
+        else:
+            # Include the part in the search. A door and a bonnet need different quantities of paint.
+            part = panel if op.endswith("_replace") else panel.removeprefix("left_").removeprefix("right_")
+            key, label = f"{op}:{part}", f"{OPERATIONS[op]} - {panel_name(part)}"
         lookup[key] = label
         keys[panel] = key
     # Empty requests can still fetch vehicle-specific inspection advice.
-    research = await recon_research.lookup(current, car, lookup, request=request)
-    for i, (panel, op) in enumerate(repairs):
-        if panel not in keys:
-            continue
-        approved = [{**r, "operation": op} for r in research["rows"] if r["operation"] == keys[panel]]
-        if approved:
-            lines[i] = quote(car, panel, op, [], approved, today)
+    research = (await recon_research.lookup(current, car, lookup, request=request)
+                if vehicle.pricing == "market" else {"rows": [], "checks": [], "status": "local"})
+    lines = []
+    for panel, op in repairs:
+        market = [{**r, "operation": op} for r in research["rows"] if r["operation"] == keys.get(panel)]
+        lines.append(quote(car, panel, op, rows, market, today))
     return {"lines": lines, "repairer": repairer, "checks": list(dict.fromkeys(
         reminders(vehicle, data.marks) + research["checks"])), "research": research["status"],
+        "search_required": bool(lookup) and research["status"] == "available",
         "photo_available": recon_research.enabled()}
 
 

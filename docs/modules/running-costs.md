@@ -2,7 +2,7 @@
 
 ## Recon usage (#1414, in review)
 
-The [usage counters](../../backend/core/running_costs/tokens.py) separate `recon_research` from `recon_photo`. The owner’s current and production estimates add USD 0.01 per counted web search to research token costs. This is a planning rate in source. Check missing usage and compare with provider billing before relying on totals. Opening an estimate only reads local and cached evidence. See [recon estimates](recon-estimates.md).
+The [usage counters](../../backend/core/running_costs/tokens.py) separate `recon_research` from `recon_photo`. The owner’s current and production estimates add USD 0.01 per counted web search to research token costs. This is a planning rate in source. Check missing usage and compare with provider billing before relying on totals. The estimate endpoint only reads local and cached evidence. An opted-in inspection can automatically initiate paid research for missing repair prices. See [recon estimates](recon-estimates.md).
 
 ## Identity and scope
 

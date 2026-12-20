@@ -6,6 +6,7 @@ import { panelConditions, type MarkedPanel } from "./options";
 import type { SubmitVehicleVM } from "./useSubmitVehicle";
 
 type Basis = {
+  pricing?: "local";
   paint?: "standard" | "metallic" | "pearl";
   parts?: "original" | "alternative";
   repairer?: "approved" | "independent";
@@ -13,6 +14,7 @@ type Basis = {
 };
 type Work = Record<string, { states: string; operation: string }>;
 export type CostLine = {
+  market?: boolean; provisional?: boolean;
   panel: string; operation: string | null; label: string; samples: number;
   low: number | null; high: number | null; amount: number | null;
   source: string; as_of: string | null; confidence: string; reason: string;
@@ -20,7 +22,8 @@ export type CostLine = {
 };
 type Estimate = {
   lines: CostLine[]; repairer: string; checks: string[]; photo_available?: boolean;
-  research: "unavailable" | "available" | "pending" | "review" | "ready" | "empty";
+  search_required?: boolean;
+  research: "unavailable" | "available" | "pending" | "review" | "ready" | "empty" | "local";
 };
 type Result = { key: string; data?: Estimate; error?: boolean; busy?: boolean };
 
@@ -72,6 +75,7 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
     if (!body) return;
     let timer: ReturnType<typeof setTimeout>;
     let tries = 0;
+    let batches = 0;
     let sending = false;
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && authGeneration() === generation && formEpoch?.current === epoch;
@@ -90,10 +94,12 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
         });
         if (!current()) return;
         if (!Array.isArray(data?.lines) || !Array.isArray(data.checks)) throw new Error("Missing recon result");
-        const retry = data.research === "pending" && tries++ < 6;
-        setResult({ key, data, busy: retry });
-        // Only the explicit dealer action can request research. Polling reads saved results.
+        const retry = data.research === "pending" && tries++ < 9;
+        // Wait for editing to settle. Only claim missing repair work, never photos or checks alone.
+        const search = !research && data.search_required && data.research === "available" && batches < 3;
+        setResult({ key, data, busy: retry || !!search });
         if (retry) timer = setTimeout(() => void load(false, true), Math.min(10000, 2000 * tries));
+        else if (search) timer = setTimeout(() => { batches++; void load(true); }, 1200);
       } catch {
         if (current()) setResult(prev => ({ key, error: true, data: prev?.key === key ? prev.data : undefined }));
       } finally { sending = false; }
@@ -104,7 +110,11 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
   }, [body, dealership, epoch, formEpoch, generation, key]);
 
   const answer = result?.key === key && active ? result : null;
-  const available = answer?.data?.lines.filter(line => marks.some(mark => mark.panel === line.panel)) ?? [];
+  const waiting = answer?.busy && (answer.data?.search_required || answer.data?.research === "pending");
+  // Avoid offering a fallback that could change under the dealer's finger as the search finishes.
+  const available = answer?.data?.lines.filter(line => marks.some(mark => mark.panel === line.panel))
+    .map(line => waiting && line.operation && !line.market && (line.operation !== "tyre_replace" || basis.tyre_size?.trim())
+      ? { ...line, amount: null, reason: "Checking market prices…" } : line) ?? [];
   const committedKey = useRef("");
   useLayoutEffect(() => {
     committedKey.current = key;

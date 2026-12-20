@@ -19,6 +19,14 @@ const band = (low: number, high: number) => low === high ? rand(low) : rand(low)
 function Basis({ quote }: { quote: ReconSuggestions }) {
   const { basis, change } = quote;
   return <View style={s.group}>
+    <Text style={s.body}>Pricing</Text>
+    <View style={s.row}>
+      <Btn small label="Market first" style={s.button} on={!basis.pricing}
+        onPress={() => change({ pricing: undefined })} />
+      <Btn small label="Dealership only" style={s.button} on={basis.pricing === "local"}
+        onPress={() => change({ pricing: "local" })} />
+    </View>
+    <Text style={s.hint}>Market first searches for local repair prices automatically. Dealership only uses saved rates, invoices and quotes.</Text>
     <Text style={s.body}>Repairer</Text>
     <View style={s.row}>
       {(["approved", "independent"] as const).map(value =>
@@ -53,18 +61,19 @@ function Actions({ quote }: { quote: ReconSuggestions }) {
     <Btn label="Retry" small style={s.button} onPress={quote.read} />
   </View>;
   if (busy) return <Text accessibilityLiveRegion="polite" style={s.hint}>
-    {data ? "Looking for prices. Continue your inspection." : "Checking recon rates…"}
+    {data ? "Checking market prices. Continue your inspection." : "Checking recon costs…"}
   </Text>;
   if (data?.research === "pending") return <View style={s.row}>
     <Text style={s.hint}>Research is still in progress.</Text>
     <Btn label="Check results" small style={s.button} onPress={quote.read} />
   </View>;
-  if (data?.research === "review") return <Text style={s.hint}>New prices are awaiting review.</Text>;
-  if (data?.research === "empty") return <Text style={s.hint}>No comparable prices found. Enter your own costs.</Text>;
+  if (data?.research === "review") return <Text style={s.hint}>Some sources are awaiting review. Confirm provisional prices with a workshop.</Text>;
+  if (data?.research === "empty") return <Text style={s.hint}>No matching market prices found. Use available dealership costs or enter a quote.</Text>;
+  if (data?.research === "unavailable" && quote.marks.length) return <Text style={s.hint}>Market search unavailable. Using dealership costs where available.</Text>;
   if (data?.research !== "available") return null;
   return <View style={s.group}>
     <Text style={s.hint}>Research shares vehicle specifications and marked repairs externally. Photos and private notes stay out of this search.</Text>
-    <Btn small label={data.lines.some(line => line.operation && !priced(line)) ? "Research prices" : "Research this model"}
+    <Btn small label={data.search_required ? "Search remaining prices" : "Research this vehicle"}
       style={s.button} testID="recon-research" onPress={quote.research} />
   </View>;
 }
@@ -82,6 +91,9 @@ function Estimate({ quote, line, review = false }: { quote: ReconSuggestions; li
       {hasPrice ? <Text style={s.price}>{rand(line.amount)}</Text> : null}
     </View>
     {hasPrice ? <Text style={s.hint}>{band(line.low, line.high)} · {initialCap(line.confidence)} confidence</Text> : null}
+    {hasPrice ? <Text style={s.hint}>{line.market
+      ? (line.provisional ? "Provisional market average" : "Market average") + " · " + line.samples + " prices"
+      : line.source}</Text> : null}
     {!hasPrice || details ? <View style={s.group}>
       {line.reason ? <Text style={s.hint}>{line.reason}</Text> : null}
       {hasPrice ? <Text style={s.hint}>{[initialCap(line.source), line.samples + (line.samples === 1 ? " price" : " prices"),

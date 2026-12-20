@@ -26,7 +26,7 @@ The governance check is staged in PR #795, not a claim that mandatory repository
 
 ## Technical library
 
-- The [recon estimates and actual repair costs module](../modules/recon-estimates.md) covers optional inspection pricing, reviewed research and manager invoice reconciliation on the #1414 feature branch.
+- The [recon estimates and actual repair costs module](../modules/recon-estimates.md) covers optional inspection pricing, automatic market averages and manager invoice reconciliation on the #1414 feature branch.
 - [Neon live database catalog — 2026-12-09](neon-live-catalog-2026-12-09.md)
 - [Cloudflare live Worker and R2 configuration — 2026-12-09](cloudflare-live-configuration-2026-12-09.md)
 

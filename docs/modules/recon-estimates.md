@@ -13,11 +13,12 @@ flowchart TD
   A["Inspection form"] --> B["Dealer estimate API"]
   B --> C["Repair matching and pricing"]
   C --> D["Dealership rates and eligible invoices"]
-  C --> E["Reviewed market evidence"]
+  C --> E["Comparable market prices"]
   F["Manager cost editor"] --> D
-  A --> G["Optional research request"]
+  A --> G["Automatic search after opt-in"]
   G --> H["Development search service"]
   H --> I["Administrator review"]
+  H -->|Two or more comparable sites| E
   I --> E
 ```
 
@@ -29,11 +30,12 @@ sequenceDiagram
   participant A as Recon API
   participant S as Document store
   participant R as Reviewer
-  D->>A: Request missing prices
+  D->>A: Mark repairs with market pricing enabled
   A->>S: Claim scoped work under dealer lock
   A-->>D: Return current lines and status
   A->>A: Search outside transaction
   A->>S: Save evidence for current claim
+  A-->>D: Return provisional average on poll when corroborated
   R->>A: Review sources and submit decision
   A->>S: Check revision and record decision with event
   D->>A: Refresh estimate
@@ -51,11 +53,15 @@ sequenceDiagram
 
 ### Price selection
 
-Use the first eligible source in order of dealership rate, comparable completed invoices, verified supplier quote, then staff-approved market evidence. Match the repairer tier and relevant vehicle, part, paint, province and tyre attributes. Replacement parts require closer matching than comparable bodywork. Ignore future dates and local prices older than 365 days.
+Market first uses the existing inspection provider to search for dated South African fitted prices, even if a dealership rate exists. After initial opt-in, the client checks cached evidence and schedules missing work after a further 1.2 seconds without edits. It holds back local fallback prices until the search finishes or polling stops. Dealership only skips external research for that vehicle. A mark without a repair operation never starts a search by itself.
+
+Use at most one price per site, up to four sites. Each source must appear in the completed search and quote a price no older than 180 days. For ranges use the midpoint. Exclude midpoints outside half to twice the median, require at least two remaining and decline an average if the highest exceeds twice the lowest. Show their arithmetic mean rounded to whole rand, range, count and latest date. Prices of R2 200, R2 400 and R3 500 give a provisional R2 700. Staff rejection removes the evidence from future estimates without changing accepted amounts.
+
+Without a comparable market average, try a dealership rate, completed invoices, a verified supplier quote and finally a single staff-approved market price when available. Match the repairer tier and relevant vehicle, part, paint, province and tyre attributes. Replacement parts require closer matching than comparable bodywork. Ignore future dates and local prices older than 365 days.
 
 Within the most specific matching rate group, prefer the last 90 days. For invoices, use that shorter window when it supplies at least three samples. Broader matches need at least three retained invoices. With five or more observations, exclude midpoints farther from the median than the larger of three median absolute deviations or 30% of the median.
 
-The suggestion is the median of retained midpoints, rounded half up to whole rand. The arithmetic mean is a separate benchmark. For example, three eligible invoices of R900, R1 000 and R1 400 yield a R1 000 suggestion and a R1 100 average. The range spans retained endpoints. Wide ranges, old evidence and weak invoice matches lower confidence. A reviewed market range always has low confidence. Missing evidence yields a null amount.
+Local suggestions use the median of retained midpoints, rounded half up to whole rand. The invoice mean is a separate benchmark, including alongside a market average. For example, three eligible invoices of R900, R1 000 and R1 400 yield a R1 000 local suggestion and a R1 100 average. The range spans retained endpoints. Wide ranges, old evidence and weak invoice matches lower confidence. Market estimates always have low confidence. Missing evidence yields a null amount.
 
 ## Data model
 
@@ -73,7 +79,7 @@ Paths below include the API prefix. Requests require authentication and the appr
 | Method and path | Contract |
 | --- | --- |
 | POST `/api/recon/estimate` | Send `vehicle` with make and model and up to 80 distinct `marks`. Each mark specifies a panel, 1–16 valid states and optional work. Returns lines, repairer, checks, research status and photo availability. |
-| POST `/api/recon/research` | Same body. Explicitly request work for missing evidence. An empty mark list can request model-specific checks. |
+| POST `/api/recon/research` | Same body. Claim missing work automatically when the estimate returns `search_required`. Set `vehicle.pricing` to `local` to disable research. With no marked work a manual request can ask for vehicle checks. |
 | POST `/api/recon/photo` | Send `panel` and `image`. Returns a hint for the dealer to verify. |
 | GET, POST `/api/recon/rates` | Managers list or add prices in whole rand. A supplier quote needs a supplier and reference. |
 | PUT, DELETE `/api/recon/rates/{rate_id}` | Managers replace or retire a rate using its revision. |
@@ -91,7 +97,7 @@ Local pricing requires no external credentials. [Research](../../backend/service
 
 ## Security and privacy
 
-The manager write path rechecks authority under the dealership lock. The research path sends selected vehicle attributes, a mileage band and requested work. It excludes invoice references, dealer contacts, registration and VIN fields. Staff check dated HTTPS South African sources against the actual work and fitted price, including labour and VAT. Only approved price ranges and predefined check text reach dealer estimates.
+The manager write path rechecks authority under the dealership lock. The research path sends selected vehicle attributes, a mileage band and requested work. It excludes invoice references, dealer contacts, registration and VIN fields. Staff check dated HTTPS South African sources against the actual work and fitted price, including labour and VAT. Only multi-site averages may appear provisionally. Individual prices and predefined checks require approval. Source links stay in the staff queue.
 
 An explicit [photo hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) uses a copy of a panel photo. The server decodes a bounded static image and produces a JPEG up to 1 024 pixels on its longest side. The hint cache stores no photo. Gallery upload rules and Ava remain independent.
 
@@ -99,7 +105,7 @@ An explicit [photo hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) us
 
 Rate storage is capped at 300 active rows per dealership. Invoice matching samples up to 64 exact and 64 comparable records, deduplicates them and checks submission status in a batch. The rolling 365-day summary considers up to 2 000 actuals and signals truncation. Reopened, withdrawn or revised submissions cannot supply stale observations.
 
-One explicit research request claims up to eight missing items including checks. Research times out at 60 seconds and photo analysis at 45 seconds. Hints cache for one day. Live throughput and latency remain unmeasured.
+One research request claims up to eight missing items including checks. The client schedules at most three batches per stable request and offers a manual continuation. Each batch polls at most nine times. Research times out at 60 seconds and photo analysis at 45 seconds. Hints cache for one day. Live throughput and latency remain unmeasured.
 
 ## Reliability and failure
 

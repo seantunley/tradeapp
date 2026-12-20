@@ -137,7 +137,7 @@ function Queue({ generation }: { generation: number }) {
   const approve = decision?.action === "approve";
   const checks = decision?.item.operation === "checks";
   return <AdminPage scroll testID="recon-review">
-    <PageHeader title="Recon review" description="Check each source for the correct vehicle, region, date and repairer before releasing suggestions to the requesting dealership."
+    <PageHeader title="Recon review" description="Check vehicle, region, date and repairer. Dealers may already see a provisional average from multiple sites."
       actions={<>
         {query.offset > 0 && <Button label="Previous" disabled={loading || busy} onPress={() => open(query.offset - LIMIT)} />}
         <Button label="Refresh" icon={RefreshCw} disabled={loading || busy} onPress={() => open(0)} />
@@ -153,7 +153,7 @@ function Queue({ generation }: { generation: number }) {
       </View>}
     {decision && <ActionDialog visible title={approve ? "Approve this evidence?" : "Reject this evidence?"}
       message={[name(decision.item.vehicle), decision.item.label, !checks && range(decision.item)].filter(Boolean).join(" · ")}
-      note={!approve ? "The dealership will not receive this evidence." : checks
+      note={!approve ? "Exclude this evidence from future estimates. Accepted costs stay unchanged." : checks
         ? "Confirm that the cited sources support each suggested check for this vehicle."
         : "Confirm comparable South African fitted prices including VAT, labour and the correct parts and repair scope."}
       confirmLabel={approve ? "Confirm approval" : "Confirm rejection"} generation={generation}

@@ -6,7 +6,7 @@
 
 ## Recon research review (#1414, in review)
 
-Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. Refresh after a conflict. A decision records a governance event. The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
+Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. Runtime and failure domains
 

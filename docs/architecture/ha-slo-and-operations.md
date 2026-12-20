@@ -5,7 +5,7 @@ No figure is promised to anyone until it has been measured in drills under agree
 
 ## When recon lookup is unavailable (#1414, in review)
 
-Dealers can continue entering costs manually during an external outage. Check the local estimate route first. A pending lookup holds a two-minute claim. Failed lookups cool down for five minutes. A result awaiting review needs an administrator decision, so repeatedly pressing the research button will not resolve it. See [recon estimates](../modules/recon-estimates.md).
+Dealers can continue entering costs manually during an external outage. Check the local estimate route first. A pending lookup holds a two-minute claim. Failed lookups cool down for five minutes. Two or more corroborating sites can supply a provisional average during review. Single prices and vehicle checks wait for an administrator decision. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. How availability is measured
 

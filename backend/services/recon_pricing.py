@@ -190,7 +190,7 @@ def quote(car, panel, op, evidence, research, today: date):
         match = _match(row, car, panel, op)
         if match is not None:
             grouped.setdefault((row["source"], *match), []).append(row)
-    # An explicit dealership rate still wins. Show the actual-cost benchmark alongside it.
+    # Keep actual workshop costs separate from advertised prices.
     history = None
     tiers = sorted(((score, label, rows) for (kind, score, label), rows in grouped.items() if kind == "invoice"), reverse=True)
     for score, basis, invoices in tiers:
@@ -200,6 +200,25 @@ def quote(car, panel, op, evidence, research, today: date):
             continue
         history = {**prices, "basis": basis, "score": score}
         break
+    benchmark = ""
+    if history:
+        count = history["samples"]
+        avg = f'{history["average"]:,}'.replace(",", " ")
+        benchmark = f' Average R {avg} across {count} invoice {"line" if count == 1 else "lines"} · {history["basis"]}.'
+    scope = " Includes diagnosis only. Repair costs are unknown." if op == "diagnose" else ""
+    market = [r for r in research if r.get("operation") == op and 0 < r["low"] <= r["high"] <= 10_000_000]
+    if len(market) >= 2:
+        # One vote per site. Do not average wildly different work or a lone remaining observation.
+        centre = median(r["low"] + r["high"] for r in market)
+        comparable = [r for r in market if centre / 2 <= r["low"] + r["high"] <= centre * 2]
+        mids = [r["low"] + r["high"] for r in comparable]
+        if len(mids) >= 2 and max(mids) <= 2 * min(mids):
+            prices = _range(comparable)
+            provisional = any(r.get("provisional") for r in comparable)
+            reason = "Average of local prices, using the midpoint of each range. Confirm with the workshop."
+            return {**result, **prices, "amount": prices["average"], "confidence": "Low",
+                    "market": True, "provisional": provisional, "source": "Market average",
+                    "reason": reason + benchmark + scope}
     for source, name in (("dealer", "Dealership rate"), ("invoice", "Workshop invoices"), ("supplier", "Verified price")):
         if source == "invoice":
             if history is None:
@@ -220,18 +239,11 @@ def quote(car, panel, op, evidence, research, today: date):
         reason = "Midpoint of the matching range." if prices["samples"] == 1 else "Median of comparable prices."
         if source == "invoice":
             reason = "Typical workshop cost from completed repairs."
-        if history:
-            count = history["samples"]
-            avg = f'{history["average"]:,}'.replace(",", " ")
-            reason += f' Average R {avg} across {count} invoice {"line" if count == 1 else "lines"} · {history["basis"]}.'
+        reason += benchmark
         if not recent:
             reason += " Older than 90 days. Confirm with the workshop."
-        if op == "diagnose":
-            reason += " Includes diagnosis only. Repair costs are unknown."
-        return {**result, **prices, "source": name, "confidence": confidence, "reason": reason}
-    # Research is already scoped to the exact vehicle, region, tier and operation.
-    rows = [r for r in research if r.get("operation") == op and 0 < r["low"] <= r["high"] <= 10_000_000]
-    if rows:
-        return {**result, **_range(rows), "confidence": "Low", "source": "Reviewed market range",
-                "reason": "Indicative local pricing. Confirm the scope and cost with a workshop."}
-    return {**result, "reason": "No comparable price available. Add a cost manually or request pricing."}
+        return {**result, **prices, "source": name, "confidence": confidence, "reason": reason + scope}
+    if len(market) == 1 and not market[0].get("provisional"):
+        return {**result, **_range(market), "confidence": "Low", "source": "Reviewed market range",
+                "reason": "One reviewed price. Confirm the scope and cost with a workshop." + scope}
+    return {**result, "reason": "No comparable price available. Enter a workshop cost manually." + scope}

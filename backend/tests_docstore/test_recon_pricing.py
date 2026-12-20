@@ -74,6 +74,19 @@ def test_tyre_fitting_per_unit_and_review_only_research():
     assert line["confidence"] == "Low" and line["amount"] == 2500
 
 
+def test_market_mean_takes_priority_but_keeps_invoices_and_local_fallback():
+    local = [price(1600, source="dealer"), price(1900)]
+    market = [price(2000, high=2400, provisional=True), price(2400, provisional=True),
+              price(3500, provisional=True), price(99000, provisional=True)]
+    line = quote(CAR, PANEL, "body_repair", local, market, TODAY)
+    assert line["market"] and line["provisional"]
+    assert (line["amount"], line["low"], line["high"], line["samples"]) == (2700, 2000, 3500, 3)
+    assert "1 900" in line["reason"]
+    for sparse in ([], market[:1], market[2:]):
+        assert quote(CAR, PANEL, "body_repair", local, sparse, TODAY)["amount"] == 1600
+        assert quote(CAR, PANEL, "body_repair", [], sparse, TODAY)["amount"] is None
+
+
 def test_research_search_fees_are_counted_once():
     now = datetime.now(SAST)
     book = dict(month=now.strftime("%Y-%m"), start=TODAY.isoformat(), groups={})

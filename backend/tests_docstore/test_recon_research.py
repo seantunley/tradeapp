@@ -151,6 +151,50 @@ def test_concurrent_requests_and_admin_review_are_scoped(monkeypatch):
 
 
 @database
+def test_automatic_market_average_needs_distinct_sites_and_respects_rejection(monkeypatch):
+    async def scenario(db):
+        from routes import recon
+        await setup(monkeypatch, db)
+        monkeypatch.setattr(recon, "evidence", local)
+        calls = []
+
+        async def fetch(user, dealer, purpose, payload):
+            calls.append(json.loads(payload["input"]))
+            assert "body_spray:bonnet" in calls[-1]["operations"]
+            sources = [SOURCE, "https://www.example.co.za/work", "https://alternate.co.za/work"]
+            result = output(*(dict(PRICE, operation="body_spray:bonnet", url=url, low=v, high=v)
+                              for url, v in zip(sources, [2400, 9999, 3200])), REMINDER)
+            result[0]["action"]["sources"] = [{"type": "url", "url": u} for u in sources]
+            return result
+        monkeypatch.setattr(rr, "_provider", fetch)
+        data = recon.Estimate(vehicle={k: v for k, v in CAR.items() if k != "province"},
+                              marks=[{"panel": "bonnet", "states": ["Scratches"]}])
+        identity = USER, "Gauteng"
+        before = await recon.calculate(data, identity)
+        assert before["search_required"] and before["lines"][0]["amount"] == 1300 and not calls
+        assert (await recon.calculate(data, identity, request=True))["research"] == "pending"
+        await asyncio.gather(*rr._background)
+        for request in (False, True):
+            result = await recon.calculate(data, identity, request=request)
+            line, = result["lines"]
+            assert line["amount"] == 2800 and line["samples"] == 2 and line["provisional"]
+            assert SOURCE not in str(result) and rr.CHECKS["belt"] not in result["checks"]
+            assert not result["search_required"]
+        data.vehicle.pricing = "local"
+        assert (await recon.calculate(data, identity, request=True))["lines"][0]["amount"] == 1300
+        data.vehicle.pricing = "market"
+        item = next(i for i in (await rr.queue(Response(), 20, 0, ADMIN))["rows"] if i["operation"] != "checks")
+        await rr.review(item["id"], rr.Decision(decision="reject", revision=item["revision"]), ADMIN)
+        assert (await recon.calculate(data, identity))["lines"][0]["amount"] == 1300
+        assert len(calls) == 1
+
+    async def local(*args):
+        return [dict(source="dealer", as_of=TODAY.isoformat(), low=1300, high=1300,
+                     repairer="independent", operation="body_spray")]
+    run(scenario)
+
+
+@database
 def test_large_batch_needs_explicit_follow_up_and_failure_cools_down(monkeypatch):
     async def scenario(db):
         await setup(monkeypatch, db)
