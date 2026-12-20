@@ -1,5 +1,6 @@
 """Portable, deterministic Expo release. Only public static files enter either tree."""
 import hashlib
+from html.parser import HTMLParser
 import io
 import json
 from pathlib import Path
@@ -13,7 +14,9 @@ ALTERNATE = "https://tradeapp-api-development.up.railway.app"
 LIMIT = 120 * 1024 * 1024
 EXT = set("html js css json webmanifest wasm mp4 vtt wav jpg jpeg png ico svg webp avif gif txt ttf otf woff woff2 xml".split())
 HASHED = re.compile(r"^_expo/static/(?:[\w-]+/)*[\w-]+-([0-9a-f]{32})\.js$")
-ENTRY = re.compile(rb'/_expo/static/js/web/entry-[0-9a-f]{32}\.js')
+ROUTE = re.compile(r"_expo/static/js/web/(\[id\]|\+not-found)-([0-9a-f]{32})\.js")
+BOOT = re.compile(r"/_expo/static/js/web/(entry|__common|__expo-metro-runtime)-[0-9a-f]{32}\.js")
+CHUNK_URL = re.compile(rb"/(_expo/static/js/web/[\w+\[\]-]+-[0-9a-f]{32}\.js)")
 RELEASE = re.compile(r"[0-9a-f]{40}")
 
 
@@ -27,6 +30,8 @@ def require(ok, reason):
 
 
 def safe(path):
+    if ROUTE.fullmatch(path):
+        return True
     parts = path.split("/")
     return (len(path) <= 500 and re.fullmatch(r"[a-zA-Z0-9@_./+-]+", path)
             and all(part and not part.startswith(".") for part in parts)
@@ -34,13 +39,49 @@ def safe(path):
             and path.rsplit(".", 1)[-1].lower() in EXT)
 
 
+class _Scripts(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.paths = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            sources = [value for key, value in attrs if key == "src"]
+            require(len(sources) <= 1, "Duplicate script source")
+            if sources and (match := BOOT.fullmatch(sources[0] or "")):
+                kind = (dict(attrs).get("type") or "").strip().lower()
+                require(kind in ("", "module", "text/javascript", "application/javascript"),
+                        "Invalid startup script type")
+                require(match[1] not in self.paths, "Duplicate startup script")
+                self.paths[match[1]] = sources[0][1:]
+
+
+def startup(files):
+    """Only the scripts loaded by this shell can establish the API origin."""
+    scripts = _Scripts()
+    scripts.feed(files["index.html"].decode())
+    scripts.close()
+    paths = scripts.paths
+    require("entry" in paths and all(files.get(p) for p in paths.values()), "Missing startup script")
+    return paths
+
+
 def validate(files, endpoint):
     require(0 < len(files) <= 3000 and sum(map(len, files.values())) <= LIMIT, "Release too large")
-    require(all(safe(p) and len(d) <= 25 * 1024 * 1024 for p, d in files.items()), "Unsafe asset")
+    for path, data in files.items():
+        if not safe(path) or len(data) > 25 * 1024 * 1024:
+            # Escape control characters so an unexpected name stays on one log line.
+            raise ValueError(f"Unsafe asset {path[:500]!a}")
     for p in ("index.html", "sw.js", "offline.html", "manifest.webmanifest", "zxing_reader.wasm"):
         require(files.get(p), "Incomplete PWA")
-    entry = ENTRY.search(files["index.html"])
-    require(entry and endpoint.encode() in files.get(entry[0].decode()[1:], b""), "Wrong entry or API")
+    paths = startup(files)
+    origin = re.compile(re.escape(endpoint.encode()) + rb"""(?=[/"'`\s]|$)""")
+    require(any(origin.search(files[p]) for name, p in paths.items() if name in ("entry", "__common")),
+            "Wrong entry or API")
+    for path, data in files.items():
+        if path.endswith(".js") or path == "index.html":
+            for ref in CHUNK_URL.finditer(data):
+                require(files.get(ref[1].decode()), "Missing Expo chunk")
     require(files["zxing_reader.wasm"].startswith(b"\x00asm"), "Invalid scanner")
     json.loads(files["manifest.webmanifest"])
     if endpoint == ALTERNATE:
@@ -51,6 +92,15 @@ def validate(files, endpoint):
 def _rewrite_origin(files, source, endpoint):
     """Re-key dependent Expo chunks and their shell after changing the API origin."""
     validate(files, source)
+    # The recovery viewer forbids brackets. Give Expo's special route chunks
+    # portable filenames before hashing their parents, leaving primary intact.
+    aliases = {}
+    for path in files:
+        if match := ROUTE.fullmatch(path):
+            stem = "route-id" if match[1] == "[id]" else "route-not-found"
+            aliases[path] = f"_expo/static/js/web/{stem}-{match[2]}.js"
+    require(all(p not in files for p in aliases.values()), "Release path collision")
+    files = {aliases.get(p, p): body for p, body in files.items()}
     chunks = {p: HASHED.fullmatch(p)[1] for p in files if HASHED.fullmatch(p)}
     require(len(set(chunks.values())) == len(chunks), "Ambiguous chunk ID")
     renamed = {}
@@ -58,6 +108,8 @@ def _rewrite_origin(files, source, endpoint):
 
     def rewrite(data):
         data = data.replace(source.encode(), endpoint.encode())
+        for original, portable in aliases.items():
+            data = data.replace(original.encode(), portable.encode())
         for child, old in chunks.items():
             if old.encode() in data:
                 visit(child)

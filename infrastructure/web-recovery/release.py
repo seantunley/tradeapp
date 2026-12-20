@@ -10,7 +10,7 @@ import sys
 import time
 from urllib.request import Request, urlopen
 
-from bundle import ENTRY, LIMIT, RELEASE, collect, pack, recovery_for_site, require, sha, verify
+from bundle import LIMIT, RELEASE, collect, pack, recovery_for_site, require, sha, startup, verify
 
 REGION = "af-south-1"
 PREFIX = "releases/"
@@ -99,8 +99,12 @@ def check_api(site):
 
 
 def smoke(site, tree):
-    entry = ENTRY.search(tree["index.html"])[0].decode()[1:]
-    for path in ("login", "sw.js", "manifest.webmanifest", "zxing_reader.wasm", entry):
+    paths = ["login", "sw.js", "manifest.webmanifest", "zxing_reader.wasm", *startup(tree).values()]
+    # Prefer the smallest renamed detail script. Some exports have only a fallback.
+    routes = [p for p in tree if re.fullmatch(r"_expo/static/js/web/route-(?:id|not-found)-[a-f0-9]{32}\.js", p)]
+    if routes:
+        paths.append(min(routes, key=lambda p: ("route-not-found-" in p, len(tree[p]), p)))
+    for path in paths:
         body, headers = fetch(site + "/" + path)
         require(body == tree["index.html" if path == "login" else path], "Recovery content mismatch")
         csp = headers.get("Content-Security-Policy", "")
