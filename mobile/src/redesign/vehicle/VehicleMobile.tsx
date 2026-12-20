@@ -114,6 +114,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
   const now = useNow();
   const photos = useDetailPhotos(x.sub);
   const router = useRouter();
+  const compact = useWindowDimensions().width < 370;
   const canClose = !x.committed && x.canEdit && x.stage !== "await";
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
@@ -129,7 +130,18 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
       ]}>
         {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
         {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
-        <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
+        <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={
+          <View style={styles.actions} testID="vehicle-header-actions">
+            <Pressable accessibilityRole="button" testID="download-pdf" onPress={x.openTrustReport}
+              disabled={x.historyArriving} accessibilityState={{ disabled: x.historyArriving, busy: x.historyArriving }}
+              accessibilityLabel={x.historyArriving ? "Trust Report in progress" : "Open Trust Report PDF"}
+              style={({ pressed }) => [styles.trust, (pressed || x.historyArriving) && { opacity: 0.65 }]}>
+              {x.historyArriving ? <Clock size={17} color={mint} aria-hidden /> : <FileCheck size={17} color={mint} aria-hidden />}
+              <Text style={styles.trustLabel}>{x.historyArriving ? "Preparing…" : "Trust Report"}</Text>
+            </Pressable>
+            {liveInFeed(x, now) ? <ShareButton sub={x.sub} compact={compact} /> : null}
+          </View>
+        } />
         <ScrollView
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
@@ -147,6 +159,10 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
 
 const mint = HOME.tiles.get.light;
 const styles = StyleSheet.create({
+  actions: { flexDirection: "row", alignItems: "center", gap: 6 },
+  trust: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, minHeight: 44,
+    backgroundColor: HOME.tiles.get.inset, borderColor: HOME.actions.get.edge, borderWidth: 1, borderRadius: 10, paddingHorizontal: 9 },
+  trustLabel: { ...body(600), fontSize: 13, color: mint },
   report: { minHeight: 65, paddingVertical: 9, gap: 9 },
   rule: { borderTopWidth: 1, borderTopColor: HOME.divider },
   target: { minHeight: 44, justifyContent: "center", maxWidth: "45%" },

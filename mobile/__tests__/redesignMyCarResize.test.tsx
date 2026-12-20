@@ -485,6 +485,19 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 });
 
 describe("Trust Report builder", () => {
+  it("keeps one Trust Report action in the phone header and preserves waiting and share eligibility", async () => {
+    mockDesk = false;
+    const v = view();
+    const ui = await render(<VehicleRedesign view={v} />);
+    const header = () => within(screen.getByTestId("vehicle-header-actions"));
+    expect(header().getByTestId("share-open")).toBeTruthy();
+    expect(header().getByLabelText("Open Trust Report PDF")).toBeEnabled();
+    expect(screen.getAllByTestId("download-pdf")).toHaveLength(1);
+    await ui.rerender(<VehicleRedesign view={{ ...view({ feed_until: PAST }), cartrustArriving: true }} />);
+    expect(header().queryByTestId("share-open")).toBeNull();
+    expect(header().getByLabelText("Trust Report in progress")).toBeDisabled();
+  });
+
   it("keeps R0 read-only without falling back to a previous amount", async () => {
     await render(<VehicleRedesign view={view({ dealer_offer_zar: 160000, deal: { dealer_offer_zar: 0 } })} />);
     await fireEvent.press(screen.getByTestId("download-pdf"));

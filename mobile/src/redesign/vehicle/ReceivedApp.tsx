@@ -11,7 +11,6 @@ import { Btn, Tag } from "../ui";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
 import type { DetailPhotos } from "./useDetailPhotos";
-import { TrustReportButton } from "../TrustReportButton";
 import { Contact, StateCallout } from "./parts";
 import { PhoneMark } from "../PhoneMark";
 import { feedBanner, isOpen, mmCodeOf, type Cover } from "./model";
@@ -210,13 +209,6 @@ export function ReceivedApp({ x, now, figures, gallery }: {
             {past.map(row)}
           </Disclosure>
         ) : null}
-        <TrustReportButton
-          block
-          preview
-          waiting={x.historyArriving}
-          onPress={x.openTrustReport}
-          testID="download-pdf"
-        />
       </View>
     </>
   );
