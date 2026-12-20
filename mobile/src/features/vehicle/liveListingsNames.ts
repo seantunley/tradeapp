@@ -9,16 +9,25 @@ export type ListingsSite = "autotrader" | "webuycars" | "carscoza";
 const clean = (s?: string | null) => (s || "").replace(/\([^)]*\)/g, "").replace(/\s{2,}/g, " ").trim();
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
 
+const norm = (s: string) => s.toLowerCase().replace(/[\s-]+/g, " ").trim();
+
 function guessModel(guess: (make: string, kw: string) => string | null, make: string, model: string, derivative: string) {
   // The model first, then the derivative; each also by its first 3, 2 and 1 words ("3 SERIES 320i" -> "3 SERIES").
+  let hit: string | null = null;
   for (const g of [model, derivative].filter(Boolean)) {
     const words = g.split(/\s+/);
-    for (let n = words.length; n >= 1; n--) {
-      const hit = guess(make, words.slice(0, n).join(" "));
-      if (hit) return hit;
-    }
+    for (let n = words.length; n >= 1 && !hit; n--) hit = guess(make, words.slice(0, n).join(" "));
+    if (hit) break;
   }
-  return null;
+  if (!hit) return null;
+  // A site that lists a body as its own model ("E Class Cabriolet" on WeBuyCars) gets it when the derivative names
+  // that body ("E 220d CABRIOLET", #1397). Only an exact catalogue name counts, never a prefix guess.
+  for (const w of derivative.split(/\s+/)) {
+    const named = `${hit} ${w}`;
+    const got = w && guess(make, named);
+    if (got && norm(got) === norm(named)) return got;
+  }
+  return hit;
 }
 
 export function siteNames(
