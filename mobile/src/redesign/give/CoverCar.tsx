@@ -106,38 +106,35 @@ function openReport(sub: any, type: string, isCurrent: () => boolean) {
 /** The server's answer to an owner on a cover link (routes/cover: get_cover_submission): their own car opens as theirs. */
 const OWN_STOCK = "You cannot cover your own stock.";
 
-/** app.js vinSheet: the VIN reports the seller ordered; a finished one opens as its PDF. Nothing is ordered here. */
-function ReportsSheet({ open, onClose, d, onView, onTrustReport }: {
-  open: boolean; onClose: () => void; d: CarDetail; onView: (r: any) => void; onTrustReport: () => void;
+/** Read-only seller reports in the phone VIN tab and the desktop / direct-link sheet. */
+function SellerReports({ d, onView, onTrustReport }: {
+  d: CarDetail; onView: (r: any) => void; onTrustReport: () => void;
 }) {
   const sub = d.sub;
   return (
-    <Sheet open={open} onClose={onClose} title="VIN-linked reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
-      actions={<Btn block label="Close" onPress={onClose} />}>
-      <View style={{ gap: 8 }}>
-        <Text style={sand}>{[carTitle(sub), sub?.vin].filter(Boolean).join(" · ")}</Text>
-        {d.hasTrustReport ? (
-          <View style={s.trustReportEntry}>
-            <TrustReportButton certificate locked={!d.canDownloadCertificate} waiting={d.historyArriving} testID="vin-open-trust-report" onPress={onTrustReport} />
-            <Text style={sand}>Your private certificate includes the available VIN-linked findings and your submitted cover.</Text>
-          </View>
-        ) : null}
-        {d.reports.length ? (
-          <Rows>
-            {d.reports.map((r: any) => (
-              <Row key={r.id ?? r.type}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{r.name || r.type}</Text>
-                  <Text style={sand}>{r.status === "delivered" ? "Ordered by the seller" : "Ordered by the seller · pending"}</Text>
-                </View>
-                {r.status === "delivered" ? <Btn small label="View" onPress={() => onView(r)} testID={`report-view-${r.type}`}
-                  accessibilityLabel={`View ${r.name || r.type}`} /> : <Tag label="Processing" tone="dim" />}
-              </Row>
-            ))}
-          </Rows>
-        ) : <Text style={sand}>{"The seller hasn't ordered any VIN reports."}</Text>}
-      </View>
-    </Sheet>
+    <View style={{ gap: 8 }}>
+      <Text style={sand}>{[carTitle(sub), sub?.vin].filter(Boolean).join(" · ")}</Text>
+      {d.hasTrustReport ? (
+        <View style={s.trustReportEntry}>
+          <TrustReportButton certificate locked={!d.canDownloadCertificate} waiting={d.historyArriving} testID="vin-open-trust-report" onPress={onTrustReport} />
+          <Text style={sand}>Your private certificate includes the available VIN-linked findings and your submitted cover.</Text>
+        </View>
+      ) : null}
+      {d.reports.length ? (
+        <Rows>
+          {d.reports.map((r: any) => (
+            <Row key={r.id ?? r.type}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{r.name || r.type}</Text>
+                <Text style={sand}>{r.status === "delivered" ? "Ordered by the seller" : "Ordered by the seller · pending"}</Text>
+              </View>
+              {r.status === "delivered" ? <Btn small label="View" onPress={() => onView(r)} testID={`report-view-${r.type}`}
+                accessibilityLabel={`View ${r.name || r.type}`} /> : <Tag label="Processing" tone="dim" />}
+            </Row>
+          ))}
+        </Rows>
+      ) : <Text style={sand}>{"The seller hasn't ordered any VIN reports."}</Text>}
+    </View>
   );
 }
 
@@ -178,7 +175,8 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   const backToDesk = useDeskBack(fromDesk);
   const now = useNow();
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
-  const market = useMarket(d.sub, !!d.sub);
+  const [marketRequested, setMarketRequested] = useState(false);
+  const market = useMarket(d.sub, !!d.sub && (desk || marketRequested));
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
   const [reportView, setReportView] = useState<"preferred" | "vin" | null>(openReportsOnLoad ? "preferred" : null);
   const [viewing, setViewing] = useState<any>(null); // the report open in its sheet
@@ -265,8 +263,10 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   const cover = <CoverAction app={!desk} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
   const sheets = (
     <>
-      <ReportsSheet open={showVin} onClose={() => setReportView(null)} d={d}
-        onView={(r) => { setReportView(null); show(r); }} onTrustReport={downloadCertificate} />
+      <Sheet open={showVin} onClose={() => setReportView(null)} title="VIN-linked reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
+        actions={<Btn block label="Close" onPress={() => setReportView(null)} />}>
+        <SellerReports d={d} onView={(r) => { setReportView(null); show(r); }} onTrustReport={downloadCertificate} />
+      </Sheet>
       <ReportSheet report={viewing} car={title} vin={sub?.vin} onClose={() => show(null)} onOpenPdf={(type) => openReport(sub, type, pdfFor())} />
       {listingSite ? <ListingsSheet open site={listingSite} onSite={setListingSite} onClose={() => setListingSite(null)} sub={sub} /> : null}
     </>
@@ -291,7 +291,8 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   return (
     <>
       <AppDetail d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
-        onTrust={downloadCertificate} onReports={() => setReportView("vin")}
+        onTrust={downloadCertificate} reports={<SellerReports d={d} onView={show} onTrustReport={downloadCertificate} />}
+        requestMarket={() => setMarketRequested(true)}
         listings={<SiteButtons sites={market} onOpen={site => setListingSite(site.site)} />}
         cover={cover} decline={decline} />
       {sheets}

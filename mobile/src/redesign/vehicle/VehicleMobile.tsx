@@ -6,23 +6,23 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import FileCheck from "lucide-react-native/icons/file-check";
 import FileText from "lucide-react-native/icons/file-text";
-
-import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { resolvePhoto } from "@/src/utils/vehicle-detail";
+import Banknote from "lucide-react-native/icons/banknote";
+import Clock from "lucide-react-native/icons/clock";
+import { DetailGroup, DetailRow, VehicleDetailTabs } from "./VehicleDetailTabs";
 import { EstimateTag } from "../InfoTip";
 import { valueTip } from "../keyTerms";
 import { rand, reconRand } from "../format";
 import { body } from "../fonts";
-import { Disclosure, Figures, PhoneHeader, phone as p } from "../Phone";
+import { Figures, PhoneHeader, phone as p } from "../Phone";
 import { C, HOME } from "../tokens";
 import { ActionBar } from "../TabBar";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { useNow } from "../useNow";
 import { Overlays } from "./Overlays";
-import { OutcomeSheets } from "./parts";
+import { MyOffer, OutcomeSheets, Timeline } from "./parts";
 import { ReceivedApp } from "./ReceivedApp";
 import { liveInFeed, ShareButton } from "./ShareCar";
-import { PhotosTab, reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
+import { reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
 
 export { CoverItem } from "./ReceivedApp";
@@ -49,65 +49,62 @@ function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
 function VinReports({ rows }: { rows: ReportRow[] }) {
   const { width, fontScale } = useWindowDimensions();
   const narrow = width < 360 || fontScale > 1.2;
-  // The Trust Report has its own button in the covers block and is not a VIN order.
-  const reports = rows.filter(r => r.key !== "pdf");
-  const ready = reports.filter(r => r.ready && !r.disabled).length;
+  if (!rows.length) return <Text style={p.small}>No VIN reports available for this vehicle.</Text>;
   return (
-    <Disclosure title="VIN reports" testID="tab-reports"
-      summary={reports.length ? `${ready} of ${reports.length} ready` : "None available"}>
-      {!reports.length ? <Text style={p.small}>No VIN reports available for this vehicle.</Text> : (
-        <LinearGradient colors={HOME.surfaces.normal} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.reports}>
-          {reports.map((r, i) => {
-            const available = r.ready && !r.disabled;
-            const Icon = available ? FileCheck : FileText;
-            const datacard = r.key === "outvin_spec" && r.title.endsWith(" (OEM Datacard)");
-            return (
-              <View key={r.key} style={[p.row, styles.report, i > 0 && styles.rule]}>
-                {!narrow ? <Icon size={18} color={available ? mint : HOME.hint} aria-hidden /> : null}
-                <View style={p.grow}>
-                  <Text style={[p.label, { fontSize: 14, lineHeight: 19 }]}>
-                    {datacard ? r.title.replace(/ \(OEM Datacard\)$/, "") : r.title}
-                  </Text>
-                  <Text style={[p.meta, { fontSize: 12, lineHeight: 17 }]}>{datacard ? "OEM Datacard" : r.sub}</Text>
-                </View>
-                <Pressable accessibilityRole="button" accessibilityLabel={`${r.cta}: ${r.title}`}
-                  accessibilityState={{ disabled: !!r.disabled }} disabled={r.disabled} testID={`report-${r.key}`}
-                  onPress={r.onPress} style={({ pressed }) => [styles.target, { opacity: r.disabled ? 0.6 : pressed ? 0.75 : 1 }]}>
-                  <LinearGradient colors={available ? HOME.actions.get.surface : HOME.surfaces.dark}
-                    style={[styles.button, available && { borderColor: HOME.actions.get.edge }]}>
-                    <Text style={[styles.action, available && { color: mint }]}>{r.cta}</Text>
-                  </LinearGradient>
-                </Pressable>
-              </View>
-            );
-          })}
-        </LinearGradient>
-      )}
-    </Disclosure>
+    <View>
+      {rows.map((r, i) => {
+        const available = r.ready && !r.disabled;
+        const Icon = available ? FileCheck : FileText;
+        const datacard = r.key === "outvin_spec" && r.title.endsWith(" (OEM Datacard)");
+        return (
+          <View key={r.key} style={[p.row, styles.report, i > 0 && styles.rule]}>
+            {!narrow ? <Icon size={18} color={available ? mint : HOME.hint} aria-hidden /> : null}
+            <View style={p.grow}>
+              <Text style={[p.label, { fontSize: 14, lineHeight: 19 }]}>
+                {datacard ? r.title.replace(/ \(OEM Datacard\)$/, "") : r.title}
+              </Text>
+              <Text style={[p.meta, { fontSize: 12, lineHeight: 17 }]}>{datacard ? "OEM Datacard" : r.sub}</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${r.cta}: ${r.title}`}
+              accessibilityState={{ disabled: !!r.disabled }} disabled={r.disabled} testID={`report-${r.key}`}
+              onPress={r.onPress} style={({ pressed }) => [styles.target, { opacity: r.disabled ? 0.6 : pressed ? 0.75 : 1 }]}>
+              <LinearGradient colors={available ? HOME.actions.get.surface : HOME.surfaces.dark}
+                style={[styles.button, available && { borderColor: HOME.actions.get.edge }]}>
+                <Text style={[styles.action, available && { color: mint }]}>{r.cta}</Text>
+              </LinearGradient>
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
 function VehicleDetails({ x }: { x: VehicleScreen }) {
-  const photos = x.sub?.photos;
-  const photoCount = PHOTO_ORDER.filter(({ key, fallback }) => resolvePhoto(photos, key, fallback)).length;
   const items = x.sub?.reconditioning_items;
+  // The Trust Report has its own button above the deal and is not a VIN order.
+  const reports = x.reportRows.filter(r => r.key !== "pdf");
+  const ready = reports.filter(r => r.ready && !r.disabled).length;
+  const offer = x.offer.dirty ? "Unsaved" : x.offer.saved == null && x.canEdit ? "Add offer" : rand(x.offer.saved);
   return (
     <View style={p.page}>
-      <View>
-        <Text accessibilityRole="header" style={[p.sub, p.edge, { paddingBottom: 7 }]}>Vehicle details</Text>
-        <Disclosure card title="Market & listings" summary="Compare" onExpand={x.requestMarket} testID="tab-market">
-          <SiteButtons sites={x.market} onOpen={site => x.openListings(site.site)} />
-        </Disclosure>
-        <Disclosure card title="Condition & recon" testID="tab-recon"
-          summary={x.sub?.unseen ? "Subject to View" : [x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}>
-          <VehicleRecon x={x} noFacts />
-        </Disclosure>
-        <Disclosure card title="Photos" testID="tab-photos" summary={`${photoCount} photo${photoCount === 1 ? "" : "s"}`}>
-          <PhotosTab photos={photos} onOpen={x.openPhoto} />
-        </Disclosure>
-        <VinReports rows={x.reportRows} />
-        {/* No Offer history on the phone (owner, 16 Dec 2026, #1216). Identity & mileage moved into the fact blocks under the title (#1342). */}
-      </View>
+      <DetailGroup title="Customer deal">
+        <DetailRow icon={Banknote} title="My offer to customer" summary={offer}
+          initiallyOpen={!!x.committed || x.sub?.deal?.done != null || !x.canEdit}>
+          <MyOffer x={x} />
+        </DetailRow>
+        <DetailRow icon={Clock} secondary title="Timeline" summary={x.statusBadge.label}>
+          <Timeline track={x.track} />
+        </DetailRow>
+      </DetailGroup>
+      <VehicleDetailTabs
+        photos={x.sub?.photos} onPhoto={x.openPhoto} requestMarket={x.requestMarket}
+        market={<SiteButtons sites={x.market} onOpen={site => x.openListings(site.site)} />}
+        reconSummary={x.sub?.unseen ? "" : [x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}
+        recon={<VehicleRecon x={x} noFacts />}
+        reportSummary={reports.length ? `${ready} of ${reports.length} ready` : "None available"}
+        reports={<VinReports rows={reports} />}
+      />
     </View>
   );
 }
@@ -119,18 +116,6 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
     <SafeAreaView edges={["top"]} style={p.frame}>
-      {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
-      {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
-      <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
-      <ScrollView
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 28 }}
-      >
-        <ReceivedApp x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
-        <VehicleDetails key={x.sub?.id} x={x} />
-      </ScrollView>
-      {/* Back | Deal Done | No Deal, in the tab bar's place (owner, 20 Dec 2026, #1399). */}
       <ActionBar actions={[
         { key: "back", label: "Back", icon: "back", onPress: back, testID: "bar-back" },
         ...(canClose ? [
@@ -139,7 +124,19 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
           { key: "nodeal", label: "No Deal", icon: "x" as const, color: C.amber,
             onPress: x.sheet.noDeal, disabled: x.outcome.saving, testID: "no-deal" },
         ] : []),
-      ]} />
+      ]}>
+        {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
+        {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
+        <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
+        <ScrollView
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 28 }}
+        >
+          <ReceivedApp x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
+          <VehicleDetails key={x.sub?.id} x={x} />
+        </ScrollView>
+      </ActionBar>
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
       <Overlays v={x.v} />
     </SafeAreaView>
@@ -148,8 +145,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
 
 const mint = HOME.tiles.get.light;
 const styles = StyleSheet.create({
-  reports: { borderRadius: 14, borderWidth: 1, borderColor: HOME.edge },
-  report: { minHeight: 65, paddingVertical: 9, paddingHorizontal: 11, gap: 9 },
+  report: { minHeight: 65, paddingVertical: 9, gap: 9 },
   rule: { borderTopWidth: 1, borderTopColor: HOME.divider },
   target: { minHeight: 44, justifyContent: "center", maxWidth: "45%" },
   button: { minWidth: 68, minHeight: 36, paddingHorizontal: 6, borderRadius: 9, borderWidth: 1,

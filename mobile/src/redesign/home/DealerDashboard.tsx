@@ -349,9 +349,16 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   return <Page testID="home-page" style={{ paddingHorizontal: pad, paddingTop: desk ? verticalPad : 0,
     paddingBottom: desk ? verticalPad : 0, gap, backgroundColor: HOME.canvas }}>
     <View style={[s.inline, { gap: 12 }]}>
-      <Text accessibilityRole="header" style={[s.flex, desk ? TYPE.displayMd : { ...body(700), fontSize: 21 }, { color: C.white }]}>Home</Text>
-      {data && (data.totals.mine != null || data.totals.available != null) &&
-        <Text style={s.muted}>As of {sastLocaleTimeString(data.at, "en-GB", { hour: "2-digit", minute: "2-digit" })} SAST</Text>}
+      <View style={[s.flex, desk && s.inline]}>
+        <Text accessibilityRole="header" style={[desk ? TYPE.displayMd : { ...body(700), fontSize: 21 }, { color: C.white }]}>Home</Text>
+        {data && (data.totals.mine != null || data.totals.available != null) &&
+          <View style={[s.inline, { gap: 5 }, desk && s.timeDivider]}>
+            <NavIcon name="clock" size={desk ? 16 : 14} color={h.error ? C.amber : mint} />
+            <Text testID="home-updated" style={[s.updated, desk && { fontSize: 14 }]}>
+              Updated <Text style={s.time}>{sastLocaleTimeString(data.at, "en-GB", { hour: "2-digit", minute: "2-digit" })}</Text>
+            </Text>
+          </View>}
+      </View>
       <Card id="dashboard-worklist" label="Worklist" onPress={worklist} style={{ ...s.button, paddingHorizontal: 14, minHeight: 44 }}>
         <NavIcon name="submissions" size={18} color={mint} /><Text style={s.label}>Worklist</Text>
       </Card>
@@ -463,6 +470,9 @@ const s = StyleSheet.create({
   bold: { ...body(700), color: C.white, letterSpacing: -.65 },
   number: { ...body(700), color: C.white, letterSpacing: -.8, fontVariant: ["tabular-nums"] },
   muted: { ...body(400), color: HOME.muted, fontSize: 14 },
+  timeDivider: { marginLeft: 16, paddingLeft: 16, borderLeftWidth: 1, borderColor: HOME.divider },
+  updated: { ...body(400), color: HOME.hint, fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  time: { ...body(600), color: C.paper, fontVariant: ["tabular-nums"] },
   warning: { ...body(500), color: C.amber, fontSize: 14, flexShrink: 1 },
   track: { marginTop: 12, marginBottom: 7, height: 5, borderRadius: 5, backgroundColor: HOME.track, flexDirection: "row" },
   summaryCell: { flexDirection: "row", alignItems: "center", gap: 8, flexGrow: 1 },

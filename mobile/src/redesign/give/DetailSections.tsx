@@ -146,9 +146,11 @@ export function ConditionService({ sub, compact, section }: { sub: any; compact?
   if (sub?.unseen && section !== "service") return <SubjectToView compact={compact} title={section === "condition" ? "Condition" : "Condition & service"} />;
   if (compact) {
     const summary = conditionRows(sub, true, section);
+    // The phone Recon panel already shows the overall grade in its heading.
+    if (section === "condition" && !summary.length && rates.every(([, value]) => value == null)) return null;
     const title = section === "service" ? "Service & plans" : section === "condition" ? "Condition" : "Condition & service";
     return (
-      <Section title={title} compact right={section === "service" || cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
+      <Section title={title} compact right={section || cond === "—" ? null : <Tag label={cond} tone={idx >= 2 ? "green" : "dim"} />}>
         {summary.map(([label, value]) => (
           <View key={label} style={s.summaryRow}>
             <Text style={s.summaryText}>{label}</Text>
