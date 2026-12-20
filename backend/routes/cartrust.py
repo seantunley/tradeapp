@@ -28,7 +28,7 @@ from billing import capture as billing_capture
 from core import business_events
 from services import cartrust_files
 from services.cartrust_store import MAX_PDF_BYTES, payload_content, seal_payload, trimmed_ack
-from core.auth import get_current_user, get_user_flexible
+from core.auth import get_current_user
 from core.car_fields import car_fields
 from core.config import IS_PRODUCTION, logger
 from core.cover_view import ownership_report_view

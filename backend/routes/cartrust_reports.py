@@ -12,7 +12,7 @@ from typing import Any, Awaitable, Callable, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
-from services.cartrust_ownership import (MAX_PDF_BYTES, OWNERSHIP_DERIVATION_VERSION, derive_bounded,
+from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_bounded,
                                          history_arriving, submission_report_arriving, needs_ownership,
                                          ownership_fields, source_fingerprint)
 

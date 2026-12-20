@@ -25,6 +25,8 @@ export function ToastPills({ items, top }: { items: Toast[]; top: number }) {
 
 // Closing the confirmation sheet moves the same toast to the next host.
 const played = new WeakSet<Toast>();
+// Toasts whose current swipe used more than one finger; a multi-finger swipe never dismisses.
+const multiTouch = new Set<number>();
 
 /** One local gesture per toast. No global listeners, server requests or Alerts mutations. */
 export function useToastSwipe(id: number) {
@@ -32,20 +34,18 @@ export function useToastSwipe(id: number) {
   const enabled = Platform.OS !== "web" || !desk;
   const [swiping, setSwiping] = useState(false);
   const responder = useMemo(() => {
-    // Gesture-local state; only responder event callbacks access it.
-    let multiple = false;
     return PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, g) => enabled && isToastSwipeUp(g.dx, g.dy, g.numberActiveTouches, 12),
     onPanResponderGrant: (_, g) => {
-      multiple = g.numberActiveTouches > 1;
+      if (g.numberActiveTouches > 1) multiTouch.add(id); else multiTouch.delete(id);
       setSwiping(true);
     },
-    onPanResponderMove: (_, g) => { if (g.numberActiveTouches > 1) multiple = true; },
+    onPanResponderMove: (_, g) => { if (g.numberActiveTouches > 1) multiTouch.add(id); },
     onPanResponderRelease: (_, g) => {
       setSwiping(false);
-      if (!multiple && isToastSwipeUp(g.dx, g.dy, g.numberActiveTouches)) toast.dismiss(id);
+      if (!multiTouch.delete(id) && isToastSwipeUp(g.dx, g.dy, g.numberActiveTouches)) toast.dismiss(id);
     },
-    onPanResponderTerminate: () => setSwiping(false),
+    onPanResponderTerminate: () => { multiTouch.delete(id); setSwiping(false); },
     onPanResponderTerminationRequest: () => true,
     });
   }, [enabled, id]);
