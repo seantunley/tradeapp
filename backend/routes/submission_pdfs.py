@@ -23,9 +23,8 @@ from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.db import db
 from core.cover_certificates import certificate_for
-from core.dealerships import _get_user_dealership_id
 from core.deals import compute_bucket
-from core.pdf_support import _compute_valuation_pdf_etag, _fmt_zar, _pdf_http, _prefetch_pdf_images
+from core.pdf_support import _compute_valuation_pdf_etag
 from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from services.cartrust_ownership import HISTORY_IN_PROGRESS, history_arriving
