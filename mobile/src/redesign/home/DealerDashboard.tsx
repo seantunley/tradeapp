@@ -40,7 +40,8 @@ export function afterScan(form: LookupForm, disc: { vin?: string; plate?: string
   if (!disc) return form;
   const vin = disc.vin || "", plate = disc.plate || "";
   const keep = same(vin, form.vin) || same(plate, form.plate);
-  return { vin: vin || (keep ? form.vin : ""), plate: plate || (keep ? form.plate : ""), ...(form.km ? { km: form.km } : {}) };
+  const empty = !form.vin && !form.plate;  // the mileage belongs to the car typed in: kept for that car, or a blank form (#1400 review)
+  return { vin: vin || (keep ? form.vin : ""), plate: plate || (keep ? form.plate : ""), ...(form.km && (keep || empty) ? { km: form.km } : {}) };
 }
 const mint = C.green;
 const metrics = [

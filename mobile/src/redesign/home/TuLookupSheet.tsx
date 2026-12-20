@@ -28,7 +28,8 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [mm, setMm] = useState<string | null>(null);
-  const busy = useRef(false);
+  const busy = useRef(false);  // a second tap before the first re-render
+  const asked = useRef(0);  // the request whose reply may still land; a restart or close moves it on (#1400 review)
   const valid = VIN_REGEX.test(vin) && plate.length >= 4 && plate.length <= 10 && km.length > 0;
   const unmatched = !!result && resolveState(result) === "not_in_catalogue";
   const note = result && !unmatched && noteFor(resolveState(result));
@@ -37,39 +38,41 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
   async function submit(code?: string) {
     if (!valid || busy.current) return;
     busy.current = true;
+    const mine = ++asked.current;
     setPending(true);
     setError("");
     try {
       const reply = await apiFetch("/api/kredo/tu-values", { method: "POST", body: JSON.stringify(
         { vin, reg: plate, mileage: Number(km), ...(code ? { mm_code: code } : {}) }) });
-      setResult(reply);
-      setMm(null);
+      if (mine === asked.current) setResult(reply);
     } catch (e: any) {
-      setError(typeof e?.data?.detail === "string" ? e.data.detail : "Couldn’t fetch values. Try again.");
+      if (mine === asked.current) setError(typeof e?.data?.detail === "string" ? e.data.detail : "Couldn’t fetch values. Try again.");
     } finally {
-      busy.current = false;
-      setPending(false);
+      if (mine === asked.current) { busy.current = false; setPending(false); }
     }
   }
-  const restart = () => { setResult(null); setVin(""); setPlate(""); setKm(""); setMm(null); setError(""); };
+  const restart = () => { asked.current++; busy.current = false; setPending(false); setResult(null); setVin(""); setPlate(""); setKm(""); setMm(null); setError(""); };
+  const close = () => { asked.current++; onClose(); };
 
-  return <Sheet open title="TransUnion value lookup" onClose={onClose} testID="tu-guide-modal"
+  return <Sheet open title="TransUnion value lookup" onClose={close} testID="tu-guide-modal"
     actions={unmatched ? <>
-      <Btn label="New lookup" testID="tu-guide-new-lookup-btn" onPress={restart} />
+      <Btn label="New lookup" testID="tu-guide-new-lookup-btn" onPress={restart} disabled={pending} />
       <Btn kind="primary" label={pending ? "Looking up…" : "Look up by model"} disabled={!mm || pending}
         onPress={() => { if (mm) void submit(mm); }} testID="tu-guide-model-btn" />
     </> : result ? <>
       <Btn label="New lookup" testID="tu-guide-new-lookup-btn" onPress={restart} />
-      <Btn label="Close" kind="primary" onPress={onClose} />
+      <Btn label="Close" kind="primary" onPress={close} />
     </> : <Btn kind="primary" label={pending ? "Looking up…" : error ? "Retry lookup" : "Look up values"}
       disabled={!valid || pending} onPress={() => { void submit(); }} testID="tu-guide-fetch-btn" />}>
-    {pending ? <TradeAppLoading accessibilityLabel="Looking up vehicle values" /> : unmatched ? <View style={{ gap: 16 }}>
+    {unmatched ? <View style={{ gap: 16 }}>
       <Text style={[TYPE.textMd, { color: C.amber }]}>
         TransUnion couldn’t match this VIN to a vehicle. Choose the car below to look it up by its model.
       </Text>
-      <ModelPick onCode={setMm} />
+      {/* Stays mounted while the model lookup runs, so a failed one keeps the dealer's choices (#1400 review). */}
+      <ModelPick onCode={setMm} disabled={pending} />
+      {pending && <TradeAppLoading accessibilityLabel="Looking up vehicle values" />}
       {!!error && <Text role="alert" style={[TYPE.textSm, { color: C.red }]}>{error}</Text>}
-    </View> : result ? <View style={{ gap: 14 }}>
+    </View> : pending ? <TradeAppLoading accessibilityLabel="Looking up vehicle values" /> : result ? <View style={{ gap: 14 }}>
       {!!name && <Text style={[TYPE.textMd, { color: C.white }]}>{name}</Text>}
       <Rows>
         <Row label="M&M code" value={result.mm_code || "—"} />
@@ -98,34 +101,48 @@ export default function TuLookupSheet({ initial, onScan, onClose }: { initial: L
   </Sheet>;
 }
 
-const FIELDS = CATALOGUE.slice(0, 4);  // year of production, make, model, derivative
+const FIELDS = CATALOGUE;  // year, make, model, derivative; fuel and gearbox only when the derivative needs them
 type Lists = Record<string, any>;
 
 /** Year, make, model and derivative from our own catalogue (the lists Get Cover uses, shared cache); `onCode` gets the
- *  chosen derivative's M&M code, or null until one is chosen. */
-function ModelPick({ onCode }: { onCode: (mm: string | null) => void }) {
-  const [vals, setVals] = useState<(string | number | null)[]>([null, null, null, null]);
+ *  chosen car's M&M code, or null until there is exactly one. The list gives a code only when every matching row has
+ *  the same one; when the derivative has several, fuel and gearbox narrow it, and a code is never guessed (#1400 review). */
+export function ModelPick({ onCode, disabled }: { onCode: (mm: string | null) => void; disabled?: boolean }) {
+  const [vals, setVals] = useState<(string | number | null)[]>(FIELDS.map(() => null));
   const [lists, setLists] = useState<Record<string, Lists>>({});
-  const queries = FIELDS.map((_, i) => {
+  const [failed, setFailed] = useState<string[]>([]);  // the lists that didn't load; Try again asks again
+  const [tries, setTries] = useState(0);
+  const query = (n: number) => {
     const p = new URLSearchParams();
-    FIELDS.slice(0, i).forEach((f, j) => { if (vals[j] != null) p.set(f.key, String(vals[j])); });
+    FIELDS.slice(0, n).forEach((f, j) => { if (vals[j] != null) p.set(f.key, String(vals[j])); });
     return p.toString();
-  });
+  };
+  const queries = [...FIELDS.map((_, i) => query(i)), query(FIELDS.length)];  // the last one: every choice so far
   const key = queries.join("|");
   useEffect(() => {
     let live = true;
     for (const q of new Set(key.split("|"))) {
-      loadOptions(q).then((r) => live && setLists((l) => (l[q] ? l : { ...l, [q]: r }))).catch(() => {});  // silent-ok: apiFetch reports a failed request; the list loads again when the choices change
+      loadOptions(q).then((r) => live && setLists((l) => (l[q] ? l : { ...l, [q]: r })))
+        .catch(() => { if (live) setFailed((f) => (f.includes(q) ? f : [...f, q])); });  // silent-ok: shown below with Try again
     }
     return () => { live = false; };
-  }, [key]);
-  const code = vals[3] != null ? lists[queries[3]]?.derivative_mm_codes?.[String(vals[3])] ?? null : null;
+  }, [key, tries]);
+  const derivative = vals[3] != null ? String(vals[3]) : null;
+  const code = derivative ? lists[queries[FIELDS.length]]?.derivative_mm_codes?.[derivative] ?? null : null;
+  const narrow = !!derivative && !!lists[queries[4]] && !lists[queries[4]].derivative_mm_codes?.[derivative];  // several codes for it
+  const settled = !!lists[queries[FIELDS.length]];
   useEffect(() => { onCode(code); }, [code, onCode]);
   return <View style={{ gap: 12 }}>
-    {FIELDS.map((f, i) => <Labelled key={f.key} label={f.label}>
-      <Select title={f.label} value={vals[i]} disabled={i > 0 && vals[i - 1] == null}
+    {FIELDS.map((f, i) => (i < 4 || narrow) && <Labelled key={f.key} label={f.label}>
+      <Select title={f.label} value={vals[i]} disabled={disabled || (i > 0 && vals[i - 1] == null)}
         options={(i === 0 || vals[i - 1] != null ? lists[queries[i]]?.[f.list] : null) ?? []}
         onChange={(v) => setVals((old) => old.map((x, j) => (j < i ? x : j === i ? v : null)))} testID={`tu-pick-${f.key}`} />
     </Labelled>)}
+    {!!derivative && settled && !code && (!narrow || vals[5] != null) && <Text role="alert" style={[TYPE.textSm, { color: C.amber }]}
+      testID="tu-pick-no-code">This car has more than one TransUnion code. Load it through Get Cover to look it up.</Text>}
+    {queries.some((q) => failed.includes(q)) && <View style={{ gap: 8 }}>
+      <Text role="alert" style={[TYPE.textSm, { color: C.red }]}>Couldn’t load the list of cars.</Text>
+      <Btn small label="Try again" onPress={() => { setFailed([]); setTries((n) => n + 1); }} testID="tu-pick-retry" />
+    </View>}
   </View>;
 }

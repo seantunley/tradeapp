@@ -259,7 +259,7 @@ export function AppDetail({
         </View>
       </ScrollView>
       {/* Back | Place cover, in the tab bar's place (owner, 20 Dec 2026, #1399). Place cover brings up the price box. */}
-      <ActionBar actions={[
+      <ActionBar canLeave={() => !d.pending()} actions={[
         { key: "back", label: "Back", icon: "back", onPress: leave, testID: "bar-back" },
         ...(d.canPlace ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
           onPress: jumpToPrice, disabled: d.busy, testID: "bar-place-cover" }] : []),

@@ -650,26 +650,41 @@ def test_push_payload_holds_no_account_data(monkeypatch):
     import push_direct
     sent = []
 
-    async def fake_fcm(client, token, title, body, extra):
-        sent.append((title, body, dict(extra)))
+    async def fake(client, token, title, body, extra):
+        sent.append((token, title, body, dict(extra)))
         return True
-    monkeypatch.setattr(push_direct, "_send_fcm", fake_fcm)
+    # Every transport gets the same lock-screen text (#1399 review).
+    for name, mod in (("_send_fcm", push_direct), ("_send_apns", push_direct), ("send", push_direct.web_push)):
+        monkeypatch.setattr(mod, name, fake)
 
     async def scenario(api, tokens, db):
-        await db.push_tokens.insert_one({"device_token": "t", "user_id": "ua", "platform": "android",
-                                         "updated_at": "2099-01-01T00:00:00+00:00"})
+        for tok, platform in (("t-android", "android"), ("t-ios", "ios"), ("t-web", "web")):
+            await db.push_tokens.insert_one({"device_token": tok, "user_id": "ua", "platform": platform,
+                                             "updated_at": "2099-01-01T00:00:00+00:00"})
         await db.submissions.insert_one({"id": "s1", "reference": "TA-000123", "dealership_id": "DA"})
+        await db.submissions.insert_one({"id": "s2", "reference": "Sipho 0821234567", "dealership_id": "DA"})
         await push_direct.send(db, ["ua"], {"title": "New Cover Offer", "action_url": "/vehicle/s1",
                                             "message": "Sipho · Fourbuy placed a cover of R92,000 on TA-000123",
                                             "dealership_id": "DA"})
         await push_direct.send(db, ["ua"], {"message": "R92,000 cover on your BMW", "dealership_id": "DA"})
+        # A saved-search name is the dealer's own text: it may hold a customer's name.
+        await push_direct.send(db, ["ua"], {"title": "New match · Mr Naidoo's X5", "action_url": "/vehicle/s1",
+                                            "dealership_id": "DA"})
+        await push_direct.send(db, ["ua"], {"title": "Call Sipho on 0821234567", "dealership_id": "DA"})
+        await push_direct.send(db, ["ua"], {"title": "Cover raised", "action_url": "/vehicle/s2", "dealership_id": "DA"})
 
     run(monkeypatch, scenario)
+    shown = {}
+    for tok, title, body, extra in sent:
+        shown.setdefault(tok, []).append((title, body))
+        assert list(extra) == ["event_id"]  # no message, amount or link on the wire
+    generic = (push_direct.NOTIFICATION_TITLE, push_direct.LOCK_SCREEN_BODY)
     # What happened and the car, never who or how much (owner, 20 Dec 2026, #1399).
-    assert sent[0] == ("New Cover Offer", "On TA-000123. Tap to see it.", {"event_id": sent[0][2]["event_id"]})
-    assert "92" not in sent[0][1] and "Sipho" not in sent[0][1]
-    assert sent[1][:2] == (push_direct.NOTIFICATION_TITLE, push_direct.LOCK_SCREEN_BODY)  # no title: the generic line
-    assert all(list(extra) == ["event_id"] for _, _, extra in sent)  # no message, amount or link on the wire
+    expected = [("New Cover Offer", "On TA-000123. Tap to see it."), generic,
+                ("New match", "On TA-000123. Tap to see it."), generic, ("Cover raised", "Tap to see it.")]
+    assert shown == {"t-android": expected, "t-ios": expected, "t-web": expected}
+    text = repr(shown)  # not the random event ids
+    assert "92" not in text and "Sipho" not in text and "Naidoo" not in text and "0821" not in text
 
 
 def test_stale_report_completions_are_dropped(monkeypatch):

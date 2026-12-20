@@ -182,7 +182,7 @@ In a running server, the post-commit signal and the explicit delivery request wa
 
 ## Push text on the phone (#1399)
 
-When the outbox delivers a push, [push_direct](../../backend/push_direct.py) now sends the event's title and, if its link names a car, "On {reference}. Tap to see it." instead of one generic line (owner, 20 Dec 2026). That costs one projected read of the car's `reference` per push event, inside the same delivery pass; retries and backoff are unchanged. The message itself (who, how much) is still only stored as the push event.
+When the outbox delivers a push, [push_direct](../../backend/push_direct.py) now sends a fixed label for what happened (never the event's own title, which may hold a dealer's text) and, if its link names a car, "On {reference}. Tap to see it." instead of one generic line (owner, 20 Dec 2026). That costs one projected read of the car's `reference` per push event, inside the same delivery pass; retries and backoff are unchanged. The message itself (who, how much) is still only stored as the push event.
 
 ## Worker separation and drain (#1304)
 

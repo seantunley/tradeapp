@@ -195,25 +195,44 @@ def _reason(r: httpx.Response) -> str:
 # A device that hasn't re-registered (the app does so at every launch and sign-in) for this long no longer gets
 # pushes: a phone that was handed over or left signed out stops receiving the old account's alerts.
 PUSH_BINDING_DAYS = 30
-# What a notification shows: what happened (its title, which never holds a name or an amount) and the car's
-# reference, no more (owner, 20 Dec 2026, #1399; before, a generic line only, PR #3 R3-2). The message (who, how
-# much) and the link are stored as a push event; the app fetches them with its current session, so they reach only
-# a signed-in recipient, never a lock screen, a notification log, or a phone now signed in as someone else (#37 RR-7).
+# What a notification shows: what happened and the car's reference, no more (owner, 20 Dec 2026, #1399; before, a
+# generic line only, PR #3 R3-2). "What happened" is one of the fixed labels below, never the event's own title, which
+# may hold text a dealer typed (a saved search's name). The message (who, how much) and the link are stored as a push
+# event; the app fetches them with its current session, so they reach only a signed-in recipient, never a lock screen,
+# a notification log, or a phone now signed in as someone else (#37 RR-7).
 NOTIFICATION_TITLE = "TradeAPP"
 LOCK_SCREEN_BODY = "You have a new update. Open TradeAPP to see it."
 EVENTS = "push_events"
+SAFE_TITLES = frozenset({
+    "New Cover Offer", "Cover raised", "Cover reduced", "New cover after a condition change",
+    "New price on a cover you declined", "Your cover was declined", "Your cover was accepted",
+    "Vehicle condition changed", "Vehicle details changed", "Valuation Update", "Outside sale", "Your week on TradeAPP",
+    "New Voucher Request", "Voucher issued", "Voucher Request Rejected",
+})
+_SAFE_PREFIXES = {"New match · ": "New match"}  # the saved search's name after the dot is the dealer's own text
 _CAR_LINK = re.compile(r"^/(?:vehicle|cover|submission)/([\w-]{1,64})$")
+_REFERENCE = re.compile(r"^[A-Z]{1,3}-?\d{3,8}$")  # TA-000016, FB-000218
+
+
+def safe_title(title: object) -> str | None:
+    """The fixed label for an event's title, or None for anything else (shown as the generic line)."""
+    if not isinstance(title, str):
+        return None
+    if title in SAFE_TITLES:
+        return title
+    return next((label for prefix, label in _SAFE_PREFIXES.items() if title.startswith(prefix)), None)
 
 
 async def lock_screen(db, data: dict) -> tuple[str, str]:
-    """(title, body) a notification shows: the event's title, and the car's reference when the link names a car."""
-    title = data.get("title") if isinstance(data.get("title"), str) and data.get("title").strip() else None
+    """(title, body) a notification shows: a fixed label for what happened, and the car's reference when the link
+    names a car. Any other title gets the generic line."""
+    title = safe_title(data.get("title"))
     if not title:
         return NOTIFICATION_TITLE, LOCK_SCREEN_BODY
     found = _CAR_LINK.match(str(data.get("action_url") or ""))
     car = await db.submissions.find_one({"id": found.group(1)}, {"_id": 0, "reference": 1}) if found else None
     ref = (car or {}).get("reference")
-    return title.strip()[:80], (f"On {ref}. Tap to see it." if isinstance(ref, str) and ref else "Tap to see it.")
+    return title, (f"On {ref}. Tap to see it." if isinstance(ref, str) and _REFERENCE.match(ref) else "Tap to see it.")
 
 
 async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = None) -> dict:
