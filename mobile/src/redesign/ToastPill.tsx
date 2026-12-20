@@ -4,7 +4,7 @@
  * there is still one host: it keeps its iOS overlay window and its pop-up hosts. An error's reason and hint go on a
  * second line.
  */
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Animated, Easing, PanResponder, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { DURATION_MS, isToastSwipeUp, toast, type Toast } from "@/src/components/feedback/toast";
@@ -31,21 +31,24 @@ export function useToastSwipe(id: number) {
   const desk = useDesk();
   const enabled = Platform.OS !== "web" || !desk;
   const [swiping, setSwiping] = useState(false);
-  const multiple = useRef(false);
-  const responder = useMemo(() => PanResponder.create({
+  const responder = useMemo(() => {
+    // Gesture-local state; only responder event callbacks access it.
+    let multiple = false;
+    return PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, g) => enabled && isToastSwipeUp(g.dx, g.dy, g.numberActiveTouches, 12),
     onPanResponderGrant: (_, g) => {
-      multiple.current = g.numberActiveTouches > 1;
+      multiple = g.numberActiveTouches > 1;
       setSwiping(true);
     },
-    onPanResponderMove: (_, g) => { if (g.numberActiveTouches > 1) multiple.current = true; },
+    onPanResponderMove: (_, g) => { if (g.numberActiveTouches > 1) multiple = true; },
     onPanResponderRelease: (_, g) => {
       setSwiping(false);
-      if (!multiple.current && isToastSwipeUp(g.dx, g.dy, g.numberActiveTouches)) toast.dismiss(id);
+      if (!multiple && isToastSwipeUp(g.dx, g.dy, g.numberActiveTouches)) toast.dismiss(id);
     },
     onPanResponderTerminate: () => setSwiping(false),
     onPanResponderTerminationRequest: () => true,
-  }), [enabled, id]);
+    });
+  }, [enabled, id]);
   return {
     swiping,
     handlers: enabled ? responder.panHandlers : {},
