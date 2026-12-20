@@ -8,6 +8,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewS
 
 import WheelPicker from "@/src/components/WheelPicker";
 import { body, TYPE } from "../fonts";
+import { radioKeys } from "./radioKeys";
 import { NavIcon } from "../NavIcon";
 import { C, CONTROL, radius, useDesk } from "../tokens";
 import { Chip, Chips, FieldInfo, Labelled, Seg } from "../ui";
@@ -75,7 +76,7 @@ export function Pill({ label, on, onPress, testID }: { label: string; on: boolea
 
 /** A row of wrapping chips (`.chips`), named for screen readers. */
 export function PillRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return <View role="group" accessibilityLabel={label}><Chips>{children}</Chips></View>;
+  return <View role="radiogroup" accessibilityLabel={label}><Chips>{children}</Chips></View>;
 }
 
 /** `.seg2` / `.seg3`: equal chips sharing one row (warranty, ratings, paint). */
@@ -97,6 +98,7 @@ export function RatingBlocks({ options, value, onChange, label, testID }: {
       {options.map(option => {
         const selected = value === option;
         return <Pressable key={option} testID={`${testID}-${option}`} accessibilityRole="radio"
+          aria-checked={selected} {...radioKeys(selected || (!options.includes(value ?? "") && option === options[0]))}
           accessibilityState={{ checked: selected, selected }} onPress={() => onChange(option)}
           style={({ pressed }) => ({
             flex: 1, minWidth: 0, minHeight: 48, borderRadius: CONTROL.radius, borderWidth: 1,
