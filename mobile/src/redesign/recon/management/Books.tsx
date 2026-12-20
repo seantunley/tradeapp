@@ -6,6 +6,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { dayMonthYear, reconRand } from "../../format";
+import { TYPE } from "../../fonts";
 import { phone as p, PhoneCard } from "../../Phone";
 import { Sheet } from "../../Sheet";
 import { C } from "../../tokens";
@@ -205,23 +206,52 @@ function InvoiceList({ book, open, reference }: { book: Invoices; open: (e: Edit
   </>;
 }
 
+function ComparisonBar({ label, amount, scale, color }: { label: string; amount: number; scale: number; color: string }) {
+  return <View style={{ gap: 5 }}>
+    <View style={target}><Text style={p.small}>{label}</Text><Text style={p.label}>{money(amount)}</Text></View>
+    <View style={{ height: 8, backgroundColor: C.wash, borderRadius: 4 }}>
+      <View testID={"bar-" + label} style={{ height: 8, width: `${100 * amount / scale}%`, borderRadius: 4, backgroundColor: color }} />
+    </View>
+  </View>;
+}
+
 function Report({ book }: { book: Summary }) {
   const [by, group] = useState("by_vehicle");
   const overall = book.overall;
   const rows = by === "by_supplier" ? book.by_supplier : by === "by_agent" ? book.by_agent : book.by_vehicle;
   if (!overall.count) return <Text style={p.small}>No invoices recorded in the past 365 days. Open a completed vehicle’s Condition & recon section to record a cost.</Text>;
+  const tone = overall.variance > 0 ? C.amber : C.green;
+  const scale = Math.max(overall.estimated, overall.actual, 1);
+  const difference = overall.estimated ? Math.abs(overall.variance) * 100 / overall.estimated : 0;
   return <>
     <Text style={p.meta}>Last 365 days · Invoiced repairs only{book.truncated ? " · Latest 2 000 lines" : ""}</Text>
     <PhoneCard>
-      <Text style={p.small}>{overall.vehicles} {overall.vehicles === 1 ? "vehicle" : "vehicles"} · {overall.count} {overall.count === 1 ? "repair" : "repairs"}</Text>
-      <Text style={[p.name, { color: overall.variance > 0 ? C.amber : C.green }]}>{variance(overall.variance)}</Text>
-      <View style={target}><Text style={p.small}>Estimated {money(overall.estimated)}</Text><Text style={p.label}>Invoiced {money(overall.actual)}</Text></View>
-      <Text style={p.meta}>{overall.overruns} over estimate · Margin impact {overall.margin_impact < 0 ? "−" : "+"}{money(overall.margin_impact)}</Text>
+      <View style={target}>
+        <Text style={[p.title, { color: tone }]}>{variance(overall.variance)}</Text>
+        {difference > 0 ? <Text style={[TYPE.textXs, { color: tone, backgroundColor: C.wash, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8 }]}>
+          {difference < 1 ? "<1" : Math.round(difference)}% {overall.variance > 0 ? "above" : "below"} budget
+        </Text> : null}
+      </View>
+      <ComparisonBar label="Estimated" amount={overall.estimated} scale={scale} color={C.sky} />
+      <ComparisonBar label="Invoiced" amount={overall.actual} scale={scale} color={tone} />
+      <View style={[target, { borderTopWidth: 1, borderTopColor: C.washGlyph, paddingTop: 10 }]}>
+        {[[overall.vehicles, overall.vehicles === 1 ? "Vehicle" : "Vehicles"],
+          [overall.count, overall.count === 1 ? "Repair" : "Repairs"],
+          [overall.overruns, "Over estimate"]].map(([value, label]) =>
+          <View key={label}>
+            <Text style={p.sub}>{value}</Text>
+            <Text style={p.meta}>{label}</Text>
+          </View>)}
+      </View>
+      <Text style={p.small}>Margin impact {overall.margin_impact < 0 ? "−" : "+"}{money(overall.margin_impact)}</Text>
     </PhoneCard>
     <TabsBar mint tabs={breakdown} value={by} label="Group costs by" onChange={group} testID="cost-by" />
     <List key={by} rows={rows} label="Search groups" identify={(row: Totals) => row.name} draw={(row, index) => <View key={index + row.name} style={{ gap: 4, paddingBottom: 12, ...p.edge }}>
-      <Text style={p.label}>{row.name}</Text>
-      <Text style={p.small}>{money(row.actual)} invoiced · {variance(row.variance)}</Text>
+      <View style={target}>
+        <Text style={[p.label, p.grow]}>{row.name}</Text>
+        <Text style={[p.label, { color: row.variance > 0 ? C.amber : C.green }]}>{variance(row.variance)}</Text>
+      </View>
+      <Text style={p.small}>{money(row.actual)} invoiced · {money(row.estimated)} estimated</Text>
       <Text style={p.meta}>{row.count} {row.count === 1 ? "repair" : "repairs"} · {money(row.average)} per vehicle · {row.overruns} over estimate</Text>
     </View>} />
   </>;

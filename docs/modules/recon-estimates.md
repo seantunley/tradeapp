@@ -51,8 +51,10 @@ sequenceDiagram
 1. The [preference](../../mobile/src/redesign/recon/preference.tsx) starts off for each user and acting dealership on the device. The [inspection hook](../../mobile/src/features/submit/useReconSuggestions.ts) waits 450 ms after edits, cancels stale requests and polls pending work through the read-only estimate action.
 2. The [dealer route](../../backend/routes/recon.py) reads the dealership province and defaults to an approved repairer for an active factory warranty, otherwise independent. The dealer can override this. A service plan prompts a coverage check.
 3. [Pricing rules](../../backend/services/recon_pricing.py) map each marked part to one operation. A dent and scratch on one panel can share a repair. A previous respray alone creates no charge. Tyre replacement needs a size. An uncertain fault can remain unpriced.
-4. [Suggestions](../../mobile/src/redesign/submit/ReconSuggestions.tsx) let the dealer choose work and apply one or several amounts. Accepted amounts enter the existing `recon_zar` field. Existing entries are preserved.
+4. [Suggestions](../../mobile/src/redesign/submit/ReconSuggestions.tsx) show the sum of priced repairs still to review alongside the recon amount already in the valuation. The suggested sum includes guides and explicitly identifies the portion from planning allowances. Unpriced work and reminders add nothing. Open a repair to inspect its source, range and confidence or change the work. Only accepted amounts enter the existing `recon_zar` field. Existing entries are preserved.
 5. The [manager editor](../../mobile/src/redesign/recon/management/Entry.tsx) opens costs from Suppliers and invoice entry from a completed vehicle. [Cost routes](../../backend/routes/recon_costs.py) record actuals independently of the submission and its offer.
+
+The manager’s [Accuracy tab](../../mobile/src/redesign/recon/management/Books.tsx) compares estimated and invoiced totals on a common scale for invoiced repairs. The percentage compares their difference with the estimated total and is omitted for zero budgets or no variance. Overruns count repairs, not vehicles. The chart uses the existing summary response.
 
 ### Price selection
 

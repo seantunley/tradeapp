@@ -80,6 +80,7 @@ it("keeps checking a slow search without buying it twice and flags undated guide
   ] });
   await advance(10000);
   expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/research"))).toHaveLength(1);
+  await press("toggle-estimate-" + fender.panel);
   expect(screen.getByText(/SA price guide · 2 prices · Confirm local cost and VAT/)).toBeTruthy();
   expect(screen.queryByText(/Provisional market average/)).toBeNull();
 });
@@ -89,6 +90,7 @@ it("requires individual acceptance for guide prices", async () => {
   await render(<Inspection review />);
   await advance();
   expect(screen.queryByTestId("use-recon-estimates")).toBeNull();
+  await press("toggle-estimate-" + fender.panel);
   expect(screen.getByTestId("use-estimate-" + fender.panel)).toBeTruthy();
 });
 
@@ -98,6 +100,9 @@ it("keeps planning allowances out of bulk acceptance and requires confirmation",
   mockConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   await render(<Inspection review />);
   await advance();
+  expect(screen.getByText("Includes R 5 000 in allowances")).toBeTruthy();
+  expect(screen.getByTestId("suggested-amount")).toHaveTextContent("R 9 000");
+  await press("toggle-estimate-" + fender.panel);
   expect(screen.getByText(/Planning allowance · No comparable prices/)).toBeTruthy();
   expect(screen.queryByTestId("use-recon-estimates")).toBeNull();
   await press("use-estimate-" + fender.panel);
@@ -150,11 +155,18 @@ it("prices both marks in one local read, exposes evidence and adds each accepted
     marks: [{ panel: fender.panel, states: ["Scratches", "Dents"] }, { panel: tyre.panel, states: ["Needs replacing"] }],
   });
   expect(screen.queryByTestId("recon-panel-" + fender.panel)).toBeNull();
+  expect(screen.queryByText(repair.reason)).toBeNull();
+  expect(screen.getByTestId("suggested-amount")).toHaveTextContent("R 9 000");
+  await press("recon-checks");
   expect(screen.getByText("Check service history", { exact: false })).toBeTruthy();
-  await fireEvent.press(screen.getAllByText("How calculated")[0]);
+  await press("toggle-estimate-" + fender.panel);
   expect(screen.getByText(repair.reason)).toBeTruthy();
   expect(screen.getByText(/Workshop invoices · 3 prices · 19 Dec 2026/)).toBeTruthy();
+  await press("toggle-estimate-" + fender.panel);
+  expect(screen.queryByText(repair.reason)).toBeNull();
+  expect(mockFetch).toHaveBeenCalledTimes(1);
   await press("use-recon-estimates");
+  expect(screen.queryByTestId("suggested-amount")).toBeNull();
   expect(screen.getByTestId("recon-panel-" + fender.panel)).toHaveTextContent(/R 5 000/);
   expect(screen.getByTestId("recon-panel-" + tyre.panel)).toHaveTextContent(/R 4 000/);
   expect(screen.getByText(/Recon estimate.*R 9 000/)).toBeTruthy();
@@ -175,6 +187,9 @@ it("preserves reviewed costs and keeps external price research separate from pol
   await press("recon-research");
   await advance(2400);
   expect(mockFetch.mock.calls.map(c => c[0])).toEqual(["/api/recon/estimate", "/api/recon/research", "/api/recon/estimate"]);
+  expect(screen.getByTestId("suggested-amount")).toHaveTextContent("R 4 000");
+  expect(screen.getByTestId("suggested-totals")).toHaveTextContent(/In valuationR 2 350/);
+  await press("toggle-estimate-" + tyre.panel);
   await press("use-estimate-" + tyre.panel);
   expect(screen.getByTestId("recon-panel-" + fender.panel)).toHaveTextContent(/R 2 350/);
   expect(screen.getByText(/Recon estimate.*R 6 350/)).toBeTruthy();
@@ -193,8 +208,9 @@ it("automatically searches after edits settle, polls without repurchasing and al
   expect(screen.queryByTestId("use-estimate-" + fender.panel)).toBeNull();
   await advance(2200);
   expect(mockFetch.mock.calls.map(c => c[0])).toEqual(["/api/recon/estimate", "/api/recon/research", "/api/recon/estimate"]);
+  await press("toggle-estimate-" + fender.panel);
   expect(screen.getByText("Provisional market average · 3 prices")).toBeTruthy();
-  expect(screen.getByText("R 4 750")).toBeTruthy();
+  expect(screen.getByTestId("estimate-" + fender.panel)).toHaveTextContent(/R 4 750/);
   expect(screen.queryByTestId("recon-panel-" + fender.panel)).toBeNull();
   await press("recon-basis");
   await fireEvent.press(screen.getByText("Dealership only"));
@@ -239,6 +255,10 @@ it.each(["learned", "network", "market", "local"])("retains %s prices while anot
   await press("mark-fender");
   await advance(1750);
   await view.rerender(<Inspection review />);
+  await press("toggle-estimate-" + fender.panel);
+  await press("toggle-estimate-" + tyre.panel);
+  expect(screen.getByTestId("suggested-amount")).toHaveTextContent("R 4 000");
+  expect(screen.getByText(/1 unpriced/)).toBeTruthy();
   expect(screen.queryByTestId("use-estimate-" + fender.panel)).toBeNull();
   expect(screen.getByTestId("use-estimate-" + tyre.panel)).toBeTruthy();
   await advance(2100);
@@ -253,6 +273,7 @@ it("still researches the new mark if another estimate is accepted during debounc
   await render(<Inspection review initial={[tyre]} />);
   await press("mark-fender");
   await advance();
+  await press("toggle-estimate-" + tyre.panel);
   await press("use-estimate-" + tyre.panel);
   await advance(2000);
   const searches = mockFetch.mock.calls.filter(([path]) => path.endsWith("/research"));
@@ -278,7 +299,7 @@ it("retains dealership-only mode through vehicle corrections and ignores a late 
   expect(JSON.parse(mockFetch.mock.calls[2][1].body as string).vehicle.pricing).toBe("local");
   expect(mockFetch).toHaveBeenCalledTimes(3);
   expect(screen.queryByText("R 5 555")).toBeNull();
-  expect(screen.getByText("R 5 000")).toBeTruthy();
+  expect(screen.getByTestId("suggested-amount")).toHaveTextContent("R 5 000");
 });
 
 it("drops a late estimate when the dealership changes and retains a manual route on error", async () => {

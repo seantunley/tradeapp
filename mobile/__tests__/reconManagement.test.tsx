@@ -198,9 +198,23 @@ describe("private recon books", () => {
     expect(screen.getByText("C Class")).toBeTruthy();
     expect(screen.getByText(/Latest 2 000/)).toBeTruthy();
     expect(screen.getByText(/Margin impact −R 200/)).toBeTruthy();
+    expect(screen.getByText("6% above budget")).toBeTruthy();
+    expect(screen.getByTestId("bar-Invoiced")).toHaveStyle({ width: "100%" });
+    expect(screen.getByTestId("bar-Estimated")).toHaveStyle({ width: `${350000 / 3700}%` as const });
     await press("cost-by-by_agent");
     expect(screen.getByText("Sales")).toBeTruthy();
     expect(mockApi).toHaveBeenCalledTimes(2);
+  });
+
+  it("avoids percentages without a budget", async () => {
+    mockApi.mockResolvedValueOnce(rates).mockResolvedValueOnce({ ...summary,
+      overall: { ...total, estimated: 0, variance: 3700, margin_impact: -3700 } });
+    await render(<ReconManagement />);
+    await press("recon-costs");
+    await press("cost-tab-report");
+    expect(screen.queryByText(/% above budget/)).toBeNull();
+    expect(screen.getByTestId("bar-Estimated")).toHaveStyle({ width: "0%" });
+    expect(screen.getByTestId("bar-Invoiced")).toHaveStyle({ width: "100%" });
   });
 
   it("drops private forms when the session changes and ignores a late reply", async () => {
