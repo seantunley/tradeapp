@@ -192,6 +192,9 @@ describe("the covering dealer's car page (#621)", () => {
     await open();
     expect(screen.queryByTestId("skip-car")).toBeNull();
     expect(screen.getByTestId("cover-next")).toBeTruthy();
+    expect(screen.getByTestId("cover-prev")).toBeTruthy();
+    expect(screen.queryByText("Your cover ↑")).toBeNull();
+    expect(screen.getByTestId("bar-place-cover")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("vehicle-actions"));
     await fireEvent.press(screen.getByTestId("skip-car"));
     expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");

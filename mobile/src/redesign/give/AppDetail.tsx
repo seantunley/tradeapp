@@ -9,7 +9,6 @@ import { InfoTip } from "../InfoTip";
 import { FEED_TIP } from "../keyTerms";
 import { phone as p, PhoneCard, PhoneHeader } from "../Phone";
 import { TrustReportButton } from "../TrustReportButton";
-import { Btn } from "../ui";
 import { ActionBar } from "../TabBar";
 import { C } from "../tokens";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
@@ -244,9 +243,6 @@ export function AppDetail({
               total={queue.length}
               locked={d.busy}
               go={step}
-              center={
-                <Btn kind="link" small label="Your cover ↑" onPress={jumpToPrice} style={{ minHeight: 44 }} />
-              }
             />
           ) : null}
         </View>
