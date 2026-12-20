@@ -6,6 +6,15 @@ import { ActionBar } from "../src/redesign/TabBar";
 
 jest.mock("expo-router", () => ({ Link: ({ children }: { children: unknown }) => children, usePathname: () => "/", useRouter: () => ({ push: mockPush }) }));
 const mockPush = jest.fn();
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "user", role: "dealer", name: "Jamie Daniels" } }) }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => "all" }));
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false }) }));
+jest.mock("@/src/redesign/Sheet", () => ({
+  Sheet: ({ open, children, testID }: { open: boolean; children: React.ReactNode; testID?: string }) => {
+    const { View } = require("react-native");
+    return open ? <View testID={testID}>{children}</View> : null;
+  },
+}));
 
 // The car pages' bottom bar (#1399): Back plus the page's own actions, each pressable unless disabled.
 describe("ActionBar", () => {
@@ -20,8 +29,13 @@ describe("ActionBar", () => {
     ]} />);
     expect(screen.getByText("Deal Done")).toBeTruthy();
     expect(screen.getByText("No Deal")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("bar-more")); // More stays last, as on the tab bar
-    expect(mockPush).toHaveBeenCalledWith("/more");
+    // More stays last, as on the tab bar, but opens the More menu over the car so the bar keeps its buttons.
+    await fireEvent.press(screen.getByTestId("bar-more"));
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.getByTestId("bar-more-sheet")).toBeTruthy();
+    expect(screen.getByText("Deal Done")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("more-vin-reports"));
+    expect(mockPush).toHaveBeenCalledWith("/vin-reports");
     await fireEvent.press(screen.getByTestId("bar-back"));
     await fireEvent.press(screen.getByTestId("record-sale"));
     await fireEvent.press(screen.getByTestId("no-deal"));

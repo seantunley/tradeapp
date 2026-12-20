@@ -1,5 +1,5 @@
 /** Five dealer tabs above the safe area on every phone. */
-import React from "react";
+import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,6 +9,8 @@ import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { TABS, activeTab, hidesTabBar } from "./nav";
 import { tabPress } from "./phoneMotion";
 import { NavIcon } from "./NavIcon";
+import { MoreMenu } from "./MoreApp";
+import { Sheet } from "./Sheet";
 import { C, LAYOUT } from "./tokens";
 
 export function TabBar() {
@@ -47,10 +49,18 @@ export type BarAction = { key: string; label: string; icon: React.ComponentProps
   color?: string; onPress: () => void; disabled?: boolean; testID?: string };
 
 /** A car page's own actions in the tab bar's place and look (owner, 20 Dec 2026, #1399): Back, the page's actions, then More. */
-/** `canLeave`: asked before More navigates, as the page's own Back is (a cover being placed holds the page; #1400 review). */
+/** More opens the More menu in a sheet over the car, so the bar keeps the car's own buttons (owner, 20 Dec 2026). */
+/** `canLeave`: asked before a More row navigates, as the page's own Back is (a cover being placed holds the page; #1400 review). */
 export function ActionBar({ actions, canLeave }: { actions: BarAction[]; canLeave?: () => boolean }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [more, setMore] = useState(false);
+  const go = (to: string) => {
+    if (canLeave && !canLeave()) return;
+    setMore(false);
+    beginNavigation(to, {});
+    router.push(to as never);
+  };
   const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
   return (
     <View nativeID="car-actions" style={[s.bar, { height, paddingBottom: insets.bottom }]} accessibilityRole="toolbar">
@@ -63,11 +73,16 @@ export function ActionBar({ actions, canLeave }: { actions: BarAction[]; canLeav
         </Pressable>
       ))}
       {/* More stays, as on the tab bar (owner, 20 Dec 2026). */}
-      <Pressable onPress={e => { if (canLeave && !canLeave()) return; beginNavigation(MORE.to, e); tabPress(e?.currentTarget); router.push(MORE.to as never); }} style={s.tab}
-        testID="bar-more" accessibilityRole="link" accessibilityLabel={MORE.label}>
-        <NavIcon name={MORE.icon} size={22} color={C.dusk} />
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[body(400), s.label, { color: C.dusk }]}>{MORE.label}</Text>
+      <Pressable onPress={e => { tabPress(e?.currentTarget); setMore(true); }} style={s.tab}
+        testID="bar-more" accessibilityRole="button" accessibilityLabel={MORE.label} accessibilityState={{ expanded: more }}>
+        <NavIcon name={MORE.icon} size={22} color={more ? C.white : C.dusk} />
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[body(more ? 600 : 400), s.label, { color: more ? C.white : C.dusk }]}>{MORE.label}</Text>
       </Pressable>
+      <Sheet open={more} onClose={() => setMore(false)} title={MORE.label} testID="bar-more-sheet">
+        <View style={{ gap: 12, paddingBottom: 8 }}>
+          <MoreMenu go={go} leaving={() => { const ok = !canLeave || canLeave(); if (ok) setMore(false); return ok; }} />
+        </View>
+      </Sheet>
     </View>
   );
 }
