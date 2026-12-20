@@ -7,7 +7,7 @@
 
 ## From inspection to workshop invoice (#1414, in review)
 
-Smart pricing prioritises reliable recent invoice history, eligible provincial comparisons and cached market evidence. Changed findings can trigger background research for missing costs. Dealership only skips shared pricing and external searches. Accept or override individual costs. Once a deal completes, managers can record invoices. Future estimates reflect actual spend without rewriting the offer or original estimate. See [recon estimates](../modules/recon-estimates.md).
+Smart pricing prioritises reliable recent invoice history, eligible provincial comparisons, dealership rates and verified quotes ahead of market evidence. Changed findings can trigger background research for missing costs. Dealership only skips shared pricing and external searches. Accept or override individual costs. Once a deal completes, managers can record invoices. Future estimates reflect actual spend without rewriting the offer or original estimate. See [recon estimates](../modules/recon-estimates.md).
 
 ## 1. Participants and vehicle lifecycle
 

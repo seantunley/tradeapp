@@ -1,10 +1,10 @@
 """Read-only draft estimates. No submission id, grants, VIN, customer details or narrated notes."""
 from __future__ import annotations
 
-from datetime import date, datetime
-from typing import Literal
+from datetime import date, datetime, timezone
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from core.auth import get_current_user
@@ -68,11 +68,6 @@ class Estimate(StrictInput):
         return self
 
 
-class Photo(StrictInput):
-    panel: str = Field(max_length=48)
-    image: str = Field(max_length=1_400_000, min_length=24)
-
-
 async def dealer(current=Depends(get_current_user)):
     dealership_id = current.get("dealership_id")
     if current.get("role") != "dealer" or not dealership_id or current.get("view_all") or current.get("active") is False:
@@ -116,8 +111,8 @@ async def calculate(data, identity, request=False):
     local = {}
     for panel, op in repairs:
         line = local[panel] = quote(car, panel, op, rows, [], today)
-        if (not op or (op == "tyre_replace" and not vehicle.tyre_size)
-                or line.get("learned") or line.get("network")):
+        if (not op or (op == "tyre_replace" and not recon_research.tyre_size(vehicle.tyre_size))
+                or line.get("learned") or line.get("network") or line.get("saved_rate")):
             continue
         if op.startswith(("tyre_", "rim_refinish", "detail_")):
             key, label = op, OPERATIONS[op]
@@ -140,13 +135,14 @@ async def calculate(data, identity, request=False):
         line = quote(car, panel, op, rows, market, today) if market else local[panel]
         allowance = research.get("allowances", {}).get(key)
         if line["amount"] is None and allowance and not market:
-            line = {**line, **allowance, "indicative": True, "confidence": "Low",
+            line = {**line, **allowance, "indicative": True, "confidence": "Very low",
                     "source": "Planning allowance", "reason": "This is a rough budget without a verified price. "
                     "Confirm the work and cost with a workshop."}
         lines.append({**line, "search_pending": progress.get(key) in ("pending", "missing")})
     return {"lines": lines, "repairer": repairer, "checks": list(dict.fromkeys(
         reminders(vehicle, data.marks) + research["checks"])), "research": research["status"],
         "search_required": bool(lookup) and research["status"] == "available",
+        **({"pending_ids": research["pending_ids"]} if research.get("pending_ids") else {}),
         "photo_available": recon_research.enabled()}
 
 
@@ -155,13 +151,35 @@ async def estimate(data: Estimate, identity=Depends(dealer)):
     return await calculate(data, identity)
 
 
+class ResearchStatus(StrictInput):
+    ids: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(min_length=1, max_length=81)
+
+
+@router.post("/status")
+async def research_status(data: ResearchStatus, identity=Depends(dealer)):
+    """Only report whether this dealership still has a live claim in this set."""
+    pending = await db.recon_research.find_one({
+        "id": {"$in": data.ids}, "dealership_id": identity[0]["dealership_id"],
+        "status": "pending", "expires_at": {"$gt": datetime.now(timezone.utc).isoformat()},
+    }, {"_id": 0, "status": 1})
+    return {"pending": bool(pending)}
+
+
 @router.post("/research")
 async def research(data: Estimate, identity=Depends(dealer)):
     return await calculate(data, identity, request=True)
 
 
 @router.post("/photo")
-async def photo(data: Photo, identity=Depends(dealer)):
-    if data.panel not in PART_STATES:
+async def photo(request: Request, panel: str, identity=Depends(dealer)):
+    if panel not in PART_STATES:
         raise HTTPException(422, "Choose the part to inspect.")
-    return {"hint": await recon_research.photo_hint(identity[0], data.panel, data.image)}
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "image/jpeg":
+        raise HTTPException(415, "Send a JPEG for a repair suggestion.")
+    # Read only after dealer authentication. Enforce the cap even on chunked uploads.
+    image = bytearray()
+    async for chunk in request.stream():
+        if len(image) + len(chunk) > recon_research.PHOTO_MAX_BYTES:
+            raise HTTPException(413, "Select a smaller image for a repair suggestion.")
+        image.extend(chunk)
+    return {"hint": await recon_research.photo_hint(identity[0], panel, bytes(image))}

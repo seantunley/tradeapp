@@ -4,6 +4,10 @@
 
 **Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
 
+## Recon search isolation (#1414, in review)
+
+[Admission control](../../backend/services/ai_guard.py) assigns background pricing searches their own two concurrent slots, hourly counters and failure breaker. The global limit stays at four. Two outstanding searches leave room for two live calls when no other work is running. Image hints still use the inspection photo budget. A failed web search cannot open the live inspection breaker. Check the [isolation tests](../../backend/tests_docstore/test_recon_research.py) before rollout.
+
 ## 1. Scope and source-defined provider architecture
 
 AI tools in this baseline support market analysis, tyre estimates, vehicle insights (including recalls), advertising copy and separate vision disc reading. These are application capabilities, not autonomous trading or authoritative valuations/recall confirmations. [submission_ai.py](../../backend/routes/submission_ai.py), [ai_settings.py](../../backend/services/ai_settings.py), [ai_guard.py](../../backend/services/ai_guard.py), [ai_schemas.py](../../backend/services/ai_schemas.py), [admin_ai.py](../../backend/routes/admin_ai.py), [report_ai.py](../../backend/routes/report_ai.py).

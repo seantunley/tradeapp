@@ -23,6 +23,7 @@ export type CostLine = {
 };
 type Estimate = {
   lines: CostLine[]; repairer: string; checks: string[]; photo_available?: boolean;
+  pending_ids?: string[];
   search_required?: boolean;
   research: "unavailable" | "available" | "pending" | "review" | "ready" | "empty" | "local";
 };
@@ -76,7 +77,8 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
   if (result && result.key !== key) setResult(undefined);
   const send = useRef<((research: boolean) => void) | null>(null);
   const previous = useRef<{ scope: string; basis: string; requests: Set<string> } | null>(null);
-  const basisKey = JSON.stringify(basis);
+  // Committing free text may refresh local evidence, never authorise a paid search.
+  const basisKey = JSON.stringify([basis.pricing, basis.paint, basis.parts, basis.repairer]);
   const { formEpoch } = vm;
   const answer = result?.key === key && active ? result : null;
   const committed = useRef<{ key: string; data?: Estimate } | null>(null);
@@ -103,30 +105,45 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && committed.current?.key === key
       && authGeneration() === generation && formEpoch?.current === epoch;
-    const load = async (research: boolean, poll = false) => {
+    const load = async (research: boolean, pending?: Estimate) => {
       if (!current() || sending) return;
       if (research) previous.current = snapshot;
       clearTimeout(timer);
       sending = true;
-      if (!poll) {
+      if (!pending) {
         tries = 0;
         setResult(prev => ({ key, busy: true, data: prev?.key === key ? prev.data : undefined }));
       }
       try {
-        const data: Estimate = await apiFetch(research ? "/api/recon/research" : "/api/recon/estimate", {
-          method: "POST", body, signal: controller.signal, generation,
+        const request: RequestInit & { generation: number } = {
+          method: "POST", signal: controller.signal, generation,
           headers: dealership ? { "X-Dealership-Id": dealership } : {},
+        };
+        if (pending) {
+          const status = await apiFetch("/api/recon/status", {
+            ...request, body: JSON.stringify({ ids: pending.pending_ids }),
+          });
+          if (!current()) return;
+          if (typeof status?.pending !== "boolean") throw new Error("Missing research status");
+          if (status.pending) {
+            schedule(pending);
+            return;
+          }
+        }
+        const data: Estimate = await apiFetch(research ? "/api/recon/research" : "/api/recon/estimate", {
+          ...request, body,
         });
         if (!current()) return;
         if (!Array.isArray(data?.lines) || !Array.isArray(data.checks)) throw new Error("Missing recon result");
-        // 2+4+6+8 seconds, then eight 10-second reads cover the 95-second worker deadline.
-        const retry = data.research === "pending" && tries++ < 12;
+        if (data.research === "pending") {
+          schedule(data);
+          return;
+        }
         // Wait for editing to settle. Only claim missing repair work, never photos or checks alone.
         const search = auto && !research && data.search_required && data.research === "available" && batches < 3;
-        if (!retry && !search) previous.current = snapshot;
-        setResult({ key, data, busy: retry || !!search });
-        if (retry) timer = setTimeout(() => void load(false, true), Math.min(10000, 2000 * tries));
-        else if (search) timer = setTimeout(() => { batches++; void load(true); }, 1200);
+        if (!search) previous.current = snapshot;
+        setResult({ key, data, busy: !!search });
+        if (search) timer = setTimeout(() => { batches++; void load(true); }, 1200);
       } catch {
         if (current()) {
           previous.current = snapshot;
@@ -134,6 +151,14 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
         }
       } finally { sending = false; }
     };
+    // 2+4+6+8 seconds, then eight 10-second reads cover the 95-second deadline.
+    // A missing id list (older API) leaves the manual read button available.
+    function schedule(data: Estimate) {
+      const retry = !!data.pending_ids?.length && tries < 12;
+      if (!retry) previous.current = snapshot;
+      setResult(prev => retry && prev?.data === data && prev.busy ? prev : { key, data, busy: retry });
+      if (retry) timer = setTimeout(() => void load(false, data), Math.min(10000, 2000 * ++tries));
+    }
     send.current = research => {
       if (sending || (research && basis.pricing === "local")) return;
       // Manual retry/check buttons must remain read-only, even after a failed claim.
@@ -163,7 +188,7 @@ export function useReconSuggestions(vm: SubmitVehicleVM, dealership: string | nu
     }));
   };
   return {
-    active, basis, dealership, generation, vm, data: answer?.data, error: answer?.error,
+    active, basis, scope, dealership, generation, vm, data: answer?.data, error: answer?.error,
     busy: active && (!answer || !!answer.busy), lines: available, marks, apply,
     read: () => { if (committed.current?.key === key) send.current?.(false); },
     research: () => { if (committed.current?.key === key) send.current?.(true); },

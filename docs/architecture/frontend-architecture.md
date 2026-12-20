@@ -7,7 +7,7 @@
 
 ## Optional inspection estimates (#1414, in review)
 
-Profile preferences apply to the user and acting dealership. Background reads span inspection steps. A new repair or explicit price choice can schedule a paid lookup. Returning to a draft performs a read. Dealers accept planning allowances individually with confirmation. Managers control provincial participation in Recon costs. See [recon estimates](../modules/recon-estimates.md).
+Profile preferences apply to the user and acting dealership. Background reads span inspection steps. A new repair or explicit price choice can schedule a paid lookup. Returning to a draft performs a read. Tyre size is committed on blur and cannot schedule research. Status polls carry only claim IDs. Dealers accept planning allowances individually with confirmation. Managers control provincial participation in Recon costs. See [recon estimates](../modules/recon-estimates.md).
 
 ## Application layering
 

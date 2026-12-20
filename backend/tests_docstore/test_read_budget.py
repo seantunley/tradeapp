@@ -137,6 +137,43 @@ def test_private_vehicle_pages_count_as_reads_and_only_exports_and_refusals_hit_
     scenario_with_governance(monkeypatch, scenario)
 
 
+def test_recon_reads_are_private_budgeted_and_only_writes_and_refusals_hit_trail(monkeypatch):
+    from core import read_budget
+    from datetime import datetime, timedelta, timezone
+    from services import recon_research
+    monkeypatch.setattr(recon_research, "_key", lambda: "")
+    estimate, status, research = ("/api/recon/" + op for op in ("estimate", "status", "research"))
+    assert read_budget.classify(estimate, "POST") == "details"
+    assert read_budget.classify(status, "POST") is None
+    assert not read_budget.body_read("PUT", estimate) and not read_budget.body_read("POST", research)
+    assert not read_budget.body_read("POST", estimate + "/other")
+    small(monkeypatch, details=1)
+
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        await db.recon_research.insert_many([
+            dict(id=k * 64, dealership_id=dealer, status=state, expires_at=(now + timedelta(minutes=m)).isoformat())
+            for k, dealer, state, m in (("a", "DA", "pending", 5), ("b", "DB", "pending", 5),
+                                        ("c", "DA", "pending", -1), ("d", "DA", "review", 5))])
+        body = {"vehicle": {"make": "Renault", "model": "Duster"}, "marks": []}
+        h = headers(tokens)
+        assert (await api.post(estimate, headers=h, json=body)).status_code == 200
+        assert (await api.post(estimate, headers=h, json=body)).status_code == 429
+        for keys, pending in [("abcd", True), ("bcd", False), ("e", False)]:
+            reply = await api.post(status, headers=h, json={"ids": [k * 64 for k in keys]})
+            assert reply.json() == {"pending": pending}
+        for bad in [[], ["x"], ["a" * 64] * 82]:
+            assert (await api.post(status, headers=h, json={"ids": bad})).status_code == 422
+        for path in (estimate, status):
+            assert not await db.audit_events.count_documents({"event": "api.request", "path": path})
+        assert (await api.post(status, headers=headers(tokens, "admin"), json={"ids": ["a" * 64]})).status_code == 403
+        assert (await api.post(research, headers=h, json=body)).status_code == 200
+        for path in (research, status):
+            assert await db.audit_events.count_documents({"event": "api.request", "path": path}) == 1
+
+    scenario_with_governance(monkeypatch, scenario)
+
+
 def test_a_walk_past_the_budget_is_refused_and_recorded_once(monkeypatch):
     small(monkeypatch, lists=5)
 

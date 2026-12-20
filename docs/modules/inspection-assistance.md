@@ -4,6 +4,10 @@
 
 TradeAPP Engineering owns inspection assistance (#1350, #1347, PR #1349, in review as of 18 December 2026). This is a source-based development beta, not deployment evidence. [Technical library](../architecture/technical-reference.md). The ordinary inspection form and Trust Report remain authoritative.
 
+## Optional recon hints (#1414, in review)
+
+An explicit [repair hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) sends a resized binary JPEG of the selected panel photo. The shared [web image helper](../../mobile/src/features/submit/standardPhotoChecks.ts) retains the existing defaults for inspection checks. A hint uses a separate 768 pixel limit. Gallery uploads remain independent of the optional action. The inspection photo and voice pool keeps two concurrent slots while background price searches have separate admission and failure controls.
+
 ## Architecture and contracts
 
 ```mermaid

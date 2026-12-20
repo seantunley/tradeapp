@@ -1,6 +1,5 @@
 """Recon evidence and explicit image guidance (#1414). No network or provider credentials."""
 import asyncio
-import base64
 import io
 import json
 from datetime import timedelta
@@ -106,19 +105,39 @@ def test_development_only(monkeypatch):
     assert not rr.enabled()
     assert asyncio.run(rr.lookup(USER, CAR, OPS, request=True))["status"] == "unavailable"
     with pytest.raises(HTTPException) as exc:
-        asyncio.run(rr.photo_hint(USER, "bonnet", ""))
+        asyncio.run(rr.photo_hint(USER, "bonnet", b""))
     assert exc.value.status_code == 503
 
 
 def test_image_is_explicit_and_sanitised():
     original = io.BytesIO()
     Image.new("RGB", (40, 100)).save(original, format="JPEG", exif=b"Exif\0\0private")
-    data = "data:image/jpeg;base64," + base64.b64encode(original.getvalue()).decode()
-    cleaned = rr._image(data)
+    cleaned = rr._image(original.getvalue())
     assert b"private" not in cleaned and Image.open(io.BytesIO(cleaned)).size == (40, 100)
-    for bad in ("https://example.co.za/file.jpg", "data:image/jpeg;base64,AAAA", "a" * 1_400_001):
+    other = io.BytesIO()
+    Image.new("RGB", (2, 3)).save(other, format="PNG")
+    for bad in (b"https://example.co.za/file.jpg", b"data:image/jpeg;base64,AAAA", other.getvalue(),
+                original.getvalue().ljust(rr.PHOTO_MAX_BYTES + 1)):
         with pytest.raises((OSError, ValueError)):
             rr._image(bad)
+
+
+def test_photo_requires_a_dealer_and_a_bounded_binary_body(monkeypatch):
+    from routes import recon
+    app = FastAPI()
+    app.include_router(recon.router)
+    app.dependency_overrides[get_current_user] = lambda: ADMIN
+    path = "/recon/photo?panel=bonnet"
+    jpeg = {"Content-Type": "image/jpeg"}
+    monkeypatch.setattr(rr, "enabled", lambda: True)
+    with TestClient(app) as client:
+        assert client.post(path, headers=jpeg, content=b"").status_code == 403
+        app.dependency_overrides[recon.dealer] = lambda: (USER, "Gauteng")
+        assert client.post(path, json={"image": "private"}).status_code == 415
+        assert client.post("/recon/photo?panel=invalid", headers=jpeg, content=b"x").status_code == 422
+        assert client.post(path, headers=jpeg, content=b"invalid").status_code == 422
+        chunks = iter([b"x" * rr.PHOTO_MAX_BYTES, b"x"])
+        assert client.post(path, headers=jpeg, content=chunks).status_code == 413
 
 
 async def setup(monkeypatch, db):
@@ -171,8 +190,11 @@ def test_concurrent_requests_and_admin_review_are_scoped(monkeypatch):
                             "rows": [{k: PRICE[k] for k in ("operation", "low", "high", "as_of")}]}
         assert SOURCE not in json.dumps(approved)
         assert (await rr.lookup(dict(USER, dealership_id="other"), CAR, OPS))["rows"] == []
-        for k in ("paint", "province", "tyre_size", "parts", "repairer"):
+        for k in ("paint", "province", "repairer"):
             assert (await rr.lookup(USER, {**CAR, k: "different"}, OPS))["rows"] == []
+        corrected = dict(CAR, tyre_size="205/55 R16", parts="alternative", mileage=52000, service="expired")
+        reused = await rr.lookup(USER, corrected, OPS, request=True)
+        assert reused["rows"] == approved["rows"] and not reused["checks"]
         assert len(calls) == 1
     run(scenario)
 
@@ -216,7 +238,8 @@ def test_automatic_market_average_needs_distinct_sites_and_respects_rejection(mo
         assert len(calls) == 1
 
     async def local(*args):
-        return [dict(source="dealer", as_of=TODAY.isoformat(), low=1300, high=1300,
+        return [dict(source="invoice", make=CAR["make"], model=CAR["model"], panel="bonnet",
+                     as_of=TODAY.isoformat(), low=1300, high=1300,
                      repairer="independent", operation="body_spray")]
     run(scenario)
 
@@ -311,6 +334,7 @@ def test_indicative_allowance_is_not_a_quote_or_a_second_search(monkeypatch):
         await asyncio.gather(*rr._background)
         rim, pads = (await recon.calculate(req, who, request=True))["lines"]
         assert rim["indicative"] and rim["amount"] == 900 and rim["samples"] == 0 and rim["as_of"] is None
+        assert rim["confidence"] == "Very low"
         assert not rim["search_pending"] and not rim.get("market") and pads["amount"] is None
         assert not (await rr.queue(Response(), 20, 0, ADMIN))["rows"]
         local.append(dict(source="dealer", operation="rim_refinish", repairer="independent",
@@ -390,9 +414,15 @@ def test_photo_separate_cached_no_image_in_store(monkeypatch):
         monkeypatch.setattr(rr, "_provider", photo)
         raw = io.BytesIO()
         Image.new("RGB", (100, 200)).save(raw, format="JPEG")
-        uri = "data:image/jpeg;base64," + base64.b64encode(raw.getvalue()).decode()
-        for _ in (1, 2):
-            assert await rr.photo_hint(USER, "bonnet", uri) == rr.HINTS["dent"]
+        from routes import recon
+        app = FastAPI()
+        app.include_router(recon.router)
+        app.dependency_overrides[recon.dealer] = lambda: (USER, "Gauteng")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://local") as client:
+            for _ in (1, 2):
+                reply = await client.post("/recon/photo?panel=bonnet", headers={"Content-Type": "image/jpeg"},
+                                          content=raw.getvalue())
+                assert reply.json() == {"hint": rr.HINTS["dent"]}
         assert len(seen) == 1
         saved = await db.recon_research.find_one({"status": "photo"}, {"_id": 0})
         assert saved["hint"] == "dent" and "base64" not in json.dumps(saved, default=str)
@@ -418,4 +448,139 @@ def test_request_quota_and_normalised_token_usage(monkeypatch):
         assert used == [{"prompt_tokens": 19, "completion_tokens": 7,
                          "prompt_tokens_details": {"cached_tokens": 5}, "web_search_calls": 1}]
         assert await db.ai_usage.count_documents({}) == 3
+        for row in await db.ai_usage.find({}, {"id": 1}).to_list(3):
+            assert row["id"].startswith("recon_research:")
+        # Exhaust a single hourly research slot without charging the photo budget.
+        monkeypatch.setitem(rr.ai_guard.INSPECTION_LIMITS, "recon_research", (1, 1, 1))
+        await rr.ai_guard._reserve("a", "d", 42, "recon_research")
+        with pytest.raises(rr.AiUnavailable, match="hourly"):
+            await rr.ai_guard._reserve("a", "d", 42, "recon_research")
+        await rr.ai_guard._reserve("a", "d", 42, "inspection_api")
+    run(scenario)
+
+
+@database
+def test_two_slow_searches_leave_live_inspection_slots_available(monkeypatch):
+    async def scenario(db):
+        await setup(monkeypatch, db)
+        guard = rr.ai_guard
+        monkeypatch.setattr(guard, "_breaker", {})
+        started, release = asyncio.Event(), asyncio.Event()
+        calls = []
+
+        async def slow(request):
+            calls.append(request)
+            if len(calls) == 2:
+                started.set()
+            await release.wait()
+            return httpx.Response(200, json={"status": "completed", "output": output()})
+
+        client = httpx.AsyncClient
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(transport=httpx.MockTransport(slow)))
+        jobs = [asyncio.create_task(rr._provider("a", "d", "recon_research", {})) for _ in range(2)]
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            with pytest.raises(rr.AiUnavailable, match="too many"):
+                async with guard.admitted("recon_research", "a", "d"):
+                    pytest.fail("A third search was admitted")
+            async with guard.admitted("inspection_api", "a", "d"), guard.admitted("inspection_voice", "a", "d"):
+                with pytest.raises(rr.AiUnavailable, match="too many"):
+                    async with guard.admitted("openai_api", "a", "d"):
+                        pytest.fail("Global cap exceeded")
+        finally:
+            release.set()
+            await asyncio.gather(*jobs)
+        assert guard._in_flight == 0
+    run(scenario)
+
+
+@database
+def test_search_failures_only_pause_searches(monkeypatch):
+    async def scenario(db):
+        await setup(monkeypatch, db)
+        guard = rr.ai_guard
+        monkeypatch.setattr(guard, "_breaker", {})
+
+        def post(request):
+            if "tools" in json.loads(request.content):
+                raise httpx.ReadTimeout("search timed out")
+            return httpx.Response(200, json={"status": "completed", "output": output()})
+
+        client = httpx.AsyncClient
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(transport=httpx.MockTransport(post)))
+        for _ in range(guard.BREAK_AFTER):
+            with pytest.raises(rr.AiUnavailable, match="Request unavailable"):
+                await rr._provider("a", "d", "recon_research", rr._request(CAR, OPS))
+        await rr._provider("a", "d", "recon_photo", {})
+        async with guard.admitted("inspection_api", "a", "d"):
+            pass
+        with pytest.raises(rr.AiUnavailable, match="paused"):
+            await rr._provider("a", "d", "recon_research", {})
+    run(scenario)
+
+
+def test_only_send_and_key_attributes_used_by_the_search():
+    vehicle = rr._vehicle(dict(CAR, warranty="expired", service="active", tyre_size="205/55 r16 91V"))
+    assert vehicle["tyre_size"] == "205/55R1691V"
+    assert rr.tyre_size("205 / 55 R16") == rr.tyre_size("205/55r16") == "205/55R16"
+    for partial in ("205", "205/55", "205/55R", "205/55R1", "205/55R16 please", "private"):
+        assert rr.tyre_size(partial) is None
+    price = rr._specification(vehicle, "body_replace:bonnet")
+    assert {"make", "model", "year", "derivative", "paint", "parts", "repairer", "province"} == set(price)
+    assert set(rr._specification(vehicle, "checks")) == {"make", "model", "year", "derivative", "mileage"}
+    body = json.loads(rr._request(vehicle, {"body_spray:bonnet": "Spray", "brake_discs:brakes": "Discs"})["input"])
+    assert body["vehicle"] == price
+    assert "paint" not in rr._specification(vehicle, "brake_discs:brakes")
+    assert "tyre_size" in rr._specification(vehicle, "rim_replace:left_front_rim")
+
+
+@database
+def test_research_coalesces_unrelated_edits_and_reprices_only_affected_operations(monkeypatch):
+    async def scenario(db):
+        await setup(monkeypatch, db)
+        calls = []
+        release = asyncio.Event()
+
+        async def web(user, dealer, purpose, payload):
+            calls.append(json.loads(payload["input"]))
+            await release.wait()
+            return output()
+
+        monkeypatch.setattr(rr, "_provider", web)
+        tyre = {"tyre_replace": "Replace tyre"}
+        for size in ("205", "205/55", "205/55R1"):
+            assert (await rr.lookup(USER, dict(CAR, tyre_size=size), tyre, request=True))["status"] == "empty"
+        assert not calls and await db.recon_research.count_documents({}) == 0
+
+        ops = {**tyre, "brake_pads:brakes": "Pads", "body_spray:bonnet": "Spray"}
+        car = dict(CAR, tyre_size="205/55 R16", repairer="approved", body_type="SUV")
+        corrected = dict(car, tyre_size="205/55r16", service="active", mileage=38000)
+        claim = await rr.lookup(USER, car, ops, request=True)
+        try:
+            ids = set(claim["pending_ids"])
+            assert len(ids) == 4
+            assert set((await rr.lookup(USER, corrected, ops))["pending_ids"]) == ids
+            assert set((await rr.lookup(USER, corrected, ops, request=True))["pending_ids"]) == ids
+            assert ids == {row["id"] async for row in db.recon_research.find({"status": "pending"})}
+        finally:
+            release.set()
+            await asyncio.gather(*rr._background)
+        assert len(calls) == 1
+        assert "pending_ids" not in await rr.lookup(USER, corrected, ops, request=True)
+        corrected.update(mileage=55000, maintenance="expired")
+        await rr.lookup(USER, corrected, ops, request=True)
+        await asyncio.gather(*rr._background)
+        assert len(calls) == 1
+
+        for change, expected in [
+            ({"tyre_size": "205/55R17"}, {"tyre_replace", "checks"}),
+            ({"paint": "pearl"}, {"body_spray:bonnet"}),
+            ({"parts": "alternative"}, {"tyre_replace", "brake_pads:brakes"}),
+        ]:
+            corrected.update(change)
+            result = await rr.lookup(USER, corrected, ops, request=True)
+            await asyncio.gather(*rr._background)
+            assert len(result["pending_ids"]) == len(expected)
+            assert set(calls[-1]["operations"]) == expected
+        assert len(calls) == 4
     run(scenario)

@@ -18,6 +18,23 @@ const nameOf = (panel: string) => PANELS.find(([id]) => panel === id)?.[1] ?? pa
 const initialCap = (s: string) => s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "";
 const band = (low: number, high: number) => low === high ? rand(low) : rand(low) + " – " + rand(high);
 
+function TyreSize({ quote }: { quote: ReconSuggestions }) {
+  const [text, setText] = useState(quote.basis.tyre_size ?? "");
+  const [invalid, setInvalid] = useState(false);
+  const commit = () => {
+    const size = text.toUpperCase().replace(/\s/g, "");
+    const valid = /^(?:P|LT)?[1-4]\d{2}\/[1-9]\dZ?R[1-3]\d(?:C|LT)?(?:\d{2,3}(?:\/\d{2,3})?[A-Z])?(?:XL)?$/.test(size);
+    setInvalid(!!size && !valid);
+    quote.change({ tyre_size: valid ? text.trim().toUpperCase() : undefined });
+  };
+  return <>
+    <Text style={s.body}>Tyre size (optional)</Text>
+    <Field value={text} accessibilityLabel="Tyre size" placeholder="225/45 R18" maxLength={24}
+      onChangeText={value => { setText(value); setInvalid(false); }} onBlur={commit} />
+    {invalid ? <Text accessibilityRole="alert" style={s.warning}>Enter a full size such as 225/45 R18.</Text> : null}
+  </>;
+}
+
 function Basis({ quote }: { quote: ReconSuggestions }) {
   const { basis, change } = quote;
   return <View style={s.group}>
@@ -28,7 +45,7 @@ function Basis({ quote }: { quote: ReconSuggestions }) {
       <Btn small label="Dealership only" style={s.button} on={basis.pricing === "local"}
         onPress={() => change({ pricing: "local" })} />
     </View>
-    <Text style={s.hint}>{basis.pricing === "local" ? "Only your rates, invoices and quotes." : "Checks invoices and benchmarks before searching for missing prices."}</Text>
+    <Text style={s.hint}>{basis.pricing === "local" ? "Only your rates, invoices and quotes." : "Checks invoices, benchmarks and saved prices before searching."}</Text>
     <Text style={s.body}>Repairer</Text>
     <View style={s.row}>
       {(["approved", "independent"] as const).map(value =>
@@ -49,9 +66,7 @@ function Basis({ quote }: { quote: ReconSuggestions }) {
         <Btn small key={value} label={initialCap(value)} style={s.button} on={basis.parts === value}
           onPress={() => change({ parts: basis.parts === value ? undefined : value })} />)}
     </View>
-    <Text style={s.body}>Tyre size (optional)</Text>
-    <Field value={basis.tyre_size ?? ""} accessibilityLabel="Tyre size" placeholder="225/45 R18" maxLength={24}
-      onChangeText={tyre_size => change({ tyre_size })} />
+    <TyreSize quote={quote} key={quote.scope} />
     <Text style={s.hint}>Existing costs stay unchanged.</Text>
   </View>;
 }

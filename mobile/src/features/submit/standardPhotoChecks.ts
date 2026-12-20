@@ -29,7 +29,7 @@ export function photoCheckResult(uri: string, result: unknown): PhotoCheck {
     return { uri, status: "uncertain", message: "View could not be confirmed. Review it yourself." };
   return { uri, status: "unavailable", message: unavailableMessage };
 }
-export async function smallInspectionPhoto(uri: string): Promise<Blob> {
+export async function smallInspectionPhoto(uri: string, { maxEdge = 640, maxBytes = 350_000, quality = .72 } = {}): Promise<Blob> {
   if (!uri.startsWith("data:image/")) throw new Error("Choose a new photo first");
   const image = new window.Image();
   await new Promise<void>((resolve, reject) => {
@@ -39,13 +39,13 @@ export async function smallInspectionPhoto(uri: string): Promise<Blob> {
     image.src = uri;
   });
   const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 640 / Math.max(image.naturalWidth, image.naturalHeight));
+  const scale = Math.min(1, maxEdge / Math.max(image.naturalWidth, image.naturalHeight));
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Photo unavailable");
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b && b.size <= 350_000 ? resolve(b) : reject(new Error("Photo unavailable")), "image/jpeg", .72));
+  return await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b && b.size <= maxBytes ? resolve(b) : reject(new Error("Photo unavailable")), "image/jpeg", quality));
 }
 
 /** The photo cannot be staged while the candidate is pending or definitively invalid.

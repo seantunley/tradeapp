@@ -291,10 +291,10 @@ def quote(car, panel, op, evidence, research, today: date):
     market = [r for r in research if r.get("operation") == op and 0 < r["low"] <= r["high"] <= 10_000_000]
     fitted = [r for r in market if not r.get("guide")]
     average = _market_average(fitted)
-    if average:
+    if average and not any(kind in ("dealer", "supplier") for kind, *_ in grouped):
         reason = "Average of local prices, using the midpoint of each range. Confirm with the workshop."
         return {**result, **average, "source": "Market average", "reason": reason + benchmark + scope}
-    for source, name in (("dealer", "Dealership rate"), ("invoice", "Workshop invoices"), ("supplier", "Verified price")):
+    for source, name in (("dealer", "Dealership rate"), ("supplier", "Verified price"), ("invoice", "Workshop invoices")):
         if source == "invoice":
             if history is None:
                 continue
@@ -317,7 +317,8 @@ def quote(car, panel, op, evidence, research, today: date):
         reason += benchmark
         if not recent:
             reason += " Older than 90 days. Confirm with the workshop."
-        return {**result, **prices, "source": name, "confidence": confidence, "reason": reason + scope}
+        return {**result, **prices, "source": name, "confidence": confidence, "reason": reason + scope,
+                **({"saved_rate": True} if source != "invoice" else {})}
     if len(fitted) == 1 and not fitted[0].get("provisional"):
         return {**result, **_range(fitted), "confidence": "Low", "source": "Reviewed market range",
                 "reason": "One reviewed price. Confirm the scope and cost with a workshop." + scope}

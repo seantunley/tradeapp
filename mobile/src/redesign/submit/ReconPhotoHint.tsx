@@ -1,13 +1,38 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { Image, Text, View } from "react-native";
+import { Image, Platform, Text, View } from "react-native";
+import { File } from "expo-file-system";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
+import { smallInspectionPhoto } from "@/src/features/submit/standardPhotoChecks";
 import type { ReconSuggestions } from "@/src/features/submit/useReconSuggestions";
 import { TYPE } from "../fonts";
 import { C } from "../tokens";
 import { Btn } from "../ui";
+
+const copy = { maxEdge: 768, maxBytes: 1024 * 1024, quality: 0.65 };
+
+/** Web uses the canvas blob directly, without fetching a blob URL. Native releases the
+ * temporary JPEG even if the user leaves this form before the upload. */
+async function jpegCopy(image: string, live: () => boolean) {
+  if (Platform.OS === "web") return smallInspectionPhoto(image, copy);
+  const { width, height } = await new Promise<{ width: number; height: number }>((resolve, reject) =>
+    Image.getSize(image, (width, height) => resolve({ width, height }), reject));
+  if (!live()) return;
+  const { uri } = await manipulateAsync(image, Math.max(width, height) > copy.maxEdge
+    ? [{ resize: width > height ? { width: copy.maxEdge } : { height: copy.maxEdge } }] : [],
+    { format: SaveFormat.JPEG, compress: copy.quality });
+  if (!uri.startsWith("file://")) throw new Error("Photo unavailable");
+  const file = new File(uri);
+  try {
+    if (!live()) return;
+    if (!file.size || file.size > copy.maxBytes) throw new Error("Photo unavailable");
+    return await file.arrayBuffer();
+  } finally {
+    file.delete();
+  }
+}
 
 /** A separate, voluntary second opinion. No upload is inspected automatically,
  * blocked, modified or included with a pricing request. */
@@ -29,17 +54,11 @@ export function ReconPhotoHint({ image, panel, quote }: { image: string; panel: 
     request.current = controller;
     setResult({ image });
     try {
-      const { width, height } = await new Promise<{ width: number; height: number }>((resolve, reject) =>
-        Image.getSize(image, (width, height) => resolve({ width, height }), reject));
-      if (!live()) return;
-      const small = await manipulateAsync(image, Math.max(width, height) > 768
-        ? [{ resize: width > height ? { width: 768 } : { height: 768 } }] : [],
-        { base64: true, format: SaveFormat.JPEG, compress: 0.65 });
-      if (!live()) return;
-      if (!small.base64 || small.base64.length > 1_390_000) throw new Error("Photo unavailable");
-      const answer = await apiFetch("/api/recon/photo", {
-        method: "POST", generation, signal: controller.signal, headers: dealership ? { "X-Dealership-Id": dealership } : {},
-        body: JSON.stringify({ panel, image: "data:image/jpeg;base64," + small.base64 }),
+      const body = await jpegCopy(image, live);
+      if (!body || !live()) return;
+      const answer = await apiFetch("/api/recon/photo?panel=" + encodeURIComponent(panel), {
+        method: "POST", generation, signal: controller.signal, body,
+        headers: { "Content-Type": "image/jpeg", ...(dealership ? { "X-Dealership-Id": dealership } : {}) },
       });
       if (live()) setResult({ image, hint: answer.hint || "No repair suggestion available." });
     } catch {

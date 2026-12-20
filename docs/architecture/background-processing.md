@@ -7,7 +7,7 @@
 
 ## On-demand recon research (#1414, in review)
 
-After opt-in a changed finding or explicit choice can trigger a search for prices missing from eligible invoice history, provincial comparisons and cached research. The dealership guard serialises claims. A worker runs outside the transaction with a 95-second deadline and a two-minute claim. Polls only read results. Expired work can be requested again. See [recon estimates](../modules/recon-estimates.md).
+After opt-in a changed finding or explicit choice can trigger a search for prices missing from eligible invoice history, provincial comparisons and cached research. The dealership guard serialises claims. A worker runs outside the transaction with a 95-second deadline and a two-minute claim. Status polls check live claim IDs within one dealership and return a boolean. A fresh estimate follows completion. Matching saved rates and verified quotes skip research. Expired work can be requested again. See [recon estimates](../modules/recon-estimates.md).
 
 ## Execution and durability
 

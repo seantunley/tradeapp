@@ -1,3 +1,10 @@
+docs/modules/inspection-assistance.md	| 2026-12-20 | {version} | Describe bounded JPEG hints and isolated search slots (#1414). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-20 | {version} | Separate pricing searches from live inspection admission (#1414). |
+docs/architecture/bot-protection.md	| 2026-12-20 | Classify estimate and status reads separately (#1414). |
+docs/architecture/pwa-architecture.md	| 2026-12-20 | Document scoped claim polling and client read tracking (#1414). |
+docs/architecture/tenancy-architecture.md	| 2026-12-20 | Verify dealership scope on pending research claims (#1414). |
+docs/architecture/data-governance.md	| 2026-12-20 | {version} | Document read semantics for successful estimates and status polls (#1414). |
+docs/architecture/security-architecture.md	| 2026-12-20 | {version} | Identify the exact dealer estimate and status read paths (#1414). |
 docs/architecture/api-architecture.md	| 2026-12-20 | {version} | Separate dealer estimates, manager costs and administrator review (#1414). |
 docs/architecture/background-processing.md	| 2026-12-20 | {version} | Describe recon lookup claims and restart recovery (#1414). |
 docs/architecture/configuration-register.md	| 2026-12-20 | {version} | Record device preference and stage limits on paid recon actions (#1414). |

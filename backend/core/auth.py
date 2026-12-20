@@ -431,7 +431,7 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     signed in again in another window), the change is refused (409) rather than done under the new sign-in from a stale screen."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
-    read = request.method in ("GET", "HEAD", "OPTIONS") or read_budget.vehicle_page_read(request.method, request.url.path)
+    read = request.method in ("GET", "HEAD", "OPTIONS") or read_budget.body_read(request.method, request.url.path)
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
                                         writing=not read,
                                         request_method=request.method, request_path=request.url.path)

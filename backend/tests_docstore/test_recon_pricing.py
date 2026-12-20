@@ -122,11 +122,15 @@ def test_tyre_fitting_per_unit_and_review_only_research():
     assert line["confidence"] == "Low" and line["amount"] == 2500
 
 
-def test_market_mean_takes_priority_but_keeps_invoices_and_local_fallback():
+def test_saved_rates_then_market_then_sparse_invoice():
     local = [price(1600, source="dealer"), price(1900)]
     market = [price(2000, high=2400, provisional=True), price(2400, provisional=True),
               price(3500, provisional=True), price(99000, provisional=True)]
-    line = quote(CAR, PANEL, "body_repair", local, market, TODAY)
+    assert quote(CAR, PANEL, "body_repair", local, market, TODAY)["amount"] == 1600
+    supplier = price(1750, source="supplier")
+    assert quote(CAR, PANEL, "body_repair", [supplier, *local], market, TODAY)["amount"] == 1600
+    assert quote(CAR, PANEL, "body_repair", [supplier, local[1]], market, TODAY)["amount"] == 1750
+    line = quote(CAR, PANEL, "body_repair", local[1:], market, TODAY)
     assert line["market"] and line["provisional"]
     assert (line["amount"], line["low"], line["high"], line["samples"]) == (2700, 2000, 3500, 3)
     assert "1 900" in line["reason"]
@@ -181,8 +185,37 @@ def test_draft_is_scoped_and_read_only(monkeypatch):
         r = await api.post(path, headers=auth(sessions["a"]), json=req)
         assert r.status_code == 200, r.text
         assert r.json()["lines"][0]["amount"] == 5000
-        assert r.json()["research"] == "unavailable" and len(r.json()["checks"]) >= 2
+        assert r.json()["research"] == "local" and len(r.json()["checks"]) >= 2
         assert (await api.post(path, headers=auth(sessions["b"]), json=req)).json()["lines"][0]["amount"] is None
         assert await db.recon_research.count_documents({}) == 0
         assert await db.submissions.count_documents({}) == 1
     run(monkeypatch, scenario)
+
+
+@pytest.mark.parametrize("source", ["supplier", "dealer"])
+def test_saved_work_never_claims_research_even_in_mixed_batch(monkeypatch, source):
+    import asyncio
+    from routes import recon
+    calls = []
+
+    async def evidence(*args):
+        return [price(1350, source=source)]
+
+    async def lookup(current, car, operations, **kwargs):
+        calls.append(list(operations))
+        return {"status": "available", "rows": [], "checks": []}
+
+    monkeypatch.setattr(recon, "evidence", evidence)
+    monkeypatch.setattr(recon.recon_research, "lookup", lookup)
+    identity = {"dealership_id": "DA"}, CAR["province"]
+    vehicle = {k: v for k, v in CAR.items() if k != "province"}
+    marks = [dict(panel=PANEL, states=["Scratches", "Dents"])]
+    data = recon.Estimate(vehicle=vehicle, marks=marks)
+    for paid in (False, True):
+        reply = asyncio.run(recon.calculate(data, identity, request=paid))
+        assert reply["lines"][0]["amount"] == 1350 and not reply["search_required"]
+    assert calls == []
+    other = dict(panel="bonnet", states=["Scratches"])
+    result = asyncio.run(recon.calculate(recon.Estimate(vehicle=vehicle, marks=marks + [other]), identity, request=True))
+    assert calls == [["body_spray:bonnet"]]
+    assert not result["lines"][0]["search_pending"] and result["lines"][0]["amount"] == 1350

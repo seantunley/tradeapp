@@ -34,7 +34,6 @@ from services.ai_settings import AiUnavailable
 
 router = APIRouter(prefix="/admin/recon-research")
 MODEL = "gpt-5.2"
-PROVIDER = "inspection_api"
 CLAIM = timedelta(minutes=2)
 REVIEW_WINDOW = timedelta(days=30)
 GUIDE_WINDOW = timedelta(days=7)
@@ -93,6 +92,14 @@ def _dealer(current):
     return current["dealership_id"]
 
 
+def tyre_size(value):
+    """Accept complete metric sizes only. Retain load and speed ratings when supplied."""
+    size = "".join(value.upper().split()) if isinstance(value, str) else ""
+    if re.fullmatch(r"(?:P|LT)?[1-4]\d{2}/[1-9]\dZ?R[1-3]\d(?:C|LT)?(?:\d{2,3}(?:/\d{2,3})?[A-Z])?(?:XL)?", size, re.ASCII):
+        return size
+    return None
+
+
 def _vehicle(raw):
     public = {}
     for field in ("make", "model", "derivative", "body_type", "year", "mileage", "warranty", "maintenance", "service",
@@ -100,7 +107,10 @@ def _vehicle(raw):
         value = raw.get(field)
         if value is None or value == "":
             continue
-        if field in ("year", "mileage"):
+        if field == "tyre_size":
+            if size := tyre_size(value):
+                public[field] = size
+        elif field in ("year", "mileage"):
             if type(value) is not int or not 0 <= value < 10_000_000:
                 return {}
             # A check may depend on a mileage band. No need to share an exact odometer reading.
@@ -117,11 +127,31 @@ def _digest(*args):
     return hashlib.sha256(json.dumps(args, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _specification(vehicle, operation):
+    """Keep precise fitment, but let unrelated edits reuse pending and completed work."""
+    op = operation.partition(":")[0]
+    fields = {"make", "model", "derivative", "year", "body_type"}
+    if op == "checks":
+        fields.add("mileage")
+    else:
+        # The chosen repairer already reflects the factory warranty. Plan coverage
+        # produces local reminders, not a change to the fitted workshop price.
+        fields.update(("province", "repairer"))
+        if op in {"body_spray", "body_repair", "body_replace", "mirror_repair", "mirror_replace"}:
+            fields.add("paint")
+        if op.endswith("_replace") or op in {"brake_pads", "brake_discs"}:
+            fields.add("parts")
+        if op.startswith(("tyre_", "rim_")):
+            fields.add("tyre_size")
+    return {key: value for key, value in vehicle.items() if key in fields}
+
+
 async def _provider(user, dealer, purpose, payload):
     key = _key()
     if not key:
         raise AiUnavailable("Research disabled")
-    async with ai_guard.admitted(PROVIDER, user, dealer):
+    provider = ai_guard.RECON_RESEARCH if purpose == "recon_research" else "inspection_api"
+    async with ai_guard.admitted(provider, user, dealer):
         async with tokens.capture("openai_api", MODEL, purpose):
             try:
                 timeout = RESEARCH_SECONDS if purpose == "recon_research" else 45
@@ -132,7 +162,7 @@ async def _provider(user, dealer, purpose, payload):
                 response.raise_for_status()
                 result = response.json()
             except (httpx.HTTPError, ValueError):
-                ai_guard.failed(PROVIDER)
+                ai_guard.failed(provider)
                 raise AiUnavailable("Request unavailable") from None
             usage = result.get("usage") or {}
             tokens.observe({"prompt_tokens": usage.get("input_tokens"), "completion_tokens": usage.get("output_tokens"),
@@ -140,7 +170,7 @@ async def _provider(user, dealer, purpose, payload):
                             "web_search_calls": sum(item.get("type") == "web_search_call"
                                 and (item.get("action") or {}).get("type") == "search" for item in result.get("output", []))},
                            result.get("model"))
-        ai_guard.succeeded(PROVIDER)
+        ai_guard.succeeded(provider)
     if result.get("status") != "completed":
         raise ValueError("Incomplete response")
     return result["output"]
@@ -183,6 +213,8 @@ def _guide_queries(vehicle, operations):
 
 
 def _request(vehicle, operations):
+    # Send only attributes that can affect the requested work in this batch.
+    vehicle = {k: v for op in operations for k, v in _specification(vehicle, op).items()}
     fields = {"operation": {"type": "string", "enum": list(operations)},
               "basis": {"type": "string", "enum": ["fitted", "guide", "check"]},
               "as_of": {"type": ["string", "null"]}, "url": {"type": "string"},
@@ -398,10 +430,15 @@ async def lookup(current: dict, vehicle: dict, operations: dict[str, str], *, re
     vehicle = _vehicle(vehicle)
     if not vehicle or not _key():
         return {"status": "unavailable", "rows": [], "checks": []}
+    if "tyre_replace" in operations and not vehicle.get("tyre_size"):
+        operations = {op: name for op, name in operations.items() if op != "tyre_replace"}
+        if not operations:
+            return {"status": "empty", "rows": [], "checks": []}
     repairs = set(operations)
     operations = {**operations, "checks": "Things worth checking"}
     shared = _public_ids(vehicle, operations)
-    ids = {op: _digest("v3", dealer, shared.get(op, vehicle), op, name) for op, name in operations.items()}
+    ids = {op: _digest("v3", dealer, shared.get(op) or _specification(vehicle, op), op, name)
+           for op, name in operations.items()}
     claimed = {}
     if request:
         await docstore.prepare(db, ["recon_research"])
@@ -428,7 +465,8 @@ async def lookup(current: dict, vehicle: dict, operations: dict[str, str], *, re
     if progress is not None:
         progress.update({op: rows.get(op, {}).get("status", "missing") for op in repairs})
     states = {row["status"] for row in rows.values()}
-    if "pending" in states:
+    pending_ids = [ids[op] for op, row in rows.items() if row["status"] == "pending"]
+    if pending_ids:
         status = "pending"
     elif (repairs or {"checks"}) - rows.keys():
         status = "available"
@@ -443,6 +481,7 @@ async def lookup(current: dict, vehicle: dict, operations: dict[str, str], *, re
     allowances = {op: row["allowance"] for op, row in rows.items() if row.get("allowance")
                   and row["status"] in {"empty", "review"} and row.get("allowance_until", "") > now}
     return {"status": status, "checks": checks["checks"] if checks.get("status") == "approved" else [],
+            **({"pending_ids": pending_ids} if pending_ids else {}),
             **({"allowances": allowances} if allowances else {}),
             "rows": [{"operation": op, "low": price["low"], "high": price["high"], "as_of": price["as_of"],
                       **({"guide": True} if price.get("guide") else {}),
@@ -499,23 +538,23 @@ async def review(item_id: str, decision: Decision, current: dict = Depends(requi
         return {"status": status}
 
 
-def _image(value):
+PHOTO_MAX_BYTES = 1024 * 1024
+
+
+def _image(value: bytes):
     """A small re-encoded derivative only, never the original file metadata or an external address."""
-    if not isinstance(value, str) or len(value) > 1_400_000:
+    if not isinstance(value, bytes) or len(value) > PHOTO_MAX_BYTES:
         raise ValueError()
-    header, _, encoded = value.partition(",")
-    if header not in {"data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64"}:
-        raise ValueError()
-    with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True)), formats=("JPEG", "PNG", "WEBP")) as image:
+    with Image.open(io.BytesIO(value), formats=("JPEG",)) as image:
         if image.width * image.height > 12_000_000 or getattr(image, "is_animated", False):
             raise ValueError()
-        image.thumbnail((1024, 1024))
+        image.thumbnail((768, 768))
         buf = io.BytesIO()
         ImageOps.exif_transpose(image).convert("RGB").save(buf, format="JPEG", quality=80)
         return buf.getvalue()
 
 
-async def photo_hint(current: dict, panel: str, image: str) -> str:
+async def photo_hint(current: dict, panel: str, image: bytes) -> str:
     """Explicit advisory action, independent of photo capture, upload acceptance and price research."""
     dealer = _dealer(current)
     if not enabled():

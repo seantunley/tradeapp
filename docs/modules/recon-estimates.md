@@ -33,12 +33,15 @@ sequenceDiagram
   participant S as Document store
   participant R as Reviewer
   D->>A: Mark repairs with market pricing enabled
-  A->>S: Match invoices, benchmarks and cached evidence
+  A->>S: Match invoices, benchmarks, rates, quotes and cached prices
   A->>S: Claim missing work under dealer lock
   A-->>D: Return current lines and status
   A->>A: Search outside transaction
   A->>S: Save evidence for current claim
-  A-->>D: Return provisional average on poll when corroborated
+  A-->>D: Return pending dealer claim IDs
+  D->>A: Check status by ID while pending
+  A-->>D: Return pending flag only
+  D->>A: Refresh estimates once work finishes
   R->>A: Review sources and submit decision
   A->>S: Check revision and record decision with event
   D->>A: Refresh estimate
@@ -48,7 +51,7 @@ sequenceDiagram
 
 ## Implementation
 
-1. The [preference](../../mobile/src/redesign/recon/preference.tsx) starts off for each user and acting dealership on the device. The [inspection hook](../../mobile/src/features/submit/useReconSuggestions.ts) waits 450 ms after edits, cancels stale requests and polls pending work through the read-only estimate action.
+1. The [preference](../../mobile/src/redesign/recon/preference.tsx) starts off for each user and acting dealership on the device. The [inspection hook](../../mobile/src/features/submit/useReconSuggestions.ts) waits 450 ms after edits, cancels stale requests and polls only the status of pending claims. Committing a complete tyre size on blur refreshes prices without scheduling paid work. Incomplete sizes stay out of searches.
 2. The [dealer route](../../backend/routes/recon.py) reads the dealership province and defaults to an approved repairer for an active factory warranty, otherwise independent. The dealer can override this. A service plan prompts a coverage check.
 3. [Pricing rules](../../backend/services/recon_pricing.py) map each marked part to one operation. A dent and scratch on one panel can share a repair. A previous respray alone creates no charge. Tyre replacement needs a size. An uncertain fault can remain unpriced.
 4. [Suggestions](../../mobile/src/redesign/submit/ReconSuggestions.tsx) show the sum of priced repairs still to review alongside the recon amount already in the valuation. The suggested sum includes guides and explicitly identifies the portion from planning allowances. Unpriced work and reminders add nothing. Open a repair to inspect its source, range and confidence or change the work. Only accepted amounts enter the existing `recon_zar` field. Existing entries are preserved.
@@ -60,7 +63,7 @@ The manager’s [Accuracy tab](../../mobile/src/redesign/recon/management/Books.
 
 Smart pricing starts with completed work at the active dealership. Three distinct matching vehicles or five comparable vehicles for broader cosmetic work can establish a price. Use the last 90 days, one vote per vehicle per matching tier and the median after outlier removal. The highest retained price cannot exceed 1.6 times the lowest. Three paired positive budgets allow a median percentage variance in the explanation. Recalculate from eligible invoices on each read so a correction, withdrawal or condition revision changes future suggestions. Never reapply the historical discount to the amount already paid.
 
-If local history is insufficient, try an eligible provincial benchmark. Both sources skip paid work for that operation. Next use cached research or search for missing repair prices. The inspection can read results across steps. A changed finding or pricing selection schedules work after a 450 ms read debounce and 1.2 seconds without further edits. Opening a restored draft, returning to the wizard and retrying a read do not buy a search. A manual button can request missing work. Completed lines remain visible during other searches. Dealership only skips external and network pricing.
+If local history is insufficient, try an eligible provincial benchmark. Next use a matching dealership rate, then a verified supplier quote. Each of these sources prevents a paid lookup for that operation, including in mixed batches. For remaining gaps, use cached research or search for missing repair prices. The inspection can read results across steps. A changed finding or pricing selection schedules work after a 450 ms read debounce and 1.2 seconds without further edits. Opening a restored draft, returning to the wizard and retrying a read do not buy a search. A manual button can request missing work. Completed lines remain visible during other searches. Dealership only skips external and network pricing.
 
 ### Provincial benchmarks
 
@@ -72,7 +75,7 @@ Each contributing dealership must have at least two distinct completed vehicles.
 
 Use at most one price per site, up to four sites. Each source must appear in the completed search. Fitted prices require a date within 180 days. For ranges use the midpoint. Exclude midpoints outside half to twice the median, require at least two remaining and decline an average if the highest exceeds twice the lowest. Show their arithmetic mean rounded to whole rand, range, count and latest date. Prices of R2 200, R2 400 and R3 500 give a provisional R2 700. Staff rejection removes the evidence from future estimates without changing accepted amounts.
 
-Without a comparable market average, try a dealership rate, completed invoices, a verified supplier quote and finally a single staff-approved market price when available. Match the repairer tier and relevant vehicle, part, paint, province and tyre attributes. Replacement parts require closer matching than comparable bodywork. Ignore future dates and local prices older than 365 days.
+Without a comparable market average, use eligible sparse invoice history, then a single staff-approved market price when available. Match the repairer tier and relevant vehicle, part, paint, province and tyre attributes. Replacement parts require closer matching than comparable bodywork. Ignore future dates and local prices older than 365 days.
 
 Within the most specific matching rate group, prefer the last 90 days. For invoices, use that shorter window when it supplies at least three samples. Broader matches need at least three retained invoices. With five or more observations, exclude midpoints farther from the median than the larger of three median absolute deviations or 30% of the median.
 
@@ -93,7 +96,7 @@ The [transactional document store](../../backend/docstore/runtime.py) uses two c
 | Collection | Contents and access |
 | --- | --- |
 | `recon_costs` | Private rate, invoice and versioned network participation records. Query indexes cover dealership, operation and date plus the provincial body-type sample. |
-| `recon_research` | Dealer-scoped evidence and planning allowances, vehicle checks, photo hints and reviewed public service prices. Eligible independent work reuses an operation by province, body type and relevant paint or wheel size. Other claims retain the vehicle scope. Staff approval of two or more public prices writes a separate expiring record with only the operation, price evidence and expiry metadata. No private source identifiers or reminders are published. Reads check expiry independently of [cleanup](../../backend/core/startup.py). |
+| `recon_research` | Dealer-scoped evidence and planning allowances, vehicle checks, photo hints and reviewed public service prices. Eligible independent work reuses an operation by province, body type and relevant paint or wheel size. Other claims retain vehicle fitment and use only price-relevant attributes. Paint, parts and tyre size affect the operations that need them. Mileage bands apply only to checks. Staff approval of two or more public prices writes a separate expiring record with only the operation, price evidence and expiry metadata. No private source identifiers or reminders are published. Reads check expiry independently of [cleanup](../../backend/core/startup.py). |
 
 ## API and events
 
@@ -101,10 +104,11 @@ Paths below include the API prefix. Requests require authentication and the appr
 
 | Method and path | Contract |
 | --- | --- |
-| POST `/api/recon/estimate` | Accept vehicle and up to 80 distinct marked parts. Return estimates, checks and research status. Each line has `search_pending` and optional `learned`, `network`, `guide` or `indicative` flags. |
+| POST `/api/recon/estimate` | Accept vehicle and up to 80 distinct marked parts. Return estimates, checks and research status. Each line has `search_pending` and optional `learned`, `network`, `saved_rate`, `guide` or `indicative` flags. Pending responses include `pending_ids`. |
+| POST `/api/recon/status` | Accept one to 81 opaque claim IDs. Return only `pending` for live claims in the acting dealership. No evidence or price reads. |
 | PUT `/api/recon/network` | Manager supplies boolean `enabled` and integer `revision`. Returns updated rate book including participation. Stale writes return 409. |
 | POST `/api/recon/research` | Same body. Claim missing work automatically when the estimate returns `search_required`. Set `vehicle.pricing` to `local` to disable research. With no marked work a manual request can ask for vehicle checks. |
-| POST `/api/recon/photo` | Send `panel` and `image`. Returns a hint for the dealer to verify. |
+| POST `/api/recon/photo` | Send the `panel` query parameter and a binary JPEG body up to 1 MiB. Returns a hint for the dealer to verify. |
 | GET, POST `/api/recon/rates` | Managers list or add prices in whole rand. A supplier quote needs a supplier and reference. |
 | PUT, DELETE `/api/recon/rates/{rate_id}` | Managers replace or retire a rate using its revision. |
 | GET `/api/recon/actuals/{submission_id}` | Managers load completed condition lines and any saved actuals. |
@@ -117,19 +121,19 @@ Unknown input fields and contradictory all-clear marks fail validation. A forbid
 
 ## Configuration
 
-Local pricing requires no external credentials. [Research](../../backend/services/recon_research.py) uses the existing server-only `OPENAI_INSPECTION_API_KEY` in `APP_STAGE=development` and the inspection admission limits. Missing credentials or another stage disable paid actions. Restart the API after changing environment values. [Owner usage reporting](running-costs.md) has separate access controls.
+Local pricing requires no external credentials. [Research](../../backend/services/recon_research.py) uses the existing server-only `OPENAI_INSPECTION_API_KEY` in `APP_STAGE=development` with a dedicated two-slot search pool, failure breaker and separate hourly budgets of 90 per user, 360 per dealership and 1 800 overall. Photo and voice work retain the live inspection slots. The four-call global cap still applies. Missing credentials or another stage disable paid actions. Restart the API after changing environment values. [Owner usage reporting](running-costs.md) has separate access controls.
 
 ## Security and privacy
 
 The manager write path rechecks authority under the dealership lock. The research path sends selected vehicle attributes, a mileage band and requested work. It excludes invoice references, dealer contacts, registration and VIN fields. A matched URL shows the search consulted a page. Staff must verify the published amount, scope and unit, reject starting prices and confirm labour and VAT for fitted prices. Guide sources retain their label after review. Only multi-site averages may appear provisionally. A single guide cannot set a price. Individual fitted prices and predefined checks require approval. Source links stay in the staff queue.
 
-An explicit [photo hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) uses a copy of a panel photo. The server decodes a bounded static image and produces a JPEG up to 1 024 pixels on its longest side. The hint cache stores no photo. Gallery upload rules and Ava remain independent.
+An explicit [photo hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) sends a resized JPEG up to 768 pixels on its longest edge. The server decodes a bounded static image and produces a JPEG up to 1 024 pixels on its longest side. The hint cache stores no photo. Gallery upload rules and Ava remain independent.
 
 ## Performance and scale
 
 Rate storage is capped at 300 active rows per dealership. Invoice matching samples up to 64 exact and 64 comparable records, deduplicates them and checks submission status in a batch. The rolling 365-day summary considers up to 2 000 actuals and signals truncation. Reopened, withdrawn or revised submissions cannot supply stale observations.
 
-One research request claims up to eight missing items including checks. The client schedules at most three batches per stable request and offers a manual continuation. Each batch polls at most twelve times over 100 seconds. The search read timeout is 90 seconds with a 95-second worker deadline. Photo analysis retains its 45-second timeout and one-day cache. A single isolated development search took 67.3 seconds. Measure deployed latency and throughput separately.
+One research request claims up to eight missing items including checks. The client schedules at most three batches per stable request and offers a manual continuation. Each batch polls at most twelve times over 100 seconds. The status read projects a single matching pending flag. When it clears, the client refreshes the estimate once. Without claim IDs the dealer can refresh manually. Estimate reads count against the detail budget. Status polls use the lightweight poll exemption. Successful reads skip the permanent request trail. Refusals and research writes retain normal auditing. The search read timeout is 90 seconds with a 95-second worker deadline. Photo analysis retains its 45-second timeout and one-day cache. A single isolated development search took 67.3 seconds. Measure deployed latency and throughput separately.
 
 ## Reliability and failure
 

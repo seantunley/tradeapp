@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Image, Pressable } from "react-native";
+import { Image, Platform, Pressable } from "react-native";
 
 import { type MarkedPanel, panelCostTotal } from "@/src/features/submit/options";
 import { mergeReviewedInspectionMarks } from "@/src/features/submit/guidedInspection";
@@ -14,7 +14,15 @@ const mockFetch = jest.fn<(path: string, options: RequestInit) => Promise<unknow
 const mockConfirm = jest.fn<() => Promise<boolean>>();
 jest.mock("@/src/components/feedback/dialog", () => ({ useDialog: () => ({ confirm: mockConfirm }) }));
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, options: RequestInit) => mockFetch(path, options) }));
-jest.mock("expo-image-manipulator", () => ({ manipulateAsync: async () => ({ base64: "small" }), SaveFormat: { JPEG: "jpeg" } }));
+const mockResize = jest.fn<(...args: unknown[]) => Promise<{ uri: string }>>();
+const mockDelete = jest.fn();
+const mockJpeg = new Uint8Array([255, 216, 255, 217]).buffer;
+jest.mock("expo-image-manipulator", () => ({ manipulateAsync: (...args: unknown[]) => mockResize(...args), SaveFormat: { JPEG: "jpeg" } }));
+jest.mock("expo-file-system", () => ({ File: class {
+  size = mockJpeg.byteLength;
+  arrayBuffer = async () => mockJpeg;
+  delete = mockDelete;
+} }));
 jest.mock("@/src/features/submit/hooks/usePhotosAndRecon", () => ({ isTouchScreen: () => false }));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => false }));
 
@@ -31,6 +39,8 @@ const offer = {
   repairer: "approved", lines: [repair, { ...repair, panel: tyre.panel, label: "Replace tyre", amount: 4000 }],
 };
 
+const pending = { ...offer, research: "pending", pending_ids: ["a".repeat(64), "b".repeat(64)] };
+const completedPaths = ["/api/recon/estimate", "/api/recon/research", "/api/recon/status", "/api/recon/estimate"];
 type Props = { enabled?: boolean; unseen?: boolean; review?: boolean; dealership?: string; initial?: MarkedPanel[]; year?: number };
 function Inspection({ enabled = true, unseen = false, review = false, dealership = "dealer1", initial = [fender, tyre], year = 2021 }: Props) {
   const [markedPanels, setMarkedPanels] = React.useState(initial);
@@ -69,20 +79,66 @@ it("keeps one operation per physical part and excludes explicit prices, readings
 
 it("keeps checking a slow search without buying it twice and flags undated guide prices", async () => {
   mockFetch.mockResolvedValueOnce({ ...offer, search_required: true })
-    .mockResolvedValue({ ...offer, research: "pending" });
+    .mockResolvedValueOnce(pending).mockResolvedValue({ pending: true });
   await render(<Inspection review initial={[]} />);
   await press("mark-fender");
   await advance();
   await advance(1200);
   for (const delay of [2000, 4000, 6000, 8000, 10000, 10000, 10000, 10000, 10000, 10000]) await advance(delay);
-  mockFetch.mockResolvedValueOnce({ ...offer, research: "review", lines: [
+  expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/estimate"))).toHaveLength(1);
+  expect(mockFetch.mock.calls.slice(2)).toHaveLength(10);
+  for (const [path, init] of mockFetch.mock.calls.slice(2)) {
+    expect(path).toBe("/api/recon/status");
+    expect(JSON.parse(init.body as string)).toEqual({ ids: pending.pending_ids });
+    expect(init.headers).toEqual({ "X-Dealership-Id": "dealer1" });
+  }
+  mockFetch.mockResolvedValueOnce({ pending: false }).mockResolvedValueOnce({ ...offer, research: "review", lines: [
     { ...repair, market: true, provisional: true, guide: true, samples: 2, as_of: null, source: "SA price guide" },
   ] });
   await advance(10000);
   expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/research"))).toHaveLength(1);
+  expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/estimate"))).toHaveLength(2);
   await press("toggle-estimate-" + fender.panel);
   expect(screen.getByText(/SA price guide · 2 prices · Confirm local cost and VAT/)).toBeTruthy();
   expect(screen.queryByText(/Provisional market average/)).toBeNull();
+});
+
+it("stops after 12 status checks and never buys work for a restored pending claim", async () => {
+  mockFetch.mockResolvedValueOnce(pending).mockResolvedValue({ pending: true });
+  await render(<Inspection review />);
+  await advance(130000);
+  expect(mockFetch.mock.calls.map(([path]) => path)).toEqual(["/api/recon/estimate", ...Array(12).fill("/api/recon/status")]);
+  expect(screen.getByText("Check results")).toBeTruthy();
+});
+
+it("never polls the full estimate when a previous server supplies no pending ids", async () => {
+  mockFetch.mockResolvedValue({ ...offer, research: "pending" });
+  await render(<Inspection review />);
+  await advance(15000);
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Check results")).toBeTruthy();
+});
+
+it("keeps tyre edits local until blur and never pays for a size change", async () => {
+  mockFetch.mockResolvedValue({ ...offer, search_required: true });
+  await render(<Inspection review />);
+  await advance();
+  await press("recon-basis");
+  const input = screen.getByLabelText("Tyre size");
+  for (const size of ["205", "205/55"]) {
+    await fireEvent.changeText(input, size);
+    await advance(3000);
+  }
+  await fireEvent(input, "blur");
+  await advance(3000);
+  expect(screen.getByText(/Enter a full size/)).toBeTruthy();
+  expect(mockFetch).toHaveBeenCalledTimes(1);
+  await fireEvent.changeText(input, "205/55 r16");
+  await fireEvent(input, "blur");
+  await advance(5000);
+  expect(mockFetch.mock.calls.map(([path]) => path)).toEqual(["/api/recon/estimate", "/api/recon/estimate"]);
+  expect(JSON.parse(mockFetch.mock.calls[1][1].body as string).vehicle.tyre_size).toBe("205/55 R16");
+  expect(screen.getByTestId("recon-research")).toBeTruthy();
 });
 
 it("requires individual acceptance for guide prices", async () => {
@@ -136,6 +192,7 @@ it("keeps previous paintwork unpriced, offers a choice of work and sends only se
   await fireEvent.press(screen.getByText("Metallic"));
   await fireEvent.press(screen.getByText("Alternative"));
   await fireEvent.changeText(screen.getByLabelText("Tyre size"), "225/45 R18");
+  await fireEvent(screen.getByLabelText("Tyre size"), "blur");
   await advance();
   expect(mockFetch).toHaveBeenCalledTimes(2);
   expect(JSON.parse(mockFetch.mock.calls[1][1].body as string).vehicle).toMatchObject({
@@ -183,10 +240,10 @@ it("preserves reviewed costs and keeps external price research separate from pol
   await advance();
   expect(JSON.parse(mockFetch.mock.calls[0][1].body as string).marks).toEqual([{ panel: tyre.panel, states: ["Needs replacing"] }]);
   expect(screen.queryByTestId("use-estimate-" + fender.panel)).toBeNull();
-  mockFetch.mockResolvedValueOnce({ ...offer, research: "pending" });
+  mockFetch.mockResolvedValueOnce(pending).mockResolvedValueOnce({ pending: false });
   await press("recon-research");
   await advance(2400);
-  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(["/api/recon/estimate", "/api/recon/research", "/api/recon/estimate"]);
+  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(completedPaths);
   expect(screen.getByTestId("suggested-amount")).toHaveTextContent("R 4 000");
   expect(screen.getByTestId("suggested-totals")).toHaveTextContent(/In valuationR 2 350/);
   await press("toggle-estimate-" + tyre.panel);
@@ -199,7 +256,7 @@ it("automatically searches after edits settle, polls without repurchasing and al
   const ready = { ...offer, research: "review", lines: [{ ...repair, market: true, provisional: true,
     source: "Market average", amount: 4750 }] };
   mockFetch.mockResolvedValueOnce({ ...offer, lines: [{ ...repair, search_pending: true }], search_required: true })
-    .mockResolvedValueOnce({ ...offer, research: "pending" }).mockResolvedValueOnce(ready)
+    .mockResolvedValueOnce(pending).mockResolvedValueOnce({ pending: false }).mockResolvedValueOnce(ready)
     .mockResolvedValueOnce({ ...offer, research: "local" });
   await render(<Inspection review initial={[]} />);
   await press("mark-fender");
@@ -207,7 +264,7 @@ it("automatically searches after edits settle, polls without repurchasing and al
   expect(mockFetch).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId("use-estimate-" + fender.panel)).toBeNull();
   await advance(2200);
-  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(["/api/recon/estimate", "/api/recon/research", "/api/recon/estimate"]);
+  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(completedPaths);
   await press("toggle-estimate-" + fender.panel);
   expect(screen.getByText("Provisional market average · 3 prices")).toBeTruthy();
   expect(screen.getByTestId("estimate-" + fender.panel)).toHaveTextContent(/R 4 750/);
@@ -215,8 +272,8 @@ it("automatically searches after edits settle, polls without repurchasing and al
   await press("recon-basis");
   await fireEvent.press(screen.getByText("Dealership only"));
   await advance(5000);
-  expect(JSON.parse(mockFetch.mock.calls[3][1].body as string).vehicle.pricing).toBe("local");
-  expect(mockFetch).toHaveBeenCalledTimes(4);
+  expect(JSON.parse(mockFetch.mock.calls[4][1].body as string).vehicle.pricing).toBe("local");
+  expect(mockFetch).toHaveBeenCalledTimes(5);
   expect(screen.queryByText("R 4 750")).toBeNull();
 });
 
@@ -249,7 +306,8 @@ it.each(["learned", "network", "market", "local"])("retains %s prices while anot
   const partial = { ...offer, search_required: true, lines: [
     { ...repair, search_pending: true }, { ...offer.lines[1], [source]: true, search_pending: false },
   ] };
-  mockFetch.mockResolvedValueOnce(partial).mockResolvedValueOnce({ ...partial, research: "pending" })
+  mockFetch.mockResolvedValueOnce(partial).mockResolvedValueOnce({ ...pending, lines: partial.lines })
+    .mockResolvedValueOnce({ pending: false })
     .mockResolvedValueOnce({ ...offer, research: "ready" });
   const view = await render(<Inspection initial={[tyre]} />);
   await press("mark-fender");
@@ -263,7 +321,7 @@ it.each(["learned", "network", "market", "local"])("retains %s prices while anot
   expect(screen.getByTestId("use-estimate-" + tyre.panel)).toBeTruthy();
   await advance(2100);
   expect(screen.getByTestId("use-estimate-" + fender.panel)).toBeTruthy();
-  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(["/api/recon/estimate", "/api/recon/research", "/api/recon/estimate"]);
+  expect(mockFetch.mock.calls.map(c => c[0])).toEqual(completedPaths);
 });
 
 it("still researches the new mark if another estimate is accepted during debounce", async () => {
@@ -316,17 +374,47 @@ it("drops a late estimate when the dealership changes and retains a manual route
   expect(screen.queryByText(/private/)).toBeNull();
 });
 
-it("sends only a reduced first image on explicit consent and never changes a finding", async () => {
-  jest.spyOn(Image, "getSize").mockImplementation((_uri, success) => { success(1200, 1600); });
-  await render(<Inspection />);
-  await advance();
-  mockFetch.mockResolvedValueOnce({ hint: "Confirm the paint finish." });
-  await press("recon-photo-hint-" + fender.panel);
-  expect(mockFetch).toHaveBeenCalledTimes(2);
-  expect(mockFetch.mock.calls[1][0]).toBe("/api/recon/photo");
-  expect(JSON.parse(mockFetch.mock.calls[1][1].body as string)).toEqual({
-    panel: fender.panel, image: "data:image/jpeg;base64,small",
-  });
-  expect(screen.getByText("Confirm the paint finish.")).toBeTruthy();
-  expect(screen.getByTestId("use-estimate-" + fender.panel)).toBeTruthy();
+it.each(["ios", "web"] as const)("sends only a reduced binary copy on explicit consent on %s", async device => {
+  const original = Platform.OS;
+  const before = { Image: globalThis.Image, document: globalThis.document };
+  const small = { type: "image/jpeg", size: 4 };
+  const canvas = { getContext: () => ({ drawImage: jest.fn() }), toBlob: jest.fn((done: (blob: typeof small) => void) => done(small)) };
+  try {
+    Platform.OS = device;
+    mockResize.mockReset().mockResolvedValueOnce({ uri: "file:///small.jpg" });
+    jest.spyOn(Image, "getSize").mockImplementation((_uri, success) => { success(1200, 1600); });
+    mockFetch.mockResolvedValueOnce({ ...offer, lines: [{ ...repair, options: [] }] });
+    await render(<Inspection />);
+    await advance();
+    if (device === "web") Object.assign(globalThis, {
+      document: { createElement: () => canvas },
+      Image: class {
+        naturalWidth = 1200;
+        naturalHeight = 1600;
+        onload!: () => void;
+        set src(uri: string) { if (uri) this.onload(); }
+      },
+    });
+    expect(mockResize).not.toHaveBeenCalled();
+    mockFetch.mockResolvedValueOnce({ hint: "Confirm the paint finish." });
+    await press("recon-photo-hint-" + fender.panel);
+    if (device === "web") {
+      expect(canvas).toMatchObject({ width: 576, height: 768 });
+      expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.65);
+    } else {
+      expect(mockResize).toHaveBeenCalledWith("data:image/jpeg;base64,ORIGINAL", [{ resize: { height: 768 } }],
+        { format: "jpeg", compress: 0.65 });
+      expect(mockDelete).toHaveBeenCalledTimes(1);
+    }
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const [path, request] = mockFetch.mock.calls[1];
+    expect(path).toBe("/api/recon/photo?panel=left_front_fender");
+    expect(request.headers).toEqual({ "Content-Type": "image/jpeg", "X-Dealership-Id": "dealer1" });
+    expect(request.body).toBe(device === "web" ? small : mockJpeg);
+    expect(screen.getByText("Confirm the paint finish.")).toBeTruthy();
+    expect(screen.getByTestId("use-estimate-" + fender.panel)).toBeTruthy();
+  } finally {
+    Platform.OS = original;
+    Object.assign(globalThis, before);
+  }
 });
