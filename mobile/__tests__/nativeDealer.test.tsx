@@ -261,18 +261,32 @@ it("starts each real capture path, resumes the draft and opens only active valua
   await press("resume-draft");
   expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/submit", params: { draft: "draft" } });
 });
-it("fits a Waiting card above the tabs and allows scrolling when the content needs it", async () => {
+it("uses the same Waiting frame for short and long names with or without a Trust Report", async () => {
+  const [first, second] = mockCars.lists.waiting;
+  Object.assign(first, { make_name: "Audi", model_name: "A3", derivative_name: "S3 STRONIC" });
+  Object.assign(second, { make_name: "Mercedes-Benz", model_name: "C Class C200 AMG LINE A/T" });
   await render(<Feed />);
-  const measure = (id: string, height: number) =>
-    fireEvent(screen.getByTestId(id), "layout", { nativeEvent: { layout: { width: 358, height } } });
-  await measure("waiting-scroll", 600);
-  await measure("waiting-info", 300);
-  // Pager, gap and bottom inset leave 242 points for the photo.
-  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 242 });
-  await measure("waiting-info", 450);
+  const resize = (height: number) =>
+    fireEvent(screen.getByTestId("waiting-scroll"), "layout", { nativeEvent: { layout: { width: 358, height } } });
+  await resize(600);
+  const expectFrame = () => {
+    expect(screen.getByTestId("waiting-tools")).toHaveStyle({ minHeight: 44 });
+    expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 246 });
+    expect(screen.getByTestId("waiting-info").props.onLayout).toBeUndefined();
+  };
+  expect(screen.queryByTestId("feed-report")).toBeNull();
+  expectFrame();
+  await press("cover-next");
+  expect(screen.getByTestId("feed-report")).toBeTruthy();
+  expect(screen.getByText(/C200 AMG LINE/)).toBeTruthy();
+  expectFrame();
+  await press("cover-prev");
+  expect(screen.getByText("S3 STRONIC")).toBeTruthy();
+  expectFrame();
+  await resize(420);
   expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 180 });
   expect(screen.getByTestId("waiting-scroll").props.scrollEnabled).not.toBe(false);
-  await measure("waiting-scroll", 900);
+  await resize(900);
   expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 365 });
 });
 it("keeps manual refresh in the Waiting pager without an extra notice row", async () => {

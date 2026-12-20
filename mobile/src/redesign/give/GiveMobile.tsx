@@ -18,7 +18,7 @@ import { Btn, Empty } from "../ui";
 import { useNow } from "../useNow";
 import { useScopeKey } from "../useScopeKey";
 import { CoverDeadline } from "../CoverList";
-import { Bookmark, IdentityHeading, Pager, PAGER_HEIGHT, TradeFigures, VehicleActions } from "./AppControls";
+import { Bookmark, FEED_IDENTITY_HEIGHT, IdentityHeading, Pager, PAGER_HEIGHT, TradeFigures, VehicleActions } from "./AppControls";
 import { AppFilters, AppliedFilters } from "./AppFilters";
 import { CoverCar } from "./CoverCar";
 import { NO_FILTERS, timeLeft, type GiveCar } from "./filters";
@@ -29,7 +29,7 @@ import { SaveSearch } from "./SavedSearches";
 import { TABS, type GiveScreenProps } from "./shared";
 import type { Give } from "./useGiveCover";
 import { rowTag, takesCovers } from "./view";
-import { Recommendation } from "./Recommendation";
+import { MakePreference, PickReason } from "./Recommendation";
 
 type Target = "details" | "price" | "reports";
 type OpenCar = (c: GiveCar, target: Target) => void;
@@ -37,6 +37,9 @@ type OpenCar = (c: GiveCar, target: Target) => void;
 // Let browsers keep vertical scrolling and pinch zoom while the card handles sideways movement.
 const CARD_GAP = 6;
 const FEED_BOTTOM = 8;
+const TOOLS_HEIGHT = 44;
+const FIGURES_HEIGHT = 100; // Two label lines, amount and card padding.
+const INFO_HEIGHT = TOOLS_HEIGHT + FEED_IDENTITY_HEIGHT + FIGURES_HEIGHT + p.btn.minHeight + 3 * CARD_GAP;
 const swipeSurface = { gap: CARD_GAP, ...Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never } }) };
 
 // The card claims only deliberate, single-finger sideways drags. Pills, vertical
@@ -82,11 +85,10 @@ function Waiting({
   open: OpenCar;
 }) {
   const now = useNow();
-  const [infoHeight, setInfoHeight] = useState(0);
-  // Leave room for the pager, vehicle information and both actions. Very short
-  // screens and long descriptions can still scroll rather than losing controls.
-  const photoLimit = availableHeight && infoHeight
-    ? Math.max(180, Math.floor(availableHeight - PAGER_HEIGHT - CARD_GAP - infoHeight - FEED_BOTTOM))
+  // Use only the viewport to size the frame. Measuring each car's content here
+  // moves the photo edge during a swipe and again as the new card lays out.
+  const photoLimit = availableHeight
+    ? Math.max(180, Math.floor(availableHeight - PAGER_HEIGHT - CARD_GAP - INFO_HEIGHT - FEED_BOTTOM))
     : 365;
   const last = g.res.length - 1;
   const swipe = useMemo(
@@ -134,11 +136,14 @@ function Waiting({
             </View>
             {left.endsWith(" left") ? <View style={s.deadlineTip}><InfoTip {...FEED_TIP} /></View> : null}
           </View>
+          {car.reference ? <View pointerEvents="none" style={s.reference}>
+            <Text style={[p.meta, { color: C.white }]}>{car.reference}</Text>
+          </View> : null}
           <Bookmark key={car.id} id={car.id} saved={g.savedCars} />
         </View>
-        <View testID="waiting-info" style={{ gap: CARD_GAP }} onLayout={e => setInfoHeight(e.nativeEvent.layout.height)}>
-          <View key={"report-" + car.id} style={[p.row, { justifyContent: "space-between", marginBottom: -CARD_GAP }]}>
-            <Text style={[p.meta, p.grow]}>{car.reference}</Text>
+        <View testID="waiting-info" style={{ gap: CARD_GAP }}>
+          <View key={"report-" + car.id} testID="waiting-tools" style={[p.row, { minHeight: TOOLS_HEIGHT }]}>
+            <View style={p.grow}><MakePreference car={car} g={g} phone /></View>
             {car.has_trust_report === true ? (
               <Pressable
                 accessibilityRole="button"
@@ -151,8 +156,8 @@ function Waiting({
               </Pressable>
             ) : null}
           </View>
-          <Recommendation car={car} g={g} />
           <IdentityHeading
+            feed
             car={car}
             actions={
               last > 0 ? (
@@ -161,7 +166,7 @@ function Waiting({
             }
           />
           {tag ? <Text style={p.small}>{tag.label}</Text> : null}
-          <TradeFigures car={car} count />
+          <View style={{ minHeight: FIGURES_HEIGHT }}><TradeFigures car={car} count /></View>
           <View key={"buttons-" + car.id} style={p.row}>
             <Btn
               kind="graphite"
@@ -185,6 +190,7 @@ function Waiting({
               />
             ) : null}
           </View>
+          <PickReason car={car} g={g} />
         </View>
       </View>
     </View>
@@ -454,6 +460,7 @@ const s = StyleSheet.create({
     alignItems: "flex-start",
     padding: 12,
   },
+  reference: { position: "absolute", bottom: 10, left: 10, backgroundColor: C.veil, borderRadius: 8, paddingVertical: 3, paddingHorizontal: 8 },
   deadline: { backgroundColor: C.veil, borderRadius: 18, paddingVertical: 7, paddingHorizontal: 10, gap: 6 },
   deadlineTip: { marginVertical: -6, marginRight: -4 },
 });

@@ -137,19 +137,22 @@ export function VehicleActions({ skip, title, locked }: { skip: () => void; titl
   );
 }
 
-export function IdentityHeading({ car, actions }: { car: GiveCar; actions?: React.ReactNode }) {
+// Two title lines and the mileage row. Longer names and larger type can still grow.
+export const FEED_IDENTITY_HEIGHT = 2 * p.name.lineHeight + 3 + p.meta.lineHeight;
+
+export function IdentityHeading({ car, actions, feed }: { car: GiveCar; actions?: React.ReactNode; feed?: boolean }) {
   const full = carName(yearOf(car), car.make_name, car.model_name, car.derivative_name);
   const main = carName(yearOf(car), car.make_name, car.model_name);
   const base = main && full.toLowerCase().startsWith(main.toLowerCase() + " ") ? main : full;
   const rest = full.slice(base.length).trim();
   return (
     <View style={[p.row, { alignItems: "flex-start" }]}>
-      <View style={[p.grow, { gap: 3 }]}>
+      <View style={[p.grow, { gap: 3 }, feed && { minHeight: FEED_IDENTITY_HEIGHT }]}>
         <Text accessibilityRole="header" style={p.name}>
           {base || car.reference || "Vehicle"}
         </Text>
         {rest ? <Text style={p.small}>{rest}</Text> : null}
-        <Text style={p.meta}>
+        <Text style={[p.meta, feed && { marginTop: "auto" }]}>
           {[km(car.mileage), car.dealership_province, car.body_type].filter(Boolean).join(" · ")}
         </Text>
       </View>
