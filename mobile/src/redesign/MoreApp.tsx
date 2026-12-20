@@ -20,8 +20,7 @@ const tools: Tool[] = [
   ["rewards", "Rewards", "Check points and redeem vouchers", "rewards"],
 ];
 
-function Group({ title, rows }: { title: string; rows: Tool[] }) {
-  const router = useRouter();
+function Group({ title, rows, go }: { title: string; rows: Tool[]; go: (to: string) => void }) {
   return (
     <View style={{ gap: 9, marginTop: 10 }}>
       <Text
@@ -36,7 +35,7 @@ function Group({ title, rows }: { title: string; rows: Tool[] }) {
             key={path}
             testID={`more-${path}`}
             accessibilityRole="link"
-            onPress={() => router.push(("/" + path) as never)}
+            onPress={() => go("/" + path)}
             style={({ pressed }) => [
               p.row,
               { paddingVertical: 6, opacity: pressed ? 0.7 : 1 },
@@ -61,6 +60,22 @@ function Group({ title, rows }: { title: string; rows: Tool[] }) {
 }
 
 export function MoreApp() {
+  const router = useRouter();
+  return (
+    <Page head={false} style={p.page} testID="more">
+      <Text accessibilityRole="header" style={p.title}>
+        More
+      </Text>
+      <MoreMenu go={(to) => router.push(to as never)} />
+    </Page>
+  );
+}
+
+/**
+ * The More page's profile card, dealer tools and help centre. A car page's bar opens it in a sheet so the car's own
+ * buttons stay in the bar (owner, 20 Dec 2026); `go` leaves for a row's page, and `leaving` runs before sign-out.
+ */
+export function MoreMenu({ go, leaving }: { go: (to: string) => void; leaving?: () => boolean }) {
   const { user, logout } = useAuth();
   const router = useRouter();
   const { rewards } = useFeatures();
@@ -86,14 +101,11 @@ export function MoreApp() {
     .join("")
     .toUpperCase();
   return (
-    <Page head={false} style={p.page} testID="more">
-      <Text accessibilityRole="header" style={p.title}>
-        More
-      </Text>
+    <>
       <PhoneCard>
         <View style={p.row}>
           <Pressable
-            onPress={() => router.push("/profile" as never)}
+            onPress={() => go("/profile")}
             accessibilityRole="link"
             testID="more-profile"
             style={[p.row, p.grow]}
@@ -128,6 +140,7 @@ export function MoreApp() {
             accessibilityRole="button"
             testID="more-sign-out"
             onPress={async () => {
+              if (leaving && !leaving()) return;
               await logout();
               router.replace("/(auth)/login");
             }}
@@ -146,11 +159,12 @@ export function MoreApp() {
           </Pressable>
         </View>
       </PhoneCard>
-      <Group title="Dealer tools" rows={tools.filter(([path]) => path === "external-dealers" ? user?.role === "dealer" && (user.is_manager ?? user.is_pricing_agent) : path !== "rewards" || rewards)} />
+      <Group go={go} title="Dealer tools" rows={tools.filter(([path]) => path === "external-dealers" ? user?.role === "dealer" && (user.is_manager ?? user.is_pricing_agent) : path !== "rewards" || rewards)} />
       <Group
+        go={go}
         title="Help centre"
         rows={[["support", "Support & FAQs", "Search guides or contact support", "help"]]}
       />
-    </Page>
+    </>
   );
 }
