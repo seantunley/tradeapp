@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 import docstore
 from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS
 from core.dealer_worklist import Outcome, WORKLIST_SIZE
+from core.deals import listed_now
 from core.regional import instant_sql
 
 
@@ -78,6 +79,12 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
     cars = db.submissions
     w = cars._where()
     where = _scope(w, query)
+    if not r.history:
+        # Use the same indexed archive prefilter as /submissions/my. Unknown dates still get the exact check below.
+        live = listed_now()
+        if clause := w.filter(live):
+            where = f"({where}) AND ({clause})"
+        query = {"$and": [query, live]}  # bound the optional legacy plate and value reads too
     title = "lower(concat_ws(' ', coalesce(year_registered,year), make_name, model_name, derivative_name))"
     search = "true"
     joins = ""
@@ -106,7 +113,8 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
                     max(amount) FILTER (WHERE state NOT IN ('declined','cancelled')) AS standing
                FROM (SELECT doc, coalesce(nullif(doc->>'status',''),'active') AS state,
                             CASE WHEN jsonb_typeof(doc->'price_zar')='number' THEN (doc->>'price_zar')::numeric END AS amount
-                     FROM {db.cover_offers._tbl}) offers GROUP BY 1
+                     FROM {db.cover_offers._tbl}
+                     WHERE doc->>'submission_id' IN (SELECT id FROM eligible)) offers GROUP BY 1
              ) stats ON sid = id"""
     top = "standing" if r.history else "CASE WHEN result='progress' AND status IS DISTINCT FROM 'declined' THEN active ELSE standing END"
     order = {

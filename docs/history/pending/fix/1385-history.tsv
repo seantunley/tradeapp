@@ -4,3 +4,6 @@ docs/architecture/workflow-architecture.md	| 2026-12-20 | {version} | Finding ol
 docs/architecture/security-architecture.md	| 2026-12-20 | {version} | Private vehicle filters (#1385). |
 docs/architecture/pwa-architecture.md	| 2026-12-20 | {version} | Private search and offline behaviour (#1385). |
 docs/architecture/performance-architecture.md	| 2026-12-20 | {version} | Bounded vehicle pages (#1385). |
+docs/architecture/bot-protection.md	| 2026-12-20 | {version} | Meter private page reads against the list budget (#1385). |
+docs/architecture/tenancy-architecture.md	| 2026-12-20 | {version} | Resolve vehicle page scope as a read (#1385). |
+docs/architecture/data-governance.md	| 2026-12-20 | {version} | Preserve the export and refusal trail for private vehicle pages (#1385). |

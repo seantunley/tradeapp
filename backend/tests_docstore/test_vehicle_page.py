@@ -29,7 +29,10 @@ def test_complete_dealer_pages(monkeypatch):
             {**car, "id": "declined", "status": "declined"}, {**car, "id": "lost", "deal": {"done": False}},
             {**car, "id": "legacy", "dealership_id": None, "license_plate": "CA654321"},
         ])
-        await db.cover_offers.insert_one({"id": "offer", "submission_id": "older", "price_zar": 112})
+        await db.cover_offers.insert_many([
+            {"id": "offer", "submission_id": "older", "price_zar": 112},
+            {"id": "other", "submission_id": "sub-b", "price_zar": 10000},
+        ])
         for history, legacy in ((True, "/api/history"), (False, "/api/submissions/my?cover_activity=1")):
             for route in (legacy, path):
                 start = perf_counter()
@@ -52,6 +55,7 @@ def test_complete_dealer_pages(monkeypatch):
             assert not (await read(history=history, q="%"))["total"]
             assert (await read(history=history, sort="km", outcome="progress"))["submissions"][0]["id"] == "older"
             assert (await read(history=history, sort="top", outcome="progress"))["submissions"][0]["id"] == "older"
+            assert (await read(history=history, sort="covers", outcome="progress"))["submissions"][0]["id"] == "older"
         for sort in ("ref", "car", "feed", "source", "plate", "val", "covers", "status"):
             assert (await read(sort=sort, outcome="check"))["total"] == 1
         period = dict(history=True, start="2020-02-01T00:00:00+02:00", end="2020-03-01T00:00:00+02:00")
