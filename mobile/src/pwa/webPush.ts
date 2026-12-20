@@ -39,11 +39,14 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
 
 /** What the Profile screen and the banner show. */
 export async function webPushState(): Promise<WebPushState> {
-  if (!webPushSupported() || !(await registration())) return "unsupported";
+  const reg = webPushSupported() ? await registration() : null;
+  if (!reg) return "unsupported";
   if (!(await publicKey())) return "off-on-server";
   if (Notification.permission === "denied") return "denied";
   if (Notification.permission !== "granted") return "default";
-  return (await storage.secureGet<string>(PUSH_DEVICE_KEY, "")) ? "on" : "default";
+  if (!(await storage.secureGet<string>(PUSH_DEVICE_KEY, ""))) return "default";
+  // A stored device token with no live subscription (the browser dropped it) is not "on": Turn on subscribes again (#1386).
+  return (await reg.pushManager.getSubscription().catch(() => null)) ? "on" : "default";
 }
 
 function keyBytes(b64url: string): Uint8Array {

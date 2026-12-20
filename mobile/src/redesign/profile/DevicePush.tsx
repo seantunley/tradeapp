@@ -32,8 +32,12 @@ export function DevicePush() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
-    webPushState().then((s) => { if (live) setState(s); });
-    return () => { live = false; };
+    const read = () => { webPushState().then((s) => { if (live) setState(s); }); };
+    read();
+    // Back from the browser's site settings (or another tab): read again, so an unblock or a lost subscription shows.
+    const onVisible = () => { if (document.visibilityState === "visible") read(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { live = false; document.removeEventListener("visibilitychange", onVisible); };
   }, []);
   if (!state || state === "off-on-server") return null;
 

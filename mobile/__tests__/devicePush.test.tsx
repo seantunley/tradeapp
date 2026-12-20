@@ -1,12 +1,17 @@
 /** #1386: the dealer Profile shows whether this device gets push, and can turn it on. */
+import { beforeEach, expect, it, jest } from "@jest/globals";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import type { WebPushState } from "@/src/pwa/webPush";
 
-let mockState = "default";
-const mockEnable = jest.fn();
-const mockSuccess = jest.fn();
-const mockError = jest.fn();
-const mockReport = jest.fn();
+let mockState: WebPushState = "default";
+const mockEnable = jest.fn<() => Promise<WebPushState>>();
+const mockSuccess = jest.fn<(...a: unknown[]) => void>();
+const mockError = jest.fn<(...a: unknown[]) => void>();
+const mockReport = jest.fn<(e: unknown) => void>();
+// The screen re-reads its state when the page becomes visible again (back from the browser's site settings).
+const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+(globalThis as unknown as { document: unknown }).document = doc;
 jest.mock("@/src/utils/reportError", () => ({ reportCaught: (_a: string, fallback?: unknown) => (e: unknown) => { mockReport(e); return fallback; } }));
 jest.mock("@/src/pwa/webPush", () => ({
   webPushState: () => Promise.resolve(mockState),
@@ -76,4 +81,13 @@ it("a failed registration keeps Turn on, reports it and tells the dealer", async
   expect(mockReport).toHaveBeenCalledTimes(1);
   expect(screen.getByTestId("device-push-on")).toBeTruthy();
   expect(screen.getByText("This device doesn't get push notifications yet.")).toBeTruthy();
+});
+
+it("reads again when the page comes back, so an unblock in site settings shows Turn on", async () => {
+  mockState = "denied";
+  await render(<DevicePush />);
+  expect(await screen.findByText(/Allow them in this browser's site settings/)).toBeTruthy();
+  mockState = "default";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(await screen.findByTestId("device-push-on")).toBeTruthy();
 });
