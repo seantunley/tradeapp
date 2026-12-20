@@ -4,7 +4,8 @@ import { TrustSeal } from "../TrustReportButton";
 import { C, radius } from "../tokens";
 
 const label = "Trust Report on file";
-const explanation = "The submitting dealership generated a full Trust Report for this vehicle. Submit an active cover to unlock your private Cover Certificate.";
+// Dealer wording: no "generated" (#1403).
+const explanation = "The dealership that loaded this car has a full Trust Report for it. Give cover to unlock your private Cover Certificate.";
 
 export function TrustReportBadge({ small }: { small?: boolean }) {
   const tooltip = Platform.OS === "web" ? { dataSet: { tooltip: `${label}. ${explanation}` }, tabIndex: 0 } as object : {};
