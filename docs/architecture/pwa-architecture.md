@@ -258,6 +258,10 @@ Passkeys stay web-only. The offer appears only where `PublicKeyCredential` repor
 
 The gateway still prevents shared caching of private API data. The PWA reuses short-lived in-flight work in the page, with no new service worker cache. The active gallery can warm a second neighbouring photo on a reported fast web connection only after a real step and a ready selection. Save-Data, slow 2G and 2G disable speculative images. Check both an installed window and a browser tab after the next bundle update.
 
+## Private search and offline behaviour (#1385)
+
+[Vehicle search](../../mobile/src/redesign/submissions/useListPages.ts) posts its filters to a fixed API path. It stays outside the service worker asset cache and the [GET sharing logic](../../mobile/src/api.ts). A warm visit can reuse the current page after a matching scoped change check. A failed refresh can show the current page with Retry. A new filter cannot show that page as its answer. The service worker stores neither the typed term nor the exported records.
+
 ## Revision history
 
 | Date | Version | Change |
