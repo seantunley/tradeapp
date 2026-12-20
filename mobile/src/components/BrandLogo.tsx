@@ -76,9 +76,8 @@ export default function BrandLogo({ size = "md", style, containerStyle, testID, 
         activeOpacity={0.75}
         accessibilityRole="link"
         accessibilityLabel="Go to TradeAPP home"
-        style={[styles.wrap, containerStyle]}
+        style={[styles.wrap, { minHeight: 44, justifyContent: "center" }, containerStyle]}
         testID={testID ?? "brand-logo-home-link"}
-        hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
       >
         {inner}
       </TouchableOpacity>
