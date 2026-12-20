@@ -119,18 +119,6 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
     <SafeAreaView edges={["top"]} style={p.frame}>
-      {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
-      {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
-      <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
-      <ScrollView
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 28 }}
-      >
-        <ReceivedApp x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
-        <VehicleDetails key={x.sub?.id} x={x} />
-      </ScrollView>
-      {/* Back | Deal Done | No Deal, in the tab bar's place (owner, 20 Dec 2026, #1399). */}
       <ActionBar actions={[
         { key: "back", label: "Back", icon: "back", onPress: back, testID: "bar-back" },
         ...(canClose ? [
@@ -139,7 +127,19 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
           { key: "nodeal", label: "No Deal", icon: "x" as const, color: C.amber,
             onPress: x.sheet.noDeal, disabled: x.outcome.saving, testID: "no-deal" },
         ] : []),
-      ]} />
+      ]}>
+        {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
+        {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
+        <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
+        <ScrollView
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 28 }}
+        >
+          <ReceivedApp x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
+          <VehicleDetails key={x.sub?.id} x={x} />
+        </ScrollView>
+      </ActionBar>
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
       <Overlays v={x.v} />
     </SafeAreaView>

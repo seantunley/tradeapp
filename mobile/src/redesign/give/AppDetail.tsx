@@ -25,6 +25,7 @@ export type FeedOpening = {
   go: (id: string) => void;
   price: boolean;
   pending: React.RefObject<(() => boolean) | null>;
+  dismissMore?: React.RefObject<(() => boolean) | null>;
   declined: boolean;
   saved: Give["savedCars"];
   takes: boolean;
@@ -129,8 +130,8 @@ export function AppDetail({
     jump.current = false;
     scroll.current?.scrollTo({ y: Math.max(0, bodyAt.current + priceAt.current - 10), animated: false });
   };
-  return (
-    <SafeAreaView edges={["top"]} style={p.frame} testID="cover-car">
+  const vehicle = (
+    <>
       <PhoneHeader
         title="Give cover"
         back={leave}
@@ -258,12 +259,17 @@ export function AppDetail({
           ) : null}
         </View>
       </ScrollView>
-      {/* Back | Place cover, in the tab bar's place (owner, 20 Dec 2026, #1399). Place cover brings up the price box. */}
-      <ActionBar canLeave={() => !d.pending()} actions={[
+    </>
+  );
+  return (
+    <SafeAreaView edges={["top"]} style={p.frame} testID="cover-car">
+      <ActionBar dismissMore={feed?.dismissMore} canLeave={() => !d.pending()} actions={[
         { key: "back", label: "Back", icon: "back", onPress: leave, testID: "bar-back" },
         ...(d.canPlace ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
           onPress: jumpToPrice, disabled: d.busy, testID: "bar-place-cover" }] : []),
-      ]} />
+      ]}>
+        {vehicle}
+      </ActionBar>
     </SafeAreaView>
   );
 }

@@ -1,6 +1,6 @@
 /** Five dealer tabs above the safe area on every phone. */
-import React, { useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Link, usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,7 +10,7 @@ import { TABS, activeTab, hidesTabBar } from "./nav";
 import { tabPress } from "./phoneMotion";
 import { NavIcon } from "./NavIcon";
 import { MoreMenu } from "./MoreApp";
-import { Sheet } from "./Sheet";
+import { phone } from "./Phone";
 import { C, LAYOUT } from "./tokens";
 
 export function TabBar() {
@@ -48,46 +48,91 @@ const MORE = TABS.find(t => t.key === "more")!;
 export type BarAction = { key: string; label: string; icon: React.ComponentProps<typeof NavIcon>["name"];
   color?: string; onPress: () => void; disabled?: boolean; testID?: string };
 
-/** A car page's own actions in the tab bar's place and look (owner, 20 Dec 2026, #1399): Back, the page's actions, then More. */
-/** More opens the More menu in a sheet over the car, so the bar keeps the car's own buttons (owner, 20 Dec 2026). */
-/** `canLeave`: asked before a More row navigates, as the page's own Back is (a cover being placed holds the page; #1400 review). */
-export function ActionBar({ actions, canLeave }: { actions: BarAction[]; canLeave?: () => boolean }) {
+/** Keep the vehicle mounted at its scroll position. Only the space above the bar switches to More. */
+export function ActionBar({ actions, canLeave, children, dismissMore }: {
+  actions: BarAction[];
+  canLeave?: () => boolean;
+  children?: React.ReactNode;
+  dismissMore?: React.RefObject<(() => boolean) | null>;
+}) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [more, setMore] = useState(false);
-  const go = (to: string) => {
-    if (canLeave && !canLeave()) return;
+  const vehicleRef = React.useCallback((node: View | null) => {
+    // Keep keyboard focus out of the vehicle while its controls are hidden on web.
+    if (Platform.OS === "web" && node) (node as unknown as HTMLElement).inert = more;
+  }, [more]);
+  // Native feed details are already in a Modal, which consumes hardware Back.
+  React.useImperativeHandle(dismissMore, () => () => {
+    if (more) setMore(false);
+    return more;
+  }, [more]);
+  useEffect(() => {
+    if (!more) return;
+    if (Platform.OS === "android") {
+      const back = BackHandler.addEventListener("hardwareBackPress", () => { setMore(false); return true; });
+      return () => back.remove();
+    }
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setMore(false); }
+    };
+    document.addEventListener("keydown", escape, true);
+    return () => document.removeEventListener("keydown", escape, true);
+  }, [more]);
+  const leaving = () => {
+    if (canLeave && !canLeave()) return false;
     setMore(false);
+    return true;
+  };
+  const go = (to: string) => {
+    if (!leaving()) return;
     beginNavigation(to, {});
     router.push(to as never);
   };
   const height = Platform.OS === "ios" ? Math.max(LAYOUT.tab, 56 + insets.bottom) : LAYOUT.tab + insets.bottom;
   return (
-    <View nativeID="car-actions" style={[s.bar, { height, paddingBottom: insets.bottom }]} accessibilityRole="toolbar">
-      {actions.map(a => (
-        <Pressable key={a.key} onPress={e => { tabPress(e?.currentTarget); a.onPress(); }} disabled={a.disabled}
-          style={[s.tab, a.disabled && { opacity: 0.45 }]} testID={a.testID ?? `bar-${a.key}`}
-          accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{ disabled: !!a.disabled }}>
-          <NavIcon name={a.icon} size={22} color={a.color ?? C.dusk} />
-          <Text numberOfLines={1} adjustsFontSizeToFit style={[body(a.color ? 600 : 400), s.label, { color: a.color ?? C.dusk }]}>{a.label}</Text>
-        </Pressable>
-      ))}
-      {/* More stays, as on the tab bar (owner, 20 Dec 2026). */}
-      <Pressable onPress={e => { tabPress(e?.currentTarget); setMore(true); }} style={s.tab}
-        testID="bar-more" accessibilityRole="button" accessibilityLabel={MORE.label} accessibilityState={{ expanded: more }}>
-        <NavIcon name={MORE.icon} size={22} color={more ? C.white : C.dusk} />
-        <Text numberOfLines={1} adjustsFontSizeToFit style={[body(more ? 600 : 400), s.label, { color: more ? C.white : C.dusk }]}>{MORE.label}</Text>
-      </Pressable>
-      <Sheet open={more} onClose={() => setMore(false)} title={MORE.label} testID="bar-more-sheet">
-        <View style={{ gap: 12, paddingBottom: 8 }}>
-          <MoreMenu go={go} leaving={() => { const ok = !canLeave || canLeave(); if (ok) setMore(false); return ok; }} />
+    <>
+      <View style={s.content}>
+        <View style={s.content} pointerEvents={more ? "none" : "auto"} accessibilityElementsHidden={more}
+          importantForAccessibility={more ? "no-hide-descendants" : "auto"}
+          ref={vehicleRef}>
+          {children}
         </View>
-      </Sheet>
-    </View>
+        {more ? (
+          <ScrollView testID="bar-more-menu" style={[StyleSheet.absoluteFill, s.menu]} contentContainerStyle={s.menuContent}>
+            <MoreMenu go={go} leaving={leaving} />
+          </ScrollView>
+        ) : null}
+      </View>
+      <View nativeID="car-actions" style={[s.bar, { height, paddingBottom: insets.bottom }]} accessibilityRole="toolbar">
+        {actions.map(a => (
+          <Pressable key={a.key} onPress={e => {
+            tabPress(e?.currentTarget);
+            if (more) setMore(false);
+            if (!more || a.key !== "back") a.onPress();
+          }} disabled={a.disabled}
+            style={[s.tab, a.disabled && { opacity: 0.45 }]} testID={a.testID ?? `bar-${a.key}`}
+            accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{ disabled: !!a.disabled }}>
+            <NavIcon name={a.icon} size={22} color={a.color ?? C.dusk} />
+            <Text numberOfLines={1} adjustsFontSizeToFit style={[body(a.color ? 600 : 400), s.label, { color: a.color ?? C.dusk }]}>{a.label}</Text>
+          </Pressable>
+        ))}
+        {/* More stays, as on the tab bar (owner, 20 Dec 2026). */}
+        <Pressable onPress={e => { tabPress(e?.currentTarget); Keyboard.dismiss(); setMore(open => !open); }} style={s.tab}
+          testID="bar-more" accessibilityRole="button" accessibilityLabel={MORE.label} accessibilityState={{ expanded: more }}>
+          <NavIcon name={MORE.icon} size={22} color={more ? C.sky : C.dusk} />
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[body(more ? 600 : 400), s.label, { color: more ? C.white : C.dusk }]}>{MORE.label}</Text>
+        </Pressable>
+      </View>
+    </>
   );
 }
 
 const s = StyleSheet.create({
+  content: { flex: 1, minHeight: 0 },
+  menu: { backgroundColor: C.void },
+  menuContent: { ...phone.page, paddingBottom: 28 },
   bar: { flexDirection: "row", backgroundColor: C.void, borderTopWidth: 1, borderTopColor: C.mist },
   tab: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4 },
   label: { fontSize: 12, lineHeight: 18 },

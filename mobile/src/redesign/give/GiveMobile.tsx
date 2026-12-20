@@ -211,6 +211,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   if (!focused && filters) setFilters(false);
   const scroll = useRef<ScrollView>(null);
   const pending = useRef<(() => boolean) | null>(null);
+  const dismissMore = useRef<(() => boolean) | null>(null);
   const now = useNow();
   const waiting = !g.savedOnly && g.tab === "waiting";
   const ids = useMemo(() => g.res.map((c) => c.id), [g.res]);
@@ -375,7 +376,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
       )}
       {focused && filters ? <AppFilters g={g} apply={apply} close={() => setFilters(false)} /> : null}
       {focused && detail ? (
-        <DetailLayer close={() => { if (!pending.current?.()) close(); }}>
+        <DetailLayer close={() => { if (!dismissMore.current?.() && !pending.current?.()) close(); }}>
           <CoverCar
             key={`${detail.step}:${detail.id}`}
             opening={scope + "|" + detail.id}
@@ -384,6 +385,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             openReportsOnLoad={detail.target === "reports"}
             feed={{
               pending,
+              dismissMore,
               ready,
               listing: !g.error && listed && detail.preview?.row === listed
                 ? { ...listed, thumbnail: detail.preview.uri } : listed,
