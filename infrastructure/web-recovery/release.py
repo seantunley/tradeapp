@@ -10,7 +10,7 @@ import sys
 import time
 from urllib.request import Request, urlopen
 
-from bundle import ENTRY, LIMIT, RELEASE, collect, pack, recovery_for_site, require, sha, verify
+from bundle import LIMIT, RELEASE, collect, pack, recovery_for_site, require, sha, startup, verify
 
 REGION = "af-south-1"
 PREFIX = "releases/"
@@ -99,8 +99,7 @@ def check_api(site):
 
 
 def smoke(site, tree):
-    entry = ENTRY.search(tree["index.html"])[0].decode()[1:]
-    for path in ("login", "sw.js", "manifest.webmanifest", "zxing_reader.wasm", entry):
+    for path in ("login", "sw.js", "manifest.webmanifest", "zxing_reader.wasm", *startup(tree).values()):
         body, headers = fetch(site + "/" + path)
         require(body == tree["index.html" if path == "login" else path], "Recovery content mismatch")
         csp = headers.get("Content-Security-Policy", "")

@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from bundle import ALTERNATE, PRIMARY, sha, pack, recovery_for_site, restore, verify
-from release import archive, inventory, require_main_tip, select, stage, activate, run
+from bundle import ALTERNATE, PRIMARY, sha, pack, recovery_for_site, restore, startup, verify
+from release import archive, inventory, require_main_tip, select, smoke, stage, activate, run
 
 REV = "c" * 40
 ENTRY = "_expo/static/js/web/entry-" + "a"*32 + ".js"
@@ -18,6 +18,17 @@ FILES = {
     "index.html": ('<script src="/' + ENTRY + '"></script>').encode(),
     "manifest.webmanifest": b"{}", "zxing_reader.wasm": b"\x00asm", "sw.js": b"sw",
     "offline.html": b"fallback", ENTRY: (PRIMARY+" "+CHUNK).encode(), CHUNK: PRIMARY.encode()
+}
+COMMON = "_expo/static/js/web/__common-" + "c"*32 + ".js"
+DETAIL = "_expo/static/js/web/[id]-" + "d"*32 + ".js"
+FALLBACK = "_expo/static/js/web/+not-found-" + "e"*32 + ".js"
+SPLIT = {
+    **FILES,
+    "index.html": f'<script src="/{COMMON}" defer></script>'.encode() + FILES["index.html"],
+    COMMON: f'fetch("{PRIMARY}/api/app-config")'.encode(),
+    ENTRY: f'["/{DETAIL}","/{FALLBACK}"]'.encode(),
+    DETAIL: f'["{PRIMARY}","/{CHUNK}"]'.encode(),
+    FALLBACK: b"fallback",
 }
 
 
@@ -45,6 +56,58 @@ class Vault:
 
 
 class Recovery(unittest.TestCase):
+    def test_split_archive_and_site_rewrite_reachable_chunks(self):
+        raw = pack(SPLIT, REV)
+        self.assertEqual(raw, pack(SPLIT, REV))
+        with ZipFile(io.BytesIO(raw)) as z:
+            for path, body in SPLIT.items():
+                self.assertEqual(z.read("primary/" + path), body)
+        portable = verify(raw, REV, sha(raw))
+        host = "https://d123.cloudfront.net"
+        site = recovery_for_site(portable, host)
+        for tree, origin in ((portable, ALTERNATE), (site, host)):
+            scripts = startup(tree)
+            self.assertIn(origin.encode(), tree[scripts["__common"]])
+            detail, fallback = json.loads(tree[scripts["entry"]])
+            self.assertIn("/route-id-", detail)
+            self.assertEqual(tree[fallback[1:]], b"fallback")
+            url, nested = json.loads(tree[detail[1:]])
+            self.assertEqual(url, origin)
+            self.assertEqual(tree[nested[1:]], origin.encode())
+            self.assertTrue(all("[" not in path and "+" not in path for path in tree))
+        self.assertNotIn(startup(portable)["entry"], site)
+        self.assertFalse(any(ALTERNATE.encode() in body for body in site.values()))
+
+    def test_reject_invalid_split_export(self):
+        for changes in (
+            {COMMON: b""}, {ENTRY: b""}, {DETAIL: b""},
+            {COMMON: (PRIMARY + ".invalid").encode()},
+            {"index.html": SPLIT["index.html"].replace(b"defer", b'type="application/json"')},
+            {"index.html": FILES["index.html"] + f'<!-- <script src="/{COMMON}"></script> -->'.encode()},
+            {"index.html": f'<script src="/{COMMON}"></script>'.encode()},
+            {DETAIL.replace("[id]", "route-id"): b"collision"},
+            {CHUNK: b"tradeapp-test.infrastructure-040.workers.dev"},
+            {DETAIL: f'"/{ENTRY}"'.encode()},
+        ):
+            with self.subTest(keys=list(changes)), self.assertRaises(ValueError):
+                pack({**SPLIT, **changes}, REV)
+
+    def test_brackets_only_in_generated_dynamic_routes(self):
+        for path in ("[id].js", "assets/[id].js", DETAIL.replace("[id]", "[other]"),
+                     DETAIL.replace("[id]", "../[id]"), DETAIL.replace("d"*32, "abc")):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Unsafe asset"):
+                pack({**FILES, path: b"x"}, REV)
+
+    def test_deployment_probes_shared_script(self):
+        def fetch(url):
+            path = url.split(".net/")[1]
+            body = SPLIT["index.html" if path == "login" else path]
+            return (b"stale" if path == COMMON else body), {
+                "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "connect-src 'self'"}
+
+        with patch("release.fetch", side_effect=fetch), self.assertRaisesRegex(ValueError, "content mismatch"):
+            smoke("https://d123.cloudfront.net", SPLIT)
+
     def test_recovery_viewer_gate(self):
         case = Path(__file__).with_name("site-gate.test.cjs")
         subprocess.run(["node", "--test", str(case)], check=True, timeout=15)

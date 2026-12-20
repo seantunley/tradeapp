@@ -14,6 +14,8 @@ Before writing any receipt or release, the archive job resolves the current main
 
 [The release job](../../infrastructure/web-recovery/release.py) uploads one ZIP to `releases/<commit>-<sha256>.zip`. The version 1 manifest includes the commit, alternate endpoint and SHA-256 per file. Readback checks the archive digest, every entry, both trees and the derivation before retirement. Retries reuse the same object. Keep the 30 most recent distinct current releases by S3 write time, with a seven-day lifecycle grace for noncurrent versions. Failed operations may temporarily leave extra objects. Preserve the known-good digest separately in the incident record. A checksum alone cannot establish authenticity if the writer is compromised.
 
+For split Expo builds the shell must load a nonempty entry script. The expected API origin must occur in that script or the shared `__common` script the shell loads. An unrelated JS file cannot establish the origin. The packer checks direct hashed web chunk references in HTML and JS. The only bracketed path it accepts is `_expo/static/js/web/[id]-<32 lowercase hex digits>.js`. It preserves the original export in the ZIP. In the portable copy it maps the generated `[id]` and `+not-found` filenames to `route-id` and `route-not-found`, updates references and recalculates affected hashes. This keeps the existing recovery viewer path rules intact.
+
 ## Configuration and access
 
 1. In af-south-1 provision [vault.yaml](../../infrastructure/web-recovery/vault.yaml) and [site.yaml](../../infrastructure/web-recovery/site.yaml) separately. Both block public S3 access. CloudFront can read only the dedicated site prefix. The distribution returns 503 until an active release is set.
@@ -46,7 +48,7 @@ In GitHub Actions select [Development frontend recovery](../../.github/workflows
 
 For a drill select `deploy`. The existing restore workflow reads the release by its archive digest, validates it and probes the approved distribution's own app-config route. It then rewrites the already verified recovery tree to the distribution's origin and rekeys any affected JS. The original ZIP format and digests remain usable. The authenticated application still needs the recovery origin in the applicable development session, passkey and challenge policies. Test media and any browser challenge independently during the drill.
 
-After preflight, six concurrent uploads stage a prefix keyed by the digest of the served tree. The receipt keeps the selected archive digest. A conditional write changes the CloudFront key. The job checks the deep link, worker script, manifest, scanner and entry bytes plus response headers. Probe failure attempts to restore the prior pointer using the new ETag. If another writer won or a run was interrupted, inspect the active key and verify the prior digest manually. To roll back select a previous archive digest and deploy. On first deployment removing the key returns the site to 503. The 30-release rotation applies only to the archive. The restore role cannot delete staged site trees. Remove unused prefixes only after checking the active and rollback releases.
+After preflight, six concurrent uploads stage a prefix keyed by the digest of the served tree. The receipt keeps the selected archive digest. A conditional write changes the CloudFront key. The job checks the deep link, worker script, manifest, scanner and entry bytes plus response headers. It also checks the shared and runtime scripts when the shell loads them. Probe failure attempts to restore the prior pointer using the new ETag. If another writer won or a run was interrupted, inspect the active key and verify the prior digest manually. To roll back select a previous archive digest and deploy. On first deployment removing the key returns the site to 503. The 30-release rotation applies only to the archive. The restore role cannot delete staged site trees. Remove unused prefixes only after checking the active and rollback releases.
 
 Before sending users to the isolated hostname, exercise sign-in, protected API calls, PWA updates and media in a clean browser. Recheck the primary site before directing users back. No production domain or DNS changes are automated. Recovery time and application availability require an end-to-end drill.
 
@@ -67,6 +69,8 @@ The jobs replace `reports/archive.json`, `reports/verify.json` or `reports/deplo
 Run `python -m unittest discover -s infrastructure/web-recovery -v` for offline test coverage. Tests use fake AWS clients. A real S3 round trip and offline extraction are separate acceptance checks. The system incurs storage, request, build, transfer and edge usage charges without an always-running recovery server.
 
 ## Revision history
+
+20 December 2026. Added split route recovery, startup script probes and regression tests for missing chunks, unsafe paths and incorrect origins (#1401).
 
 17 December 2026. The repository is private, so the archive's main tip check reads it with the job's `GITHUB_TOKEN`, through git's environment config and never on a command line (#1279).
 

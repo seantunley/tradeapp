@@ -458,6 +458,8 @@ The export runs once in the GitHub mobile job. Uploading the result uses no Work
 
 The development publisher sets its output only after Cloudflare accepts a release. On enabled main runs the archive job then downloads that exact candidate and verifies the S3 copy before rotation. The active main run finishes, but a new push may replace a pending run. The archive checks the current main ref before writing to S3. An archive failure posts an Actions warning without blocking the Railway deploy. Retry only the current tip or dispatch CI on main to publish again. The [independent recovery workflow](../modules/web-recovery.md) never edits DNS or the primary deployment.
 
+For split web releases (#1401), check the archive receipt against the published commit and run the independent verification on that digest. During a recovery drill, confirm that the shared startup scripts pass their byte checks and open a vehicle detail route to exercise the renamed dynamic chunk. The recovery copy uses portable route filenames. The primary export stays unchanged.
+
 ## Recovery rollout order (#1158, in review)
 
 Publish the recovery image by reviewed digest and keep both schedules disabled. Prove a copy and an independent restore, then verify an older point without moving the pointer. Connect the Operations reader before enabling media fallback. Provision a restricted second service on the approved release and exercise the test Worker without a DNS change. On rollback, disable routing first, then media fallback and schedules. Retain encrypted data and the matching keys for the approved window. None of these steps belongs in the ordinary API pre-deploy command.
