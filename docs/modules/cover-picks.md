@@ -128,3 +128,7 @@ Bounded in-process caches keep aggregate history and the ranked ID window for up
 ## Alert centre and a switch for every push (#449, #1282)
 
 [cover.py](../../backend/routes/cover.py) marks each cover push with its alert kind (`cover` for a new cover, `up`, `down`, `lost` for a decline) and the decline push with the `cover_lost` switch. Picks and recommendations are unchanged. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
+
+### Private TradeApp Cover Certificate (#1379)
+
+The Give Cover detail returns `can_download_certificate` from the server using the current cover record. A stored Trust Report badge is not an authorisation to download. The report shortcut opens the VIN list rather than auto-downloading a certificate.

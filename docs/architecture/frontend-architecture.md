@@ -1069,6 +1069,9 @@ The existing single condition extraction preserves a nonspecific damage descript
 
 When the dealer explicitly finishes the whole inspection, the Note-Taker recaps only actual stated observations, costs and corrections, asks once if that is everything, and waits for the answer. Additions or corrections return the conversation to dictation; silence or completion of one part does not end it. On confirmation, she asks the dealer to tap **Finish and review notes**. The dealer retains the explicit session-end and Apply controls and can finish directly without a recap. No guided checklist, missing-item prompt, automatic session close or extra extraction request. Closing recap is part of the existing live conversation, so it consumes ordinary voice output within existing limits, without a new supplier call. Prompt-level behavior is not a verified live transcript; tests exercise the closing instructions and simulated transcript/app control boundary. Actual conversational delivery requires phone verification.
 
+### Private TradeApp Cover Certificate (#1379)
+
+The Give Cover mobile/PWA and desktop detail screens use a server-owned `can_download_certificate` flag. The locked certificate button cannot fetch a PDF before cover placement. An eligible explicit download uses authenticated guarded delivery, not the Trust Report preview or a public URL. Native installed app sharing is deliberately disabled for certificates; use the signed-in mobile browser. Owner-side report controls remain unchanged.
 
 ## Note-Taker spoken readiness (#1368)
 

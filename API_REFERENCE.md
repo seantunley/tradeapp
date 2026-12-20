@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-377 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+378 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -411,10 +411,11 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | PATCH | `/api/cover/saved-searches/{sid}` | cover agent |  |
 | GET | `/api/cover/submissions` | cover agent | List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership. With `worklist=1`, `personal=1` returns my picks and ra |
 | GET | `/api/cover/submissions/{sub_id}` | cover agent |  |
+| GET | `/api/cover/submissions/{sub_id}/cover-certificate.pdf` | signed in | Private certificate; the legacy URL is equally gated and never returns an original report. |
 | DELETE | `/api/cover/submissions/{sub_id}/decline` | cover agent | Undo a decline (used by the client-side "Undo" toast after a swipe). Safe no-op if the decline was never persisted. |
 | POST | `/api/cover/submissions/{sub_id}/decline` | cover agent | Pricing agent swipes-to-decline a submission → it no longer appears in their `available to cover` list. This is a personal filter — the submission remains fully |
 | GET | `/api/cover/submissions/{sub_id}/history-arriving` | cover agent | Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its Trust Report is held, instead of the whole detail.  |
-| GET | `/api/cover/submissions/{sub_id}/trust-report.pdf` | signed in, or a download grant for this path | The full Trust Report rendered from the Give Cover view for an eligible covering dealer. |
+| GET | `/api/cover/submissions/{sub_id}/trust-report.pdf` | signed in | Private certificate; the legacy URL is equally gated and never returns an original report. |
 | GET | `/api/cover/thumbnails` | cover agent | Only live or standing cards still available to this agent. Sanitize as for inline lists. |
 | PUT | `/api/cover/views/{sub_id}` | cover agent | Record an opened Give cover detail for this user and acting dealership. |
 

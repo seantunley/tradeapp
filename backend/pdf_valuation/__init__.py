@@ -30,11 +30,11 @@ async def build_valuation_pdf(sub: dict, reports: list, expired: bool = False,
                               cover_offers: Optional[list] = None, submitter: Optional[dict] = None,
                               dealership: Optional[dict] = None, *, cover_agent: bool = False,
                               offer_zar: Optional[int] = None, offer_at: Optional[str] = None,
-                              dealer_file: bool = False, customer_copy: bool = False) -> bytes:
+                              dealer_file: bool = False, customer_copy: bool = False, certificate: Optional[dict] = None) -> bytes:
     ctx = PdfContext(sub=sub, reports=reports, expired=expired, cover_offers=cover_offers,
                      images=PdfImages(await _prefetch_pdf_images(sub)), submitter=submitter, dealership=dealership,
                      cover_agent=cover_agent, offer_zar=offer_zar, offer_at=offer_at, dealer_file=dealer_file,
-                     customer_copy=customer_copy)
+                     customer_copy=customer_copy, certificate=certificate)
     await report_pool.run(add_header, ctx)
     if offer_zar is not None:
         add_customer_offer(ctx)

@@ -152,17 +152,18 @@ async def _matching(where: dict, fp: str) -> tuple[dict | None, bytes | None]:
 
 
 async def stored_pdf(sub_id: str, kind: str, audience: str, fp: str, build: Callable[[], Awaitable[bytes]], *,
-                     requested_by: dict, recheck: Recheck, check_when_disabled: bool = False) -> bytes:
+                     requested_by: dict, recheck: Recheck, check_when_disabled: bool = False, persist: bool = True) -> bytes:
     """The PDF for this submission, kind and audience. Off: `build()`, under the build bounds. On: the latest stored version while its
     fingerprint is `fp`, otherwise `build()`, stored as the next version and served.
+    `persist=False` builds under the same limits, skips storage entirely and always rechecks the fingerprint.
 
     `recheck(user)` is the route's own preparation run again for `user` (read afresh): it reads the car and what the
     PDF is built from, raises as the route would (404 gone, 403 no access, 400 not available) and returns
     (audience, fingerprint, ...). It runs before any PDF is served or stored; another audience or fingerprint than
     this request's means the car changed meanwhile: 409, nothing served or stored."""
-    if not enabled():
+    if not persist or not enabled():
         pdf = await _build(build)  # still uses the build queue and timeout
-        if check_when_disabled:
+        if check_when_disabled or not persist:
             await _still_current((audience, fp), requested_by, recheck)
         return pdf
     key = (audience, fp)

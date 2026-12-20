@@ -1113,6 +1113,18 @@
         "mobile/src/features/submit/photoQuality.ts",
         "mobile/src/redesign/submit/GuidedInspection.tsx"
       ]
+    },
+    {
+      "id": "cover-certificates",
+      "doc": "docs/modules/cover-certificates.md",
+      "globs": [
+        "backend/core/cover_certificates.py",
+        "backend/routes/submission_pdfs.py",
+        "backend/tests_docstore/test_cover_trust_report.py",
+        "mobile/src/redesign/give/CoverCar.tsx",
+        "mobile/src/redesign/give/TrustReportBadge.tsx",
+        "mobile/__tests__/redesignCoverCar.test.tsx"
+      ]
     }
   ]
 }

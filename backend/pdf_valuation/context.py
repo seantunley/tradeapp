@@ -25,6 +25,7 @@ class PdfContext:
     offer_at: Optional[str] = None
     dealer_file: bool = False
     customer_copy: bool = False
+    certificate: Optional[dict] = None
 
     @property
     def unseen(self) -> bool:

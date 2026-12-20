@@ -52,7 +52,7 @@ def add_header(ctx: PdfContext) -> None:
             p.style = ParagraphStyle("cardCell", parent=p.style, alignment=align)
         return cells
 
-    left = column("TRADEAPP TRUST REPORT", title_line, [esc(x) for x in (derivative, spec_line) if x], 0)
+    left = column("TRADEAPP COVER CERTIFICATE" if ctx.certificate else "TRADEAPP TRUST REPORT", title_line, [esc(x) for x in (derivative, spec_line) if x], 0)
     right = column("REFERENCE", ref, [
         *([f"Requested by <b>{esc(requester)}</b>"] if requester else []),
         *([esc(dealership)] if dealership else []),
@@ -100,6 +100,20 @@ def add_header(ctx: PdfContext) -> None:
             ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
         ]))
         story.append(t)
+
+    if ctx.certificate:
+        from core.pdf_support import _fmt_zar
+        cover = ctx.certificate
+        banner(
+            '<font name="Helvetica-Bold" size="13">Submitted cover: '
+            + esc(_fmt_zar(cover["price_zar"])) + '</font><br/>'
+            + 'Covering dealership: <b>' + esc(cover["dealership"]) + '</b><br/>'
+            + 'Submitted by: ' + esc(cover["person"]) + '<br/>'
+            + 'Cover submitted / updated: ' + esc(fmt_datetime(cover["at"])) + '<br/>'
+            + 'Certificate reference: ' + esc(cover["id"]) + '<br/>'
+            + 'PRIVATE — dealership use only. Do not distribute. Current only at issue; subject to physical inspection.',
+            CARD_BG, box=BORDER,
+        )
 
     # ============ EXPIRED SNAPSHOT BANNER ============
     # A PDF asked for after the submission moved to the archive is a snapshot of historical data: say so.

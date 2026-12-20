@@ -23,7 +23,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   const key = id ? `${session}#${id}` : null;
   const focused = useIsFocused();
   const acting = useActingDealership();
-  const [data, setData] = useState<{ key: string; generation: number; coverRevision?: number; sub: any; reports: any[]; hasTrustReport: boolean; historyArriving: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const [data, setData] = useState<{ key: string; generation: number; coverRevision?: number; sub: any; reports: any[]; hasTrustReport: boolean; canDownloadCertificate: boolean; historyArriving: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
   const val = draft?.amount === undefined ? loadedAmount : draft.amount;
   const setVal = (amount: number | null) => draft ? draft.edit(() => amount) : setLoadedAmount(amount);
@@ -45,7 +45,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     apiFetch(`/api/cover/submissions/${id}`, { signal: request.signal })
       .then((r: any) => {
         if (!live || generation !== authGeneration()) return;
-        setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
+        setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, canDownloadCertificate: r?.can_download_certificate === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
       })
@@ -119,7 +119,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   };
 
   return {
-    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, historyArriving: current?.historyArriving ?? false, mine: current?.mine ?? null,
+    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, canDownloadCertificate: current?.canDownloadCertificate ?? false, historyArriving: current?.historyArriving ?? false, mine: current?.mine ?? null,
     canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)

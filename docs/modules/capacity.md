@@ -108,6 +108,10 @@ On 18 December 2026 a cache-only certificate file overrode public HTTPS trust fo
 3. Check the Redis write probe, worker heartbeats and a queue wake-up. Verify a browser password sign-in through the security check. Passkey success alone does not exercise that call.
 4. For rollback restore the combined bundle before switching to an older image. Never replace public trust with a cache-only file or disable verification.
 
+## Personalised certificate capacity (#1379)
+
+Each authorised Cover Certificate download is one render admitted through the existing bounded stored-document build queue, without inserting a persisted PDF version. Repeated downloads reuse the display media cache but not a personal PDF. The successful dealer latency test exercises an eligible cover and a separate Waiting vehicle; its existing budget is unchanged. Measure render admission, execution and download latency before expanding concurrent use; overload returns the existing busy response.
+
 ## Capacity signals
 
 The security operator's endpoint timing request with `market_timings=true` includes declared SQL slots, per-process media counts and, with shared storage, worker presence and market reservations. Workers announce every ten seconds with a thirty-second expiry. A reservation can linger until the next admission or expiry after a crash. Presence measures event-loop activity. Cross-check completed searches, aged outbox rows and failed jobs. Readiness uses an expiring write. On store failure, protected requests can return 503 and shared listings degrade to the site link. Never let an additional API use a fresh local budget.

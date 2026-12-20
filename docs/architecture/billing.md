@@ -236,6 +236,12 @@ A small VIN order reply changes the fields read after delivery. The transaction 
 
 Shared market dispatch handles public comparisons only. Chargeable report orders remain on the authenticated order flow. A saturated render pool can defer opening a completed file. Retry the authorised document read against the existing order and reconcile the original charge before considering any new purchase.
 
+## Private TradeApp Cover Certificate (#1379)
+
+Cover Certificate generation uses the existing allowlisted report inputs and cached supplier results. It does not initiate a supplier order or capture a new Trust Report charge; the owner's existing billing rules remain unchanged.
+
+Certificates are rendered on demand, with no persisted PDF versions and no additional supplier order or billing capture. The owner's stored Trust Report and its once-per-car charge remain unchanged.
+
 ## Revision history
 
 | Date | Change | Scope |

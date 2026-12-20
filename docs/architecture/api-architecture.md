@@ -393,6 +393,10 @@ At origin the reviewed photo/ad exceptions allow private revalidation; Cloudflar
 
 The application and the isolated recovery command share the authenticated file reader. Existing download handlers retain their access checks and storage selection. The recovery command exposes no HTTP route and cannot issue a download token. The operator still needs to verify authorised access, refusal across dealerships and the response content type in the isolated application. See [disaster recovery](disaster-recovery.md).
 
+### Private Cover Certificate downloads (#1379)
+
+Both `GET /api/cover/submissions/{sub_id}/cover-certificate.pdf` and its legacy `trust-report.pdf` alias require an authenticated cover agent and that caller's current active cover. A missing cover returns 403; changed inputs during generation return 409. The response is a private, no-store PDF attachment, generated under the existing build queue without a persisted version. Both the complete report fingerprint and live cover eligibility are checked before delivery. The owner PDF routes retain their existing access and storage rules.
+
 ### Owner PDF downloads (#925 and #439, in review)
 
 [Submission PDF routes](../../backend/routes/submission_pdfs.py) keep private, no-store responses. They check authorization before reading report inputs and recheck the current user and media fingerprint before serving an owner copy, including fresh builds when storage is disabled. A change during preparation returns 409. A full queue or a timed-out build returns 503. A fresh build from a missing or mismatched original fails without storing a partial version. [Build queue tests](../../backend/tests_docstore/test_stored_documents_bounds.py) exercise admission and timeouts with storage off. There is no profit analysis route: `/submissions/{id}/profit-analysis.pdf` was removed with the buy-in (#833) and answers 404 ([test](../../backend/tests_docstore/test_no_profit.py)). `/stats/deal-outcomes` and the admin per-dealership roll-up return counts only, with no profit total.

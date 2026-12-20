@@ -305,6 +305,10 @@ The [account settings screen](../../mobile/src/features/admin-users/YourSignIn.t
 
 The [regional allowlist](../../backend/core/tenancy.py) admits only GET on the network analytics path. The [report query](../../backend/core/regional.py) derives its live dealership set from authenticated grants or administrator authority. It returns counts, conversion and turnaround statistics and up to 20 dealership summaries. Callers cannot provide arbitrary dealership IDs or receive vehicle records. The endpoint disables caching and performs no outcome updates.
 
+## Private Cover Certificate boundary (#1379)
+
+The certificate route requires a bearer session and current cover-agent permission. The active offer must match the caller, acting dealership and submission. The full input fingerprint and then current cover identity are rechecked before the PDF attachment is released; a changed or revoked cover is refused. Download authorisation is audited and no personalised certificate is persisted or served from a shared cache. Owner-report access and the existing signing policy remain unchanged.
+
 ## Signed media revalidation (#609, in review)
 
 [The vehicle route](../../backend/routes/submissions.py) verifies current ownership and recon line binding before conditional delivery. A covering dealer still sees filtered inline displays. [Ad images](../../backend/routes/ads.py) require a valid sign-in or scoped grant and a permitted slot. The [Worker](../../infrastructure/cloudflare/worker.mjs) forwards requests for authorization on every view. A matching hash identifies bytes only. It grants no access by itself.

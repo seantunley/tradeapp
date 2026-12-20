@@ -148,7 +148,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, fromDesk, onRep
       <VehicleDetailHeader modelInTitle testID="cover-vehicle-header" year={yearOf(sub)}
         make={sub.make_name} model={sub.model_name} derivative={sub.derivative_name}
         back={<Back compact label={fromDesk ? "Back to Trading desk" : "Back to Give cover"} onPress={onBack} testID="cover-back" />}
-        report={<TrustReportButton simple preview waiting={d.historyArriving} testID="open-trust-report" onPress={onTrustReport} />}
+        report={<TrustReportButton simple certificate locked={!d.canDownloadCertificate} waiting={d.historyArriving} testID="open-trust-report" onPress={onTrustReport} />}
         actions={queue ? (
           <View style={s.metadata} accessibilityLabel="Give cover queue">
             <Btn small kind="graphite" icon="back" label="Previous" onPress={queue.previous} style={s.button} testID="cover-prev" />

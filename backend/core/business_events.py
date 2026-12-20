@@ -92,6 +92,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "viewed.user_details": ("Views", "An admin opened a user's, dealer's or dealership's details"),
     "viewed.audit_trail": ("Views", "An admin read the audit trail"),
     "viewed.system_log": ("Views", "An admin read the system log"),
+    "document.cover_certificate_downloaded": ("Reports", "A private cover certificate was downloaded"),
     "viewed.paid_report": ("Views", "Someone opened a paid vehicle report"),
 }
 
@@ -147,6 +148,7 @@ NO_CHANGE_TO_COMMIT_WITH = {
     "viewed.user_details": "A view reads; it changes nothing.",
     "viewed.audit_trail": "A view reads; it changes nothing.",
     "viewed.system_log": "A view reads; it changes nothing.",
+    "document.cover_certificate_downloaded": "A certificate download reads; it changes nothing.",
     "viewed.paid_report": "A view reads; it changes nothing.",
 }
 
