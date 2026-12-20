@@ -90,6 +90,12 @@ describe("breakpoints and widths", () => {
 });
 
 describe("controls", () => {
+  it("keeps small phone actions at least 44 points tall", async () => {
+    await render(<><Btn small label="Export" testID="export" /><Btn kind="link" label="Edit" testID="edit" /></>);
+    expect(screen.getByTestId("export")).toHaveStyle({ minHeight: 44 });
+    expect(screen.getByTestId("edit")).toHaveStyle({ minHeight: 44, minWidth: 44 });
+  });
+
   it("a labelled field is named by its label and its error is announced (iOS/Android)", async () => {
     await render(<Labelled label="Mobile" error="Enter a 10-digit mobile number."><Field testID="mo" /></Labelled>);
     const field = screen.getByTestId("mo");
