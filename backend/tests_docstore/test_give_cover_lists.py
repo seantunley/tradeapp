@@ -715,6 +715,14 @@ def test_dashboard_windows_match_browse_without_card_enrichment(monkeypatch):
         original = {path: await get(path) for path in paths}
         assert "makes" in await get(waiting + "&dashboard=1&sort_key=car")
         assert "picks" in await get(waiting + "&dashboard=1&personal=1")
+        await db.cover_vehicle_views.insert_many([
+            {"user_id": user, "dealership_id": dealer, "submission_id": sid}
+            for user, dealer, sid in [("ua", "DA", "legacy"), ("ub", "DB", "redo"), ("ua", "DB", "relisted")]])
+        small = await get(paths[-1] + "&dashboard=1&totals=1")
+        assert len(small["submissions"]) == 2 and small["truncated"]
+        assert small["totals"]["available"] == 4 and small["totals"]["viewed"] == 1
+        assert small["totals"]["unseen"] == 3 and small["totals"]["queueDue"] == 0
+        assert "totals" not in await get(waiting + "&dashboard=1&totals=1&sort_key=car")
 
         async def unexpected(*args, **kwargs):
             raise AssertionError("Dashboard entered Give Cover card enrichment")

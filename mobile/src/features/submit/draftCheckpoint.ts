@@ -1,0 +1,61 @@
+import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+
+type Values = {
+  license_disk_photo: string | null; license_disk_data: string | null;
+  photos: Record<string, string>; panel_photos: Record<string, string>;
+  recon_items: { photos: string[] }[]; wizard_step?: number;
+};
+type Snapshot = { id: string; updated_at: string; data: Values };
+
+/** Only the server can resolve a marker, against this same position in the last acknowledged revision. */
+export function checkpointValues(data: Values, saved?: Values) {
+  const photo = (value: string | null, previous?: string | null) =>
+    value && value.length > 64 && value === previous ? { keep_photo: true } : value;
+  const group = (all: Record<string, string>, previous?: Record<string, string>) =>
+    Object.fromEntries(Object.entries(all).map(([key, value]) => [key, photo(value, previous?.[key])]));
+  return {
+    ...data,
+    license_disk_photo: photo(data.license_disk_photo, saved?.license_disk_photo),
+    license_disk_data: photo(data.license_disk_data, saved?.license_disk_data),
+    photos: group(data.photos, saved?.photos),
+    panel_photos: group(data.panel_photos, saved?.panel_photos),
+    recon_items: data.recon_items.map((row, i) => ({
+      ...row, photos: row.photos.map((value, j) => photo(value, saved?.recon_items?.[i]?.photos?.[j])),
+    })),
+  };
+}
+
+/** One writer per form. Capture the session at scheduling time. A second save (including Save draft)
+ * waits for the first ID/revision and sends only changes since that acknowledgement. */
+export function draftWriter(opened?: Snapshot, interrupted = false) {
+  const generation = authGeneration();
+  const createKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  let saved = opened;
+  let pending = Promise.resolve();
+  let closed = false;
+  const live = () => !closed && generation === authGeneration();
+  const save = (data: Values) => {
+    const write = pending.then(async () => {
+      if (!live()) throw new Error("Reopen the form to continue.");
+      const result = await apiFetch("/api/drafts/checkpoint", {
+        method: "POST", generation, body: JSON.stringify({
+          id: saved?.id, revision: saved?.updated_at, create_key: createKey, data: checkpointValues(data, saved?.data),
+        }),
+      });
+      if (!result?.draft?.id || !result.draft.updated_at) throw new Error("Couldn’t confirm the draft.");
+      saved = { id: result.draft.id, updated_at: result.draft.updated_at, data };
+    });
+    pending = write.catch(() => { /* silent-ok: the caller reports this save's error. Keep the next save possible. */ });
+    return write;
+  };
+  async function remove() {
+    closed = true;
+    await pending;
+    if (!saved?.id || !saved.updated_at) return;
+    await apiFetch(`/api/drafts/${encodeURIComponent(saved.id)}?revision=${encodeURIComponent(saved.updated_at)}`,
+      { method: "DELETE", generation });
+  }
+  return { save, remove, live, snapshot: () => saved, opened: !!opened,
+    openedStep: opened?.data?.wizard_step, interrupted };
+}

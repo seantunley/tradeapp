@@ -44,7 +44,8 @@ function Makes({ list }: { list: NonNullable<Summary["makes"]> }) {
   </>;
 }
 
-export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle, onOpenDetails }: {
+export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapshot, error, reload, expanded, toggle, onOpenDetails, totals }: {
+  totals?: Record<string, number | undefined>;
   wide: boolean;
   onOpenDetails?: () => void;
   now: number; month: number; mine: Row[]; ready: boolean; cut: boolean; gap: number;
@@ -59,20 +60,20 @@ export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapsho
   const rows = { gaps, waiting, revisions };
   const period = full ? "1–" + full.current.daily.length + " " +
     sastLocaleDateString(sastMonthStart(month), "en-GB", { month: "long" }) : "";
-  const partial = (k: FollowUp) => k === "revisions" ? !!full?.revisions_partial : cut;
+  const partial = (k: FollowUp) => k === "revisions" ? !!full?.revisions_partial : cut && totals?.[k] == null;
   const unavailable = error ? "Unavailable" : snapshot ? "Incomplete data" : "Loading…";
   const follow = <Panel title="Cover follow-ups" sub="My valuations" weight={wide ? 1.05 : undefined}>
     {(["gaps", "waiting", "revisions"] as const).map((k, i) => {
       const ok = k === "revisions" ? !!full : ready;
-      const n = rows[k].length;
+      const n = totals?.[k] ?? rows[k].length;
       return <Pressable key={k} accessibilityRole="button" testID={"analytics-" + k} disabled={!ok} {...FOCUS_ROOM}
         onPress={() => { onOpenDetails?.(); show(k); }} style={({ pressed, hovered }) =>
           [s.line, s.follow, i > 0 && s.border, (pressed || hovered) && { backgroundColor: C.wash }]}>
         <View style={[s.flex, { gap: 3 }]}>
           <Text style={s.label}>{labels[k]}</Text>
           <Text style={s.note}>{!ok ? (k === "revisions" ? unavailable : "Waiting for valuations") :
-            k === "gaps" ? (partial(k) ? "At least " : "") + rand(total) + " combined gap" :
-            k === "waiting" ? n ? "Oldest waiting · " + age(waiting[0].age) : cut ? "Partial results" : "No outstanding vehicles" :
+            k === "gaps" ? (partial(k) ? "At least " : "") + rand(totals?.gapTotal ?? total) + " combined gap" :
+            k === "waiting" ? n ? "Oldest waiting · " + age(totals?.oldest ?? waiting[0]?.age ?? 0) : partial(k) ? "Partial results" : "No outstanding vehicles" :
             <><Text style={{ color: C.green }}>↑ {raised} raised</Text>　<Text style={{ color: C.amber }}>↓ {n - raised} reduced</Text></>}</Text>
         </View>
         <Text style={[s.count, k !== "revisions" && n > 0 && { color: C.amber }]}>{ok ? n + (partial(k) ? "+" : "") : "—"}</Text>
@@ -106,7 +107,8 @@ export function HomeAnalytics({ wide, now, month, mine, ready, cut, gap, snapsho
       </View>
     </Reveal>
     {kind && (kind === "revisions" ? !!full : ready) &&
-      <FollowUpSheet key={kind} kind={kind} rows={rows[kind]} partial={partial(kind)} total={total} close={() => show(null)} />}
+      <FollowUpSheet key={kind} kind={kind} rows={rows[kind]} partial={partial(kind)} count={totals?.[kind]}
+        total={totals?.gapTotal ?? total} close={() => show(null)} />}
   </View>;
 }
 

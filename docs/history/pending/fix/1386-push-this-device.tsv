@@ -1,0 +1,3 @@
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Add the "This device" push line to the dealer Profile Notifications card (#1386). |
+docs/architecture/pwa-architecture.md	| 2026-12-20 | {version} | Turning on push from Profile; "on" needs a live subscription; re-read on return (#1386). |
+docs/architecture/security-architecture.md	| 2026-12-20 | {version} | Push turned on per device by the dealer, from a tap only (#1386). |
