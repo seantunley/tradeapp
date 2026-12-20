@@ -205,6 +205,7 @@ describe("Home dashboard", () => {
       }
       await act(async () => queue.resolve({ submissions: [{ id: "open" }], truncated: true }));
       expect(screen.queryByTestId("home-opening")).toBeNull();
+      expect(screen.queryByTestId("home-updated")).toBeNull();
       expect(within(screen.getByTestId("platform-activity")).getByText("3 covers placed across TradeApp today.")).toBeTruthy();
       expect(mockApiFetch.mock.calls.filter(([path]) => path.includes("recent-submissions-ticker"))).toHaveLength(1);
       expect(label("mine")).toBe("Valuations in progress, 0");
@@ -594,8 +595,10 @@ describe("Home dashboard", () => {
 
   it("shows exact totals independently of both truncated previews", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(true);
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-20T14:27:00Z"));
     try {
       await render(<HomeRedesign />);
+      expect(screen.queryByTestId("home-updated")).toBeNull();
       await act(async () => {
         mockPending.splice(0).forEach(p => p.resolve(p.path.includes("totals=1")
           ? { submissions: [], truncated: true, totals: p.path.includes("worklist")
@@ -603,12 +606,14 @@ describe("Home dashboard", () => {
             : { mine: 6000, hasCover: 1500, needsCover: 4500, mineDue: 15, calls: 99, gaps: 0, gapTotal: 0, waiting: 0 } }
           : { submissions: [] }));
       });
+      expect(screen.getByTestId("home-updated")).toHaveTextContent(/^Updated 16:27$/);
       expect(screen.getByLabelText("Valuations in progress, 6000, 99 cars with covers to review")).toBeTruthy();
       expect(screen.getByText("50% viewed")).toBeTruthy();
       expect(screen.getByText("25% with cover")).toBeTruthy();
       await fireEvent.press(screen.getByTestId("dashboard-queueDue"));
       expect(screen.getByText("Open Give Cover")).toBeTruthy();
     } finally {
+      clock.mockRestore();
       desk.mockRestore();
     }
   });

@@ -4,6 +4,12 @@
 
 Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
 
+## Swiping through Waiting on a phone (#1413)
+
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) places the vehicle reference and any returned cover status on the photo. The make preference and the optional Trust Report link share a row below the image. When a dealer swipes to a different vehicle, that row keeps its space even if neither control is present. The photo height uses the viewport minus the measured height of any list notices, including Load more. It stays the same while a thumbnail loads, a report link appears or a declined or cancelled price comes into view.
+
+[Recommendation](../../mobile/src/redesign/give/Recommendation.tsx) keeps the make preference separate from the reason a car was picked. The phone shows the reason below the action buttons so it cannot move the vehicle name. Desktop continues to show both together. This only changes presentation. Ranking, report permissions and the number of thumbnail requests stay the same.
+
 ## First picture on the phone (#1312)
 
 The preview uses the same vehicle query as the rest of the window. If the first candidate is no longer eligible, another candidate cannot inherit the preview. The agent’s saved vehicles keep their existing order and cap. A recent visit uses the current request’s authenticated visit timestamps, so repeated opens preserve the same New filter without another transaction.

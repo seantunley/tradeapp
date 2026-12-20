@@ -36,10 +36,7 @@ export function ListStatus({ g, headerRefresh }: { g: Give; headerRefresh?: bool
         </View>
       ) : null}
       {!headerRefresh && manualMonitoring() && !g.error ? (
-        <View style={s.row}>
-          {line("Automatic refresh is off (economy mode).", "give-economy")}
-          <Btn label="Refresh now" kind="link" size={13} onPress={g.reload} testID="give-refresh" />
-        </View>
+        <Btn label="Refresh now" kind="link" size={13} onPress={g.reload} testID="give-refresh" style={{ alignSelf: "flex-start", minHeight: 44 }} />
       ) : null}
     </>
   );

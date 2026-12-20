@@ -4,6 +4,7 @@ import React from "react";
 import { Alert, Image, Linking, Platform } from "react-native";
 import { Gallery } from "@/src/redesign/give/OpenCar";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import * as economy from "@/src/features/operations/economy";
 import { requestDiscPhoto, takeDiscPhotoRequest, wantsDiscPhoto } from "@/src/redesign/scan/galleryRequest";
 import { TabBar } from "@/src/redesign/TabBar";
 import More from "@/app/(app)/more";
@@ -259,6 +260,81 @@ it("starts each real capture path, resumes the draft and opens only active valua
   await v.rerender(<SavedDrafts />);
   await press("resume-draft");
   expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/submit", params: { draft: "draft" } });
+});
+it("uses the same Waiting frame for short and long names with or without a Trust Report", async () => {
+  const [first, second] = mockCars.lists.waiting;
+  Object.assign(first, { make_name: "Audi", model_name: "A3", derivative_name: "S3 STRONIC" });
+  Object.assign(second, { make_name: "Mercedes-Benz", model_name: "C Class C200 AMG LINE A/T" });
+  await render(<Feed />);
+  const resize = (height: number) =>
+    fireEvent(screen.getByTestId("waiting-scroll"), "layout", { nativeEvent: { layout: { width: 358, height } } });
+  await resize(600);
+  const expectFrame = () => {
+    expect(screen.getByTestId("waiting-tools")).toHaveStyle({ minHeight: 44 });
+    expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 246 });
+    expect(screen.getByTestId("waiting-info").props.onLayout).toBeUndefined();
+  };
+  expect(screen.queryByTestId("feed-report")).toBeNull();
+  expectFrame();
+  await press("cover-next");
+  expect(screen.getByTestId("feed-report")).toBeTruthy();
+  expect(screen.getByText(/C200 AMG LINE/)).toBeTruthy();
+  expectFrame();
+  await press("cover-prev");
+  expect(screen.getByText("S3 STRONIC")).toBeTruthy();
+  expectFrame();
+  await resize(420);
+  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 180 });
+  expect(screen.getByTestId("waiting-scroll").props.scrollEnabled).not.toBe(false);
+  await resize(900);
+  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 365 });
+});
+it("subtracts the paged list notice and keeps returned prices inside the same Waiting frame", async () => {
+  const cars = [demo("one"),
+    { ...demo("two"), my_cover: { status: "declined", price_zar: 215000 } },
+    { ...demo("three"), my_cover: { status: "cancelled", price_zar: 210000 } }];
+  mockCars.windows.waiting = {
+    submissions: cars, total: 52, unfiltered_total: 52, next_start: 3, years: [], makes: [], provinces: [],
+  };
+  mockCars.lastVisit = null;
+  await render(<Feed />);
+  const resize = (id: string, height: number) =>
+    fireEvent(screen.getByTestId(id), "layout", { nativeEvent: { layout: { width: 358, height } } });
+  expect(within(screen.getByTestId("waiting-notice")).getByText("Showing 3 of 52 cars.")).toBeTruthy();
+  await resize("waiting-scroll", 600);
+  await resize("waiting-notice", 44);
+  const photo = () => screen.getByTestId("waiting-photo");
+  expect(photo()).toHaveStyle({ maxHeight: 202 });
+  for (const status of ["Declined R 215 000 · give another price", "Cancelled · vehicle changed"]) {
+    await press("cover-next");
+    expect(within(photo()).getByText(status)).toBeTruthy();
+    expect(within(screen.getByTestId("waiting-info")).queryByText(status)).toBeNull();
+    expect(photo()).toHaveStyle({ maxHeight: 202 });
+  }
+  await resize("waiting-notice", 88);
+  expect(photo()).toHaveStyle({ maxHeight: 158 });
+  await resize("waiting-notice", 0);
+  expect(photo()).toHaveStyle({ maxHeight: 246 });
+});
+it("keeps manual refresh in the Waiting pager without an extra notice row", async () => {
+  const manual = jest.spyOn(economy, "manualMonitoring").mockReturnValue(true);
+  try {
+    const view = await render(<Feed />);
+    expect(screen.queryByText(/Automatic refresh is off/)).toBeNull();
+    const refresh = screen.getByTestId("give-refresh");
+    expect(within(screen.getByTestId("car-pager")).getByLabelText("Refresh now")).toBe(refresh);
+    mockReload.mockClear();
+    await press("give-refresh");
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    await press("give-tab-given");
+    expect(screen.getByTestId("give-refresh")).toBeTruthy();
+    manual.mockReturnValue(false);
+    await view.rerender(<Feed />);
+    await press("give-tab-waiting");
+    expect(screen.queryByTestId("give-refresh")).toBeNull();
+  } finally {
+    manual.mockRestore();
+  }
 });
 it("keeps skip out of both directions, is bounded, and never writes while browsing", async () => {
   expect([

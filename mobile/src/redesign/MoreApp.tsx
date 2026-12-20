@@ -63,17 +63,13 @@ export function MoreApp() {
   const router = useRouter();
   return (
     <Page head={false} style={p.page} testID="more">
-      <Text accessibilityRole="header" style={p.title}>
-        More
-      </Text>
       <MoreMenu go={(to) => router.push(to as never)} />
     </Page>
   );
 }
 
 /**
- * The More page's profile card, dealer tools and help centre. A car page's bar opens it in a sheet so the car's own
- * buttons stay in the bar (owner, 20 Dec 2026); `go` leaves for a row's page, and `leaving` runs before sign-out.
+ * Shared by the More tab and the area above the vehicle buttons. `leaving` runs before sign-out.
  */
 export function MoreMenu({ go, leaving }: { go: (to: string) => void; leaving?: () => boolean }) {
   const { user, logout } = useAuth();
@@ -102,6 +98,7 @@ export function MoreMenu({ go, leaving }: { go: (to: string) => void; leaving?: 
     .toUpperCase();
   return (
     <>
+      <Text accessibilityRole="header" style={p.title}>More</Text>
       <PhoneCard>
         <View style={p.row}>
           <Pressable
