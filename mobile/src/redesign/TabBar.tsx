@@ -63,7 +63,7 @@ export function ActionBar({ actions }: { actions: BarAction[] }) {
       ))}
       {/* More stays, as on the tab bar (owner, 20 Dec 2026). */}
       <Pressable onPress={e => { beginNavigation(MORE.to, e); tabPress(e?.currentTarget); router.push(MORE.to as never); }} style={s.tab}
-        testID="bar-more" accessibilityLabel={MORE.label}>
+        testID="bar-more" accessibilityRole="link" accessibilityLabel={MORE.label}>
         <NavIcon name={MORE.icon} size={22} color={C.dusk} />
         <Text numberOfLines={1} adjustsFontSizeToFit style={[body(400), s.label, { color: C.dusk }]}>{MORE.label}</Text>
       </Pressable>
