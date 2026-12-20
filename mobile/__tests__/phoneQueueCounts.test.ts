@@ -1,3 +1,4 @@
+import { it, expect } from "@jest/globals";
 import { incomingTile, queueCount, QUEUE_SCOPE } from "@/src/features/submissions/queueCounts";
 
 it("keeps a capped queue distinct from an exact count even when no new cars are visible", () => {
