@@ -729,10 +729,11 @@ it("keeps the bar's More on the car page while a cover is being placed (#1400 re
   await fireEvent.press(car.getByTestId("cover-give"));
   await press("confirm-cover");
   await fireEvent.press(car.getByTestId("bar-more"));
-  expect(mockRouter.push).not.toHaveBeenCalledWith("/more");
+  await fireEvent.press(screen.getByTestId("more-history"));
+  expect(mockRouter.push).not.toHaveBeenCalledWith("/history");
   await act(async () => { done(); });
-  await fireEvent.press(screen.getByTestId("bar-more"));
-  expect(mockRouter.push).toHaveBeenCalledWith("/more");
+  await fireEvent.press(screen.getByTestId("more-history"));
+  expect(mockRouter.push).toHaveBeenCalledWith("/history");
 });
 it("does not post before review and invalidates the confirmation when the car leaves the feed", async () => {
   const view = await render(<Feed />);
