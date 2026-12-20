@@ -13,18 +13,22 @@ import { Btn } from "../ui";
 import { yearOf, type GiveCar } from "./filters";
 import type { Give } from "./useGiveCover";
 
+export const PAGER_HEIGHT = 44;
+
 export function Pager({
   index,
   total,
   go,
   locked = false,
   center,
+  refresh,
 }: {
   index: number;
   total: number;
   go: (index: number) => void;
   locked?: boolean;
   center?: React.ReactNode;
+  refresh?: () => void;
 }) {
   function button(delta: number) {
     const prev = delta < 0;
@@ -37,7 +41,7 @@ export function Pager({
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={() => go(index + delta)}
-        style={{ minHeight: 44, justifyContent: "center" }}
+        style={{ minHeight: PAGER_HEIGHT, justifyContent: "center" }}
       >
         {({ pressed }) => (
           <View style={[s.move, { opacity: disabled ? 0.44 : pressed ? 0.7 : 1 }]}>
@@ -53,10 +57,18 @@ export function Pager({
     <View style={[p.row, { justifyContent: "space-between", gap: 4 }]} testID="car-pager">
       {button(-1)}
       {center ?? (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={[p.small, { flexShrink: 1, textAlign: "center" }]}
-        >{`Car ${index + 1} of ${total}`}</Text>
+        <View style={[p.row, { flexShrink: 1, gap: 0 }]}>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[p.small, { flexShrink: 1, textAlign: "center" }]}
+          >{`Car ${index + 1} of ${total}`}</Text>
+          {refresh ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh now" testID="give-refresh"
+              onPress={refresh} style={p.icon}>
+              <NavIcon name="refresh" size={18} color={C.sky} />
+            </Pressable>
+          ) : null}
+        </View>
       )}
       {button(1)}
     </View>

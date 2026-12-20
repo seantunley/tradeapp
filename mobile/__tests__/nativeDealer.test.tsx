@@ -4,6 +4,7 @@ import React from "react";
 import { Alert, Image, Linking, Platform } from "react-native";
 import { Gallery } from "@/src/redesign/give/OpenCar";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import * as economy from "@/src/features/operations/economy";
 import { requestDiscPhoto, takeDiscPhotoRequest, wantsDiscPhoto } from "@/src/redesign/scan/galleryRequest";
 import { TabBar } from "@/src/redesign/TabBar";
 import More from "@/app/(app)/more";
@@ -259,6 +260,40 @@ it("starts each real capture path, resumes the draft and opens only active valua
   await v.rerender(<SavedDrafts />);
   await press("resume-draft");
   expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname: "/submit", params: { draft: "draft" } });
+});
+it("fits a Waiting card above the tabs and allows scrolling when the content needs it", async () => {
+  await render(<Feed />);
+  const measure = (id: string, height: number) =>
+    fireEvent(screen.getByTestId(id), "layout", { nativeEvent: { layout: { width: 358, height } } });
+  await measure("waiting-scroll", 600);
+  await measure("waiting-info", 300);
+  // Pager, gap and bottom inset leave 242 points for the photo.
+  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 242 });
+  await measure("waiting-info", 450);
+  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 180 });
+  expect(screen.getByTestId("waiting-scroll").props.scrollEnabled).not.toBe(false);
+  await measure("waiting-scroll", 900);
+  expect(screen.getByTestId("waiting-photo")).toHaveStyle({ maxHeight: 365 });
+});
+it("keeps manual refresh in the Waiting pager without an extra notice row", async () => {
+  const manual = jest.spyOn(economy, "manualMonitoring").mockReturnValue(true);
+  try {
+    const view = await render(<Feed />);
+    expect(screen.queryByText(/Automatic refresh is off/)).toBeNull();
+    const refresh = screen.getByTestId("give-refresh");
+    expect(within(screen.getByTestId("car-pager")).getByLabelText("Refresh now")).toBe(refresh);
+    mockReload.mockClear();
+    await press("give-refresh");
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    await press("give-tab-given");
+    expect(screen.getByTestId("give-refresh")).toBeTruthy();
+    manual.mockReturnValue(false);
+    await view.rerender(<Feed />);
+    await press("give-tab-waiting");
+    expect(screen.queryByTestId("give-refresh")).toBeNull();
+  } finally {
+    manual.mockRestore();
+  }
 });
 it("keeps skip out of both directions, is bounded, and never writes while browsing", async () => {
   expect([

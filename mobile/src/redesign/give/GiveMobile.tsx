@@ -1,9 +1,10 @@
 /** Dealer phone feed shared by browser tabs, the installed PWA and native apps. */
 import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused } from "expo-router";
-import { FlatList, Image, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { FlatList, Image, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ToastHost } from "@/src/components/feedback/ToastHost";
+import { manualMonitoring } from "@/src/features/operations/economy";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { km } from "../format";
 import { Hatch } from "../Hatch";
@@ -17,7 +18,7 @@ import { Btn, Empty } from "../ui";
 import { useNow } from "../useNow";
 import { useScopeKey } from "../useScopeKey";
 import { CoverDeadline } from "../CoverList";
-import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
+import { Bookmark, IdentityHeading, Pager, PAGER_HEIGHT, TradeFigures, VehicleActions } from "./AppControls";
 import { AppFilters, AppliedFilters } from "./AppFilters";
 import { CoverCar } from "./CoverCar";
 import { NO_FILTERS, timeLeft, type GiveCar } from "./filters";
@@ -34,7 +35,9 @@ type Target = "details" | "price" | "reports";
 type OpenCar = (c: GiveCar, target: Target) => void;
 
 // Let browsers keep vertical scrolling and pinch zoom while the card handles sideways movement.
-const swipeSurface = { gap: 6, ...Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never } }) };
+const CARD_GAP = 6;
+const FEED_BOTTOM = 8;
+const swipeSurface = { gap: CARD_GAP, ...Platform.select({ web: { touchAction: "pan-y pinch-zoom" as never } }) };
 
 // The card claims only deliberate, single-finger sideways drags. Pills, vertical
 // scrolling, modal controls and photo browsing in the detail have their own space.
@@ -61,6 +64,7 @@ function nextPreview(car: GiveCar): GiveCar {
 
 function Waiting({
   car,
+  availableHeight,
   previews,
   ahead,
   g,
@@ -69,6 +73,7 @@ function Waiting({
   open,
 }: {
   car: GiveCar;
+  availableHeight: number;
   previews: WeakMap<object, string>;
   ahead?: GiveCar;
   g: Give;
@@ -77,6 +82,12 @@ function Waiting({
   open: OpenCar;
 }) {
   const now = useNow();
+  const [infoHeight, setInfoHeight] = useState(0);
+  // Leave room for the pager, vehicle information and both actions. Very short
+  // screens and long descriptions can still scroll rather than losing controls.
+  const photoLimit = availableHeight && infoHeight
+    ? Math.max(180, Math.floor(availableHeight - PAGER_HEIGHT - CARD_GAP - infoHeight - FEED_BOTTOM))
+    : 365;
   const last = g.res.length - 1;
   const swipe = useMemo(
     () =>
@@ -94,9 +105,9 @@ function Waiting({
   const again = car.my_cover?.status === "declined" || car.my_cover?.status === "cancelled";
   return (
     <View testID="give-feed">
-      <Pager index={index} total={g.total} go={go} />
+      <Pager index={index} total={g.total} go={go} refresh={manualMonitoring() && !g.error ? g.reload : undefined} />
       <View testID={`card-${car.id}`} style={swipeSurface} {...swipe.panHandlers}>
-        <View style={s.hero}>
+        <View testID="waiting-photo" style={[s.hero, { maxHeight: Math.min(365, photoLimit) }]}>
           <Pressable
             style={StyleSheet.absoluteFill}
             accessibilityRole="button"
@@ -125,53 +136,55 @@ function Waiting({
           </View>
           <Bookmark key={car.id} id={car.id} saved={g.savedCars} />
         </View>
-        <View key={"report-" + car.id} style={[p.row, { justifyContent: "space-between", marginBottom: -6 }]}>
-          <Text style={[p.meta, p.grow]}>{car.reference}</Text>
-          {car.has_trust_report === true ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => open(car, "reports")}
-              style={[p.row, { minHeight: 44 }]}
-              testID="feed-report"
-            >
-              <NavIcon name="vinReports" size={16} color={C.reportGold} />
-              <Text style={[p.small, { color: C.reportGold }]}>Trust Report</Text>
-            </Pressable>
-          ) : null}
-        </View>
-        <Recommendation car={car} g={g} />
-        <IdentityHeading
-          car={car}
-          actions={
-            last > 0 ? (
-              <VehicleActions key={car.id} title={carTitle(car)} skip={() => go(index === last && !(g.remote && g.more) ? 0 : index + 1)} />
-            ) : undefined
-          }
-        />
-        {tag ? <Text style={p.small}>{tag.label}</Text> : null}
-        <TradeFigures car={car} count />
-        <View key={"buttons-" + car.id} style={p.row}>
-          <Btn
-            kind="graphite"
-            small
-            icon="info"
-            label="Details"
-            onPress={() => open(car, "details")}
-            style={[p.btn, p.grow]}
-            testID={`details-${car.id}`}
+        <View testID="waiting-info" style={{ gap: CARD_GAP }} onLayout={e => setInfoHeight(e.nativeEvent.layout.height)}>
+          <View key={"report-" + car.id} style={[p.row, { justifyContent: "space-between", marginBottom: -CARD_GAP }]}>
+            <Text style={[p.meta, p.grow]}>{car.reference}</Text>
+            {car.has_trust_report === true ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => open(car, "reports")}
+                style={[p.row, { minHeight: 44 }]}
+                testID="feed-report"
+              >
+                <NavIcon name="vinReports" size={16} color={C.reportGold} />
+                <Text style={[p.small, { color: C.reportGold }]}>Trust Report</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <Recommendation car={car} g={g} />
+          <IdentityHeading
+            car={car}
+            actions={
+              last > 0 ? (
+                <VehicleActions key={car.id} title={carTitle(car)} skip={() => go(index === last && !(g.remote && g.more) ? 0 : index + 1)} />
+              ) : undefined
+            }
           />
-          {takesCovers(car) ? (
+          {tag ? <Text style={p.small}>{tag.label}</Text> : null}
+          <TradeFigures car={car} count />
+          <View key={"buttons-" + car.id} style={p.row}>
             <Btn
-              kind="primary"
+              kind="graphite"
               small
-              icon="giveCover"
-              label={again ? "Give another price" : "Place cover"}
-              style={[p.btn, p.primary, { flex: 1.35 }]}
-              textStyle={{ flexShrink: 1 }}
-              onPress={() => open(car, "price")}
-              testID={`place-${car.id}`}
+              icon="info"
+              label="Details"
+              onPress={() => open(car, "details")}
+              style={[p.btn, p.grow]}
+              testID={`details-${car.id}`}
             />
-          ) : null}
+            {takesCovers(car) ? (
+              <Btn
+                kind="primary"
+                small
+                icon="giveCover"
+                label={again ? "Give another price" : "Place cover"}
+                style={[p.btn, p.primary, { flex: 1.35 }]}
+                textStyle={{ flexShrink: 1 }}
+                onPress={() => open(car, "price")}
+                testID={`place-${car.id}`}
+              />
+            ) : null}
+          </View>
         </View>
       </View>
     </View>
@@ -193,6 +206,9 @@ function DetailLayer({ close, children }: { close: () => void; children: React.R
 }
 
 function Browse({ g, scope }: { g: Give; scope: string }) {
+  const { width } = useWindowDimensions();
+  const compact = width < 384;
+  const [availableHeight, setAvailableHeight] = useState(0);
   const [filters, setFilters] = useState(false);
   const focused = useIsFocused();
   const [selected, pick] = useState<{ id: string; index: number } | null>(null);
@@ -251,7 +267,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const nextId = detail && at >= 0 ? detail.queue[at + 1] : undefined;
   const next = detail?.ready && nextId && listed && !g.error ? g.listedCar(nextId) : undefined;
   const tabs = [...TABS, ["saved", "Saved"] as const];
-  const notice = <ListStatus g={g} />;
+  const notice = <ListStatus g={g} headerRefresh={waiting && !!current} />;
   const apply = (next: Give["f"]) => {
     g.setAll(next);
     pick(null);
@@ -281,18 +297,18 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
     );
   return (
     <SafeAreaView edges={["top"]} style={[p.frame, { paddingHorizontal: 16 }]}>
-      <View style={[p.row, { paddingTop: 6, paddingBottom: 4 }]}>
-        <Text accessibilityRole="header" style={[p.title, p.grow]}>
+      <View style={[p.row, { paddingTop: 6, paddingBottom: 4 }, compact && { gap: 6 }]}>
+        <Text accessibilityRole="header" style={[p.title, p.grow, width < 350 && { fontSize: 24 }]}>
           Give cover
         </Text>
-        {waiting && g.picks !== undefined ? <Btn kind="graphite" small label="My picks" onPress={() => g.edit(true)} style={{ minHeight: 44 }} /> : null}
+        {waiting && g.picks !== undefined ? <Btn kind="graphite" small label="My picks" onPress={() => g.edit(true)} style={{ minHeight: 44, paddingHorizontal: compact ? 8 : 16 }} /> : null}
         <Btn
           kind="graphite"
           small
           icon="filter"
           label={g.on ? `Filters · ${g.on}` : "Filters"}
           onPress={() => setFilters(true)}
-          style={[p.btn, { minHeight: 44, paddingHorizontal: 14 }]}
+          style={[p.btn, { minHeight: 44, paddingHorizontal: compact ? 8 : 14 }]}
           testID="open-filters"
         />
       </View>
@@ -335,12 +351,15 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
       ) : null}
       {waiting ? (
         <ScrollView
+          testID="waiting-scroll"
           ref={scroll}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 22 }}
+          alwaysBounceVertical={false}
+          onLayout={e => setAvailableHeight(e.nativeEvent.layout.height)}
+          contentContainerStyle={{ paddingBottom: FEED_BOTTOM }}
         >
           {notice}
-          {current ? <Waiting car={current} previews={previews} g={g} index={index} go={go} open={open}
+          {current ? <Waiting car={current} availableHeight={availableHeight} previews={previews} g={g} index={index} go={go} open={open}
             ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
           {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
@@ -427,7 +446,6 @@ const s = StyleSheet.create({
   hero: {
     width: "100%",
     aspectRatio: 1.33,
-    maxHeight: 365,
     borderRadius: 19,
     overflow: "hidden",
     backgroundColor: HOME.panel,
