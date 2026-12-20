@@ -1,5 +1,9 @@
 # Private running costs
 
+## Recon usage (#1414, in review)
+
+The [usage counters](../../backend/core/running_costs/tokens.py) separate `recon_research` from `recon_photo`. The owner’s current and production estimates add USD 0.01 per counted web search to research token costs. This is a planning rate in source. Check missing usage and compare with provider billing before relying on totals. Opening an estimate only reads local and cached evidence. See [recon estimates](recon-estimates.md).
+
 ## Identity and scope
 
 TradeAPP Engineering owns `running-costs`. This source reference covers #1169 against main `79191162382d482b31f74c8b9ffd4c598fab2232`. Status is in review as of 16 December 2026. [Technical library](../architecture/technical-reference.md). The checks use synthetic data. The figures are planning estimates before tax and exchange fees.
@@ -63,3 +67,9 @@ The Vercel row, its billing reader, the build chart and the build-savings pane a
 ## Inspection voice (draft PR #1349)
 
 The inspection sideband records the provider's terminal duration in the encrypted monthly book as `inspection_live`. Confirmed total seconds and, if available, active and standby seconds remain separate from tokens; absent or invalid final usage increments the missing count. Total-only reports are classified as unclassified duration. The inspector and CSV expose these counters. The [GPT-Live-1.2 model rate](https://developers.openai.com/api/docs/models/gpt-live-1.2), checked 18 December 2026, is USD 0.05/min active audio and 0.02/min standby. Total-only reports use the active rate as a conservative estimate. Missing final usage is not priced. The production forecast keeps voice pricing separate from the selected text model. Video is disabled in this integration; the distinct video rate is not used. No per-vehicle identifiers are stored in this book. No live provider or UI verification has been completed for this change.
+
+## Revision history
+
+| Date | Version | Change |
+| --- | --- | --- |
+| 2026-12-16 | 1.0 | Reference baseline for owner-only running costs (#1169, in review at that date). |

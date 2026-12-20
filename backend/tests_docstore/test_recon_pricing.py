@@ -1,0 +1,110 @@
+"""Dealer estimate contract, sample selection, guardrails and usage attribution."""
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from core.running_costs import tokens
+from core.util import SAST
+from services.recon_pricing import operation_for, quote
+from test_api_core import auth, run, URL
+
+CAR = dict(make="Renault", model="Duster", body_type="SUV", year=2022,
+           province="Western Cape", repairer="independent", paint="metallic")
+PANEL = "left_front_fender"
+TODAY = datetime.now(SAST).date()
+
+
+def price(cost, **kwargs):
+    return {**CAR, "operation": "body_repair", "panel": PANEL, "low": cost, "high": cost,
+            "source": "invoice", "as_of": TODAY.isoformat(), **kwargs}
+
+
+def test_suggestions_require_an_actual_repair():
+    assert operation_for(PANEL, {"Resprayed"}) is None
+    assert operation_for(PANEL, {"Scratches", "Dents"}) == "body_repair"
+    assert operation_for(PANEL, {"Scratches", "Dents", "Needs replacing"}) == "body_replace"
+    assert operation_for("left_front_tyre", {"Uneven wear"}) is None
+    assert operation_for("engine", {"Smoke"}) == "diagnose"
+    assert operation_for("brakes", {"No issues found"}) is None
+    assert operation_for("brakes", {"Worn pads", "Worn discs"}) == "brake_discs"
+    assert operation_for("detail_valet", {"Required"}) == "detail_valet"
+    assert operation_for("left_front_rim", {"Kerb rash"}) == "rim_refinish"
+
+
+def test_invoice_median_after_extreme_removal_and_rate_precedence():
+    invoices = [price(n) for n in (3000, 3300, 3500, 4000, 50000)]
+    line = quote(CAR, PANEL, "body_repair", invoices, [], TODAY)
+    assert (line["amount"], line["samples"], line["low"], line["high"]) == (3400, 4, 3000, 4000)
+    assert line["average"] == 3450
+    rates = [price(4000, high=6000, source="dealer"), price(9000, source="supplier")]
+    agreed = quote(CAR, PANEL, "body_repair", invoices + rates, [], TODAY)
+    assert agreed["amount"] == 5000 and "3 450" in agreed["reason"]
+
+
+def test_comparable_models_only_contribute_compatible_labour():
+    records = [price(q, model="Kiger", year=2021) for q in (2200, 2500, 2700)]
+    for mismatch in ({"province": "Gauteng"}, {"repairer": "approved"}, {"paint": "pearl"},
+                     {"year": 2017}, {"body_type": "Sedan"}, {"panel": "bonnet"},
+                     {"as_of": (TODAY - timedelta(days=367)).isoformat()}):
+        records.append(price(9900, model="Kiger", **mismatch))
+    line = quote(CAR, PANEL, "body_repair", records, [], TODAY)
+    assert line["amount"] == 2500 and line["samples"] == 3
+    assert "similar cars" in line["reason"] and line["confidence"] == "Low"
+    assert quote(CAR, PANEL, "body_repair", records[1:], [], TODAY)["amount"] is None
+    assert quote(CAR, PANEL, "body_repair", records + [price(3100)], [], TODAY)["amount"] == 3100
+    assert quote(CAR, PANEL, "body_replace", [{**r, "operation": "body_replace"} for r in records], [], TODAY)["amount"] is None
+
+
+def test_invoices_for_replacements_need_a_known_matching_derivative():
+    car = {**CAR, "derivative": "1.5 dCi"}
+    part = price(6200, operation="body_replace", derivative="1.5 dCi")
+    for change in ({"derivative": None}, {"derivative": "1.6"}, {"body_type": "Sedan"}, {"year": 2023}):
+        assert quote(car, PANEL, "body_replace", [{**part, **change}], [], TODAY)["amount"] is None
+    assert quote(CAR, PANEL, "body_replace", [{**part, "derivative": None}], [], TODAY)["amount"] is None
+    assert quote(car, PANEL, "body_replace", [part], [], TODAY)["amount"] == 6200
+
+
+def test_tyre_fitting_per_unit_and_review_only_research():
+    wheel = "right_front_tyre"
+    rows = [price(2100, operation="tyre_replace", panel="left_rear_tyre", tyre_size="225/45 R18")]
+    assert quote(CAR, wheel, "tyre_replace", rows, [], TODAY)["amount"] is None
+    assert quote({**CAR, "tyre_size": "225/45r18"}, wheel, "tyre_replace", rows, [], TODAY)["amount"] == 2100
+    line = quote(CAR, PANEL, "body_repair", [], [price(2000, high=3000)], TODAY)
+    assert line["confidence"] == "Low" and line["amount"] == 2500
+
+
+def test_research_search_fees_are_counted_once():
+    now = datetime.now(SAST)
+    book = dict(month=now.strftime("%Y-%m"), start=TODAY.isoformat(), groups={})
+    tokens.accumulate(book, dict(model="gpt-5.2", purpose="recon_research", provider="openai_api",
+                                 counts={**dict.fromkeys(tokens.COUNTS, 0), "input": 1000}, web_search_calls=2), now)
+    result = tokens.summary(book, now, SimpleNamespace(production_model="gpt-5.2", volume=1), 31)
+    assert result["groups"][0]["actual"] == pytest.approx(.02175)
+    assert result["groups"][0]["production"] == pytest.approx(.02175)
+
+
+@pytest.mark.skipif(not URL, reason="Needs temporary PostgreSQL")
+def test_draft_is_scoped_and_read_only(monkeypatch):
+    async def scenario(api, sessions, db):
+        from services import recon_research
+        monkeypatch.setattr(recon_research, "_key", lambda: "")
+        vehicle = dict(make="Renault", model="Duster", warranty="active", mileage=82000)
+        mark = dict(panel=PANEL, states=["Dents", "Scratches"])
+        req = dict(vehicle=vehicle, marks=[mark])
+        path = "/api/recon/estimate"
+        await db.recon_costs.insert_one(dict(id="local", dealership_id="DA", kind="rate", source="dealer",
+                                              low=4000, high=6000, as_of=TODAY.isoformat(),
+                                              operation="body_repair", repairer="approved"))
+        assert (await api.post(path, headers=auth(sessions["admin"]), json=req)).status_code == 403
+        for bad in [{**req, "marks": [mark, mark]}, {**req, "vehicle": {**vehicle, "vin": "unused"}},
+                    {**req, "marks": [{**mark, "operation": "rim_replace"}]}]:
+            assert (await api.post(path, headers=auth(sessions["a"]), json=bad)).status_code == 422
+        r = await api.post(path, headers=auth(sessions["a"]), json=req)
+        assert r.status_code == 200, r.text
+        assert r.json()["lines"][0]["amount"] == 5000
+        assert r.json()["research"] == "unavailable" and len(r.json()["checks"]) >= 2
+        assert (await api.post(path, headers=auth(sessions["b"]), json=req)).json()["lines"][0]["amount"] is None
+        assert await db.recon_research.count_documents({}) == 0
+        assert await db.submissions.count_documents({}) == 1
+    run(monkeypatch, scenario)

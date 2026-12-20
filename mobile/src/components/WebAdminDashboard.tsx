@@ -19,6 +19,9 @@ import { Overview } from "@/src/features/admin-overview/Overview";
 import type { CockpitNav } from "@/src/features/admin-dashboard/hooks/useAdminDashboardData";
 import { useEffect } from "react";
 import { useFeatures } from "@/src/utils/features";
+import { deferScreen } from "@/src/features/admin-shell/deferScreen";
+
+const ReconReview = deferScreen(() => import("@/src/features/admin-recon/ReconReview").then(module => module.default));
 
 /**
  * The admin cockpit's content area. Navigation lives in the admin shell's sidebar, which owns `view`; the
@@ -39,6 +42,8 @@ export default function WebAdminDashboard({ nav, onAttentionCount }: { nav?: Coc
       {view === "home" || (view === "rewards" && !rewardsOn) ? ( // no Rewards view while the module is off (#440)
         <Overview screen={screen} />
 
+      ) : view === "recon-review" ? (
+        <ReconReview />
       ) : view === "dealers" ? (
         <View style={{ flex: 1 }}>
           <AdminUsersScreen />

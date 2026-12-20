@@ -13,6 +13,7 @@ import { Btn, Field, Label } from "../ui";
 import { Select } from "./controls";
 import { digits, grouped } from "./model";
 import { UnseenNote } from "./StepService";
+import { ReconSummary } from "./ReconSuggestions";
 
 /** `.round`: a 44 circle (36 on desktop) with a mist stroke. */
 function Round({ name, onPress, label, testID, disabled, size }: { name: "camera" | "gallery" | "x"; onPress: () => void; label: string; testID: string; disabled?: boolean; size: number }) {
@@ -32,6 +33,7 @@ export function StepRecon({ vm, narrow }: { vm: SubmitVehicleVM; narrow: boolean
   return (
     <View>
       <Label>Reconditioning costs</Label>
+      <ReconSummary review />
       <Text style={[TYPE.textSm, { color: C.sand }]}>Add valet and other detailing services in Vehicle condition.</Text>
       <View style={{ gap: 8, marginTop: 6 }}>
         {priced.length > 0 ? <View style={{ gap: 8, marginBottom: 6 }}>

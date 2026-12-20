@@ -2,6 +2,24 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "recon-estimates",
+      "doc": "docs/modules/recon-estimates.md",
+      "globs": [
+        "backend/routes/recon.py",
+        "backend/routes/recon_costs.py",
+        "backend/services/recon_pricing.py",
+        "backend/services/recon_research.py",
+        "backend/tests_docstore/test_recon*.py",
+        "mobile/src/features/admin-recon/**",
+        "mobile/src/features/submit/useReconSuggestions.ts",
+        "mobile/src/redesign/recon/**",
+        "mobile/src/redesign/submit/ReconSuggestions.tsx",
+        "mobile/src/redesign/submit/ReconPhotoHint.tsx",
+        "mobile/__tests__/adminReconReview.test.tsx",
+        "mobile/__tests__/recon*.test.tsx"
+      ]
+    },
+    {
       "id": "capacity",
       "doc": "docs/modules/capacity.md",
       "globs": [

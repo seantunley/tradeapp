@@ -1,0 +1,159 @@
+/** A private, on-demand view. Mutations return the next complete snapshot. */
+import React, { useEffect, useState } from "react";
+import { Text, View } from "react-native";
+import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { dayMonthYear, reconRand } from "../../format";
+import { phone as p, PhoneCard } from "../../Phone";
+import { Sheet } from "../../Sheet";
+import { C } from "../../tokens";
+import { Btn, Field, TabsBar } from "../../ui";
+import { CostEditor } from "./Editor";
+import { type Editor, type Invoices, type Rates, type Summary, type Totals, endpoint, workName } from "./contract";
+
+type Props = {
+  generation: number;
+  vehicle?: { id: string; reference?: string };
+  close: () => void;
+};
+type Book = Rates | Invoices | Summary;
+const tabs = [{ key: "rates", label: "Rate card" }, { key: "report", label: "Accuracy" }];
+const breakdown = [{ key: "by_vehicle", label: "Vehicle" }, { key: "by_supplier", label: "Supplier" }, { key: "by_agent", label: "Buyer" }];
+const money = (value: number) => reconRand(Math.abs(value));
+const variance = (value: number) => value ? money(value) + (value > 0 ? " over" : " under") : "On estimate";
+const target = [p.row, { flexWrap: "wrap" as const, justifyContent: "space-between" as const }];
+
+export default function Books({ generation, vehicle, close }: Props) {
+  const [tab, select] = useState("rates");
+  const [edit, setEdit] = useState<Editor | null>(null);
+  const [page, setPage] = useState<{ path: string; data: Book | null } | null>(null);
+  const [version, refresh] = useState(0);
+  const [notice, tell] = useState("");
+  const path = tab === "report" ? "/api/recon/summary" : endpoint(vehicle?.id);
+  const data = page?.path === path ? page.data : undefined;
+  useEffect(() => {
+    const request = new AbortController();
+    const done = (result: Book | null) => {
+      if (!request.signal.aborted && generation === authGeneration()) setPage({ path, data: result });
+    };
+    apiFetch(path, { generation, signal: request.signal }).then(done, () => done(null));
+    return () => request.abort();
+  }, [path, generation, version]);
+  function reload() {
+    setEdit(null);
+    setPage(null);
+    tell("");
+    refresh(n => n + 1);
+  }
+  if (edit) return <CostEditor edit={edit} path={path} generation={generation} cancel={() => setEdit(null)}
+    reload={reload} saved={(result, removed) => {
+      setPage({ path, data: result });
+      tell((vehicle ? "Invoice entry" : "Rate") + (removed ? " removed." : " saved."));
+      setEdit(null);
+    }} />;
+  return <Sheet open onClose={close} title={vehicle ? "Recon invoices" : "Recon costs"} testID="cost-book" width={660} accent={C.green}
+    headerControl={vehicle ? null : <TabsBar mint testID="cost-tab" label="Recon costs" tabs={tabs} value={tab}
+      onChange={key => { if (key !== tab) { tell(""); setPage(null); select(key); } }} />}>
+    <View key={path} style={{ gap: 14 }}>
+      {notice ? <Text role="status" accessibilityLiveRegion="polite" style={[p.label, { color: C.green }]}>{notice}</Text> : null}
+      {data === undefined ? <Text style={p.small}>Loading recon costs…</Text>
+        : data === null ? <>
+          <Text role="alert" style={p.small}>Couldn’t load recon costs. Check your connection and selected dealership.</Text>
+          <Btn label="Retry" onPress={reload} small testID="cost-retry" />
+        </> : "rates" in data ? <RateCard book={data} open={setEdit} />
+          : "lines" in data ? <InvoiceList book={data} open={setEdit} reference={vehicle?.reference} />
+            : <Report book={data} />}
+    </View>
+  </Sheet>;
+}
+
+function List<T>({ rows, label, identify, draw }: {
+  rows: T[]; label: string; identify: (r: T) => string; draw: (r: T, index: number) => React.ReactNode;
+}) {
+  const [query, search] = useState("");
+  const [limit, show] = useState(15);
+  const q = query.trim().toLowerCase();
+  const filtered = q ? rows.filter(r => identify(r).toLowerCase().includes(q)) : rows;
+  return <>
+    {rows.length > 6 ? <Field value={query} onChangeText={v => { search(v); show(15); }} placeholder={label} accessibilityLabel={label} /> : null}
+    {filtered.slice(0, limit).map(draw)}
+    {!filtered.length && q ? <Text style={p.small}>No matches. Try another search.</Text> : null}
+    {filtered.length > limit ? <Btn label="Show more" small onPress={() => show(limit + 15)} /> : null}
+  </>;
+}
+
+function RateCard({ book, open }: { book: Rates; open: (e: Editor) => void }) {
+  const suppliers = new Map(book.suppliers.map(s => [s.id, s.name]));
+  const describe = (r: Rates["rates"][number]) => [
+    book.operations[r.operation], r.panel && book.panels[r.panel], r.make, r.model, r.derivative, r.year, r.province,
+    r.paint, r.parts, r.tyre_size, r.repairer, suppliers.get(r.supplier_id ?? ""), r.reference,
+  ].filter(Boolean).join(" ");
+  return <>
+    <View style={target}>
+      <Text style={[p.label, p.grow]}>{book.rates.length} {book.rates.length === 1 ? "rate" : "rates"}</Text>
+      <Btn label="Add rate" icon="plus" testID="cost-add" kind="primary" small onPress={() => open({ book })} />
+    </View>
+    <Text style={p.small}>Save a fixed price or a range for one repair. Only your dealership’s rates from the last 365 days guide its estimates.</Text>
+    <List rows={book.rates} label="Search repairs, vehicles or suppliers" identify={describe} draw={r => {
+      const specs = [r.year, r.make, r.model, r.derivative, r.province, r.paint, r.parts, r.tyre_size].filter(Boolean).join(" · ");
+      const title = [book.operations[r.operation], r.panel && book.panels[r.panel]].filter(Boolean).join(" · ");
+      return <View key={r.id}><PhoneCard>
+        <Text style={p.label}>{title}</Text>
+        <Text style={p.meta}>{[r.repairer === "approved" ? "Manufacturer-approved" : "Independent", specs].filter(Boolean).join(" · ")}</Text>
+        <View style={target}>
+          <Text style={[p.name, { flexShrink: 1 }]}>{money(r.low)}{r.high !== r.low ? " – " + money(r.high) : ""}</Text>
+          <Btn label="Edit" accessibilityLabel={"Edit " + title} small testID={"cost-edit-" + r.id} onPress={() => open({ book, rate: r })} />
+        </View>
+        <Text style={p.meta}>{[r.source === "dealer" ? "Dealership rate" : suppliers.get(r.supplier_id ?? "") || "Supplier quote",
+          r.reference, dayMonthYear(r.as_of)].filter(Boolean).join(" · ")}</Text>
+      </PhoneCard></View>;
+    }} />
+  </>;
+}
+
+function InvoiceList({ book, open, reference }: { book: Invoices; open: (e: Editor) => void; reference?: string }) {
+  const paid = book.lines.filter(l => l.actual);
+  const actual = paid.reduce((n, l) => n + l.actual!.amount, 0);
+  const estimated = paid.reduce((n, l) => n + Math.round(Number(l.estimate) * 100), 0) / 100;
+  return <>
+    <Text style={p.small}>{[reference, "Private to your dealership"].filter(Boolean).join(" · ")}</Text>
+    {book.lines.length ? <View style={target}>
+      <Text style={p.label}>{paid.length} of {book.lines.length} {book.lines.length === 1 ? "repair" : "repairs"} invoiced</Text>
+      {paid.length ? <Text style={p.small}>{money(actual)} · {variance(actual - estimated)}</Text> : null}
+    </View> : <Text style={p.label}>No recon lines are available for this deal.</Text>}
+    <List rows={book.lines} label="Search recon lines" identify={line => workName(line) + " " + (line.actual?.invoice ?? "")}
+      draw={line => <View key={line.index}><PhoneCard>
+        <Text style={p.label}>{workName(line)}</Text>
+        <Text style={p.small}>Estimated {money(line.estimate)}</Text>
+        {line.actual ? <>
+          <Text style={p.meta}>{[line.actual.invoice, dayMonthYear(line.actual.as_of), book.operations[line.actual.operation]].join(" · ")}</Text>
+          <Text style={p.label}>Invoiced {money(line.actual.amount)} · {variance(line.actual.amount - line.estimate)}</Text>
+        </> : line.supplier_name ? <Text style={p.meta}>{line.supplier_name}</Text> : null}
+        <Btn label={line.actual ? "Edit invoice" : "Record invoice"} testID={"invoice-" + line.index}
+          accessibilityLabel={(line.actual ? "Edit invoice for " : "Record invoice for ") + workName(line)}
+          kind={line.actual ? "graphite" : "primary"} small onPress={() => open({ book, line })} />
+      </PhoneCard></View>} />
+  </>;
+}
+
+function Report({ book }: { book: Summary }) {
+  const [by, group] = useState("by_vehicle");
+  const overall = book.overall;
+  const rows = by === "by_supplier" ? book.by_supplier : by === "by_agent" ? book.by_agent : book.by_vehicle;
+  if (!overall.count) return <Text style={p.small}>No invoices recorded in the past 365 days. Open a completed vehicle’s Condition & recon section to record a cost.</Text>;
+  return <>
+    <Text style={p.meta}>Last 365 days · Invoiced repairs only{book.truncated ? " · Latest 2 000 lines" : ""}</Text>
+    <PhoneCard>
+      <Text style={p.small}>{overall.vehicles} {overall.vehicles === 1 ? "vehicle" : "vehicles"} · {overall.count} {overall.count === 1 ? "repair" : "repairs"}</Text>
+      <Text style={[p.name, { color: overall.variance > 0 ? C.amber : C.green }]}>{variance(overall.variance)}</Text>
+      <View style={target}><Text style={p.small}>Estimated {money(overall.estimated)}</Text><Text style={p.label}>Invoiced {money(overall.actual)}</Text></View>
+      <Text style={p.meta}>{overall.overruns} over estimate · Margin impact {overall.margin_impact < 0 ? "−" : "+"}{money(overall.margin_impact)}</Text>
+    </PhoneCard>
+    <TabsBar mint tabs={breakdown} value={by} label="Group costs by" onChange={group} testID="cost-by" />
+    <List key={by} rows={rows} label="Search groups" identify={(row: Totals) => row.name} draw={(row, index) => <View key={index + row.name} style={{ gap: 4, paddingBottom: 12, ...p.edge }}>
+      <Text style={p.label}>{row.name}</Text>
+      <Text style={p.small}>{money(row.actual)} invoiced · {variance(row.variance)}</Text>
+      <Text style={p.meta}>{row.count} {row.count === 1 ? "repair" : "repairs"} · {money(row.average)} per vehicle · {row.overruns} over estimate</Text>
+    </View>} />
+  </>;
+}

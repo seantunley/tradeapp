@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Optional inspection estimates (#1414, in review)
+
+Profile settings scope suggestions to the user and acting dealership on the device. `useReconSuggestions` waits 450 ms after changes, cancels stale requests and polls pending results through the estimate endpoint. Applying a suggestion writes a panel cost through the existing inspection form. Manager tools load separately from the inspection. See [recon estimates](../modules/recon-estimates.md).
+
 ## Application layering
 
 ```mermaid

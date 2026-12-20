@@ -5,6 +5,7 @@ import { Image as Artwork } from "expo-image";
 import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 
 import { Detailing } from "./Detailing";
+import { PanelSuggestion } from "./ReconSuggestions";
 import { ConditionParts } from "./ConditionParts";
 import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
@@ -485,6 +486,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
             </View>
             {costError === sel ? <Text accessibilityRole="alert" style={s.hint}>Amount unchanged. Enter whole rand up to R 10 000 000.</Text>
               : <Text style={s.hint}>Included in the recon estimate automatically.</Text>}
+            <PanelSuggestion key={sel} panel={sel} />
             {cur?.microns ? <View style={s.section}>
               <Text style={s.hint}>Previous reading · {cur.microns} µm</Text>
               <Btn small kind="graphite" label="Remove reading" onPress={() => set(conditions, cur.recon_zar, null)} />

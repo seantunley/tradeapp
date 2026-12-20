@@ -260,6 +260,7 @@ def _start_r2_sweep() -> None:
 
 async def _seed_and_migrate():
     await docstore.prepare(db, TX_COLLECTIONS)
+    await db.recon_research.create_index("purge_at", expireAfterSeconds=0)
     # Once per database: billing was removed (owner, 3 Dec 2026; it returns on a third-party platform), so its
     # records are deleted.
     from core.billing_removal import remove_billing_data

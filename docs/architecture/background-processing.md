@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## On-demand recon research (#1414, in review)
+
+An explicit request claims missing operations under the dealership write guard. An in-process task then releases the request to poll for status and performs the lookup outside the transaction. A two-minute claim and revision check prevent late results from overwriting newer work. If the API restarts, a dealer can request missing details again after expiry. See [recon estimates](../modules/recon-estimates.md).
+
 ## Execution and durability
 
 ```mermaid

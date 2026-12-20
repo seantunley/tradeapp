@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Code baseline:** [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Source and generated endpoint reference inspected at this baseline; Cloudflare Worker v12 directly inspected on 2026-12-09. Deployed API revision may differ. No new live endpoint test or CI run in this documentation change. [Maintenance index](technical-reference.md).
 
+## Recon permissions (#1414, in review)
+
+Dealer calls to `POST /api/recon/estimate` read prices for one active dealership. `POST /api/recon/research` and `POST /api/recon/photo` are separate requests that can incur costs. Managers maintain rates and invoices under `/api/recon`. Only administrators review market evidence at `/api/admin/recon-research`. A stale write returns 409 and requires a fresh read. See [recon estimates](../modules/recon-estimates.md).
+
 ## 1. System boundaries and execution model
 
 ### Desktop Operations settings contract (#1166)

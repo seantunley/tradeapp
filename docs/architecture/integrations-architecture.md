@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Recon searches and photo hints (#1414, in review)
+
+Explicit research sends vehicle attributes and requested work through the inspection provider. Only dated evidence matched to returned South African search sources can reach staff review. The optional photo request sends a resized panel image without web tools. Neither flow sends invoice references or alters upload acceptance. See [recon estimates](../modules/recon-estimates.md).
+
 ## Adapter boundaries
 
 ```mermaid

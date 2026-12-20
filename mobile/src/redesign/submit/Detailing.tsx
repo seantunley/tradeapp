@@ -9,6 +9,7 @@ import { NavIcon } from "../NavIcon";
 import { Reveal } from "../Reveal";
 import { C } from "../tokens";
 import { Field } from "../ui";
+import { PanelSuggestion } from "./ReconSuggestions";
 
 type Service = keyof typeof DETAILING;
 const services = Object.keys(DETAILING) as Service[];
@@ -120,6 +121,7 @@ export function Detailing({ marks, setMarks, valet, attachment, photoPanels, onP
             </View> : <Text style={s.label}>{mark.recon_zar ? rand(mark.recon_zar) : "—"}</Text>}
           </View>
           {invalidCost === id ? <Text accessibilityRole="alert" style={s.error}>Enter whole rand up to R 10 000 000.</Text> : null}
+          {setMarks ? <PanelSuggestion panel={id} /> : null}
           {wide && id === "detail_other" ? description : null}
           {!setMarks && mark.other ? <Text style={s.hint}>{mark.other}</Text> : null}
           {setMarks ? <Pressable accessibilityRole="button" accessibilityLabel={"Notes and photos for " + label}

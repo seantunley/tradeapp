@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## From inspection to workshop invoice (#1414, in review)
+
+Mark the affected parts, check the proposed work and accept selected amounts or enter costs manually. After a deal completes, a manager can record the invoiced amount against each condition line. Variance measures actual cost less estimate. Recording an invoice leaves the trade offer and original estimate intact. See [recon estimates](../modules/recon-estimates.md).
+
 ## 1. Participants and vehicle lifecycle
 
 ```mermaid
