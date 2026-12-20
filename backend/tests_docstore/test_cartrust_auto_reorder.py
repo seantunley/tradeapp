@@ -988,3 +988,35 @@ def test_reorder_does_not_send_on_evidence_change_after_verification(monkeypatch
     assert supplier.orders == []
     assert report["auto_reorder"]["state"] == "claimed"
     assert report["hold"]["open"]
+
+
+def test_local_verification_backoff_is_bounded_and_persisted(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import AsyncMock
+
+    async def scenario(db, callback):
+        now = datetime.now(timezone.utc)
+        row = _car("S1")
+        report = cartrust_reorder._report(row)
+        report["ordered_at"] = (now - timedelta(minutes=15)).isoformat()
+        report["hold"]["due_at"] = now.isoformat()
+        await db.submissions.insert_one(row)
+        monkeypatch.setattr(cartrust_reorder, "_alert", AsyncMock())
+        for retry, expected in enumerate((1, 2, 4, 8)):
+            fresh = await _report(db, "S1")
+            before = datetime.now(timezone.utc)
+            await cartrust_reorder._defer_verification("S1", fresh)
+            updated = await _report(db, "S1")
+            due = datetime.fromisoformat(updated["hold"]["due_at"])
+            assert updated["hold"]["verification_retries"] == min(3, retry + 1)
+            assert before + timedelta(minutes=expected) <= due <= before + timedelta(minutes=expected, seconds=2)
+            assert due <= cartrust_reorder._ceiling(updated)
+        await db.submissions.update_one({"id": "S1"}, {"$set": {
+            "reports.kredo_cartrust.ordered_at": (now - timedelta(minutes=29)).isoformat()}})
+        fresh = await _report(db, "S1")
+        await cartrust_reorder._defer_verification("S1", fresh)
+        updated = await _report(db, "S1")
+        assert datetime.fromisoformat(updated["hold"]["due_at"]) == cartrust_reorder._ceiling(updated)
+        cartrust_reorder._alert.assert_not_awaited()
+
+    run(monkeypatch, scenario)
