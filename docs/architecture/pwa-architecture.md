@@ -114,6 +114,9 @@ The CSP and permissions headers are in [the web policy](../../infrastructure/clo
 For the development proxy, #1155 adds an optional fixed-category screening counter before forwarding or returning a Worker refusal. No page, service worker or browser makes a telemetry request to record it. The [Worker](../../infrastructure/cloudflare/worker.mjs) sends no request data to the counter and a failed write leaves caching, forwarding and the original response unchanged. The Security wall consumes the result through its existing administrator read.
 
 ## 5. Auth, startup and UI data loading
+
+**First visit (#1385).** Production web loads route scripts on demand. The [service worker](../../mobile/public/sw.js) can reuse previously requested hashed scripts and images. A cached shell alone cannot open a route whose script has never been downloaded while offline. The [sign-in form](../../mobile/src/redesign/auth/SignInRedesign.tsx) accepts typing while the browser fetches its fonts and photo. The narrow layout requests the 800-pixel image. The web check and sign-in itself still need connectivity. A dealer heading to Home starts loading its module after authentication, while a saved scan or shared car link retains its own destination.
+
 ```mermaid
 sequenceDiagram
  participant B as Browser

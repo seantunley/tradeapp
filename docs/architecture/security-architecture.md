@@ -41,6 +41,8 @@ use authenticated identities to bound work independently across addresses.
 No read path bypasses a failed limiter. Test the separate controls before tuning
 either policy.
 
+**Public access requests (#1385).** The [request form](../../mobile/src/redesign/auth/RequestAccessRedesign.tsx) requires the applicant to choose a province and role. These values describe the request and cannot grant privileges. The client rejects incomplete requests before submission and prevents a second send while the first is pending. The [server](../../backend/routes/access_requests.py) remains responsible for accepted values, verification of the web challenge and request limits. Web route splitting does not provide an access boundary. The [root navigation decision](../../mobile/src/navigation/returnTo.ts) still restricts the destinations that may be remembered across sign-in.
+
 ## 2. Identity and sessions
 
 ```mermaid
