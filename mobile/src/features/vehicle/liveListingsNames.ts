@@ -20,12 +20,16 @@ function guessModel(guess: (make: string, kw: string) => string | null, make: st
     if (hit) break;
   }
   if (!hit) return null;
-  // A site that lists a body as its own model ("E Class Cabriolet" on WeBuyCars) gets it when the derivative names
-  // that body ("E 220d CABRIOLET", #1397). Only an exact catalogue name counts, never a prefix guess.
-  for (const w of derivative.split(/\s+/)) {
-    const named = `${hit} ${w}`;
-    const got = w && guess(make, named);
-    if (got && norm(got) === norm(named)) return got;
+  // WeBuyCars files open-top cars under a model of their own ("E Class Cabriolet", "Cooper Convertible"), and its
+  // plain "E Class" holds none (#1397, checked 20 Dec 2026). Only open tops: its "C Class Coupe" and "C Class Sedan"
+  // hold older cars while current coupes and sedans sit under plain "C Class", so those words keep the plain model.
+  // Only an exact catalogue name counts, never a prefix guess.
+  if (/\b(cabrio(let)?|convertible)\b/i.test(derivative)) {
+    for (const body of ["Cabriolet", "Convertible"]) {
+      const named = `${hit} ${body}`;
+      const got = guess(make, named);
+      if (got && norm(got) === norm(named)) return got;
+    }
   }
   return hit;
 }
