@@ -22,7 +22,8 @@ const captions = {
 };
 const columns = ["My Offer", "Highest cover", "Gap ↓"];
 
-export function FollowUpSheet({ kind, rows, total, partial, close }: {
+export function FollowUpSheet({ kind, rows, total, partial, close, count = rows.length }: {
+  count?: number;
   kind: FollowUp; rows: Row[]; total: number; partial: boolean; close: () => void;
 }) {
   const desk = useDesk();
@@ -32,9 +33,13 @@ export function FollowUpSheet({ kind, rows, total, partial, close }: {
   return <Sheet open width={870} title={labels[kind]} onClose={close} testID="followup-sheet">
     <Text style={s.note}>{captions[kind]}</Text>
     {partial && <Text style={[s.note, s.amber]}>Partial results. Totals are minimums.</Text>}
+    {count > rows.length && <>
+      <Text style={s.note}>Showing {rows.length} of {count} vehicles.</Text>
+      <Btn small label="Open My Valuations" onPress={() => { close(); router.push("/submissions" as never); }} />
+    </>}
     {gaps && <>
       <View style={[s.line, s.banner]}>
-        <Text style={s.bold}>{rows.length} vehicle{rows.length === 1 ? "" : "s"} below My Offer</Text>
+        <Text style={s.bold}>{count} vehicle{count === 1 ? "" : "s"} below My Offer</Text>
         <Text style={[s.bold, s.amber]}>{rand(total)} total gap</Text>
       </View>
       {desk && <View style={[s.line, { paddingBottom: 8 }]}>
