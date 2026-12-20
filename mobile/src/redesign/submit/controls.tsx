@@ -76,7 +76,7 @@ export function Pill({ label, on, onPress, testID }: { label: string; on: boolea
 
 /** A row of wrapping chips (`.chips`), named for screen readers. */
 export function PillRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return <View role="radiogroup" accessibilityLabel={label}><Chips>{children}</Chips></View>;
+  return <View role="group" accessibilityLabel={label}><Chips>{children}</Chips></View>;
 }
 
 /** `.seg2` / `.seg3`: equal chips sharing one row (warranty, ratings, paint). */
@@ -93,7 +93,7 @@ export function RatingBlocks({ options, value, onChange, label, testID }: {
   options: string[]; value: string | null; onChange: (v: string) => void; label: string; testID: string;
 }) {
   return (
-    <View role="group" accessibilityLabel={label} testID={`${testID}-row`}
+    <View role="radiogroup" accessibilityLabel={label} testID={`${testID}-row`}
       style={{ flexDirection: "row", flexWrap: "nowrap", gap: 6, width: "100%" }}>
       {options.map(option => {
         const selected = value === option;
