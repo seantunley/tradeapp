@@ -224,10 +224,10 @@ export function nextTab(keys: string[], current: string, key: string): string | 
 /** `.tabsbar{overflow-x:auto;scrollbar-width:none}`: tabs wider than a phone scroll in their own row, never clipped. */
 const TABS_SCROLL = { overflowX: "auto", overflowY: "hidden", scrollbarWidth: "none" };
 
-export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint }: {
+export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint, panelID }: {
   tabs: { key: string; label: string; icon?: React.ComponentType<{ color: string; size: number }>; accessibilityLabel?: string }[];
   value: string; onChange: (k: string) => void;
-  label?: string; testID?: string; segmented?: boolean; mint?: boolean;
+  label?: string; testID?: string; segmented?: boolean; mint?: boolean; panelID?: string;
 }) {
   const els = useRef(new Map<string, unknown>());
   const onKeyDown = (e: { key: string; target: unknown; defaultPrevented: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; preventDefault: () => void }) => {
@@ -247,6 +247,8 @@ export function TabsBar({ tabs, value, onChange, label, testID, segmented, mint 
         const ink = on ? HOME.tiles.get.light : HOME.muted;
         return (
           <Pressable key={tb.key} ref={(el) => { if (el) els.current.set(tb.key, el); else els.current.delete(tb.key); }}
+            nativeID={panelID ? `${panelID}-${tb.key}` : undefined}
+            {...webOnly({ "aria-controls": panelID })}
             accessibilityLabel={tb.accessibilityLabel}
             onPress={() => onChange(tb.key)} role="tab" accessibilityState={{ selected: on }} {...webOnly({ tabIndex: on ? 0 : -1 })}
             {...webOnly({ "aria-selected": on })} testID={testID ? `${testID}-${tb.key}` : undefined}

@@ -6,7 +6,7 @@ Waiting supplies the personal picks, saved IDs and visit baseline. Given and Dec
 
 ## Swiping through Waiting on a phone (#1413)
 
-[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) places the vehicle reference on the photo. The make preference and the optional Trust Report link share a row below the image. When a dealer swipes to a different vehicle, that row keeps its space even if neither control is present. The photo height depends on the available screen space and stays the same while a thumbnail loads or a report link appears.
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) places the vehicle reference and any returned cover status on the photo. The make preference and the optional Trust Report link share a row below the image. When a dealer swipes to a different vehicle, that row keeps its space even if neither control is present. The photo height uses the viewport minus the measured height of any list notices, including Load more. It stays the same while a thumbnail loads, a report link appears or a declined or cancelled price comes into view.
 
 [Recommendation](../../mobile/src/redesign/give/Recommendation.tsx) keeps the make preference separate from the reason a car was picked. The phone shows the reason below the action buttons so it cannot move the vehicle name. Desktop continues to show both together. This only changes presentation. Ranking, report permissions and the number of thumbnail requests stay the same.
 

@@ -116,16 +116,27 @@ describe("the covering dealer's car page (#621)", () => {
     const data = detail("c1");
     await open("c1", { ...data, submission: { ...data.submission, overall_condition: "Good" } });
     expect(screen.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
+    const checkPanel = (key: string) => {
+      const panel = screen.getByTestId("vehicle-panel");
+      const tab = screen.getByTestId("tab-" + key);
+      expect(panel.props.role).toBe("tabpanel");
+      expect(tab.props.nativeID).toBeTruthy();
+      expect(panel.props["aria-labelledby"]).toBe(tab.props.nativeID);
+    };
+    checkPanel("recon");
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("Good");
     await fireEvent.changeText(screen.getByTestId("cover-value"), "245000");
     for (const label of ["Identity & mileage", "Service & recalls"]) {
       await fireEvent.press(screen.getByText(label));
     }
     await fireEvent.press(screen.getByTestId("tab-photos"));
+    checkPanel("photos");
     expect(mockMarket.mock.calls.some(([, enabled]) => enabled)).toBe(false);
     await fireEvent.press(screen.getByTestId("tab-market"));
+    checkPanel("market");
     expect(mockMarket).toHaveBeenLastCalledWith(expect.anything(), true);
     await fireEvent.press(screen.getByTestId("tab-reports"));
+    checkPanel("reports");
     expect(screen.getByTestId("cover-value").props.value).toBe("245 000");
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("1 of 1 ready");
     expect(screen.queryByText(/Order a/)).toBeNull();

@@ -67,6 +67,7 @@ export function VehicleDetailTabs({ photos, onPhoto, requestMarket, market, reco
   reportSummary: string;
 }) {
   const [active, select] = React.useState("recon");
+  const panelID = "vehicle-panel-" + React.useId();
   const title = sections.find(section => section.key === active)!.accessibilityLabel;
   const photoCount = PHOTO_ORDER.filter(({ key, fallback }) => resolvePhoto(photos, key, fallback)).length;
   const summary = active === "market" ? "Compare"
@@ -74,11 +75,12 @@ export function VehicleDetailTabs({ photos, onPhoto, requestMarket, market, reco
     : active === "reports" ? reportSummary : reconSummary;
   return <>
     <Heading title="Vehicle details" />
-    <TabsBar mint label="Vehicle details" tabs={sections} testID="tab" value={active} onChange={key => {
+    <TabsBar mint label="Vehicle details" tabs={sections} testID="tab" panelID={panelID} value={active} onChange={key => {
       if (key === "market") requestMarket();
       select(key);
     }} />
-    <LinearGradient colors={HOME.surfaces.normal} style={p.openCard} testID="vehicle-panel">
+    <LinearGradient colors={HOME.surfaces.normal} style={p.openCard} testID="vehicle-panel"
+      role="tabpanel" nativeID={panelID} aria-labelledby={`${panelID}-${active}`}>
       <View style={[p.row, styles.panelHead]}>
         <Text accessibilityRole="header" style={styles.panelTitle}>{title}</Text>
         {summary ? <Text testID="vehicle-panel-summary" style={[styles.summary, styles.badge]}>{summary}</Text> : null}

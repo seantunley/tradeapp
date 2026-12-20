@@ -68,6 +68,7 @@ function nextPreview(car: GiveCar): GiveCar {
 function Waiting({
   car,
   availableHeight,
+  noticeHeight,
   previews,
   ahead,
   g,
@@ -77,6 +78,7 @@ function Waiting({
 }: {
   car: GiveCar;
   availableHeight: number;
+  noticeHeight: number;
   previews: WeakMap<object, string>;
   ahead?: GiveCar;
   g: Give;
@@ -85,10 +87,10 @@ function Waiting({
   open: OpenCar;
 }) {
   const now = useNow();
-  // Use only the viewport to size the frame. Measuring each car's content here
-  // moves the photo edge during a swipe and again as the new card lays out.
+  // Only the viewport and list-level notices affect the frame, never the
+  // current car. Allow a little more room for Load more on shorter phones.
   const photoLimit = availableHeight
-    ? Math.max(180, Math.floor(availableHeight - PAGER_HEIGHT - CARD_GAP - INFO_HEIGHT - FEED_BOTTOM))
+    ? Math.max(noticeHeight ? 144 : 180, Math.floor(availableHeight - noticeHeight - PAGER_HEIGHT - CARD_GAP - INFO_HEIGHT - FEED_BOTTOM))
     : 365;
   const last = g.res.length - 1;
   const swipe = useMemo(
@@ -136,8 +138,9 @@ function Waiting({
             </View>
             {left.endsWith(" left") ? <View style={s.deadlineTip}><InfoTip {...FEED_TIP} /></View> : null}
           </View>
-          {car.reference ? <View pointerEvents="none" style={s.reference}>
-            <Text style={[p.meta, { color: C.white }]}>{car.reference}</Text>
+          {car.reference || tag ? <View pointerEvents="none" style={s.photoLabels}>
+            {car.reference ? <Text style={[p.meta, s.photoLabel]}>{car.reference}</Text> : null}
+            {tag ? <Text style={[p.small, s.photoLabel]}>{tag.label}</Text> : null}
           </View> : null}
           <Bookmark key={car.id} id={car.id} saved={g.savedCars} />
         </View>
@@ -165,7 +168,6 @@ function Waiting({
               ) : undefined
             }
           />
-          {tag ? <Text style={p.small}>{tag.label}</Text> : null}
           <View style={{ minHeight: FIGURES_HEIGHT }}><TradeFigures car={car} count /></View>
           <View key={"buttons-" + car.id} style={p.row}>
             <Btn
@@ -215,6 +217,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const { width } = useWindowDimensions();
   const compact = width < 384;
   const [availableHeight, setAvailableHeight] = useState(0);
+  const [noticeHeight, setNoticeHeight] = useState(0);
   const [filters, setFilters] = useState(false);
   const focused = useIsFocused();
   const [selected, pick] = useState<{ id: string; index: number } | null>(null);
@@ -364,8 +367,10 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           onLayout={e => setAvailableHeight(e.nativeEvent.layout.height)}
           contentContainerStyle={{ paddingBottom: FEED_BOTTOM }}
         >
-          {notice}
-          {current ? <Waiting car={current} availableHeight={availableHeight} previews={previews} g={g} index={index} go={go} open={open}
+          <View testID="waiting-notice" onLayout={e => setNoticeHeight(e.nativeEvent.layout.height)}>
+            {notice}
+          </View>
+          {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} g={g} index={index} go={go} open={open}
             ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
           {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
@@ -460,7 +465,8 @@ const s = StyleSheet.create({
     alignItems: "flex-start",
     padding: 12,
   },
-  reference: { position: "absolute", bottom: 10, left: 10, backgroundColor: C.veil, borderRadius: 8, paddingVertical: 3, paddingHorizontal: 8 },
+  photoLabels: { position: "absolute", bottom: 10, left: 10, right: 10, alignItems: "flex-start", gap: 4 },
+  photoLabel: { color: C.white, backgroundColor: C.veil, borderRadius: 8, overflow: "hidden", paddingVertical: 3, paddingHorizontal: 8 },
   deadline: { backgroundColor: C.veil, borderRadius: 18, paddingVertical: 7, paddingHorizontal: 10, gap: 6 },
   deadlineTip: { marginVertical: -6, marginRight: -4 },
 });
