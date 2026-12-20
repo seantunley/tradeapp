@@ -246,17 +246,6 @@ export function AppDetail({
               }
             />
           ) : null}
-          {decline ? (
-            <Btn
-              kind="link"
-              small
-              label="Decline this car"
-              onPress={decline}
-              disabled={d.busy}
-              testID="cover-decline"
-              style={{ minHeight: 44 }}
-            />
-          ) : null}
         </View>
       </ScrollView>
     </>
@@ -265,6 +254,8 @@ export function AppDetail({
     <SafeAreaView edges={["top"]} style={p.frame} testID="cover-car">
       <ActionBar dismissMore={feed?.dismissMore} canLeave={() => !d.pending()} actions={[
         { key: "back", label: "Back", icon: "back", onPress: leave, testID: "bar-back" },
+        ...(decline ? [{ key: "decline", label: "Decline", icon: "x" as const, color: C.amber,
+          onPress: decline, disabled: d.busy, testID: "cover-decline" }] : []),
         ...(d.canPlace ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
           onPress: jumpToPrice, disabled: d.busy, testID: "bar-place-cover" }] : []),
       ]}>

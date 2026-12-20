@@ -1,1 +1,1 @@
-docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Keep both vehicle action bars visible and usable while More scrolls above them (#1406). |
+docs/architecture/frontend-architecture.md	| 2026-12-20 | {version} | Keep vehicle buttons visible while More scrolls above them (#1406). Move Decline into the Give cover bar (#1408). |

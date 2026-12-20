@@ -114,16 +114,21 @@ describe("the covering dealer's car page (#621)", () => {
     await answer("/api/cover/submissions/c1", detail("c1", { my_cover: { status: "active", price_zar: 250000 } }));
     expect(screen.queryByTestId("cover-next")).toBeNull();
     expect(screen.getByTestId("revise-cover")).toHaveStyle({ minHeight: 44 });
+    expect(screen.queryByTestId("cover-decline")).toBeNull();
     await fireEvent.press(screen.getByTestId("revise-cover"));
     expect(screen.getByTestId("cover-value")).toBeTruthy();
     expect(posts()).toHaveLength(0);
   });
 
-  it("on a phone, the cover box is on the page: no bar fixed at the foot, no pop-up (owner, 9 Dec 2026, #687)", async () => {
+  it("keeps phone price entry and review on the page and Decline in the action bar", async () => {
     mockDesk = false;
     await open();
     expect(screen.getByTestId("cover-panel")).toBeTruthy();
-    for (const k of ["cover-value", "cover-give", "cover-decline"]) expect(screen.getByTestId(k)).toBeTruthy();
+    for (const k of ["cover-value", "cover-give"]) expect(screen.getByTestId(k)).toBeTruthy();
+    const decline = screen.getByTestId("cover-decline");
+    expect(decline.parent).toBe(screen.getByTestId("bar-place-cover").parent);
+    expect(decline).toHaveTextContent("Decline");
+    expect(screen.queryByText("Decline this car")).toBeNull();
     expect(screen.queryByTestId("cover-bar")).toBeNull();
     expect(screen.queryByTestId("cover-place")).toBeNull();
     await giveCover("240000");
@@ -338,9 +343,14 @@ describe("the covering dealer's car page (#621)", () => {
     expect(posts()).toEqual([]);
   });
 
-  it("keeps the existing phone decline behaviour", async () => {
+  it("declines once from the phone bar even with More open", async () => {
     mockDesk = false;
     await open();
+    await fireEvent.press(screen.getByTestId("bar-more"));
+    expect(screen.getByTestId("bar-more-menu")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("cover-decline"));
+    expect(screen.queryByTestId("bar-more-menu")).toBeNull();
+    expect(screen.getByTestId("cover-decline")).toBeDisabled();
     await fireEvent.press(screen.getByTestId("cover-decline"));
     expect(posts().map((p) => p.path)).toEqual(["/api/cover/submissions/c1/decline"]);
     await answer("/api/cover/submissions/c1/decline", {}, "POST");
