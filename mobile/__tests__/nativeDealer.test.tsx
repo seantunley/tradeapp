@@ -63,8 +63,11 @@ jest.mock("@/src/redesign/trading-desk/access", () => ({ useTradingDeskAccess: (
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("@/src/redesign/useScopedLoad", () => ({
-  useScopedLoad: (fn: Function) => ({
-    data: fn.name === "loadDrafts" ? [{ id: "draft", label: "Hilux", data: { wizard_step: 3 } }] : mockCars,
+  useScopedLoad: (fn: Function, options?: { requestKey?: string }) => ({
+    // Get cover uses loadDrafts directly. Saved drafts supplies an anonymous loader keyed by its cursor.
+    data: fn.name === "loadDrafts" || options?.requestKey === ""
+      ? { rows: [{ id: "draft", label: "Hilux", data: { wizard_step: 3 } }], cursor: "", next: null }
+      : mockCars,
     reload: mockReload,
   }),
 }));

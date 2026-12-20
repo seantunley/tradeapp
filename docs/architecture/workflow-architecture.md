@@ -101,7 +101,7 @@ Paths relative to /api; each route must apply its own authorization.
 | Legacy dealer's first dealership | start-up, or a dealer request with no home | dealerships, users; bound ID numbers re-sealed in the linking write, matched on their ciphertext (#363) |
 | Group membership | PUT /admin/users/{id}/dealer-group | users, live group scope |
 | Dealer permissions | PATCH /admin/users/{id}/permissions | users; stored flags read FOR UPDATE in the write transaction, so overlapping changes merge (#1085) |
-| Draft save | POST /drafts | submission_drafts, scoped media |
+| Draft save | POST /drafts or POST /drafts/checkpoint | submission_drafts, scoped media |
 | Stage photo | POST /photo-uploads | photo_uploads, blob claim |
 | Submit | POST /submissions | submissions, media; unique idempotency |
 | Resubmit | POST /submissions/{id}/resubmit | old/new version, claim and retraction |
@@ -114,6 +114,12 @@ Paths relative to /api; each route must apply its own authorization.
 | Return | POST /submissions/{id}/untransfer-from-stock | stock and submission |
 | Mark sold | POST /stock/{id}/mark-sold | sale fields |
 | Admin delete | DELETE /admin/submissions/{id} | trash, related records, audit |
+
+### Interrupted valuation (#1385)
+
+The dealer's wizard writes to [draft checkpoints](../../backend/routes/drafts.py). If the first response is lost, a retry with the same dealer-scoped create key applies the latest form to the original untouched revision. A row edited since creation or moved to trash returns 409. Updates compare the previous save time, and cleanup after submission or reset uses the same revision check. If another device has edited or deleted the row, reopen Saved drafts to see the latest version. The older full-form endpoint remains available to older apps. Deploy server support before the updated clients.
+
+Generated titles follow vehicle details and include a registration or masked VIN suffix where available. An explicit custom label stays fixed. [API tests](../../backend/tests_docstore/test_draft_checkpoint.py) exercise ownership, repeated creates, stale updates and deletes, media reuse, tied page boundaries and labels.
 
 ### Dealer worklist and access decisions (#990)
 

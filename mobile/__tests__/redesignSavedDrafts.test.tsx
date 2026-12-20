@@ -39,7 +39,7 @@ beforeEach(() => {
   server = [{ id: "d1", label: "Toyota Hilux", data: { wizard_step: 2 }, updated_at: "2026-12-14T08:00:00Z" }];
   mockApi.mockImplementation(async (path, init) => {
     if (path === "/api/drafts" && !init?.method) return { drafts: server };
-    if (path === "/api/drafts/d1" && init?.method === "DELETE") { server = []; return { status: "deleted" }; }
+    if (path === "/api/drafts/d1?revision=2026-12-14T08%3A00%3A00Z" && init?.method === "DELETE") { server = []; return { status: "deleted" }; }
     throw new Error(`unexpected ${path}`);
   });
 });
@@ -57,6 +57,21 @@ it("shows the phone step and resumes that draft without opening delete", async (
 
 describe.each([["phone", false], ["desktop", true]])("Saved drafts on %s", (_name, desk) => {
   beforeEach(() => { mockDesk = desk; });
+
+  it("pages older and newer by the last revision and ID", async () => {
+    mockApi.mockImplementation(async path => {
+      if (path === "/api/drafts") return { drafts: server, has_more: true };
+      if (path === "/api/drafts?before=2026-12-14T08%3A00%3A00Z&before_id=d1") {
+        return { drafts: [{ ...server[0], id: "d2", label: "CA123456" }] };
+      }
+      throw new Error(path);
+    });
+    await render(<SavedDrafts />);
+    await fireEvent.press(await screen.findByText("Older drafts"));
+    expect(await screen.findByTestId("delete-draft-d2")).toBeTruthy();
+    await fireEvent.press(await screen.findByText("Newer drafts"));
+    expect(await screen.findByTestId("delete-draft-d1")).toBeTruthy();
+  });
 
   it("keeps the draft when the dealer cancels", async () => {
     mockConfirm.mockResolvedValue(false);
