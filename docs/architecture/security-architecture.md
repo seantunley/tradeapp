@@ -558,3 +558,7 @@ In shared mode the database confirms the session family on each protected read. 
 Outside purchase access uses a signed fragment link, a separate SMS challenge and a ten-minute host-only cookie scoped by a server-side request and browser flow. The verified guest sees a limited vehicle description. Access is single-response and does not inherit dealership privileges. Control of seller-provided contact channels is insufficient to establish the legal identity of a dealership.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Push turned on per device by the dealer (#1386)
+
+A browser is registered for push only from a tap (**Turn on** in Profile, Notifications, or the push banner), never by a prompt on page load; at sign-in an already-allowed browser moves to the account now signed in, as before. The Profile line shows only this device's own state, read locally (permission, the stored device token, the browser's own subscription); it sends nothing and shows no other device or account. Registration still goes through `/api/register-push` for the signed-in user only.

@@ -46,6 +46,7 @@ export async function webPushState(): Promise<WebPushState> {
   if (Notification.permission !== "granted") return "default";
   if (!(await storage.secureGet<string>(PUSH_DEVICE_KEY, ""))) return "default";
   // A stored device token with no live subscription (the browser dropped it) is not "on": Turn on subscribes again (#1386).
+  // silent-ok: an unreadable subscription reads as not on, which offers Turn on; turning on reports its own failures.
   return (await reg.pushManager.getSubscription().catch(() => null)) ? "on" : "default";
 }
 

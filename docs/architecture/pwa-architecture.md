@@ -290,3 +290,7 @@ The gateway still prevents shared caching of private API data. The PWA reuses sh
 | 2026-12-16 | 3.22 | Service worker and web push registration failures are reported (#323). Only this section was checked. |
 | 2026-12-16 | 3.23 | Web hosting without Vercel (#1265). Only this section was checked. |
 | 2026-12-17 | 3.24 | Alert centre and a switch for every push (#449, #1282). Only this section was checked. |
+
+## Turning on push from Profile (#1386)
+
+The dealer Profile's Notifications card starts with a **This device** line ([DevicePush.tsx](../../mobile/src/redesign/profile/DevicePush.tsx), web and the Home Screen app only). It reads `webPushState()`: on, not yet (with **Turn on**), blocked (how to allow it in site settings), or unsupported (how to get a browser or Home Screen app that can). It is hidden when push is off on the server. "On" needs a stored device token **and** a live browser subscription (`pushManager.getSubscription()`); a token whose subscription the browser dropped reads as not yet, so Turn on subscribes again. The line reads again when the page becomes visible, so an unblock in the browser's settings shows on return. A failed Turn on is reported (`reportCaught`) and shown as an error message, and the button stays. No extra server call until Turn on.
