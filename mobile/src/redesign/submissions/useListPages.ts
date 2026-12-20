@@ -13,7 +13,7 @@ export function useListPages({ outcome, sort, history = false, start, end }: Opt
   const term = q.trim();
   const [settled, setSettled] = useState("");
   const setQ = (value: string) => {
-    setText(value);
+    setText(value.slice(0, 160));
     if (!value.trim()) setSettled("");
   };
   useEffect(() => {
@@ -24,9 +24,11 @@ export function useListPages({ outcome, sort, history = false, start, end }: Opt
 
   const query = { history, outcome, start, end, q: settled, sort: sort?.key, direction: sort?.dir };
   const key = JSON.stringify(query);
-  const [position, setPosition] = useState({ key, offset: 0 });
+  const [position, setPosition] = useState({ key, offset: 0, revision: 0 });
   const offset = position.key === key ? position.offset : 0;
-  if (position.key !== key) setPosition({ key, offset });
+  if (position.key !== key) setPosition({ ...position, key, offset });
+  // A page button starts at the top. Resetting offset on a search must keep the focused phone input mounted.
+  const move = (to: number) => setPosition({ key, offset: to, revision: position.revision + 1 });
   const body = JSON.stringify({ ...query, offset });
   const load = useScopedLoad(async signal => {
     const page = await readDealerList(VEHICLE_PAGE, "front_photo", signal, "shared", body);
@@ -40,10 +42,10 @@ export function useListPages({ outcome, sort, history = false, start, end }: Opt
   const limit = data?.limit ?? 40;
   const total = data?.total ?? 0;
   // A refresh can remove the entire last page.
-  if (data && offset && offset >= total) setPosition({ key, offset: 0 });
+  if (data && offset && offset >= total) move(0);
   const error = pending ? null : load.error;
   return { q, setQ, data, query, loading: !data && !error, error, reload: load.reload,
-    offset, total, limit,
-    previous: offset ? () => setPosition({ key, offset: Math.max(0, offset - limit) }) : undefined,
-    more: data?.next != null ? () => setPosition({ key, offset: data.next! }) : undefined };
+    offset, total, limit, revision: position.revision,
+    previous: offset ? () => move(Math.max(0, offset - limit)) : undefined,
+    more: data?.next != null ? () => move(data.next!) : undefined };
 }

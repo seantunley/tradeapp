@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import logging
 import time
 import re
@@ -28,7 +29,6 @@ from core.vehicle_page import VehiclePage, vehicle_ids
 from core.regional import counted
 from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
 from core.deals import _enrich_submissions_with_covers, compute_bucket, deal_open, feed_days, listed_now
-from core.storage import _looks_like_base64_image, store_image, store_photos
 from core.util import SAST, now_utc
 from models.submission import VehicleSubmission
 from services import tu_valuation
@@ -93,7 +93,8 @@ async def create_submission(
     media = await _prepared_media(doc, current, payload.panel_photos)  # the photos live beside the record (#546, #591)
     prepared = time.monotonic()
     import docstore
-    from core import notify_outbox, saved_searches  # noqa: F401  (saved_searches registers the alert senders)
+    from core import notify_outbox
+    importlib.import_module("core.saved_searches")  # registers the alert senders
     await docstore.prepare(db, [notify_outbox.COLL])
     timings = {}
     # New photo files (inline, inspection, recon) are stored now, with no lock or transaction held (#923).

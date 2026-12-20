@@ -186,7 +186,7 @@ function Phone({ board, f, setF }: BoardView) {
   const [searchOpen, setSearchOpen] = useState(!!q);
   const shown = cards;
   return (
-    <Page key={board.offset} testID="subs-page" style={p.page}>
+    <Page key={board.revision} testID="subs-page" style={p.page}>
       <View style={s.phoneHead}>
         <Text accessibilityRole="header" style={[p.title, p.grow, width < 360 && { fontSize: 27 }]}>My Valuations</Text>
         <Btn small kind="graphite" iconColor={HOME.tiles.get.light} icon={searchOpen ? "x" : "search"}

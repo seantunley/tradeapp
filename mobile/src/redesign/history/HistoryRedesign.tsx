@@ -347,7 +347,7 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
 function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
   return (
-    <Page style={[p.page, { gap: 10 }]} key={h.tab === "mine" ? h.offset : "given"} testID="history-page">
+    <Page style={[p.page, { gap: 10 }]} key={h.tab === "mine" ? h.revision : "given"} testID="history-page">
       <View style={p.row}>
         <Text style={[p.title, p.grow]} accessibilityRole="header">History</Text>
         {h.tab === "mine" ? <Btn small kind="graphite" icon="download" iconColor={HOME.tiles.get.light} label={h.busy ? "Exporting…" : `Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.busy || h.loading || !!h.error || !h.exportCount} testID="history-export" /> : null}
