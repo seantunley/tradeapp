@@ -4,6 +4,10 @@
 
 **Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
 
+## Give Cover tyre and recall checks (#1454)
+
+[Result validation](../../backend/routes/submission_ai.py) can use the same fresh vehicle snapshot as the [Give Cover detail](../../backend/routes/cover.py) when the database projection includes every tyre and recall input. It still recalculates each fingerprint. An incomplete projection requires the separate lookup. Market estimates, older fingerprints and mismatches retain the full validation path. [Tests](../../backend/tests_docstore/test_cover_opening.py) change mileage and tyre condition separately and check that only the affected result disappears.
+
 ## Recon search isolation (#1414, in review)
 
 [Admission control](../../backend/services/ai_guard.py) assigns background pricing searches their own two concurrent slots, hourly counters and failure breaker. The global limit stays at four. Two outstanding searches leave room for two live calls when no other work is running. Image hints still use the inspection photo budget. A failed web search cannot open the live inspection breaker. Check the [isolation tests](../../backend/tests_docstore/test_recon_research.py) before rollout.

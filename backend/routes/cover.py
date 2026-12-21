@@ -1087,7 +1087,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         # The vehicle screen already has the car. Refresh only the logged-in dealer's offer controls.
         return {"my_cover": my_cover, "cover_revision": sub.get("cover_revision", 0), "can_place_cover": can_place, "can_download_certificate": can_download_certificate}
     from routes.submission_ai import current_ai_results
-    sub = await current_ai_results(sub)  # a cover agent never sees a stale AI result either
+    sub = await current_ai_results(sub, fresh_projection=_DETAIL_FIELDS)
     # Its photos as links to their display copies, made for the allowlisted photos only (core/photo_store, #546); a
     # record not moved yet keeps its own, which the allowlist below checks. Never the disc.
     from core import photo_store

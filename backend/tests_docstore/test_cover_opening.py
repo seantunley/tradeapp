@@ -117,3 +117,46 @@ def test_offer_and_certificate_follow_the_current_account(monkeypatch):
         assert (await api.get(path, headers=h)).status_code == 403
 
     run(monkeypatch, scenario)
+
+
+def test_detail_validates_tyre_and_recall_inputs_from_its_own_snapshot(monkeypatch):
+    from routes import submission_ai
+
+    async def scenario(api, tokens, db):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        h = auth(tokens["a"])
+        path = "/api/cover/submissions/sub-b"
+        sub = await db.submissions.find_one({"id": "sub-b"})
+        sub.update(mileage=12000, tyre_condition=7)
+        results = {
+            "tyre_estimate": {"estimate": {"total_replacement_estimate_zar": 5200}},
+            "vehicle_insights": {"insights": {"recalls": [{"title": "Test recall"}]}},
+        }
+        for key, result in results.items():
+            result.update(input_fp=submission_ai._result_fp(key, sub), prompt_version="vehicle-only-8")
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {**results, "mileage": 12000, "tyre_condition": 7}})
+
+        async def read():
+            response = await api.get(path, headers=h)
+            assert response.status_code == 200, response.text
+            return response.json()["submission"]
+
+        original = docstore.Collection.find_one
+
+        async def check(self, *args, **kwargs):
+            assert self.name != "submissions", "A second vehicle read should be unnecessary"
+            return await original(self, *args, **kwargs)
+
+        with monkeypatch.context() as m:
+            m.setattr(docstore.Collection, "find_one", check)
+            car = await read()
+            assert car["tyre_estimate"]["estimate"]["total_replacement_estimate_zar"] == 5200
+            assert car["vehicle_insights"]["insights"]["recalls"][0]["title"] == "Test recall"
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"mileage": 13000}})
+        car = await read()
+        assert "vehicle_insights" not in car and "tyre_estimate" in car
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"mileage": 12000, "tyre_condition": 2}})
+        car = await read()
+        assert "vehicle_insights" in car and "tyre_estimate" not in car
+
+    run(monkeypatch, scenario)
