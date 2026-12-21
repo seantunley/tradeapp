@@ -7,6 +7,7 @@
  * - Ordering a report (app.js confirmSheet): what is ordered, for which VIN.
  * The content is the same components the classic pop-ups used, in the Car Feed's type and colour.
  */
+import { OWNERSHIP_NOTICE } from "@/src/utils/ownershipSchedule";
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 
@@ -132,6 +133,7 @@ export function OrderReportSheet({ report, vin, ordering, onCancel, onConfirm }:
       <View style={{ gap: 6 }}>
         <Text style={[body(700), { fontSize: 16, lineHeight: 24, color: C.white }]}>{report?.name}</Text>
         <Text style={sand}>{`The report will be run against VIN ${vin || "—"}.`}</Text>
+        {report?.type === CARTRUST ? <Text style={sand}>{OWNERSHIP_NOTICE}</Text> : null}
       </View>
     </Sheet>
   );

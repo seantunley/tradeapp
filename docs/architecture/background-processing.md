@@ -192,6 +192,10 @@ When the outbox delivers a push, [push_direct](../../backend/push_direct.py) now
 
 `TRADEAPP_SCHEDULES=replica` keeps request handling and governance but skips primary scheduled jobs. One owner handles periodic checks, retention and the collector. The external notification process drains the existing leased outbox and stops taking new claims on termination. Market search leases expire after 30 seconds and a late writer loses publication rights. Monitor each service separately.
 
+## Ownership service hours (#1449, in review)
+
+The worker keeps the phase and next due time on each open hold. When hours change it revisits future work as well as due checks. A late callback can complete the request while the service is closed. The push outbox rechecks whether a cover remains open before attempting delivery again. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Version | Change |

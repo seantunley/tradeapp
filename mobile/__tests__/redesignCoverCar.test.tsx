@@ -313,6 +313,30 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("open-trust-report").props.accessibilityState).toMatchObject({ disabled: true });
   });
 
+  it.each([false, true])("keeps the certificate available and waits for reopening before checking ownership (desk %s)", async desktop => {
+    mockDesk = desktop;
+    jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
+    try {
+      await open("c1", detail("c1", { has_trust_report: true, can_download_certificate: true, history_arriving: false,
+        ownership_stage: "scheduled", ownership_resumes_at: "2026-12-21T06:00:00Z" }));
+      expect(screen.getByText(/Ownership history scheduled.*08:00 SAST/)).toBeTruthy();
+      expect(screen.getByTestId("open-trust-report").props.accessibilityState?.disabled).not.toBe(true);
+      const path = "/api/cover/submissions/c1/history-arriving";
+      await act(async () => { jest.advanceTimersByTime(19 * 60_000); });
+      expect(gets()).not.toContain(path);
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      await answer(path, { history_arriving: false, ownership_stage: "processing" });
+      expect(screen.getByText(/Ownership history is processing/)).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(30_000); });
+      await answer(path, { history_arriving: false, ownership_stage: "received" });
+      expect(screen.getByText("Ownership history received")).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(gets()).not.toContain(path);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("lifts the hold on the open page when the history arrives, keeping the draft cover (#839 re-review)", async () => {
     jest.useFakeTimers();
     try {

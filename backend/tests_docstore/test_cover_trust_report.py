@@ -242,3 +242,58 @@ def test_cover_report_only_fetches_displays_on_a_build(monkeypatch):
         assert await db.stored_documents.count_documents({"submission_id": "sub-b", "audience": "cover:DA:ua"}) == 0
 
     run(monkeypatch, scenario)
+
+
+def test_scheduled_ownership_allows_a_snapshot_and_later_delivery_preserves_it(monkeypatch):
+    import base64
+    from datetime import datetime
+    from functools import partial
+    from routes import submission_pdfs
+    from services import cartrust_ownership
+
+    monkeypatch.setenv("STORED_DOCUMENTS_ENABLED", "1")
+    # Saturday at 13:02 SAST. A new order is deferred until Monday.
+    at = datetime.fromisoformat("2026-12-19T11:02:00+00:00")
+    monkeypatch.setattr(submission_pdfs, "submission_report_arriving",
+                        partial(submission_pdfs.submission_report_arriving, now=at))
+    progress = cartrust_ownership.ownership_progress
+    monkeypatch.setattr(cartrust_ownership, "ownership_progress", partial(progress, now=at))
+
+    async def scenario(api, tokens, db):
+        async def issue(report):
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"reports.kredo_cartrust": report}})
+            response = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
+            assert response.status_code == 200, response.text
+            with pdfplumber.open(BytesIO(response.content)) as pdf:
+                return response.content, " ".join(page.extract_text() or "" for page in pdf.pages)
+
+        request = {"status": "pending", "ordered_at": "2026-12-19T11:01:00+00:00", "hold": {
+            "open": False, "phase": 0, "resumes_at": "2026-12-21T06:00:00+00:00",
+            "due_at": "2026-12-21T06:15:00+00:00", "deadline_at": "2026-12-21T06:30:00+00:00"}}
+        first, text = await issue(request)
+        assert "Ownership history pending" in text
+
+        partial_pdf, text = await issue({**request, "status": "completed", "ownership_status": "not_included",
+                                         "hold": {**request["hold"], "phase": 1, "open": True},
+                                         "ownership_summary": {"count": 0, "timeline": [
+                                             {"role": "title_holder", "name": "FIRST BANK"}]}})
+        assert "Ownership history pending" in text and "FIRST BANK" in text
+        assert "0 owners on record" not in text
+
+        # The deadline alone must invalidate a cached pending copy, even with no new callback.
+        deadline = datetime.fromisoformat(request["hold"]["deadline_at"])
+        monkeypatch.setattr(cartrust_ownership, "ownership_progress", partial(progress, now=deadline))
+        elapsed = await api.get("/api/submissions/sub-b/valuation.pdf", headers=auth(tokens["b"]))
+        assert elapsed.status_code == 200
+        with pdfplumber.open(BytesIO(elapsed.content)) as pdf:
+            assert "Ownership history pending" not in " ".join(page.extract_text() or "" for page in pdf.pages)
+
+        latest, text = await issue({"status": "completed", "ownership_status": "populated",
+                                    "ownership_summary": {"count": 1, "timeline": [
+                                        {"role": "owner", "name": "JANE OWNER"}]}})
+        assert "JANE OWNER" in text and "Ownership history pending" not in text
+        versions = await db.stored_documents.find({"submission_id": "sub-b", "kind": "valuation", "audience": "owner"},
+                                                  {"stored.pdf_b64": 1}).sort("version", 1).to_list(None)
+        assert [base64.b64decode(row["stored"]["pdf_b64"]) for row in versions] == [first, partial_pdf, elapsed.content, latest]
+
+    run(monkeypatch, scenario)

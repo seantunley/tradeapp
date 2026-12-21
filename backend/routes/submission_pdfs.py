@@ -209,9 +209,10 @@ async def _valuation_response(sub_id: str, current: dict, prepare, *, edition: s
         # copy is looked up, because the fingerprint that would find it includes the certificate.
         logger.exception("the Trust Report cannot be sealed")
         raise HTTPException(500, "Failed to generate PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
-    # Only the first delivery blocks the report; ownership enrichment never does.
+    # Only a first delivery during processing hours can block the report.
     held = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **{f"reports.kredo_cartrust.{k}": 1 for k in (
-        "status", "ordered_at", "ownership_status", "hold.open")}})
+        "status", "ordered_at", "ownership_status", "hold.open", "hold.phase", "hold.resumes_at",
+        "hold.due_at", "hold.deadline_at")}})
     report = ((held or {}).get("reports") or {}).get("kredo_cartrust") or {}
     if submission_report_arriving(report.get("status"), report.get("ordered_at"), report.get("ownership_status"),
                         hold=report.get("hold")):

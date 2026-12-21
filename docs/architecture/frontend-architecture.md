@@ -896,6 +896,10 @@ The desktop Worklist overview still links to Recent activity (`/since`). Receive
 
 [History CSV](../../mobile/src/redesign/history/useHistory.ts) starts at offset zero with the same filters and order. The client verifies count, version, continuation and unique IDs before saving. A shifted page requires a fresh export. A sign-in or dealership change cancels delivery. The CSV still uses formula-safe cells and a temporary share file on phones.
 
+## Ownership service hours (#1449, in review)
+
+Vehicle, Give Cover and standalone Reports screens use the server stage. Scheduled work shows the reopening in SAST and schedules a status read at that point. The phone and desktop cover views keep a delivered report accessible while ownership is still pending. The notice gives a processing start time without predicting delivery. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Version | Change |

@@ -247,6 +247,10 @@ Cover Certificate generation uses the existing allowlisted report inputs and cac
 
 Certificates are rendered on demand, with no persisted PDF versions and no additional supplier order or billing capture. The owner's stored Trust Report and its once-per-car charge remain unchanged.
 
+## Ownership service hours (#1449, in review)
+
+Reopening a queued check or reading a scheduled status creates no billable order. A missing ownership section can still trigger one automatic replacement on a vehicle submission, subject to the hourly limit. That cost stays with the platform. Standalone VIN purchases use a single wait and never generate a replacement purchase. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Change | Scope |

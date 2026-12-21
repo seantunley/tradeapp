@@ -572,6 +572,10 @@ Since #1441 the Redis client library is `redis` 8.2.1 (Dependabot #1429), and `a
 
 Run the owner preparation and restricted check in development for this head before merge. Verify `market_snapshots` and its observation-time index, keep the switch off during mixed deployments, deploy the compatible clients, then follow the [activation and rollback procedure](../modules/capacity.md). The performance fixtures run only on disposable CI services.
 
+## Ownership service hours (#1449, in review)
+
+Deploy the calendar-aware API and worker together before checking the Operations editor. The first read uses built-in hours without a settings row. In development, save a closure, confirm a stale edit fails, then restore the previous hours. Check the queue before reverting worker code because older workers may act on pending checks outside service hours. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Version | Change |

@@ -1,1 +1,18 @@
-docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Restore buyer selection from an unsaved outside sale and keep Change inside the phone sheet (#1446). Keep phone ownership values clear of the scrollbar (#1448). |
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Restore buyer selection from an unsaved outside sale and keep Change inside the phone sheet (#1446). Keep phone ownership values clear of the scrollbar (#1448). Show the service reopening on dealer screens (#1449). |
+docs/architecture/api-architecture.md	| 2026-12-21 | {version} | Define the ownership progress and calendar contracts (#1449). |
+docs/architecture/background-processing.md	| 2026-12-21 | {version} | Schedule checks only in service hours (#1449). |
+docs/architecture/billing.md	| 2026-12-21 | #1449 | Separate scheduled waits from paid attempts. |
+docs/architecture/configuration-register.md	| 2026-12-21 | {version} | Record editable weekly windows and exceptions (#1449). |
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | Check service windows on release (#1449). |
+docs/architecture/disaster-recovery.md	| 2026-12-21 | {version} | Reconcile pending ownership sends after restore (#1449). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-21 | Separate service closures from queue delays (#1449). |
+docs/architecture/integrations-architecture.md	| 2026-12-21 | {version} | Resume deferred ownership checks after opening (#1449). |
+docs/architecture/notifications-architecture.md	| 2026-12-21 | Add the ownership-ready dealer preference. | #1449 |
+docs/architecture/operations-control-centre.md	| 2026-12-21 | {version} | Add the ownership queue and calendar editor (#1449). |
+docs/architecture/reporting-architecture.md	| 2026-12-21 | {version} | Distinguish pending ownership in saved reports (#1449). |
+docs/architecture/security-architecture.md	| 2026-12-21 | {version} | Protect calendar edits and ownership alerts (#1449). |
+docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | Apply service hours to ownership enrichment (#1449). |
+docs/modules/cover-picks.md	| 2026-12-21 | Expose timing in Give Cover detail (#1449). |
+docs/modules/cover-certificates.md	| 2026-12-21 | Keep certificate access separate from enrichment (#1449). |
+docs/architecture/technical-reference.md	| 2026-12-21 | {version} | Index the ownership service calendar (#1449). |
+docs/modules/ownership-hours.md	| 2026-12-21 | Document scheduled checks, dealer delivery and NOC controls (#1449). |

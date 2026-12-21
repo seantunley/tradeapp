@@ -1,3 +1,4 @@
+import { type OwnershipSchedule } from "@/src/utils/ownershipSchedule";
 import type { TuPrevious } from "@/src/features/vehicle/tuAnswer";
 
 
@@ -79,7 +80,7 @@ export // Tri-state outcome CHOICES held locally until the user hits Save.
   type OutcomeChoice = "pending" | "yes" | "no";
 
 export // Kredo CarTrust PDF (async report, order + webhook; PDF kept with the report)
-  type CartrustReport = {
+  type CartrustReport = OwnershipSchedule & {
     status: "pending" | "completed" | "failed";
     ordered_at?: string | null;
     completed_at?: string | null;

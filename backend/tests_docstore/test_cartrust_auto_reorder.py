@@ -7,13 +7,23 @@ import pathlib
 import re
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from test_cartrust_callback import OWNERS, VIN, pytestmark, run  # noqa: F401  (pytestmark: needs a database)
 
 from core import notify_outbox
 from routes import cartrust, cartrust_reorder
 from services.cartrust_ownership import history_arriving
+from services.ownership_calendar import Calendar, WAIT
 
 P = "reports.kredo_cartrust"
+
+
+@pytest.fixture(autouse=True)
+def _in_service_hours(monkeypatch):
+    """Exercise the legacy hold and dispatch rules regardless of when CI runs."""
+    monkeypatch.setattr(Calendar, "is_open", lambda self, at: True)
+    monkeypatch.setattr(Calendar, "schedule", lambda self, since, key="": (since + WAIT, None))
 
 
 def _ago(minutes):
@@ -988,6 +998,38 @@ def test_reorder_does_not_send_on_evidence_change_after_verification(monkeypatch
     assert supplier.orders == []
     assert report["auto_reorder"]["state"] == "claimed"
     assert report["hold"]["open"]
+
+
+def test_document_replaced_after_quota_reservation_is_rechecked_before_send(monkeypatch):
+    from test_ownership_from_pdf import REAL_SHAPE, ROWS, pdf, sealed_report
+
+    verify = cartrust_reorder._verify_latest
+    supplier, _ = _setup(monkeypatch)
+    monkeypatch.setattr(cartrust_reorder, "_verify_latest", verify)
+    order = cartrust_reorder._kredo_order
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        car = _car("LATE")
+        car["reports"]["kredo_cartrust"].update(sealed_report(REAL_SHAPE, pdf(["Vehicle details"])))
+        await db.submissions.insert_one(car)
+
+        async def replace_during_order(*args, **kwargs):
+            # Only the document changes. The callback timestamp and derivation still look current.
+            replacement = sealed_report(REAL_SHAPE, pdf(ROWS))
+            await db.submissions.update_one({"id": "LATE"}, {"$set": {f"{P}.pdf_b64": replacement["pdf_b64"]}})
+            return await order(*args, **kwargs)
+
+        monkeypatch.setattr(cartrust_reorder, "_kredo_order", replace_during_order)
+        await cartrust_reorder.check("LATE")
+        claimed = await _report(db, "LATE")
+        await cartrust_reorder.check("LATE")
+        return claimed, await _report(db, "LATE")
+
+    claimed, report = run(monkeypatch, scenario)
+    assert supplier.orders == []
+    assert claimed["auto_reorder"]["state"] == "claimed"
+    assert report["ownership_status"] == "populated" and not report["hold"]["open"]
 
 
 def test_local_verification_backoff_is_bounded_and_persisted(monkeypatch):

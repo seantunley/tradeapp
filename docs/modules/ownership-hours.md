@@ -1,0 +1,49 @@
+# Ownership history service hours
+
+Issue #1449, in review in PR #1447. This reference describes the proposed release. It does not attest to deployment or live hours.
+
+## Timing and data
+
+[Calendar](../../backend/services/ownership_calendar.py) reads the `ownership-service-calendar` document in `operations_settings`. With no document, revision zero uses 08:00–17:00 Monday to Friday and 08:00–13:00 Saturday, South African time. Sunday is closed. A closed date overrides its weekly window. There is no automatic holiday feed. Store absolute times in UTC. Interpret weekday, exceptions and reporting day in SAST.
+
+A dealer can request a report while the manual service is closed. The first vehicle report remains usable when delivered. Its ownership check requires a continuous 15 minutes and must fall strictly before closing. At 16:45 on a normal Friday it therefore moves to Saturday. Processing resumes at 08:00, with the check due between 08:15 and 08:19:59. A stable offset by submission spreads the opening queue. Neither instant promises delivery.
+
+```mermaid
+flowchart TD
+  A[Vehicle report missing ownership] --> B{Full check fits}
+  B -->|Yes| C[Wait 15 minutes]
+  B -->|No| D[Resume next opening]
+  D --> E[Wait 15 minutes plus offset]
+  C --> F[Recheck report and permission]
+  E --> F
+  F -->|Eligible and within quota| G[One automatic reorder]
+  F -->|Already received| H[Close hold]
+  G --> I[Final service hours check]
+  I -->|Still missing| J[Alert staff]
+  I -->|Received| H
+```
+
+[The worker](../../backend/routes/cartrust_reorder.py) persists the phase, calendar revision, start, resumption, due time and deadline on the report. Phase zero represents the original order. Only open holds enter the check queue. Phase one verifies missing ownership before any automatic send. Phase two checks the accepted reorder. Both orders may deliver updates. A populated result can close the hold even outside service hours. Existing order identity, permission, evidence and spend checks still apply. Reconcile an uncertain send before taking action.
+
+[Standalone VIN reports](../../backend/services/vin_ownership.py) reserve one 30-minute interval that fits within the window. The stored start controls pending status, duplicate prevention and PDF access. Earlier records without the new field use their order time. These orders have no automatic follow-up.
+
+## Dealer experience and notifications
+
+[Ownership progress](../../backend/services/cartrust_ownership.py) exposes a stage, optional reopening and next check time. The [mobile helper](../../mobile/src/utils/ownershipSchedule.ts) formats SAST and schedules a status read at reopening. Report availability and ownership progress are separate. A saved PDF can say ownership is pending. Generate a fresh copy after arrival.
+
+[Delivery notifications](../../backend/services/ownership_notifications.py) target the eligible ordering user and eligible agents with open covers. VIN purchases target the ordering user. An order and recipient identify a queued push across duplicate deliveries. The push omits owner names, VIN and report content. The destination checks access again. Cover delivery also rechecks eligibility when sending. Dealers can disable `ownership_ready`.
+
+## Operations and recovery
+
+[The NOC panel](../../mobile/src/features/operations/views/OwnershipView.tsx) reads [GET /api/operations/ownership](../../backend/routes/operations_ownership.py). Its administrator response contains aggregate submission counts, service state, calendar, revision and edit permissions. Scheduled work is separate from active processing. Overdue is a subset of processing during open hours. Reorders count acceptances today. Success uses settled orders in that cohort. The average measures elapsed minutes from order to first ownership receipt for today's timestamped deliveries, including closed hours. Empty samples return null.
+
+A security operator with recent authentication sends the full calendar, current revision and reason to PATCH on the same path. The service confirms permission inside the locked transaction. It stores the previous and new calendars with the reason in the audit trail. On conflict (409) reload before editing again. After commit the worker wakes to reconsider open holds. Restore earlier hours by saving them as a new revision. Do not manually reset paid attempts.
+
+## Verification
+
+[Queue and permissions](../../backend/tests_docstore/test_operations_ownership.py), [automatic reorder](../../backend/tests_docstore/test_cartrust_auto_reorder.py), [VIN holds](../../backend/tests_docstore/test_vin_ownership_hours.py) and [recipient checks](../../backend/tests_docstore/test_ownership_notifications.py) cover distinct failure paths. For release verification, use a non-production clock across Saturday close, a closed Monday and Tuesday opening. Confirm one check after opening, no paid replay and early release on a late callback.
+
+## Revision history
+
+| Date | Change |
+| --- | --- |

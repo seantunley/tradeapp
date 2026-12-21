@@ -27,12 +27,13 @@ function useHarness({ id, cover = false }: { id: string; cover?: boolean }) {
   const [sub, setSub] = useState<any>(null);
   useEffect(() => { rendered.push(sub); });
   const [, setLoading] = useState(true);
+  const [cartrust, setCartrust] = useState<any>(null);
   const data = useVehicleData({
     id, isAdmin: false, isCoverMode: cover, sub, setSub, setLoading, kredoHistory: null, setKredoHistory: noop,
     setKredoLoading: noop, setCoverOffers: noop, setCoverOffersOpen: noop, setPriceHistoryOpen: noop, setCoverMeta: noop,
-    cartrust: null, setCartrust: noop,
+    cartrust, setCartrust,
   } as any);
-  return { sub, loadSub: data.loadSub, loadError: data.loadError };
+  return { sub, cartrust, arriving: data.cartrustArriving, order: data.orderCartrust, loadSub: data.loadSub, loadError: data.loadError };
 }
 
 const calls = (path: string) => mockCalls.filter((c) => c.path === path);
@@ -57,6 +58,32 @@ beforeEach(() => {
   rendered = [];
   mockScope.user = "u1";
   mockScope.acting = "DA";
+});
+
+describe("ownership on the vehicle page", () => {
+  it("keeps an overnight order visible, ignores stale reads and wakes once at reopening", async () => {
+    jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
+    try {
+      const hook = await open();
+      const path = "/api/kredo/cartrust/status/A";
+      await act(async () => { void hook.result.current.order(); });
+      await answer(last("/api/kredo/cartrust/order"), { report: { status: "pending", ownership_stage: "scheduled",
+        ownership_resumes_at: "2026-12-21T06:00:00Z" } });
+      await answer(last(path), { report: null });
+      expect(hook.result.current.cartrust.ownership_stage).toBe("scheduled");
+      expect(hook.result.current.arriving).toBe(false);
+      await act(async () => { jest.advanceTimersByTime(19 * 60_000); });
+      expect(calls(path)).toHaveLength(1);
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(calls(path)).toHaveLength(2);
+      await answer(last(path), { report: { status: "completed" }, ownership_stage: "received" });
+      expect(hook.result.current.cartrust.ownership_stage).toBe("received");
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(calls(path)).toHaveLength(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe("car media after a light open", () => {
