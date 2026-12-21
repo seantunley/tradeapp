@@ -178,3 +178,42 @@ def test_the_public_valuation_uses_the_same_check_unchanged(monkeypatch):
         return none.status_code, none.json()["detail"], wrong.status_code, other_form.status_code
 
     assert run(monkeypatch, scenario) == (400, "Turnstile challenge missing or invalid", 403, 403)
+
+
+def test_connection_reuse_never_shares_cookies_or_a_token_decision(monkeypatch):
+    import asyncio
+    import httpx
+    from core import turnstile
+
+    monkeypatch.setattr(turnstile, "TURNSTILE_SECRET", "test-secret")
+    monkeypatch.setattr(turnstile, "TURNSTILE_EXPECTED_HOSTNAMES", {"app.example.test"})
+    monkeypatch.delenv("TURNSTILE_TEST_BYPASS_TOKEN", raising=False)
+    requests, clients = [], []
+    real_client = httpx.AsyncClient
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(200, headers={"Set-Cookie": "visitor=one; Path=/"},
+                              json={"success": len(requests) == 1, "action": "login", "hostname": "app.example.test"})
+
+    def make(**options):
+        clients.append(real_client(transport=httpx.MockTransport(respond), **options))
+        return clients[-1]
+
+    monkeypatch.setattr(httpx, "AsyncClient", make)
+
+    async def scenario():
+        from routes.auth import router
+        async with router.lifespan_context(None):
+            turnstile.start()
+            assert not requests
+            await turnstile.verify("first", "192.0.2.1", "login")
+            with pytest.raises(HTTPException) as denied:
+                await turnstile.verify("second", "192.0.2.2", "login")
+            assert denied.value.status_code == 403
+            assert len(clients) == 1 and len(requests) == 2
+            assert "cookie" not in requests[1].headers and b"first" not in requests[1].content
+            assert b"second" in requests[1].content and b"192.0.2.2" in requests[1].content
+        assert clients[0].is_closed
+
+    asyncio.run(scenario())

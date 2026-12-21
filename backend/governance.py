@@ -366,6 +366,28 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     if collection in live_changes.WATCHED and pairs:  # the lists' "anything new?" (#332), once committed
         scopes = set().union(*(live_changes.scopes_of_write(collection, b, a) for b, a in pairs))
         docstore.after_commit(lambda: live_changes.bump(scopes))
+    elif collection == "session_families" and pairs:
+        # A local version poll can use its verified deadline only while all
+        # family changes are observed. Invalidate after commit, never on rollback.
+        if op == "drop":
+            docstore.after_commit(live_changes.forget_all)
+        else:
+            affected = set()
+            for before, after in pairs:
+                if not before:
+                    continue  # new sign-in, no cached owner
+                # An ordinary rotation only extends the deadline. The one we
+                # already verified remains a safe upper bound for the poll.
+                if (after and before.get("id") == after.get("id")
+                        and before.get("user_id") == after.get("user_id")
+                        and not before.get("revoked_at") and not after.get("revoked_at")
+                        and type(before.get("deadline")) in (int, float)
+                        and type(after.get("deadline")) in (int, float)
+                        and before["deadline"] <= after["deadline"]):
+                    continue
+                affected.update(row["user_id"] for row in (before, after) if row and row.get("user_id"))
+            if affected:
+                docstore.after_commit(lambda: live_changes.forget(affected))
     elif collection == "users" and pairs:  # a suspension, sign-out everywhere or password change: no more signal
         ids = [str((a or b or {}).get("id") or "") for b, a in pairs]
         docstore.after_commit(lambda: live_changes.forget(ids))

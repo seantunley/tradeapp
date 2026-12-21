@@ -207,3 +207,26 @@ test("development inspection allows only first-party microphone permission and p
   });
   assert.equal(response.headers.get("Permissions-Policy"), value);
 });
+
+test("only current route scripts are hinted on a successful shell navigation", async () => {
+  const route = name => "/_expo/static/js/web/" + name + "-" + "a".repeat(32) + ".js";
+  const manifest = { [route("login")]: {size: 2000}, [route("cover")]: {size: 3000},
+    [route("profile")]: {size: 200000}, [route("backups")]: {size: 2000},
+    [route("backups").replace("aaaa", "bbbb")]: {size: 3000} };
+  const hint = async (path, verification=true, status=200) => {
+    const service = createOrigin(config(contract, manifest, verification).policy);
+    const response = await service.fetch(new Request("https://test.invalid"+path), {
+      ASSETS: {fetch: async () => new Response(null, {status})}
+    });
+    return response.headers.get("Link");
+  };
+  const script = name => `<${route(name)}>; rel=preload; as=script`;
+  assert.equal(await hint("/login?next=/cover"), script("login") +
+    ", <https://challenges.cloudflare.com/turnstile/v0/api.js>; rel=preload; as=script");
+  assert.equal(await hint("/login", false), script("login"));
+  assert.equal(await hint("/cover"), script("cover"));
+  for (const path of ["/", "/backups", "/profile", "/cover/id", "/api/login", route("login")]) {
+    assert.equal(await hint(path), null);
+  }
+  assert.equal(await hint("/login", true, 404), null);
+});

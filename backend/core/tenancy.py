@@ -66,6 +66,7 @@ REGIONAL_REQUESTS = frozenset({
     ("POST", "/api/auth/regional-sign-out"),
     ("GET", "/api/auth/session"), ("POST", "/api/auth/renew"), ("POST", "/api/auth/logout"),
     ("GET", "/api/auth/me"), ("GET", "/api/auth/mfa"), ("GET", "/api/auth/passkeys"),
+    ("GET", "/api/auth/devices"), ("POST", "/api/auth/access"),
     ("POST", "/api/auth/step-up"), ("POST", "/api/auth/change-password"),
     ("POST", "/api/auth/mfa/totp/setup"), ("POST", "/api/auth/mfa/totp/confirm"),
     ("DELETE", "/api/auth/mfa/totp"),
@@ -87,7 +88,7 @@ def check_regional_request(user: dict, method: Optional[str], path: Optional[str
         return
     if (method, path) in REGIONAL_REQUESTS:
         return
-    if method == "DELETE" and path and path.startswith("/api/auth/passkeys/") and len(path.split("/")) == 5:
+    if method == "DELETE" and path and path.startswith(("/api/auth/passkeys/", "/api/auth/devices/")) and len(path.split("/")) == 5:
         return
     raise HTTPException(403, "Regional Manager access is read-only and limited to the regional workspace.")
 

@@ -307,6 +307,12 @@ Keep outbound reads paused after lost admission state until all outstanding prov
 
 Treat stored comparisons as disposable public observations. Keep local reads disabled while restoring and verifying database permissions. Recovered rows must still match the exact source and criteria and satisfy the original observation-age rules. Access checks and provider budgets remain in force. Avoid a bulk cache refill after an outage.
 
+## Read and display performance (#1444)
+
+The Operations remediation picker fetches up to 50 eligible operators in email order using a bounded cursor. Recovery assignments still require their own server-side checks. A missing picker entry cannot grant recovery authority.
+
+After restoring media, check a standard display photo with its submission and manifest from the same recovery point. Verify that a revoked viewer cannot revalidate the URL. The combined lookup adds no durable state.
+
 ## Ownership service hours (#1449, in review)
 
 Compare the restored calendar revision and closed dates with the latest approved hours. Inspect open holds and dispatch records before resuming the worker. A missing acknowledgement can mean a paid request already went through. Reconcile the original attempt before any further action. Preserve notification keys to prevent duplicate alerts. See the [service calendar and checks](../modules/ownership-hours.md).

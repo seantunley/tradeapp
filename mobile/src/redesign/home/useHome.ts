@@ -111,14 +111,25 @@ export function useHome(worklist = true) {
   const agent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
   const scope = JSON.stringify([user?.id, acting, agent]);
   const generation = authGeneration();
-  const [early, setEarly] = useState<{
-    scope: string; generation: number; signal: AbortSignal; count: number; cut: boolean;
+  type Preview = {
+    mine?: { count: number; cut: boolean; totals?: HomeData["totals"] };
+    queue?: HomeData["totals"];
+  };
+  const [early, setEarly] = useState<Preview & {
+    scope: string; generation: number; signal: AbortSignal;
   } | null>(null);
   const since = useLastVisit(worklist ? `${user?.id ?? ""}|${acting ?? ""}` : "");
   const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
-    const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
-      (error: unknown) => ({ value: null, error })) : null;
+    // Merge only figures from this load. Rows and drill-downs still wait for
+    // the complete core, including standing covers.
+    let preview: Preview = {};
+    const show = (part: Preview) => {
+      if (auto && !signal.aborted && generation === authGeneration()) {
+        preview = { ...preview, ...part };
+        setEarly({ scope, generation, signal, ...preview });
+      }
+    };
     // Only the owner list determines the bounded amount batch. It can overlap the giving queue.
     // Settle an early failure even if another core request fails first. All reads share cancellation.
     // Worklist keeps its own activity and photo contract. Home requests counts
@@ -129,21 +140,28 @@ export function useHome(worklist = true) {
       // The dashboard can count the dealer's own cars independently. Never
       // publish a partial worklist or invent zeroes for the outstanding lists.
       if (agent && !worklist && auto && generation === authGeneration()) {
-        setEarly({ scope, generation, signal, count: mineR.totals?.mine ?? todo(mine, [], {}, null).length,
-          cut: !!mineR.truncated && mineR.totals?.mine == null });
+        show({ mine: { totals: mineR.totals, count: mineR.totals?.mine ?? todo(mine, [], {}, null).length,
+          cut: !!mineR.truncated && mineR.totals?.mine == null } });
       }
       const ready = worklist ? readyCars(mine) : [];
       const amounts = receivedCovers(ready.slice(0, COVER_READS), signal).then(
         value => ({ value }), (error: unknown) => ({ error, value: {} as Record<string, Cover[]> }));
       return { mineR, mine, ready, amounts };
     });
+    // Let the first visible owner count take a connection before monthly history.
+    const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
+      (error: unknown) => ({ value: null, error })) : null;
     const [{ mineR, mine, ready, amounts }, queueR, standingR] = await Promise.all([
       owned,
       // Only Worklist needs full cards and shares thumbnail keys with Give Cover.
       // A previous API ignores dashboard=1 and returns a compatible superset.
       !agent ? null : worklist
         ? readDealerList("/api/cover/submissions?worklist=1&window=40", "thumbnail", signal, "waiting")
-        : apiFetch("/api/cover/submissions?worklist=1&window=40&dashboard=1&totals=1", { signal }),
+        : apiFetch("/api/cover/submissions?worklist=1&window=40&dashboard=1&totals=1", { signal }).then(result => {
+          const totals = result?.totals;
+          if (totals?.available != null || totals?.today != null) show({ queue: totals });
+          return result;
+        }),
       !agent ? null : worklist
         ? readDealerList("/api/cover/mine?window=40", "thumbnail", signal, "given")
         : apiFetch("/api/cover/mine?window=40&dashboard=1", { signal }),
@@ -185,7 +203,7 @@ export function useHome(worklist = true) {
   const cars = (n: number, cut: boolean) => `${n}${plus(cut)} car${n === 1 && !cut ? "" : "s"}`;
   return {
     dealership: dealershipLabel(user, acting), scope, agent, since, data, error, loading, reload, items, now,
-    earlyMine: !data && !error && early?.scope === scope && early.generation === generation && !early.signal.aborted
+    early: !data && !error && early?.scope === scope && early.generation === generation && !early.signal.aborted
       ? early : null,
     calls, gives,
     /** Said wherever new covers are counted: covers on these cars weren't checked, so the count may be short. */

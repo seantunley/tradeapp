@@ -142,6 +142,14 @@ The [response plan](../../mobile/src/features/operations/billingWall/evidence.ts
 
 The backlog aggregate also checks whether the optional webhook register exists. This saves a round trip even before the first delivery. An absent table still produces the initial empty state. Verify empty, rejected and pending rows alongside the first webhook.
 
+## Read and display performance (#1444)
+
+The register builds CSV cells and lower-case search text once per snapshot and page. Changing the sort order sorts a copy. Typing filters that order and recomputes the total. Export includes every matching row even when the screen shows only the first 50.
+
+## Snapshot freshness (#1444)
+
+The [billing wall](../../mobile/src/features/operations/billingWall/BillingSurface.tsx) tracks the time when a reading becomes stale. The clock can tick without rebuilding all billing panels. New readings and changes between manual and automatic updates recalculate the deadline. The billing records and alert thresholds are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -22,6 +22,8 @@ import {
   linked,
   priority,
   recordsAt,
+  replaySummary,
+  relatedEvents,
   replayKey,
   replayTarget,
 } from "@/src/features/operations/securityWall/model";
@@ -472,4 +474,26 @@ test("manual monitoring reads once and uses only the existing acknowledgement ro
   ]);
   expect(mockFetch.mock.calls[2][0]).toBe("/api/operations/security/wall?part=local");
   await root.unmount();
+});
+
+test("indexed replay agrees with the visible prefix, including equal times and overlapping accounts and cases", () => {
+  const all: Reading[] = [
+    { feed: "audit", at: 1, kind: "failure", account: "x", case: "a" },
+    { feed: "audit", at: 2, kind: "failure", account: "x", case: "b" },
+    { feed: "findings", at: 2, kind: "ack", case: "a" },
+    { feed: "audit", at: 3, kind: "closed", account: "y", case: "a" },
+    { feed: "edge", at: 4, kind: "edge_block" },
+  ];
+  const related = relatedEvents(all);
+  for (const rows of [all, all.filter(row => row.feed === "audit"), []]) {
+    const summary = replaySummary(rows);
+    for (const at of [0, 1, 1.5, 2, 3, 4, 8]) {
+      const elapsed = rows.filter(row => row.at <= at);
+      for (const active of all) {
+        expect(related(active, at)).toBe(all.filter(row => row.at <= at && linked(active, row)).length);
+        expect(summary.count(active.kind, at)).toBe(elapsed.filter(row => row.kind === active.kind).length);
+        expect(summary.resolution("a", at)).toBe(elapsed.find(row => row.case === "a" && ["ack", "closed"].includes(row.kind)) ?? null);
+      }
+    }
+  }
 });

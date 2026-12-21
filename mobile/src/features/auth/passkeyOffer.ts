@@ -3,6 +3,7 @@
  * made a passkey or signed in with one; "declined" after Not now. Kept on the device only; the server is not involved.
  */
 import { storage } from "@/src/utils/storage";
+import { preferPasskey } from "./passkeyPreference";
 
 type Answer = "added" | "declined";
 const key = (userId: string) => `passkey.offer.${userId}`;
@@ -12,5 +13,6 @@ export async function offerAnswered(userId: string): Promise<boolean> {
 }
 
 export async function answerOffer(userId: string, answer: Answer): Promise<void> {
+  if (answer === "added") preferPasskey(true);
   await storage.setItem(key(userId), answer);
 }

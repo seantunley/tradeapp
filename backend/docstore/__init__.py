@@ -50,9 +50,12 @@ from core import ops_telemetry
 
 from .aggregation import _aggregate
 from .query import NUL_ROWS, _for_recheck, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
-from .updates import _apply_update, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
+from .updates import _apply_update, _project_many, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
-from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's API)
+from . import values as _codec
+
+# Keep the existing module exports for callers that use the BSON options and sentinel.
+_LOAD, _MISSING, _STORE = _codec._LOAD, _codec._MISSING, _codec._STORE
 
 
 # ----------------------------------------------------------------------------- connection
@@ -397,6 +400,48 @@ async def prepare(db: "Database", names) -> None:
         await db[name]._conn_pool()
 
 
+_read_releases = set()
+
+
+def _released_read(task):
+    _read_releases.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        # asyncpg terminates the connection on reset failure. Never log arguments or SQL.
+        logging.getLogger(__name__).error("Read connection reset failed (%s)", type(task.exception()).__name__)
+
+
+@contextlib.asynccontextmanager
+async def read_connection(db: "Database", names, *, overlap_reset=False):
+    """Reuse a checkout for consecutive find_one calls, without caching results or opening a transaction.
+    Prepare both tables before borrowing the connection, including on a cold single-slot pool.
+    """
+    await prepare(db, names)
+    pool = await db.client._pool.get()
+    if not overlap_reset or _TX_CONN.get() is not None or pool.get_max_size() < 2:
+        async with _acquire(pool) as conn:
+            yield conn
+        return
+    # Explicitly opted-in SELECTs only. A single outstanding reset per event
+    # loop may overlap response work. asyncpg still owns the checkout until its
+    # full reset completes. Pool.close() waits for checked-out connections.
+    conn = await _checkout(pool)
+    success = False
+    try:
+        yield conn
+        success = not conn.is_closed() and not conn.is_in_transaction()
+    finally:
+        loop = asyncio.get_running_loop()
+        if (success and not pool.is_closing() and (pool.get_idle_size() or pool.get_size() < pool.get_max_size())
+                and not any(t.get_loop() is loop and not t.done() for t in _read_releases)):
+            task = loop.create_task(pool.release(conn))
+            _read_releases.add(task)
+            task.add_done_callback(_released_read)
+            # Start the shielded release before this request can finish.
+            await asyncio.sleep(0)
+        else:
+            await pool.release(conn)
+
+
 async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
                         projections: list[dict | None] | None = None) -> list[list[dict]]:
     """The documents matching each (collection, filter), all read in ONE SQL statement, so every list reflects the
@@ -646,7 +691,7 @@ def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
             f"WHERE {e}.key = ANY({keys}))")
 
 
-def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None) -> str:
+def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None, *, keep_id: bool = True) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
     so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
     the database; an inclusion of a nested path ("reports.x.y") keeps only that path (#550). Paths the filter or sort
@@ -657,7 +702,11 @@ def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None) -> str:
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
-    read = _filter_paths(flt) | {p for p, _ in sort or ()} | {"_id"}
+    read = _filter_paths(flt) | {p for p, _ in sort or ()}
+    # Cursors may need _id for continuation. A bounded inclusion read that
+    # explicitly excludes it can skip decoding the BSON ID unless filtered on.
+    if keep_id or proj.get("_id", 1):
+        read.add("_id")
     if any(fields.values()):
         trimmed = _trim_sql("doc", _proj_tree(sorted({k for k, v in fields.items() if v} | read)), args)
     else:
@@ -723,49 +772,72 @@ class Cursor:
     async def to_text_page(self) -> list:
         """Consume a bounded first page ordered by plain string fields in one statement.
 
-        Put any exceptional sort key first, even if it would be outside the requested
-        page. In that case use the ordinary cursor, as for a page shortened by a
-        lossless filter recheck. Never mix rows from different snapshots.
+        An exceptional key anywhere or a page shortened by the lossless recheck
+        sends the entire read through the ordinary cursor.
         """
-        if (self._buf is not None or not self._limit or self._skip or not self._sort
-                or not all(plain_field(key) for key, _ in self._sort)):
-            return await self.to_list(None)
+        if (self._buf is None and self._limit and not self._skip and self._sort
+                and all(plain_field(key) for key, _ in self._sort)
+                and not self._auto_text_page()):
+            docs = await self._text_rows()
+            if docs is not None:
+                self._buf = deque()
+                return _project_many(docs, self._proj)
+        return await self.to_list(None)
+
+    def _auto_text_page(self):
+        return not self._skip and 0 < self._limit <= 500 and self._indexed_sort()
+
+    def _indexed_sort(self):
+        from query_indexes import QUERY_INDEXES
+        fields = QUERY_INDEXES.get(self._c.name, ())
+        return all(key in fields and plain_field(key) for key, _ in self._sort)
+
+    async def _text_rows(self):
         pool = await self._c._conn_pool()
         w = self._c._where()
-        where = w.filter(self._flt)
+        where = w.filter(self._flt) or "true"
         col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl)
+        source = self._c._read_source(_required_ids(self._flt), w.args)
         odd = " OR ".join([NUL_ROWS, *(not_string(key) for key, _ in self._sort)])
         order = ", ".join(string_key(key) + (" DESC NULLS LAST" if direction < 0 else " ASC NULLS FIRST")
                           for key, direction in self._sort)
-        sql = (f"SELECT ({odd}) IS TRUE AS unusual, {col} FROM {self._c._tbl} "
-               f"WHERE {where or 'true'} ORDER BY unusual DESC, {order}, seq LIMIT {w.arg(self._limit)}")
+        if source == self._c._tbl and self._indexed_sort():
+            # The partial indexes can prove the absence of legacy values independently.
+            # Keep this check in the same snapshot without sorting the entire table by it.
+            check = f"EXISTS (SELECT 1 FROM {source} WHERE ({where}) AND ({odd}))"
+        else:
+            check = f"({odd}) IS TRUE"
+            order = "unusual DESC, " + order
+        sql = (f"SELECT {check} AS unusual, {col} FROM {source} "
+               f"WHERE {where} ORDER BY {order}, seq LIMIT {w.arg(self._limit)}")
         async with _acquire(pool) as conn:
             rows = await conn.fetch(sql, *w.args)
         if rows and rows[0]["unusual"]:
-            return await self.to_list(None)
+            return None
         flt = _for_recheck(self._flt)
         docs = [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
-        if len(rows) == self._limit and len(docs) < len(rows):
-            return await self.to_list(None)
-        self._buf = deque()
-        return [_project(d, self._proj) for d in docs]
+        return None if len(rows) == self._limit and len(docs) < len(rows) else docs
 
     async def _docs(self) -> list:
         if self._limit and not self._sort:
             # Only the first skip+limit matches are needed: read in insertion-order batches and stop early.
             docs = (await self._c._first_matches(self._flt, self._skip + self._limit, self._proj))[self._skip:]
-            return [_project(d, self._proj) for d in docs]
+            return _project_many(docs, self._proj)
         if self._limit:
+            if self._auto_text_page():
+                docs = await self._text_rows()
+                if docs is not None:
+                    return _project_many(docs, self._proj)
             docs = await self._c._sorted_matches(self._flt, self._sort, self._skip + self._limit, self._proj)
             if docs is not None:
-                return [_project(d, self._proj) for d in docs[self._skip:]]
+                return _project_many(docs[self._skip:], self._proj)
         docs = [d for _, d in await self._c._select(self._flt, proj=self._proj, sort=self._sort)]
         if self._sort:
             docs = _sorted(docs, self._sort)
         docs = docs[self._skip:]
         if self._limit:
             docs = docs[: self._limit]
-        return [_project(d, self._proj) for d in docs]
+        return _project_many(docs, self._proj)
 
     async def _run(self) -> deque:
         if self._buf is None:
@@ -896,6 +968,21 @@ async def index_builds_done() -> None:
         await asyncio.gather(*list(_INDEX_BUILDS), return_exceptions=True)
 
 
+def _required_ids(flt):
+    """Only positive ID constraints required by every matching row. Never descend into OR or NOR."""
+    if isinstance(flt, dict):
+        spec = flt.get("id")
+        values = spec["$in"] if isinstance(spec, dict) and set(spec) == {"$in"} else [spec]
+        if (isinstance(values, (tuple, list)) and 0 < len(values) <= 64
+                and all(isinstance(v, str) and "\x00" not in v for v in values)):
+            return values
+        for child in flt.get("$and") or ():
+            ids = _required_ids(child)
+            if ids:
+                return ids
+    return None
+
+
 class Collection:
     def __init__(self, database: "Database", name: str):
         self.database, self.name = database, name
@@ -992,11 +1079,24 @@ class Collection:
                     )
         return pool
 
+    def _read_source(self, ids, args):
+        """A bounded submission page can probe the existing JSONB index once per ID shape.
+        OFFSET 0 keeps each lookup parameterised. Deduplicate by primary key before retrieving
+        the wider row, including when its id is an array. The original filter still runs in full.
+        """
+        if not ids or len(ids) <= 10 or self.name != "submissions":
+            return self._tbl
+        args.append([json.dumps({"id": form}) for v in sorted(set(ids)) for form in (v, [v])])
+        return (f"(SELECT DISTINCT hit._id AS candidate FROM unnest(${len(args)}::jsonb[]) AS wanted(shape) "
+                f"CROSS JOIN LATERAL (SELECT _id FROM {self._tbl} WHERE doc @> wanted.shape OFFSET 0) hit) keys "
+                f"CROSS JOIN LATERAL (SELECT * FROM {self._tbl} WHERE _id = keys.candidate OFFSET 0) matched")
+
     async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
         w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, sort, w.args, self._flags_tbl)
-        sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        source = self._tbl if for_update else self._read_source(_required_ids(flt), w.args)
+        sql = f"SELECT _id, {col} FROM {source}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -1013,30 +1113,41 @@ class Collection:
                 out.append((r["_id"], d))
         return out
 
-    async def _first_matches(self, flt, need: int, proj=None) -> list[dict]:
+    async def _first_matches(self, flt, need: int, proj=None, *, conn=None) -> list[dict]:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
         w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, None, w.args, self._flags_tbl)
+        ids = _required_ids(flt)
+        source = self._read_source(ids, w.args)
+        # For point lookups, prefer sorting the matching rows over walking the insertion
+        # index from the oldest row until LIMIT is reached (often the entire table).
+        order = "seq + 0" if ids else "seq"
         flt = _for_recheck(flt)
         n = len(w.args)
-        batch = max(need * 2, 200)
-        sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
-               + f" ORDER BY seq LIMIT {batch}")
+        # Most pages pass the recheck. Only widen the read after a rejected
+        # candidate, or immediately if SQL could not narrow a nonempty filter.
+        refill = max(need * 2, 200)
+        batch = refill if flt and not where else need
+        sql = (f"SELECT seq, {col} FROM {source} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
+               + f" ORDER BY {order} LIMIT ${n + 2}")
         out: list[dict] = []
         last = 0
         pool = await self._conn_pool()
-        async with _acquire(pool) as c:
+        async with (contextlib.nullcontext(conn) if conn is not None else _acquire(pool)) as c:
             while len(out) < need:
-                rows = await c.fetch(sql, *w.args, last)
+                rows = await c.fetch(sql, *w.args, last, batch)
                 for r in rows:
                     d = _load(r["raw"])
                     if _match(d, flt):
                         out.append(d)
+                        if len(out) == need:
+                            return out
                 if len(rows) < batch:
                     break
                 last = rows[-1]["seq"]
-        return out[:need]
+                batch = refill
+        return out
 
     async def _sorted_matches(self, flt, spec, need: int, proj=None) -> list[dict] | None:
         """The first `need` matches in `spec` order, sorted by Postgres. Mongo's order is reproduced for sort
@@ -1081,11 +1192,10 @@ class Collection:
     async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None,
                            tbl: Optional[str] = None) -> list[dict]:
         """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
-        # A window of 500 cars and a lookahead row used to transfer up to 1,002 thumbnails.
-        # Keep a smaller first batch for media pages. An inexact SQL filter can still need
-        # later rows, so keep the ordered, lossless recheck and advance by rows examined.
+        # Fetch one page first. Keep the existing larger refill for sparse
+        # matches, and the smaller media refill to bound thumbnail transfer.
         media = isinstance(proj, dict) and proj.get("thumbnail") == 1
-        batch = max(need, 32) if media else max(need * 2, 200)
+        batch = int(need)
         args = list(args)
         col = _read_col(proj, flt, spec, args, tbl)
         flt = _for_recheck(flt)
@@ -1094,7 +1204,12 @@ class Collection:
         while len(out) < need:
             sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
             rows = await c.fetch(sql, *args, offset)
-            out += [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
+            for row in rows:
+                d = _load(row["raw"])
+                if _match(d, flt):
+                    out.append(d)
+                    if len(out) == need:
+                        return out
             if len(rows) < batch:
                 break
             offset += batch
@@ -1102,7 +1217,9 @@ class Collection:
                 # Refill a shortfall without fetching another whole page. If many candidates
                 # fail the lossless check, retain a substantial batch instead of walking by ones.
                 batch = max(need - len(out), min(need, 64), 32)
-        return out[:need]
+            else:
+                batch = max(need * 2, 200)
+        return out
 
     # ---- reads
 
@@ -1237,9 +1354,14 @@ class Collection:
             out.append(((int(r["t"]), int(r["seq"])), doc if _match(doc, flt or {}) else None))
         return out, seq_high
 
-    async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, **_ignored):
+    async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, _reader=None, **_ignored):
         if filter is not None and not isinstance(filter, dict):
             filter = {"_id": filter}
+        if _reader is not None:
+            if sort or skip:
+                raise ValueError("Shared reader only supports first-match lookups")
+            docs = await self._first_matches(filter, 1, projection, conn=_reader)
+            return _project(docs[0], projection) if docs else None
         docs = await Cursor(self, filter, projection, sort=sort, skip=skip, limit=1).to_list(1)
         return docs[0] if docs else None
 

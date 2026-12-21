@@ -133,6 +133,38 @@ def test_sort_skip_limit_and_cursor_iteration():
     run(t)
 
 
+def test_small_pages_bound_transfer_and_refill_after_recheck(monkeypatch):
+    async def t(db):
+        await db.s.insert_many([{"id": str(i), "rank": i, "parts": [{"x": i, "secret": "omit"}]}
+                                for i in range(240)])
+        fetch = docstore._MeasuredConnection.fetch
+        counts = []
+
+        async def measured(conn, sql, *args, **kwargs):
+            rows = await fetch(conn, sql, *args, **kwargs)
+            if "ORDER BY" in sql and "LIMIT" in sql:
+                counts.append(len(rows))
+            return rows
+
+        monkeypatch.setattr(docstore._MeasuredConnection, "fetch", measured)
+        fields = {"_id": 0, "id": 1, "parts.x": 1}
+        for ordered in (False, True):
+            def page():
+                cursor = db.s.find({}, fields).skip(1).limit(2)
+                return cursor.sort("rank", 1) if ordered else cursor
+
+            counts.clear()
+            assert await page().to_list(None) == [{"id": str(i), "parts": [{"x": i}]} for i in (1, 2)]
+            assert counts == [3]
+            # Simulate SQL candidates that fail the lossless Python recheck.
+            with monkeypatch.context() as patch:
+                patch.setattr(docstore, "_match", lambda doc, _: int(doc["id"]) >= 204)
+                counts.clear()
+                assert await page().to_list(None) == [{"id": str(i), "parts": [{"x": i}]} for i in (205, 206)]
+                assert counts == [3, 200, 37]
+    run(t)
+
+
 def test_distinct_and_the_codebases_aggregations():
     async def t(db):
         await db.vehicle_specs.insert_many([
@@ -428,4 +460,70 @@ def test_a_table_first_used_inside_a_transaction_with_no_free_connection_fails_i
         async with docstore.transaction(db):  # prepared first: no second connection needed
             await db.not_created_yet.insert_one({"id": "y"})
         assert await db.not_created_yet.count_documents({}) == 1
+    run(t)
+
+
+def test_shared_reader_borrows_once_and_observes_fresh_rows(monkeypatch):
+    async def t(db):
+        await db.users.insert_one({"id": "u", "dealer": "d", "private": "hidden"})
+        await db.dealerships.insert_one({"id": "d", "active": True})
+        checkout = docstore._checkout
+        calls = []
+
+        async def counted(*args, **kwargs):
+            calls.append(1)
+            return await checkout(*args, **kwargs)
+
+        monkeypatch.setattr(docstore, "_checkout", counted)
+        async with docstore.read_connection(db, ("users", "dealerships")) as reader:
+            user = await db.users.find_one({"id": "u"}, {"dealer": 1, "_id": 0}, _reader=reader)
+            assert user == {"dealer": "d"}
+            assert await db.dealerships.find_one({"id": user["dealer"], "active": True}, _reader=reader)
+            assert not await db.dealerships.find_one({"id": "other"}, _reader=reader)
+        assert len(calls) == 1
+        await db.dealerships.update_one({"id": "d"}, {"$set": {"active": False}})
+        async with docstore.read_connection(db, ("dealerships",)) as reader:
+            assert not await db.dealerships.find_one({"id": "d", "active": True}, _reader=reader)
+    run(t)
+
+
+def test_submission_id_pages_preserve_scope_duplicates_and_legacy_values():
+    async def t(db):
+        ids = [f"car-{i}" for i in range(40)]
+        cars = db.submissions
+        await cars.insert_many([
+            {"id": "car-1", "dealer": "other"},
+            {"id": ["car-4", "car-3"], "dealer": "mine"},
+            {"id": "car-2", "dealer": "mine"},
+            {"id": "car-2", "dealer": "mine"},
+            {"id": "car-\x005", "dealer": "mine"},
+            {"id": "outside", "dealer": "mine"},
+        ])
+        scope = {"dealer": "mine"}
+        page = {"id": {"$in": ids + ["car-2"]}}
+        query = {"$and": [scope, page]}
+        proj = {"_id": 0, "id": 1}
+        expected = [{"id": ["car-4", "car-3"]}, {"id": "car-2"}, {"id": "car-2"}]
+        assert await cars.find(query, proj).to_list(None) == expected
+        assert await cars.find(query, proj).sort("created_at", -1).limit(40).to_text_page() == expected
+        assert await cars.find(query, proj).sort([("created_at", -1), ("status", 1)]).limit(40).to_text_page() == expected
+        assert await cars.find(query, proj).skip(1).limit(2).to_list(None) == expected[1:]
+        assert await cars.find_one({"id": "car-3"}, proj) == expected[0]
+        either = {"$or": [page, {"id": "outside"}], **scope}
+        assert await cars.find(either, proj).to_list(None) == expected + [{"id": "outside"}]
+        assert await cars.find_one({"id": "car-\x005"}, proj) == {"id": "car-\x005"}
+    run(t)
+
+
+def test_indexed_first_page_checks_legacy_keys_beyond_the_limit():
+    async def t(db):
+        cars = db.submissions
+        await cars.insert_many([{"id": "first", "created_at": "2026"}, {"id": "second", "created_at": "2025"}])
+        proj = {"_id": 0, "id": 1}
+        def page():
+            return cars.find({}, proj).sort("created_at", -1).limit(1)
+        assert await page().to_list(None) == [{"id": "first"}]
+        await cars.insert_one({"id": "legacy", "created_at": ["2027"]})
+        assert await page().to_text_page() == [{"id": "legacy"}]
+        assert await page().to_list(None) == [{"id": "legacy"}]
     run(t)

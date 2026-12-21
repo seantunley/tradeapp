@@ -46,7 +46,7 @@ def _status(u: dict) -> str:
 
 @router.get("/api/admin/staff")
 async def list_staff(current: dict = Depends(require_admin)):
-    admins = await db.users.find({"role": "admin"}, FIELDS).sort("created_at", 1).to_list(500)
+    admins = await db.users.find({"role": "admin"}, FIELDS).sort("created_at", 1).limit(500).to_text_page()
     ids = [a["id"] for a in admins]
     totp = {r["user_id"] async for r in db.user_mfa.find({"user_id": {"$in": ids}, "totp_secret": {"$nin": [None, ""]}},
                                                          {"_id": 0, "user_id": 1})}

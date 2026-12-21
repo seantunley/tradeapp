@@ -34,11 +34,34 @@ export function parseTime(v: unknown): Date | null {
 type LocaleFn = "toLocaleString" | "toLocaleDateString" | "toLocaleTimeString";
 let zoneSupported: boolean | null = null;
 
+// Cache formatters only, never dates or rendered user data. Date's three locale
+// methods have different defaults. Leave implicit and unusual formats to Date.
+const formats = new Map<string, Intl.DateTimeFormat>();
+function explicitFormat(fn: LocaleFn, d: Date, locales: string | string[], options: Intl.DateTimeFormatOptions) {
+  const key = JSON.stringify([fn, locales, options]);
+  let formatter = formats.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locales, { ...options, timeZone: SAST_ZONE });
+    if (formats.size >= 64) formats.clear();
+    formats.set(key, formatter);
+  }
+  return formatter.format(d);
+}
+
 function inSast(fn: LocaleFn, v: unknown, locales?: string | string[], options?: Intl.DateTimeFormatOptions): string {
   const d = parseTime(v); // a stored time: no zone means UTC (#672 re-review); a plain date is that day's 00:00 UTC
   if (!d) return ""; // not a time: nothing shown rather than "Invalid Date" or a raw value
   if (zoneSupported === null) {
     try { new Date(0).toLocaleString("en-ZA", { timeZone: SAST_ZONE }); zoneSupported = true; } catch { zoneSupported = false; }
+  }
+  if (zoneSupported && locales && options && typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
+    const date = options.day || options.month || options.year || options.weekday;
+    const time = options.hour || options.minute || options.second;
+    if ((fn === "toLocaleString" && (date || time)) ||
+        (fn === "toLocaleDateString" && date && !options.timeStyle) ||
+        (fn === "toLocaleTimeString" && time && !options.dateStyle)) {
+      return explicitFormat(fn, d, locales, options);
+    }
   }
   if (zoneSupported) return d[fn](locales, { ...(options ?? {}), timeZone: SAST_ZONE });
   // No zone support: the SAST wall clock formatted as UTC (UTC always exists); a zone name asked for says SAST, not UTC.
@@ -60,7 +83,7 @@ export const sastLocaleTimeString = (v: Stored, locales?: string | string[], opt
   inSast("toLocaleTimeString", v, locales, options);
 
 /** For tests: forget whether the runtime formats time zones. */
-export const resetSastZoneCheck = () => { zoneSupported = null; };
+export const resetSastZoneCheck = () => { zoneSupported = null; formats.clear(); };
 
 /** A time's SAST calendar and clock (month 0-11, weekday 0 = Sunday), as Date's own getters would give in SAST. */
 export function sastParts(d: Date) {

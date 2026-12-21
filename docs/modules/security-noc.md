@@ -213,6 +213,22 @@ The [wall evidence](../../mobile/src/features/operations/securityWall/evidence.t
 
 The timeline distinguishes the first signal, latest scan pass and last confirmed independent audit comparison. Opening details reads the existing snapshot. The manual result reflects the serving instance. Check recipient eligibility and delivery separately and confirm the next pass clears outstanding work. Existing audit and finding permissions govern response actions. Replay remains historical and cannot run live checks.
 
+## Read and display performance (#1444)
+
+Day labels reuse one UTC formatter after applying the SAST offset. The restricted-user list now limits its ID-ordered database read to the display cap. Full counts remain independent of the visible page.
+
+## Replay navigation (#1444)
+
+Replay uses time-ordered indexes for cases, accounts, overlapping events and event kinds. At each seek, only records up to that timestamp contribute to the summary. The visible history is bounded to the latest 80 qualifying entries.
+
+## Loading and response times (#1444)
+
+[Replay](../../mobile/src/features/operations/securityWall/Replay.tsx) retains unchanged chart elements and rows as the selection moves. Priority selection scans inputs without reversing copies. The wall still receives the same source events, ordering and acknowledgement state. Compare keyboard steps separately from network retrieval and browser painting.
+
+## Snapshot freshness (#1444)
+
+The [security wall](../../mobile/src/features/operations/securityWall/SecuritySurface.tsx) updates stale status at the automatic or manual freshness deadline and checks again when a background tab returns. Incident evidence, replay and acknowledgement keep their existing inputs. Validate both a suspended tab and a newly received reading.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -3,13 +3,15 @@
  * nothing) until the check hands over a token; the token goes with the sign-in as a header, and a fresh one is needed
  * for the next attempt, passed or failed. The phone app shows no check and signs in as before.
  */
-import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import { Platform, StyleSheet } from "react-native";
 
 import { SignInRedesign } from "@/src/redesign/auth/SignInRedesign";
 import { SLOW_MS } from "@/src/redesign/auth/securityCheck";
+import { answerOffer } from "@/src/features/auth/passkeyOffer";
+import { passkeyFirst, preferPasskey } from "@/src/features/auth/passkeyPreference";
 
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 const mockAuth = { login: jest.fn<any>(), passkeyLogin: jest.fn<any>(), finishSignIn: jest.fn<any>(), notice: null };
@@ -17,6 +19,7 @@ const mockWidget = jest.fn<any>();
 
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
+jest.mock("@/src/utils/storage", () => ({ storage: { setItem: async () => true } }));
 jest.mock("@/src/redesign/fonts", () => ({
   ...jest.requireActual<object>("@/src/redesign/fonts"),
   useRedesignAssets: () => true,
@@ -35,12 +38,89 @@ async function fill() {
 }
 
 describe("sign-in security check", () => {
+  const browser = globalThis as any;
+  const originalStorage = browser.localStorage;
+  const originalCredential = browser.PublicKeyCredential;
+
+  afterEach(() => {
+    browser.localStorage = originalStorage;
+    browser.PublicKeyCredential = originalCredential;
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     Platform.OS = "web";
     (globalThis as any).window = globalThis;
     process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY = "site-key";
     mockAuth.login.mockResolvedValue(null);
+  });
+
+  function supportedBrowser() {
+    const prefs = new Map<string, string>();
+    browser.PublicKeyCredential = class {};
+    browser.localStorage = {
+      getItem: (key: string) => prefs.get(key),
+      setItem: (key: string, value: string) => prefs.set(key, value),
+      removeItem: (key: string) => prefs.delete(key),
+    };
+    return prefs;
+  }
+
+  test("a browser that used a passkey needs no password widget or unsolicited prompt", async () => {
+    const prefs = supportedBrowser();
+    await answerOffer("dealer-42", "declined");
+    expect(passkeyFirst()).toBe(false);
+    await answerOffer("dealer-42", "added");
+    expect([...prefs.entries()]).toEqual([["app.passkey.first", "1"]]);
+    mockAuth.passkeyLogin.mockResolvedValueOnce(undefined);
+    await render(<SignInRedesign />);
+    expect(mockAuth.passkeyLogin).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("login-email-input")).toBeNull();
+    expect(screen.queryByTestId("login-submit-button")).toBeNull();
+    await fireEvent.press(screen.getByTestId("login-passkey-button"));
+    expect(mockAuth.passkeyLogin).toHaveBeenCalledTimes(1);
+    expect(mockAuth.login).not.toHaveBeenCalled();
+    expect(mockWidget).not.toHaveBeenCalled();
+  });
+
+  test("a shared browser can switch to another account without skipping the password check", async () => {
+    supportedBrowser();
+    preferPasskey(true);
+    await render(<SignInRedesign />);
+    await fireEvent.press(screen.getByTestId("login-use-password"));
+    expect(passkeyFirst()).toBe(false);
+    expect(screen.getByTestId("security-check")).toBeTruthy();
+    expect(screen.getByTestId("login-email-input").props.autoComplete).toBe("username");
+    expect(screen.getByTestId("login-password-input").props.autoComplete).toBe("current-password");
+    await fireEvent.changeText(screen.getByTestId("login-email-input"), "another@example.com");
+    await fireEvent.changeText(screen.getByTestId("login-password-input"), "Correct-Horse-1");
+    await act(async () => { enter(); });
+    expect(mockAuth.login).not.toHaveBeenCalled();
+    await act(async () => { widgetProps().onVerify("checked"); });
+    await act(async () => { enter(); });
+    expect(mockAuth.login).toHaveBeenCalledWith("another@example.com", "Correct-Horse-1", { "X-Turnstile-Token": "checked" });
+    expect(mockAuth.passkeyLogin).not.toHaveBeenCalled();
+  });
+
+  test.each(["NotAllowedError", "Error"])("a rejected passkey (%s) exposes the protected password path", async (name) => {
+    supportedBrowser();
+    preferPasskey(true);
+    mockAuth.passkeyLogin.mockRejectedValueOnce(Object.assign(new Error("unavailable"), { name }));
+    await render(<SignInRedesign />);
+    await fireEvent.press(screen.getByTestId("login-passkey-button"));
+    expect(screen.getByTestId("login-email-input")).toBeTruthy();
+    expect(screen.getByTestId("security-check")).toBeTruthy();
+    expect(disabled()).toBe(true);
+    expect(mockAuth.login).not.toHaveBeenCalled();
+  });
+
+  test("blocked storage cannot prevent sign-in", async () => {
+    supportedBrowser();
+    browser.localStorage = { getItem() { throw Error("blocked"); }, setItem() { throw Error("blocked"); } };
+    preferPasskey(true);
+    await fill();
+    expect(disabled()).toBe(true);
+    expect(screen.getByTestId("login-passkey-button")).toBeTruthy();
   });
 
   test("the web waits for the token: the button is off and Enter does nothing, until it arrives", async () => {

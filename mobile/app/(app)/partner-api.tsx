@@ -13,9 +13,12 @@ import { useMemo } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
-import AdminPartnerApiScreen from "@/src/components/AdminPartnerApiScreen";
+import { deferScreen } from "@/src/features/admin-shell/deferScreen";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { spacing, fonts } from "@/src/theme";
+
+// A static import here would put the panel back in every web launch.
+const AdminPartnerApiScreen = deferScreen(() => import("@/src/components/AdminPartnerApiScreen").then(module => module.default));
 
 export default function PartnerApiRoute() {
   const colors = useThemeColors();

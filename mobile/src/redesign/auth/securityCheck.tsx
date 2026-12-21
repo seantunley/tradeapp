@@ -34,7 +34,7 @@ function SlowCheck({ login }: { login: boolean }) {
   );
 }
 
-export function useSecurityCheck(action: SecurityCheckAction) {
+export function useSecurityCheck(action: SecurityCheckAction, active = true) {
   const siteKey = process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY || "";
   const required = Platform.OS === "web" && !!siteKey;
   const [token, setToken] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export function useSecurityCheck(action: SecurityCheckAction) {
   const [problem, setProblem] = useState<string | null>(null);
   const [asked, setAsked] = useState(false); // its box is on screen, waiting for a click
   const [slow, setSlow] = useState(false);
-  const waiting = required && !token && !problem && !asked;
+  const waiting = active && required && !token && !problem && !asked;
   useEffect(() => {
     if (!waiting) return;
     const t = setTimeout(() => setSlow(true), SLOW_MS);
@@ -62,10 +62,10 @@ export function useSecurityCheck(action: SecurityCheckAction) {
   }, []);
   return useMemo(() => ({
     required,
-    ready: !required || !!token,
+    ready: active && (!required || !!token),
     headers: required && token ? { [TURNSTILE_HEADER]: token } : undefined,
     reset: required ? reset : () => undefined,
-    widget: required ? (
+    widget: active && required ? (
       <View style={[asked || slow || problem ? s.box : s.unseen, action === "login" && s.loginWidget]} testID="security-check">
         <TurnstileWidget key={round} siteKey={siteKey} action={action} theme="dark" onVerify={onVerify} onInteractive={onInteractive}
           onExpire={onExpire} onError={onError} />
@@ -73,7 +73,7 @@ export function useSecurityCheck(action: SecurityCheckAction) {
         {problem ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="security-check-error">{problem}</Text> : null}
       </View>
     ) : null,
-  }), [required, token, round, problem, asked, slow, siteKey, action, onVerify, onInteractive, onExpire, onError, reset]);
+  }), [active, required, token, round, problem, asked, slow, siteKey, action, onVerify, onInteractive, onExpire, onError, reset]);
 }
 
 const s = StyleSheet.create({

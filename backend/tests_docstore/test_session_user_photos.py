@@ -129,27 +129,32 @@ def test_compact_login_restore_and_renewal_read_only_the_profile_data_needed(mon
                                                            "referral_code": "DEALER"}})
         await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": True, "private_note": "hidden"}})
         locked, homes = [], []
-        real_user, real_home = db.users.find_locked, db.dealerships.find_one
+        real_user, real_account = db.users.find_locked, core_auth._account_snapshot
 
         async def lock_user(*args, **kwargs):
             rows = await real_user(*args, **kwargs)
             locked.extend(rows)
             return rows
 
-        async def home(*args, **kwargs):
-            row = await real_home(*args, **kwargs)
-            if args and args[0] == {"id": "DA"}:
-                homes.append(row)
-            return row
+        async def account(*args, **kwargs):
+            user, home, family = await real_account(*args, **kwargs)
+            assert not set(PHOTOS) & user.keys()
+            homes.append(home)
+            return user, home, family
+
+        async def unexpected_home(*args, **kwargs):
+            raise AssertionError("Restore read the dealership twice")
 
         monkeypatch.setattr(db.users, "find_locked", lock_user)
-        monkeypatch.setattr(db.dealerships, "find_one", home)
+        monkeypatch.setattr(core_auth, "_account_snapshot", account)
         signed = await api.post("/api/auth/login?startup=1", json={"email": "a@example.com", "password": GOOD})
         assert signed.status_code == 200
         headers = auth(signed.json()["token"])
         assert any(row.get("id") == "ua" and not set(PHOTOS) & row.keys() for row in locked)
         homes.clear()
-        restored = await api.get("/api/auth/me?startup=1", headers=headers)
+        with monkeypatch.context() as guard:
+            guard.setattr(db.dealerships, "find_one", unexpected_home)
+            restored = await api.get("/api/auth/me?startup=1", headers=headers)
         assert restored.status_code == 200
         assert restored.json()["user"] == signed.json()["user"]
         assert len(homes) == 1 and homes[0]["id"] == "DA" and set(homes[0]) <= set(core_auth.SESSION_DEALER)

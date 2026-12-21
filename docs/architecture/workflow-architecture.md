@@ -691,6 +691,26 @@ First visits mark the Waiting baseline once. Following pages preserve it. New wo
 
 The [dealer selector](../../backend/core/vehicle_page.py) counts records matching the dealership scope, search and timeframe before applying the selected outcome. A declined valuation with no decision still belongs to In Progress and Check valuation. Retracted originals stay out of both lists. A pending vehicle remains in My Valuations regardless of age. Priced and declined vehicles leave that list after their archive deadline, including any relist extension. History retains archived cars. The [route](../../backend/routes/submissions.py) rechecks scope for the selected IDs and resolves legacy registrations using the same rules as My Valuations.
 
+## Read and display performance (#1444)
+
+My Evaluations retains dealer scope on both reads. The first detail page and admin queue snapshot can now each use one statement for string dates and IDs. Later pages still honour offsets. Classification and the lookahead row determine counts and truncation as before.
+
+Direct links start fetching screen code during session resolution. Worklist and cover queries still originate from mounted, scoped screens. No early request submits or changes a cover.
+
+## Phone list navigation (#1444)
+
+My Valuations and History keep their search and page controls inside the scrolling list. Deal Outcomes keeps the full selected bucket available as cards mount and unmount. Selecting a card still opens the vehicle by ID.
+
+## Loading and response times (#1444)
+
+[Home totals](../../backend/services/home_analytics.py) use only authorised vehicle IDs to narrow offer placement and revision scans. Legacy values take the document path. Give Cover batches one dealership’s view markers with card metadata after eligibility checks. A combined dealership view still uses the existing user and dealership filters.
+
+## Give Cover lists (#1444)
+
+[Card assembly](../../backend/routes/cover.py) reads the selected vehicles, own offers and declines, applicable views, seller provinces, report presence and standing counts in one statement for ordinary rows. It rechecks deal state and scope. A saved vehicle can be Waiting, Given or Declined. Each returned vehicle must still qualify for one of these groups. The same visit lock and audited update handle simultaneous opens.
+
+Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
+
 ## Ownership service hours (#1449, in review)
 
 Vehicle reports can arrive before their ownership section. The initial delivery unlocks the available report. Ownership can appear later from either request. For VIN purchases the same stored service start drives list status, detail, PDF access and duplicate checks. A populated result can release either wait early. See the [service calendar and checks](../modules/ownership-hours.md).

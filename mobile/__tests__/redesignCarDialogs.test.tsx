@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
 let mockVm: Record<string, any> = {};
 let mockUser: Record<string, unknown> = { id: "u1", role: "dealer" };
@@ -215,6 +215,35 @@ describe("no empty block between photos (#943)", () => {
     expect(showing()).toEqual([C]);
     await view.rerender(at(D));
     expect(showing()).toEqual([D]);
+  });
+
+  it("prioritises the selected browser image and keeps its neighbour mounted through a step", async () => {
+    const os = Object.getOwnPropertyDescriptor(Platform, "OS")!;
+    const doc = Object.getOwnPropertyDescriptor(globalThis, "document");
+    try {
+      Object.defineProperty(Platform, "OS", { configurable: true, value: "web" });
+      Object.defineProperty(globalThis, "document", { configurable: true, value: {} });
+      const loaded = jest.fn();
+      const stage = (photo: string) => <PhotoStage photos={[A, B]} photo={photo} next={B} label="Car" onLoad={loaded} />;
+      const view = await render(stage(A));
+      const image = (src: string) => screen.container.queryAll((n: any) => n.props.src === src)[0]!;
+      const next = image(B);
+      expect(image(A).props.fetchPriority).toBe("high");
+      expect(next.props.fetchPriority).toBe("low");
+      await fireEvent(image(A), "load", { currentTarget: { naturalWidth: 800, naturalHeight: 600 } });
+      expect(loaded).toHaveBeenCalledWith(A, 800, 600);
+      await view.rerender(stage(B));
+      expect(image(B)).toBe(next);
+      expect(image(B).props.fetchPriority).toBe("high");
+      expect(image(A).props["aria-hidden"]).toBe(false);
+      await fireEvent(next, "load", { currentTarget: { naturalWidth: 600, naturalHeight: 400 } });
+      expect(image(A).props["aria-hidden"]).toBe(true);
+      expect(image(B).props["aria-hidden"]).toBe(false);
+    } finally {
+      Object.defineProperty(Platform, "OS", os);
+      if (doc) Object.defineProperty(globalThis, "document", doc);
+      else Reflect.deleteProperty(globalThis, "document");
+    }
   });
 
   it("passes decoded dimensions to the gallery without an extra lookup", async () => {

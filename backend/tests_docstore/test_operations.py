@@ -160,18 +160,33 @@ def test_live_snapshot_starts_independent_probes_together(monkeypatch):
     import asyncio
 
     async def run():
-        started = asyncio.Event()
+        from core import recovery_status
+        from routes import operations_thresholds
+        from fastapi import Response
 
-        async def database():
-            await asyncio.wait_for(started.wait(), timeout=1)
-            return {"status": "failed"}
+        started = set()
+        ready = asyncio.Event()
 
-        async def providers():
-            started.set()
-            return []
+        def probe(name, reading):
+            async def read():
+                started.add(name)
+                if len(started) == 5:
+                    ready.set()
+                await asyncio.wait_for(ready.wait(), timeout=1)
+                if name == "shared":
+                    raise TimeoutError()
+                return reading
+            return read
 
-        monkeypatch.setattr(operations, "database_probe", database)
-        monkeypatch.setattr(operations, "provider_health", providers)
-        await operations.collect()
+        monkeypatch.setattr(operations_thresholds, "effective", probe("thresholds", (operations_thresholds.merged(None), {})))
+        monkeypatch.setattr(operations, "database_probe", probe("db", {"status": "failed"}))
+        monkeypatch.setattr(operations, "provider_health", probe("providers", []))
+        monkeypatch.setattr(recovery_status, "configured", lambda: True)
+        monkeypatch.setattr(recovery_status, "reading", probe("backup", {"id": "backups", "status": "unknown"}))
+        monkeypatch.setattr(operations.store, "read", probe("shared", None))
+        result = await operations.snapshot(Response(), {"security_operator": True})
+        assert result["shared_status"] == "failed"
+        assert result["controls"]["can_acknowledge"] is False
+        assert result["services"][-1]["id"] == "backups"
 
     asyncio.run(run())

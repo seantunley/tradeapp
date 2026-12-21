@@ -484,6 +484,10 @@ Market searches now treat a matching three-digit model number ("E 220d", "320i")
 
 Update the API and market worker together. No switch, migration or cache flush is needed. Older results lack thumbnail links until a successful refresh replaces them. Redis results expire after 30 minutes and saved comparisons stop serving after six hours. Reopen a freshly fetched detailed comparison to verify the image. Rolling back either reader or writer can restore the placeholder.
 
+## Report rendering capacity (#1444)
+
+[Vehicle tiles](../../backend/pdf_valuation/vehicle.py) use at most two concurrent tasks per report, capped by the existing report pool size from STORED_DOCUMENTS_MAX_BUILDS. The existing pending limit still applies. A single worker processes one tile at a time. No new setting is required.
+
 ## Ownership service hours (#1449, in review)
 
 The `ownership-service-calendar` setting in `operations_settings` defaults to Monday through Friday 08:00–17:00 and Saturday 08:00–13:00 SAST. Sunday starts closed. Operators can close individual dates and set each weekly window to closed or at least 30 minutes. Keep at least one weekly window open. Changes are revisioned and audited. See the [service calendar and checks](../modules/ownership-hours.md).

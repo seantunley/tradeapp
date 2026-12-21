@@ -84,6 +84,17 @@ const cols = (onAct: (id: string) => void, extra?: (r: Row) => React.ReactNode):
 const rows = (...ids: string[]) => ids.map((id) => ({ id }));
 
 describe("DTable keyboard and clicks", () => {
+  it("only renders the two affected rows when focus moves in a long table", async () => {
+    const renderValue = jest.fn((r: { id: string }) => r.id);
+    const cars = rows(...Array.from({ length: 100 }, (_, i) => String(i)));
+    await show(<DTable label="Cars" testID="cars" rows={cars} rowKey={r => r.id}
+      columns={[{ key: "id", label: "Car", render: renderValue }]} />);
+    await act(() => { byId("cars-row-0").focus(); });
+    renderValue.mockClear();
+    await press(byId("cars-row-0"), "ArrowDown");
+    expect(selected("cars")).toEqual(["1"]);
+    expect(renderValue.mock.calls.map(([row]) => row.id)).toEqual(["0", "1"]);
+  });
   it("is one Tab stop, and J/K move the focus and the selection between its own rows only", async () => {
     const open = jest.fn();
     await show(<>

@@ -183,7 +183,7 @@ sequenceDiagram
  U->>A: Verify factor or enroll
  A->>D: Consume challenge and validate epoch
  end
- A-->>U: Bearer or HttpOnly cookie with reference
+ A-->>U: Bearer or selected HttpOnly cookies
  U->>A: Authorized API request
  A->>D: Resolve current user, session and tenancy
 ```
@@ -486,7 +486,7 @@ A shared credential lookup expires at the next microtask and is fenced by sessio
 
 ## Session checks during a burst (#1302)
 
-Same-family read misses on one event loop can share a recent live check within the existing five-second validity window. The user and idle deadline must still match. A local invalidation fences older in-flight cache writes. Writes and checks inside a transaction read fresh state. The change does not lengthen sessions or remove password, passkey or second-factor checks.
+Concurrent identical reads may join an in-flight check. Completed checks are discarded. Writes and transactional checks read fresh state.
 
 ## Cross-process request limits (#1304)
 
@@ -496,9 +496,43 @@ In shared mode the database confirms the session family on each protected read. 
 
 The [client](../../mobile/src/api.ts) and [session middleware](../../backend/core/auth.py) recognise the exact POST paths `/api/vehicle-page`, `/api/recon/estimate` and `/api/recon/status` as reads for write tracking and acting scope. A manager browsing all dealerships keeps that scope when a specific record was open. The [handler](../../backend/routes/submissions.py) requires a dealer session, resolves visible dealerships on the server and reuses the personal fallback for legacy records. Neither scope nor IDs come from the request body. Search terms remain in the body, outside URL and query logs. The read uses bound parameters, an allowlisted sort and the regular generation checks. Both local and shared limits charge each page against the account’s list budget. The older GET routes retain their previous contracts.
 
+## Read and display performance (#1444)
+
+Restricted users are read in ID order through a bounded text cursor. The restricted and locked totals are still counted separately over their full predicates. Display caps do not affect enforcement.
+
+Each request reads fresh user and home dealership status through one connection. Account refusal, password checks and session family validation remain in force. A photo cache validator grants no access by itself.
+
+Login reserves capacity with a conditional insert after both advisory locks. The limits use a fresh snapshot and count pending attempts. A refused attempt writes nothing. Successful reservations still participate in audit rollback. The initial account snapshot can refuse a suspended dealership. Issuance still locks and verifies the account and dealership, then the route checks again before returning a session.
+
+## Replay time boundaries (#1444)
+
+The Security NOC builds temporary indexes over the events already visible to the operator. Every seek truncates each lookup at the selected time, including related cases and account activity. No additional events are requested or persisted.
+
+## Shared session checks (#1444)
+
+In shared mode the account, home dealership and session family are read together. The family must still belong to the user, remain unrevoked and meet its idle deadline on every request. Ambiguous legacy identifiers fall back to ordinary reads. No shared-mode live answer is cached. Local revocation and transaction checks continue to apply.
+
+## Sign-in and session restore (#1444)
+
+[Session access](../../backend/core/session_access.py) limits the access proof to five minutes for password-only dealers and two minutes otherwise, capped by the original idle deadline. Refresh proofs work only for access exchange, rotation and logout. Exchange preserves authentication age. Each protected request still checks account, generation and family. The locked sign-in transaction must persist `auth.login` before issuing credentials. Removing another device requires recent authentication and a second factor for privileged accounts. A failed `auth.device_signed_out` write rolls back revocation.
+
+## Loading and response times (#1444)
+
+For a signed or bearer vehicle photo, [the account read](../../backend/core/auth.py) can include one matching public WebP descriptor and the vehicle access fields. Neither grants permission. The request still checks a live family, account, tenancy and vehicle access before delivery or revalidation. The fast path excludes private positions, raw-only rows and mismatched keys. No cross-request grant or decision is retained.
+
+## Rechecking page and media access (#1444)
+
+[Live page reuse](../../backend/core/cover_pages.py) stores a limited set of candidate IDs, totals and public facets. The key includes the full query and bound arguments, including the agent and scope. All card requests recheck current rows. A [gallery projection](../../backend/core/photo_store.py) can return display descriptors within a dealer’s account read. The route verifies the acting dealership and vehicle access before signing. Session revocation, visit recording, audit sealing and private photo restrictions remain in force.
+
+A repeat request hint is bound to the database handle and a digest of the path, query string, bearer credential and acting dealership. It retains a bounded SELECT, its parameters and display facts limited to province labels, standing counts and report presence IDs. These facts require a matching database snapshot at both capture and reuse. The server reads vehicles, offers, declines and applicable view markers again on each hit. Each use still verifies the token, account, family when present, current scope, request budget, poll version and full statement with arguments. A changed snapshot or expired visibility window forces fresh selection. The response still passes the live membership and field checks. No credential, rendered card, permission or signed link is retained in the hint.
+
 ## Ownership service hours (#1449, in review)
 
 Reading aggregate queue data requires an administrator. Calendar writes require a recently authenticated security operator whose permissions are confirmed again inside the transaction. The audit records both schedules, revision and reason. The dealer preference permits push alerts only. An alert route grants no additional report access. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Work in progress (#1444)
+
+New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.
 
 ## Revision history
 

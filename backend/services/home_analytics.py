@@ -9,6 +9,7 @@ from time import monotonic
 import docstore
 from anyio.lowlevel import RunVar
 from core import scale_store
+from core.read_pair import loop_lock, read_pair
 from core.config import MAX_FEED_DAYS
 from core.cover_activity import PROJECTION
 from core.cover_versions import cover_time, latest_revision, valid_cover_price
@@ -26,39 +27,6 @@ COVER_LIMIT = 25000
 MAKE_LIMIT = 50000
 _make_cache = {}
 _make_lock: RunVar[asyncio.Lock] = RunVar("home-make-lock")
-_overlap: RunVar[asyncio.Lock] = RunVar("home-read-overlap")
-
-
-def _lock(slot):
-    try:
-        return slot.get()
-    except LookupError:
-        lock = asyncio.Lock()
-        slot.set(lock)
-        return lock
-
-
-async def home_reads(db, first, second):
-    """Overlap two independent Home reads only with warm capacity. Never queue for the extra slot.
-
-    One additional read at most across Home and the activity feed per event loop. A transaction
-    owns one connection, so the two queries must always run sequentially there.
-    """
-    lock = _lock(_overlap)
-    if docstore._TX_CONN.get() is not None:
-        return await first(), await second()
-    pool = await db.client._pool.get()
-    if lock.locked() or pool.get_idle_size() < 2:
-        return await first(), await second()
-    async with lock:
-        other = asyncio.create_task(second())
-        try:
-            return await first(), await other
-        finally:
-            # Drain the other read if its sibling fails or the caller disconnects.
-            if not other.done():
-                other.cancel()
-            await asyncio.gather(other, return_exceptions=True)
 
 
 def _window(start, stop):
@@ -103,8 +71,51 @@ async def _makes(db, start, stop):
     # connection while holding an enclosing transaction.
     if docstore._TX_CONN.get() is not None:
         return await _read_makes(db, start, stop)
-    async with _lock(_make_lock):
+    async with loop_lock(_make_lock):
         return await _read_makes(db, start, stop)
+
+
+async def _make_rows(db, window):
+    """Group repeated make/time pairs only. Python retains the exact SAST,
+    case folding, first spelling, and count limits, including legacy inputs."""
+    match = {**ELIGIBLE, "seeking_cover": True, "$or": [
+        {"created_at": window}, {"created_at": None, "submitted_at": window}]}
+    cars = db.submissions
+    if isinstance(cars, docstore.Collection):
+        pool = await cars._conn_pool()
+        args = [window["$gte"], window["$lt"], MAKE_LIMIT + 1]
+        whole = docstore._read_whole_sql(cars._flags_tbl, args)
+        sql = f"""
+            WITH candidates AS (
+                SELECT seq, doc->>'make_name' COLLATE "C" AS make,
+                       coalesce(doc->>'created_at', doc->>'submitted_at') COLLATE "C" AS stamp,
+                       ({whole} OR jsonb_typeof(doc->'make_name') NOT IN ('string', 'null')
+                         OR jsonb_typeof(doc->'created_at') = 'array'
+                         OR jsonb_typeof(doc->'submitted_at') = 'array'
+                         OR jsonb_typeof(doc->'seeking_cover') = 'array'
+                         OR jsonb_typeof(doc->'retracted') = 'array'
+                         OR jsonb_typeof(doc->'status') = 'array') AS unusual
+                  FROM {cars._tbl}
+                 WHERE (doc->'seeking_cover' = 'true'::jsonb OR jsonb_typeof(doc->'seeking_cover') = 'array')
+                   AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
+                   AND ((doc->'status') IS DISTINCT FROM '"draft"'::jsonb OR {docstore.NUL_ROWS})
+                   AND ({docstore.NUL_ROWS} OR jsonb_typeof(doc->'created_at') = 'array'
+                        OR jsonb_typeof(doc->'submitted_at') = 'array'
+                        OR ((jsonb_typeof(doc->'created_at') = 'string' OR
+                            (doc->>'created_at' IS NULL AND jsonb_typeof(doc->'submitted_at') = 'string'))
+                            AND coalesce(doc->>'created_at',doc->>'submitted_at') COLLATE "C" >= $1
+                            AND coalesce(doc->>'created_at',doc->>'submitted_at') COLLATE "C" < $2))
+                 LIMIT $3
+            )
+            SELECT make, stamp, count(*) AS n, bool_or(unusual) AS unusual
+              FROM candidates GROUP BY make, stamp ORDER BY min(seq)"""
+        async with docstore._acquire(pool) as conn:
+            pairs = await conn.fetch(sql, *args)
+        if not any(p["unusual"] for p in pairs):
+            return sum(p["n"] for p in pairs), ((p["make"], p["stamp"], p["n"]) for p in pairs)
+    rows = await cars.find(match, {"_id": 0, "make_name": 1, "created_at": 1,
+                                  "submitted_at": 1}).limit(MAKE_LIMIT + 1).to_list(MAKE_LIMIT + 1)
+    return len(rows), ((r.get("make_name"), r.get("created_at") or r.get("submitted_at"), 1) for r in rows)
 
 
 async def _read_makes(db, start, stop):
@@ -114,25 +125,23 @@ async def _read_makes(db, start, stop):
     if cached and cached[0] > monotonic():
         return cached[1]
     window = _window(start, stop)
-    rows = await db.submissions.find({**ELIGIBLE, "seeking_cover": True, "$or": [
-        {"created_at": window}, {"created_at": None, "submitted_at": window}]},
-        {"_id": 0, "make_name": 1, "created_at": 1, "submitted_at": 1}).limit(MAKE_LIMIT + 1).to_list(MAKE_LIMIT + 1)
-    if len(rows) > MAKE_LIMIT:
+    total, rows = await _make_rows(db, window)
+    if total > MAKE_LIMIT:
         # Keep the same bounded lifetime for an unavailable ranking. A burst of
         # sign-ins should not each read the same 50,001 rows.
         _make_cache.clear()
         _make_cache[key] = (monotonic() + 120, None)
         return None
     names, counts = {}, Counter()
-    for i, row in enumerate(rows):
+    for i, (make, stamp, n) in enumerate(rows):
         if i and i % 512 == 0:
             # A cold leaderboard can cover 50,000 cars on the single API event loop.
             await asyncio.sleep(0)
-        at = _listed(row)
-        name = " ".join(str(row.get("make_name") or "").split())
+        at = in_sast(stamp)
+        name = " ".join(str(make or "").split())
         if name and at and start <= at < stop:
             folded = name.casefold()
-            counts[folded] += 1
+            counts[folded] += n
             names.setdefault(folded, name)
     result = [{"name": names[k], "count": counts[k]} for k in sorted(counts, key=lambda k: (-counts[k], k))[:5]]
     _make_cache.clear()
@@ -313,6 +322,62 @@ async def owner_totals(db, scope, now):
     return result, list(dict.fromkeys(ids))
 
 
+async def _scope_offers(db, ids, remaining, *, updated=None):
+    """Match only the authorised cars. A subquery lets PostgreSQL hash the ID set
+    instead of comparing every offer against thousands of strings. Preserve the
+    insertion order for capped revision details and the lossless legacy reader.
+    """
+    offers = db.cover_offers
+    match = {"submission_id": {"$in": ids}}
+    if updated:
+        match["updated_at"] = updated
+    projection = {**PROJECTION, "submission_id": 1} if updated else {"_id": 0, "submission_id": 1, "created_at": 1}
+
+    async def ordinary():
+        return await offers.find(match, projection).limit(remaining + 1).to_list(remaining + 1)
+
+    if not isinstance(offers, docstore.Collection) or not all(isinstance(i, str) and "\x00" not in i for i in ids):
+        return await ordinary()
+    pool = await offers._conn_pool()
+    args = [ids, remaining + 1]
+    extra = ""
+    if updated:
+        args.extend((updated["$gte"], updated["$lt"]))
+        extra = f"""AND (jsonb_typeof(doc->'updated_at') = 'array' OR
+                      (jsonb_typeof(doc->'updated_at') = 'string' AND
+                       ({docstore.NUL_ROWS} OR
+                        (doc->>'updated_at' COLLATE "C" >= $3 AND doc->>'updated_at' COLLATE "C" < $4))))"""
+        data = docstore._read_col(projection, match, None, args, offers._flags_tbl)
+    else:
+        data = "CASE WHEN jsonb_typeof(doc->'created_at') = 'string' THEN doc->>'created_at' END AS stamp"
+    sql = f"""
+        SELECT doc->>'submission_id' AS sid,
+               (jsonb_typeof(doc->'submission_id') <> 'string' OR {docstore.NUL_ROWS}) AS unusual, {data}
+          FROM {offers._tbl}
+         WHERE ((doc->>'submission_id' COLLATE "C" IN (SELECT unnest($1::text[]))
+                 AND jsonb_typeof(doc->'submission_id') = 'string')
+                OR (jsonb_typeof(doc->'submission_id') = 'array' AND (doc->'submission_id') ?| $1))
+           {extra}
+         ORDER BY seq + 0 LIMIT $2"""
+    async with docstore._acquire(pool) as conn:
+        rows = await conn.fetch(sql, *args)
+    allowed = set(ids)
+    if any(row["unusual"] or row["sid"] not in allowed for row in rows):
+        return await ordinary()
+    if not updated:
+        return [{"submission_id": r["sid"], "created_at": r["stamp"]} for r in rows]
+    out = []
+    check = docstore._for_recheck(match)
+    for i, row in enumerate(rows):
+        if i and i % 128 == 0:
+            await asyncio.sleep(0)
+        doc = docstore._load(row["raw"])
+        if not docstore._match(doc, check):
+            return await ordinary()
+        out.append(docstore._project(doc, projection))
+    return out
+
+
 async def _compute(db, scope, now, offset, *, expanded=False):
     car_limit = CAR_LIMIT
     offer_limit = 50000 if expanded else COVER_LIMIT
@@ -331,7 +396,7 @@ async def _compute(db, scope, now, offset, *, expanded=False):
     async def read_cars():
         return await _metric_cars(db, {"$and": [scope, ELIGIBLE, {"$or": candidates}]}, car_limit + 1)
 
-    cars, makes = await home_reads(db, read_cars, lambda: _makes(db, today.replace(day=1), now + timedelta(microseconds=1)))
+    cars, makes = await read_pair(db, read_cars, lambda: _makes(db, today.replace(day=1), now + timedelta(microseconds=1)))
     cars = [car for car in cars if car.get("id")]
     result = {"day": today.date().isoformat(), "month": selected[0].strftime("%Y-%m"), "makes": makes}
     if len(cars) > car_limit:
@@ -349,8 +414,7 @@ async def _compute(db, scope, now, offset, *, expanded=False):
     remaining = offer_limit
     # Bound the size of each IN predicate and keep the guard across the entire scope.
     for pos in range(0, len(ids), 5000):
-        rows = await db.cover_offers.find({"submission_id": {"$in": ids[pos:pos + 5000]}},
-            {"_id": 0, "submission_id": 1, "created_at": 1}).limit(remaining + 1).to_list(remaining + 1)
+        rows = await _scope_offers(db, ids[pos:pos + 5000], remaining)
         remaining -= len(rows)
         if remaining < 0:
             return {**result, "partial": True}
@@ -365,8 +429,7 @@ async def _compute(db, scope, now, offset, *, expanded=False):
               and today - timedelta(days=feed_days(car)) <= at <= now]
     remaining = COVER_LIMIT
     for pos in range(0, len(recent), 5000):
-        rows = await db.cover_offers.find({"submission_id": {"$in": recent[pos:pos + 5000]}, "updated_at": _window(today, now)},
-            {**PROJECTION, "submission_id": 1}).limit(remaining + 1).to_list(remaining + 1)
+        rows = await _scope_offers(db, recent[pos:pos + 5000], remaining, updated=_window(today, now))
         for i, row in enumerate(rows[:remaining]):
             if i and i % 128 == 0:
                 await asyncio.sleep(0)  # each revision can contain up to 50 versions

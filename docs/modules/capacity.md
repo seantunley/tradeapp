@@ -103,6 +103,8 @@ Shared versions stay stable across minute boundaries. Failed publishes retry wit
 
 The listener starts on the first stream and stops when the last one closes. It subscribes before the initial read. Redis publishes hashed scope keys in the same transaction as the new revisions. Every subscriber checks its current scope and reads authoritative versions. If the listener fails, streams close and visible clients poll until they reconnect. The 25-second snapshot also repairs a missed notification.
 
+Single-instance version polls use zero SQL reads with a current profile, verified family deadline and the standard change hook. A revoked family receives no version. A missing hook or missing deadline requires a family read. Live streams and shared instances still check the database.
+
 Warm loopback comparisons with PostgreSQL 16.2 and Redis 6.2.14. Synthetic authenticated requests used the actual handlers in a small ASGI harness with gzip, excluding unrelated middleware, public network and devices. Medians over five runs with 180 cars, 60 per tab, generated 160×120 JPEGs and three parallel list requests. Poll medians use 20 samples. Bytes are encoded response bodies.
 
 | Path | ms | Bytes | SQL reads | Redis MGET |
@@ -145,6 +147,10 @@ On 18 December 2026 a cache-only certificate file overrode public HTTPS trust fo
 
 Each authorised Cover Certificate download is one render admitted through the existing bounded stored-document build queue, without inserting a persisted PDF version. Repeated downloads reuse the display media cache but not a personal PDF. The successful dealer latency test exercises an eligible cover and a separate Waiting vehicle; its existing budget is unchanged. Measure render admission, execution and download latency before expanding concurrent use; overload returns the existing busy response.
 
+## Session restore capacity (#1444)
+
+Measure a returning visit separately from password and passkey verification. The client coalesces concurrent access requests for the selected session. Startup exchanges include the account and idle deadline in one response. PostgreSQL remains on the authorization path for revocation. Shared Redis can reject spent challenges early, and a cache timeout falls back to database consumption. Count exchanges separately from activity renewals when sizing API capacity.
+
 ## Capacity signals
 
 The security operator's endpoint timing request with `market_timings=true` includes declared SQL slots, per-process media counts and, with shared storage, worker presence and market reservations. Workers announce every ten seconds with a thirty-second expiry. A reservation can linger until the next admission or expiry after a crash. Presence measures event-loop activity. Cross-check completed searches, aged outbox rows and failed jobs. Readiness uses an expiring write. On store failure, protected requests can return 503 and shared listings degrade to the site link. Never let an additional API use a fresh local budget.
@@ -164,6 +170,12 @@ TEST_MARKET_HOP_MS=500 python -m pytest -q -s tests_docstore/test_market_queue.p
 The tests require the existing submission-id index for the analysed sample, two consecutive bounded ID pages over 20,000 cars, and lossless membership across 40,000 offers. The queue check admits 200 distinct queries from separate identities with one simulated site, refuses overflow, requires all 200 results, checks the number of hops and caps simultaneous reads at two. At half a second per hop the theoretical floor for this unusually concentrated batch is 50 seconds. Adding API replicas cannot remove this floor. Prefer a licensed bulk feed or scheduled authorised refresh of common keys if measured demand exceeds the source allowance.
 
 Before rollout measure cold and warm p50/p95/p99 at device, edge, API and database separately. Test 200 daily sessions and 200 concurrent requests separately. Include group changes, logout on another node, in-flight cancellation, worker loss, store failover, a cold Trust Report and an unchanged report, browser and installed app. Check for cross-account exposure, duplicate sends, chargeable calls, slow queries, pool waits and incomplete cards. Compare the same region, release, population and traffic mix. Synthetic results exclude network, authentication and real site variability.
+
+## Give Cover page limits (#1444)
+
+Each event loop retains at most 128 [live page ranges](../../backend/core/cover_pages.py) with a maximum encoded result of 64 KiB each for up to 15 seconds. Reuse requires the same database handle, database, role, primary start time, timezone and visibility snapshot. Transactions and replicas bypass reuse. A feed deadline, midnight or the dashboard due boundary can end reuse sooner. Even unrelated commits can force fresh selection. Size capacity for cold reads during sustained writes.
+
+Declined, Saved and Given share the bounded page index. Standing covers can outlive their feed and use the later of the priced archive and relisting deadlines. A pending standing deal has no archive boundary. The dashboard Given preview and full cover history keep their existing readers. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
 
 ## Rollback
 

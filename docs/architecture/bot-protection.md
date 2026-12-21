@@ -188,6 +188,10 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 The web check still runs before reservation and bcrypt. On a direct password login, the pending reservation counts until the final eligibility check. A successful request removes its own reservation and completed failures in one statement. If issuance fails, the handler withdraws its reservation and keeps earlier failures. MFA and hash upgrades release the reservation before their extra work. No verification token or decision is reused.
 
+## Concurrent password attempts (#1444)
+
+After taking the account lock and then the IP lock, admission uses a separate PostgreSQL statement so it sees the preceding holder's committed reservations. The statement counts both buckets over the existing time window and inserts one pending row only if both have capacity. A refused request returns 429 before password verification. An admitted row and its audit entry commit together. The final dealership check and successful cleanup reuse one connection after issuance. If the check fails, earlier failed attempts still count.
+
 ## Password reset request and its event (#326)
 
 `POST /api/auth/forgot-password` writes the reset link and its `auth.password_reset_requested` event in one transaction. The rate limit, the generic answer and the email step are unchanged.
@@ -213,6 +217,18 @@ Shared mode applies minute counters and hourly read budgets atomically by authen
 ## Sign-in answer: passkey offer flag (#1308)
 
 A successful sign-in answer now also carries `passkey_offer` (true after the account's full sign-in, false after a test account skipped its code or after a passkey sign-in). It is computed after every check on this page has passed and changes none of them: the security check, the attempt limits and the lock still run before a session is issued, and a refused or limited sign-in carries no flag. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
+
+## Verification connections (#1444)
+
+Each serving API loop prepares one HTTP client for Cloudflare siteverify. It allows eight idle connections for up to 30 seconds, refuses cookies and closes during shutdown. Each submitted challenge is verified separately with the same timeout, action and hostname checks. No result is cached or retried.
+
+## Cloudflare navigation hints (#1444)
+
+For a web release configured with a public site key, the sign-in and forgot-password shell responses advertise the same Cloudflare script that the form requests. The browser may fetch the script earlier. The form still controls execution and requests its own challenge. No token, validation response or widget state is preloaded.
+
+## Sign-in and session restore (#1444)
+
+A passkey preference never submits a challenge automatically. Password fallback retains bot protection. Passkey prompts consume admission budget at creation. Redis can reject a spent challenge early. PostgreSQL consumption remains mandatory for success.
 
 ## Revision history
 

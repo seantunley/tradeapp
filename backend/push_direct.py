@@ -41,7 +41,7 @@ def _secret_hash(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
-async def register(db, *, user_id: str, platform: str, device_token: str) -> str:
+async def register(db, *, user_id: str, platform: str, device_token: str, session_handle: str | None = None) -> str:
     """One row per device; a device that signs in as another user moves to that user. Returns a new device secret
     (only its hash is stored): with it the device can release itself later without a session, e.g. after logging
     out while offline with a session that has since expired (#37 RR-7)."""
@@ -49,7 +49,7 @@ async def register(db, *, user_id: str, platform: str, device_token: str) -> str
     await db.push_tokens.update_one(
         {"device_token": device_token},
         {"$set": {"user_id": user_id, "platform": platform, "updated_at": datetime.now(timezone.utc).isoformat(),
-                  "secret_hash": _secret_hash(secret)},
+                  "secret_hash": _secret_hash(secret), "session_handle": session_handle},
          "$setOnInsert": {"created_at": datetime.now(timezone.utc).isoformat()}},
         upsert=True,
     )

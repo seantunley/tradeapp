@@ -572,9 +572,33 @@ Since #1441 the Redis client library is `redis` 8.2.1 (Dependabot #1429), and `a
 
 Run the owner preparation and restricted check in development for this head before merge. Verify `market_snapshots` and its observation-time index, keep the switch off during mixed deployments, deploy the compatible clients, then follow the [activation and rollback procedure](../modules/capacity.md). The performance fixtures run only on disposable CI services.
 
+## Startup and request performance (#1444)
+
+The web export runs preload-layouts.mjs before checking the scanner asset. Verify that the script URLs in index.html point to the same release as the exported Expo chunks. Deploy or roll back the complete export together.
+
+## Form verifier lifecycle (#1444)
+
+API replicas and the scheduler process initialise the Turnstile connection pool at startup when configured. The read standby skips it. No verification is sent until a form arrives. Shutdown closes the loop’s pool.
+
+## Cloudflare navigation hints (#1444)
+
+At publish time the Cloudflare web origin derives navigation hints exclusively from the new build. It accepts one 32-hex hashed Metro script per listed route, limited to 160 KiB. Older retained chunks, ambiguous names, private paths and dynamic segments cannot supply a hint. A release with no matching file falls back to ordinary router loading.
+
+## Sign-in and session restore (#1444)
+
+Deploy the compatible API before updating clients. Keep both cookie flags coordinated as described in the [transport guide](../deployment/web-session-cookie.md). Verify sign-in, reload, renewal and remote logout in two browsers before rollout.
+
 ## Ownership service hours (#1449, in review)
 
 Deploy the calendar-aware API and worker together before checking the Operations editor. The first read uses built-in hours without a settings row. In development, save a closure, confirm a stale edit fails, then restore the previous hours. Check the queue before reverting worker code because older workers may act on pending checks outside service hours. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Cover page checks (#1444)
+
+The CI serial phase runs both cover page reuse files after the parallel workers on each assigned shard. Concurrent transactions on the same cluster can correctly invalidate the visibility stamp even when the writers use unrelated tables. The tests still run once each.
+
+## Development verification (#1444)
+
+After release, sum hits and divide by reads across completed `Cover page selections` log batches for the same build and period. Each loop reports every 100 eligible candidate selections. Partial batches are lost at restart. The count excludes transactions, unindexed reads and card hydration. Compare with response times under ordinary write traffic before deciding whether to keep reuse. No development hit rate is assumed.
 
 ## Revision history
 

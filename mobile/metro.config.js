@@ -4,6 +4,17 @@ const path = require('path');
 const { FileStore } = require('metro-cache');
 
 const config = getDefaultConfig(__dirname);
+// Avoid the icon catalogue for app imports. Leave native and third-party resolution untouched.
+const resolveDefault = config.resolver.resolveRequest;
+const appRoots = ["app", "src"].map(dir => path.join(__dirname, dir) + path.sep);
+config.resolver.resolveRequest = (context, name, platform) => {
+  if (platform === "web" && name === "@expo/vector-icons" &&
+      appRoots.some(root => context.originModulePath.startsWith(root))) {
+    return { type: "sourceFile", filePath: path.join(__dirname, "scripts/web-icons.js") };
+  }
+  return (resolveDefault || context.resolveRequest)(context, name, platform);
+};
+
 // Bundle the wall's variable font locally for both Expo DOM and web.
 config.resolver.assetExts.push('woff2');
 

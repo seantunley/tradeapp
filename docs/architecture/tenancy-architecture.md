@@ -293,6 +293,16 @@ The session path still locks the home dealership and user before issuing a crede
 
 A version token conveys freshness only. Re-resolve the current user, acting branch and group predicate before serving scoped cards, a Home snapshot or a protected market result. Picture batches re-evaluate exclusions for the agent and their dealership group. Verify an account removed from a group cannot recover previous images by reusing IDs or old change tokens.
 
+## Read and display performance (#1444)
+
+The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered cursor before materialising results. Each read still uses its original tenant and role predicates. Mixed sort types use the general cursor.
+
+The shared reader derives the home dealership ID from the current user row on each request. It retains no cross-request tenant state. Existing acting-dealer checks still apply.
+
+## Sign-in and session restore (#1444)
+
+Regional users may exchange a refresh proof and manage their own devices. The selected dealership confers no authority over a colleague’s sessions. Ownership is rechecked under lock before revocation.
+
 ## Revision history
 
 | Date | Version | Change |
