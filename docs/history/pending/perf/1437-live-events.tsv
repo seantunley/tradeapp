@@ -1,0 +1,7 @@
+docs/architecture/api-architecture.md	| 2026-12-21 | {version} | Describe authenticated JSON and streaming change reads (#1437). |
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Explain foreground change delivery, retries and polling fallback (#1437). |
+docs/architecture/performance-architecture.md	| 2026-12-21 | {version} | Document idle costs and scoped Redis fanout (#1437). |
+docs/architecture/pwa-architecture.md	| 2026-12-21 | {version} | Document streaming delivery and offline recovery in installed web apps (#1437). |
+docs/architecture/security-architecture.md	| 2026-12-21 | {version} | Record session and scope checks for live updates (#1437). |
+docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | Trace a committed cover to the receiving screen (#1437). |
+docs/modules/capacity.md	| 2026-12-21 | {version} | Account for the Redis subscription and snapshot recovery (#1437). |

@@ -5,9 +5,13 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Live changes in the browser (#1437)
+
+[useChangeWatch](../../mobile/src/redesign/useChangeWatch.ts) shares one streaming fetch per visible tab across focused lists and details. It stops on hide or last unsubscribe, discards late frames after sign-in changes and reconnects on return. A four-second first-frame deadline and a 35-second silence limit detect unresponsive streams. Disconnection triggers an immediate JSON check, followed by jittered checks every four to six seconds while reconnect attempts back off. Native and unsupported clients keep their existing polling interval.
+
 ## Refreshing a vehicle already on screen (#1431–1435)
 
-[useCoverSignal](../../mobile/src/redesign/useCoverSignal.ts) subscribes to the existing shared change check while the route has focus. A return to the route or foreground requests a fresh check. The listener retains an update during a slow read and tries a transient failure at most three times on healthy ticks. The ordinary owner view pauses while desktop Cover history owns the refresh. A matching dealership version saves an offer read on the first check.
+[useCoverSignal](../../mobile/src/redesign/useCoverSignal.ts) subscribes to the existing shared change check while the route has focus. A return to the route or foreground requests a fresh check. The listener retains an update during a slow read and tries a transient failure at most three times with short delays. A busy read gets another chance after 150 ms. The ordinary owner view pauses while desktop Cover history owns the refresh. A matching dealership version saves an offer read on the first check.
 
 [Reports](../../mobile/src/redesign/vin/useVinReports.ts) checks saved summaries every 30 seconds while a pending order is visible on the focused screen, for at most 60 active checks per visit. A changed status causes an open report sheet to fetch the stored order again. These checks never submit an order.
 
