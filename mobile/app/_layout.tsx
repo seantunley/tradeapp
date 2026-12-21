@@ -7,8 +7,7 @@ import * as Linking from "expo-linking";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardProvider } from "react-native-keyboard-controller";
+import { GestureHandlerRootView, KeyboardProvider } from "@/src/components/InputControls";
 
 import { supportsNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
@@ -38,6 +37,8 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
     : path === "/submissions" ? import("./(app)/submissions")
     : path === "/history" ? import("./(app)/history")
     : path === "/cover" ? import("./(app)/cover")
+    : /^\/cover\/[^/]+$/.test(path) ? import("./(app)/cover/[id]")
+    : /^\/vehicle\/[^/]+$/.test(path) ? import("./(app)/vehicle/[id]")
     : path === "/login" ? import("./(auth)/login")
     : path === "/get-cover" ? import("./(app)/get-cover")
     : path === "/operations" ? import("./operations")
@@ -197,7 +198,7 @@ function RootNavigation() {
       pathname, params: params as Record<string, string>,
     });
     wasSignedIn.current = !!user;
-    // Warm only the selected destination, after authentication. Never mount a second screen or start its data reads.
+    // Cover session restoration and sign-ins that skipped warming. Never mount a second screen or start its data reads.
     if (Platform.OS === "web" && user?.role === "dealer" && to === HOME) {
       void import("./(app)/index").catch(() => undefined); // silent-ok: the router owns loading and displaying any error
     }

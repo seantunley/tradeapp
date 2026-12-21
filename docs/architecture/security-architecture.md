@@ -498,6 +498,8 @@ Restricted users are read in ID order through a bounded text cursor. The restric
 
 Each request reads fresh user and home dealership status through one connection. Account refusal, password checks and session family validation remain in force. A photo cache validator grants no access by itself.
 
+Login reserves capacity with a conditional insert after both advisory locks. The limits use a fresh snapshot and count pending attempts. A refused attempt writes nothing. Successful reservations still participate in audit rollback. The initial account snapshot can refuse a suspended dealership. Issuance still locks and verifies the account and dealership, then the route checks again before returning a session.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -512,6 +512,8 @@
         "mobile/src/components/DataBitsHero.tsx",
         "mobile/src/components/EditDealershipDetailsModal.tsx",
         "mobile/src/components/HapticButtons.tsx",
+        "mobile/src/components/InputControls.tsx",
+        "mobile/src/components/InputControls.web.tsx",
         "mobile/src/components/MeasuredImage.tsx",
         "mobile/src/components/MonthYearPicker.tsx",
         "mobile/src/components/OptionPicker.tsx",

@@ -1,4 +1,4 @@
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAwareScrollView } from "@/src/components/InputControls";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { VehicleDetailView } from "@/src/features/vehicle/useVehicleDetail";
 import { MobileOverlays } from "@/src/features/vehicle/mobile/MobileOverlays";

@@ -19,3 +19,4 @@ docs/architecture/notifications-architecture.md	| 2026-12-21 | {version} | The a
 docs/architecture/pwa-architecture.md	| 2026-12-21 | {version} | The exported HTML advertises up to three hashed Expo layout scripts for early download (#1444). |
 docs/architecture/reporting-architecture.md	| 2026-12-21 | {version} | Trust and vehicle report headers measure the logo once per canvas class and draw by local filename (#1444). |
 docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | The shared reader test checks checkout count, projections, filters and a subsequent deactivation (#1444). |
+docs/architecture/bot-protection.md	| 2026-12-21 | {version} | Password admission now counts both limits and conditionally reserves capacity after acquiring the locks (#1444). |

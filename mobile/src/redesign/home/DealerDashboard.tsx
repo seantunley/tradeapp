@@ -202,6 +202,13 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const showFigures = useFirstFigures(desk, !!h.error ||
     (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)),
     !!(h.earlyMine || data || (analytics.snapshot && !analytics.snapshot.partial)), h.scope);
+  useEffect(() => {
+    // Queue Home's reads first on connection-limited phones. Code only,
+    // since opening Give cover is what should record a visit.
+    if (!agent || desk) return;
+    const timer = setTimeout(() => warmDealerRoute("/cover"), 0);
+    return () => clearTimeout(timer);
+  }, [agent, desk]);
   // A dashboard full of empty cards followed by one simultaneous update still flashes.
   // Keep the app's opening mark until the first phone dashboard can paint as a unit.
   // The deadline still releases navigation if a single read stalls. Never re-enter on refresh.

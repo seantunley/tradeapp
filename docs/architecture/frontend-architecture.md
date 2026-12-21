@@ -898,6 +898,10 @@ On web, Metro resolves app imports of the icon barrel to Ionicons. Import other 
 
 Web Home loads the admin tiles and their icon set only when rendering the admin panel. Native Home retains a static import. Direct Operations and Backup links start their panel downloads only on NOC-capable displays. Screen focus and role checks still gate data access.
 
+Submitting the sign-in form starts the Home module while authentication runs. Phone Home for cover agents also starts the Give cover module. A direct vehicle link requests its route module alongside session resolution. These imports neither request protected data nor register visits. Optional warming skips data saver and 2G connections.
+
+The browser input root uses React Native Web's View, PanResponder and scroll view. The narrow admin offer page reserves scroll padding for focus. Android and iOS retain the native gesture root and keyboard controller. Keep both InputControls files on the same extension so Metro resolves the web implementation. This keeps the animation runtime in the narrow admin Home chunk, outside the shared startup scripts.
+
 ## Revision history
 
 | Date | Version | Change |

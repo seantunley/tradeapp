@@ -27,7 +27,7 @@ import asyncio
 import os
 import re
 import secrets as _pw_secrets
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, contextmanager
 from time import perf_counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -42,7 +42,7 @@ from pydantic import BaseModel, EmailStr, Field
 import docstore
 from core import business_events
 from core import login_guard, mfa, session_family, turnstile
-from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, SESSION_DEALER, WITHOUT_PHOTOS,
+from core.auth import (account_with_home, DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, SESSION_DEALER,
                        current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
@@ -121,7 +121,7 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
         email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
         attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
     with _phase("account_read"):
-        user = await db.users.find_one({"email": email}, WITHOUT_PHOTOS)
+        user, initial_home = await account_with_home({"email": email})
     with _phase("password_check"):
         try:
             async with login_guard.hashing():
@@ -162,10 +162,11 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
     # before issuance and on the locked re-read, without a duplicate lookup.
     # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
     return await issue_session(user, "password_test" if role_requires_mfa(user) else "password",
-                               startup=startup, attempt=attempt)
+                               startup=startup, attempt=attempt, initial_home=initial_home if attempt else None)
 
 
-async def check_can_sign_in(user: dict, *, for_session: bool = False) -> Optional[dict]:
+async def check_can_sign_in(user: dict, *, for_session: bool = False, initial_home: Optional[dict] = None,
+                            reader=None) -> Optional[dict]:
     """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
@@ -177,8 +178,11 @@ async def check_can_sign_in(user: dict, *, for_session: bool = False) -> Optiona
                 403,
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
-        dship = await db.dealerships.find_one({"id": user.get("dealership_id")},
-                                                SESSION_DEALER if for_session else {"_id": 0, "active": 1}) or {}
+        dship = initial_home
+        if dship is None or for_session:
+            dship = await db.dealerships.find_one({"id": user.get("dealership_id")},
+                                                  SESSION_DEALER if for_session else {"_id": 0, "active": 1},
+                                                  _reader=reader) or {}
         if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
@@ -193,7 +197,8 @@ AMR = {"password": ("pwd",), "password_test": ("pwd", "tst"), "passkey": ("hwk",
 
 async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
                         pwv: Optional[str] = None, passkey_id: Optional[str] = None,
-                        startup: bool = False, attempt: Optional[str] = None) -> dict:
+                        startup: bool = False, attempt: Optional[str] = None,
+                        initial_home: Optional[dict] = None) -> dict:
     """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
     session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
     read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
@@ -201,17 +206,24 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     import governance
     try:
         with _phase("account_status"):
-            await check_can_sign_in(user)
-        with _phase("issue"):
-            token, user = await mfa.issue_token(
-                user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
-                pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
-                amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
-                passkey_id=passkey_id, password_read=user if attempt is not None else None,
-                compact_dealer=startup)
-            dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
-        with _phase("release_attempt"):
-            await login_guard.clear_sign_in(user["email"], user["id"], attempt)
+            # An earlier suspension can refuse this attempt. Only the locked rows
+            # and the fresh post-issuance check below can allow the session.
+            await check_can_sign_in(user, initial_home=initial_home)
+        async with AsyncExitStack() as stack:
+            with _phase("issue"):
+                token, user = await mfa.issue_token(
+                    user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+                    pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+                    amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+                    passkey_id=passkey_id, password_read=user if attempt is not None else None,
+                    compact_dealer=startup)
+                # Share a checkout, never a snapshot with issuance. A refusal still
+                # skips clearance and only releases this attempt in the exception path.
+                tables = ("dealerships", "login_failures") if user.get("role") == "dealer" else ("login_failures",)
+                conn = await stack.enter_async_context(docstore.read_connection(db, tables))
+                dealership = await check_can_sign_in(user, for_session=True, reader=conn)
+            with _phase("release_attempt"):
+                await login_guard.clear_sign_in(user["email"], user["id"], attempt, connection=conn)
     except BaseException:
         # A correct password followed by e.g. a suspension must leave neither
         # a pending attempt nor a clearance of any prior failed attempts.

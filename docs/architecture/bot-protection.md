@@ -188,6 +188,10 @@ then, rely on the read limits and the suspicious-activity watch, which stop copy
 
 The web check still runs before reservation and bcrypt. On a direct password login, the pending reservation counts until the final eligibility check. A successful request removes its own reservation and completed failures in one statement. If issuance fails, the handler withdraws its reservation and keeps earlier failures. MFA and hash upgrades release the reservation before their extra work. No verification token or decision is reused.
 
+## Concurrent password attempts (#1444)
+
+After taking the account lock and then the IP lock, admission uses a separate PostgreSQL statement so it sees the preceding holder's committed reservations. The statement counts both buckets over the existing time window and inserts one pending row only if both have capacity. A refused request returns 429 before password verification. An admitted row and its audit entry commit together. The final dealership check and successful cleanup reuse one connection after issuance. If the check fails, earlier failed attempts still count.
+
 ## Password reset request and its event (#326)
 
 `POST /api/auth/forgot-password` writes the reset link and its `auth.password_reset_requested` event in one transaction. The rate limit, the generic answer and the email step are unchanged.

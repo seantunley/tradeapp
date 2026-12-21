@@ -1038,6 +1038,8 @@ Admin queue counts, first-page evaluations and selected cover lists use a single
 
 Standard vehicle photo requests read access fields and the six display descriptors in one statement. Access and regional checks still precede a response, including a conditional 304.
 
+Sign-in keeps the final dealership read and successful attempt clearance on the same database connection. They remain separate statements after token issuance. Refusal skips clearance of prior failures.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -105,8 +105,8 @@ export function activeTab(pathname: string): NavKey | "" {
 /** Start just the route module on intent. Do not mount a screen or read dealer data. */
 export function warmDealerRoute(path: string) {
   if (Platform.OS !== "web" || typeof window === "undefined") return;
-  const connection = (window.navigator as Navigator & { connection?: { saveData?: boolean } })?.connection;
-  if (connection?.saveData) return;
+  const connection = (window.navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })?.connection;
+  if (connection?.saveData || connection?.effectiveType?.endsWith("2g")) return;
   const route = path === "/" ? import("../../app/(app)/index")
     : path === "/cover" ? import("../../app/(app)/cover")
     : path === "/get-cover" ? import("../../app/(app)/get-cover")

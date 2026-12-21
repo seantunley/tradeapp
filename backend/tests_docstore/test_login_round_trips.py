@@ -152,3 +152,23 @@ def test_concurrent_admissions_respect_account_limit(monkeypatch):
         assert await db.login_failures.count_documents({}) == login_guard.MAX_PER_EMAIL
 
     run(monkeypatch, scenario)
+
+
+def test_account_snapshot_is_fresh_and_projected(monkeypatch):
+    from core.auth import account_with_home
+
+    async def scenario(db):
+        await db.users.insert_one({"id": "u", "email": "user@example.org", "role": "dealer",
+                                   "dealership_id": "D", "profile_pic": "large", "cover_photo": "large"})
+        await db.dealerships.insert_one({"id": "D", "active": True, "private": "secret", "name": "Home"})
+        user, status = await account_with_home({"email": "user@example.org"})
+        assert user["id"] == "u" and not {"_id", "profile_pic", "cover_photo"}.intersection(user)
+        assert status == {"active": True}
+        await db.dealerships.update_one({"id": "D"}, {"$set": {"active": False}})
+        _, profile = await account_with_home({"id": "u"}, profile=True)
+        assert profile == {"id": "D", "name": "Home", "active": False}
+        await db.users.update_one({"id": "u"}, {"$set": {"dealership_id": "missing"}})
+        assert (await account_with_home({"id": "u"}))[1] is None
+        assert await account_with_home({"id": "gone"}) == (None, None)
+
+    run(monkeypatch, scenario)

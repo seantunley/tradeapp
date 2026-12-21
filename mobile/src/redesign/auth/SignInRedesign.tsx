@@ -10,6 +10,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Asset } from "expo-asset";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
+import { warmDealerRoute } from "../nav";
 import { signInError } from "@/src/features/auth/signInError";
 import { returningToCover } from "@/src/navigation/returnTo";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
@@ -48,6 +49,7 @@ function useSignIn() {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(null);
+    warmDealerRoute("/"); // Code only while credentials are verified.
     try { await work(); } finally {
       inFlight.current = false;
       setBusy(false);

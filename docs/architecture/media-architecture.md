@@ -203,6 +203,8 @@ Image decodes, photo transformations and profile checks use the image executor. 
 
 Standard display photos use the vehicle and six projected manifest slots from one database snapshot. Cover agents still require a matching WebP in those slots. The authorised fallback handles private positions, licence discs, panel photos and recon evidence.
 
+The browser gallery uses the same image element for display and measurement. It gives the selected picture high fetch priority and the filmstrip and neighbours low priority. Adjacent images stay mounted for stepping back. Changed signed links must load again. The browser permissions and cache rules are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

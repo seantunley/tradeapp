@@ -329,16 +329,56 @@ WITHOUT_PHOTOS = {"_id": 0, "profile_pic": 0, "cover_photo": 0}
 SESSION_DEALER = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1, "active": 1}
 
 
-async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False) -> dict:
+async def account_with_home(flt: dict, *, profile: bool = False):
+    """Read a single account and its own dealership from one fresh snapshot.
+
+    Only plain string IDs take the joined path. Recheck both projected rows against
+    the lossless fields, and use the ordinary lookup if a legacy value is ambiguous.
+    The locks taken during token issuance are separate from this read.
+    """
     import docstore
 
-    # Keep the two fresh reads together. Release before family checks, locks or other I/O.
     async with docstore.read_connection(db, ("users", "dealerships")) as reader:
-        user = await db.users.find_one({"id": decoded.get("sub")}, WITHOUT_PHOTOS, _reader=reader)
-        password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
-        if not user:
-            raise HTTPException(401, SESSION_ENDED)
-        home = await home_dealership(user, profile=profile, reader=reader)
+        where = db.users._where()
+        match = where.filter(flt)
+        if match:
+            account = docstore._read_col(WITHOUT_PHOTOS, flt, None, where.args, db.users._flags_tbl)
+            fields = SESSION_DEALER if profile else {"_id": 0, "active": 1}
+            home = docstore._read_col(fields, {"id": True}, None, where.args, db.dealerships._flags_tbl)
+            row = await reader.fetchrow(f"""
+                SELECT u.raw AS account, d.raw AS home
+                FROM (SELECT {account}, doc->'dealership_id' AS did, doc->>'role' AS role
+                      FROM {db.users._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
+                LEFT JOIN LATERAL (
+                    SELECT {home} FROM {db.dealerships._tbl}
+                    WHERE u.role = 'dealer' AND jsonb_typeof(u.did) = 'string'
+                      AND (doc @> jsonb_build_object('id', u.did)
+                           OR doc @> jsonb_build_object('id', jsonb_build_array(u.did)))
+                    ORDER BY seq + 0 LIMIT 1
+                ) d ON true""", *where.args)
+            if not row:
+                return None, None
+            candidate = docstore._load(row["account"])
+            if docstore._match(candidate, flt):
+                user = docstore._project(candidate, WITHOUT_PHOTOS)
+                did = user.get("dealership_id")
+                if user.get("role") != "dealer" or not did:
+                    return user, None
+                if isinstance(did, str) and "\x00" not in did:
+                    if row["home"] is None:
+                        return user, None
+                    dealer = docstore._load(row["home"])
+                    if docstore._match(dealer, {"id": did}):
+                        return user, docstore._project(dealer, fields)
+        user = await db.users.find_one(flt, WITHOUT_PHOTOS, _reader=reader)
+        return user, await home_dealership(user, profile=profile, reader=reader) if user else None
+
+
+async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False) -> dict:
+    user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
+    if not user:
+        raise HTTPException(401, SESSION_ENDED)
+    password_hash = user.pop("password_hash", None)
     refused = account_refusal(user, home)
     if refused:
         raise refused

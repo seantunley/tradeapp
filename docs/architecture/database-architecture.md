@@ -615,7 +615,7 @@ The SQL builder still receives the original filter. Each result batch reuses a p
 
 Limited cursors request the needed rows including skip and lookahead. SQL candidates still pass the Python filter. A shortfall widens the next read from the last sequence or sorted offset. A nonempty filter with no insertion-order SQL predicate starts wide. Projection trees are built once per page. Sparse matches can cost another round trip.
 
-Session resolution prepares users and dealerships before borrowing one connection for consecutive reads. The reader releases the connection before family checks and reuses an existing transaction when present.
+Session resolution and password sign-in read a projected account and its home dealership with one lateral join. Python rechecks both filters. Ambiguous legacy matches fall back to ordinary lookups. The reader releases the connection before family checks and reuses an existing transaction when present.
 
 For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. A submission page of 11–64 IDs can probe the JSONB index, deduplicate primary keys and retrieve those rows. The full original predicate and Python recheck still apply. For indexed text sorts, a same-statement existence check detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
 

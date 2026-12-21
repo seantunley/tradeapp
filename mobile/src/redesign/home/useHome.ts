@@ -117,8 +117,6 @@ export function useHome(worklist = true) {
   const since = useLastVisit(worklist ? `${user?.id ?? ""}|${acting ?? ""}` : "");
   const { data, error, loading, reload } = useScopedLoad<HomeData>(async (signal, auto, publishInitial) => {
     const at = Date.now();
-    const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
-      (error: unknown) => ({ value: null, error })) : null;
     // Only the owner list determines the bounded amount batch. It can overlap the giving queue.
     // Settle an early failure even if another core request fails first. All reads share cancellation.
     // Worklist keeps its own activity and photo contract. Home requests counts
@@ -137,6 +135,9 @@ export function useHome(worklist = true) {
         value => ({ value }), (error: unknown) => ({ error, value: {} as Record<string, Cover[]> }));
       return { mineR, mine, ready, amounts };
     });
+    // Let the first visible owner count take a connection before monthly history.
+    const history = agent ? givenThisMonth(signal, new Date(at)).then(value => ({ value }),
+      (error: unknown) => ({ value: null, error })) : null;
     const [{ mineR, mine, ready, amounts }, queueR, standingR] = await Promise.all([
       owned,
       // Only Worklist needs full cards and shares thumbnail keys with Give Cover.
