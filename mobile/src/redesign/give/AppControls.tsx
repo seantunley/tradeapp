@@ -20,14 +20,12 @@ export function Pager({
   total,
   go,
   locked = false,
-  center,
   refresh,
 }: {
   index: number;
   total: number;
   go: (index: number) => void;
   locked?: boolean;
-  center?: React.ReactNode;
   refresh?: () => void;
 }) {
   function button(delta: number) {
@@ -56,20 +54,18 @@ export function Pager({
   return (
     <View style={[p.row, { justifyContent: "space-between", gap: 4 }]} testID="car-pager">
       {button(-1)}
-      {center ?? (
-        <View style={[p.row, { flexShrink: 1, gap: 0 }]}>
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[p.small, { flexShrink: 1, textAlign: "center" }]}
-          >{`Car ${index + 1} of ${total}`}</Text>
-          {refresh ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Refresh now" testID="give-refresh"
-              onPress={refresh} style={p.icon}>
-              <NavIcon name="refresh" size={18} color={C.sky} />
-            </Pressable>
-          ) : null}
-        </View>
-      )}
+      <View style={[p.row, { flexShrink: 1, gap: 0 }]}>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[p.small, { flexShrink: 1, textAlign: "center" }]}
+        >{`Car ${index + 1} of ${total}`}</Text>
+        {refresh ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh now" testID="give-refresh"
+            onPress={refresh} style={p.icon}>
+            <NavIcon name="refresh" size={18} color={C.sky} />
+          </Pressable>
+        ) : null}
+      </View>
       {button(1)}
     </View>
   );

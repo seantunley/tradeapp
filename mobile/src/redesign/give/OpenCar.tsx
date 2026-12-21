@@ -6,7 +6,7 @@
 import { carName } from "@/src/utils/carName";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, type TextInput, useWindowDimensions, View } from "react-native";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import Fuel from "lucide-react-native/icons/fuel";
 import Settings2 from "lucide-react-native/icons/settings-2";
@@ -54,6 +54,34 @@ function SlowPhoto({ enlarged }: { enlarged: boolean }) {
   }, []);
   return slow ? <Text style={[s.count, s.detailCount, s.slowPhoto, enlarged && s.slowLarge]}
     accessibilityLiveRegion="polite" testID="photo-pending">Loading…</Text> : null;
+}
+
+function photoResponder(onStep: (direction: -1 | 1) => void) {
+  let x = 0, y = 0;
+  return PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => {
+      if (g.numberActiveTouches !== 1 || Math.abs(g.dx) <= Math.max(8, 2 * Math.abs(g.dy))) return false;
+      // The grant resets the gesture deltas. Keep the first movement for short flicks.
+      x = g.dx;
+      y = g.dy;
+      return true;
+    },
+    onPanResponderRelease: (_, g) => {
+      const dx = x + g.dx;
+      if (Math.abs(dx) >= Math.max(38, 2 * Math.abs(y + g.dy))) onStep(dx < 0 ? 1 : -1);
+    },
+  });
+}
+
+function SwipePhoto({ onStep, children }: {
+  onStep: (direction: -1 | 1) => void; children: React.ReactNode;
+}) {
+  const { height } = useWindowDimensions();
+  const swipe = React.useMemo(() => photoResponder(onStep), [onStep]);
+  return <View testID="photo-swipe" {...swipe.panHandlers}
+    style={[s.enlarged, { height: Math.max(140, Math.min(height * 0.62, height * 0.88 - 220)) }]}>
+    {children}
+  </View>;
 }
 
 /** Previous and Next, the current photo's name, and selectable thumbnails. */
@@ -109,6 +137,11 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
       <NavIcon name={dir < 0 ? "back" : "chevron"} size={18} color={C.white} />
     </Pressable>
   );
+  const enlarged = preview ? (
+    <PhotoStage {...stage} visible={preview.open} resizeMode="contain" onState={setLarge}
+      poster={preview.open && warmNext && (!selection || at === 0) ? thumbnail : undefined}
+      onPrevious={warmNext ? setPriorLarge : undefined} />
+  ) : null;
   const start = Math.max(0, Math.min(list.length - 5, at - 2));
   const thumbnails = (from: number, to: number) => list.slice(from, to).map((p, k) => {
     const index = k + from;
@@ -153,16 +186,13 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
       ) : null}
       {preview ? (
         <Sheet open={preview.open} onClose={() => preview.setOpen(false)} title={title} width={960} testID="give-photos-sheet">
-          <View style={s.largePhoto}>
-            <PhotoStage {...stage} visible={preview.open} resizeMode="contain" onState={setLarge}
-              poster={preview.open && warmNext ? thumbnail : undefined} onPrevious={warmNext ? setPriorLarge : undefined} />
-          </View>
+          {selection ? <SwipePhoto onStep={nav}>{enlarged}</SwipePhoto> : <View style={s.largePhoto}>{enlarged}</View>}
           <View style={s.lightboxNav}>
-            {list.length > 1 ? arrow(-1, s.arrow) : null}
-            <Text style={s.factLabel} accessibilityState={{ busy: large === "loading" }}>
+            {list.length > 1 ? arrow(-1, selection ? s.step : s.arrow) : null}
+            <Text style={[s.factLabel, selection && s.caption]} accessibilityLiveRegion="polite" accessibilityState={{ busy: large === "loading" }}>
               {warmNext && largeIndex >= 0 ? `${largeIndex + 1} of ${list.length} · ${list[largeIndex].label}` : caption(large)}
             </Text>
-            {list.length > 1 ? arrow(1, s.arrow) : null}
+            {list.length > 1 ? arrow(1, selection ? s.step : s.arrow) : null}
           </View>
         </Sheet>
       ) : null}
@@ -184,7 +214,8 @@ export function layoutFor(width: number) {
  * or what stands instead (a failed load, your standing cover, a car you declined, out of the live feed). Giving asks
  * first. The rules are the server's (`can_place_cover`, #454); `takes` is the list's say when it refreshed meanwhile.
  */
-export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft, app }: {
+export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, onDeclined, inline, onSkip, editingDraft, app, amountRef }: {
+  amountRef?: React.Ref<TextInput>;
   d: CarDetail; title: string; takes?: boolean; declinedByYou?: boolean; inline?: boolean; onSkip?: () => void; editingDraft?: boolean; app?: boolean;
   /** A write this opening made succeeded (useCarDetail answers false once the opening is gone, review #618). */
   onGiven: (message: string) => void; onDeclined: (message: string) => void;
@@ -225,7 +256,7 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
       <>
         {cancelled ? <Text style={[TYPE.textSm, { color: C.amber }]}>Your previous cover was cancelled. Review the updated vehicle condition before giving a new price.</Text>
           : declinedMine ? <Text style={[TYPE.textSm, { color: C.sand }]}>{`The dealer declined your cover of ${rand(mine.price_zar)}. You can give another price while the car is open for covers.`}</Text> : null}
-        <CoverBox app={app} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
+        <CoverBox app={app} amountRef={amountRef} d={d} label={label} onGive={() => setConfirm(true)} onDecline={mine && !declinedMine ? undefined : decline} inline={inline} onSkip={onSkip} />
       </>
     );
   }
@@ -361,6 +392,10 @@ const s = StyleSheet.create({
   previewThumbOn: { borderColor: C.green, opacity: 1 },
   zoom: { position: "absolute", top: 8, right: 8, width: 30, height: 30, borderRadius: 7, backgroundColor: C.veil, alignItems: "center", justifyContent: "center" },
   arrow: { alignItems: "center", justifyContent: "center", width: 26, height: 34, flexShrink: 0 },
+  enlarged: { backgroundColor: C.void, borderRadius: 10, overflow: "hidden",
+    ...(Platform.OS === "web" && { touchAction: "pan-y" as const }) },
+  step: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 24, backgroundColor: C.slate },
+  caption: { textAlign: "center", flexShrink: 1 },
   largePhoto: { position: "relative", minHeight: 200, maxHeight: 500, aspectRatio: 1.7, backgroundColor: C.void },
   lightboxNav: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 16, marginTop: 6 },
   fact: { flexDirection: "row", alignItems: "center", flexGrow: 1, gap: 8, minHeight: 25, paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: C.mist },

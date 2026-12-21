@@ -166,7 +166,7 @@ async def order_submission_report(
 
     if payload.type not in _LIVE_SUBMISSION_REPORTS:
         # The remaining catalogue types only had a mock generator behind them: never sell mock data.
-        raise HTTPException(400, "This report can't be ordered here. Use VIN Reports for accident and claim history.")
+        raise HTTPException(400, "This report can't be ordered here. Use Reports for accident and claim history.")
     existing = await db.report_orders.find_one(
         {"submission_id": sub_id, "type": payload.type}
     )
@@ -221,7 +221,6 @@ async def order_submission_report(
             )
             result_data = spec
             note = "BMW factory order data, decoded from the VIN."  # never the data source (owner, 5 December 2026)
-            mocked = False
         elif payload.type == "mb_options":
             # Mercedes-family VIN-linked report — LIVE mbtools.com lookup.
             # Same "on-failure don't bill" contract as bmw_options / landrover_osh:
@@ -253,7 +252,6 @@ async def order_submission_report(
             )
             result_data = spec
             note = "Mercedes-Benz factory build data, decoded from the VIN."
-            mocked = False
         elif payload.type == "outvin_spec":
             # Multi-make Outvin datacard (30+ manufacturers). Same
             # on-failure-don't-bill contract as bmw_options / mb_options —
@@ -296,7 +294,6 @@ async def order_submission_report(
             result_data = spec
             mkname = (spec.get("make") or sub.get("make_name") or "Vehicle").strip()
             note = f"{mkname} factory options, decoded from the VIN."
-            mocked = False
         elif payload.type == "landrover_osh":
             # Live JLR Online Service History scrape. Same failure contract
             # as bmw_options — errors bubble up as 502 and nothing is kept.
@@ -316,7 +313,6 @@ async def order_submission_report(
             )
             result_data = spec
             note = "Online service history for this VIN."
-            mocked = False
         elif payload.type == "porsche_vin":
             # Porsche VIN Decode — pure rule-based, zero external calls.
             # Same failure contract as the other OEM reports: a malformed
@@ -348,7 +344,6 @@ async def order_submission_report(
             )
             result_data = spec
             note = "Decoded from the Porsche VIN structure — no external vendor call."
-            mocked = False
         elif payload.type == "ferrari_vin":
             # Ferrari VIN Decode — rule-based mirror of the Porsche flow.
             # Same "on-failure don't bill" contract; the decoder handles
@@ -374,7 +369,6 @@ async def order_submission_report(
             )
             result_data = spec
             note = "Decoded from the Ferrari VIN structure — no external vendor call."
-            mocked = False
         if not vendor_result_has_data(result_data):
             raise HTTPException(404, "Nothing was found for this VIN.")
     except BaseException as exc:

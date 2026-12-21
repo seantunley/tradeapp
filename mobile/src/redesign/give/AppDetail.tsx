@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Platform, ScrollView, Text, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { Platform, ScrollView, Text, type TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Gauge from "lucide-react-native/icons/gauge";
 import Wrench from "lucide-react-native/icons/wrench";
@@ -9,14 +9,14 @@ import { InfoTip } from "../InfoTip";
 import { FEED_TIP } from "../keyTerms";
 import { phone as p, PhoneCard, PhoneHeader } from "../Phone";
 import { TrustReportButton } from "../TrustReportButton";
-import { Btn } from "../ui";
 import { ActionBar } from "../TabBar";
 import { C } from "../tokens";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
 import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
-import { Gallery, vehiclePhotos } from "./OpenCar";
+import { Gallery } from "./OpenCar";
+import { useDetailPhotos } from "../vehicle/useDetailPhotos";
 import type { CarDetail } from "./useCarDetail";
 import type { Give } from "./useGiveCover";
 import { reconTotal } from "./view";
@@ -44,6 +44,7 @@ export function AppDetail({
   go,
   back,
   feed,
+  amountRef,
   onTrust,
   reports,
   requestMarket,
@@ -59,6 +60,7 @@ export function AppDetail({
   go: (id: string) => void;
   back: () => void;
   feed?: FeedOpening;
+  amountRef: React.RefObject<TextInput | null>;
   onTrust: () => void;
   reports: React.ReactNode;
   requestMarket: () => void;
@@ -102,20 +104,12 @@ export function AppDetail({
       window.removeEventListener("resize", reveal);
     };
   }, []);
-  const [zoom, setZoom] = useState(false);
-  const [photoIndex, setPhotoIndex] = useState(0);
   const priceAt = useRef<number | null>(null);
   const bodyAt = useRef<number | null>(null);
   const jump = useRef(feed?.price);
   const sub = d.sub;
-  const photos = vehiclePhotos(sub.photos);
+  const photos = useDetailPhotos(sub);
   const readyReports = d.reports.filter(r => r.status === "delivered").length;
-  const openPhoto = (uri: string) => {
-    const index = photos.findIndex(photo => photo.uri === uri);
-    if (index < 0) return;
-    setPhotoIndex(index);
-    setZoom(true);
-  };
   const ready = feed?.ready;
   const index = queue.indexOf(id);
   const following = index >= 0 ? queue[index + 1] : undefined;
@@ -145,6 +139,11 @@ export function AppDetail({
     jump.current = false;
     scroll.current?.scrollTo({ y: Math.max(0, bodyAt.current + priceAt.current - 10), animated: false });
   };
+  const placeCover = () => {
+    jumpToPrice();
+    // Keep focus in the tap gesture so mobile browsers can open the number pad.
+    amountRef.current?.focus();
+  };
   const vehicle = (
     <>
       <PhoneHeader
@@ -169,15 +168,13 @@ export function AppDetail({
         }}
       >
         <Gallery
-          photos={photos}
-          selection={[photoIndex, setPhotoIndex]}
+          {...photos.gallery}
           title={title}
           thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
           warmNext
           height={190}
           thumbs={false}
           flat
-          preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
         />
         <View
           style={[p.page, { gap: 10 }]}
@@ -228,7 +225,7 @@ export function AppDetail({
             </DetailRow>
           </DetailGroup>
           <VehicleDetailTabs
-            photos={sub.photos} onPhoto={openPhoto} requestMarket={requestMarket}
+            photos={photos} requestMarket={requestMarket}
             market={<><TuValues sub={sub} />{listings}</>}
             reconSummary={sub.unseen ? "" : condition}
             recon={sub.unseen ? <SubjectToView /> : <>
@@ -244,9 +241,6 @@ export function AppDetail({
               total={queue.length}
               locked={d.busy}
               go={step}
-              center={
-                <Btn kind="link" small label="Your cover ↑" onPress={jumpToPrice} style={{ minHeight: 44 }} />
-              }
             />
           ) : null}
         </View>
@@ -260,7 +254,7 @@ export function AppDetail({
         ...(decline ? [{ key: "decline", label: "Decline", icon: "x" as const, color: C.amber,
           onPress: decline, disabled: d.busy, testID: "cover-decline" }] : []),
         ...(d.canPlace ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
-          onPress: jumpToPrice, disabled: d.busy, testID: "bar-place-cover" }] : []),
+          onPress: placeCover, disabled: d.busy, testID: "bar-place-cover" }] : []),
       ]}>
         {vehicle}
       </ActionBar>

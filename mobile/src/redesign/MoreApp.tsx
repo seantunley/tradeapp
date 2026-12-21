@@ -14,7 +14,7 @@ import { TYPE } from "./fonts";
 type Tool = [string, string, string, IconName];
 const tools: Tool[] = [
   ["history", "History", "View past valuations and outcomes", "history"],
-  ["vin-reports", "VIN reports", "Order a report or view results", "vinReports"],
+  ["vin-reports", "Reports", "Order a report or view results", "vinReports"],
   ["suppliers", "Recon suppliers", "Manage suppliers and contact details", "phone"],
   ["external-dealers", "External dealers", "Buyers and outside sales", "user"],
   ["rewards", "Rewards", "Check points and redeem vouchers", "rewards"],

@@ -4,7 +4,7 @@ import { dealerTools, activeKey, activeTab, hidesTabBar, MENU, MORE_LIST, shownW
 
 describe("redesign navigation", () => {
   it("has the design's desktop menu and five phone tabs, in order", () => {
-    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "Valuation History", "VIN reports", "Rewards"]);
+    expect(MENU.map((i) => i.label)).toEqual(["Home", "Trading desk", "Get cover", "Give cover", "My Valuations", "Valuation History", "Reports", "Rewards"]);
     expect(TABS.map((i) => i.label)).toEqual(["Home", "Get cover", "Give cover", "Valuations", "More"]);
   });
 

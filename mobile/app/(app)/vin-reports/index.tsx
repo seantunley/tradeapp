@@ -138,7 +138,7 @@ function VinReportsScreen() {
         }
       >
         {/* Header */}
-        <Text style={styles.title}>VIN Reports</Text>
+        <Text style={styles.title}>Reports</Text>
         <Text style={styles.subtitle}>
           Order OEM factory options & VIN accident-history reports for any vehicle — no full valuation needed.
         </Text>
@@ -184,7 +184,7 @@ function VinReportsScreen() {
               <Ionicons name="document-text-outline" size={30} color={colors.textDisabled} />
               <Text style={[styles.emptyTitle, { color: colors.text }]}>No reports yet</Text>
               <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
-                Tap &quot;Order a New Report&quot; above to run your first VIN report. Every report you order is stored here.
+                Tap &quot;Order a New Report&quot; above to run your first report. Every report you order is stored here.
               </Text>
             </View>
           ) : (
