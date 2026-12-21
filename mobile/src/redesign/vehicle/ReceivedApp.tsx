@@ -35,8 +35,7 @@ export function CoverItem({
   const status = coverStatus(c, deal);
   const name = coverDealerName(c);
   const when = ago(c.updated_at || c.created_at, now);
-  const state = status.result || c.status === "declined" ? status.text
-    : isOpen(c) ? null : c.status === "expired" ? "Expired" : "Closed";
+  const state = status.result || !isOpen(c) ? status.text : null;
   return (
     <View style={p.edge} testID={`cover-${c.id}`}>
       <Pressable
@@ -193,7 +192,8 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
             <View style={[p.row, p.edge, { paddingVertical: 6 }]}>
               {current.length ? <PhoneMark key={current[0].id} kind="received" size={25} /> : null}
               <Text accessibilityRole="header" style={[p.sub, p.grow]}>
-                {x.coverCount ? `${x.coverCount} cover${x.coverCount === 1 ? "" : "s"} received`
+                {current.length
+                  ? `${x.coverCount} cover${x.coverCount === 1 ? "" : "s"} received`
                   : x.v.coversLoadedAt === undefined ? "Loading covers…"
                   : x.v.coversLoadedAt === null ? "Unable to load covers"
                   : past.length ? "No open covers" : "No covers received"}

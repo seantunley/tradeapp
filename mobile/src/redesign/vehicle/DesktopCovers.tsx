@@ -16,7 +16,7 @@ import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
 import { Btn, FOCUS_ROOM } from "../ui";
 import { rand, signed } from "../format";
-import type { Cover } from "./model";
+import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
 import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from "./view";
 import { CoverTradingDesk } from "./CoverTradingDesk";
@@ -118,7 +118,8 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
     <View style={[ds.panel, ds.table]} testID="covers">
       <View style={s.title}>
         <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
-        <Text style={s.count} testID="received-cover-count">{x.v.coversLoadedAt == null && !covers.length ? "—" : x.coverCount}</Text>
+        <Text style={s.count} testID="received-cover-count">{x.v.coversLoadedAt == null && !covers.length ? "—"
+          : !x.committed && x.coverCount < covers.length ? `${x.coverCount} open` : x.coverCount}</Text>
         <InfoTip {...COVERS_TIP} below />
         <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" {...FOCUS_ROOM} onPress={() => setHistory({})}>
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
@@ -144,7 +145,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
               <View role="cell" style={[ds.cell, ds.dealer]}>
                 <Text style={cell}>{dealer}</Text>
                 {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
-                {status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}
+                {status.result || !isOpen(c) ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{status.text}</Text> : null}
               </View>
               <View role="cell" style={[ds.cell, ds.amount, s.amount]}><Text style={[cell, body(700)]}>{rand(c.price_zar)}</Text></View>
               <View role="cell" style={[ds.cell, ds.versus]}>

@@ -84,7 +84,7 @@ it.each([true, false])("shows only live offers in the current count, keeping pas
   const checkCovers = jest.fn(async () => "done" as const);
   await render(<VehicleRedesign view={{ ...v, checkCovers, totalCoverOffers: 2 }} />);
   if (desk) {
-    expect(screen.getByTestId("received-cover-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("received-cover-count")).toHaveTextContent("1 open");
     expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
     expect(screen.getByText("Cancelled · vehicle changed")).toBeTruthy();
   } else {
