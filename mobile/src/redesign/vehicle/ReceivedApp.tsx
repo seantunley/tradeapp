@@ -1,18 +1,19 @@
 /** Receiving dealer. Only open offers compete for the highest figure. Closed deals keep their results. */
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { BuyerStatus } from "../ExternalDealers";
 import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Reveal } from "../Reveal";
+import { useCoverSignal } from "../useCoverSignal";
 import { Figures, Disclosure, phone as p } from "../Phone";
-import { C, HOME } from "../tokens";
+import { C, HOME, vehicleColors } from "../tokens";
 import { Btn, Tag } from "../ui";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
-import { TrustReportButton } from "../TrustReportButton";
+import type { DetailPhotos } from "./useDetailPhotos";
 import { Contact, StateCallout } from "./parts";
-import { PhoneMark } from "../PhoneMark";
 import { feedBanner, isOpen, mmCodeOf, type Cover } from "./model";
 import { coverDealerName, coverAgentName, coverStatus } from "./view";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -34,26 +35,26 @@ export function CoverItem({
   const status = coverStatus(c, deal);
   const name = coverDealerName(c);
   const when = ago(c.updated_at || c.created_at, now);
-  const state = status.result || c.status === "declined" ? status.text
-    : isOpen(c) ? null : c.status === "expired" ? "Expired" : "Closed";
+  const state = status.result || !isOpen(c) ? status.text : null;
   return (
-    <View style={p.edge} testID={`cover-${c.id}`}>
+    <View style={best ? leading.card : p.edge} testID={`cover-${c.id}`}>
+      {best && <LinearGradient colors={vehicleColors.highestCover.surface} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.25 }}
+        pointerEvents="none" style={StyleSheet.absoluteFill} />}
       <Pressable
         accessibilityRole="button"
+        accessibilityHint={best ? "Highest cover" : undefined}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
-        style={[p.row, { paddingVertical: 12 }]}
+        style={[p.row, best ? leading.row : { paddingVertical: 12 }]}
       >
         <View style={p.grow}>
           <View style={[p.row, { flexWrap: "wrap", gap: 4 }]}>
             <Text style={p.label}>{name}</Text>
             {status.bought ? (
               <Tag label="Bought" tone="green" />
-            ) : best ? (
-              <Text style={[p.meta, { color: C.green }]}>Highest</Text>
             ) : null}
           </View>
-          <Text style={p.meta}>{[coverAgentName(c), when].filter(Boolean).join(" · ")}</Text>
+          <Text style={[p.meta, best && leading.meta]}>{[coverAgentName(c), when].filter(Boolean).join(" · ")}</Text>
           {state ? (
             <Text
               testID={status.result ? `cover-result-${c.id}` : undefined}
@@ -63,10 +64,10 @@ export function CoverItem({
             </Text>
           ) : null}
         </View>
-        <Text style={[p.sub, { maxWidth: "45%" }]}>{rand(c.price_zar)}</Text>
+        <Text style={[p.sub, { maxWidth: "45%" }, best && leading.amount]}>{rand(c.price_zar)}</Text>
         <NavIcon name={open ? "chevUp" : "down"} color={HOME.hint} size={16} />
       </Pressable>
-      <Reveal open={open} style={[p.row, { paddingBottom: 12 }]}>
+      <Reveal open={open} style={[p.row, { paddingBottom: 12 }, best && { paddingHorizontal: 12 }]}>
           <View style={p.grow}>
             <Text style={p.small}>
               {[c.agent_dealership_province, c.agent_phone].filter(Boolean).join(" · ") ||
@@ -87,6 +88,14 @@ export function CoverItem({
   );
 }
 
+const leading = StyleSheet.create({
+  card: { borderWidth: 1, borderColor: vehicleColors.highestCover.edge, borderLeftWidth: 4, borderLeftColor: HOME.tiles.get.light,
+    borderRadius: 12, overflow: "hidden" },
+  row: { minHeight: 70, paddingVertical: 14, paddingLeft: 13, paddingRight: 9, gap: 7 },
+  meta: { fontSize: 12, lineHeight: 17, marginTop: 3 },
+  amount: { fontSize: 26, lineHeight: 34, color: HOME.tiles.get.light, textAlign: "right" },
+});
+
 type Fact = readonly [label: string, value: string, flex: number, mono?: boolean];
 
 /** One strip of fact blocks under the car's title: values wrap rather than cut off on narrow phones. */
@@ -103,9 +112,12 @@ function FactRow({ items, testID }: { items: readonly Fact[]; testID: string }) 
   );
 }
 
-export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number; figures?: React.ReactNode }) {
-  const [zoom, setZoom] = useState(false);
+export function ReceivedApp({ x, now, figures, gallery }: {
+  x: VehicleScreen; now: number; figures?: React.ReactNode; gallery: DetailPhotos["gallery"];
+}) {
   const decided = !!x.committed || x.sub?.deal?.done != null;
+  useCoverSignal(decided ? null : x.sub.id, "dealer_version",
+    version => x.outcome.saving ? Promise.resolve("busy") : x.v.checkCovers(version));
   const current = decided ? [] : x.covers.filter(isOpen);
   const past = decided ? x.covers : x.covers.filter((c) => !isOpen(c));
   const banner = feedBanner(x.sub?.feed_until, now);
@@ -126,13 +138,12 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
     <>
       <View>
         <Gallery
-          sub={x.sub}
+          {...gallery}
           title={x.title}
           warmNext
           height={200}
           thumbs={false}
           flat
-          preview={{ open: zoom, setOpen: setZoom, arrowsOnPhoto: true }}
         />
         {/* The status sits on the photo, bottom right (owner, 16 Dec 2026, #1220). */}
         <View pointerEvents="box-none" style={{ position: "absolute", right: 12, bottom: 12 }}>
@@ -164,7 +175,7 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
           items={[
             [
               decided ? "Highest received" : "Highest cover",
-              rand(decided ? past[0]?.price_zar : current[0]?.price_zar),
+              rand(x.highest),
               C.green,
             ],
             ["My offer", rand(x.offer.saved)],
@@ -187,16 +198,18 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
         {limited ? <Text style={p.meta}>Showing {x.covers.length} covers, open covers first.</Text> : null}
         {!decided ? (
           <View>
-            <View style={[p.row, p.edge, { paddingVertical: 6 }]}>
-              {current.length ? <PhoneMark key={current[0].id} kind="received" size={25} /> : null}
-              <Text accessibilityRole="header" style={[p.sub, p.grow]}>
+            <View style={[p.row, current.length ? { marginBottom: 9 } : [p.edge, { paddingVertical: 6 }]]}>
+              <Text accessibilityRole="header" style={[p.sub, p.grow, current.length > 0 && { fontSize: 21, lineHeight: 27 }]}>
                 {current.length
-                  ? `${current.length} cover${current.length === 1 ? "" : "s"} received`
-                  : "No covers received"}
+                  ? `${x.coverCount} cover${x.coverCount === 1 ? "" : "s"} received`
+                  : x.v.coversLoadedAt === undefined ? "Loading covers…"
+                  : x.v.coversLoadedAt === null ? "Unable to load covers"
+                  : past.length ? "No open covers" : "No covers received"}
               </Text>
               {current.length > 1 ? <Text style={p.meta}>Highest first</Text> : null}
             </View>
             {current.map(row)}
+            {x.v.coversLoadedAt === null ? <Btn kind="link" label="Retry covers" onPress={() => void x.v.loadCoverOffers()} /> : null}
           </View>
         ) : null}
         {past.length ? (
@@ -209,13 +222,6 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
             {past.map(row)}
           </Disclosure>
         ) : null}
-        <TrustReportButton
-          block
-          preview
-          waiting={x.historyArriving}
-          onPress={x.openTrustReport}
-          testID="download-pdf"
-        />
       </View>
     </>
   );

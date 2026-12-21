@@ -78,6 +78,23 @@ const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 
 beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; mockMarket.mockClear(); });
 
+it.each([true, false])("shows only live offers in the current count, keeping past offers accessible (desktop %s)", async desk => {
+  mockDesk = desk;
+  const v = view({ covers: [covers[0], { ...covers[1], status: "cancelled", price_zar: 350000 }] });
+  const checkCovers = jest.fn(async () => "done" as const);
+  await render(<VehicleRedesign view={{ ...v, checkCovers, totalCoverOffers: 2 }} />);
+  if (desk) {
+    expect(screen.getByTestId("received-cover-count")).toHaveTextContent("1 open");
+    expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
+    expect(screen.getByText("Cancelled · vehicle changed")).toBeTruthy();
+  } else {
+    expect(screen.getByText("1 cover received")).toBeTruthy();
+    expect(screen.getByText("Other covers")).toBeTruthy();
+  }
+  await act(async () => { mockChanges?.(); });
+  expect(checkCovers).toHaveBeenCalledTimes(1);
+});
+
 describe("Covers received on phones", () => {
   beforeEach(() => { mockDesk = false; });
 
@@ -110,7 +127,7 @@ describe("Covers received on phones", () => {
     expect(bar.props.role).toBe("tablist");
     const tabs = within(bar);
     expect(tabs.getAllByRole("tab").map(tab => tab.props.accessibilityLabel)).toEqual([
-      "Market & listings", "Condition & recon", "Photos", "VIN reports",
+      "Condition & recon", "Photos", "Market & listings", "Reports",
     ]);
     expect(tabs.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/Good · R 600$/);
@@ -131,11 +148,12 @@ describe("Covers received on phones", () => {
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent(/3 photos$/);
     expect(screen.queryByText("Recon estimate")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Photo: Driver's Side"));
-    expect(v.setCarouselIdx).toHaveBeenCalled();
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 3 · Driver's Side$/);
     expect(mockMarket).toHaveBeenLastCalledWith(v.sub, true);
     const next = { ...v, sub: { ...v.sub, id: "s2" } };
     await rendered.rerender(<VehicleRedesign view={next} />);
     expect(mockMarket).toHaveBeenLastCalledWith(next.sub, false);
+    expect(screen.queryByTestId("give-photos-sheet")).toBeNull();
     expect(screen.getByTestId("tab-recon").props.accessibilityState.selected).toBe(true);
     expect(screen.queryByLabelText("Photo: Driver's Side")).toBeNull();
     mockDesk = true;
@@ -160,6 +178,17 @@ describe("Covers received on phones", () => {
     expect(prices.getByText("—")).toBeTruthy();
     expect(prices.queryByText("TransUnion trade")).toBeNull();
     expect(prices.queryByTestId("figure-tu-mark")).toBeNull();  // an estimate is not TransUnion's
+  });
+
+  it("keeps the chosen repair selected when the main photos arrive later", async () => {
+    const v = view();
+    const sub = { ...v.sub, reconditioning_items: [{ label: "Dent", photos: ["", "dent.jpg"] }] };
+    const ui = await render(<VehicleRedesign view={{ ...v, sub }} />);
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    await fireEvent.press(screen.getByLabelText("Photo: Recon · Dent"));
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/1 of 1 · Recon · Dent$/);
+    await ui.rerender(<VehicleRedesign view={{ ...v, sub: { ...sub, photos: { front: "front.jpg" } } }} />);
+    expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 2 · Recon · Dent$/);
   });
 
   it("counts delivered VIN reports only and preserves confirmation, role guards and pending orders", async () => {
@@ -484,6 +513,21 @@ describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layou
 });
 
 describe("Trust Report builder", () => {
+  it("keeps one Trust Report action in the phone header and preserves waiting and share eligibility", async () => {
+    mockDesk = false;
+    const v = view();
+    const ui = await render(<VehicleRedesign view={v} />);
+    const header = () => within(screen.getByTestId("vehicle-header-actions"));
+    expect(header().getByTestId("share-open")).toBeTruthy();
+    expect(header().getByLabelText("Open Trust Report PDF")).toBeEnabled();
+    expect(header().getByTestId("trust-report-seal", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getAllByTestId("download-pdf")).toHaveLength(1);
+    await ui.rerender(<VehicleRedesign view={{ ...view({ feed_until: PAST }), cartrustArriving: true }} />);
+    expect(header().queryByTestId("share-open")).toBeNull();
+    expect(header().getByLabelText("Trust Report in progress")).toBeDisabled();
+    expect(header().queryByTestId("trust-report-seal", { includeHiddenElements: true })).toBeNull();
+  });
+
   it("keeps R0 read-only without falling back to a previous amount", async () => {
     await render(<VehicleRedesign view={view({ dealer_offer_zar: 160000, deal: { dealer_offer_zar: 0 } })} />);
     await fireEvent.press(screen.getByTestId("download-pdf"));

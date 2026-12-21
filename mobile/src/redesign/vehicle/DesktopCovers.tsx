@@ -20,7 +20,8 @@ import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
 import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from "./view";
 import { CoverTradingDesk } from "./CoverTradingDesk";
-import { coverChange, coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
+import { useCoverSignal } from "../useCoverSignal";
+import { coverChange, pricePosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { D, ds } from "./desktopStyles";
 import { MileageForAge } from "./MileageForAge";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -29,8 +30,8 @@ import type { VehicleScreen } from "./useVehicleScreen";
 const BAND_COLOR = { below: D.red, inside: D.green, above: D.amber };
 
 function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
-  const value = coverPosition(x.covers, x.tu.trade);
-  const high = value?.highest ?? x.covers.find(c => isOpen(c) && Number.isFinite(c.price_zar) && c.price_zar > 0)?.price_zar;
+  const value = pricePosition(x.highest, x.tu.trade);
+  const high = x.highest;
   const comparison = !value ? "—" : value.percent === 0 ? "At trade" :
     `${Math.abs(value.percent).toFixed(1)}% ${value.percent > 0 ? "above" : "below"}`;
   const label = x.tu.estimate ? "vs estimated trade" : "vs trade value";
@@ -93,6 +94,9 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
   const { width } = useWindowDimensions();
   const large = width >= 1640;
   const [history, setHistory] = useState<{ id?: string } | null>(null);
+  // Cover history owns its refresh while open. Never race a sale or its conflict reload.
+  useCoverSignal(!history && !x.committed ? x.sub.id : null, "dealer_version",
+    version => x.outcome.saving ? Promise.resolve("busy") : x.v.checkCovers(version));
   const [contactId, setContactId] = useState<string | null>(null);
   const contact = x.covers.find(c => c.id === contactId);
   const contactPhone = contact?.agent_phone?.trim();
@@ -114,7 +118,8 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
     <View style={[ds.panel, ds.table]} testID="covers">
       <View style={s.title}>
         <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
-        <Text style={s.count}>{x.v.totalCoverOffers ?? covers.length}</Text>
+        <Text style={s.count} testID="received-cover-count">{x.v.coversLoadedAt == null && !covers.length ? "—"
+          : !x.committed && x.coverCount < covers.length ? `${x.coverCount} open` : x.coverCount}</Text>
         <InfoTip {...COVERS_TIP} below />
         <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" {...FOCUS_ROOM} onPress={() => setHistory({})}>
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />
@@ -140,7 +145,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
               <View role="cell" style={[ds.cell, ds.dealer]}>
                 <Text style={cell}>{dealer}</Text>
                 {agent ? <Text style={ds.small} testID={`cover-agent-${c.id}`}>{agent}</Text> : null}
-                {status.result || c.status === "declined" || c.status === "expired" ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{c.status === "expired" && !status.result ? "Expired" : status.text}</Text> : null}
+                {status.result || !isOpen(c) ? <Text testID={`cover-result-${c.id}`} style={[ds.small, { color: status.bought ? D.green : D.muted }]}>{status.text}</Text> : null}
               </View>
               <View role="cell" style={[ds.cell, ds.amount, s.amount]}><Text style={[cell, body(700)]}>{rand(c.price_zar)}</Text></View>
               <View role="cell" style={[ds.cell, ds.versus]}>

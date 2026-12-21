@@ -58,9 +58,12 @@ export function ActionBar({ actions, canLeave, children, dismissMore }: {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [more, setMore] = useState(false);
+  const vehicle = React.useRef<HTMLElement | null>(null);
   const vehicleRef = React.useCallback((node: View | null) => {
     // Keep keyboard focus out of the vehicle while its controls are hidden on web.
-    if (Platform.OS === "web" && node) (node as unknown as HTMLElement).inert = more;
+    if (Platform.OS !== "web") return;
+    vehicle.current = node as unknown as HTMLElement | null;
+    if (vehicle.current) vehicle.current.inert = more;
   }, [more]);
   // Native feed details are already in a Modal, which consumes hardware Back.
   React.useImperativeHandle(dismissMore, () => () => {
@@ -109,7 +112,11 @@ export function ActionBar({ actions, canLeave, children, dismissMore }: {
         {actions.map(a => (
           <Pressable key={a.key} onPress={e => {
             tabPress(e?.currentTarget);
-            if (more) setMore(false);
+            if (more) {
+              // Place cover needs to focus the input before the browser's tap gesture ends.
+              if (vehicle.current) vehicle.current.inert = false;
+              setMore(false);
+            }
             if (!more || a.key !== "back") a.onPress();
           }} disabled={a.disabled}
             style={[s.tab, a.disabled && { opacity: 0.45 }]} testID={a.testID ?? `bar-${a.key}`}

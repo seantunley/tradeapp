@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Foreground dealer changes (#1437)
+
+The [service worker](../../mobile/public/sw.js) leaves API traffic to the network. [The visible page](../../mobile/src/redesign/useChangeWatch.ts) opens a private, uncached change stream using the current sign-in. Hidden pages close the connection. The next visible session reads a fresh snapshot. When streaming fails the app checks JSON versions until streaming recovers. Offline changes can only appear once a server read succeeds.
+
 ## Inspection pricing reads (#1414, in review)
 
 The [request client](../../mobile/src/api.ts) treats the exact estimate and research status POST routes as reads. A poll preserves the acting dealership and leaves unrelated reads in progress. An account change or a new vehicle invalidates a pending response. The [estimator](../../mobile/src/features/submit/useReconSuggestions.ts) polls claim IDs only and refreshes full prices after completion. Reopening a draft can resume status checks without buying research.

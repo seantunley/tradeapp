@@ -147,7 +147,7 @@ export function VinLinkedReportsCard({
   return (
     <>
       <CollapsibleSection
-      title={isAdmin || isCoverMode ? "VIN-Linked Reports" : "Order a VIN-Linked Report"}
+      title={isAdmin || isCoverMode ? "Reports" : "Order a report"}
       open={open}
       onToggle={onToggle}
       summary={
@@ -165,7 +165,7 @@ export function VinLinkedReportsCard({
             (sub.report_orders || []).length > 0 ? (
               <>
                 <Text style={styles.reportsSubhead}>
-                  {isCoverMode ? "VIN reports ordered by the seller" : "VIN reports ordered by dealer"}
+                  {isCoverMode ? "Reports ordered by the seller" : "Reports ordered by the dealer"}
                 </Text>
                 <Text style={styles.reportsHelp}>
                   Verified against VIN {sub.vin}.
@@ -179,14 +179,14 @@ export function VinLinkedReportsCard({
                 <Ionicons name="lock-closed-outline" size={16} color={colors.textDisabled} />
                 <Text style={styles.adminNoReportsText}>
                   {isCoverMode
-                    ? "The seller has not purchased any VIN-linked reports yet."
-                    : "VIN reports can only be ordered by the dealer. None purchased yet."}
+                    ? "The seller has not purchased any reports yet."
+                    : "Reports can only be ordered by the dealer. None purchased yet."}
                 </Text>
               </View>
             )
           ) : (
             <>
-              <Text style={styles.reportsSubhead}>Order a VIN-linked report</Text>
+              <Text style={styles.reportsSubhead}>Order a report</Text>
               <Text style={styles.reportsHelp}>
                 Reports are verified against VIN {sub.vin}. The charge will be added to your next invoice.
               </Text>
@@ -511,7 +511,7 @@ export function VinLinkedReportsCard({
           <View style={{ flex: 1 }}>
             <Text style={styles.vinRequiredTitle}>License disk required</Text>
             <Text style={styles.vinRequiredHint}>
-              The VIN-Linked report requires you to capture the license
+              This report requires you to capture the license
               disk. Scan it to unlock the accident history, ownership
               and factory-option reports. Won&apos;t create a
               new valuation.

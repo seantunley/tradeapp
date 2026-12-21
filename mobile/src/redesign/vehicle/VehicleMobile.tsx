@@ -14,13 +14,15 @@ import { valueTip } from "../keyTerms";
 import { rand, reconRand } from "../format";
 import { body } from "../fonts";
 import { Figures, PhoneHeader, phone as p } from "../Phone";
-import { C, HOME } from "../tokens";
+import { C, HOME, vehicleColors } from "../tokens";
 import { ActionBar } from "../TabBar";
+import { TrustSeal } from "../TrustReportButton";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { useNow } from "../useNow";
 import { Overlays } from "./Overlays";
 import { MyOffer, OutcomeSheets, Timeline } from "./parts";
 import { ReceivedApp } from "./ReceivedApp";
+import { useDetailPhotos, type DetailPhotos } from "./useDetailPhotos";
 import { liveInFeed, ShareButton } from "./ShareCar";
 import { reconCost, SiteButtons, VehicleRecon, type ReportRow } from "./Tabs";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -49,7 +51,7 @@ function ReferenceFigures({ tu }: { tu: VehicleScreen["tu"] }) {
 function VinReports({ rows }: { rows: ReportRow[] }) {
   const { width, fontScale } = useWindowDimensions();
   const narrow = width < 360 || fontScale > 1.2;
-  if (!rows.length) return <Text style={p.small}>No VIN reports available for this vehicle.</Text>;
+  if (!rows.length) return <Text style={p.small}>No reports available for this vehicle.</Text>;
   return (
     <View>
       {rows.map((r, i) => {
@@ -80,7 +82,7 @@ function VinReports({ rows }: { rows: ReportRow[] }) {
   );
 }
 
-function VehicleDetails({ x }: { x: VehicleScreen }) {
+function VehicleDetails({ x, photos }: { x: VehicleScreen; photos: DetailPhotos }) {
   const items = x.sub?.reconditioning_items;
   // The Trust Report has its own button above the deal and is not a VIN order.
   const reports = x.reportRows.filter(r => r.key !== "pdf");
@@ -98,7 +100,7 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
         </DetailRow>
       </DetailGroup>
       <VehicleDetailTabs
-        photos={x.sub?.photos} onPhoto={x.openPhoto} requestMarket={x.requestMarket}
+        photos={photos} requestMarket={x.requestMarket}
         market={<SiteButtons sites={x.market} onOpen={site => x.openListings(site.site)} />}
         reconSummary={x.sub?.unseen ? "" : [x.condition, items?.length ? reconRand(reconCost(items)) : null].filter(Boolean).join(" · ")}
         recon={<VehicleRecon x={x} noFacts />}
@@ -111,7 +113,11 @@ function VehicleDetails({ x }: { x: VehicleScreen }) {
 
 export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDesk?: () => void }) {
   const now = useNow();
+  const photos = useDetailPhotos(x.sub);
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const compact = width < 370;
+  const tightReport = width < 385;
   const canClose = !x.committed && x.canEdit && x.stage !== "await";
   const back = backToDesk ?? (() => (router.canGoBack() ? router.back() : router.replace("/submissions")));
   return (
@@ -127,14 +133,26 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
       ]}>
         {/* No Deal log on the phone (owner, 15 Dec 2026, #1107): managers open it on the desktop car page. */}
         {/* The car's reference names the page (owner, 16 Dec 2026, #1215). */}
-        <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={liveInFeed(x, now) ? <ShareButton sub={x.sub} /> : undefined} />
+        <PhoneHeader title={x.sub?.reference || "Covers received"} back={back} right={
+          <View style={styles.actions} testID="vehicle-header-actions">
+            <Pressable accessibilityRole="button" testID="download-pdf" onPress={x.openTrustReport}
+              disabled={x.historyArriving} accessibilityState={{ disabled: x.historyArriving, busy: x.historyArriving }}
+              accessibilityLabel={x.historyArriving ? "Trust Report in progress" : "Open Trust Report PDF"}
+              style={({ pressed }) => [styles.trust, tightReport && styles.tightReport, (pressed || x.historyArriving) && { opacity: 0.65 }]}>
+              <LinearGradient colors={vehicleColors.trustAction.surface} style={StyleSheet.absoluteFill} pointerEvents="none" />
+              {x.historyArriving ? <Clock size={17} color={C.reportGold} aria-hidden /> : <TrustSeal compact />}
+              <Text style={[styles.trustLabel, tightReport && { fontSize: 12 }]}>{x.historyArriving ? "Preparing…" : "Trust Report"}</Text>
+            </Pressable>
+            {liveInFeed(x, now) ? <ShareButton sub={x.sub} compact={compact} /> : null}
+          </View>
+        } />
         <ScrollView
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: 28 }}
         >
-          <ReceivedApp x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
-          <VehicleDetails key={x.sub?.id} x={x} />
+          <ReceivedApp gallery={photos.gallery} x={x} now={now} figures={<ReferenceFigures tu={x.tu} />} />
+          <VehicleDetails key={x.sub?.id} x={x} photos={photos} />
         </ScrollView>
       </ActionBar>
       <OutcomeSheets x={x} which={x.sheet.which} onClose={x.sheet.close} />
@@ -145,6 +163,11 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
 
 const mint = HOME.tiles.get.light;
 const styles = StyleSheet.create({
+  actions: { flexDirection: "row", alignItems: "center", gap: 6 },
+  trust: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, minHeight: 44,
+    overflow: "hidden", borderColor: vehicleColors.trustAction.edge, borderWidth: 1, borderRadius: 10, paddingLeft: 7, paddingRight: 10 },
+  trustLabel: { ...body(600), fontSize: 13, color: vehicleColors.trustAction.text },
+  tightReport: { paddingLeft: 4, paddingRight: 6, gap: 3 },
   report: { minHeight: 65, paddingVertical: 9, gap: 9 },
   rule: { borderTopWidth: 1, borderTopColor: HOME.divider },
   target: { minHeight: 44, justifyContent: "center", maxWidth: "45%" },
