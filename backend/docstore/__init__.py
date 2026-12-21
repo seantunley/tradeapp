@@ -736,32 +736,51 @@ class Cursor:
     async def to_text_page(self) -> list:
         """Consume a bounded first page ordered by plain string fields in one statement.
 
-        Put any exceptional sort key first, even if it would be outside the requested
-        page. In that case use the ordinary cursor, as for a page shortened by a
-        lossless filter recheck. Never mix rows from different snapshots.
+        An exceptional key anywhere or a page shortened by the lossless recheck
+        sends the entire read through the ordinary cursor.
         """
-        if (self._buf is not None or not self._limit or self._skip or not self._sort
-                or not all(plain_field(key) for key, _ in self._sort)):
-            return await self.to_list(None)
+        if (self._buf is None and self._limit and not self._skip and self._sort
+                and all(plain_field(key) for key, _ in self._sort)
+                and not self._auto_text_page()):
+            docs = await self._text_rows()
+            if docs is not None:
+                self._buf = deque()
+                return _project_many(docs, self._proj)
+        return await self.to_list(None)
+
+    def _auto_text_page(self):
+        return not self._skip and 0 < self._limit <= 500 and self._indexed_sort()
+
+    def _indexed_sort(self):
+        from query_indexes import QUERY_INDEXES
+        fields = QUERY_INDEXES.get(self._c.name, ())
+        return all(key in fields and plain_field(key) for key, _ in self._sort)
+
+    async def _text_rows(self):
         pool = await self._c._conn_pool()
         w = self._c._where()
-        where = w.filter(self._flt)
+        where = w.filter(self._flt) or "true"
         col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl)
+        source = self._c._read_source(_required_ids(self._flt), w.args)
         odd = " OR ".join([NUL_ROWS, *(not_string(key) for key, _ in self._sort)])
         order = ", ".join(string_key(key) + (" DESC NULLS LAST" if direction < 0 else " ASC NULLS FIRST")
                           for key, direction in self._sort)
-        sql = (f"SELECT ({odd}) IS TRUE AS unusual, {col} FROM {self._c._tbl} "
-               f"WHERE {where or 'true'} ORDER BY unusual DESC, {order}, seq LIMIT {w.arg(self._limit)}")
+        if source == self._c._tbl and self._indexed_sort():
+            # The partial indexes can prove the absence of legacy values independently.
+            # Keep this check in the same snapshot without sorting the entire table by it.
+            check = f"EXISTS (SELECT 1 FROM {source} WHERE ({where}) AND ({odd}))"
+        else:
+            check = f"({odd}) IS TRUE"
+            order = "unusual DESC, " + order
+        sql = (f"SELECT {check} AS unusual, {col} FROM {source} "
+               f"WHERE {where} ORDER BY {order}, seq LIMIT {w.arg(self._limit)}")
         async with _acquire(pool) as conn:
             rows = await conn.fetch(sql, *w.args)
         if rows and rows[0]["unusual"]:
-            return await self.to_list(None)
+            return None
         flt = _for_recheck(self._flt)
         docs = [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
-        if len(rows) == self._limit and len(docs) < len(rows):
-            return await self.to_list(None)
-        self._buf = deque()
-        return _project_many(docs, self._proj)
+        return None if len(rows) == self._limit and len(docs) < len(rows) else docs
 
     async def _docs(self) -> list:
         if self._limit and not self._sort:
@@ -769,6 +788,10 @@ class Cursor:
             docs = (await self._c._first_matches(self._flt, self._skip + self._limit, self._proj))[self._skip:]
             return _project_many(docs, self._proj)
         if self._limit:
+            if self._auto_text_page():
+                docs = await self._text_rows()
+                if docs is not None:
+                    return _project_many(docs, self._proj)
             docs = await self._c._sorted_matches(self._flt, self._sort, self._skip + self._limit, self._proj)
             if docs is not None:
                 return _project_many(docs[self._skip:], self._proj)
@@ -909,6 +932,21 @@ async def index_builds_done() -> None:
         await asyncio.gather(*list(_INDEX_BUILDS), return_exceptions=True)
 
 
+def _required_ids(flt):
+    """Only positive ID constraints required by every matching row. Never descend into OR or NOR."""
+    if isinstance(flt, dict):
+        spec = flt.get("id")
+        values = spec["$in"] if isinstance(spec, dict) and set(spec) == {"$in"} else [spec]
+        if (isinstance(values, (tuple, list)) and 0 < len(values) <= 64
+                and all(isinstance(v, str) and "\x00" not in v for v in values)):
+            return values
+        for child in flt.get("$and") or ():
+            ids = _required_ids(child)
+            if ids:
+                return ids
+    return None
+
+
 class Collection:
     def __init__(self, database: "Database", name: str):
         self.database, self.name = database, name
@@ -1005,11 +1043,24 @@ class Collection:
                     )
         return pool
 
+    def _read_source(self, ids, args):
+        """A bounded submission page can probe the existing JSONB index once per ID shape.
+        OFFSET 0 keeps each lookup parameterised. Deduplicate by primary key before retrieving
+        the wider row, including when its id is an array. The original filter still runs in full.
+        """
+        if not ids or len(ids) <= 10 or self.name != "submissions":
+            return self._tbl
+        args.append([json.dumps({"id": form}) for v in sorted(set(ids)) for form in (v, [v])])
+        return (f"(SELECT DISTINCT hit._id AS candidate FROM unnest(${len(args)}::jsonb[]) AS wanted(shape) "
+                f"CROSS JOIN LATERAL (SELECT _id FROM {self._tbl} WHERE doc @> wanted.shape OFFSET 0) hit) keys "
+                f"CROSS JOIN LATERAL (SELECT * FROM {self._tbl} WHERE _id = keys.candidate OFFSET 0) matched")
+
     async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
         w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, sort, w.args, self._flags_tbl)
-        sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        source = self._tbl if for_update else self._read_source(_required_ids(flt), w.args)
+        sql = f"SELECT _id, {col} FROM {source}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -1031,14 +1082,19 @@ class Collection:
         w = self._where()
         where = w.filter(flt)
         col = _read_col(proj, flt, None, w.args, self._flags_tbl)
+        ids = _required_ids(flt)
+        source = self._read_source(ids, w.args)
+        # For point lookups, prefer sorting the matching rows over walking the insertion
+        # index from the oldest row until LIMIT is reached (often the entire table).
+        order = "seq + 0" if ids else "seq"
         flt = _for_recheck(flt)
         n = len(w.args)
         # Most pages pass the recheck. Only widen the read after a rejected
         # candidate, or immediately if SQL could not narrow a nonempty filter.
         refill = max(need * 2, 200)
         batch = refill if flt and not where else need
-        sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
-               + f" ORDER BY seq LIMIT ${n + 2}")
+        sql = (f"SELECT seq, {col} FROM {source} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
+               + f" ORDER BY {order} LIMIT ${n + 2}")
         out: list[dict] = []
         last = 0
         pool = await self._conn_pool()

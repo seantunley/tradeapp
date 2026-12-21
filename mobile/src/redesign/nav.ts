@@ -1,4 +1,5 @@
 /** Dealer navigation (README §3): the desktop menu, the phone tab bar and the fallback More links. */
+import { Platform } from "react-native";
 import type { IconName } from "./NavIcon";
 import type { Href, ImperativeRouter } from "expo-router";
 
@@ -99,4 +100,19 @@ export function hidesTabBar(pathname: string): boolean {
 export function activeTab(pathname: string): NavKey | "" {
   const key = activeKey(pathname);
   return TABS.some(tab => tab.key === key) ? key : "more";
+}
+
+/** Start just the route module on intent. Do not mount a screen or read dealer data. */
+export function warmDealerRoute(path: string) {
+  if (Platform.OS !== "web" || typeof window === "undefined") return;
+  const connection = (window.navigator as Navigator & { connection?: { saveData?: boolean } })?.connection;
+  if (connection?.saveData) return;
+  const route = path === "/" ? import("../../app/(app)/index")
+    : path === "/cover" ? import("../../app/(app)/cover")
+    : path === "/get-cover" ? import("../../app/(app)/get-cover")
+    : path === "/submissions" ? import("../../app/(app)/submissions")
+    : path === "/history" ? import("../../app/(app)/history")
+    : path === "/more" ? import("../../app/(app)/more")
+    : null;
+  void route?.catch(() => undefined); // silent-ok: navigation handles failures when the user opens the route
 }

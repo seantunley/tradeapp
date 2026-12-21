@@ -207,6 +207,8 @@ The submissions, users and cover_offers collections share page-scoped projection
 
 A standard photo lookup projects the submission access fields and the six shareable positions of its media manifest together by submission ID. The lookup leaves the original objects and manifest format unchanged.
 
+Submission ID pages reuse the existing document GIN and primary key indexes. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
+
 ## Revision history
 
 | Date | Version | Change |

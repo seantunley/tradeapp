@@ -534,6 +534,8 @@ Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same
 
 The shared reader test checks checkout count, projections, filters and a subsequent deactivation. The web startup test runs the export step twice to detect duplicate links. Compare cold browser timings separately from warm API timings and use identical logo assets for PDF comparisons.
 
+ID page fixtures include dealership exclusions, repeated IDs, arrays, missing IDs and a NUL-bearing string. The date test places an array beyond the normal page boundary. The phone test checks a partial release at 100 ms and the separate one-second deadline after switching dealership.
+
 ## Revision history
 
 | Date | Version | Change |

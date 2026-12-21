@@ -235,7 +235,7 @@ describe("Home dashboard", () => {
     } finally { jest.useRealTimers(); desk.mockRestore(); }
   });
 
-  it("releases the own count after one slow second and resets it on a dealership switch", async () => {
+  it("releases the own count after 100 ms and resets it on a dealership switch", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
     jest.useFakeTimers({ now: NOW });
     try {
@@ -243,7 +243,7 @@ describe("Home dashboard", () => {
       const mine = mockPending.find(p => p.path.startsWith("/api/submissions/my"))!;
       await act(async () => mine.resolve({ submissions: [car("early", 1), car("old", 1, { retracted: true })], truncated: true }));
       const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
-      await act(async () => { jest.advanceTimersByTime(999); });
+      await act(async () => { jest.advanceTimersByTime(99); });
       expect(screen.queryByTestId("dashboard-mine")).toBeNull();
       await act(async () => { jest.advanceTimersByTime(1); });
       expect(label("mine")).toBe("Valuations in progress, 1+");

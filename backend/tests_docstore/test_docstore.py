@@ -485,3 +485,45 @@ def test_shared_reader_borrows_once_and_observes_fresh_rows(monkeypatch):
         async with docstore.read_connection(db, ("dealerships",)) as reader:
             assert not await db.dealerships.find_one({"id": "d", "active": True}, _reader=reader)
     run(t)
+
+
+def test_submission_id_pages_preserve_scope_duplicates_and_legacy_values():
+    async def t(db):
+        ids = [f"car-{i}" for i in range(40)]
+        cars = db.submissions
+        await cars.insert_many([
+            {"id": "car-1", "dealer": "other"},
+            {"id": ["car-4", "car-3"], "dealer": "mine"},
+            {"id": "car-2", "dealer": "mine"},
+            {"id": "car-2", "dealer": "mine"},
+            {"id": "car-\x005", "dealer": "mine"},
+            {"id": "outside", "dealer": "mine"},
+        ])
+        scope = {"dealer": "mine"}
+        page = {"id": {"$in": ids + ["car-2"]}}
+        query = {"$and": [scope, page]}
+        proj = {"_id": 0, "id": 1}
+        expected = [{"id": ["car-4", "car-3"]}, {"id": "car-2"}, {"id": "car-2"}]
+        assert await cars.find(query, proj).to_list(None) == expected
+        assert await cars.find(query, proj).sort("created_at", -1).limit(40).to_text_page() == expected
+        assert await cars.find(query, proj).sort([("created_at", -1), ("status", 1)]).limit(40).to_text_page() == expected
+        assert await cars.find(query, proj).skip(1).limit(2).to_list(None) == expected[1:]
+        assert await cars.find_one({"id": "car-3"}, proj) == expected[0]
+        either = {"$or": [page, {"id": "outside"}], **scope}
+        assert await cars.find(either, proj).to_list(None) == expected + [{"id": "outside"}]
+        assert await cars.find_one({"id": "car-\x005"}, proj) == {"id": "car-\x005"}
+    run(t)
+
+
+def test_indexed_first_page_checks_legacy_keys_beyond_the_limit():
+    async def t(db):
+        cars = db.submissions
+        await cars.insert_many([{"id": "first", "created_at": "2026"}, {"id": "second", "created_at": "2025"}])
+        proj = {"_id": 0, "id": 1}
+        def page():
+            return cars.find({}, proj).sort("created_at", -1).limit(1)
+        assert await page().to_list(None) == [{"id": "first"}]
+        await cars.insert_one({"id": "legacy", "created_at": ["2027"]})
+        assert await page().to_text_page() == [{"id": "legacy"}]
+        assert await page().to_list(None) == [{"id": "legacy"}]
+    run(t)
