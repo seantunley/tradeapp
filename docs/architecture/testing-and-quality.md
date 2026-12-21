@@ -370,6 +370,10 @@ See exact shard, serial exclusion, mobile ratchet and container contracts in [de
 
 Report pass/fail/skipped and environment separately; do not count a documentation link check as runtime test. Proposed quality gates for this documentation library: validate local links/anchors, Mermaid syntax/render, generated API reference, source references, provider date/unknowns and PR-specific updates. Existing PR checklist is not automated CI enforcement. Release acceptance needs code/CI results plus deployed smoke evidence; no new test runs performed for documentation changes.
 
+## Redis client update (#1429, #1441)
+
+Dependabot moves the Redis client library from 7.4.0 to 8.2.1. CI runs the backend suite against a real Redis service, so [test_live_changes.py](../../backend/tests_docstore/test_live_changes.py) checks the change-event subscription (subscribe, ping and messages) with the new client, and [test_scale_capacity.py](../../backend/tests_docstore/test_scale_capacity.py), [test_scale_trust.py](../../backend/tests_docstore/test_scale_trust.py) and [test_market_queue.py](../../backend/tests_docstore/test_market_queue.py) check the connection pools, TLS trust and queue.
+
 ## Server dependency updates (#977, #1256)
 
 Dependabot's server group from 14 December 2026 updates 19 packages, among them Playwright 1.66, FastAPI 0.167, httpx 0.29 and Pydantic 2.14. The full backend suite and the container build check them. One package is held back: with `zxing-cpp` 3.2.2, [test_licence_disc.py](../../backend/tests_docstore/test_licence_disc.py) `test_a_wrong_guess_does_not_starve_the_older_rescues` fails. One rescue decode throws "Codeword length exceeds field maximum", so that licence-disc photo is no longer read from its barcode. `zxing-cpp` stays at 3.1.0 in `requirements.in`, `requirements.txt` and `requirements-dev.txt` until that test passes with 3.2.x.
