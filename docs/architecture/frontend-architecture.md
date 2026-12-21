@@ -792,7 +792,9 @@ flowchart TD
   F -->|No| H[Remove summary and show error]
 ```
 
-The summary uses the existing list thumbnail, reference, identity, mileage, condition and specifications. No new cache holds a detail response, signed URL, report, VIN or price. External thumbnails and inline strings above 512 KiB wait for selection. Changing session or dealership remounts the feed. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
+The summary uses the existing list thumbnail, reference, identity and mileage. It shares the gallery height and reference row with the full page. Space for condition, certificate, figures and the form stays empty until the car is verified. A provisional score could contradict Subject to View. External thumbnails and inline strings above 512 KiB wait for selection.
+
+On a feed tap, [GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) starts one authenticated read before scheduling the sheet. [useCarDetail](../../mobile/src/redesign/give/useCarDetail.ts) takes that request once for the same vehicle and sign-in generation. Leaving the feed cancels an unclaimed read. The mounted page cancels its own request on exit. Changing session or dealership remounts the feed. Retry and returning to a car start fresh. A mismatched vehicle response fails before controls or view recording. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
 
 ### Plain wording and a not-found page (16 Dec 2026, #407, #415, #417)
 

@@ -1,0 +1,5 @@
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | The Give Cover opening shares the vehicle layout and starts one cancellable read on selection (#1454). |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | Added phone checks for delayed, cancelled and mismatched vehicle details (#1454). |
+docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | The phone opening waits for the verified condition before showing a rating (#1454). |
+docs/modules/cover-picks.md	| 2026-12-21 | {version} | Explained the selection and view recording sequence for Give Cover (#1454). |
+docs/modules/cover-certificates.md	| 2026-12-21 | {version} | Documented the certificate control while the phone waits for matching vehicle details (#1454). |

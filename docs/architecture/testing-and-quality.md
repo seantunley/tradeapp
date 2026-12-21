@@ -475,6 +475,12 @@ CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposa
 
 The CI web export (the build that is published to the Cloudflare development web origin from `main`) receives only the `EXPO_PUBLIC_*` settings `ci.yml` names. `EXPO_PUBLIC_WEB_SESSION_COOKIE` is now one of them, read from the repository variable of the same name, so a pull request's export and the published build use the same sign-in transport. It must be `true` only while the API has `WEB_SESSION_COOKIE` on.
 
+## Give Cover on phones (#1454)
+
+[Phone tests](../../mobile/__tests__/nativeDealer.test.tsx) hold the detail response for a card rated Excellent, then return a vehicle marked Subject to View. The opening must show the matching identity and withhold the condition, certificate and cover controls. Verify one read and one view on success, no view for a denied or mismatched response, and a fresh read after Back or Retry.
+
+For a browser comparison, use the same synthetic vehicle, a 390 by 844 viewport and a delayed detail response. Measure from pointer release to the start of the detail request and to the mounted cover panel. Compare the title position before and after the response, the compressed response size and the number of view requests.
+
 ## Give cover picker (#1159, in review)
 
 For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and a make outside the opening twelve using search and collections. Check pass, replacement, Undo and a one-make feed edit that preserves learning. Verify the popularity query ignores sparse cohorts and unavailable names stay out of the response. The [backend regression](../../backend/tests_docstore/test_cover_picks.py) checks separate storage, another-price ordering and reuse of ranking work on unchanged refreshes. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.

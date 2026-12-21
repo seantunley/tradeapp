@@ -6,6 +6,8 @@ Issue #1379; implementation in PR #1380. Give Cover only. Owner Trust Reports an
 
 ## Architecture and implementation
 
+On phones, [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) reserves the certificate space without mounting a download control while the vehicle loads (#1454). A card or prepared neighbour cannot grant access. [The detail reader](../../mobile/src/redesign/give/useCarDetail.ts) checks the feed response against the selected vehicle before the page uses the certificate permission. A rejected or mismatched response leaves the control unavailable. A successful opening still requires a separate explicit download and the server checks below.
+
 ```mermaid
 flowchart TD
   A[Give Cover vehicle detail] --> B{Server confirms active cover}

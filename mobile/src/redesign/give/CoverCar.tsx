@@ -23,7 +23,7 @@ import { phoneMotion } from "../phoneMotion";
 import { body, TYPE } from "../fonts";
 import { Page } from "../Page";
 import { phone, PhoneHeader } from "../Phone";
-import { IdentityHeading } from "./AppControls";
+import { DETAIL_PHOTO_HEIGHT, DetailIdentity } from "./AppControls";
 import { Sheet } from "../Sheet";
 import type { FeedOpening } from "./AppDetail";
 import { C, HOME, LAYOUT, useDesk } from "../tokens";
@@ -33,7 +33,6 @@ import { Back, Btn, Callout, Row, Rows, Tag } from "../ui";
 import { ListingsSheet, ReportSheet } from "../vehicle/Sheets";
 import { SiteButtons } from "../vehicle/Tabs";
 import { useMarket } from "../vehicle/useMarket";
-import { conditionLabel } from "../vehicle/model";
 import { CoverCarDesktop } from "./CoverCarDesktop";
 import { carTitle, CoverAction } from "./OpenCar";
 import { useCarDetail, type CarDetail } from "./useCarDetail";
@@ -49,26 +48,25 @@ function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; bac
     const delay = setTimeout(() => setSlow(true), 900);
     return () => clearTimeout(delay);
   }, [ahead]);
-  const specs = listing && [listing.colour, listing.fuel_type, listing.transmission].filter(Boolean).join(" · ");
-  const condition = listing && conditionLabel(listing);
   return (
     <SafeAreaView edges={["top", "bottom"]} style={[phone.frame, ahead && s.ahead]}
       pointerEvents={ahead ? "none" : "auto"} aria-hidden={ahead} importantForAccessibility={ahead ? "no-hide-descendants" : "auto"}>
       {back ? <PhoneHeader title="Give cover" back={back} /> : null}
       <View testID={ahead ? "next-car-preview" : "cover-car-loading"} accessibilityState={{ busy: true }}>
-        <View style={{ height: 190, backgroundColor: HOME.panel }}>
+        <View style={{ height: DETAIL_PHOTO_HEIGHT, backgroundColor: HOME.panel }}>
           {listing?.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
             fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
         </View>
         <View style={[phone.page, { gap: 10 }]}>
-          {listing ? <>
-            <Text style={phone.meta}>{listing.reference}</Text>
-            <IdentityHeading car={listing} />
-          </> : <View style={[s.placeholder, { width: "70%" }]} />}
-          {specs ? <Text style={phone.small}>{specs}</Text> : null}
-          {condition ? <Text style={phone.label}>Condition · {condition}</Text> : null}
-          <View style={s.placeholder} />
-          {slow ? <Text accessibilityLiveRegion="polite" style={phone.meta}>Checking the latest vehicle details…</Text> : null}
+          {listing ? <DetailIdentity car={listing} /> : <View style={[s.placeholder, { width: "70%", height: 108 }]} />}
+          {/* Only detail can say whether the vehicle is Subject to View. Never infer a rating from the card. */}
+          {slow ? <Text accessibilityLiveRegion="polite" style={phone.meta}>Checking the latest vehicle details…</Text>
+            : <View style={[s.placeholder, { width: "55%", height: phone.meta.lineHeight }]} />}
+          {!ahead ? <>
+            <View style={[s.placeholder, { height: 58 }]} />
+            <View style={[s.placeholder, { height: 106 }]} />
+            <View style={[s.placeholder, { height: 176 }]} />
+          </> : null}
         </View>
       </View>
     </SafeAreaView>
@@ -161,7 +159,7 @@ type Opening = {
 export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) {
   const { prepare, id, opening, feed } = props;
   // A prepared opening has no detail id, write lock, view, history check or report work.
-  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare);
+  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare, undefined, feed?.launch);
   React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]);
   if (prepare) return <PhoneOpening listing={prepare} />;
   if (feed && d.loading) {
@@ -304,7 +302,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
 
 const s = StyleSheet.create({
   ahead: { ...StyleSheet.absoluteFill, opacity: 0 },
-  placeholder: { height: 40, backgroundColor: HOME.panel, borderRadius: 10 },
+  placeholder: { backgroundColor: HOME.panel, borderRadius: phone.card.borderRadius },
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   trustReportEntry: { gap: 8, paddingVertical: 6 },

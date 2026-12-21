@@ -8,6 +8,8 @@ If the inspection revision changes, the old detail is invalid. The dealer must r
 
 ## Opening Give cover (#1385)
 
+On a phone, selecting a vehicle starts the detail request while the page opens (#1454). The initial display uses only the feed image and vehicle identity. A rating on the list cannot establish whether the car is Subject to View. The page waits for the matching detail before displaying a rating or recording a view.
+
 Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
 
 ## Swiping through Waiting on a phone (#1413)

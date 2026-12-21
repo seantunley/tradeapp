@@ -1,6 +1,6 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
 import { ownershipMessage, ownershipWake, scheduleOwnershipWake, type OwnershipSchedule } from "@/src/utils/ownershipSchedule";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
 
 import { apiFetch } from "@/src/api";
@@ -30,7 +30,39 @@ function historyState(r: OwnershipSchedule & { history_arriving?: boolean }) {
   };
 }
 
-export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft) {
+function readDetail(id: string) {
+  const request = new AbortController();
+  const generation = authGeneration();
+  const response = apiFetch(`/api/cover/submissions/${id}`, { signal: request.signal, generation });
+  return { id, request, generation, response };
+}
+
+// Start on a committed tap, never on a swipe or preview. Browse is keyed by session and dealership.
+// The detail effect takes ownership once. Until then, leaving Browse must cancel an unclaimed read.
+export function useDetailLaunch(focused: boolean) {
+  const launch = useRef<ReturnType<typeof readDetail> | null>(null);
+  useEffect(() => () => {
+    launch.current?.request.abort();
+    launch.current = null;
+  }, [focused]);
+  const start = (id: string) => {
+    if (!focused || launch.current) return false;
+    launch.current = readDetail(id);
+    // A rejection can arrive before mount. Keep the original promise for the detail's error and Retry UI.
+    void launch.current.response.catch(() => {}); // silent-ok: an abandoned opening has no error screen
+    return true;
+  };
+  const take = useCallback(() => {
+    const started = launch.current;
+    launch.current = null;
+    return started;
+  }, []);
+  return { take, start };
+}
+
+export type DetailLaunch = ReturnType<typeof useDetailLaunch>["take"];
+
+export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft, launch?: DetailLaunch) {
   const key = id ? `${session}#${id}` : null;
   const focused = useIsFocused();
   const acting = useActingDealership();
@@ -56,19 +88,22 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   useEffect(() => {
     if (!id || !key) return;
     let live = true;
-    const generation = authGeneration();
-    const request = new AbortController();
-    apiFetch(`/api/cover/submissions/${id}`, { signal: request.signal })
+    const started = launch?.();
+    const match = started && started.id === id && started.generation === authGeneration() && !started.request.signal.aborted;
+    if (!match) started?.request.abort();
+    const { generation, request, response } = match ? started : readDetail(id);
+    response
       .then((r: any) => {
         if (!live || generation !== authGeneration()) return;
+        if (launch && r?.submission?.id !== id) throw new Error("Couldn't verify this vehicle. Please try again.");
         setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, canDownloadCertificate: r?.can_download_certificate === true, ...historyState(r), mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         edited.current = false;
         setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
       })
-      .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
+      .catch((e: any) => { if (live && generation === authGeneration()) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
     return () => { live = false; request.abort(); };
-  }, [id, key, attempt]);
+  }, [id, key, attempt, launch]);
 
   // Only read history status, preserving the draft cover. Scheduled orders wake once at reopening.
   const wakeAt = data?.wakeAt ?? null;

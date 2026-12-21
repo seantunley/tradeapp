@@ -617,8 +617,7 @@ it("keeps just one inactive car from the frozen order and evicts removed listing
   const preview = () => within(screen.getByTestId("next-car-preview", hidden));
   await screen.findByTestId("next-car-preview", hidden);
   expect(screen.queryByTestId("next-car-preview")).toBeNull();
-  expect(preview().getByText("Lime", hidden)).toBeTruthy();
-  expect(preview().getByText("Condition · Excellent", hidden)).toBeTruthy();
+  expect(preview().queryByText(/Lime|Excellent/, hidden)).toBeNull();
   expect(preview().queryByText("private-vin", hidden)).toBeNull();
   expect(preview().queryByTestId("cover-panel", hidden)).toBeNull();
   expect(preview().queryByTestId("open-reports", hidden)).toBeNull();
@@ -630,6 +629,61 @@ it("keeps just one inactive car from the frozen order and evicts removed listing
   await view.rerender(<Feed />);
   expect(screen.queryByTestId("next-car-preview", hidden)).toBeNull();
   expect(mockFetch.mock.calls.some(([path]) => /two|three/.test(path))).toBe(false);
+});
+
+it("keeps the identity still and waits for Subject to View before displaying any condition", async () => {
+  const card = { ...demo("one"), overall_condition: "Excellent", colour: "Lime", mechanical_condition: 10 };
+  mockCars.lists.waiting = [card];
+  let finish!: () => void;
+  mockFetch.mockImplementation(async path => path === "/api/cover/submissions/one"
+    ? new Promise(resolve => { finish = () => resolve({ submission: { ...card, unseen: true }, can_place_cover: true }); })
+    : {});
+  const paths = () => mockFetch.mock.calls.map(([path]) => path).filter(path => path.endsWith("/one"));
+  await render(<Feed />);
+  expect(paths()).toEqual([]);
+  await press("details-one");
+  const pending = within(screen.getByTestId("cover-car-loading"));
+  expect(pending.getByText("TA-one")).toBeTruthy();
+  expect(pending.getByText(/Hilux/i)).toBeTruthy();
+  expect(pending.queryByText(/Lime|Excellent|Condition|220 000|260 000/)).toBeNull();
+  expect(screen.queryByTestId("cover-panel")).toBeNull();
+  expect(screen.queryByTestId("open-trust-report")).toBeNull();
+  expect(paths()).toEqual(["/api/cover/submissions/one"]);
+  await act(async () => { finish(); });
+  const detail = within(screen.getByTestId("cover-car"));
+  expect(detail.getByText("Condition & recon · Subject to View")).toBeTruthy();
+  expect(detail.queryByText(/Excellent/)).toBeNull();
+  expect(paths()).toEqual(["/api/cover/submissions/one", "/api/cover/views/one"]);
+});
+
+it("aborts a dismissed opening and ignores its late answer on a fresh tap", async () => {
+  const pending: { signal: AbortSignal; finish: (result: unknown) => void }[] = [];
+  mockFetch.mockImplementation(async (path, init) => path === "/api/cover/submissions/one"
+    ? new Promise(resolve => { pending.push({ signal: init.signal, finish: resolve }); }) : {});
+  await render(<Feed />);
+  await press("details-one");
+  await fireEvent.press(screen.getByLabelText("Back"));
+  expect(pending[0].signal.aborted).toBe(true);
+  await press("details-one");
+  expect(pending).toHaveLength(2);
+  await act(async () => { pending[0].finish({ submission: demo("one") }); });
+  expect(screen.queryByTestId("cover-car")).toBeNull();
+  expect(mockFetch.mock.calls.some(([path]) => path.includes("/views/"))).toBe(false);
+  await act(async () => { pending[1].finish({ submission: { ...demo("one"), reference: "Fresh" } }); });
+  expect(within(screen.getByTestId("cover-car")).getByText("Fresh")).toBeTruthy();
+});
+
+it("refuses a mismatched response and retries with a new read", async () => {
+  await render(<Feed />);
+  mockFetch.mockResolvedValueOnce({ submission: demo("two"), can_place_cover: true });
+  await press("details-one");
+  expect(screen.getByTestId("cover-car-error")).toBeTruthy();
+  expect(screen.queryByTestId("cover-panel")).toBeNull();
+  expect(mockFetch.mock.calls.some(([path]) => path.includes("/views/"))).toBe(false);
+  await fireEvent.press(screen.getByText("Retry"));
+  expect(within(screen.getByTestId("cover-car")).getByText("TA-one")).toBeTruthy();
+  expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/one")).map(([path]) => path))
+    .toEqual(["/api/cover/submissions/one", "/api/cover/submissions/one", "/api/cover/views/one"]);
 });
 
 it("opens each detail afresh on phone web and never records a prepared car as viewed", async () => {

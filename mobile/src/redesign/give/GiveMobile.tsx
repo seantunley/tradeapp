@@ -22,6 +22,7 @@ import { CoverDeadline } from "../CoverList";
 import { Bookmark, FEED_IDENTITY_HEIGHT, IdentityHeading, Pager, PAGER_HEIGHT, TradeFigures, VehicleActions } from "./AppControls";
 import { AppFilters, AppliedFilters } from "./AppFilters";
 import { CoverCar } from "./CoverCar";
+import { useDetailLaunch } from "./useCarDetail";
 import { NO_FILTERS, timeLeft, type GiveCar } from "./filters";
 import { CoverPicture } from "./CoverPicture";
 import { ListStatus } from "./ListStatus";
@@ -60,11 +61,9 @@ function inlineThumbnail(car: GiveCar) {
 
 function nextPreview(car: GiveCar, recent?: string): GiveCar {
   const { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
-    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
-    mechanical_condition, cosmetic_condition, interior_condition, history_condition } = car;
+    mileage, dealership_province, body_type } = car;
   return { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
-    mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
-    mechanical_condition, cosmetic_condition, interior_condition, history_condition,
+    mileage, dealership_province, body_type,
     thumbnail: inlineThumbnail({ id, thumbnail: car.thumbnail ?? recent }) };
 }
 
@@ -236,6 +235,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const [noticeHeight, setNoticeHeight] = useState(0);
   const [filters, setFilters] = useState(false);
   const focused = useIsFocused();
+  const { take, start } = useDetailLaunch(focused);
   const [selected, pick] = useState<{
     id: string; index: number; step?: number; movedAt?: number; lookAhead?: number;
   } | null>(null);
@@ -295,10 +295,14 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
     [ids, remote, more, loadMore],
   );
   const open: OpenCar = (c, target) => {
-    pick({ id: c.id, index: ids.indexOf(c.id) });
+    if (detail || !start(c.id)) return;
     // Freeze only the pager order. Cover eligibility still comes from the live feed.
     const uri = inlineThumbnail({ id: c.id, thumbnail: previews.get(c) });
-    setDetail({ id: c.id, target, queue: ids, step: 0, preview: uri ? { row: c, uri } : undefined });
+    // Let the authenticated request leave while React builds the full-screen sheet.
+    React.startTransition(() => {
+      pick({ id: c.id, index: ids.indexOf(c.id) });
+      setDetail({ id: c.id, target, queue: ids, step: 0, preview: uri ? { row: c, uri } : undefined });
+    });
   };
   const close = () => setDetail(null);
   const listed = detail ? g.listedCar(detail.id) : undefined;
@@ -444,6 +448,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             queue={detail.queue}
             openReportsOnLoad={detail.target === "reports"}
             feed={{
+              launch: take,
               pending,
               dismissMore,
               ready,

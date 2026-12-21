@@ -12,16 +12,17 @@ import { TrustReportButton } from "../TrustReportButton";
 import { ActionBar } from "../TabBar";
 import { C } from "../tokens";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
-import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
+import { Bookmark, DETAIL_PHOTO_HEIGHT, DetailIdentity, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
 import { Gallery } from "./OpenCar";
 import { useDetailPhotos } from "../vehicle/useDetailPhotos";
-import type { CarDetail } from "./useCarDetail";
+import type { CarDetail, DetailLaunch } from "./useCarDetail";
 import type { Give } from "./useGiveCover";
 import { reconTotal } from "./view";
 
 export type FeedOpening = {
+  launch?: DetailLaunch;
   listing?: GiveCar;
   ready: (id: string) => void;
   back: () => void;
@@ -172,7 +173,7 @@ export function AppDetail({
           title={title}
           thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
           warmNext
-          height={190}
+          height={DETAIL_PHOTO_HEIGHT}
           thumbs={false}
           flat
         />
@@ -183,12 +184,10 @@ export function AppDetail({
             if (jump.current) jumpToPrice();
           }}
         >
-          <View style={p.row}>
-            <Text style={[p.meta, p.grow]}>{sub.reference}</Text>
+          <DetailIdentity car={sub}>
             <Text style={p.meta}>{left.endsWith(" left") ? "Covers close in " + left.slice(0, -5) : left}</Text>
             {left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
-          </View>
-          <IdentityHeading car={sub} />
+          </DetailIdentity>
           {condition ? <Text style={p.meta}>Condition & recon · {condition}</Text> : null}
           {feed?.declined && !d.mine ? <Text style={p.meta}>Previously declined by you</Text> : null}
           <TrustReportButton
