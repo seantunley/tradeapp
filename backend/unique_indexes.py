@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 UNIQUE_FIELDS = [
     *((c, "id") for c in (
+        "recon_costs", "recon_research",
         "users", "dealerships", "submissions", "stock_items", "vin_report_orders", "report_orders", "reward_redemptions", "reward_ledger",
         "cover_offers", "suppliers", "partner_api_clients", "public_submissions", "notify_outbox",
     )),

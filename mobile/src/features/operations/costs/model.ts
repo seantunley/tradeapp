@@ -55,6 +55,7 @@ export type Group = {
   production: number | null;
   missing: number;
   calls: number;
+  web_search_calls?: number;
   rates: number[] | null;
   seconds?: number;
   active_seconds?: number;
@@ -101,6 +102,8 @@ export const fmt = (n: number, d = 2) =>
 export const usd = (n: number | null | undefined) => (n == null ? "—" : "$" + fmt(n, n > 0 && n < 0.01 ? 6 : 2));
 export const sum = <T>(rows: T[], f: (r: T) => number) => rows.reduce((a, x) => a + f(x), 0);
 export const tasks: Record<string, string> = {
+  recon_research: "Recon research",
+  recon_photo: "Recon photo advice",
   licence_disc: "Licence disc",
   market_analysis: "Market analysis",
   tyre_estimate: "Tyre estimate",

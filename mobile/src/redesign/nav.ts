@@ -26,7 +26,7 @@ export const MENU: NavItem[] = [
   giveCover,
   submissions,
   history,
-  item("vinReports", "VIN reports", "/vin-reports"),
+  item("vinReports", "Reports", "/vin-reports"),
   item("rewards", "Rewards", "/rewards"),
 ];
 
@@ -40,7 +40,7 @@ export const TABS: NavItem[] = [
 export const MORE_LIST: { label: string; to: string; icon: IconName }[] = [
   { label: "Get cover", to: "/get-cover", icon: "getCover" },
   { label: "Trading desk", to: "/trading-desk", icon: "tradingDesk" },
-  { label: "VIN reports", to: "/vin-reports", icon: "info" },
+  { label: "Reports", to: "/vin-reports", icon: "info" },
   { label: "Rewards", to: "/rewards", icon: "rewards" },
   { label: "Profile", to: "/profile", icon: "user" },
   { label: "Recon suppliers", to: "/suppliers", icon: "phone" },

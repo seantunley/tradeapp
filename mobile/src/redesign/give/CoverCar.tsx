@@ -7,7 +7,7 @@
  * live feed is read-only (#454).
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, StyleSheet, Text, type TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -99,7 +99,7 @@ export function useQueue(scope: string) {
  *  session it started in holds; a blocked tab or a refusal says so, a dropped answer says nothing. Called from the press. */
 function openReport(sub: any, type: string, isCurrent: () => boolean) {
   void openGuardedPdf(`/api/submissions/${encodeURIComponent(sub.id)}/reports/${encodeURIComponent(type)}.pdf`,
-    `${type}_${sub.reference || sub.vin || sub.id}.pdf`, "view", { isCurrent, title: "VIN report" })
+    `${type}_${sub.reference || sub.vin || sub.id}.pdf`, "view", { isCurrent, title: "Report" })
     .catch((e) => { if (isCurrent()) toast.error("Couldn't open the report", e); });
 }
 
@@ -133,7 +133,7 @@ function SellerReports({ d, onView, onTrustReport }: {
             </Row>
           ))}
         </Rows>
-      ) : <Text style={sand}>{"The seller hasn't ordered any VIN reports."}</Text>}
+      ) : <Text style={sand}>{"The seller hasn't ordered any reports."}</Text>}
     </View>
   );
 }
@@ -175,6 +175,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   const backToDesk = useDeskBack(fromDesk);
   const now = useNow();
   useVehicleSupport(d.sub?.reference, "Give cover vehicle");
+  const amountRef = useRef<TextInput>(null);
   const [marketRequested, setMarketRequested] = useState(false);
   const market = useMarket(d.sub, !!d.sub && (desk || marketRequested));
   const [listingSite, setListingSite] = useState<ListingsSite | null>(null);
@@ -260,10 +261,10 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     );
     return <Page>{nav}{body}</Page>;
   }
-  const cover = <CoverAction app={!desk} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
+  const cover = <CoverAction app={!desk} amountRef={desk ? undefined : amountRef} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
   const sheets = (
     <>
-      <Sheet open={showVin} onClose={() => setReportView(null)} title="VIN-linked reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
+      <Sheet open={showVin} onClose={() => setReportView(null)} title="Reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
         actions={<Btn block label="Close" onPress={() => setReportView(null)} />}>
         <SellerReports d={d} onView={(r) => { setReportView(null); show(r); }} onTrustReport={downloadCertificate} />
       </Sheet>
@@ -290,7 +291,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   } : undefined;
   return (
     <>
-      <AppDetail d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
+      <AppDetail amountRef={amountRef} d={d} id={id} title={title} now={now} queue={queue} go={go} back={back} feed={feed}
         onTrust={downloadCertificate} reports={<SellerReports d={d} onView={show} onTrustReport={downloadCertificate} />}
         requestMarket={() => setMarketRequested(true)}
         listings={<SiteButtons sites={market} onOpen={site => setListingSite(site.site)} />}

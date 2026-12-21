@@ -17,7 +17,10 @@ TEXT = {
     "claude-haiku-5-5": (.10, .01, .50, .125, .20),
 }
 COUNTS = ("input", "cached", "output", "write5", "write60")
-PURPOSES = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb", "licence_disc", "inspection_conditions", "inspection_photo", "inspection_live")
+PURPOSES = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb", "licence_disc", "inspection_conditions",
+            "inspection_photo", "inspection_live", "recon_research", "recon_photo")
+# Standard web search tool, USD 10 per 1,000 calls plus tokens, reviewed 20 December 2026.
+SEARCH_USD = .01
 _current = contextvars.ContextVar("cost_capture", default=None)
 log = logging.getLogger(__name__)
 
@@ -67,6 +70,8 @@ def observe(obj, answered):
         if isinstance(answered, str) and answered:
             row["model"] = safe_model(answered)
         row["counts"] = usage(row["provider"], obj)
+        if row["purpose"] == "recon_research":
+            row["web_search_calls"] = count(obj, "web_search_calls", True)
     except Exception:  # silent-ok: incompatible usage is counted as a metering gap
         row["counts"] = None
 
@@ -167,6 +172,8 @@ def accumulate(book, row, now):
     entry = book["groups"].setdefault(key, {**labels, "long": long, "calls": 0, "missing": 0,
                                             **dict.fromkeys(COUNTS, 0)})
     entry["calls"] += 1
+    if row["purpose"] == "recon_research":
+        entry["web_search_calls"] = entry.get("web_search_calls", 0) + row.get("web_search_calls", 0)
     if row["purpose"] == "inspection_live":
         duration = row.get("duration")
         entry.setdefault("seconds", 0)
@@ -265,6 +272,10 @@ def summary(book, now, prefs, days):
             rates_to = prices(prefs.production_model, month, entry["long"])
             inputs = sum(entry[k] for k in ("input", "cached", "write5", "write60"))
             production = (inputs * rates_to[0] + entry["output"] * rates_to[2]) / 1e6 if observed else None
+        if entry["purpose"] == "recon_research":
+            fee = entry.get("web_search_calls", 0) * SEARCH_USD
+            actual = actual + fee if actual is not None else None
+            production = production + fee if production is not None else None
         groups.append({**entry, "actual": actual, "production": production, "rates": None if sub else rates})
         missing += entry["missing"]
     def projection(field):

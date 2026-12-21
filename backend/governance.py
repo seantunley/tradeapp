@@ -927,7 +927,7 @@ class GovernanceMiddleware:
             try:
                 code = status["code"]
                 write = (scope["method"] not in ("GET", "HEAD", "OPTIONS")
-                         and not read_budget.vehicle_page_read(scope["method"], ctx["path"]))
+                         and not read_budget.body_read(scope["method"], ctx["path"]))
                 if ctx["path"].startswith("/api") and ctx["path"] not in NOT_ON_REQUEST_TRAIL and (
                         write or scope.get("_vehicle_export")
                         or AUDITED_GET.search(ctx["path"]) or status["document"] or code in (401, 403)) and (

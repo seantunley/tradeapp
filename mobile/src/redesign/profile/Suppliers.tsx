@@ -31,6 +31,7 @@ import { C, HOME, useDesk } from "../tokens";
 import { Btn, Chip, Chips, Empty, Field, Labelled } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { useScopeKey } from "../useScopeKey";
+import { ReconManagement } from "../recon/management/Entry";
 
 export type Supplier = { id: string; name: string; contact_name?: string | null; contact_phone?: string | null; categories: string[] };
 type List = { suppliers?: Supplier[]; categories?: string[] };
@@ -163,7 +164,10 @@ function Screen() {
         sub={canEdit
           ? "Shared across your dealership. Assign one to each reconditioning line after a deal is done: the printed Reconditioning Sheet shows who's doing the work."
           : "Your dealership's suppliers. Only managerial users can add, edit or remove them."}
-        right={canEdit ? <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" /> : null}
+        right={canEdit ? <View style={p.row}>
+          <ReconManagement />
+          <Btn small kind="primary" icon="plus" label="Add supplier" onPress={() => openForm(null)} testID="add-supplier-btn" />
+        </View> : null}
         style={desk ? { maxWidth: 1100 } : null} />;
   return (
     <Page fit={desk} style={!desk && p.page} testID="suppliers-page">
@@ -185,6 +189,7 @@ function Screen() {
       ) : <>
         <DirectoryHead title="Recon suppliers" hint={canEdit ? "Shared across your dealership." :
           "Only managerial users can add, edit or remove them."} />
+        {canEdit ? <ReconManagement /> : null}
         <View style={p.row}>
           <View style={[p.row, p.grow]}>
             <Text accessibilityRole="header" style={p.sub}>Suppliers</Text>

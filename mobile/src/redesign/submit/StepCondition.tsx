@@ -13,6 +13,7 @@ import { C, radius, useDesk } from "../tokens";
 import { Btn } from "../ui";
 import { Box, Grid, Pill, PillRow, Pills, RatingBlocks } from "./controls";
 import { PanelMap } from "./PanelMap";
+import { ReconSummary } from "./ReconSuggestions";
 import { GuidedInspection } from "./GuidedInspection";
 import { nextRequiredPhoto, PHOTO_GUIDANCE } from "@/src/features/submit/guidedInspection";
 import { AREAS, type Area, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "./model";
@@ -158,6 +159,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
               ) : null}
             </View>
           </Grid>
+          <ReconSummary />
           <PanelMap vm={vm} desk={desk} />
         </>
       )}

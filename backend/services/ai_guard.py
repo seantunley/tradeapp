@@ -30,11 +30,14 @@ MAX_PAUSE_SEC = 900
 KEEP_HOURS = 48
 
 # Dedicated development inspection budgets; never consume the existing text/disc quota.
-# Six standard views per vehicle, plus retakes and condition extraction.
-INSPECTION_LIMITS = {"inspection_api": (90, 360, 1800), "inspection_voice": (6, 24, 120)}
+# Long-running searches have their own hourly counters, slots and breaker.
+# Live photo, condition and voice calls continue to share two of the four global slots.
+RECON_RESEARCH = "recon_research"
+INSPECTION_LIMITS = {"inspection_api": (90, 360, 1800), "inspection_voice": (6, 24, 120),
+                     RECON_RESEARCH: (90, 360, 1800)}
 MAX_INSPECTION_IN_FLIGHT = 2
 _in_flight = 0
-_inspection_in_flight = 0
+_inspection_in_flight = {"live": 0, RECON_RESEARCH: 0}
 _breaker: dict[str, dict] = {}  # provider: {"failures": n, "open_until": ts}
 _pruned_hour = 0
 
@@ -71,16 +74,18 @@ async def _reserve(user_id: Optional[str], dealership_id: Optional[str], hour: i
 async def admitted(provider: str, user_id: Optional[str], dealership_id: Optional[str]):
     """Refuse (AiUnavailable) when paused, too busy or over a quota; otherwise run the call, counting it. The
     in-flight slot is taken BEFORE anything awaits, so concurrent calls can't all pass the check together."""
-    global _in_flight, _inspection_in_flight, _pruned_hour
+    global _in_flight, _pruned_hour
     state = _breaker.get(provider) or {}
     if float(state.get("open_until") or 0) > time.time():
         raise AiUnavailable(f"the AI provider is paused after repeated failures or a usage limit; it is retried "
                             f"automatically after {(in_sast(state['open_until']) or in_sast(time.time())):%H:%M} SAST.")
-    inspection = provider in INSPECTION_LIMITS
-    if _in_flight >= MAX_IN_FLIGHT or (inspection and _inspection_in_flight >= MAX_INSPECTION_IN_FLIGHT):
+    pool = None
+    if provider in INSPECTION_LIMITS:
+        pool = RECON_RESEARCH if provider == RECON_RESEARCH else "live"
+    if _in_flight >= MAX_IN_FLIGHT or (pool and _inspection_in_flight[pool] >= MAX_INSPECTION_IN_FLIGHT):
         raise AiUnavailable("too many AI requests are running right now. Try again in a moment.")
-    if inspection:
-        _inspection_in_flight += 1
+    if pool:
+        _inspection_in_flight[pool] += 1
     _in_flight += 1  # reserved now, released in finally whatever happens below
     try:
         hour = int(time.time() // 3600)
@@ -91,8 +96,8 @@ async def admitted(provider: str, user_id: Optional[str], dealership_id: Optiona
         yield
     finally:
         _in_flight -= 1
-        if inspection:
-            _inspection_in_flight -= 1
+        if pool:
+            _inspection_in_flight[pool] -= 1
 
 
 def succeeded(provider: str) -> None:
@@ -115,7 +120,8 @@ def failed(provider: str, retry_after: Optional[float] = None) -> None:
 
 def reset() -> None:
     """Tests only: forget breaker and in-flight state."""
-    global _in_flight, _inspection_in_flight
+    global _in_flight
     _in_flight = 0
-    _inspection_in_flight = 0
+    for pool in _inspection_in_flight:
+        _inspection_in_flight[pool] = 0
     _breaker.clear()

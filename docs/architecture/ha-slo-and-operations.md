@@ -3,6 +3,10 @@
 **Added in revision 2** (review of PR #39, issue #40, HA-R8). These are **definitions and targets, not commitments**.
 No figure is promised to anyone until it has been measured in drills under agreed failure assumptions (brief 9).
 
+## When recon lookup is unavailable (#1414, in review)
+
+Dealers can continue entering costs manually during an external outage. Check the local estimate route first. A pending lookup holds a two-minute claim. Failed lookups cool down for five minutes. Two or more corroborating sites can supply a provisional average during review. Single prices and vehicle checks wait for an administrator decision. See [recon estimates](../modules/recon-estimates.md).
+
 ## 1. How availability is measured
 
 ### Desktop workflow diagnostics (#1166)

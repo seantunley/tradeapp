@@ -5,8 +5,7 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { extrasText, isDetail, manualValet, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
-import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { resolvePhoto } from "@/src/utils/vehicle-detail";
+import type { DetailPhotos } from "./useDetailPhotos";
 import { dayMonthTime, rand, reconRand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
@@ -14,6 +13,7 @@ import { NavIcon } from "../NavIcon";
 import { C } from "../tokens";
 import { Btn, Row, Rows } from "../ui";
 import { BodyPanels } from "./BodyPanels";
+import { ReconManagement } from "../recon/management/Entry";
 import { countText, type SiteSummary } from "./useMarket";
 import type { VehicleScreen } from "./useVehicleScreen";
 import type { ConditionOwner } from "./useConditionEdit";
@@ -111,19 +111,32 @@ export function ReconTab({ items, condition, service, extras, panels, unseen, co
   );
 }
 
-export function PhotosTab({ photos, onOpen }: { photos: Record<string, string> | null; onOpen: (uri: string) => void }) {
+export function PhotosTab({ photos }: { photos: DetailPhotos }) {
+  const { slots, vehicle, recon, openPhoto } = photos;
   return (
-    <View style={s.grid}>
-      {PHOTO_ORDER.map((p) => {
-        const uri = resolvePhoto(photos, p.key, p.fallback);
-        return (
-          <Pressable key={p.key} onPress={() => uri && onOpen(uri)} disabled={!uri} accessibilityRole="button" accessibilityLabel={`Photo: ${p.label}`} style={s.photo}>
-            {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
-            {!uri ? <Text style={[TYPE.textXs, { color: C.sand }]}>{p.label}</Text> : null}
+    <>
+      {vehicle.length || !recon.length ? <View style={s.grid}>
+        {slots.map(p => (
+          <Pressable key={p.label} onPress={() => openPhoto(vehicle.indexOf(p))} disabled={!p.uri}
+            accessibilityRole="button" accessibilityLabel={`Photo: ${p.label}`} style={s.photo}>
+            {p.uri ? <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              : <><Hatch /><Text style={[TYPE.textXs, { color: C.sand }]}>{p.label}</Text></>}
           </Pressable>
-        );
-      })}
-    </View>
+        ))}
+      </View> : null}
+      {recon.length ? <>
+        <Text accessibilityRole="header" style={s.reconHeading}>Recon photos</Text>
+        <View style={s.grid}>
+          {recon.map((p, index) => (
+            <Pressable key={index} onPress={() => openPhoto(vehicle.length + index)}
+              accessibilityRole="button" accessibilityLabel={`Photo: ${p.label}`} style={s.reconTile}>
+              <Image source={{ uri: p.uri }} style={s.reconImage} resizeMode="cover" />
+              <Text style={[TYPE.textSm, { color: C.paper }]}>{p.label.replace(/^Recon · /, "")}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </> : null}
+    </>
   );
 }
 
@@ -176,6 +189,8 @@ export function VehicleRecon({ x, compact, heading, noFacts }: { x: VehicleScree
         panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}
         photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     )}
+    {photoSubId && x.v.isOwningDealer && !x.sub.unseen && x.sub.deal?.done === true && x.sub.reconditioning_items?.length
+      ? <ReconManagement vehicle={x.sub} /> : null}
   </>;
 }
 
@@ -191,6 +206,9 @@ const s = StyleSheet.create({
   siteFlat: { flexGrow: 1, gap: 9, paddingVertical: 6, paddingHorizontal: 0, borderWidth: 0, borderRadius: 0, backgroundColor: C.ink },
   logo: { width: 36, height: 36, borderRadius: 8, backgroundColor: C.white },
   logoCompact: { width: 26, height: 26, borderRadius: 6 },
+  reconHeading: { ...body(600), fontSize: 15, color: C.white, marginTop: 8 },
+  reconTile: { width: "48%", gap: 5 },
+  reconImage: { width: "100%", aspectRatio: 4 / 3, borderRadius: 10, backgroundColor: C.slate },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   photo: { width: "48%", flexGrow: 1, aspectRatio: 4 / 3, borderRadius: 10, overflow: "hidden", justifyContent: "flex-end", padding: 8, backgroundColor: C.slate },
 });

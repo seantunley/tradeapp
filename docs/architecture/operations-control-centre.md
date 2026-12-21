@@ -4,6 +4,10 @@
 
 **Living reference v3.0 | 2026-12-09 | code [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Replaces early stages 1–5 WIP description (historical Git history retained). Source inspected, live provider settings separately dated; no actual ops DB provisioning or incident mutation. [HA](ha-plan.md), [audit](audit-and-logging.md), [background](background-processing.md), [API](api-architecture.md).
 
+## Recon research review (#1414, in review)
+
+Administrators open `?view=recon-review` to compare a candidate with its dated sources, then approve or reject the displayed revision. A provisional market average may already be visible. Rejection excludes it from subsequent lookups. Refresh after a conflict. A decision records a governance event. The separate owner-only running costs view groups research and photo usage independently. See [recon estimates](../modules/recon-estimates.md).
+
 ## 1. Runtime and failure domains
 
 ```mermaid
@@ -73,6 +77,8 @@ erDiagram
 Diagram logical links only; not SQL FK declaration. Store INSTANCE UUID per process, STARTED UTC, host/pid/region/version identity; clock offset estimated using DB now at connect to interpret handover. asyncpg pool min1/max2, connection/command timeout3s, acquisition2s. Production verify TLS required. URL comparison first, then actual server start/address/port/database comparison to detect alias/pooler. independence separate/same_server/same_database/unknown; same database refused. Same server different DB allowed normally but not independent failure domain; economy requires verified separate compute, rejects other state until deliberate restart. Schema gate verifies USAGE, meta version>=5, expected columns, namespace and SELECT/INSERT/UPDATE/DELETE on six WRITES tables (including actions/operator_actions); old document's INSERT/SELECT-only actions grant conflicts with actual current gate. Recheck every600s or failure; older/incomplete/unreadable refuses writes/sends. Use least privileges consistent with actual gate; stronger append-only role policy requires code change. Pool close3s then terminate. Publish transaction lifecycle advisory lock ops.lifecycle; upsert snapshot, history, incident changes and alert events. Prunes at most once/minute; resolved history/alerts as above. No all-or-nothing transaction between business and ops DB.
 
 ## 3. Collection and telemetry
+
+The administration overview shows VIN reports for the monthly count and VIN reports by type for its breakdown. The dealer menu uses the shorter Reports label. Both read the same monthly report data as before. They do not count visits to the renamed menu or Trust Report previews.
 
 Collector normal ~5s plus work, 20s stale heartbeat when another collector active. Economy mode avoids waking business DB for routine background probes, cached settings or explicit on-demand reads; missing/last-known source not measured healthy. Snapshot includes instance/deployment, DB metrics, API request rate/errors/latency, jobs, probes, disk, TLS, services, local incident candidates, shared state and controls. API read snapshot calls collect(), shared read available/not_configured/schema_outdated/failed; shared controls read_only unless available. One slow minute can be note on API card while collector still confirms incidents. History minutes for trends, per-process observed metrics, not global SLA. Database size current PostgreSQL DB not tenant; latency includes acquire; cumulative DB counters not per-second unless derived; missing is unknown.
 

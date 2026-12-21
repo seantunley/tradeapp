@@ -12,6 +12,9 @@ import { dialog, useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { SubmitDealershipPicker, submitDealershipId, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useSubmitVehicle } from "@/src/features/submit/useSubmitVehicle";
+import { useReconSuggestions } from "@/src/features/submit/useReconSuggestions";
+import { useReconPreference } from "../recon/preference";
+import { ReconContext } from "./ReconSuggestions";
 import { useAutoDraft } from "@/src/features/submit/hooks/useAutoDraft";
 import { isStandalone } from "@/src/pwa/pwa";
 import { type TuQuote, useTuQuote } from "@/src/features/submit/useTuQuote";
@@ -172,6 +175,14 @@ function DealerWizard() {
   const confirmCovers = <ConfirmEditCovers count={vm.coverConfirm?.count ?? null} busy={vm.submitting}
     onCancel={() => vm.setCoverConfirm(null)} onConfirm={vm.confirmCoverCancellation} />;
   const focused = useIsFocused();
+  const preference = useReconPreference();
+  const priceFor = dealership ?? acting ?? user?.dealership?.id ?? user?.dealership_id;
+  // Keep the request above the step views. Existing marks can load cached prices
+  // while the dealer checks the vehicle and service details or continues to review.
+  const estimate = preference.enabled && !!priceFor && priceFor === preference.dealershipId
+    && focused && !vm.unseen && (step === 3 || step === 4 || !!vm.markedPanels?.length)
+    && !vm.submittedModalOpen && !vm.resubmitLoading && !vm.submitting && !vm.savingDraft;
+  const suggestions = useReconSuggestions(vm, priceFor ?? null, estimate);
   const previous = React.useCallback(() => {
     if (busy) return;
     if (step > 1) go((step - 1) as Step);
@@ -209,8 +220,10 @@ function DealerWizard() {
       ) : <SubmitDealershipPicker onChoose={setForId} />}
       {step === 1 ? <StepVehicle vm={vm} cat={cat} cols={cols} forId={forId} linked={linked} scroll={scroll} attempt={vehicleAttempt} /> : null}
       {step === 2 ? <StepService vm={vm} cols={cols} /> : null}
-      {step === 3 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
-      {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
+      <ReconContext.Provider value={estimate ? suggestions : null}>
+        {step === 3 ? <StepCondition key={vm.formEpoch?.current} vm={vm} cols={cols} /> : null}
+        {step === 4 ? <StepRecon vm={vm} narrow={!desk} /> : null}
+      </ReconContext.Provider>
       {step === 4 && !desk ? (
         <>
           <PhoneReview vm={vm} edit={(n) => { go(n); setReviewing(true); }} />

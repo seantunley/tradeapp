@@ -6,6 +6,7 @@ import os
 # Every collection written inside a docstore.transaction (tests_docstore/tx_inventory.py finds them; a test keeps
 # this list complete). Their tables are created here at start-up, so no request creates one under load (#105).
 TX_COLLECTIONS = [
+    "recon_costs", "recon_research", "suppliers",
     "outside_contacts", "outside_sales", "outside_limits", "outside_blocks",
     "access_requests", "ai_result_claims", "ai_usage", "audit_events", "audit_seal_checkpoint", "cartrust_callback_deliveries", "cartrust_unmatched_callbacks",
     "catalogue_previews", "catalogue_versions", "cover_declines", "cover_offers", "cover_preferences", "cover_vehicle_views", "dealer_groups", "dealerships", "log_scan_pending", "login_failures", "login_lock_notices",
@@ -25,7 +26,7 @@ COLLECTIONS = frozenset(TX_COLLECTIONS) | {
     "ai_settings", "audit_findings", "audit_seals", "auth_challenges", "catalogue_settings", "counters",
     "log_scan_known_errors", "log_scan_state", "market_searches", "outvin_vin_cache", "partner_api_calls",
     "partner_api_rate", "public_submissions", "public_valuation_ocr_ratelimit", "share_links",
-    "public_valuation_ratelimit", "push_events", "push_tokens", "suppliers", "tu_lookup_log",
+    "public_valuation_ratelimit", "push_events", "push_tokens", "tu_lookup_log",
     "billing_charges", "billing_clients", "billing_holds", "billing_invoices", "billing_items",
     "billing_payments", "billing_settings", "billing_state",
 }

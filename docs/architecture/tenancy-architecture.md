@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Dealer repair research (#1414, in review)
+
+The [recon handler](../../backend/routes/recon.py) requires one active dealership for estimates and status checks. The authenticated session determines the scope even when a request contains claim identifiers. Every status query filters by dealership, pending state and expiry. Missing, expired, completed and other dealerships' claims all return the same negative response. Reviewers can exercise this boundary in [the request tests](../../backend/tests_docstore/test_read_budget.py).
+
 ## Scope resolution
 
 ### Switching dealerships during a Home load (#914)

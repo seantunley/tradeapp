@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## From inspection to workshop invoice (#1414, in review)
+
+Smart pricing prioritises reliable recent invoice history, eligible provincial comparisons, dealership rates and verified quotes ahead of market evidence. Changed findings can trigger background research for missing costs. Dealership only skips shared pricing and external searches. Accept or override individual costs. Once a deal completes, managers can record invoices. Future estimates reflect actual spend without rewriting the offer or original estimate. See [recon estimates](../modules/recon-estimates.md).
+
 ## 1. Participants and vehicle lifecycle
 
 ```mermaid

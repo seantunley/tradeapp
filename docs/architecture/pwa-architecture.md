@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Inspection pricing reads (#1414, in review)
+
+The [request client](../../mobile/src/api.ts) treats the exact estimate and research status POST routes as reads. A poll preserves the acting dealership and leaves unrelated reads in progress. An account change or a new vehicle invalidates a pending response. The [estimator](../../mobile/src/features/submit/useReconSuggestions.ts) polls claim IDs only and refreshes full prices after completion. Reopening a draft can resume status checks without buying research.
+
 ## 1. Runtime and installation
 
 ```mermaid
