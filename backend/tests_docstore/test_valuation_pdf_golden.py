@@ -74,3 +74,38 @@ def test_valuation_pdf_matches_golden(monkeypatch, case):
         if not os.environ.get("UPDATE_GOLDEN"):
             pytest.fail(f"golden file created: {path.name}; review it and re-run")
     assert got == path.read_text(encoding="utf-8")
+
+
+def test_shared_header_keeps_full_colour_and_alpha_across_documents(tmp_path):
+    from PIL import Image
+    import pypdfium2 as pdfium
+    from reportlab.pdfgen import canvas
+    from pdf_valuation.render import _draw_logo, _encoded_logo
+
+    # Use generated artwork so this also exercises the image path in backend-only CI.
+    path = tmp_path / "logo.png"
+    artwork = Image.new("RGBA", (60, 20), (20, 240, 100, 100))
+    artwork.paste((240, 30, 10, 255), (10, 2, 17, 19))
+    artwork.save(path)
+
+    def raster(cached):
+        buf = io.BytesIO()
+        doc = canvas.Canvas(buf, pagesize=(100, 60))
+        for x in (5, 15):
+            doc.setFillColorRGB(0.2, 0.3, 0.4)
+            doc.rect(0, 0, 100, 60, fill=1)
+            if cached:
+                stat = path.stat()
+                image = _encoded_logo(str(path), stat.st_mtime_ns, stat.st_size)
+                _draw_logo(doc, image, x, 10, 20)
+            else:
+                doc.drawImage(str(path), x, 10, width=60, height=20, mask="auto")
+            doc.showPage()
+        doc.save()
+        with pdfium.PdfDocument(buf.getvalue()) as pdf:
+            return [page.render(scale=2).to_pil().tobytes() for page in pdf]
+
+    original = raster(False)
+    assert original[0] != original[1]
+    assert raster(True) == original
+    assert raster(True) == original

@@ -253,7 +253,7 @@ Covering users receive a separately fingerprinted, private `valuation:cover-cert
 
 ## Startup and request performance (#1444)
 
-Trust and vehicle report headers measure the logo once per canvas class and draw by local filename. ReportLab can reuse the embedded image across pages. The wordmark fallback still handles an unavailable image.
+The shared report canvas caches one compressed copy of the bundled header artwork by filename, modification time and size. Each document registers its own image and transparency references. No customer data, document or signing state enters the artwork cache. A two-document raster comparison checks the ReportLab image integration on upgrades. The wordmark fallback still handles an unavailable image.
 
 ## Revision history
 
