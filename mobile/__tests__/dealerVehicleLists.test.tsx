@@ -143,6 +143,9 @@ describe("Dealer vehicle lists", () => {
     expect(open.getByLabelText("Highest cover R 250 000")).toBeTruthy();
     expect(open.getByLabelText("Open for covers, 1h 48m left")).toBeTruthy();
     expect(card({ deal: { done: true }, highest_cover_zar: 225000 }).amountLabel).toBe("Highest cover");
+    expect(card({ status: "priced", open_cover_count: 0, cover_count: 3 }).covers).toBe(0);
+    expect(card({ status: "priced", open_cover_count: 1, cover_count: 3 }).covers).toBe(1);
+    expect(card({ deal: { done: false }, open_cover_count: 0, cover_count: 3 }).covers).toBe(3);
     await fireEvent.press(sold.getByText("Open"));
     expect(mockPush).toHaveBeenCalledWith("/vehicle/sold");
   });

@@ -7,6 +7,7 @@
  * answer arriving after it is dropped (the list it was for has unmounted).
  */
 import { carName } from "@/src/utils/carName";
+import { useCoverSignal } from "../useCoverSignal";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
@@ -27,6 +28,7 @@ export function givenOutcome(status?: string | null) {
     case "accepted": return "Accepted";
     case "closed": return "Closed";
     case "expired": return "Expired";
+    case "cancelled": return "Cancelled · vehicle changed";
     case "declined": return "Declined by the dealer";
     default: return "Open";
   }
@@ -77,27 +79,43 @@ function useGivenPages() {
   const [busy, setBusy] = useState(true); // the first page is on its way from mount
   const [failed, setFailed] = useState<{ page: number; message: string } | null>(null);
   const flight = useRef<AbortController | null>(null);
+  const version = useRef<string | null>(null);
 
-  const load = useCallback((p: number) => {
-    if (flight.current) return;
+  const load = useCallback(async function load(p: number): Promise<"busy" | "done" | "retry"> {
+    if (flight.current) return "busy";
     const controller = new AbortController();
     flight.current = controller;
     setBusy(true);
     setFailed(null);
-    fetchPage(p, controller.signal).then((r) => {
-      if (flight.current !== controller) return;
+    try {
+      const r = await fetchPage(p, controller.signal);
+      if (flight.current !== controller) return "done";
       flight.current = null;
+      // An offset from before a new cover can skip or duplicate rows. Restart from the new first page.
+      if (p && version.current && r?.change_version !== version.current) return load(0);
+      if (p === 0) version.current = r?.change_version ?? null;
       setRows((held) => appendPage(p === 0 ? [] : held, r?.submissions ?? []));
       setPage(p);
       setMore(!!r?.has_more);
       setBusy(false);
-    }, (e) => {
-      if (flight.current !== controller) return;
+      return "done";
+    } catch (e: any) {
+      if (flight.current !== controller) return "done";
       flight.current = null;
-      setFailed({ page: p, message: e?.message || "Couldn't load your covers" });
+      const denied = [401, 403, 404].includes(e?.status);
+      if (denied) {
+        version.current = null;
+        setRows([]);
+        setPage(-1);
+        setMore(false);
+      }
+      setFailed({ page: denied ? 0 : p, message: e?.message || "Couldn't load your covers" });
       setBusy(false);
-    });
+      return denied ? "done" : "retry";
+    }
   }, []);
+  useCoverSignal("given", "version", async observed =>
+    observed && observed === version.current ? "done" : load(0));
 
   useEffect(() => {
     load(0);

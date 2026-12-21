@@ -40,6 +40,16 @@ export const C = {
   washGlyph: "rgba(255,255,255,0.14)",
 } as const;
 
+export const preferenceColors = {
+  highlight: "#91FFDA",
+  likedShadow: "#008558",
+  silver: "#C4D2D0",
+  shadow: "#718785",
+  inset: "#1D292B",
+  rim: "#57EAB7",
+  badge: "#12212d",
+} as const;
+
 /** Dealer interaction surfaces. Status badges and NOC tokens deliberately remain separate. */
 export const CONTROL = {
   surface: "#242B2D", hover: "#30393B", edge: "#465052",
@@ -49,6 +59,8 @@ export const CONTROL = {
 
 /** Shared surfaces and status colours for dealer vehicle tables and phone cards. */
 export const vehicleColors = {
+  highestCover: { surface: ["#21282b", "#19211f"], edge: "#42544d" },
+  trustAction: { surface: ["#28271f", "#1c1d1b"], edge: "#736142", text: "#ffe6b1" },
   border: "#464d50",
   divider: "#3b4143",
   rowLine: "#42484b",

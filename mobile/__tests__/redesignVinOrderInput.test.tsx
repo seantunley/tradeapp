@@ -1,7 +1,9 @@
 /** Review on #499 (HOLD P1): the VIN box keeps what was typed or pasted, the shared rule (#457) checks that raw text,
  *  and only a VIN that passes is ordered, sent as typedVin(raw). Rendered on the real VIN reports screen. */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react-native";
+import { AppState } from "react-native";
+import { useVinReports } from "@/src/redesign/vin/useVinReports";
 import React from "react";
 
 import { VIN_RULE } from "@/src/utils/vin";
@@ -9,9 +11,10 @@ import { VIN_RULE } from "@/src/utils/vin";
 type Call = { path: string; init?: { method?: string; body?: string } };
 let mockCalls: Call[] = [];
 let failMakeList = false;
+let mockStatus: string | null = null;
 const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
   mockCalls.push({ path, init });
-  if (path === "/api/vin-reports/mine") return { orders: [] };
+  if (path === "/api/vin-reports/mine") return { orders: mockStatus ? [{ id: "o1", status: mockStatus }] : [] };
   if (path === "/api/vin-reports/makes") {
     if (failMakeList) throw new Error("Make list unavailable");
     return { makes: ["Volkswagen"] };
@@ -57,7 +60,27 @@ async function ready() {
   await waitFor(() => expect(screen.getByTestId("vin-report-vin_history")).toBeTruthy());
 }
 
-beforeEach(() => { mockCalls = []; failMakeList = false; });
+beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; });
+
+it("rechecks a pending summary, stops when ready and never orders again", async () => {
+  jest.useFakeTimers();
+  const initial = AppState.currentState;
+  try {
+    (AppState as any).currentState = "active";
+    mockStatus = "pending";
+    const { result } = await renderHook(() => useVinReports());
+    expect(result.current.orders[0].status).toBe("pending");
+    mockStatus = "completed";
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(result.current.orders[0].status).toBe("completed");
+    await act(async () => { await jest.advanceTimersByTimeAsync(60000); });
+    expect(mockCalls.filter(c => c.path === "/api/vin-reports/mine")).toHaveLength(2);
+    expect(orders()).toHaveLength(0);
+  } finally {
+    (AppState as any).currentState = initial;
+    jest.useRealTimers();
+  }
+});
 
 describe("VIN reports order: the VIN as typed (#457, review on #499)", () => {
   it("recovers a failed make list with the entered details intact", async () => {

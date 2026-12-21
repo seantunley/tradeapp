@@ -119,6 +119,13 @@ function readDispatchToken(): Promise<string> {
   return slot.token;
 }
 
+/** Streaming fetch keeps the same cookie selection / bearer credentials out of the URL. */
+export async function openChangeStream(generation: number, channels: string, signal: AbortSignal) {
+  const init = await withSession({ headers: { Accept: "text/event-stream" }, signal, cache: "no-store" });
+  if (generation !== authGeneration() || signal.aborted) throw new SessionChanged();
+  return fetch(`${BASE_URL}/api/changes${channels}`, init);
+}
+
 /** Cookie mode and bearer mode are mutually exclusive. An unselected cookie can never sign the page back in. */
 export async function withSession(init: RequestInit = {}): Promise<RequestInit> {
   const headers: Record<string, string> = { ...((init.headers as Record<string, string>) || {}) };

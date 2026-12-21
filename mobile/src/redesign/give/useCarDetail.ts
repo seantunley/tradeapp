@@ -9,6 +9,7 @@ import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
 
 import { coverHint } from "./view";
+import { useCoverSignal } from "../useCoverSignal";
 
 /**
  * One car's detail, for one opening of it (review #234). `session` names that opening: the signed-in user, the acting
@@ -26,7 +27,12 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   const [data, setData] = useState<{ key: string; generation: number; coverRevision?: number; sub: any; reports: any[]; hasTrustReport: boolean; canDownloadCertificate: boolean; historyArriving: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
   const val = draft?.amount === undefined ? loadedAmount : draft.amount;
-  const setVal = (amount: number | null) => draft ? draft.edit(() => amount) : setLoadedAmount(amount);
+  const edited = useRef(false);
+  const setVal = (amount: number | null) => {
+    edited.current = true;
+    if (draft) draft.edit(() => amount);
+    else setLoadedAmount(amount);
+  };
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ key: string; message: string; status?: number } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -47,6 +53,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
         if (!live || generation !== authGeneration()) return;
         setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, canDownloadCertificate: r?.can_download_certificate === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
+        edited.current = false;
         setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
       })
       .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
@@ -88,21 +95,56 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   const errorStatus = error ? failed?.status ?? null : null;
   const current = !error && data && data.key === key ? data : null;
   const sub = current?.sub ?? null;
-  const recorded = useRef<typeof current>(null);
+  const recorded = useRef<string | null>(null);
   useEffect(() => {
     if (!recordView || !focused || acting === "all" || !id || !current || current.sub?.id !== id
-        || current.generation !== authGeneration() || recorded.current === current) return;
-    recorded.current = current;
+        || current.generation !== authGeneration() || recorded.current === key) return;
+    recorded.current = key;
     // Only opened detail screens opt in. Placing a cover, a prefetch or a late result from a switched account
     // must never be registered as a view. A failed view request doesn't block opening the car.
     void apiFetch(`/api/cover/views/${encodeURIComponent(id)}`, { method: "PUT", generation: current.generation })
       .catch(() => {});  // silent-ok: apiFetch reports a failed request; a missed view never blocks opening the car
-  }, [acting, current, focused, id, recordView]);
+  }, [acting, current, focused, id, key, recordView]);
+
+  // Only read the agent's own offer controls, never the car, photos or supplier reports.
+  const checking = useRef<AbortController | null>(null);
+  useEffect(() => () => { checking.current?.abort(); checking.current = null; }, [key, attempt, focused]);
+  useCoverSignal(recordView && current && focused ? key : null, "version", async () => {
+    if (!current || !key || current.generation !== authGeneration()) return "done";
+    if (inflight.current || checking.current) return "busy";
+    const request = new AbortController();
+    checking.current = request;
+    const stale = () => request.signal.aborted || key !== liveKey.current || current.generation !== authGeneration();
+    try {
+      const r = await apiFetch(`/api/cover/submissions/${id}?meta=1`, { signal: request.signal, generation: current.generation });
+      if (stale()) return "done";
+      if ((r.cover_revision ?? 0) !== (current.coverRevision ?? 0)) {
+        // Do not attach the new revision to a price based on the previous inspection.
+        setData(null);
+        setFailed({ key, message: "The vehicle changed. Reload and review its condition before placing a cover." });
+        return "done";
+      }
+      const mine = r.my_cover ?? null;
+      setData(d => d?.key === key ? { ...d, mine, canPlace: r.can_place_cover === true,
+        canDownloadCertificate: r.can_download_certificate === true } : d);
+      if (!edited.current) setLoadedAmount(mine?.status === "cancelled" ? null : mine?.price_zar ?? null);
+      return "done";
+    } catch (e: any) {
+      if (stale()) return "done";
+      if (![401, 403, 404].includes(e?.status)) return "retry";
+      setData(null);
+      setFailed({ key, message: "This vehicle is no longer available.", status: e.status });
+      return "done";
+    } finally {
+      if (checking.current === request) checking.current = null;
+    }
+  });
   const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
 
   /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */
   const write = async (path: string, body: object | undefined, failText: string) => {
     if (!id || !current || inflight.current) return false;
+    checking.current?.abort();
     inflight.current = true;
     const started = key;
     setBusy(true);
@@ -124,6 +166,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)
     val, setVal, adjust: (n: number) => {
+      edited.current = true;
       const step = (amount: number | null | undefined) => Math.max(0, ((amount === undefined ? loadedAmount : amount) ?? values.trade ?? 0) + n);
       if (draft) draft.edit(step);
       else setLoadedAmount(step);
@@ -132,7 +175,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     /** A write is in flight (read synchronously, before `busy` has rendered). */
     pending: () => inflight.current,
     hint: coverHint(val, values.trade, values.retail, values.estimate),
-    give: () => (val ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val), cover_revision: current?.coverRevision }, "Couldn't give the cover") : Promise.resolve(false)),
+    give: () => (val && current?.canPlace ? write(`/api/submissions/${id}/covers`, { price_zar: Math.round(val), cover_revision: current.coverRevision }, "Couldn't give the cover") : Promise.resolve(false)),
     decline: () => write(`/api/cover/submissions/${id}/decline`, undefined, "Couldn't decline"),
   };
 }

@@ -27,6 +27,7 @@ import logging
 import secrets
 import time
 from collections import OrderedDict
+from contextlib import contextmanager
 
 from anyio.lowlevel import RunVar
 
@@ -95,6 +96,12 @@ def bump(scopes):
         return _publish(frozenset(scopes))
     for s in scopes:
         _counts[s] = _counts.get(s, 0) + 1
+    try:
+        hub = _streams.get()
+    except RuntimeError:  # synchronous scripts have no event loop or subscribers
+        return
+    if hub:
+        hub.notify(scopes)
 
 
 def _key(scope):
@@ -104,6 +111,76 @@ def _key(scope):
 _RECOVERY = "missed-publications"
 _RETRY_LIMIT = 5000
 _retries = RunVar("list-publication-retries", default=None)
+_streams = RunVar("live-change-streams", default=None)
+
+
+class _Streams:
+    """One Redis subscription per serving loop. Slow tabs hold one dirty bit each."""
+    def __init__(self):
+        self.listeners = {}
+        self.checks = {}
+        self.revision = 0
+        self.task = None
+        self.failed = False
+        self.ready = asyncio.Event()
+
+    def notify(self, topics=None):
+        self.revision += 1
+        for event, interests in self.listeners.items():
+            if topics is None or not interests.isdisjoint(topics):
+                event.set()
+
+    async def listen(self):
+        try:
+            async with scale_store.wake_client().pubsub() as bus:
+                await bus.subscribe(scale_store.key("change-events"))
+                ping_pending = False
+                while True:
+                    message = await bus.get_message(timeout=10)
+                    if message is None:
+                        if ping_pending:
+                            raise TimeoutError("Change listener did not answer")
+                        await bus.ping()
+                        ping_pending = True
+                    elif message["type"] == "pong":
+                        ping_pending = False
+                    elif message["type"] == "subscribe":
+                        if self.ready.is_set():
+                            self.notify()  # reconcile after a reconnect
+                        self.ready.set()
+                    elif message["type"] == "message":
+                        self.notify(json.loads(message["data"]))
+        except Exception:
+            logging.getLogger(__name__).warning("Live changes disconnected, resuming polling")
+            self.failed = True
+            self.ready.set()
+            self.notify()
+
+
+@contextmanager
+def subscribe(scopes):
+    hub = _streams.get()
+    if hub is None or hub.failed:
+        hub = _Streams()
+        _streams.set(hub)
+    event = asyncio.Event()
+    topics = set(scopes)
+    if scale_store.enabled():
+        topics = {_key(s) for s in topics | {_RECOVERY}}
+        if hub.task is None:
+            hub.task = asyncio.create_task(hub.listen(), context=contextvars.Context())
+    else:
+        hub.ready.set()
+    hub.listeners[event] = topics
+    try:
+        yield event, hub
+    finally:
+        del hub.listeners[event]
+        if not hub.listeners:
+            if hub.task:
+                hub.task.cancel()
+            if _streams.get() is hub:
+                _streams.set(None)
 
 
 async def _write_scopes(scopes):
@@ -112,6 +189,7 @@ async def _write_scopes(scopes):
     async with scale_store.redis_client().pipeline(transaction=True) as pipe:
         for scope in scopes:
             pipe.set(_key(scope), secrets.token_hex(16), ex=86400)
+        pipe.publish(scale_store.key("change-events"), json.dumps([_key(s) for s in scopes]))
         await pipe.execute()
 
 
@@ -302,9 +380,8 @@ def activity_version() -> str:
     return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"
 
 
-def version_for(claims: dict, *, dealer_only: bool = False) -> str | None:
-    """The caller's opaque version, or None when there is no current copy of their session (none yet, dropped,
-    expired, or it no longer matches the token: signed out, sessions ended)."""
+def session_scopes(claims: dict) -> frozenset | None:
+    """Fail closed without a current profile matching this session."""
     if scale_store.enabled():
         return None  # a local profile cannot prove the caller is still authorised across instances
     uid = str(claims.get("sub") or "")
@@ -316,6 +393,13 @@ def version_for(claims: dict, *, dealer_only: bool = False) -> str | None:
         return None
     if claims.get("fid") and claims["fid"] not in p.get("fids", ()):  # not a sign-in this copy has seen live (revoked, or new)
         return None
-    state = ",".join(f"{s}={_counts.get(s, 0)}" for s in sorted(p["scopes"])
+    return p["scopes"]
+
+
+def version_for(claims: dict, *, dealer_only: bool = False) -> str | None:
+    scopes = session_scopes(claims)
+    if scopes is None:
+        return None
+    state = ",".join(f"{s}={_counts.get(s, 0)}" for s in sorted(scopes)
                      if not dealer_only or s.startswith("d:") or s == "all")
     return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"

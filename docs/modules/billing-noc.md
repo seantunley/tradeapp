@@ -26,6 +26,8 @@ The host calls the existing authenticated API. `BillingSurface` renders the resu
 
 ## Implementation
 
+The billing wall shows VIN reports for vin_report charges, separate from Trust Report fees. When reconciling a row with the underlying fee, use its item code. The Accident & claims and Service history rows retain their own codes and amounts.
+
 - `mobile/src/features/operations/OperationsScreen.tsx` lazy-loads `billingWall/BillingHost.tsx` and pauses the parent snapshot. `noc/useInsight.ts` associates a result with the signed-in user and exact path, cancels obsolete reads and defers background work.
 - `billingWall/Panels.tsx` renders the six figures, paired bars or daily receipts, collection ring, exceptions, fee mix, usage and PDF pipeline, ageing and service strip. `Inspector.tsx` explains the scope and opens the appropriate list. `Register.tsx` holds the search, sort, 50-row display increments and CSV selection. `model.ts` applies the same membership rules to amounts and lists.
 - `backend/routes/operations_insights.py` owns the HTTP boundary. `backend/core/billing_wall.py` contains `snapshot`, `summarise` and the allocation rules. `backend/core/billing_wall_store.py` projects fixed document fields under a read-only, repeatable-read transaction. Job status is sampled on the responding process after the database read.

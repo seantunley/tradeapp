@@ -8,7 +8,12 @@ const mockApiFetch = jest.fn<(path: string) => Promise<unknown>>();
 const mockPush = jest.fn();
 let mockUser: Record<string, unknown> = { id: "ua", is_cover_agent: true };
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (fn: React.EffectCallback) => jest.requireActual<typeof React>("react").useEffect(fn, [fn]),
+}));
+let mockChange: (version: string) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (cb: typeof mockChange) => { mockChange = cb; } }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 
@@ -21,8 +26,21 @@ const row = (id: string, status: string) => ({
 
 describe("Covers I gave", () => {
   it("names each outcome", () => {
+    expect(givenOutcome("cancelled")).toBe("Cancelled · vehicle changed");
     expect(["accepted", "closed", "expired", "declined", "active", undefined].map(givenOutcome))
       .toEqual(["Accepted", "Closed", "Expired", "Declined by the dealer", "Open", "Open"]);
+  });
+
+  it("replaces a standing price when another device cancels the cover", async () => {
+    mockApiFetch.mockReset()
+      .mockResolvedValueOnce({ submissions: [row("a", "active")], change_version: "a.11" })
+      .mockResolvedValueOnce({ submissions: [row("a", "cancelled")], change_version: "a.22" });
+    await render(<CoversGiven />);
+    await act(async () => { mockChange("a.11"); });
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    await act(async () => { mockChange("a.22"); });
+    expect(screen.getByText("Cancelled · vehicle changed")).toBeTruthy();
+    expect(screen.queryByText("Open")).toBeNull();
   });
 
   it("lists past covers, opens each car, and loads the next page", async () => {

@@ -1,11 +1,15 @@
 /** #662 (owner's choice): a site with no exact match but close ones says so, never a bare 0. */
 import { describe, expect, it } from "@jest/globals";
 
-import { countText, type SiteSummary } from "@/src/redesign/vehicle/useMarket";
+import { countText, SITES, type SiteSummary } from "@/src/redesign/vehicle/useMarket";
 
 const site = (count: number | null, close: number | null, similar: number | null = null,
   other: SiteSummary["other"] = null, year: number | null = null): SiteSummary =>
   ({ site: "autotrader", label: "AutoTrader", price: null, count, close, similar, other, year, loading: false });
+
+it("orders the marketplace cards consistently on phones and desktop", () => {
+  expect(SITES.map(x => x.label)).toEqual(["AutoTrader", "WeBuyCars", "Cars.co.za"]);
+});
 
 describe("a site's count on a car card", () => {
   it("says exact matches, and close ones when there is no exact one", () => {

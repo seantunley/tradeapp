@@ -4,14 +4,10 @@ import { useEffect, useState } from "react";
 import { readLiveListings } from "@/src/features/vehicle/readLiveListings";
 import { authGeneration } from "@/src/context/authGeneration";
 import { applyFilters, defaultFilters, otherYears, summarise, yearSpan } from "@/src/components/vehicle/LiveListingsResults";
-import { siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
+import { LISTING_ORDER, SITE_META, siteNames, type ListingsSite } from "@/src/features/vehicle/liveListingsNames";
 import { sastLocaleString } from "@/src/utils/sast";
 
-export const SITES: { site: ListingsSite; label: string }[] = [
-  { site: "autotrader", label: "AutoTrader" },
-  { site: "carscoza", label: "Cars.co.za" },
-  { site: "webuycars", label: "WeBuyCars" },
-];
+export const SITES = LISTING_ORDER.map(site => ({ site, label: SITE_META[site].label }));
 
 /** `unstated`: how many of the `count` exact matches leave a generation, drive or body unstated (#519 review).
  *  `close`: same trim, this car's year, but its engine size, fuel or gearbox isn't stated (#662).
