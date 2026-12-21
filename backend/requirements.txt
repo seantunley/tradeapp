@@ -254,5 +254,5 @@ websockets==16.1
     # via google-genai
 yarl==1.25.1
     # via aiohttp
-zxing-cpp==3.2.2
+zxing-cpp==3.1.0
     # via -r requirements.in
