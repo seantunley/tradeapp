@@ -8,7 +8,8 @@ import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
-import { HeaderActions, Logo } from "./TopBar";
+import { Wordmark, WORDMARK_FULL_ASPECT } from "@/src/components/brand/Wordmark";
+import { HeaderActions } from "./TopBar";
 import { endScroll, ScrollRegion } from "./ScrollRegion";
 import { C, LAYOUT, railWidth, useDesk } from "./tokens";
 
@@ -71,10 +72,15 @@ export function Rail({ children, width }: { children: React.ReactNode; width?: n
 
 /** `.mhead`: the phone's logo bar, with Help and the profile button. */
 export function PhoneHead() {
+  const { width, fontScale } = useWindowDimensions();
+  // Reserve all three tap targets, their two gaps and the gap beside the wordmark.
+  const compact = width < 460 || fontScale > 1;
+  const room = width - 2 * LAYOUT.gutter - 10 - (3 * 44 + 2 * 8);
+  const height = Math.max(1, Math.min(48, Math.floor(room / WORDMARK_FULL_ASPECT)));
   return (
     <View style={s.mhead}>
-      <Logo height={22} />
-      <HeaderActions />
+      <Wordmark height={height} tone="onDark" tagline />
+      <HeaderActions compact={compact} />
     </View>
   );
 }

@@ -119,6 +119,12 @@ All twelve moved with positive separation in each sample, including separate 1.7
 
 A like plays a short pop. A favourite plays a brighter double pop. A pass or removal plays a lower sound. The device remembers mute locally. Three original, synthesised mono WAV clips play via [browser audio](../../mobile/src/redesign/give/useBubblePop.web.ts) or [Expo Audio](../../mobile/src/redesign/give/useBubblePop.ts). No music, recording, background playback or server audio preference is involved. A sound that won't play (a browser blocking autoplay) and a mute choice that can't be saved stay silent on purpose, with the reason beside each in the code (`silent-ok`, #323): neither changes what the screen shows.
 
+## Make preferences on Waiting cards (#1416)
+
+[MakePreference](../../mobile/src/redesign/give/Recommendation.tsx) uses the picker’s exact make aliases and bundled artwork. The Mercedes-Benz badge frames the star above the original wordmark so the name appears only once. A missing badge leaves the text and preference control intact. No make name means no button.
+
+A neutral make shows a silver outline and a liked make shows a filled mint heart. Favourites retain the star and passed makes retain the minus symbol. The accessible label includes the preference state. Tapping the row stops propagation before opening the preference editor for the displayed make. The car stays closed. [Component tests](../../mobile/__tests__/makePreference.test.tsx) exercise the fallback, an alias and tap isolation.
+
 ## Order and explanations
 
 [Backend scoring](../../backend/core/cover_picks.py) and [client ranking](../../mobile/src/redesign/give/picks.ts) keep cars that need another price first. Inside each group, clean favourites beat conflicting favourites, then come likes, neutral cars and passes. Additional favourite and liked attributes improve rank. Explicit choices take precedence over history. PostgreSQL orders the eligible window before the 500-car limit, and cars returning for another price can extend it. Eligibility and ownership checks still apply. An explicit desktop sort takes priority until For you is restored.
