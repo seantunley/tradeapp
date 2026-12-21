@@ -37,6 +37,7 @@ export type OutcomeRow = {
 };
 export type Bucket = "pending" | "deal_done" | "no_deal";
 type Report = {
+  change_version?: string | null;
   period_days: number; counts: Record<Bucket, number>; percentages: { deal_done: number; no_deal: number };
 } & Record<Bucket, OutcomeRow[]>;
 
@@ -162,7 +163,9 @@ function Screen() {
   // A new `?bucket=` while the screen stays mounted picks that chip.
   const [seen, setSeen] = useState(asked);
   if (asked !== seen) { setSeen(asked); if (isBucket(asked)) setBucket(asked); }
-  const { data: r, error, reload } = useScopedLoad<Report>((signal) => apiFetch("/api/stats/deal-outcomes/list", { signal }));
+  const { data: r, error, reload } = useScopedLoad<Report>((signal, visit) =>
+    apiFetch("/api/stats/deal-outcomes/list" + (visit ? "" : "?snapshot=1"), { signal }),
+  { watch: true, channel: "dealer_version", clearOnDenied: true, versionOf: report => report.change_version });
 
   const rows = r?.[bucket] ?? [];
   const open = (row: OutcomeRow) => router.push(`/vehicle/${row.id}` as never);

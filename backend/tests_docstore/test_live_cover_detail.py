@@ -44,3 +44,17 @@ def test_live_received_covers(monkeypatch):
             previous = version
 
     run(monkeypatch, scenario)
+
+
+def test_live_outcome_snapshot_is_read_only(monkeypatch):
+    from unittest.mock import AsyncMock
+    from routes import stats
+
+    async def scenario(api, tokens, db):
+        sweep = AsyncMock()
+        monkeypatch.setattr(stats, "auto_expire_pending_deal_outcomes", sweep)
+        response = await api.get("/api/stats/deal-outcomes/list?snapshot=1", headers=auth(tokens["a"]))
+        assert response.status_code == 200 and response.json()["change_version"]
+        sweep.assert_not_awaited()
+
+    run(monkeypatch, scenario)

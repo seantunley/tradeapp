@@ -14,7 +14,10 @@ let mockParams: Record<string, string> = {};
 jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApi(path) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockRole ? { id: "u1", role: mockRole } : null }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} }));
+let mockUpdate: (version: string) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (fn: typeof mockUpdate, on: boolean) => {
+  if (on) mockUpdate = fn;
+} }));
 jest.mock("@/src/redesign/TopBar", () => ({ HeaderActions: () => null, Logo: () => null }));
 jest.mock("react-native-safe-area-context", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -70,6 +73,14 @@ describe("deal outcomes wording", () => {
 });
 
 describe("Deal outcomes", () => {
+  it("reads a snapshot after a dealership change without repeating the expiry sweep", async () => {
+    mockApi.mockResolvedValueOnce({ ...REPORT, change_version: "a.11" });
+    await open();
+    await act(async () => { mockUpdate("a.11"); });
+    expect(mockApi).toHaveBeenCalledTimes(1);
+    await act(async () => { mockUpdate("a.22"); });
+    expect(mockApi).toHaveBeenLastCalledWith("/api/stats/deal-outcomes/list?snapshot=1");
+  });
   it("phone: the summary, Pending first, the auto-expired note, and a row opens the car", async () => {
     await open();
     expect(mockApi).toHaveBeenCalledWith("/api/stats/deal-outcomes/list");
