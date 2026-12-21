@@ -5,6 +5,7 @@ import { BuyerStatus } from "../ExternalDealers";
 import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Reveal } from "../Reveal";
+import { useCoverSignal } from "../useCoverSignal";
 import { Figures, Disclosure, phone as p } from "../Phone";
 import { C, HOME } from "../tokens";
 import { Btn, Tag } from "../ui";
@@ -106,6 +107,8 @@ function FactRow({ items, testID }: { items: readonly Fact[]; testID: string }) 
 export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number; figures?: React.ReactNode }) {
   const [zoom, setZoom] = useState(false);
   const decided = !!x.committed || x.sub?.deal?.done != null;
+  useCoverSignal(decided ? null : x.sub.id, "dealer_version",
+    version => x.outcome.saving ? Promise.resolve("busy") : x.v.checkCovers(version));
   const current = decided ? [] : x.covers.filter(isOpen);
   const past = decided ? x.covers : x.covers.filter((c) => !isOpen(c));
   const banner = feedBanner(x.sub?.feed_until, now);

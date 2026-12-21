@@ -1400,6 +1400,8 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             )
             return {"covers": [own] if own else []}
         raise HTTPException(403, "Not authorised.")
+    # Capture before reading offers so a concurrent write is visible at the next dealer check.
+    version = await live_changes.read_version(current, dealer_only=True) if is_owner and not is_admin else None
     # The desk gets its rows and times from the same snapshot. Other callers keep the ordinary covers read.
     if activity:
         await docstore.prepare(db, ["cover_offers"])
@@ -1464,7 +1466,8 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
     pics = await user_photos.cover_profiles(missing, sub_id, sign)
     for c in covers:
         c["agent_profile_pic"] = c["agent_profile_pic"] or pics.get(c["agent_user_id"])
-    return {"covers": covers, "counts": counts, **({"activity": activity_summary} if activity else {})}
+    return {"covers": covers, "counts": counts, "change_version": version,
+            **({"activity": activity_summary} if activity else {})}
 
 
 async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:

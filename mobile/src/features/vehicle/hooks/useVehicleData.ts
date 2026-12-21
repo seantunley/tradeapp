@@ -229,6 +229,8 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const coverFlight = useRef<AbortController | null>(null);
   const coverScope = `${view}|${coverSubId ?? ""}`;
   const activityScope = useRef<string | null>(null);
+  const coverVersion = useRef<string | null>(null);
+  const coverDenied = useRef(false);
   const desktop = useDesk() && !isAdmin && !isCoverMode;
   const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null; loadedAt: string | null } | null>(null);
   const loadCoverOffers = useCallback(async (withActivity = false) => {
@@ -239,26 +241,39 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     coverFlight.current?.abort();
     const request = new AbortController();
     coverFlight.current = request;
+    coverDenied.current = false;
     try {
       const r = await apiFetch(`/api/submissions/${coverSubId}/covers${query}`, { signal: request.signal });
       if (request.signal.aborted) return false;
+      coverVersion.current = r?.change_version ?? null;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
       setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null, loadedAt: new Date().toISOString() });
       setTotalCoverOffers(typeof r?.counts?.all === "number" ? r.counts.all : null);
       return true;
     } catch (error: any) {
       if (!request.signal.aborted) {
-        if (error?.status === 401 || error?.status === 403) {
+        coverVersion.current = null;
+        if ([401, 403, 404].includes(error?.status)) {
+          coverDenied.current = true;
           setCoverOffers([]);
           setTotalCoverOffers(null);
         }
         setActivitySnapshot({ scope: coverScope, summary: null, loadedAt: null });
       }
       return false;
+    } finally {
+      if (coverFlight.current === request) coverFlight.current = null;
     }
   }, [coverScope, coverSubId, setCoverOffers]);
+  const checkCovers = async (version: string | null): Promise<"busy" | "done" | "retry"> => {
+    if (coverFlight.current) return "busy";
+    if (version && coverVersion.current === version) return "done";
+    const success = await loadCoverOffers(desktop);
+    return success || coverDenied.current ? "done" : "retry";
+  };
   useEffect(() => {
     let active = true;
+    coverVersion.current = null;
     // Request the confirmed price revisions in the initial desktop read.
     queueMicrotask(() => { if (active) void loadCoverOffers(desktop); });
     return () => { active = false; coverFlight.current?.abort(); };
@@ -320,6 +335,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     cartrustSubId,
     loadCartrustStatus,
     coverSubId,
+    checkCovers,
     loadCoverOffers,
     coverActivity: activitySnapshot?.scope === coverScope ? activitySnapshot.summary : null,
     coversLoadedAt: activitySnapshot?.scope === coverScope ? activitySnapshot.loadedAt : undefined,

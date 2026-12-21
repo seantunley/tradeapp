@@ -20,6 +20,7 @@ import { isOpen, type Cover } from "./model";
 import { StateCallout } from "./parts";
 import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from "./view";
 import { CoverTradingDesk } from "./CoverTradingDesk";
+import { useCoverSignal } from "../useCoverSignal";
 import { coverChange, coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { D, ds } from "./desktopStyles";
 import { MileageForAge } from "./MileageForAge";
@@ -93,6 +94,9 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
   const { width } = useWindowDimensions();
   const large = width >= 1640;
   const [history, setHistory] = useState<{ id?: string } | null>(null);
+  // Cover history owns its refresh while open. Never race a sale or its conflict reload.
+  useCoverSignal(!history && !x.committed ? x.sub.id : null, "dealer_version",
+    version => x.outcome.saving ? Promise.resolve("busy") : x.v.checkCovers(version));
   const [contactId, setContactId] = useState<string | null>(null);
   const contact = x.covers.find(c => c.id === contactId);
   const contactPhone = contact?.agent_phone?.trim();
