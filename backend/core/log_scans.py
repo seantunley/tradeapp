@@ -620,7 +620,7 @@ ACTIONS_KEPT = 50  # changes kept on one admin's out-of-hours finding for a day;
 
 
 # Requests that keep a session going or sign someone in or out: not changes to anything, so not counted (#1149)
-NOT_CHANGES = ("/api/auth/renew", "/api/auth/logout", "/api/auth/login", "/api/auth/mfa/verify", "/api/auth/step-up",
+NOT_CHANGES = ("/api/auth/access", "/api/auth/renew", "/api/auth/logout", "/api/auth/login", "/api/auth/mfa/verify", "/api/auth/step-up",
                "/api/auth/passkey/options", "/api/auth/passkey/verify", "/api/auth/download-grant", "/api/auth/regional-sign-out")
 _ID_IN_PATH = re.compile(r"/(?=[^/]*\d)[0-9a-zA-Z_-]{8,}(?=/|$)")
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import re
 from decimal import Decimal
 from typing import Any
@@ -29,6 +30,10 @@ def _dump(doc: dict) -> str:
 
 
 def _load(raw: str) -> dict:
+    # Every Extended JSON type tag starts with a dollar sign (possibly
+    # escaped). Plain JSON needs no per-object BSON hook, even when nested.
+    if isinstance(raw, str) and "$" not in raw and r"\u0024" not in raw:
+        return json.loads(raw)
     return json_util.loads(raw, json_options=_LOAD)
 
 

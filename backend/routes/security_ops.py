@@ -93,7 +93,7 @@ async def security_overview(hours: int = Query(24, ge=1, le=24 * threat.RETENTIO
     restricted_q = {"$or": [LOCKED, {"security_hold_until": {"$gt": now.isoformat()}}]}
     restricted = await db.users.find(
         restricted_q, {"_id": 0, "id": 1, "email": 1, "role": 1, "dealership_id": 1, "security_locked_at": 1,
-                       "security_hold_until": 1}).sort("id", 1).to_list(LIST_CAP)
+                       "security_hold_until": 1}).sort("id", 1).limit(LIST_CAP).to_text_page()
     locked, restricted_total = await db.users.count_documents(LOCKED), await db.users.count_documents(restricted_q)
     addresses = sorted(threat.blocked_addresses(time.time()), key=lambda a: -a[1])
     return {

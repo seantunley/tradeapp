@@ -26,7 +26,6 @@ can re-import them for the non-cover code path that also references
 
 from __future__ import annotations
 
-import asyncio
 import json
 from core.car_name import car_name
 import uuid
@@ -37,7 +36,8 @@ from pymongo.errors import DuplicateKeyError
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # Late-import from `server` — safe because by the time this module is
@@ -46,11 +46,12 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core.read_pair import read_pair
 from core.cover_certificates import eligible_cover
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
-from core import business_events, cover_activity, cover_browse, cover_picks, cover_view, live_changes
+from core import business_events, cover_activity, cover_browse, cover_pages, cover_picks, cover_view, live_changes
 import docstore
 from docstore.query import NUL_ROWS, string_key
 import notifications
@@ -181,15 +182,18 @@ def _open_for_cover_query(not_dealerships: list) -> dict:
 WAITING_CAP, GIVEN_CAP, DECLINED_CAP = 500, 1000, 2000
 
 
-async def _standing_counts(sub_ids: list[str]) -> dict[str, int]:
-    """Count inside Postgres against the existing submission_id index. Missing/null status predates statuses."""
-    offers = db.cover_offers
+def _standing_sql():
+    """The first parameter is the list of submission IDs. Missing/null status predates statuses."""
     car = string_key("submission_id")
-    async with docstore._acquire(await offers._conn_pool()) as conn:
-        rows = await conn.fetch(
-            f"SELECT {car} AS car, count(*) AS total, bool_or({NUL_ROWS}) AS recheck FROM {offers._tbl} "
+    return (f"SELECT {car} AS car, count(*) AS total, bool_or({NUL_ROWS}) AS recheck FROM {db.cover_offers._tbl} "
             f"WHERE {car} = ANY($1::text[]) AND jsonb_typeof(doc->'submission_id') = 'string' "
-            "AND (doc->>'status' IS NULL OR doc->>'status' = 'active') GROUP BY 1", sub_ids)
+            "AND (doc->>'status' IS NULL OR doc->>'status' = 'active') GROUP BY 1")
+
+
+async def _standing_counts(sub_ids: list[str]) -> dict[str, int]:
+    offers = db.cover_offers
+    async with docstore._acquire(await offers._conn_pool()) as conn:
+        rows = await conn.fetch(_standing_sql(), sub_ids)
     if any(row["recheck"] for row in rows):
         # NUL-bearing legacy strings can differ in the JSONB index. Use the original exact read then.
         return Counter(c["submission_id"] for c in await offers.find(
@@ -198,37 +202,50 @@ async def _standing_counts(sub_ids: list[str]) -> dict[str, int]:
     return {row["car"]: row["total"] for row in rows}
 
 
-async def _list_cards(subs: list) -> dict:
+async def _list_cards(subs: list, *, viewer=None) -> dict:
     """List rows by submission id: the allowlisted card plus its dealership's province, when it leaves the live feed
     (`open_until`, the car's time left), whether a cover can be given or changed now (`can_place_cover`, #454) and
     how many covers stand on it (`open_cover_count`, Give cover's Covers column, #615): a count only, never whose or
     how much, since agents never see each other's covers."""
-    from core.deals import feed_until
     if not subs:
         return {}
     ids = list({s["dealership_id"] for s in subs if s.get("dealership_id")})
     sub_ids = [s["id"] for s in subs]
     # Only authorised cars reach this point. Read report presence with the seller
     # provinces. Keep the same owner-only test as submissions_with_trust_report.
-    dealers, reports = await docstore.read_together(
-        db, [("dealerships", {"id": {"$in": ids}}),
+    reads = [("dealerships", {"id": {"$in": ids}}),
              ("stored_documents", {"submission_id": {"$in": sub_ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)},
-                                   "audience": "owner"})],
-        projections=[{"_id": 0, "id": 1, "province": 1}, {"_id": 0, "submission_id": 1}])
+                                   "audience": "owner"})]
+    projections = [{"_id": 0, "id": 1, "province": 1}, {"_id": 0, "submission_id": 1}]
+    if viewer:
+        # Only a single dealership can use the primary-key read. Group requests
+        # keep the bounded, user-scoped query in _viewed.
+        keys = [_view_id(*viewer, sid) for sid in sub_ids]
+        reads.append(("cover_vehicle_views", {"_id": {"$in": keys}}))
+        projections.append({"_id": 0, "submission_id": 1})
+
+    async def metadata():
+        dealers, reports, *views = await docstore.read_together(db, reads, projections=projections)
+        opened = {row["submission_id"] for row in views[0]} if views else set()
+        return await _render_cards(subs, dealers, reports, opened, viewer)
+
+    cards, standing = await read_pair(db, metadata, lambda: _standing_counts(sub_ids))
+    for sid, card in cards.items():
+        card["open_cover_count"] = standing.get(sid, 0)
+    return cards
+
+
+async def _render_cards(subs, dealers, reports, opened, viewer):
+    from core.deals import feed_until
+
+    ids = {s["dealership_id"] for s in subs if s.get("dealership_id")}
     province = {d["id"]: d.get("province") for d in dealers[:len(ids) or 1]}
     with_report = {row["submission_id"] for row in reports}
     card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
                    for s in subs]
-
-    cards, standing = await asyncio.gather(cover_view.list_cards(card_inputs), _standing_counts(sub_ids),
-                                          return_exceptions=True)
-    # Both jobs have finished. Propagate the original failure rather than serving partial cards.
-    if isinstance(standing, BaseException):
-        raise standing
-    if isinstance(cards, BaseException):
-        raise cards
-    return {s["id"]: {**card,
-                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing.get(s["id"], 0),
+    cards = await cover_view.list_cards(card_inputs)
+    return {s["id"]: {**card, **({"viewed_before": s["id"] in opened} if viewer else {}),
+                      **_plate_for_cover(s), "can_place_cover": open_for_cover(s),
                       "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
 
 
@@ -287,24 +304,138 @@ _THUMB_FIELDS = {**_MEMBERSHIP_FIELDS, "thumbnail": 1}
 
 
 async def _window_members(current, ids, tab, scope, *, pictures=False, first_picture=False, dashboard=False):
+    cars, extras, *_ = await _window_data(current, ids, tab, scope, pictures=pictures, first_picture=first_picture,
+                                         dashboard=dashboard, members_only=True)
+    return cars, extras
+
+
+async def _window_data(current, ids, tab, scope, *, pictures=False, first_picture=False, dashboard=False,
+                       members_only=False, viewer=None, read=None):
     """Authorise requested IDs again. A cursor, a saved ID or a cache key never grants access."""
     ids = list(dict.fromkeys(i for i in ids if isinstance(i, str) and i and "\x00" not in i))
     if not ids:
-        return [], {}
+        return [], {}, {}, set(), [], []
     mine = {"agent_user_id": current["id"], "submission_id": {"$in": ids}}
     offer_fields = {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "created_at": 1,
                     "updated_at": 1, "status": 1}
-    # One snapshot for both decisions. Filter on the agent, but never add that ID to the card.
-    placed, skipped = await docstore.read_together(
-        db, [("cover_offers", mine), ("cover_declines", mine)],
-        projections=[offer_fields, {"_id": 0, "submission_id": 1, "declined_at": 1}])
+    # Fetch only this bounded page. Every part uses the same statement snapshot,
+    # including any offer, decline or ownership change since page selection.
+    fields = _DASHBOARD_FIELDS if dashboard else _THUMB_FIELDS if pictures else _WINDOW_FIELDS
+    preview = ids[0] if first_picture else None
+    reads = [
+        ("cover_offers", mine, offer_fields),
+        ("cover_declines", mine, {"_id": 0, "submission_id": 1, "declined_at": 1}),
+    ]
+    if viewer:
+        reads.append(("cover_vehicle_views", {"_id": {"$in": [_view_id(*viewer, sid) for sid in ids]}},
+                      {"_id": 0, "submission_id": 1}))
+    detailed = not members_only and not dashboard
+    if detailed:
+        reads.append(("stored_documents", {"submission_id": {"$in": ids},
+                                            "kind": {"$in": list(TRUST_REPORT_KINDS)}, "audience": "owner"},
+                      {"_id": 0, "submission_id": 1}))
+    counts = not members_only and (not dashboard or tab == "waiting")
+    cars, results, dealer_rows, standing = await _read_window(ids, fields, preview, reads, detailed, counts, read)
+    visible, extras = _visible_members(ids, cars, results, scope, tab)
+    seller_ids = {s["dealership_id"] for s in visible if s.get("dealership_id")}
+    dealers = [d for d in dealer_rows if isinstance(d.get("id"), str) and d["id"] in seller_ids]
+    if detailed and any("\x00" in sid for sid in seller_ids):
+        dealers = await db.dealerships.find({"id": {"$in": list(seller_ids)}}, _PROVINCE_FIELDS).to_list(len(seller_ids))
+    if None in standing:
+        standing = await _standing_counts([s["id"] for s in visible]) if visible else {}
+    opened = {r["submission_id"] for r in results.get("cover_vehicle_views", ())}
+    return visible, extras, standing, opened, dealers, results.get("stored_documents", [])
+
+
+_PROVINCE_FIELDS = {"_id": 0, "id": 1, "province": 1}
+
+
+async def _read_window(ids, fields, preview, reads, detailed, counts, read=None):
+    tables = ["submissions", *(name for name, _, _ in reads)]
+    if detailed:
+        tables.append("dealerships")
+    await docstore.prepare(db, tables)
+    w = docstore._Where()
+    w.arg(ids)
+    stock = _car_sql(fields, preview, w.args)
+    prefix = f"WITH stock AS MATERIALIZED ({stock}) "
+    parts = ["SELECT 0 AS part, seq, raw FROM stock"]
+    active_args = active_sql = None
+    for part, (name, match, projection) in enumerate(reads, 1):
+        if read and name == "stored_documents":
+            # All user decisions and vehicle fields precede the optional
+            # report marker. Read those inputs again on every request.
+            active_sql = prefix + " UNION ALL ".join(parts)
+            active_args = w.args.copy()
+        where = w.filter(match)
+        # The small decision rows can check raw text directly. Keep the
+        # catalogue-backed fast path for documents that may contain PDFs.
+        flags = db[name]._flags_tbl if name == "stored_documents" else None
+        col = docstore._read_col(projection, match, None, w.args, flags, keep_id=False)
+        parts.append(f"SELECT {part} AS part, seq, {col} FROM {db[name]._tbl} WHERE {where or 'false'}")
+    if read and not detailed:
+        active_sql = prefix + " UNION ALL ".join(parts)
+        active_args = w.args.copy()
+    if detailed:
+        dealer = db.dealerships
+        col = docstore._read_col(_PROVINCE_FIELDS, {"id": None}, None, w.args, dealer._flags_tbl)
+        parts.append(f"SELECT -1 AS part, seq, {col} FROM {dealer._tbl} "
+                     "WHERE jsonb_typeof(doc #> '{id}') = 'string' AND doc #>> '{id}' IN (SELECT seller FROM stock)")
+    if counts:
+        parts.append("SELECT -2 AS part, total AS seq, CASE WHEN recheck THEN NULL ELSE car END AS raw "
+                     f"FROM ({_standing_sql()}) counts")
+    hit = read.take(active_sql, active_args) if read else None
+    if hit:
+        rows, facts = hit
+    else:
+        if read:
+            parts.append(f"SELECT -3 AS part, 0 AS seq, to_json({cover_pages.STAMP})::text AS raw")
+        sql = prefix + " UNION ALL ".join(parts) + " ORDER BY part, seq"
+        async with docstore.read_connection(db, (), overlap_reset=True) as conn:
+            rows = await conn.fetch(sql, *w.args)
+
+    # The JSONB filters only narrow candidates. Recheck original strings and
+    # reapply every projection before an agent-specific value leaves this read.
+    results = {name: [] for name, _, _ in reads}
+    filters = [docstore._for_recheck(match) for _, match, _ in reads]
+    standing, dealer_rows, car_rows = {}, [], []
+    same_snapshot = False
+    for row in rows:
+        part = row["part"]
+        if part == 0:
+            car_rows.append(row)
+        elif part == -1:
+            dealer_rows.append(docstore._load(row["raw"]))
+        elif part == -2:
+            standing[row["raw"]] = row["seq"]
+        elif part == -3:
+            same_snapshot = bool(read.probe and row["raw"] and json.loads(row["raw"]) == read.probe[0])
+        else:
+            name, match, _ = reads[part - 1]
+            raw = docstore._load(row["raw"])
+            if "agent_user_id" in match and raw.get("agent_user_id") != match["agent_user_id"]:
+                continue
+            if isinstance(raw.get("submission_id"), str) and docstore._match(raw, filters[part - 1]):
+                results[name].append(raw)
+    for name, _, projection in reads:
+        results[name] = docstore._project_many(results[name], projection)
+    dealers = docstore._project_many(dealer_rows, _PROVINCE_FIELDS)
+    if hit:
+        dealers, standing, reports = facts
+        results["stored_documents"] = reports
+    elif same_snapshot and None not in standing:
+        # Only known province labels, scalar counts and report-presence IDs.
+        # Malformed legacy rows keep the lossless path.
+        if all(isinstance(d.get("id"), str) and d.get("province") in (*cover_view.PROVINCES, None)
+               for d in dealers):
+            read.remember(active_sql, active_args, [dealers, standing, results.get("stored_documents", [])])
+    return _project_cars(car_rows, set(ids), fields, preview), results, dealers, standing
+
+
+def _visible_members(ids, cars, results, scope, tab):
+    placed, skipped = results["cover_offers"], results["cover_declines"]
     offers = {c["submission_id"]: c for c in placed[:len(ids)]}
     hidden = {d["submission_id"]: d.get("declined_at") for d in skipped[:len(ids)]}
-    fields = _DASHBOARD_FIELDS if dashboard else _THUMB_FIELDS if pictures else _WINDOW_FIELDS
-    # The indexed unique-ID reader rejects duplicate/ambiguous legacy records.
-    async with docstore._acquire(await db.submissions._conn_pool()) as conn:
-        requests = [{"submission_id": i} for i in ids]
-        cars = await _history_cars(conn, requests, fields, preview_id=ids[0] if first_picture else None)
     by_id = {s["id"]: s for s in cars}
     visible, extras = [], {}
     for sid in ids:
@@ -339,20 +470,20 @@ def _plain_dashboard(browse):
                           and browse.f == cover_browse.Filters())
 
 
-async def _dashboard_window(current, tab, size, *, reach=None):
+async def _dashboard_window(current, tab, size, *, reach=None, viewer=None, read=None):
     """The dashboard opens text-only detail lists. Worklist and Give Cover still use full cards."""
     from core.deals import feed_until
 
     scope = list(await dealership_scope(current) or [])
     ids, meta = await cover_browse.page(
         db, current, tab, 0, size, scope, cover_browse.Browse(), since=None, saved=[], reach=reach or [],
-        picks=None, learned=None, dashboard=True, totals=reach is not None)
-    cars, extras = await _window_members(current, ids, tab, scope, dashboard=True)
+        picks=None, learned=None, dashboard=True, totals=reach is not None, read=read, probe=read.probe if read else None)
+    cars, extras, counts, opened, _, _ = await _window_data(current, ids, tab, scope, dashboard=True, viewer=viewer,
+                                                          read=read)
     if len(ids) != len(cars):
         # Membership changed or ambiguous legacy records failed reauthorisation.
         meta.pop("totals", None)
         meta["truncated"] = True
-    counts = await _standing_counts([s["id"] for s in cars]) if cars and tab == "waiting" else {}
     rows = []
     for car in cars:
         sid = car["id"]
@@ -361,6 +492,8 @@ async def _dashboard_window(current, tab, size, *, reach=None):
         if tab == "waiting":
             identity["open_until"] = feed_until(car)
         row = {**cover_view.for_cover_agent(identity), **_plate_for_cover(car), **extras[sid]}
+        if viewer:
+            row["viewed_before"] = sid in opened
         if tab == "waiting":
             row.update(can_place_cover=open_for_cover(car), open_cover_count=counts.get(sid, 0))
         rows.append(row)
@@ -378,28 +511,43 @@ async def _saved_ids(user_id):
 
 
 async def _window(current, tab, size, start, *, visit=False, picks=None, learned=None, saved_only=False, browse=None,
-                  first_picture=False):
+                  first_picture=False, viewer=None, bookmarks=None, probe=None, read=None):
     scope = list(await dealership_scope(current) or [])
     request = browse or cover_browse.Browse()
     visiting = visit and not start and not saved_only
     since = _visit_time(await _visit_baseline(current, visiting)) if visiting or not request.since else request.since
     meta = {"last_visit_at": _iso(since)}
-    saved = []
-    if tab == "waiting":
-        saved = list(dict.fromkeys(await _saved_ids(current["id"])))
-        meta["saved_ids"] = saved
-    if saved_only:
-        tab = "saved"
     reach = await visible_dealerships(current) if request.key == "status" else None
-    ids, counts = await cover_browse.page(
-        db, current, tab, start, size, scope, request, since=since, saved=saved,
-        reach=reach["$in"] if isinstance(reach, dict) else [reach] if reach else [], picks=picks, learned=learned)
-    cars, extras = await _window_members(current, ids, tab, scope, first_picture=first_picture and visiting)
-    cards = await _list_cards(cars)
+
+    async def page(saved, selected_tab):
+        return await cover_browse.page(
+            db, current, selected_tab, start, size, scope, request, since=since, saved=saved,
+            reach=reach["$in"] if isinstance(reach, dict) else [reach] if reach else [], picks=picks, learned=learned,
+            probe=probe, read=read)
+
+    async def saved_ids():
+        return list(dict.fromkeys(await _saved_ids(current["id"])))
+
+    # A normal waiting page displays bookmarks but never filters on them.
+    # Saved-only pagination must instead count and order just those keys.
+    if tab == "waiting" and bookmarks is not None:
+        meta["saved_ids"] = bookmarks
+        ids, counts = await page(bookmarks if saved_only else [], "saved" if saved_only else tab)
+    elif tab == "waiting" and not saved_only:
+        (ids, counts), meta["saved_ids"] = await read_pair(db, lambda: page([], tab), saved_ids)
+    else:
+        saved = []
+        if tab == "waiting":
+            saved = meta["saved_ids"] = await saved_ids()
+        ids, counts = await page(saved, "saved" if saved_only else tab)
+    cars, extras, standing, opened, dealers, reports = await _window_data(
+        current, ids, "saved" if saved_only else tab, scope, first_picture=first_picture and visiting, viewer=viewer,
+        read=read)
+    cards = await _render_cards(cars, dealers, reports, opened, viewer) if cars else {}
     rows = []
     for car in cars:
         sid = car["id"]
-        row = {**cards[sid], **extras[sid]}
+        row = {**cards[sid], **extras[sid], "open_cover_count": standing.get(sid, 0)}
         # Sanitisation may change the size. Always fall back to the lazy batch
         # when no safe preview fits, including a stale first candidate.
         row["thumbnail_pending"] = not _small_preview(row.get("thumbnail"))
@@ -428,11 +576,23 @@ async def cover_thumbnails(ids: Annotated[list[Annotated[str, Field(min_length=1
     return {"submissions": rows}
 
 
+def _page_response(page):
+    """Already authorised and sanitised window. Avoid another recursive walk
+    for plain JSON. Keep framework encoding for legacy types and excluded keys.
+    """
+    try:
+        response = JSONResponse(page)
+    except (ValueError, TypeError, OverflowError):
+        return page
+    return page if b'"_sa' in response.body else response
+
+
 @router.get("/cover/declined-submissions")
 async def list_declined_cover_submissions(
     current: dict = Depends(require_pricing_agent),
     accept: str | None = Header(None),
     window: WindowSize = None, start: WindowStart = 0, browse: BrowseOptions = None,
+    request: Request = None,
 ):
     """Pricing-agent-only. Returns the full vehicle payload for every
     submission this agent has previously swiped-to-decline. Used to
@@ -450,12 +610,17 @@ async def list_declined_cover_submissions(
     """
     version = await live_changes.read_version(current)
     if window:
-        return {**await _window(current, "declined", window, start, browse=browse), "change_version": version}
+        hint = getattr(request.state, "cover_window", None) if request else None
+        read = hint.bind(db, current, version) if hint else None
+        page = await _window(current, "declined", window, start, browse=browse, read=read,
+                             probe=read.probe if read else None)
+        page["change_version"] = version
+        return _page_response(page) if request else page
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
-    ).sort("declined_at", -1).limit(DECLINED_CAP + 1).to_list(DECLINED_CAP + 1)
+    ).sort("declined_at", -1).limit(DECLINED_CAP + 1).to_text_page()
     truncated = len(declines) > DECLINED_CAP
     declines = declines[:DECLINED_CAP]
     if not declines:
@@ -588,7 +753,8 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
                                  personal: bool = False, window: WindowSize = None,
                                  totals: bool = False,
                                  start: WindowStart = 0, saved_only: bool = False, browse: BrowseOptions = None,
-                                 first_picture: bool = False, dashboard: bool = False, queue_only: bool = False):
+                                 first_picture: bool = False, dashboard: bool = False, queue_only: bool = False,
+                                 request: Request = None):
     """List cars taking cover. `worklist=1` adds each car's view status for this account and acting dealership.
     With `worklist=1`, `personal=1` returns my picks and ranks Waiting before its cap.
     `totals=1` adds the eligible counts to a plain dashboard request.
@@ -599,11 +765,19 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     if queue_only:
         return await cover_queue(current, queue_only=True)
     version = await live_changes.read_version(current)
+    hint = getattr(request.state, "cover_window", None) if request and not visit else None
+    read = hint.bind(db, current, version) if hint else None
     reach = None
     learned = {}
+    viewer = None
     if personal and worklist:
         user_id = current["id"]
-        preferences = await db.cover_preferences.find_one({"_id": user_id}, {"_id": 0, "picks": 1, "learning": 1})
+        inputs = await cover_pages.personal_inputs(db, user_id, MAX_SAVED_CARS, read) if window else None
+        if inputs is None:
+            preferences = await db.cover_preferences.find_one({"_id": user_id}, {"_id": 0, "picks": 1, "learning": 1})
+            bookmarks = probe = None
+        else:
+            preferences, bookmarks, probe = inputs
         picks = preferences["picks"] if preferences else current.get("cover_picks")
         learning = (preferences.get("learning") if preferences else current.get("cover_learning")) is True
         if learning:
@@ -612,8 +786,16 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
             revision = await live_changes.read_history(user_id) if docstore.AUDIT_HOOK is not None else None
             learned = await cover_picks.learn(db, user_id, dealers, revision)
         if window:
+            reach = reach or await visible_dealerships(current)
+            if isinstance(reach, str) and reach:
+                viewer = (user_id, reach)
+            # Visit recording can write and learning can wait on another snapshot.
+            # In either case validate again at page selection.
+            if visit or learning or not current.get("dealership_id") or current.get("role") != "dealer":
+                probe = read = None
             result = await _window(current, "waiting", window, start, visit=visit, picks=picks, learned=learned,
-                                   saved_only=saved_only, browse=browse, first_picture=first_picture)
+                                   saved_only=saved_only, browse=browse, first_picture=first_picture, viewer=viewer,
+                                   bookmarks=bookmarks, probe=probe, read=read if bookmarks is not None else None)
         else:
             result = await cover_queue(current, visit=visit, picks=(picks or {}) if picks or learned else None,
                                        learned=learned, mark_redo=True, version=version)
@@ -621,22 +803,25 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
         result["learning"] = learning
     elif (dashboard and window and worklist and not start and not visit and not saved_only
           and not first_picture and _plain_dashboard(browse)):
-        reach = await visible_dealerships(current) if totals else None
+        reach = await visible_dealerships(current)
+        if isinstance(reach, str) and reach:
+            viewer = (current["id"], reach)
         dealers = reach["$in"] if isinstance(reach, dict) else [reach] if reach else []
-        result = await _dashboard_window(current, "waiting", window, reach=dealers if totals else None)
+        result = await _dashboard_window(current, "waiting", window, reach=dealers if totals else None, viewer=viewer,
+                                         read=read if totals else None)
     elif window:
         result = await _window(current, "waiting", window, start, visit=visit, saved_only=saved_only, browse=browse)
     else:
         result = await _available_cover_submissions(visit, current)
     result["change_version"] = version
     work = result["submissions"]
-    if worklist and work:
+    if worklist and work and not viewer:
         reach = reach or await visible_dealerships(current)
         viewed = await _viewed(current["id"], reach["$in"] if isinstance(reach, dict) else [reach], [card["id"] for card in work])
         for card in work:
             card["viewed_before"] = card["id"] in viewed
     reuse_thumbnails(work, "thumbnail", accept, current["id"])
-    return result
+    return _page_response(result) if request and window else result
 
 
 async def _available_cover_submissions(visit: bool, current: dict):
@@ -664,14 +849,14 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
                                                scope=my_dealerships, version=version)
     else:
         cursor = db.submissions.find(query, fields).sort(order)
-        subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
+        subs = await cursor.limit(WAITING_CAP + 1).to_text_page()
     truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
     # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
     # WAITING_CAP cars never push one out (#464 review). ponytail: an agent's WAITING_CAP newest declined covers.
     redo_ids = [c["submission_id"] for c in await db.cover_offers.find(
         {"agent_user_id": current["id"], "status": {"$in": ["declined", "cancelled"]}}, {"_id": 0, "submission_id": 1}).sort(
-        "updated_at", -1).limit(WAITING_CAP).to_list(WAITING_CAP) if c.get("submission_id")]
+        "updated_at", -1).limit(WAITING_CAP).to_text_page() if c.get("submission_id")]
     seen = {s["id"] for s in subs}
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
@@ -1197,13 +1382,9 @@ async def _history_offers(conn, agent: str, offset: int, count: int, fields: dic
     return [docstore._project(d, fields) for d in page if d.get("agent_user_id") == agent]
 
 
-async def _history_cars(conn, offers: list, fields: dict, *, preview_id: str | None = None) -> list:
-    """One bounded lookup using submissions.uniq_id. A non-scalar or duplicated id cannot identify a car."""
-    wanted = {sid for c in offers if isinstance((sid := c.get("submission_id")), str) and sid and "\x00" not in sid}
-    if not wanted:
-        return []
+def _car_sql(fields, preview_id, args):
+    """The first parameter holds the candidate IDs. Duplicate IDs authorize nothing."""
     cars = db.submissions
-    args = [sorted(wanted)]
     col = docstore._read_col(fields, {"id": None}, None, args, cars._flags_tbl)
     if preview_id is not None:
         # Use the requested ID, never the first surviving row. The two expressions
@@ -1214,18 +1395,37 @@ async def _history_cars(conn, offers: list, fields: dict, *, preview_id: str | N
                f"ELSE (SELECT {col}) END AS raw")
     # Match the exact partial expression of the required uniqueness index. Group only the selected candidates
     # for older stores without that constraint. Array ids never qualify, even if one element matches.
-    rows = await conn.fetch(
-        f"SELECT {col} FROM (SELECT *, count(*) OVER (PARTITION BY doc #>> '{{id}}') AS copies "
-        f"FROM {cars._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
-        "WHERE copies = 1", *args)
+    return (f"SELECT {col}, seq, doc->>'dealership_id' AS seller "
+            f"FROM (SELECT *, count(*) OVER (PARTITION BY doc #>> '{{id}}') AS copies "
+            f"FROM {cars._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
+            "WHERE copies = 1")
+
+
+async def _history_cars(conn, offers: list, fields: dict, *, preview_id: str | None = None) -> list:
+    """One bounded lookup using submissions.uniq_id. A non-scalar or duplicated id cannot identify a car."""
+    wanted = {sid for c in offers if isinstance((sid := c.get("submission_id")), str) and sid and "\x00" not in sid}
+    if not wanted:
+        return []
+    args = [sorted(wanted)]
+    rows = await conn.fetch("SELECT raw FROM (" + _car_sql(fields, preview_id, args) + ") cars", *args)
+    return _project_cars(rows, wanted, fields, preview_id)
+
+
+def _project_cars(rows, wanted, fields, preview_id):
     result = []
+    preview = None
     for row in rows:
         car = docstore._load(row["raw"])
         sid = car.get("id")
         if isinstance(sid, str) and sid in wanted:
             picture = sid == preview_id and _small_preview(car.get("thumbnail"))
-            result.append(docstore._project(car, _LIST_FIELDS if picture else fields))
-    return result
+            if picture:
+                preview = len(result)
+            result.append(car)
+    projected = docstore._project_many(result, fields)
+    if preview is not None:
+        projected[preview] = docstore._project(result[preview], _LIST_FIELDS)
+    return projected
 
 
 def _activity_cards(cars: list) -> dict:
@@ -1241,7 +1441,8 @@ def _activity_cards(cars: list) -> dict:
 async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
                                  current: dict = Depends(require_pricing_agent), activity: bool = False,
                                  accept: str | None = Header(None), window: WindowSize = None,
-                                 start: WindowStart = 0, browse: BrowseOptions = None, dashboard: bool = False):
+                                 start: WindowStart = 0, browse: BrowseOptions = None, dashboard: bool = False,
+                                 request: Request = None):
     """List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with
     no status) on a car whose deal is still open (core.deals.deal_open: no outcome recorded, not retracted, archived
     or re-submitting). Not the 14-day feed window: a standing cover stays after day 14 (#454). A declined one is back
@@ -1273,9 +1474,14 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     if dashboard and window and not start and not activity and _plain_dashboard(browse):
         return {**await _dashboard_window(current, "given", window), "change_version": version}
     if window:
-        return {**await _window(current, "given", window, start, browse=browse), "change_version": version}
+        hint = getattr(request.state, "cover_window", None) if request else None
+        read = hint.bind(db, current, version) if hint else None
+        result = await _window(current, "given", window, start, browse=browse, read=read,
+                               probe=read.probe if read else None)
+        result["change_version"] = version
+        return _page_response(result) if request else result
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
-    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_list(GIVEN_CAP + 1)
+    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_text_page()
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
     given = await _given_rows(my_covers, standing_only=True)

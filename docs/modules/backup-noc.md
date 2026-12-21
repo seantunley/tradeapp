@@ -257,3 +257,7 @@ No fresh archive produces a failed copy receipt. A failed decryption or reload p
 For manual recovery, fence the billing writers, workers and external integrations. Select each verified point separately. An authorised recovery operator must fetch the exact encrypted object and use its original bucket, path and wrapping key. Restore into disconnected replacement engines using the same versions and checks as the verifier. Restore roles, connection settings and application keys separately. Reconcile the invoice ledger, queued work, expired keys and already completed actions before any manual cutover. Never attach a restored queue to running workers automatically.
 
 To roll back the display, unset the development switch and redeploy the reviewed API. To suspend protection, disable the two schedules, revoke the deposit credential and remove both billing object ARNs from the managed policy and the inline billing grant. Preserve the private bucket and key while any retained points are needed. Neither action changes a source volume.
+
+## Read and display performance (#1444)
+
+The backup timeline reuses separate day and minute formatters across refreshes. The existing two-hour shift and UTC display zone keep timestamps independent of the operator device. This display change leaves backup polling and retention unchanged.

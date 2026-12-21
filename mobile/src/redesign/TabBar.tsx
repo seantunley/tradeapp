@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { body } from "./fonts";
 import { beginNavigation } from "@/src/utils/navigationPerformance";
-import { TABS, activeTab, hidesTabBar } from "./nav";
+import { TABS, activeTab, hidesTabBar, warmDealerRoute } from "./nav";
 import { tabPress } from "./phoneMotion";
 import { NavIcon } from "./NavIcon";
 import { MoreMenu } from "./MoreApp";
@@ -28,7 +28,7 @@ export function TabBar() {
         return (
           <Link key={i.key} href={i.to as never} asChild>
             {/* On the Pressable, never the Link: there it replaces the router's press and the browser reloads (#949). */}
-            <Pressable onPress={e => {
+            <Pressable onPressIn={() => { if (!on) warmDealerRoute(i.to); }} onPress={e => {
               if (!on) beginNavigation(i.to, e);
               tabPress(e?.currentTarget);
             }} style={s.tab} testID={`tab-${i.key}`} accessibilityLabel={i.label}

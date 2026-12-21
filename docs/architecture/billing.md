@@ -247,6 +247,10 @@ Cover Certificate generation uses the existing allowlisted report inputs and cac
 
 Certificates are rendered on demand, with no persisted PDF versions and no additional supplier order or billing capture. The owner's stored Trust Report and its once-per-car charge remain unchanged.
 
+## Owner report billing after a combined media read (#1444)
+
+Each owner edition reads its media descriptors, submitter and dealership together during preparation and again at the final check. This read never captures a charge. The existing trust_report capture runs only after the PDF has passed the current access and fingerprint checks. The first eligible edition still bills once per car. A failed build, stale fingerprint or denied request produces no new capture.
+
 ## Ownership service hours (#1449, in review)
 
 Reopening a queued check or reading a scheduled status creates no billable order. A missing ownership section can still trigger one automatic replacement on a vehicle submission, subject to the hourly limit. That cost stays with the platform. Standalone VIN purchases use a single wait and never generate a replacement purchase. See the [service calendar and checks](../modules/ownership-hours.md).

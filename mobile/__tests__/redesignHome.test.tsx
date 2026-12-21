@@ -5,6 +5,7 @@ import React from "react";
 import * as visibility from "@/src/utils/appVisible";
 import * as economy from "@/src/features/operations/economy";
 import * as tokens from "@/src/redesign/tokens";
+import * as nav from "@/src/redesign/nav";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { readDealerList } from "@/src/redesign/submissions/listThumbnails";
@@ -235,7 +236,36 @@ describe("Home dashboard", () => {
     } finally { jest.useRealTimers(); desk.mockRestore(); }
   });
 
-  it("releases the own count after one slow second and resets it on a dealership switch", async () => {
+  it.each([true, false])("shows exact queue figures before standing covers and clears them on denial (desk=%s)", async desktop => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(desktop);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const page = await render(<HomeRedesign />);
+      const queue = mockPending.find(p => p.path.startsWith("/api/cover/submissions"))!;
+      const mine = mockPending.find(p => p.path.startsWith("/api/submissions/my"))!;
+      const standing = mockPending.find(p => p.path.startsWith("/api/cover/mine?window"))!;
+      await act(async () => queue.resolve({ submissions: [], truncated: true,
+        totals: { available: 87, today: 0, viewed: 29, unseen: 58, queueDue: 7 } }));
+      await act(async () => { jest.advanceTimersByTime(100); });
+      expect(screen.getByLabelText("Cars available for cover, 87")).toBeDisabled();
+      expect(screen.getByLabelText("New to cover today, 0")).toBeDisabled();
+      await act(async () => mine.resolve({ submissions: [], totals: { mine: 25, hasCover: 10, needsCover: 15 } }));
+      if (desktop) {
+        expect(screen.getByText("33% viewed")).toBeTruthy();
+        expect(screen.getByText("40% with cover")).toBeTruthy();
+        expect(screen.getByTestId("dashboard-queueDue")).toBeDisabled();
+      }
+      expect(screen.getByLabelText("Valuations in progress, 25")).toBeDisabled();
+      expect(screen.getByLabelText("Cars available for cover, 87")).toBeDisabled();
+      await act(async () => standing.reject(Object.assign(new Error("Denied"), { status: 403 })));
+      expect(screen.queryByLabelText("Cars available for cover, 87")).toBeNull();
+      expect(screen.queryByLabelText("Valuations in progress, 25")).toBeNull();
+      expect(screen.queryByText("33% viewed")).toBeNull();
+      await page.unmount();
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
+  });
+
+  it("releases the own count after 100 ms and resets it on a dealership switch", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
     jest.useFakeTimers({ now: NOW });
     try {
@@ -243,7 +273,7 @@ describe("Home dashboard", () => {
       const mine = mockPending.find(p => p.path.startsWith("/api/submissions/my"))!;
       await act(async () => mine.resolve({ submissions: [car("early", 1), car("old", 1, { retracted: true })], truncated: true }));
       const label = (id: string) => screen.getByTestId("dashboard-" + id).props.accessibilityLabel;
-      await act(async () => { jest.advanceTimersByTime(999); });
+      await act(async () => { jest.advanceTimersByTime(99); });
       expect(screen.queryByTestId("dashboard-mine")).toBeNull();
       await act(async () => { jest.advanceTimersByTime(1); });
       expect(label("mine")).toBe("Valuations in progress, 1+");
@@ -925,6 +955,18 @@ describe("Home screen", () => {
     await finish("ab.02");
     await act(async () => mockWatch("ab.01"));
     expect(mockPending).toHaveLength(4);
+  });
+
+  it.each([0, 2])("warms only route code when the worklist has %i owner rows", async mine => {
+    const warm = jest.spyOn(nav, "warmDealerRoute").mockImplementation(() => {});
+    try {
+      mockView = "worklist";
+      await render(<HomeRedesign />);
+      expect(warm).not.toHaveBeenCalled();
+      await answer(mine, 1);
+      expect(warm.mock.calls).toEqual(mine ? [["/vehicle/[id]"]] : []);
+      expect(mockApiFetch.mock.calls.some(([path]) => path.includes("light=1") || path.endsWith("/media"))).toBe(false);
+    } finally { warm.mockRestore(); }
   });
 
   it("shows checking, not zero, until the counts arrive", async () => {

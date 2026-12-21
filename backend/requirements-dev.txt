@@ -358,5 +358,5 @@ yarl==1.25.1
     # via
     #   -r requirements.txt
     #   aiohttp
-zxing-cpp==3.1.0
+zxing-cpp==3.1.1
     # via -r requirements.txt

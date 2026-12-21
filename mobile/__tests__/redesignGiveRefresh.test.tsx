@@ -182,6 +182,47 @@ describe("whole-feed Give queries", () => {
     expect(result.current.error).toBe("No access");
   });
 
+  it("starts an applied phone search immediately and never publishes a superseded result", async () => {
+    jest.useFakeTimers();
+    try {
+      const { result } = await openWindows();
+      await act(() => result.current.setAll({ ...result.current.f, q: "Toyota" }));
+      await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+      expect(mockReplies).toHaveLength(1);
+      const stale = mockReplies.shift()!;
+      expect(decodeURIComponent(stale.path)).toContain('filters={"q":"Toyota"}');
+      await act(() => result.current.setAll({ ...result.current.f, q: "VW" }));
+      await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+      expect(mockReplies).toHaveLength(1);
+      await act(async () => stale.resolve(windowPage(["wrong"])));
+      expect(result.current.res).toEqual([]);
+      await act(async () => mockReplies.shift()!.resolve(windowPage(["right"])));
+      expect(result.current.res.map(c => c.id)).toEqual(["right"]);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it("debounces desktop typing only once across tab switches and sort changes", async () => {
+    mockDesktop = true;
+    jest.useFakeTimers();
+    try {
+      const { result } = await openWindows();
+      await act(() => result.current.set({ q: "VW" }));
+      await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      await act(() => result.current.setTab("given"));
+      await act(async () => { await jest.advanceTimersByTimeAsync(79); });
+      expect(mockReplies).toHaveLength(0);
+      await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+      expect(mockReplies).toHaveLength(1);
+      expect(mockReplies[0].path).toContain("/api/cover/mine?");
+      await act(async () => mockReplies.shift()!.resolve(windowPage(["given"])));
+      await act(() => result.current.sortBy("trade"));
+      await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+      expect(mockReplies).toHaveLength(1);
+      expect(mockReplies[0].path).toContain("sort_key=trade");
+      expect(decodeURIComponent(mockReplies[0].path)).toContain('filters={"q":"VW"}');
+    } finally { jest.useRealTimers(); }
+  });
+
   it("debounces typing, cancels the previous query and sends the visit baseline without recording a visit", async () => {
     jest.useFakeTimers();
     try {

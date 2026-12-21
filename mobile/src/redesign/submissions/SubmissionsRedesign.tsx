@@ -14,7 +14,7 @@ import { TYPE } from "../fonts";
 import { VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { SelectBox } from "../give/SelectBox";
 import { ListSearch, ListToolbar } from "../ListToolbar";
-import { Page, PageControls, PageHead } from "../Page";
+import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
 import { COVERS_TIP, FEED_TIP } from "../keyTerms";
@@ -186,30 +186,29 @@ function Phone({ board, f, setF }: BoardView) {
   const [searchOpen, setSearchOpen] = useState(!!q);
   const shown = cards;
   return (
-    <Page key={board.revision} testID="subs-page" style={p.page}>
-      <View style={s.phoneHead}>
-        <Text accessibilityRole="header" style={[p.title, p.grow, width < 360 && { fontSize: 27 }]}>My Valuations</Text>
-        <Btn small kind="graphite" iconColor={HOME.tiles.get.light} icon={searchOpen ? "x" : "search"}
-        style={{ minHeight: 44, paddingHorizontal: 11 }} label={searchOpen ? "Close" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search valuations"}
-        expanded={searchOpen} testID="subs-toggle-search"
-        onPress={() => { setSearchOpen(!searchOpen); if (searchOpen) setQ(""); }} />
-      </View>
-      {searchOpen ? <ListSearch autoFocus value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" /> : null}
-      <Filters board={board} f={f} setF={setF} />
-      {board.error ? <LoadError board={board} /> : null}
-      <View style={row.cards}>
-        {shown.map((c) => (
-          <VehicleListCard key={c.id} target="submissions" car={c.raw} photo={c.thumbnail} status={SUBMISSION_STATUS[c.status]}
-            feed={<FeedStatus showFeedLabel car={c} now={now} />} amount={{ label: c.amountLabel, value: c.amount }}
-            footer={[c.source, `${c.covers} cover${c.covers === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
-            onPress={() => router.push(`/vehicle/${c.id}` as never)} testID={`subs-row-${c.id}`}>
-            {c.needsCheck ? <SubmissionAttention /> : null}
-          </VehicleListCard>
-        ))}
-        {!shown.length ? <SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} /> : null}
-        <VehiclePager page={board} id="subs" />
-      </View>
-    </Page>
+    <PhoneListPage key={board.revision} testID="subs-page" data={shown} rowKey={c => c.id}
+      header={<>
+        <View style={s.phoneHead}>
+          <Text accessibilityRole="header" style={[p.title, p.grow, width < 360 && { fontSize: 27 }]}>My Valuations</Text>
+          <Btn small kind="graphite" iconColor={HOME.tiles.get.light} icon={searchOpen ? "x" : "search"}
+            style={{ minHeight: 44, paddingHorizontal: 11 }} label={searchOpen ? "Close" : "Search"} accessibilityLabel={searchOpen ? "Close search" : "Search valuations"}
+            expanded={searchOpen} testID="subs-toggle-search"
+            onPress={() => { setSearchOpen(!searchOpen); if (searchOpen) setQ(""); }} />
+        </View>
+        {searchOpen ? <ListSearch autoFocus value={q} onChangeText={setQ} placeholder={VEHICLE_SEARCH_PLACEHOLDER} testID="subs-search" /> : null}
+        <Filters board={board} f={f} setF={setF} />
+        {board.error ? <LoadError board={board} /> : null}
+      </>}
+      renderRow={c => (
+        <VehicleListCard target="submissions" car={c.raw} photo={c.thumbnail} status={SUBMISSION_STATUS[c.status]}
+          feed={<FeedStatus showFeedLabel car={c} now={now} />} amount={{ label: c.amountLabel, value: c.amount }}
+          footer={[c.source, `${c.covers} cover${c.covers === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+          onPress={() => router.push(`/vehicle/${c.id}` as never)} testID={`subs-row-${c.id}`}>
+          {c.needsCheck ? <SubmissionAttention /> : null}
+        </VehicleListCard>
+      )}
+      empty={<SubmissionsEmpty board={board} clear={() => { setQ(""); setF("all"); }} />}
+      footer={board.previous || board.more ? <VehiclePager page={board} id="subs" /> : null} />
   );
 }
 

@@ -41,21 +41,23 @@ def test_a_family_past_its_deadline_authorizes_nothing_even_with_an_unexpired_to
     assert run(monkeypatch, scenario) == (200, 401)
 
 
-def test_a_change_never_trusts_a_cached_live_answer_but_a_read_may_for_a_few_seconds(monkeypatch):
+def test_another_server_revoking_a_family_ends_reads_changes_and_writes_immediately(monkeypatch):
     async def scenario(api, tokens, db):
         clock = Clock(monkeypatch)
         token = await sign_in(api, db)
         fid = claims(token)["fid"]
-        await api.get("/api/auth/me", headers=auth(token))                       # a read: the family is cached live
+        await api.get("/api/auth/me", headers=auth(token))
+        assert (await api.get("/api/changes", headers=auth(token))).json()["version"] is not None
         # revoked by ANOTHER server (the database only; this process's cache is not told)
         await db.session_families.update_one({"id": fid}, {"$set": {"revoked_at": clock.t, "revoked_reason": "logout"}})
-        read = (await api.get("/api/auth/me", headers=auth(token))).status_code   # within the cache window: still answered
+        assert (await api.get("/api/changes", headers=auth(token))).json()["version"] is None
+        read = (await api.get("/api/auth/me", headers=auth(token))).status_code
         write = (await api.post("/api/auth/download-grant", headers=auth(token), json={"path": "/api/x"})).status_code
         clock.advance(6)
         read_later = (await api.get("/api/auth/me", headers=auth(token))).status_code
         return read, write, read_later
 
-    assert run(monkeypatch, scenario) == (200, 401, 401)          # a write asks the database every time
+    assert run(monkeypatch, scenario) == (401, 401, 401)
 
 
 def test_pre_step_up_token_cannot_inherit_newer_assurance(monkeypatch):

@@ -376,11 +376,15 @@ Dependabot moves the Redis client library from 7.4.0 to 8.2.1. CI runs the backe
 
 ## Server dependency updates (#977, #1256)
 
-Dependabot's server group from 14 December 2026 updates 19 packages, among them Playwright 1.66, FastAPI 0.167, httpx 0.29 and Pydantic 2.14. The full backend suite and the container build check them. One package is held back: with `zxing-cpp` 3.2.2, [test_licence_disc.py](../../backend/tests_docstore/test_licence_disc.py) `test_a_wrong_guess_does_not_starve_the_older_rescues` fails. One rescue decode throws "Codeword length exceeds field maximum", so that licence-disc photo is no longer read from its barcode. `zxing-cpp` stays at 3.1.0 in `requirements.in`, `requirements.txt` and `requirements-dev.txt` until that test passes with 3.2.x.
+Dependabot's server group from 14 December 2026 updates 19 packages, among them Playwright 1.66, FastAPI 0.167, httpx 0.29 and Pydantic 2.14. The full backend suite and the container build check them. One package is held back: with `zxing-cpp` 3.2.2, [test_licence_disc.py](../../backend/tests_docstore/test_licence_disc.py) `test_a_wrong_guess_does_not_starve_the_older_rescues` fails. One rescue decode throws "Codeword length exceeds field maximum", so that licence-disc photo is no longer read from its barcode. `zxing-cpp` stays on 3.1.x (3.1.1 since #1443) in `requirements.in`, `requirements.txt` and `requirements-dev.txt` until that test passes with 3.2.x.
 
 ## Server dependency updates (#1428, #1441)
 
-Dependabot's server group from 21 December 2026 updates ten packages: FastAPI 0.168.3, Uvicorn 0.58.0, python-multipart 0.0.36, http-ece 1.2.3, OpenAI 3.73.0, Anthropic 2.22.0, google-genai 3.11.1, botocore 1.45.3, urllib3 2.8.1 and pytest-xdist 3.9.0. It also pins the `requests` extra of `google-auth` and drops `async-timeout`, which nothing on Python 3.11 needs. The full backend suite and the container build check them. `zxing-cpp` 3.2.2 still fails the same licence-disc rescue test, so it stays at 3.1.0, and [Dependabot](../../.github/dependabot.yml) no longer offers 3.2.x.
+Dependabot's server group from 21 December 2026 updates ten packages: FastAPI 0.168.3, Uvicorn 0.58.0, python-multipart 0.0.36, http-ece 1.2.3, OpenAI 3.73.0, Anthropic 2.22.0, google-genai 3.11.1, botocore 1.45.3, urllib3 2.8.1 and pytest-xdist 3.9.0. It also pins the `requests` extra of `google-auth` and drops `async-timeout`, which nothing on Python 3.11 needs. The full backend suite and the container build check them. `zxing-cpp` 3.2.2 still fails the same licence-disc rescue test, so that update left it at 3.1.0, and [Dependabot](../../.github/dependabot.yml) no longer offers 3.2.x.
+
+## Licence-disc barcode library update (#1443, #1452)
+
+Dependabot moves `zxing-cpp` from 3.1.0 to 3.1.1, a patch release. It fixes an out-of-bounds access in MicroPDF417 and a QR detection fault that 3.1.0 introduced, and matches PDF417 codewords with integer arithmetic. South African licence discs use PDF417. [test_licence_disc.py](../../backend/tests_docstore/test_licence_disc.py) and [test_scan_events.py](../../backend/tests_docstore/test_scan_events.py) pass with both versions, including the rescue decode that fails with 3.2.2. 3.2.x stays held back (#1259).
 
 ## App dependency updates (#976, #1256)
 
@@ -535,6 +539,42 @@ The first-party microphone permission test checks both published header configur
 For #1450, exercise both modes at a 390 × 844 viewport and on a real phone with consent. Check the recording notice, listening state, explicit finish cue, ordinary form edits and playback. Dictate a missing bonnet badge and an unlocated badge with different costs, plus a service without a price. Check that each amount appears once and no camera or second review interrupts. Test a pre-existing manual price, a duplicate, a withdrawal, a failed upload, another account and an interrupted session. Open the saved draft and then the submitted vehicle. Verify the owner’s audio, then check that another dealership, a public link and a report cannot expose it. Run camera and gallery checks independently. A synthetic recording test cannot establish audible two-way capture on a physical phone.
 
 Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same-origin microphone header in both the emitted asset policy and served HTML without changing other restrictions; `inspectionVoice.test.ts` covers permission/error wording, cancellation and bounded browser promises. Exercise first permission, denial, cancellation, network loss, playback unlock, close, background and the combined photo gate on real iOS and Android browsers/PWAs after rollout.
+
+## Startup and request performance (#1444)
+
+The shared reader test checks checkout count, projections, filters and a subsequent deactivation. The web startup test runs the export step twice to detect duplicate links. Compare cold browser timings separately from warm API timings and use identical logo assets for PDF comparisons.
+
+ID page fixtures include dealership exclusions, repeated IDs, arrays, missing IDs and a NUL-bearing string. The date test places an array beyond the normal page boundary. The phone test checks a partial release at 100 ms and the separate one-second deadline after switching dealership.
+
+For sign-in, distinguish password verification from database waits and the time from API response to the first Home figures. Compare identical hash costs and database delays. For gallery checks use a cold vehicle link, then Next and Previous, recording image priorities, requests and the visible caption. Keep simulated browser timings separate from deployed telemetry.
+
+## List, dashboard and replay checks (#1444)
+
+Compare month totals to the document reader, including legacy values. Exercise thumbnail changes, dealer scope and a bucket move. Check that a 200-car phone report starts with a bounded set of cards, then scroll to the end in a browser. Compare replay seeks with filtering at each timestamp and verify only affected desktop rows rerender on focus changes.
+
+## Infrastructure comparison (#1444)
+
+Compare successful Railway requests by deployment and endpoint. Separate conditional photo responses and long-lived change polls. Keep Cloudflare wall time separate from API time and browser paint. Compare builds against synthetic local accounts with identical database delay. Verify quiet renewals, expiry, revocation, report changes during rendering and distinct verification tokens on one connection.
+
+## Sign-in and session restore (#1444)
+
+[Session tests](../../backend/tests_docstore/test_session_access.py) cover proof separation, rollback on audit failure and idle expiry. [Device tests](../../backend/tests_docstore/test_devices.py) exercise ownership, concurrency and revocation. Compare fresh login separately from restore and record browser cache state.
+
+## Loading and response times (#1444)
+
+The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rotated images, out-of-order work and rejection. The [Home read tests](../../backend/tests_docstore/test_dealer_summary_reads.py) check scope and aggregate parity. Browser comparisons need matched worker state, viewport, CPU and network settings, with first contentful paint and authenticated loading reported separately.
+
+## Give Cover verification (#1444)
+
+[Page tests](../../backend/tests_docstore/test_cover_pages.py) exercise user and scope separation, unaligned offsets, direct SQL deletion, rollback, primary visibility and clock boundaries. For timings, measure authenticated requests with both empty and extensive account history. Include runs with audited writes between requests. Check ordered IDs and totals at a fixed feed age. Report simulated database latency separately from device and network measurements.
+
+[Repeated read cases](../../backend/tests_docstore/test_cover_repeat.py) include real family sign-in, mismatched family, changed ownership, offer placement, revoked permission and logout. They also cover long snapshot tokens, plain and tagged JSON, bounded resets and a transaction already holding a connection. For [gallery testing](../../backend/tests_docstore/test_open_car_fast.py), separate tap-to-first-full-image time from both thumbnail appearance and server metadata latency.
+
+## Read isolation checks (#1444)
+
+Only the exact-hit assertions substitute a stable snapshot identifier. Direct writes, scope changes, rollback and expiry have separate checks. The capacity test requires zero SQL reads for 20 consecutive single-instance polls, checks that rollback preserves the version and rejects it after revocation. Session tests advance time past access expiry and compare new requests, admitted reports and open streams.
+
+On a simulated 390 × 844 Chromium phone with 90 ms latency, 3× CPU slowdown and a synthetic two-minute credential, five paired focus-only returns gave median tap to detail request of 257 ms before and 126 ms after. First full photo paint took 801 ms and 698 ms. A visibility event already triggered an exchange in both builds (125 ms and 128 ms to dispatch). These are local web measurements, with service workers off and a tap about 300 ms after returning.
 
 ## Revision history
 

@@ -18,6 +18,7 @@ let mockReads = true; // GET /api/auth/session gets through
 const mockAnswer = () => ({ expires_at: Date.now() / 1000 + 3600, server_time: Date.now() / 1000, idle_seconds: 3600, warn_seconds: 300, family: "F1", user_id: "u1" });
 jest.mock("@/src/api", () => ({
   apiFetch: async () => { if (!mockReads) throw new Error("offline"); return mockAnswer(); },
+  prepareAccessOnResume: async () => undefined,
   renewSession: async () => true, requestsInFlight: () => 0, COOKIE_SESSION: false, setSessionFamily: () => undefined, storedToken: async () => "t",
 }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser, expireSession: mockExpire, logout: jest.fn() }) }));

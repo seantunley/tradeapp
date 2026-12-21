@@ -2,19 +2,25 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import bcrypt
 import governance
 from fastapi import Depends, Header, HTTPException, Query, Request
 
-from core import jwt_keys, read_budget, session_family
+from core import cover_pages, jwt_keys, read_budget, session_family
 from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
+
+if TYPE_CHECKING:
+    from core.photo_store import GalleryAccess, PhotoAccess
+
+    AccountRead = PhotoAccess | GalleryAccess | cover_pages.WindowRead
 
 
 BCRYPT_ROUNDS = 12
@@ -241,7 +247,14 @@ def sign_photo_grant(path: str, session: dict, user: dict) -> str:
     # every renewal. An older token (no family) still caps it.
     if isinstance(session.get("exp"), (int, float)) and not session.get("fid"):
         exp = min(exp, int(session["exp"]))
-    payload = {"sub": user["id"], "typ": "download", "path": path, "iat": session.get("iat", 0), "sv": session["sv"],
+    # A quiet renewal changes iat but preserves the last authentication time.
+    # Only move the grant timestamp earlier, never past a sign-out boundary.
+    issued = session.get("iat", 0)
+    verified = session.get("auth_time")
+    if (session.get("fid") and type(verified) in (float, int)
+            and (user.get("sessions_valid_from") or 0) < verified <= issued):
+        issued = verified
+    payload = {"sub": user["id"], "typ": "download", "path": path, "iat": issued, "sv": session["sv"],
                "exp": exp}
     for k in ("pwv", "acting", "fid"):
         if session.get(k):
@@ -277,7 +290,7 @@ LINK_ENDED = "This link has expired. Open the document again from the app."
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
                               writing: bool = False, request_method: Optional[str] = None,
-                              request_path: Optional[str] = None) -> tuple[dict, dict]:
+                              request_path: Optional[str] = None, photo: Optional[AccountRead] = None) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
@@ -293,19 +306,41 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         acting = decoded.get("acting") or acting  # a photo grant keeps the scope it was issued in (sign_photo_grant)
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
+    elif decoded.get("typ") == "refresh":
+        if request_method != "POST" or request_path not in ("/api/auth/access", "/api/auth/renew", "/api/auth/logout"):
+            raise HTTPException(401, SESSION_ENDED)
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
         raise HTTPException(401, SESSION_ENDED)
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
-    user = await _user_for_claims(decoded, acting, writing,
-                                  profile=request_method == "GET" and request_path == "/api/auth/me")
+    user = await _user_for_claims(decoded, acting, writing, photo=photo,
+                                  detail=request_method == "GET" and bool(re.fullmatch(r"/api/submissions/[^/]+", request_path or "")),
+                                  exchange=request_path == "/api/auth/access",
+                                  profile=request_path in ("/api/auth/me", "/api/auth/access"))
     from core.tenancy import check_regional_request, is_regional
     governance.set_actor(user)
     if not (url_path is not None and is_regional(user)):  # a photo link was checked with its claims (_user_for_claims)
         check_regional_request(user, request_method, request_path)
-    if decoded.get("typ") != "download" and user.get("role") != "regional_manager":
-        live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))  # what GET /api/changes may answer, without the database
+    if not decoded.get("typ") and user.get("role") != "regional_manager":
+        live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))
     return user, decoded
+
+
+def check_continuation(claims: dict) -> None:
+    """Only for work admitted with a valid token. Never admits a new request.
+    A split access proof expires before its sign-in. Grants and legacy sessions
+    remain bounded by their own expiry. Live family checks still apply.
+    """
+    expires = claims.get("exp")
+    if type(expires) not in (int, float) or not math.isfinite(expires):
+        raise HTTPException(401, SESSION_ENDED)
+    if claims.get("access_only") is True and claims.get("fid") and not claims.get("typ"):
+        idle = claims.get("idle_exp")
+        if type(idle) is not int or idle < expires:
+            raise HTTPException(401, SESSION_ENDED)
+        expires = idle
+    if expires <= time.time():
+        raise HTTPException(401, SESSION_ENDED)
 
 
 async def reload_user(user: dict) -> dict:
@@ -314,9 +349,10 @@ async def reload_user(user: dict) -> dict:
     what was read when the request began: a stored PDF before it is served (core/stored_documents). Raises as
     signing in would."""
     claims = user.get("_session") or {}
-    if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] <= time.time():  # ran out while waiting
-        raise HTTPException(401, SESSION_ENDED)
-    return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
+    check_continuation(claims)
+    fresh = await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
+    check_continuation(claims)
+    return fresh
 
 
 # A user row without the account's two photos (base64, up to ~0.7 MB together; every other field is under 1 KB).
@@ -329,12 +365,99 @@ WITHOUT_PHOTOS = {"_id": 0, "profile_pic": 0, "cover_photo": 0}
 SESSION_DEALER = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1, "active": 1}
 
 
-async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False) -> dict:
-    user = await db.users.find_one({"id": decoded.get("sub")}, WITHOUT_PHOTOS)
-    password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
+async def account_with_home(flt: dict, *, profile: bool = False):
+    user, home, _ = await _account_snapshot(flt, profile=profile)
+    return user, home
+
+
+async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None, exchange: bool = False,
+                            photo: Optional[AccountRead] = None, detail: bool = False):
+    """Read a single account and its own dealership from one fresh snapshot.
+
+    Only plain string IDs take the joined path. Recheck both projected rows against
+    the lossless fields, and use the ordinary lookup if a legacy value is ambiguous.
+    The locks taken during token issuance are separate from this read.
+    """
+    import docstore
+
+    tables = ("users", "dealerships") + (("session_families",) if fid else ())
+    if photo:
+        tables += photo.tables
+    async with docstore.read_connection(db, tables, overlap_reset=photo is not None or detail) as reader:
+        where = db.users._where()
+        window = isinstance(photo, cover_pages.WindowRead)
+        window_sql = photo.columns(where) if window else ""
+        match = where.filter(flt)
+        if match:
+            account = docstore._read_col(WITHOUT_PHOTOS, flt, None, where.args, db.users._flags_tbl)
+            fields = SESSION_DEALER if profile else {"_id": 0, "active": 1}
+            home = docstore._read_col(fields, {"id": True}, None, where.args, db.dealerships._flags_tbl)
+            family_sql = "NULL::text"
+            if fid:
+                family_fields = session_family.LIVE_FIELDS
+                if exchange:
+                    family_fields = {**family_fields, "id": 1, "current_sid": 1, "prev_sid": 1,
+                                     "prev_renewable": 1, "rotated_at": 1}
+                family_filter = {"id": fid}
+                family_match = where.filter(family_filter)
+                if family_match:
+                    family_col = docstore._read_col(family_fields, family_filter, None,
+                                                    where.args, db.session_families._flags_tbl)
+                    family_sql = (f"(SELECT {family_col} FROM {db.session_families._tbl} "
+                                  f"WHERE {family_match} ORDER BY seq + 0 LIMIT 1)")
+            photo_sql = window_sql if window else photo.columns(where) if photo else ""
+            row = await reader.fetchrow(f"""
+                SELECT u.raw AS account, d.raw AS home, {family_sql} AS family{photo_sql}
+                FROM (SELECT {account}, doc->'dealership_id' AS did, doc->>'role' AS role
+                      FROM {db.users._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
+                LEFT JOIN LATERAL (
+                    SELECT {home} FROM {db.dealerships._tbl}
+                    WHERE u.role = 'dealer' AND jsonb_typeof(u.did) = 'string'
+                      AND (doc @> jsonb_build_object('id', u.did)
+                           OR doc @> jsonb_build_object('id', jsonb_build_array(u.did)))
+                    ORDER BY seq + 0 LIMIT 1
+                ) d ON true""", *where.args)
+            if not row:
+                return None, None, None
+            family = None
+            if fid and row["family"] is not None:
+                record = docstore._load(row["family"])
+                if docstore._match(record, family_filter):
+                    family = docstore._project(record, family_fields)
+            candidate = docstore._load(row["account"])
+            if docstore._match(candidate, flt):
+                user = docstore._project(candidate, WITHOUT_PHOTOS)
+                if photo and photo_sql and (family or (window and not fid)):
+                    photo.collect(row)
+                did = user.get("dealership_id")
+                if user.get("role") != "dealer" or not did:
+                    return user, None, family
+                if isinstance(did, str) and "\x00" not in did:
+                    if row["home"] is None:
+                        return user, None, family
+                    dealer = docstore._load(row["home"])
+                    if docstore._match(dealer, {"id": did}):
+                        return user, docstore._project(dealer, fields), family
+        user = await db.users.find_one(flt, WITHOUT_PHOTOS, _reader=reader)
+        return user, await home_dealership(user, profile=profile, reader=reader) if user else None, None
+
+
+async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False,
+                           exchange: bool = False, photo: Optional[AccountRead] = None, detail: bool = False) -> dict:
+    # Revocation must be visible on the next request, even on a different server.
+    # Read both rows in one statement. No snapshot survives this request.
+    fid = decoded.get("fid")
+    family = None
+    if (isinstance(fid, str) and fid and "\x00" not in fid and db is session_family.db):
+        user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid,
+                                                     exchange=exchange, photo=photo, detail=detail)
+    elif not fid and isinstance(photo, cover_pages.WindowRead):
+        user, home, _ = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, photo=photo)
+    else:
+        user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
     if not user:
         raise HTTPException(401, SESSION_ENDED)
-    home = await home_dealership(user, profile=profile)
+    password_hash = user.pop("password_hash", None)
     refused = account_refusal(user, home)
     if refused:
         raise refused
@@ -351,9 +474,13 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # The sign-in's family (core.session_family): a signed-out or replayed one authorizes nothing, whatever its token's
     # expiry; a download grant also ends at the family's idle deadline (its own expiry can be hours away).
     if decoded.get("fid"):
-        # A request that writes asks the database every time; a read may trust a live answer for a few seconds.
-        await session_family.check_live(decoded["fid"], decoded.get("sub"), "You were signed out. Please sign in again.",
-                                        fresh=writing)
+        refused_message = "You were signed out. Please sign in again."
+        if family is None:  # includes missing or ambiguous legacy IDs
+            await session_family.check_live(decoded["fid"], decoded.get("sub"), refused_message, fresh=writing)
+        else:
+            session_family.require_live_row(decoded["fid"], decoded.get("sub"), refused_message, family)
+        if exchange and decoded.get("typ") == "refresh":
+            await session_family.guard(fid, user["id"], decoded.get("sid"), refused_message, verified_row=family)
     elif session_family.REQUIRE_FAMILY:
         # Signed in before sessions had families (they could not be signed out on the server): sign in once more.
         raise HTTPException(401, "You were signed out. Please sign in again.")
@@ -378,6 +505,9 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
     # returned (routes/auth.py drops "_" keys) nor audited.
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
+                        "auth_time": decoded.get("auth_time"), "idle_exp": decoded.get("idle_exp"),
+                        "access_only": decoded.get("access_only") is True,
+                        "family_deadline": family.get("deadline") if family else None,
                         "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
                         "path": decoded.get("path"), "acting": acting, "writing": writing, "fid": decoded.get("fid")}
     return user
@@ -401,14 +531,14 @@ def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPExce
     return None
 
 
-async def home_dealership(user: dict, *, locked: bool = False, profile: bool = False) -> Optional[dict]:
+async def home_dealership(user: dict, *, locked: bool = False, profile: bool = False, reader=None) -> Optional[dict]:
     """A dealer's own dealership (None for others). `locked`: inside a transaction, its row locked until it commits."""
     if user.get("role") != "dealer" or not user.get("dealership_id"):
         return None
     projection = SESSION_DEALER if profile else {"_id": 0, "active": 1}
     if locked:
         return (await db.dealerships.find_locked({"id": user["dealership_id"]}, projection) or [None])[0]
-    return await db.dealerships.find_one({"id": user["dealership_id"]}, projection)
+    return await db.dealerships.find_one({"id": user["dealership_id"]}, projection, _reader=reader)
 
 
 def end_sessions(update: Optional[dict] = None) -> dict:
@@ -432,8 +562,18 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
     read = request.method in ("GET", "HEAD", "OPTIONS") or read_budget.body_read(request.method, request.url.path)
+    gallery = None
+    if (request.method == "GET" and "window" in request.query_params
+            and request.url.path in ("/api/cover/declined-submissions", "/api/cover/submissions", "/api/cover/mine")):
+        gallery = cover_pages.WindowRead(db, request, authorization, x_dealership_id)
+    if request.method == "GET" and request.url.path.endswith("/media"):
+        path = re.fullmatch(r"/api/submissions/([^/\x00]+)/media", request.url.path)
+        if path and "original" not in request.query_params:
+            from core import photo_store
+            if db is photo_store.db:
+                gallery = photo_store.GalleryAccess(path[1])
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                        writing=not read,
+                                        writing=not read, photo=gallery,
                                         request_method=request.method, request_path=request.url.path)
     # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
     expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")
@@ -441,6 +581,10 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     await _billing_hold(session[0], request)
     await _request_budget(session[0], request)
+    if isinstance(gallery, cover_pages.WindowRead):
+        request.state.cover_window = gallery
+    elif gallery and gallery.rows:
+        request.state.gallery_access = gallery
     return session
 
 
@@ -495,14 +639,22 @@ async def get_user_flexible(
 ) -> dict:
     """For GET endpoints that return documents: the Authorization header, or an `?access_token=` download grant
     for this exact path (see sign_download_grant)."""
+    photo = None
+    path = re.fullmatch(r"/api/submissions/([^/\x00]+)/photos/([0-9a-f]{16,64})", request.url.path)
+    if path:
+        from core import photo_store
+        if db is photo_store.db:
+            photo = photo_store.PhotoAccess(path[1], path[2])
     if authorization and authorization.startswith("Bearer "):
-        user = await _user_from_token(authorization.split(" ", 1)[1])
+        user, _ = await _session_from_token(authorization.split(" ", 1)[1], photo=photo)
     elif access_token:
-        user = await _user_from_token(access_token, url_path=request.url.path)
+        user, _ = await _session_from_token(access_token, url_path=request.url.path, photo=photo)
     else:
         raise HTTPException(401, SESSION_ENDED)
     await _billing_hold(user, request)
     await _request_budget(user, request)
+    if photo and photo.rows:
+        request.state.photo_access = photo
     return user
 
 

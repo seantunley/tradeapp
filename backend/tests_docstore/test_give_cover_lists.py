@@ -18,6 +18,55 @@ def _naive(delta):
     return (datetime.now(timezone.utc) - delta).replace(tzinfo=None).isoformat()  # a legacy row: no timezone
 
 
+def test_cover_window_snapshot_rechecks_agent_and_membership(monkeypatch):
+    from asyncpg import Connection
+    from routes import cover
+
+    async def scenario(api, tokens, db):
+        ids = ["sub-b", "own", "ambiguous", "missing"]
+        await db.submissions.insert_many([
+            {"id": sid, "dealership_id": dealer, "status": "pending", "created_at": RECENT}
+            for sid, dealer in (("own", "DA"), ("ambiguous", "DB"), ("ambiguous", "DA"))])
+        await db.cover_offers.insert_many([
+            {"id": agent, "submission_id": "sub-b", "agent_user_id": agent, "price_zar": 99}
+            for agent in ("ub", "ua\x00")])
+        await db.cover_vehicle_views.insert_one({
+            "_id": cover._view_id("ua", "DA", "sub-b"), "submission_id": "sub-b"})
+        await db.stored_documents.insert_one({
+            "submission_id": "sub-b", "kind": next(iter(cover.TRUST_REPORT_KINDS)), "audience": "owner"})
+
+        async def window(tab):
+            return await cover._window_data({"id": "ua"}, ids, tab, ["DA"], viewer=("ua", "DA"))
+
+        await window("waiting")  # prepare tables
+        original, queries = Connection.fetch, []
+
+        async def measured(self, sql, *args, **kwargs):
+            queries.append(sql)
+            return await original(self, sql, *args, **kwargs)
+
+        monkeypatch.setattr(Connection, "fetch", measured)
+        cars, extras, counts, opened, _, reports = await window("waiting")
+        assert [car["id"] for car in cars] == ["sub-b"]
+        assert extras == {"sub-b": {"my_cover": None}}
+        assert counts == {"sub-b": 2} and opened == {"sub-b"}
+        assert reports == [{"submission_id": "sub-b"}]
+        # A legacy NUL may trigger an exact fallback for counts. Ordinary rows never do.
+        await db.cover_offers.delete_many({"agent_user_id": "ua\x00"})
+        await db.cover_offers.insert_one({"id": "mine", "agent_user_id": "ua", "submission_id": "sub-b",
+                                          "price_zar": 12, "notes": "private"})
+        assert not (await window("waiting"))[0]
+        queries.clear()
+        cars, extras, *_ = await window("given")
+        assert len(queries) == 1
+        assert [car["id"] for car in cars] == ["sub-b"]
+        assert extras["sub-b"]["my_cover"] == {"id": "mine", "submission_id": "sub-b", "price_zar": 12}
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"dealership_id": "DA"}})
+        assert not (await window("given"))[0]
+
+    run(monkeypatch, scenario)
+
+
 def test_give_cover_reuses_only_matching_authorised_thumbnails(monkeypatch):
     mode = "application/json; thumbs=v1"
     rng = random.Random(1240)
@@ -242,10 +291,13 @@ def test_cover_filters_sort_and_facets_precede_the_page(monkeypatch):
         assert saved["saved_total"] == 2 and saved["unavailable_saved_ids"] == ["done"] and ids(saved) == ["rare"]
         await db.cover_declines.insert_one({"agent_user_id": "ua", "submission_id": "rare", "declined_at": RECENT})
         assert ids(await query(filters, endpoint="declined-submissions")) == ["rare"]
+        assert ids(await query(filters, personal=1, saved_only=1)) == ["rare"]
         assert (await query(filters))["total"] == 0
         await db.cover_offers.insert_one({"id": "ours", "submission_id": "rare", "agent_user_id": "ua",
                                           "created_at": RECENT, "status": "active", "price_zar": 321})
         assert ids(await query(filters, endpoint="mine")) == ["rare"]
+        saved_offer = await query(filters, personal=1, saved_only=1)
+        assert ids(saved_offer) == ["rare"] and saved_offer["submissions"][0]["my_cover"]["price_zar"] == 321
         assert (await query(filters, endpoint="declined-submissions"))["total"] == 0
         for invalid in ({"sort_key": "unknown"}, {"sort_dir": 3}, {"filters": '{"mil":[12]}'}, {"month": "2026-99"}):
             r = await api.get("/api/cover/submissions", params={"window": 40, **invalid}, headers=h)
@@ -810,6 +862,10 @@ def test_give_pages_prioritise_redo_and_reauthorise_thumbnails(monkeypatch):
         assert [r["id"] for r in (await get("mine?window=2"))["submissions"]] == ["placed"]
         assert [r["id"] for r in (await get("declined-submissions?window=2"))["submissions"]] == ["hidden"]
         assert [r["id"] for r in (await get(path + "&saved_only=1"))["submissions"]] == ["normal"]
+        await db.saved_cars.insert_many([{"submission_id": sid, "user_id": "ua", "saved_at": RECENT}
+                                         for sid in ("hidden", "placed")])
+        saved = (await get("submissions?worklist=1&personal=1&window=40&saved_only=1"))["submissions"]
+        assert {row["id"] for row in saved} == {"normal", "hidden", "placed"}
         assert (await get("submissions"))["limit"] == 1
 
         thumbs = "thumbnails?ids=favourite&ids=own&ids=closed&ids=favourite&ids=placed&ids=missing"

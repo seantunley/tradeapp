@@ -27,7 +27,7 @@ import asyncio
 import os
 import re
 import secrets as _pw_secrets
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from time import perf_counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -42,13 +42,14 @@ from pydantic import BaseModel, EmailStr, Field
 import docstore
 from core import business_events
 from core import login_guard, mfa, session_family, turnstile
-from core.auth import (DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, SESSION_DEALER, WITHOUT_PHOTOS,
+from core.auth import (account_with_home, DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, SESSION_DEALER,
                        current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
                        _session_from_token)
-from core import jwt_keys
+from core import jwt_keys, session_access
 from core.config import logger
+from routes.devices import router as devices_router
 from core.db import db
 from core.ops_telemetry import Meter
 from core.dealerships import _get_user_dealership_id
@@ -56,7 +57,21 @@ from models.registration import RegisterRequest
 from services.referral import allocate_unique_code
 
 
-router = APIRouter()
+@asynccontextmanager
+async def _verification_pool(_app):
+    from core import standby
+    if standby.enabled():
+        yield
+        return
+    turnstile.start()
+    try:
+        yield
+    finally:
+        await turnstile.close()
+
+
+router = APIRouter(lifespan=_verification_pool)
+router.include_router(devices_router)
 
 
 # ============ Login request model ============
@@ -121,7 +136,7 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
         email, ip = payload.email.lower(), governance.request_ip(request) or "unknown"
         attempt = await login_guard.reserve(email, ip)  # admitted before the check, so a burst can't slip under the limit
     with _phase("account_read"):
-        user = await db.users.find_one({"email": email}, WITHOUT_PHOTOS)
+        user, initial_home = await account_with_home({"email": email})
     with _phase("password_check"):
         try:
             async with login_guard.hashing():
@@ -162,10 +177,11 @@ async def login(payload: LoginRequest, request: Request, startup: bool = False):
     # before issuance and on the locked re-read, without a duplicate lookup.
     # A listed test account whose role needs two-factor (MFA_TEST_OFF): its password-only session is tagged "tst".
     return await issue_session(user, "password_test" if role_requires_mfa(user) else "password",
-                               startup=startup, attempt=attempt)
+                               startup=startup, attempt=attempt, initial_home=initial_home if attempt else None)
 
 
-async def check_can_sign_in(user: dict, *, for_session: bool = False) -> Optional[dict]:
+async def check_can_sign_in(user: dict, *, for_session: bool = False, initial_home: Optional[dict] = None,
+                            reader=None) -> Optional[dict]:
     """Every way of signing in: deleted, archived and suspended accounts (and suspended dealerships) are refused."""
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
@@ -177,8 +193,11 @@ async def check_can_sign_in(user: dict, *, for_session: bool = False) -> Optiona
                 403,
                 "This dealer account has been archived. Please contact TradeAPP.",
             )
-        dship = await db.dealerships.find_one({"id": user.get("dealership_id")},
-                                                SESSION_DEALER if for_session else {"_id": 0, "active": 1}) or {}
+        dship = initial_home
+        if dship is None or for_session:
+            dship = await db.dealerships.find_one({"id": user.get("dealership_id")},
+                                                  SESSION_DEALER if for_session else {"_id": 0, "active": 1},
+                                                  _reader=reader) or {}
         if user.get("active") is False or dship.get("active") is False:  # the dealership's state counts too
             raise HTTPException(
                 403,
@@ -193,25 +212,42 @@ AMR = {"password": ("pwd",), "password_test": ("pwd", "tst"), "passkey": ("hwk",
 
 async def issue_session(user: dict, method: str = "password", *, epoch_was: Optional[int] = None,
                         pwv: Optional[str] = None, passkey_id: Optional[str] = None,
-                        startup: bool = False, attempt: Optional[str] = None) -> dict:
+                        startup: bool = False, attempt: Optional[str] = None,
+                        initial_home: Optional[dict] = None, passkey_ip: Optional[str] = None) -> dict:
     """The session token and user payload, once every step of signing in has passed. `epoch_was` and `pwv` are the
     session epoch and password the sign-in was checked under (a ticket's); by default, those of `user`, the record
     read before the password or passkey was checked. mfa.issue_token re-checks them, and the factor used, under the
     per-user lock and binds the token to them."""
     import governance
+
+    async def record_login(locked):
+        governance.set_actor(locked)
+        with _phase("audit"):
+            await governance.record("auth.login", "Signed in", entity_type="users", entity_id=locked["id"],
+                                    dealership_id=locked.get("dealership_id"), details={"method": method},
+                                    db=db, must_commit_with_change=True)
+
     try:
         with _phase("account_status"):
-            await check_can_sign_in(user)
-        with _phase("issue"):
-            token, user = await mfa.issue_token(
-                user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
-                pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
-                amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
-                passkey_id=passkey_id, password_read=user if attempt is not None else None,
-                compact_dealer=startup)
-            dealership = await check_can_sign_in(user, for_session=True)  # reuse this final checked read
-        with _phase("release_attempt"):
-            await login_guard.clear_sign_in(user["email"], user["id"], attempt)
+            # An earlier suspension can refuse this attempt. Only the locked rows
+            # and the fresh post-issuance check below can allow the session.
+            await check_can_sign_in(user, initial_home=initial_home)
+        async with AsyncExitStack() as stack:
+            with _phase("issue"):
+                token, user = await mfa.issue_token(
+                    user["id"], epoch_was=mfa.epoch(user) if epoch_was is None else epoch_was,
+                    pwv=password_version(user.get("password_hash")) if pwv is None else pwv,
+                    amr=AMR.get(method, ("pwd", "otp")), totp=method in ("totp", "recovery", "totp_enrolment"),
+                    passkey_id=passkey_id, password_read=user if attempt is not None or passkey_id else None,
+                    compact_dealer=startup, on_begin=record_login)
+                # Share a checkout, never a snapshot with issuance. A refusal still
+                # skips clearance and only releases this attempt in the exception path.
+                tables = ("dealerships", "login_failures") if user.get("role") == "dealer" else ("login_failures",)
+                conn = await stack.enter_async_context(docstore.read_connection(db, tables))
+                dealership = await check_can_sign_in(user, for_session=True, reader=conn)
+            with _phase("release_attempt"):
+                await login_guard.clear_sign_in(user["email"], user["id"], attempt, connection=conn,
+                                                passkey_ip=passkey_ip if passkey_id else None)
     except BaseException:
         # A correct password followed by e.g. a suspension must leave neither
         # a pending attempt nor a clearance of any prior failed attempts.
@@ -219,14 +255,10 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
             with _phase("release_attempt"):
                 await login_guard.done(attempt)
         raise
-    with _phase("audit"):
-        governance.set_actor(user)
-        await governance.record("auth.login", "Signed in", entity_type="users", entity_id=user["id"],
-                                dealership_id=user.get("dealership_id"), details={"method": method})  # password_test: the switch
     with _phase("profile"):
         if user.get("dealer_group_id") and user["role"] == "dealer":
             from core.tenancy import attach_group
-            await attach_group(user, None)  # a new sign-in starts at home, never in a previous session's scope
+            await attach_group(user, None)
         view = await _session_user(user, startup, dealership=dealership, full_record=True)
     if not startup or user["role"] != "dealer":
         view.setdefault("profile_pic", None)  # legacy sign-in returns nulls for missing pictures
@@ -234,7 +266,11 @@ async def issue_session(user: dict, method: str = "password", *, epoch_was: Opti
     # The app may offer a passkey only after the account's full sign-in (#1308): a dealer's password, or a password and
     # code. Never after a test account skipped its code (password_test) or a passkey sign-in. Adding one still needs
     # the recent-sign-in check on registration.
-    return {"token": token, "user": view, "passkey_offer": method not in ("password_test", "passkey")}
+    answer = {"token": token, "user": view, "passkey_offer": method not in ("password_test", "passkey")}
+    if startup:
+        claims = jwt_keys.decode(token)
+        answer["session_info"] = _session_view(user, claims["exp"], family=claims["fid"])
+    return answer
 
 
 # ==================================================================
@@ -646,7 +682,7 @@ async def logout(authorization: Optional[str] = Header(None)):
             proof = jwt_keys.decode(authorization[7:], verify_exp=False)
         except Exception:  # noqa: BLE001  silent-ok: not our token: there is nothing it could ever authorize or renew
             proof = {}
-        if not proof.get("typ") and not proof.get("type") and proof.get("sub") and proof.get("fid"):
+        if proof.get("typ") in (None, "refresh") and not proof.get("type") and proof.get("sub") and proof.get("fid"):
             await session_family.revoke(proof["fid"], "logout", strict=True, user_id=proof["sub"])
     await business_events.emit("auth.logout", "Signed out" if who or session == "none" else f"Signed out; session {session}",
                                "users", (who or {}).get("id"), dealership_id=(who or {}).get("dealership_id"), session=session)
@@ -690,7 +726,7 @@ async def session_info(response: Response, session: tuple = Depends(current_sess
     """When this session ends (it slides: the app renews it while the person is working)."""
     response.headers.update(NO_STORE)
     user, claims = session
-    return _session_view(user, claims.get("exp"), family=claims.get("fid"))
+    return _session_view(user, claims.get("idle_exp") or claims.get("exp"), family=claims.get("fid"))
 
 
 @router.post("/auth/renew")
@@ -706,26 +742,43 @@ async def renew_session(request: Request, response: Response, session: tuple = D
     response.headers.update(NO_STORE)
     user, claims = session
     fid, sid = claims.get("fid"), claims.get("sid")
-    if not fid or not sid:
+    if claims.get("access_only") or not fid or not sid:
         raise HTTPException(401, mfa.SIGNED_OUT)
     await session_family.guard(fid, user["id"], sid, mfa.SIGNED_OUT)
     token, user = await mfa.issue_token(user["id"], epoch_was=claims["sv"], pwv=claims.get("pwv"),
                                         amr=claims.get("amr") or ("pwd",), auth_time=claims.get("auth_time"),
                                         refused=mfa.SIGNED_OUT, fid=fid, from_sid=sid, renewal=True)
     decoded = jwt_keys.decode(token)
-    return {"token": token, **_session_view(user, decoded.get("exp"), family=decoded["fid"])}
+    credentials = session_access.split_session(token) if claims.get("typ") == "refresh" else {"token": token}
+    return {**credentials, **_session_view(user, decoded.get("exp"), family=decoded["fid"])}
+
+
+@router.post("/auth/access")
+async def exchange_access(response: Response, session: tuple = Depends(current_session), startup: bool = False):
+    """Non-sliding access exchange. Neither a reload nor a poll is evidence of user activity."""
+    response.headers.update(NO_STORE)
+    user, claims = session
+    # current_session checks identity, generation, ownership and rotation before any profile read.
+    access = session_access.access_from_refresh(claims)
+    if startup:
+        access.update(await me(user, startup=True))
+    return access
 
 
 @router.get("/auth/me")
 async def me(current: dict = Depends(get_current_user), startup: bool = False):
     """Restore the session. With startup=1, omit dealer pictures unused by the dealer screens."""
     from core.tenancy import capabilities, is_regional
+    clock = {}
+    claims = current.get("_session") or {}
+    if startup and claims.get("fid"):
+        clock["session_info"] = _session_view(current, claims.get("idle_exp") or claims["exp"], family=claims["fid"])
     if is_regional(current):
         from core.regional import scope_size
-        return {"user": {"id": current["id"], "email": current["email"], "role": current["role"],
+        return {**clock, "user": {"id": current["id"], "email": current["email"], "role": current["role"],
                          "active": True, "capabilities": capabilities(current), "dealer_info": current.get("dealer_info"),
                          "session_window": _idle_window(current), "dealership_count": await scope_size(db, current)}}
-    return {"user": await _session_user(current, startup, dealership=current.get("_session_dealership"))}
+    return {**clock, "user": await _session_user(current, startup, dealership=current.get("_session_dealership"))}
 
 
 async def _session_user(source: dict, startup: bool, *, dealership: Optional[dict] = None,

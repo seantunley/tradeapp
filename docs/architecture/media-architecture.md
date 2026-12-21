@@ -203,6 +203,30 @@ A covering dealer’s detail view reads its media references together. Each imag
 
 Image decodes, photo transformations and profile checks use the image executor. It admits four waiting jobs per configured image slot. A cancelled request holds its place until submitted work really ends. Report rendering and stored-file checks have separate limits. The private storage and dealer visibility rules apply before serving an image on any replica.
 
+## Startup and request performance (#1444)
+
+Standard display photos use the vehicle and six projected manifest slots from one database snapshot. Cover agents still require a matching WebP in those slots. The authorised fallback handles private positions, licence discs, panel photos and recon evidence.
+
+The browser gallery uses the same image element for display and measurement. It gives the selected picture high fetch priority and the filmstrip and neighbours low priority. Adjacent images stay mounted for stepping back. Changed signed links must load again. The browser permissions and cache rules are unchanged.
+
+## Deal Outcomes thumbnails (#1444)
+
+Pending, done and no-deal cars share the same per-response budget of 96 references and 4 MiB of inline image strings. The key binds the current user, vehicle and picture. Reusing a thumbnail after a bucket change requires a new authorised row. The gallery still uses its normal signed image requests.
+
+## Revalidation after renewal (#1444)
+
+Quiet renewal preserves the signed URL inside its existing expiry period by using the last authentication time when it is no later than issuance and after the account cutoff. The URL still binds the same vehicle path, family, user, password version, session generation and acting scope. A browser must revalidate and the API must authorise the current photo before sending a 304. The disc remains no-store.
+
+## Loading and response times (#1444)
+
+[Report tiles](../../backend/pdf_valuation/vehicle.py) process up to two photos concurrently within the existing bounded report pool. Results retain slot order and admission failures abort the grid. JPEG decoder targets account for EXIF rotation before cropping. Original media, access rechecks, fingerprints and signing requirements remain in force.
+
+## Dealer gallery requests (#1444)
+
+For ordinary home dealership display galleries, [the account lookup](../../backend/core/auth.py) projects the vehicle and its display descriptors together. The media route rechecks readability and signs the permitted links. Original photos, agent views and legacy inline pictures keep their ordinary reads. Compare metadata latency separately from the bytes downloaded from storage and the time to paint an image.
+
+A light detail request from a home dealer can bundle the display links. The [gallery read](../../backend/routes/submissions.py) checks vehicle ownership and submitter consistency and confirms the absence of orders or covers within its snapshot before omitting those follow-up reads. Populated lists use their normal enrichment. Legacy or malformed descriptors fall back. The browser still revalidates protected photos. Test a removed gallery, an older server and access loss.
+
 ## Revision history
 
 | Date | Version | Change |

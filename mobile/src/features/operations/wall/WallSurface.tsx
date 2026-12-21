@@ -8,7 +8,8 @@ import { Asset } from "expo-asset";
 import { formatClock, formatSpan } from "../model";
 import { WallBoard } from "./WallBoard";
 import { Dot, WallTools } from "./parts";
-import { buildWall, ms, type Inputs, type Target, type Wall } from "./readings";
+import { buildWall, ms, wallDeadlines, type Inputs, type Target, type Wall } from "./readings";
+import { useReadingClock } from "../useReadingClock";
 import { Icon } from "./Icon";
 import { Inspector } from "./Inspector";
 import { styles } from "./styles";
@@ -27,6 +28,7 @@ export type Callbacks = {
 type Props = Callbacks & { dom?: DOMProps; input: Inputs };
 const font = Asset.fromModule(require("../../../../assets/fonts/schibsted-grotesk-latin.woff2")).uri;
 const logo = Asset.fromModule(require("../../../../assets/images/logo-tradeapp.png")).uri;
+const Board = React.memo(WallBoard);
 const css =
   `@font-face{font-family:NocSchibsted;src:url("${font}") format("woff2");font-weight:400 900;font-display:swap}` +
   styles;
@@ -62,7 +64,8 @@ function Clock({ w }: { w: Wall }) {
 /** No network, authentication state or HTML injection inside the renderer. Native uses the same local bundle. */
 export default function WallSurface(props: Props) {
   const { input, onToggle, onExit, onRefresh } = props;
-  const [now, check] = useState(() => Date.now());
+  const deadlines = wallDeadlines(input);
+  const now = useReadingClock(deadlines.main, deadlines.db, deadlines.edge);
   const [history, setHistory] = useState<string[]>([]);
   const [menu, show] = useState(false),
     [full, setFull] = useState(false),
@@ -101,14 +104,9 @@ export default function WallSurface(props: Props) {
     return () => clearTimeout(timer);
   }, [message]);
   useEffect(() => {
-    const tick = () => check(Date.now());
-    const timer = setInterval(tick, 5000);
     const changed = () => setFull(!!document.fullscreenElement && document.fullscreenElement === root.current);
-    document.addEventListener("visibilitychange", tick);
     document.addEventListener("fullscreenchange", changed);
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
       document.removeEventListener("fullscreenchange", changed);
     };
   }, []);
@@ -256,7 +254,7 @@ export default function WallSurface(props: Props) {
             [["Errors last minute"], ["Review errors", () => open("errors")]],
             [["API readiness", "Schema"], ["Open infrastructure", () => onExit("infrastructure")]],
           ]} />
-        <WallBoard w={w} open={open} />
+        <Board w={w} open={open} />
       </div>
       {modal && (
         <Inspector

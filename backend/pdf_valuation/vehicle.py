@@ -1,6 +1,8 @@
 """Photos, vehicle details beside the condition assessment, and who requested the valuation."""
 from __future__ import annotations
 
+import asyncio
+
 from core.car_name import model_name
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
@@ -29,12 +31,23 @@ async def add_photos(ctx: PdfContext) -> None:
     photos = ctx.sub.get("photos") or {}
     w = (CONTENT_W_MM - PHOTO_GAP_MM * (PHOTOS_PER_ROW - 1)) / PHOTOS_PER_ROW
     h = w * 2 / 3
-    tiles = []
-    for key in PHOTO_KEYS:
+
+    async def tile(key):
         raw = await ctx.images.fetch(photos.get(key))
-        img = await report_pool.run(as_rlimage, raw, w, h, fill=True) if raw else None
-        if img:
-            tiles.append(img)
+        return await report_pool.run(as_rlimage, raw, w, h, fill=True) if raw else None
+
+    # Keep document order, limit the extra live raster to one per build and
+    # drain each pair before propagating a failure. Pool admission still applies.
+    keys = [key for key in PHOTO_KEYS if photos.get(key)]
+    width = min(2, report_pool.workers)
+    tiles = []
+    for start in range(0, len(keys), width):
+        batch = await asyncio.gather(*(tile(key) for key in keys[start:start + width]), return_exceptions=True)
+        for image in batch:
+            if isinstance(image, BaseException):
+                raise image
+            if image:
+                tiles.append(image)
     if not tiles:
         return
     # Photo, gap, photo, gap, photo; then a gap row; then the next three.

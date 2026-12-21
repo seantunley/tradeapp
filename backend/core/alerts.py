@@ -98,7 +98,7 @@ async def page(user_id: str, scope: Scope, before: Optional[str] = None) -> tupl
     query = _mine(user_id, scope, before)
     if not query:
         return [], None
-    items = await (await _coll()).find(query, _FIELDS).sort("k", -1).limit(PAGE + 1).to_list(PAGE + 1)
+    items = await (await _coll()).find(query, _FIELDS).sort("k", -1).limit(PAGE + 1).to_text_page()
     items, nxt = items[:PAGE], (items[PAGE - 1]["k"] if len(items) > PAGE else None)
     for i in items:  # stored in UTC; said so, so the app shows SAST
         i.pop("k", None)

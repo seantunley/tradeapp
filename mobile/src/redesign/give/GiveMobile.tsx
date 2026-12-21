@@ -58,13 +58,14 @@ function inlineThumbnail(car: GiveCar) {
     ? uri : undefined;
 }
 
-function nextPreview(car: GiveCar): GiveCar {
+function nextPreview(car: GiveCar, recent?: string): GiveCar {
   const { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
     mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
     mechanical_condition, cosmetic_condition, interior_condition, history_condition } = car;
   return { id, reference, make_name, model_name, derivative_name, year_registered, year_of_production,
     mileage, dealership_province, body_type, fuel_type, transmission, colour, overall_condition,
-    mechanical_condition, cosmetic_condition, interior_condition, history_condition, thumbnail: inlineThumbnail(car) };
+    mechanical_condition, cosmetic_condition, interior_condition, history_condition,
+    thumbnail: inlineThumbnail({ id, thumbnail: car.thumbnail ?? recent }) };
 }
 
 function Waiting({
@@ -72,6 +73,7 @@ function Waiting({
   availableHeight,
   noticeHeight,
   previews,
+  recent,
   warm,
   lookAhead,
   g,
@@ -83,6 +85,7 @@ function Waiting({
   availableHeight: number;
   noticeHeight: number;
   previews: WeakMap<object, string>;
+  recent?: Map<object, string>;
   warm: boolean;
   lookAhead: number;
   g: Give;
@@ -91,9 +94,6 @@ function Waiting({
   open: OpenCar;
 }) {
   const now = useNow();
-  // Browse remounts on a session, dealership or ranking change. A fresh
-  // Waiting snapshot drops the history, while appending pages preserves it.
-  const recent = useMemo(() => g.waitingCars && !g.error ? new Map<object, string>() : undefined, [g.waitingCars, g.error]);
   const network = Platform.OS === "web" && typeof navigator !== "undefined"
     ? (navigator as Navigator & { connection?: PhotoNetwork }).connection : undefined;
   const constrained = network?.saveData || network?.effectiveType === "slow-2g" || network?.effectiveType === "2g";
@@ -257,6 +257,11 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const dismissMore = useRef<(() => boolean) | null>(null);
   const now = useNow();
   const waiting = !g.savedOnly && g.tab === "waiting";
+  // Opening a detail unmounts its neighbours. Keep their existing bounded
+  // thumbnail window available to Next, by exact row identity only. Browse
+  // remounts on session, dealership or ranking changes.
+  const recent = useMemo(() => waiting && g.waitingCars && !g.error ? new Map<object, string>() : undefined,
+    [waiting, g.waitingCars, g.error]);
   const ids = useMemo(() => g.res.map((c) => c.id), [g.res]);
   const found = selected ? (ids[selected.index] === selected.id ? selected.index : ids.indexOf(selected.id)) : -1;
   // Follow a moved listing by ID. If it leaves Waiting, keep its position or the new last card.
@@ -395,7 +400,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           <View testID="waiting-notice" onLayout={e => setNoticeHeight(e.nativeEvent.layout.height)}>
             {notice}
           </View>
-          {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} g={g} index={index} go={go} open={open}
+          {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} recent={recent} g={g} index={index} go={go} open={open}
             warm={focused && !detail && !filters && !g.error} lookAhead={selected?.lookAhead ?? 0} /> : empty}
           {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
@@ -453,7 +458,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
                 const position = ids.indexOf(id);
                 if (position >= 0) pick({ id, index: position });
                 const row = !g.error ? g.listedCar(id) : undefined;
-                const uri = row && inlineThumbnail({ id, thumbnail: previews.get(row) });
+                const uri = row && inlineThumbnail({ id, thumbnail: previews.get(row) ?? recent?.get(row) });
                 setDetail({ id, target: "details", queue: detail.queue, step: detail.step + 1,
                   preview: row && uri ? { row, uri } : undefined });
               },
@@ -463,7 +468,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
           {/* Promote this very opening on Next. A return to a previous car always gets a new opening. */}
           {next && next.id !== detail.id ? (
             <CoverCar key={`${detail.step + 1}:${next.id}`} id={next.id} opening={scope + "|" + next.id}
-              queue={detail.queue} prepare={nextPreview(next)} />
+              queue={detail.queue} prepare={nextPreview(next, recent?.get(next))} />
           ) : null}
         </DetailLayer>
       ) : null}

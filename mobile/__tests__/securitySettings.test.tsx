@@ -20,6 +20,10 @@ jest.mock("@/src/api", () => ({
   },
 }));
 const mockPasskey = { create: jest.fn<any>(), get: jest.fn<any>() };
+const mockPreferPasskey = jest.fn();
+jest.mock("@/src/features/auth/passkeyPreference", () => ({
+  preferPasskey: (preferred: boolean) => mockPreferPasskey(preferred),
+}));
 jest.mock("@/src/utils/webauthn", () => ({
   createPasskey: (...a: unknown[]) => mockPasskey.create(...a), getPasskey: (...a: unknown[]) => mockPasskey.get(...a),
   passkeysAvailable: () => true, passkeyCancelled: (e: any) => e?.name === "NotAllowedError",
@@ -43,6 +47,36 @@ function server(status: object, routes: Record<string, () => unknown>) {
 
 describe("sign-in security settings", () => {
   beforeEach(() => { jest.clearAllMocks(); });
+
+  test("device list is on demand and signs out only the selected other session after step-up", async () => {
+    let attempts = 0;
+    const here = { id: "current", label: "Mac", current: true, started_at: 1800000000 };
+    const away = { id: "remote", label: "Android", current: false, started_at: 1800000000 };
+    server({ required: false, totp: false, passkeys: 0 }, {
+      "/api/auth/devices?offset=0": () => ({ devices: attempts < 2 ? [here, away] : [here], more: false }),
+      "/api/auth/devices/remote": () => {
+        if (++attempts === 1) throw stepUpNeeded();
+        return { ok: true };
+      },
+      "/api/auth/step-up": () => ({ token: "confirmed" }),
+    });
+    const Screen = SecuritySection();
+    await render(<Screen colors={darkPalette} />);
+    const show = await screen.findByTestId("show-devices");
+    expect(mockApi.mock.calls.some(([url]) => String(url).includes("devices"))).toBe(false);
+    await fireEvent.press(show);
+    expect(await screen.findByText("Mac · This session")).toBeTruthy();
+    expect(screen.queryByTestId("end-device-current")).toBeNull();
+    await fireEvent.press(screen.getByTestId("end-device-remote"));
+    expect(attempts).toBe(0);
+    await fireEvent.press(screen.getByText("Tap to confirm"));
+    await fireEvent.changeText(await screen.findByTestId("step-up-password"), "Correct-Horse-1");
+    await fireEvent.press(screen.getByTestId("step-up-confirm"));
+    await waitFor(() => expect(attempts).toBe(2));
+    expect(mockApi).toHaveBeenCalledWith("/api/auth/devices/remote", { method: "DELETE", generation: expect.any(Number) });
+    expect(await screen.findByText("Mac · This session")).toBeTruthy();
+    expect(screen.queryByTestId("end-device-remote")).toBeNull();
+  });
 
   test("no factor yet: confirms with the password, then sets up the app", async () => {
     let first = true;
@@ -101,6 +135,29 @@ describe("sign-in security settings", () => {
     // #725: the removal says so, once (the first try that needed the confirmation said nothing)
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledTimes(1));
     expect(mockToastSuccess).toHaveBeenCalledWith("Sign-in method removed", undefined);
+    expect(mockPreferPasskey).not.toHaveBeenCalled();
+  });
+
+  test("removing a passkey clears the sign-in preference only after confirmation succeeds", async () => {
+    let removed = false;
+    mockApi.mockImplementation(async (path: string, options: { method?: string } = {}) => {
+      if (options.method === "DELETE") {
+        expect(path).toBe("/api/auth/passkeys/key1");
+        removed = true;
+        return { token: "renewed" };
+      }
+      if (path === "/api/auth/passkeys") return { passkeys: removed ? [] : [
+        { id: "key1", name: "Laptop", created_at: "2026-12-20T10:00:00Z" },
+      ] };
+      return { required: false, totp: false, recovery_codes_left: 0, passkeys: removed ? 0 : 1 };
+    });
+    const Screen = SecuritySection();
+    await render(<Screen colors={darkPalette} />);
+    await fireEvent.press(await screen.findByText("Remove"));
+    expect(mockPreferPasskey).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Tap to confirm"));
+    await waitFor(() => expect(mockPreferPasskey).toHaveBeenCalledWith(false));
+    expect(mockStore.secureSet).toHaveBeenCalledWith("app.auth.token", "renewed");
   });
 
   test("a saved change whose re-read fails: says it once, offers a reload, and never repeats the change", async () => {
@@ -175,6 +232,7 @@ describe("sign-in security settings", () => {
       await fireEvent.press(screen.getByTestId("add-passkey"));
       await waitFor(() => expect(mockToastSuccess.mock.calls).toEqual([["Passkey added", "You can now sign in with it."]]));
       expect(sent()).toEqual([OPTIONS, VERIFY]);
+      expect(mockPreferPasskey).toHaveBeenCalledWith(true);
       const under = mockApi.mock.calls.filter(([, o]: any[]) => o?.method).map(([, o]: any[]) => o.generation);
       expect(under[0]).toEqual(expect.any(Number));
       expect(under[1]).toBe(under[0]);

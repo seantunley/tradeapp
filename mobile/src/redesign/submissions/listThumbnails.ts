@@ -55,9 +55,14 @@ export async function readDealerList(path: string, field: "front_photo" | "thumb
   if (signal.aborted || generation !== authGeneration()) {
     throw Object.assign(new Error("Dealer list read cancelled"), { name: "AbortError" });
   }
-  if (!Array.isArray(response?.submissions)) return response;
+  // Deal outcomes groups the same authorised car rows by outcome instead of
+  // using one submissions array. Keep the response shape and pin one shared offer.
+  const buckets = [response?.pending, response?.deal_done, response?.no_deal];
+  const rows = path.split("?")[0] === "/api/stats/deal-outcomes/list" && buckets.every(Array.isArray)
+    ? buckets.flat() : response?.submissions;
+  if (!Array.isArray(rows)) return response;
   const page: Images = new Map();
-  for (const row of response.submissions) {
+  for (const row of rows) {
     const key = row?.thumbnail_key;
     if (typeof key !== "string" || !/^[0-9a-f]{32}$/.test(key) || typeof row.id !== "string") continue;
     delete row.thumbnail_key;

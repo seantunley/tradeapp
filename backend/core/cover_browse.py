@@ -12,7 +12,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import docstore
-from core import cover_picks, cover_view
+from core import cover_pages, cover_picks, cover_view
 from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS
 from core.stored_documents import TRUST_REPORT_KINDS
 
@@ -224,21 +224,20 @@ def _seen(db, w, user_id, reach):
           AND doc->>'dealership_id' = ANY({w.arg(reach)}::text[])"""
 
 
-def _joins(db, w, key, request, user_id, reach):
+def _facts(db, w, key, request, user_id, reach):
     # Expensive joins are needed only when the requested filter/order uses the corresponding fact.
-    joins = ""
+    joins = fields = ""
     if key == "covers":
         joins += f""" LEFT JOIN (SELECT doc->>'submission_id' AS counted, count(*) AS standing_count
             FROM {db.cover_offers._tbl} WHERE coalesce(doc->>'status','active') = 'active' GROUP BY 1) counts
             ON counted = doc->>'id'"""
     if key == "status":
-        joins += f""" LEFT JOIN (SELECT DISTINCT seen FROM ({_seen(db, w, user_id, reach)}) v) views
-            ON seen = doc->>'id'"""
+        fields += f", CASE WHEN sid IN ({_seen(db, w, user_id, reach)}) THEN sid END AS seen"
     if request.f.reports:
-        joins += f""" LEFT JOIN (SELECT DISTINCT doc->>'submission_id' AS reported FROM {db.stored_documents._tbl}
-            WHERE doc->>'audience' = 'owner' AND doc->>'kind' = ANY({w.arg(list(TRUST_REPORT_KINDS))}::text[])) reports
-            ON reported = doc->>'id'"""
-    return joins
+        fields += f""", CASE WHEN sid IN (SELECT doc->>'submission_id' FROM {db.stored_documents._tbl}
+            WHERE doc->>'audience' = 'owner' AND doc->>'kind' = ANY({w.arg(list(TRUST_REPORT_KINDS))}::text[]))
+            THEN sid END AS reported"""
+    return fields, joins
 
 
 def _waiting_stock(table):
@@ -262,7 +261,7 @@ def _waiting_stock(table):
 
 
 async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned,
-               dashboard=False, totals=False):
+               dashboard=False, totals=False, probe=None, read=None):
     """Apply scope, tab, filters and order before LIMIT. Keep the materialised set to scalar keys and facet values."""
     personalised = tab == "waiting" and bool(picks or learned)
     key = None if request.auto and personalised else request.key
@@ -275,7 +274,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     cars = db.submissions
     w = cars._where()
     owner = w.arg(json.dumps({"agent_user_id": current["id"]}))
-    joins = _joins(db, w, key, request, current["id"], reach)
+    facts, joins = _facts(db, w, key, request, current["id"], reach)
     points, bonus = ("0", "0")
     if personalised and not key:
         points, bonus = cover_picks.rank_scores(w, picks or {}, learned)
@@ -316,6 +315,47 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
         AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
         AND coalesce(doc->>'resubmit_in_progress','') = ''
         AND doc #>> '{deal,done}' IS NULL"""
+    # Waiting starts with the entire live inventory. JSON predicates can make
+    # PostgreSQL estimate a single matching car and run each history aggregate
+    # thousands of times. Use uncorrelated membership sets for that scan.
+    decisions = "offered, hidden, standing, declined_offer, offered_price, given_at, skipped_at"
+    decision_joins = """LEFT JOIN mine ON offered = doc #>> '{id}'
+                        LEFT JOIN skipped ON hidden = doc #>> '{id}'"""
+    if tab == "waiting":
+        # NULL legacy IDs could poison NOT IN, but could never join a car.
+        eligible = """doc->>'id' NOT IN (SELECT hidden FROM skipped WHERE hidden IS NOT NULL)
+                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE placed AND offered IS NOT NULL)"""
+        decision_joins = ""
+        # Only cancelled/declined offers can survive Waiting. Retain the prior
+        # redo order and, only for Status sort, the agent's declined price.
+        price = ("(SELECT jsonb_object_agg(offered, offered_price) FROM mine "
+                 "WHERE declined_offer AND offered IS NOT NULL) ->> (doc->>'id')" if key == "status" else "NULL")
+        decisions = f"""CASE WHEN doc->>'id' IN (SELECT offered FROM mine WHERE NOT placed)
+                              THEN doc->>'id' END AS offered,
+                        NULL::text AS hidden, false AS standing,
+                        doc->>'id' IN (SELECT offered FROM mine WHERE declined_offer) AS declined_offer,
+                        ({price})::numeric AS offered_price, NULL::text AS given_at, NULL::text AS skipped_at"""
+    elif tab == "given":
+        # A standing offer wins even if the agent previously hid the car.
+        decision_joins = ""
+        eligible = "doc #>> '{id}' = ANY(ARRAY(SELECT offered FROM mine WHERE standing))"
+        price = ("(SELECT jsonb_object_agg(offered, offered_price) FROM mine "
+                 "WHERE standing AND offered IS NOT NULL) ->> (doc->>'id')" if key == "status" else "NULL")
+        decisions = f"""doc->>'id' AS offered, NULL::text AS hidden, true AS standing, false AS declined_offer,
+                       ({price})::numeric AS offered_price, NULL::text AS skipped_at,
+                       (SELECT jsonb_object_agg(offered, given_at) FROM mine WHERE standing AND offered IS NOT NULL)
+                       ->> (doc->>'id') AS given_at"""
+    elif tab == "declined":
+        decision_joins = ""
+        eligible = """doc #>> '{id}' = ANY(ARRAY(SELECT hidden FROM skipped))
+                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE offered IS NOT NULL)"""
+        decisions = """NULL::text AS offered, doc->>'id' AS hidden, false AS standing, false AS declined_offer,
+                       NULL::numeric AS offered_price, NULL::text AS given_at,
+                       (SELECT jsonb_object_agg(hidden, skipped_at) FROM skipped WHERE hidden IS NOT NULL)
+                       ->> (doc->>'id') AS skipped_at"""
+    province = ("NULL::text" if dashboard else
+                "(SELECT jsonb_object_agg(dealer, province) FROM sellers WHERE dealer IS NOT NULL) "
+                "->> (doc->>'dealership_id')")
     sql = f"""
         WITH mine AS (
             SELECT doc->>'submission_id' AS offered,
@@ -332,8 +372,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             SELECT doc->>'id' AS dealer, max(doc->>'province') AS province FROM {db.dealerships._tbl}
             WHERE doc->>'province' = ANY({w.arg(list(cover_view.PROVINCES))}::text[]) GROUP BY 1
         ), candidates AS (
-            SELECT doc, seq, doc->>'id' AS sid, province, offered, hidden, standing, declined_offer,
-                   offered_price, given_at, skipped_at,
+            SELECT doc, seq, doc->>'id' AS sid, {province} AS province, {decisions},
                    {_date("doc->>'created_at'")} AS created,
                    CASE WHEN length(doc->>'cover_relisted_at') > 10
                        THEN {_date("doc->>'cover_relisted_at'")} END AS relisted,
@@ -341,9 +380,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                      THEN CASE WHEN (doc->>'feed_days')::int BETWEEN 1 AND {MAX_FEED_DAYS}
                                THEN (doc->>'feed_days')::int END END AS days
             FROM {source}
-            LEFT JOIN mine ON offered = doc #>> '{{id}}'
-            LEFT JOIN skipped ON hidden = doc #>> '{{id}}'
-            LEFT JOIN sellers ON dealer = doc->>'dealership_id'
+            {decision_joins}
             WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc->>'id' <> ''
               AND jsonb_typeof(doc->'dealership_id') = 'string'
               AND NOT ((doc->>'dealership_id') = ANY({w.arg(scope)}::text[]))
@@ -366,6 +403,24 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             OFFSET 0
         )
     """
+    # Waiting and Declined are bounded by the live feed. MAX_FEED_DAYS never exceeds
+    # ARCHIVE_AFTER_DAYS, so a live car cannot archive before its deadline.
+    # A saved or given standing cover can survive its feed. Its membership
+    # ends only when the priced deal archives, including any relisting.
+    # Preserve the feed deadline for sorting and the public card.
+    membership_end = "deadline"
+    if tab in ("saved", "given") and not dashboard:
+        membership_end = f"""CASE WHEN standing THEN
+            CASE WHEN doc->>'status' = 'priced' THEN greatest(relisted + duration,
+              coalesce(made, {_date("doc->>'priced_at'")}, now()) + interval '{ARCHIVE_AFTER_DAYS * 24} hours')
+            END ELSE deadline END"""
+    indexed = MAX_FEED_DAYS <= ARCHIVE_AFTER_DAYS and (
+        tab in ("waiting", "declined") or (not dashboard and tab in ("saved", "given")))
+    bound = cover_pages.DASHBOARD_BOUNDARY if dashboard else cover_pages.BOUNDARY
+    if indexed and not dashboard:
+        bound = f"(SELECT {bound} FROM eligible)"
+    stamp = (f"{cover_pages.STAMP} AS _stamp, {cover_pages.CLOCK} AS _start, {bound} AS _stop,"
+             if indexed else "")
     if dashboard and totals:
         # Count the very same eligible keys as the preview. Keep the view join
         # personal and restricted to the currently visible dealership(s).
@@ -376,15 +431,19 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                        (offered IS NOT NULL AND NOT standing) AS redo, 0 AS score, 0 AS affinity
                   FROM live_cars WHERE {live}
             )
-            SELECT count(*) AS available, count(*) FILTER (WHERE sid IN ({views})) AS viewed,
+            SELECT {stamp} count(*) AS available, count(*) FILTER (WHERE sid IN ({views})) AS viewed,
                    count(*) FILTER (WHERE deadline <= now() + interval '24 hours') AS "queueDue",
                    count(*) FILTER (WHERE (made AT TIME ZONE 'Africa/Johannesburg')::date =
                                            (SELECT (now() AT TIME ZONE 'Africa/Johannesburg')::date)) AS today,
                    ARRAY(SELECT sid FROM available ORDER BY {order}, seq LIMIT {w.arg(size)}) AS ids
               FROM available
         """
-        async with docstore._acquire(await cars._conn_pool()) as conn:
-            counts = dict(await conn.fetchrow(sql, *w.args))
+        counts = cover_pages.lookup(db, sql, w.args, probe) if indexed else None
+        if counts is None:
+            if read:
+                read.rows = None
+            async with docstore.read_connection(db, (), overlap_reset=True) as conn:
+                counts = await cover_pages.read(db, conn, sql, w.args, waiting=indexed, checked=probe is not None)
         ids = counts.pop("ids")
         counts["unseen"] = counts["available"] - counts["viewed"]
         return ids, {"truncated": counts["available"] > size, "totals": counts}
@@ -401,20 +460,24 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             rows = await conn.fetch(sql, *w.args)
         return [r["sid"] for r in rows[:size]], {"truncated": len(rows) > size}
 
+    # Nearby pages share one ordered range. Preserve arbitrary offsets.
+    span = size * 4 if indexed else size
+    offset = start - start % span
     sql += f"""
         , labels AS (
             SELECT *, {title} AS title, {plate} AS plate, {_code("reference",30)} AS ref,
                 CASE WHEN doc->>'body_type' IN ('Hatchback','Sedan','SUV','Bakkie') THEN doc->>'body_type' END AS body
+                {facts}
               FROM live_cars WHERE {live} OFFSET 0
         ), eligible AS MATERIALIZED (
-            SELECT sid, seq, make, province, yr, fresh, created, given_at, skipped_at,
+            SELECT sid, seq, make, province, yr, fresh, created, given_at, skipped_at, {membership_end} AS deadline,
                    (offered IS NOT NULL AND NOT standing) AS redo, ({points}) AS score, ({bonus or '0'}) AS affinity,
                    ({filters}) AS matches, ({_sort(key)}) AS sort_value
             FROM labels {joins}
         ), matching AS NOT MATERIALIZED (
             SELECT * FROM eligible WHERE matches AND {make_filter}
         )
-        SELECT (SELECT count(*) FROM eligible) AS unfiltered_total,
+        SELECT {stamp} (SELECT count(*) FROM eligible) AS unfiltered_total,
                count(*) AS total, count(*) FILTER (WHERE fresh) AS fresh_total,
                ARRAY(SELECT DISTINCT province FROM eligible WHERE province IS NOT NULL ORDER BY 1) AS provinces,
                ARRAY(SELECT DISTINCT yr::int FROM eligible WHERE yr IS NOT NULL ORDER BY 1) AS years,
@@ -422,15 +485,20 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                     SELECT make, count(*) FILTER (WHERE matches) AS n FROM eligible
                     WHERE make IS NOT NULL GROUP BY make) m) AS makes,
                {saved_ids} AS saved,
-               ARRAY(SELECT sid FROM matching ORDER BY {order}, seq LIMIT {w.arg(size)} OFFSET {w.arg(start)}) AS ids
+               ARRAY(SELECT sid FROM matching ORDER BY {order}, seq LIMIT {w.arg(span + size - 1 if indexed else size)} OFFSET {w.arg(offset)}) AS ids
           FROM matching
     """
-    async with docstore._acquire(await cars._conn_pool()) as conn:
-        row = dict(await conn.fetchrow(sql, *w.args))
+    row = cover_pages.lookup(db, sql, w.args, probe) if indexed else None
+    if row is None:
+        if read:
+            # A later selection statement might see updated cars under the same IDs.
+            read.rows = None
+        async with docstore.read_connection(db, (), overlap_reset=True) as conn:
+            row = await cover_pages.read(db, conn, sql, w.args, waiting=indexed, checked=probe is not None)
     row["makes"] = json.loads(row["makes"] or "[]")
     row["personalised"] = personalised
     available = set(row.pop("saved"))
     if tab == "saved":
         row["saved_total"] = row["unfiltered_total"]
         row["unavailable_saved_ids"] = [sid for sid in saved if sid not in available]
-    return row.pop("ids"), row
+    return row.pop("ids")[start - offset:start - offset + size], row

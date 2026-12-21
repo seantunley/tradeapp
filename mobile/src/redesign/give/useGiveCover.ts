@@ -5,6 +5,7 @@ import { useFocusEffect } from "expo-router";
 import { Platform } from "react-native";
 import type { PhotoNetwork } from "../photoPlan";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { clock } from "@/src/utils/clientPerformance";
 import { readDealerList } from "../submissions/listThumbnails";
 import { useDesk } from "../tokens";
 import { hasWindow, orderFor, queryFor, useGiveWindow, type GiveWindow } from "./useGiveWindow";
@@ -115,6 +116,9 @@ export function useGiveCover() {
   const lastVisit = data?.results.waiting ? data.lastVisit : data?.windows[tab]?.last_visit_at ?? null;
   const [sort, setSort] = useState<GiveSort>(FIRST_SORT); // the desktop table's column sort; the phone's feed keeps the list order
   const [f, setF] = useState<Filters>(NO_FILTERS);
+  // Only live keystrokes need grouping. A committed filter sheet or saved
+  // search is already complete, even when it contains a text query.
+  const typingUntil = useRef(0);
   const [sideShut, setSideShut] = useState(false);
 
   const [savedOnly, setSavedOnly] = useState(false);
@@ -135,7 +139,7 @@ export function useGiveCover() {
   const initial = source && active !== "saved" && !filtersOn(f) && order === orderFor(active, !!data?.desktop)
     && (source.last_visit_at ?? null) === lastVisit ? source : undefined;
   const query = pathFor(active) + order + queryFor(f, lastVisit);
-  const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, initial, focused, !!f.q.trim(), reload);
+  const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, initial, focused, typingUntil, reload);
   const page = remote ? remoteList.page : undefined;
   const loading = listLoading || (!listError && (outdated || awaiting || (remote && !page && !remoteList.error)));
   const error = listError ?? (failedTab ? "temporarily unavailable" : !page ? remoteList.error ?? null : null);
@@ -281,10 +285,13 @@ export function useGiveCover() {
     savedOnly, setSavedOnly, savedN, savedLabel, unavailable, forgetUnavailable: () => savedCars.forget(unavailable, reload),
     cut: remote ? null : data?.next && Object.values(data.next).some(n => n != null) ? null : savedOnly && data ? Object.values(data.cut).find(Boolean) ?? null : data?.cut[tab] ?? null,
     flashText, flash: setFlashText, unflash: () => setFlashText(null),
-    setAll: (x: Filters) => setF(x),
-    set: (p: Partial<Filters>) => setF((x) => ({ ...x, ...p })),
+    setAll: (x: Filters) => { typingUntil.current = 0; setF(x); },
+    set: (p: Partial<Filters>) => {
+      if (p.q !== undefined) typingUntil.current = p.q.trim() ? clock() + 280 : 0;
+      setF((x) => ({ ...x, ...p }));
+    },
     toggleIn: (k: "make" | "mil", v: any) => setF((x) => ({ ...x, [k]: (x[k] as any[]).includes(v) ? (x[k] as any[]).filter((y) => y !== v) : [...x[k], v] })),
-    clear: () => { setF(NO_FILTERS); setSavedOnly(false); },
+    clear: () => { typingUntil.current = 0; setF(NO_FILTERS); setSavedOnly(false); },
     // Before the lists load (or when they fail) the tabs show a dash, not a reassuring zero.
     counts: { waiting: count("waiting"), given: count("given"), declined: count("declined") },
     on,

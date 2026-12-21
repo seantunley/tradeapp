@@ -99,6 +99,12 @@ async def _count(**match) -> int:
 
 
 async def reserve(key: str, ip: str) -> str:
+    async with reservation(key, ip) as attempt:
+        return attempt
+
+
+@contextlib.asynccontextmanager
+async def reservation(key: str, ip: str, *, passkey: bool = False):
     """Admit this attempt as a pending row and return its id; over a limit, refused (429) and nothing is kept.
     Key lock before address lock, always, so two attempts can't wait on each other."""
     if scale_store.enabled():
@@ -106,6 +112,10 @@ async def reserve(key: str, ip: str) -> str:
             raise HTTPException(429, BUSY)
     else:
         _admit()
+    if passkey:
+        from core import mfa
+        # Never initialise a collection inside the admission transaction.
+        await mfa._ready()
     await _ready()
     attempt = uuid.uuid4().hex
     async with docstore.transaction(db):
@@ -117,17 +127,27 @@ async def reserve(key: str, ip: str) -> str:
         now = datetime.now(timezone.utc)
         # One snapshot for both caps, including other pending attempts. Test before
         # inserting our row so a refusal needs no write. Dates are BSON $date strings.
-        by_key, by_ip = await conn.fetchrow(f"""
-            SELECT count(*) FILTER (WHERE doc->>'email' = $1),
-                   count(*) FILTER (WHERE doc->>'ip' = $2)
+        # Passkey prompts count as unfinished failures immediately. Publish the
+        # reservation and one-shot challenge together or roll back both.
+        doc = {"_id": docstore.ObjectId(), "id": attempt, "email": key, "ip": ip,
+               "state": "failed" if passkey else "pending", "at": now}
+        raw = docstore._dump(doc)
+        # Preserve the fresh post-lock snapshot. The caps and conditional write
+        # now share it, and a refusal leaves no reservation or audit event.
+        inserted = await conn.fetchval(f"""
+            INSERT INTO {db.login_failures._tbl} (_id, raw, doc)
+            SELECT $4::text, $5::text, $6::jsonb
             FROM {db.login_failures._tbl}
             WHERE (doc @> jsonb_build_object('email', $1::text) OR doc @> jsonb_build_object('ip', $2::text))
-              AND (doc #>> '{{at,$date}}')::timestamptz >= $3""", key, ip, now - WINDOW)
-        if by_key >= MAX_PER_EMAIL or by_ip >= MAX_PER_IP:
+              AND (doc #>> '{{at,$date}}')::timestamptz >= $3
+            HAVING count(*) FILTER (WHERE doc->>'email' = $1) < $7
+               AND count(*) FILTER (WHERE doc->>'ip' = $2) < $8
+            RETURNING 1""", key, ip, now - WINDOW, docstore._key(doc["_id"]), raw, docstore._jsonb_text(raw),
+                                       MAX_PER_EMAIL, MAX_PER_IP)
+        if not inserted:
             raise HTTPException(429, LOCKED)
-        await db.login_failures.insert_one({"id": attempt, "email": key, "ip": ip, "state": "pending", "at": now},
-                                           join_transaction=True)
-    return attempt
+        await db.login_failures._record(conn, "insert", [(None, doc)])
+        yield attempt
 
 
 async def failed(key: str, ip: str, user: dict | None, attempt: str | None = None,
@@ -167,15 +187,19 @@ async def done(attempt: str) -> None:
             WHERE doc @> jsonb_build_object('id', $1::text)""", attempt)
 
 
-async def clear_sign_in(email: str, user_id: str, attempt: str | None = None) -> None:
+async def clear_sign_in(email: str, user_id: str, attempt: str | None = None, *, connection=None,
+                        passkey_ip: str | None = None) -> None:
     """After successful issuance clear both failure buckets in one write, preserving concurrent attempts."""
-    async with docstore._acquire(await db.login_failures._conn_pool()) as conn:
+    checkout = (contextlib.nullcontext(connection) if connection is not None
+                else docstore._acquire(await db.login_failures._conn_pool()))
+    async with checkout as conn:
         await conn.execute(
             f"""DELETE FROM {db.login_failures._tbl}
-            WHERE ((doc @> jsonb_build_object('email', $1::text) OR doc @> jsonb_build_object('email', $2::text))
+            WHERE ((doc @> jsonb_build_object('email', $1::text) OR doc @> jsonb_build_object('email', $2::text)
+                    OR ($4::text IS NOT NULL AND doc @> jsonb_build_object('email', $4::text)))
                    AND doc->>'state' IS DISTINCT FROM 'pending')
                OR ($3::text IS NOT NULL AND doc @> jsonb_build_object('id', $3::text))""",
-            email, f"mfa:{user_id}", attempt)
+            email, f"mfa:{user_id}", attempt, f"passkey:{passkey_ip}" if passkey_ip else None)
 
 
 async def clear(key: str, attempt: str | None = None) -> None:

@@ -4,15 +4,17 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
-import { Text } from "react-native";
+import { AppState, Text } from "react-native";
 
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { IDLE_NOTICE } from "@/src/features/session/keeperRules";
+import { offerClock } from "@/src/features/session/startClock";
 
 const MIN = 60_000;
 const mockApi = jest.fn<any>();
 const mockRenewSession = jest.fn<any>();
+const mockPrepare = jest.fn();
 let mockInFlight = 0;
 const mockExpire = jest.fn();
 const mockLogout = jest.fn<any>();
@@ -24,6 +26,7 @@ jest.mock("@/src/api", () => ({
   renewSession: (...a: unknown[]) => mockRenewSession(...a),
   requestsInFlight: () => mockInFlight,
   COOKIE_SESSION: false,
+  prepareAccessOnResume: async () => mockPrepare(),
   setSessionFamily: () => undefined,
   storedToken: async () => "tok-old",
 }));
@@ -66,6 +69,43 @@ beforeEach(() => {
   mockUser = { id: "u1" };
 });
 afterEach(() => { jest.useRealTimers(); });
+
+it("prepares access only on an active return outside the idle warning", async () => {
+  const listener = jest.mocked(AppState.addEventListener);
+  listener.mockClear();
+  try {
+    await start();
+    const change = listener.mock.calls.find(([event]) => event === "change")![1] as (s: string) => void;
+    mockPrepare.mockClear();
+    await act(async () => { change("background"); });
+    expect(mockPrepare).not.toHaveBeenCalled();
+    await act(async () => { change("active"); });
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+    await pass(26);
+    await act(async () => { change("active"); });
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+    expect(renewals()).toBe(0);
+  } finally { listener.mockClear(); }
+});
+
+it("starts from the sign-in clock, charges elapsed network time, and renews only after work", async () => {
+  const stamp = Date.now() - MIN;
+  offerClock({ info: { ...info(5.5), family: "F", user_id: "u1" }, asked: stamp }, authGeneration());
+  await start();
+  expect(mockApi).not.toHaveBeenCalled();
+  expect(screen.getByTestId("session-warning-text").props.children).toContain("4:30");
+  await fireEvent.press(screen.getByTestId("session-stay"));
+  expect(renewals()).toBe(1);
+  expect(mockExpire).not.toHaveBeenCalled();
+});
+
+it("never adopts the clock of an earlier sign-in, even for the same account", async () => {
+  offerClock({ info: { ...info(1), family: "prior", user_id: "u1" }, asked: Date.now() }, authGeneration());
+  bumpAuthGeneration();
+  await start();
+  expect(mockApi).toHaveBeenCalledWith("/api/auth/session", expect.anything());
+  expect(screen.queryByTestId("session-warning")).toBeNull();
+});
 
 it("keeps checking a quiet session without rendering the hidden countdown", async () => {
   await start(30);

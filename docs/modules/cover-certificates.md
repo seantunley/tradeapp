@@ -42,6 +42,10 @@ On a direct car link [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) rea
 
 [Backend integration](../../backend/tests_docstore/test_cover_trust_report.py) covers no-cover refusal, private fields, legacy alias, amendment, revocation, wrong dealership, expiry and media reuse. [Frontend regression](../../mobile/__tests__/redesignCoverCar.test.tsx) covers locked/unlocked and shortcut behaviour. The desktop test also checks that the pricing context (TransUnion strip, new list price) sits in the cover panel and not in the gallery's report strip (#1374). Report lifecycle changes from #1371 are reconciled above; deploy to development and verify both form factors and an owner copy. Roll back via reviewed code revert; no migration.
 
+## Certificate isolation from owner reports (#1444)
+
+The combined read of dealership details and original image descriptors is confined to the owner report path. Give Cover still builds the certificate from the agent’s allowed vehicle fields and the live qualifying cover. Each download reloads the user and checks the cover again before recording the release. A browser revalidating a vehicle photo cannot reuse that link to fetch a certificate.
+
 ## Ownership service hours (#1449, in review)
 
 The Give Cover report area can show a scheduled ownership check even after the initial report is available. The certificate still requires an eligible active cover. The server checks permission again at download. The scheduled stage and the push notification grant no right to a certificate. See the [service calendar and checks](../modules/ownership-hours.md).

@@ -277,6 +277,18 @@ The web app's host is Cloudflare. The privacy policy (app, prototype copy and `d
 
 The worker writes only the public projection after winning publication. It removes query strings, photos, notes and seller fields. Match decisions, dealership, requester, private derivative and submission references stay outside the reusable observation. As with existing market observations, routine cache writes are excluded from business change auditing. Permission and access checks remain mandatory. Rows older than a day enter bounded deletion.
 
+## Sign-in audit consistency (#1444)
+
+The [sign-in transaction](../../backend/routes/auth.py) records auth.login with the locked account before it can issue a session. A failure rolls back the family. [Remote logout](../../backend/routes/devices.py) commits the target revocation, push cleanup and auth.device_signed_out together. Audit details identify the target by an opaque handle. Session credentials remain outside the event.
+
+## Read timing (#1444)
+
+The [request pipeline](../../backend/server.py) keeps the existing governance and threat middleware, refusal accounting and response protections. Only successful, explicitly selected read checkouts can overlap a connection reset. Writes, commit callbacks and audit records stay on their existing paths. Pool reset errors are logged by exception class without query text or parameters.
+
+## Session invalidation (#1444)
+
+The existing [change hook](../../backend/governance.py) schedules local profile removal after a committed family revocation, deletion, reassignment or deadline reduction. Rollback leaves the profile intact. Rotation can retain the earlier, stricter deadline. The callback does not replace any audit entry or change its transaction.
+
 ## Revision history
 
 | Date | Version | Change |

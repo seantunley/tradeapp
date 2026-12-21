@@ -615,6 +615,40 @@ The SQL builder still receives the original filter. Each result batch reuses a p
 
 `market_snapshots` uses the digest of source, case-normalised make and model, year bounds, fuel and gearbox as its string primary key. Reads group up to 16 distinct keys per event-loop turn via the existing `_id` index. The worker locks that digest in a transaction, compares observation time and discards late writes. `observed_at` has the standard query index for bounded retention sweeps.
 
+## Read and display performance (#1444)
+
+Limited cursors request the needed rows including skip and lookahead. SQL candidates still pass the Python filter. A shortfall widens the next read from the last sequence or sorted offset. A nonempty filter with no insertion-order SQL predicate starts wide. Projection trees are built once per page. Sparse matches can cost another round trip.
+
+Session resolution and password sign-in read a projected account and its home dealership with one lateral join. Python rechecks both filters. Ambiguous legacy matches fall back to ordinary lookups. The reader releases the connection before family checks and reuses an existing transaction when present.
+
+For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. A submission page of 11–64 IDs can probe the JSONB index, deduplicate primary keys and retrieve those rows. The full original predicate and Python recheck still apply. For indexed text sorts, a same-statement existence check detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
+
+## Month totals (#1444)
+
+The admin Home read aggregates priced submissions, report orders and cover offers together in PostgreSQL. It returns counts, amounts and one row per report type. Noncanonical dates, incompatible value types and lossless document flags can send this request back to the document reader. The query performs no writes and stores no rollup.
+
+## Request snapshots (#1444)
+
+The shared session lookup projects the family owner, revocation and deadline beside the account and dealership. Separate media reads use one read_together statement for the authorised car, submitter and their picture descriptors. PDF preparation also includes dealership details. The caller rechecks the full document filter before using each projected row.
+
+## Sign-in and session restore (#1444)
+
+Passkey admission and challenge creation share a transaction. Sign-in combines family creation with its required audit event. Session checks join account, home dealership and family data while retaining generation and expiry checks.
+
+## Loading and response times (#1444)
+
+[Paired reads](../../backend/core/read_pair.py) share a single extra concurrency slot per event loop across lists, Home, activity and owner report inputs. These independent reads can use different snapshots. Only start the second task with two idle connections and outside a transaction. Cancel and drain the sibling on failure. Decisions needing one consistent snapshot continue to use one SQL statement.
+
+## Inventory query plans (#1444)
+
+[Give Cover](../../backend/core/cover_browse.py) computes offer and decline membership independently of the vehicle scan. A poor selectivity estimate on JSON filters previously let a nested loop aggregate the same account history for thousands of vehicles. Waiting uses membership sets and Given and Declined use arrays of candidate IDs. Null history keys cannot exclude unrelated cars. Check actual inner loop counts on a busy agent as well as one with no prior offers. The [live page index](../../backend/core/cover_pages.py) checks the statement snapshot and time boundaries before reuse.
+
+For repeat Waiting, totals, Declined, Saved and Given reads, the account query can project current card data from the prior set of keys. A page miss discards those rows, even if a later selection happens to return identical IDs. Explicit text casts preserve long visibility tokens. Plain JSON without a possible dollar-prefixed type tag takes the standard decoder. Escaped and literal dollar signs retain the Extended JSON decoder. [Selected read checkouts](../../backend/docstore/__init__.py) can overlap response work with one pool reset per event loop. The driver keeps the connection unavailable until reset completes. Failures, transactions and single-slot pools keep synchronous cleanup.
+
+## Transaction preparation (#1444)
+
+Startup prepares push_tokens alongside other transaction targets. It was already in the restricted runtime collection list. This changes neither the collection set nor grants.
+
 ## Revision history
 
 | Date | Version | Change |

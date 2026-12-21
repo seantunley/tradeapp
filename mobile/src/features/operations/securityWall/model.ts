@@ -151,12 +151,8 @@ export function number(n?: number | null) {
 export function clock(at: number, seconds = true) {
   return new Date((at + 7200) * 1000).toISOString().slice(11, seconds ? 19 : 16);
 }
-export const dateLabel = (s: number) =>
-  new Date((s + 7200) * 1000).toLocaleDateString("en-ZA", {
-    timeZone: "UTC",
-    day: "2-digit",
-    month: "short",
-  });
+const dayFormat = new Intl.DateTimeFormat("en-ZA", { timeZone: "UTC", day: "2-digit", month: "short" });
+export const dateLabel = (s: number) => dayFormat.format(new Date((s + 7200) * 1000));
 export const sourceStatus = (ds: Dataset, k: EdgeFeed) => ds.edge[k]?.status ?? ds.edge.status;
 export const usable = (ds: Dataset, k: EdgeFeed) => ["limited", "sampled"].includes(sourceStatus(ds, k));
 export function edgeTotal(ds: Dataset, feed: EdgeFeed, keys?: string[]) {
@@ -208,16 +204,22 @@ export function linked(a: Reading, b: Reading) {
   return !!((a.account && a.account === b.account) || (a.case && a.case === b.case));
 }
 export function priority(rows: Reading[]) {
-  const settled = new Set(rows.filter((r) => r.kind === "ack" || r.kind === "closed").map((r) => r.case));
-  const open = rows.filter((r) => !r.case || !settled.has(r.case));
-  const latest = (fn: (r: Reading) => boolean) => open.slice().reverse().find(fn);
-  return (
-    latest((r) => r.severity === "critical") ??
-    latest((r) => r.severity === "high") ??
-    latest((r) => r.kind === "after") ??
-    latest((r) => r.feed === "findings") ??
-    latest((r) => r.kind === "ddos" || r.kind === "lock" || r.kind === "breadth" || r.kind === "dropped")
-  );
+  // Resolve the entire snapshot first, including actions at the same timestamp.
+  const settled = new Set<string>();
+  for (const r of rows)
+    if (r.case && (r.kind === "ack" || r.kind === "closed")) settled.add(r.case);
+  // Newest first. Keep only the first match in each tier.
+  let high: Reading | undefined, after: Reading | undefined, finding: Reading | undefined, alert: Reading | undefined;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.case && settled.has(r.case)) continue;
+    if (r.severity === "critical") return r;
+    if (r.severity === "high") high ??= r;
+    else if (r.kind === "after") after ??= r;
+    else if (r.feed === "findings") finding ??= r;
+    else if (r.kind === "ddos" || r.kind === "lock" || r.kind === "breadth" || r.kind === "dropped") alert ??= r;
+  }
+  return high ?? after ?? finding ?? alert;
 }
 export function accounts(rows: Reading[]) {
   const groups = new Map<string, Reading[]>();
@@ -340,6 +342,51 @@ export function recordsAt(rows: Reading[], at: number) {
     else h = mid;
   }
   return l - 1;
+}
+
+// Replay is sorted by time. Index references once per snapshot, then seek to
+// the end of a timestamp (including all simultaneous events) by binary search.
+function addEvent(index: Map<string, Reading[]>, key: string, row: Reading) {
+  const group = index.get(key);
+  if (group) group.push(row);
+  else index.set(key, [row]);
+}
+
+export function relatedEvents(all: Reading[]) {
+  const byAccount = new Map<string, Reading[]>(), byCase = new Map<string, Reading[]>();
+  const both = new Map<string, Map<string, Reading[]>>();
+  for (const r of all) {
+    if (r.account) addEvent(byAccount, r.account, r);
+    if (r.case) addEvent(byCase, r.case, r);
+    if (r.account && r.case) {
+      let cases = both.get(r.account);
+      if (!cases) { cases = new Map(); both.set(r.account, cases); }
+      addEvent(cases, r.case, r);
+    }
+  }
+  return (active: Reading, at: number) => {
+    const count = (rows?: Reading[]) => rows ? recordsAt(rows, at) + 1 : 0;
+    const account = active.account, id = active.case;
+    return (account ? count(byAccount.get(account)) : 0) + (id ? count(byCase.get(id)) : 0)
+      - (account && id ? count(both.get(account)?.get(id)) : 0);
+  };
+}
+
+export function replaySummary(list: Reading[]) {
+  const kinds = new Map<string, Reading[]>(), firstResolution = new Map<string, Reading>();
+  for (const r of list) {
+    addEvent(kinds, r.kind, r);
+    if (r.case && (r.kind === "ack" || r.kind === "closed") && !firstResolution.has(r.case)) {
+      firstResolution.set(r.case, r);
+    }
+  }
+  return {
+    count: (kind: string, at: number) => recordsAt(kinds.get(kind) ?? [], at) + 1,
+    resolution(id: string, at: number) {
+      const row = firstResolution.get(id);
+      return row && row.at <= at ? row : null;
+    },
+  };
 }
 
 export function publicView(data: Dataset): Dataset {

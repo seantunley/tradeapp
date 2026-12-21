@@ -121,14 +121,19 @@ export type Inputs = {
   busy: boolean;
   requestDB: boolean;
 };
+export function wallDeadlines({ at, manual, db, edge }: Inputs) {
+  const expires = (stamp: number | null, limit: number) =>
+    stamp == null ? null : stamp + (manual ? 300000 : limit);
+  return { main: expires(at, 30000), db: expires(db.receivedAt, 95000), edge: expires(edge.receivedAt, 95000) };
+}
 export function buildWall(input: Inputs, now: number) {
-  const { frame: f, at, held, manual, db, edge, th } = input;
-  const expired = (stamp: number | null, limit: number) =>
-    stamp != null && now - stamp > (manual ? 300000 : limit);
-  const stale = f.phase === "stale" || f.phase === "unreachable" || expired(at, 30000);
+  const { frame: f, held, manual, db, edge, th } = input;
+  const deadlines = wallDeadlines(input);
+  const expired = (deadline: number | null) => deadline != null && now > deadline;
+  const stale = f.phase === "stale" || f.phase === "unreachable" || expired(deadlines.main);
   const live = !held && !stale && f.phase === "live";
-  const dbOld = db.failing || expired(db.receivedAt, 95000);
-  const edgeOld = edge.failing || expired(edge.receivedAt, 95000);
+  const dbOld = db.failing || expired(deadlines.db);
+  const edgeOld = edge.failing || expired(deadlines.edge);
   const t = f.topology,
     nodes = t?.nodes ?? [],
     flows = t?.flows ?? [],

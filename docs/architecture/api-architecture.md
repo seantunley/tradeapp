@@ -307,7 +307,7 @@ The offer read and car lookup share a read-only repeatable-read transaction. Onl
 [mobile/src/api.ts](../../mobile/src/api.ts) defines BASE_URL from EXPO_PUBLIC_BACKEND_URL; callers supply /api paths. withSession attaches either the stored bearer or a cookie reference with credentials:include. JSON Content-Type default; FormData uses browser/native-generated boundary. apiFetch captures authGeneration, snapshots acting dealership (record dealership override for writes from all), checks generation before and after asynchronous token read; throws SessionChanged (status 0, cancelled true) rather than sending under a different session. It does not globally prevent every late successful UI response: screen hooks must apply generation/scope fences. 401 only ends the current generation's signed-in session, excluding login. Successful response parsed via text then JSON, otherwise {raw}; errors carry status and data. Network failure except AbortError and HTTP >=500 reported without body/query; error-report fetch bypasses apiFetch to prevent recursion. Reports from a previous session are retried without that session and with credentials:omit. Binary PDF helper uses fetch/blob or native file cache/share sheet rather than JSON helper.
 
 A session is renewed while the person works (#714). [SessionKeeper.tsx](../../mobile/src/features/session/SessionKeeper.tsx)
-has the idle limit from the user object (`session_window`, sent by sign-in and `GET /api/auth/me`), reads
+has the idle limit from the user object (`session_window`, sent by sign-in and `GET /api/auth/me`), uses the startup clock or falls back to
 `GET /api/auth/session` for the server's end time and calls `POST /api/auth/renew` at most about once a minute. Requests carry
 `X-Session-Family`, the sign-in their screen belongs to. The server answers 409 when the stored token now belongs to another
 sign-in, and the page reloads. Sign-in changes go one at a time and stop after 20 s. A token is stored only if the one it
@@ -1032,9 +1032,41 @@ Give Cover accepts `window` from 1 through 60 and nonnegative `start`. For paged
 
 A signed-in comparison can return `local_observation` and `older_observation` with the original `fetched_at` timestamp. A local hit still runs private matching. Missing results use shared dispatch. A failed database read can only consult existing shared status. Status polling never initiates a new request. An operator may inspect process counts and the active index state through endpoint timings.
 
+## Read and display performance (#1444)
+
+Admin queue counts, first-page evaluations and selected cover lists use a single ordered text query for ordinary dates and IDs. The cursor falls back to the general sorter for unusual types, offset pages or incomplete candidate checks. Existing scope filters and response shapes still apply.
+
+Standard vehicle photo requests read access fields and the six display descriptors in one statement. Access and regional checks still precede a response, including a conditional 304.
+
+Sign-in keeps the final dealership read and successful attempt clearance on the same database connection. They remain separate statements after token issuance. Refusal skips clearance of prior failures.
+
+## Outcome report compatibility (#1444)
+
+GET /api/stats/deal-outcomes/list accepts the dealer list thumbs=v1 extension on Accept. The server checks current access before matching fingerprints and returning a null front_photo with a known thumbnail_key. A legacy or malformed offer receives inline images.
+
+## Opening vehicle images (#1444)
+
+After checking the car, the media endpoint reads the display descriptors and submitter pictures together. It signs only the positions allowed for the viewer. The original download path stays separate. No HTTP response fields change.
+
+## Sign-in and session restore (#1444)
+
+`split=1` requests paired credentials. Native saves the refresh proof in secure storage and keeps access in memory. Cookie clients select the pair using `web2:`. `POST /api/auth/access?startup=1` returns access, user and `session_info` without sliding expiry. `GET /api/auth/devices` pages over the caller’s active sessions. `DELETE /api/auth/devices/{device_id}` signs out another session owned by the caller after step-up. See [device routes](../../backend/routes/devices.py).
+
+## Give Cover pagination (#1444)
+
+The [list endpoints](../../backend/routes/cover.py) retain the existing offsets, filters, totals and ordering. For Waiting, nearby offsets can share a range of ordered keys including enough lookahead for an unaligned window. The response still contains at most the requested number of cards. An ambiguous vehicle or one that became unavailable can shorten the returned page. Continue using next_start. Saved uses the same membership rules for both selection and card assembly.
+
+A dealer can request gallery=1 with light=1 on [vehicle detail](../../backend/routes/submissions.py). A successful response may contain a separate media object with authorised display links. Its absence requires the existing media request. An empty media object clears earlier images. Original files and a covering agent’s restricted view still follow their dedicated access paths.
+
+When the gallery manifest contains inspection audio, the owner still receives only the existing recording summaries. Only a checked manifest with no recording field can skip the separate lookup. The [bounded cover pages](../../backend/routes/cover.py) use direct JSON encoding after the card allowlist. Legacy types and specially excluded keys keep the framework encoder.
+
 ## Ownership service hours (#1449, in review)
 
 GET /api/operations/ownership returns the current calendar, revision and queue metrics to admins. PATCH requires a security operator, recent authentication and an edit reason. A stale revision returns 409. Dealer status responses may include `ownership_stage`, `ownership_resumes_at` and `ownership_next_check_at`. Consumers should tolerate absent fields on older reports. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Change subscriptions (#1444)
+
+A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
 
 ## Revision history
 

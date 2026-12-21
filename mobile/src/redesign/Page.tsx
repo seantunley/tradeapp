@@ -4,7 +4,7 @@
  * its lists scroll inside their own bordered block. PageControls can scroll independently on short windows.
  */
 import React from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
+import { FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
@@ -37,6 +37,23 @@ export function Page({ children, fit, head = true, style, testID, onEnd }: PageP
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+/** One scroll owner for the phone header, filters, vehicle cards and pager.
+ * Keep variable-height cards and their images near the viewport. A full data
+ * page still drives the totals, actions, filters and export. */
+export function PhoneListPage<T>({ testID, data, rowKey, renderRow, header, empty, footer, gap = 14 }: {
+  testID: string; data: T[]; rowKey: (item: T) => string; renderRow: (item: T) => React.ReactNode;
+  header: React.ReactNode; empty: React.ReactNode; footer?: React.ReactNode; gap?: number;
+}) {
+  return <SafeAreaView edges={["top"]} style={s.phoneFrame}>
+    <FlatList testID={testID} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}
+      data={data} keyExtractor={rowKey} initialNumToRender={6} maxToRenderPerBatch={5} windowSize={5}
+      ListHeaderComponent={<><PhoneHead /><View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: gap, gap }}>{header}</View></>}
+      renderItem={({ item, index }) => <View style={{ paddingHorizontal: 16, paddingTop: index ? 10 : 0 }}>{renderRow(item)}</View>}
+      ListEmptyComponent={<View style={{ paddingHorizontal: 16 }}>{empty}</View>}
+      ListFooterComponent={footer ? <View style={{ paddingHorizontal: 16, paddingTop: gap }}>{footer}</View> : null} />
+  </SafeAreaView>;
 }
 
 /** Keep the controls reachable while reserving the rest of a short desktop window for its table or feed. */
