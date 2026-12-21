@@ -942,6 +942,129 @@ def _needs_recon(items) -> bool:
                                            for it in items)
 
 
+async def media_snapshot(sub_id, submitter_id, *, car_fields, user_fields, picture_fields,
+                         dealership_id=None, dealership_fields=()):
+    """Read descriptors and legacy fields for one already authorised car.
+    Do not fetch originals here. A PDF recheck always takes its own snapshot.
+    """
+    import docstore
+
+    reads, projections, names = [], [], []
+
+    def add(name, collection, identity, fields):
+        if identity:
+            names.append(name)
+            reads.append((collection, {"id": identity}))
+            projections.append({"_id": 0, **dict.fromkeys(fields, 1)})
+
+    add("car", MEDIA, sub_id, car_fields)
+    add("submitter", "users", submitter_id, user_fields)
+    add("pictures", USER_MEDIA, submitter_id, picture_fields)
+    add("dealership", "dealerships", dealership_id, dealership_fields)
+    parts = await docstore.read_together(db, reads, projections=projections)
+    return {name: part[0] for name, part in zip(names, parts) if part}
+
+
+class GalleryAccess:
+    """A dealer's own gallery, projected in the session statement. No bytes or grants.
+
+    Read the first vehicle by ID before restricting by dealership. Only that vehicle's
+    submitter can supply the picture descriptors. An ambiguous ID, inline value, legacy
+    entry or lossless-only row leaves the ordinary authorised read to handle it.
+    """
+
+    tables = ("submissions", MEDIA, USER_MEDIA)
+
+    def __init__(self, sub_id: str):
+        self.sub_id = sub_id
+        self.rows = None
+        self.no_recordings = False
+
+    def columns(self, where) -> str:
+        import docstore
+
+        match = where.filter({"id": self.sub_id})
+        if not match:
+            return ""
+        fields = ("id", "dealership_id", "dealer_id", "submitted_by_user_id")
+        car = docstore._trim_sql("doc", docstore._proj_tree(fields), where.args)
+        raw_car, raw_media, raw_pics, raw_user = (
+            docstore._read_whole_sql(db[table]._flags_tbl, where.args) for table in (*self.tables, "users"))
+        person = """(doc @> jsonb_build_object('id', c.uid)
+                     OR doc @> jsonb_build_object('id', jsonb_build_array(c.uid)))"""
+        # A missing pictures row is normal. False distinguishes an unsafe row from missing.
+        return f"""
+            , (SELECT jsonb_build_object('vehicle', c.vehicle,
+                'moved', (SELECT NOT ({raw_user}) AND doc->'id' = c.uid
+                            AND coalesce(doc->>'profile_pic', '') = '' AND coalesce(doc->>'cover_photo', '') = ''
+                          FROM {db.users._tbl} WHERE {person} ORDER BY seq + 0 LIMIT 1),
+                'pictures', (SELECT CASE WHEN {raw_pics} OR doc->'id' <> c.uid THEN 'false'::jsonb
+                             ELSE jsonb_build_object(
+                                'profile_pic', CASE WHEN doc->>'profile_pic' IS NOT NULL
+                                    THEN coalesce(doc #> '{{profile_pic,display}}', 'false'::jsonb) END,
+                                'cover_photo', CASE WHEN doc->>'cover_photo' IS NOT NULL
+                                    THEN coalesce(doc #> '{{cover_photo,display}}', 'false'::jsonb) END) END
+                             FROM {db[USER_MEDIA]._tbl} WHERE {person} ORDER BY seq + 0 LIMIT 1),
+                'media', (SELECT CASE WHEN NOT ({raw_media}) AND jsonb_typeof(doc #> '{{photos,slots}}') = 'object'
+                            THEN jsonb_build_object('id', doc->'id', 'no_recordings', NOT (doc ? 'recordings'),
+                              'slots', (SELECT jsonb_object_agg(key, value->'display')
+                                        FROM jsonb_each(doc #> '{{photos,slots}}')),
+                              'disc', CASE WHEN doc->>'license_disk_photo' IS NOT NULL
+                                  THEN coalesce(doc #> '{{license_disk_photo,display}}', 'false'::jsonb) END) END
+                          FROM {db[MEDIA]._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1))::text
+               FROM (SELECT CASE WHEN NOT ({raw_car}) AND NOT (doc ?| ARRAY['photos','license_disk_photo'])
+                                 THEN {car} END AS vehicle,
+                            CASE WHEN doc->>'submitted_by_user_id' <> '' THEN doc->'submitted_by_user_id'
+                                 ELSE doc->'dealer_id' END AS uid
+                     FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) c
+               WHERE u.role = 'dealer' AND jsonb_typeof(u.did) = 'string' AND c.vehicle->'dealership_id' = u.did
+                 AND jsonb_typeof(c.uid) = 'string') AS gallery"""
+
+    def collect(self, row):
+        import docstore
+
+        if not row["gallery"]:
+            return
+        data = docstore._load(row["gallery"])
+        sub, media, pics = data["vehicle"], data["media"], data["pictures"]
+        if not data["moved"] or pics is False or not media or sub.get("id") != self.sub_id or media["id"] != self.sub_id:
+            return
+        if not isinstance(sub.get("submitted_by_user_id") or sub.get("dealer_id"), str):
+            return
+        slots = media["slots"] or {}
+        # A damaged or legacy entry must not break opening the car or mint
+        # a grant for a path assembled from an arbitrary manifest string.
+        def display(d):
+            return (isinstance(d, dict) and isinstance(d.get("key"), str)
+                    and re.fullmatch(r"display/[0-9a-f]{16,64}", d["key"])
+                    and all(k in d and (d[k] is None or type(d[k]) is int) for k in ("w", "h")))
+
+        if not slots or not all(display(d) for d in slots.values()):
+            return
+        if any(d is not None and not display(d) for d in (media["disc"], *(pics or {}).values())):
+            return
+        car = {"photos": {"slots": {k: {"display": d} for k, d in slots.items()}}}
+        if media["disc"]:
+            car["license_disk_photo"] = {"display": media["disc"]}
+        pictures = {k: {"display": d} for k, d in (pics or {}).items() if d}
+        self.no_recordings = media.get("no_recordings") is True
+        self.rows = sub, {"car": car, "pictures": pictures}
+
+
+async def vehicle_links(sub_id, submitter_id, sign, *, agent, rows=None):
+    """Apply the same slot restrictions as links() before signing any path."""
+    from core import user_photos
+
+    fields = user_photos.FIELDS
+    if rows is None or agent:
+        rows = await media_snapshot(sub_id, submitter_id,
+                                    car_fields=_cover_fields(urls=True) if agent else FIELDS,
+                                    user_fields=fields, picture_fields=fields)
+    car = _display_links(sub_id, rows.get("car"), sign, ("photos",) if agent else FIELDS, agent)
+    linked = user_photos._picture_links(rows.get("pictures", {}), submitter_id, sub_id, sign, fields, agent)
+    return car or {}, linked, rows.get("submitter", {})
+
+
 async def cover_media(sub: dict, sign) -> tuple:
     """One fresh manifest for the authorised Give Cover detail. Apply the existing allowlist and line bindings."""
     inline = "photos" in sub
@@ -999,7 +1122,7 @@ class _LegacyPhoto(Exception):
     """Use the full record-first rebuild for mixed, ambiguous or old media."""
 
 
-async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
+async def pdf_inputs(sub: dict, submitter_id=None, submitter=None, *, manifests: Optional[tuple[dict, dict]] = None) -> tuple:
     """Owner PDFs only. Return the two fingerprint inputs and an async loader for those exact originals.
 
     A moved photo is fully specified by its content key and its original data URL prefix. Bind each occurrence
@@ -1031,7 +1154,7 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
         if any(sub.get(f) is not None for f in FIELDS) or submitter.get("profile_pic") is not None \
                 or any(recon_photos(items)):
             raise _LegacyPhoto
-        doc = await _manifest(sub["id"], (*FIELDS, RECON)) or {}
+        doc = manifests[0] if manifests is not None else await _manifest(sub["id"], (*FIELDS, RECON)) or {}
         car, person = dict(sub), dict(submitter)
         if "photos" in doc and "photos" not in car:
             if _photos_field(doc["photos"]):
@@ -1053,7 +1176,8 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
             photos = recon_photos(lines)
             car[RECON] = [{**it, **photos[i]} if i in bound else it for i, it in enumerate(items)]
         if submitter and "profile_pic" not in submitter:
-            pic = await db[USER_MEDIA].find_one({"id": submitter_id}, {"_id": 0, "profile_pic": 1})
+            pic = manifests[1] if manifests is not None else await db[USER_MEDIA].find_one(
+                {"id": submitter_id}, {"_id": 0, "profile_pic": 1})
             if pic and pic.get("profile_pic"):
                 if not isinstance(pic["profile_pic"], dict) or "original" not in pic["profile_pic"]:
                     raise _LegacyPhoto
@@ -1181,15 +1305,88 @@ def _recon_uncovered(rec: dict, manifest: dict) -> bool:
     items = rec.get(RECON) if isinstance(rec.get(RECON), list) else []
     lines = ((manifest or {}).get(RECON) or {}).get("lines") or []
     return bool(_bare_lines(items, lines)) or _unbound_lines(items, lines)
+
+
+class PhotoAccess:
+    """One request's vehicle and public-slot metadata, never a permission or cached on a user.
+
+    A normal display request can take both from the same statement as the live session.
+    Keep raw-only records and legacy shapes on the ordinary post-authentication read.
+    """
+
+    tables = ("submissions", MEDIA)
+    fields = ("id", "dealership_id", "dealer_id", "status", "retracted", "deleted_at")
+
+    def __init__(self, sub_id: str, digest: str):
+        self.sub_id = sub_id
+        self.digest = digest
+        self.rows = None
+
+    def columns(self, where) -> str:
+        import docstore
+        from core.cover_view import PHOTO_SLOTS
+
+        match = where.filter({"id": self.sub_id})
+        if not match:
+            return ""
+        car = docstore._trim_sql("doc", docstore._proj_tree(self.fields), where.args)
+        raw_car = docstore._read_whole_sql(db.submissions._flags_tbl, where.args)
+        raw_media = docstore._read_whole_sql(db[MEDIA]._flags_tbl, where.args)
+        where.args.extend((list(PHOTO_SLOTS), f"display/{self.digest}"))
+        n = len(where.args)
+        # Project just the requested WebP from the first matching manifest. Never skip
+        # past a raw-only row or a replacement to an older copy that still has this key.
+        return f"""
+            , (SELECT CASE WHEN NOT ({raw_car}) THEN {car}::text END
+               FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) AS vehicle
+            , (SELECT CASE WHEN NOT ({raw_media}) AND jsonb_typeof(doc #> '{{photos,slots}}') = 'object'
+                    THEN (SELECT jsonb_build_object('id', doc->'id', 'photos', jsonb_build_object('slots',
+                              jsonb_build_object(slot.key, jsonb_build_object('display', jsonb_build_object(
+                                  'key', slot.value #> '{{display,key}}', 'type', slot.value #> '{{display,type}}')))))::text
+                          FROM jsonb_each(doc #> '{{photos,slots}}') slot
+                          WHERE slot.key = ANY(${n - 1}::text[])
+                            AND slot.value #> '{{display,key}}' = to_jsonb(${n}::text)
+                            AND slot.value #> '{{display,type}}' = '"image/webp"'::jsonb LIMIT 1) END
+               FROM {db[MEDIA]._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) AS manifest"""
+
+    def collect(self, row):
+        import docstore
+
+        if row["vehicle"] and row["manifest"]:
+            car, manifest = docstore._load(row["vehicle"]), docstore._load(row["manifest"])
+            if car.get("id") == manifest.get("id") == self.sub_id:
+                self.rows = car, manifest
+
+
+async def photo_access_rows(sub_id: str, digest: str, access: Optional[PhotoAccess]) -> tuple[Optional[dict], Optional[dict]]:
+    """One snapshot for vehicle access fields and the six shareable display descriptors.
+    The caller must authorise the vehicle before using a descriptor, even for a 304.
+    Private positions, disc, panel and recon lookups stay on their own authorised paths.
+    """
+    import docstore
+
+    if access and access.sub_id == sub_id and access.digest == digest and access.rows:
+        return access.rows
+    fields = dict.fromkeys((*PhotoAccess.fields, "panel_photo_ids"), 1)
+    cars, manifests = await docstore.read_together(
+        db, [("submissions", {"id": sub_id}), (MEDIA, {"id": sub_id})],
+        projections=[{"_id": 0, **fields}, {"_id": 0, **dict.fromkeys(_cover_fields(), 1)}])
+    return (cars[0] if cars else None, manifests[0] if manifests else None)
+
+
 async def display_ref(sub_id: str, digest: str, agent: bool = False, *, panel_photos: bool = False) -> Optional[dict]:
     """{"key", "field"} of the display copy `digest` if this submission's manifest names it (for a cover agent: one
     of the six slots' WebP copies, never the disc), else None. Reads only the small manifest, so a browser's
     revalidation is answered without reading the photo."""
-    from core.cover_view import PHOTO_SLOTS
-    key = f"display/{digest}"
     fields = ("photos",) if agent else (PANEL_PHOTOS,) if panel_photos else FIELDS
     projection = _cover_fields() if agent else fields
-    for f, slot, e in _slots(await _manifest(sub_id, projection), fields):
+    return match_display(await _manifest(sub_id, projection), digest, fields, agent=agent)
+
+
+def match_display(manifest: Optional[dict], digest: str, fields: tuple, *, agent: bool) -> Optional[dict]:
+    from core.cover_view import PHOTO_SLOTS
+    key = f"display/{digest}"
+    for f, slot, e in _slots(manifest, fields):
         if e.get("display", {}).get("key") != key:
             continue
         if agent and (slot not in PHOTO_SLOTS or e["display"]["type"] != "image/webp"):

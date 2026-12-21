@@ -150,3 +150,19 @@ it("starts new reads after a write or manual refresh and rejects late responses 
   for (const stale of [before, after, forced]) await expect(stale).rejects.toMatchObject({ name: "AbortError" });
   expect((await otherDealer).submissions).toEqual([{ id: 3 }]);
 });
+
+it("reuses an authorised image as a car changes outcome, retaining fresh fields and all buckets", async () => {
+  const path = "/api/stats/deal-outcomes/list";
+  const report = () => readDealerList(path + "?snapshot=1", "front_photo", new AbortController().signal);
+  const initial = readDealerList(path, "front_photo", new AbortController().signal);
+  mockRequests[0].answer({ pending: [{ id: "car", thumbnail_key: key, front_photo: image }], deal_done: [], no_deal: [] });
+  await initial;
+  const moved = report();
+  expect(mockRequests[1].accept).toBe(prefix + "." + key);
+  mockRequests[1].answer({ pending: [], deal_done: [{ id: "car", thumbnail_key: key, front_photo: null, sold: true }], no_deal: [] });
+  expect(await moved).toEqual({ pending: [], deal_done: [{ id: "car", front_photo: image, sold: true }], no_deal: [] });
+  const switched = report();
+  bumpAuthGeneration();
+  mockRequests[2].answer({ pending: [], deal_done: [], no_deal: [] });
+  await expect(switched).rejects.toMatchObject({ name: "AbortError" });
+});

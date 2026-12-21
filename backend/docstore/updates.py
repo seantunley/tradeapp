@@ -149,27 +149,36 @@ def _exclude(v: Any, tree: dict) -> Any:
 
 
 def _project(doc: dict, projection: Any) -> dict:
+    return _project_many([doc], projection)[0]
+
+
+def _project_many(docs: list[dict], projection: Any) -> list[dict]:
+    """Build one projection tree per result set, never shared across requests."""
+    if not docs:
+        return docs
     if projection is None:
-        return doc
+        return docs
     if isinstance(projection, (list, tuple)):
         projection = {k: 1 for k in projection}
     if not projection:
-        return doc
+        return docs
     keep_id = bool(projection.get("_id", 1))
     fields = {k: v for k, v in projection.items() if k != "_id"}
     if any(isinstance(v, dict) for v in fields.values()):
         raise NotImplementedError("docstore: projection operators ($slice, $elemMatch) are not supported")
     if not fields:
-        return doc if keep_id else {k: v for k, v in doc.items() if k != "_id"}
+        return docs if keep_id else [{k: v for k, v in doc.items() if k != "_id"} for doc in docs]
     if any(bool(v) for v in fields.values()):
         tree = _proj_tree(fields)
         if keep_id:
             tree["_id"] = True
-        return _include(doc, tree)
+        if all(v is True for v in tree.values()):
+            return [{k: v for k, v in doc.items() if k in tree} for doc in docs]
+        return [_include(doc, tree) for doc in docs]
     tree = _proj_tree(fields)
     if not keep_id:
         tree["_id"] = True
-    return _exclude(doc, tree)
+    return [_exclude(doc, tree) for doc in docs]
 
 
 def _norm_sort(key_or_list: Any, direction: Any = None) -> list[tuple[str, int]]:

@@ -23,17 +23,16 @@ class TestConcurrentSessionReads(IsolatedAsyncioTestCase):
 
         self.table = SimpleNamespace(find_one=lookup)
         changes = patch.multiple(session_family, db=SimpleNamespace(session_families=self.table),
-                                 _live={}, _now=lambda: self.now)
+                                 _readers={}, _now=lambda: self.now)
         changes.start()
         self.addCleanup(changes.stop)
 
     async def check(self, fresh=False, user="u"):
         await self.family.check_live("f", user, "expired", fresh=fresh)
 
-    async def test_cold_burst_then_expiry_and_independent_writes(self):
+    async def test_new_bursts_always_ask_again_and_writes_are_independent(self):
         await asyncio.gather(*(self.check() for _ in range(12)))
         self.assertEqual(self.calls, 1)
-        self.now += self.family.LIVE_CACHE_S
         await asyncio.gather(*(self.check() for _ in range(4)))
         self.assertEqual(self.calls, 2)
         await asyncio.gather(self.check(True), self.check(True))
@@ -42,7 +41,7 @@ class TestConcurrentSessionReads(IsolatedAsyncioTestCase):
             await self.check(user="different")
         self.assertEqual(self.calls, 5)
 
-    async def test_transaction_rechecks_and_idle_deadline_are_independent_of_cached_reads(self):
+    async def test_transaction_rechecks_and_idle_deadline_are_independent_of_prior_reads(self):
         await self.check()
         token = self.family.docstore._TX_CONN.set(object())
         try:
@@ -56,7 +55,7 @@ class TestConcurrentSessionReads(IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException):
             await self.check()
 
-    async def test_local_invalidation_during_read_cannot_repopulate_cache(self):
+    async def test_remote_invalidation_during_read_cannot_repopulate_cache(self):
         started, release = asyncio.Event(), asyncio.Event()
 
         async def delayed(*args):
@@ -70,12 +69,11 @@ class TestConcurrentSessionReads(IsolatedAsyncioTestCase):
         await started.wait()
         following = asyncio.create_task(self.check())
         self.row["revoked_at"] = self.now
-        self.family._forget("f")
         release.set()
         await prior
         with self.assertRaises(HTTPException):
             await following
-        self.assertNotIn("f", self.family._live)
+        self.assertFalse(self.family._readers)
 
     async def test_cancelled_request_releases_waiting_reader(self):
         started = asyncio.Event()

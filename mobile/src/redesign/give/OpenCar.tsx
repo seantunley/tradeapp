@@ -133,7 +133,7 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
   const largeIndex = priorLarge ? uris.indexOf(priorLarge) : -1;
   const caption = (state: StageState) => (state === "loading" ? `Loading ${cur.label}…` : `${at + 1} of ${list.length} · ${cur.label}`);
   const arrow = (dir: -1 | 1, style?: React.ComponentProps<typeof Pressable>["style"]) => (
-    <Pressable onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
+    <Pressable onPressIn={() => setAhead(dir)} onHoverIn={() => setAhead(dir)} onPress={() => nav(dir)} accessibilityRole="button" accessibilityLabel={dir < 0 ? "Previous photo" : "Next photo"} style={style}>
       <NavIcon name={dir < 0 ? "back" : "chevron"} size={18} color={C.white} />
     </Pressable>
   );
@@ -152,7 +152,15 @@ export function Gallery({ sub, photos, selection, title, height, aspectRatio = 2
           s.thumb, preview && s.previewThumb, preview?.arrowsOnPhoto && s.detailThumb,
           index === at && (preview ? s.previewThumbOn : s.thumbOn), hovered && { opacity: 1 },
         ]}>
-        <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "cover" : "contain"} onLoad={event => learn(p.uri, event?.nativeEvent?.source?.width, event?.nativeEvent?.source?.height)} />
+        {Platform.OS === "web" && typeof document !== "undefined" ? (
+          <img src={p.uri} alt="" draggable={false} fetchPriority="low"
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none",
+              objectFit: preview?.arrowsOnPhoto ? "cover" : "contain" }}
+            onLoad={event => learn(p.uri, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} />
+        ) : (
+          <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} resizeMode={preview?.arrowsOnPhoto ? "cover" : "contain"}
+            onLoad={event => learn(p.uri, event?.nativeEvent?.source?.width, event?.nativeEvent?.source?.height)} />
+        )}
       </Pressable>
     );
   });

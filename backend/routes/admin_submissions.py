@@ -250,7 +250,7 @@ async def _admin_bucket_snapshot(fields):
     state_counts = dict.fromkeys(QUEUE_STATES, 0)
     reasons = dict.fromkeys(ATTENTION_REASONS, 0)
     rows = await db.submissions.find({}, fields).sort(
-        [("created_at", -1), ("id", 1)]).limit(ADMIN_QUEUE_CAP + 1).to_list(ADMIN_QUEUE_CAP + 1)
+        [("created_at", -1), ("id", 1)]).limit(ADMIN_QUEUE_CAP + 1).to_text_page()
     truncated = len(rows) > ADMIN_QUEUE_CAP
     rows = rows[:ADMIN_QUEUE_CAP]
     for sub in rows:

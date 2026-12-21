@@ -21,6 +21,7 @@ from pdf_valuation import _build_valuation_pdf
 from core import business_events, photo_store
 from core.auth import get_current_user, get_user_flexible
 from core.config import logger
+from core.read_pair import read_pair
 from core.db import db
 from core.cover_certificates import certificate_for
 from core.deals import compute_bucket
@@ -109,32 +110,40 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
     # on page 1 so the dealer knows they're looking at a snapshot.
     expired = compute_bucket(sub) == "archived"
 
-    reports = await db.report_orders.find(
-        {"submission_id": sub_id}, {"_id": 0}
-    ).sort("ordered_at", 1).to_list(50)
+    async def orders():
+        return await db.report_orders.find(
+            {"submission_id": sub_id}, {"_id": 0}
+        ).sort("ordered_at", 1).to_list(50)
 
-    if edition == "dealer-file":
-        cover_offers = await _dealer_file_covers(sub_id)
-    elif edition is None:
+    async def offers():
+        if edition == "dealer-file":
+            return await _dealer_file_covers(sub_id)
         # The historic report's version follows changes in the cover book, even though it prints no covers.
-        cover_offers = await db.cover_offers.find(
+        return await db.cover_offers.find(
             {"submission_id": sub_id, "declined": {"$ne": True}, "status": {"$ne": "declined"}},
             {"_id": 0},
         ).sort("created_at", -1).to_list(50)
+
+    if edition in (None, "dealer-file"):
+        reports, cover_offers = await read_pair(db, orders, offers)
     else:
-        cover_offers = []
+        reports, cover_offers = await orders(), []
 
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)  # never print an AI result whose inputs changed since it was made
     # The submitter's and dealership's details the PDF prints (pdf_valuation/vehicle.py), read once: the fingerprint
     # and the builder get the same records, so a stored copy always matches its fingerprint.
     submitter_id = sub.get("submitted_by_user_id") or sub.get("dealer_id")
-    submitter = submitter_id and await db.users.find_one(
-        {"id": submitter_id}, {"_id": 0, "email": 1, "dealer_info": 1, "profile_pic": 1, "role": 1})
-    dealership = sub.get("dealership_id") and await db.dealerships.find_one(
-        {"id": sub["dealership_id"]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1, "company_reg_no": 1, "phone": 1, "email": 1})
-    submitter, dealership = submitter or {}, dealership or {}
-    inputs, person, originals = await photo_store.pdf_inputs(sub, submitter_id, submitter)
+    # One fresh snapshot per prepare, including the final recheck. Never carry
+    # descriptors or a submitter across requests or reuse the first snapshot.
+    rows = await photo_store.media_snapshot(
+        sub_id, submitter_id, car_fields=(*photo_store.FIELDS, photo_store.RECON),
+        user_fields=("email", "dealer_info", "profile_pic", "role"), picture_fields=("profile_pic",),
+        dealership_id=sub.get("dealership_id"),
+        dealership_fields=("name", "address", "vat_no", "company_reg_no", "phone", "email"))
+    dealership = rows.get("dealership", {})
+    inputs, person, originals = await photo_store.pdf_inputs(
+        sub, submitter_id, rows.get("submitter"), manifests=(rows.get("car", {}), rows.get("pictures", {})))
     fp = await check_pool.run(_compute_valuation_pdf_etag, inputs, reports, cover_offers,
                                  expired=expired, submitter=person, dealership=dealership)
     if edition:

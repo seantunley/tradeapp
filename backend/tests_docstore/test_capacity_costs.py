@@ -99,7 +99,24 @@ def test_capacity_costs(monkeypatch):
             # Authenticate normally to register this exact family for the single-process poll.
             (await api.get("/api/dealer/home-analytics", headers=agent)).raise_for_status()
             local, _, counts = await measure("poll local", ["/api/changes"], samples=20)
+            # The local poll must neither wake PostgreSQL nor outlive revocation.
             assert local[0]["version"] and max(counts) == 0
+            revoked = await signed_in("ub", "b@example.com")
+            (await api.get("/api/dealer/home-analytics", headers=revoked)).raise_for_status()
+            assert (await api.get("/api/changes", headers=revoked)).json()["version"]
+            await db.session_families.update_many({"user_id": "ub"}, {"$set": {"deadline": time() + 7200}})
+            assert (await api.get("/api/changes", headers=revoked)).json()["version"]
+            with monkeypatch.context() as expired:
+                expired.setattr(session_family, "_now", lambda: time() + 3700)
+                assert (await api.get("/api/changes", headers=revoked)).json() == {"version": None}
+            with pytest.raises(RuntimeError, match="rollback"):
+                async with docstore.transaction(db):
+                    await db.session_families.update_many({"user_id": "ub"}, {"$set": {"revoked_at": time()}})
+                    raise RuntimeError("rollback")
+            assert (await api.get("/api/changes", headers=revoked)).json()["version"]
+            await db.session_families.update_many({"user_id": "ub"}, {"$set": {"revoked_at": time()}})
+            assert (await api.get("/api/changes", headers=revoked)).json() == {"version": None}
+            owner = await signed_in("ub", "b@example.com")
             monkeypatch.setenv("TRADEAPP_SCALE_REDIS_URL", os.environ["TEST_SCALE_REDIS_URL"])
             client = scale_store.redis_client()
             original = client.mget

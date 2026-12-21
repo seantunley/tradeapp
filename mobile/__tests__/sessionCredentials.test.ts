@@ -140,7 +140,7 @@ describe("shared storage, stale screens and several sign-outs (third review of P
     await Promise.all(jobs);
     expect(sentTo("/api/cars/1")[0][1].headers["X-Session-Family"]).toBe("F1");
     expect(sentTo("/api/cars")[0][1].headers["X-Session-Family"]).toBe("F1");
-    expect(sentTo("/api/auth/renew")[0][1].headers["X-Session-Family"]).toBe("F1");
+    expect(sentTo("/api/auth/renew?split=1")[0][1].headers["X-Session-Family"]).toBe("F1");
     api.setSessionFamily(null);
   });
 
@@ -350,7 +350,7 @@ test.each(["login", "mfa/verify", "mfa/enrol/confirm", "passkey/verify", "mfa/en
     const path = "/api/auth/" + step;
     const request = api.apiFetch(path, { method: "POST", body: "{}" });
     await flush();
-    const end = ["mfa/enrol/start", "renew"].includes(step) ? path : path + "?startup=1";
+    const end = ["mfa/enrol/start", "renew"].includes(step) ? path + "?split=1" : path + "?startup=1&split=1";
     expect(globalThis.fetch).toHaveBeenLastCalledWith(expect.stringMatching(end.replace("?", "\\?") + "$"), expect.anything());
     replies.shift()!(200);
     await request;

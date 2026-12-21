@@ -36,17 +36,14 @@ def _key(request: Request) -> tuple[str, str]:
 @router.post("/auth/passkey/options")
 async def passkey_sign_in_options(request: Request):
     key, ip = _key(request)
-    attempt = await login_guard.reserve(key, ip)
-    await login_guard.failed(key, ip, None, attempt)  # stays counted until a passkey sign-in from here succeeds
-    return await passkeys.authentication_options()
+    async with login_guard.reservation(key, ip, passkey=True):
+        return await passkeys.authentication_options(join_transaction=True)
 
 
 @router.post("/auth/passkey/verify")
 async def passkey_sign_in(payload: PasskeyResponse, request: Request, startup: bool = False):
     user, passkey_id = await passkeys.authenticate(payload.challenge_id, payload.credential)
-    session = await issue_session(user, "passkey", passkey_id=passkey_id, startup=startup)
-    await login_guard.clear(_key(request)[0])
-    return session
+    return await issue_session(user, "passkey", passkey_id=passkey_id, startup=startup, passkey_ip=_key(request)[1])
 
 
 @router.get("/auth/passkeys")

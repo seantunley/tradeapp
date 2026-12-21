@@ -856,9 +856,9 @@ History sends its filters to the server. The trading desk shares the next deadli
 
 ## Phone dashboard and gallery readiness (#1312)
 
-[DealerDashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) keeps the opening mark on phones until the Home lists, cover history and selected analytics settle. The scoped activity feed starts with the other reads. Its strip reuses that request and never holds up the figures. On a normal opening the first cards already contain the figures. The one-second deadline starts on mount and also bounds the wait for the dashboard's Get Cover and Give Cover buttons. A failed Home read shows its error immediately. A failed analytics read permits the labelled partial breakdown. Refresh and period changes keep the dashboard in place. Returning from the worklist shows the dashboard at once, because the mark appears only once per dealership and sign-in. Switching dealership or signing in again mounts a fresh dashboard. Desktop keeps its original behaviour.
+[DealerDashboard](../../mobile/src/redesign/home/DealerDashboard.tsx) groups the initial phone figures for up to 100 ms and opens earlier when all required figures settle. The scoped activity feed starts with the other reads. Its strip reuses that request and never holds up the figures. On a normal opening the first cards already contain the figures. The one-second deadline starts on mount and also bounds the wait for the dashboard's Get Cover and Give Cover buttons. A failed Home read shows its error immediately. A failed analytics read permits the labelled partial breakdown. Refresh and period changes keep the dashboard in place. Returning from the worklist shows the dashboard at once, because the mark appears only once per dealership and sign-in. Switching dealership or signing in again mounts a fresh dashboard. Desktop keeps its original behaviour.
 
-After one second, each available figure can appear independently. Pending phone figures display a dash and announce loading. The own-car count uses the scoped total when supplied and otherwise adds a plus sign for a partial list. It is scoped to the user, role, dealership, sign-in generation and active request. A complete period summary can supply deal counts independently. Opening details still requires the corresponding list. Failed reads never supply zeroes. [Home tests](../../mobile/__tests__/redesignHome.test.tsx) exercise the queue arriving last, delayed analytics, the time limit and a dealership switch.
+After 100 ms the first available scoped count, core lists or complete analytics snapshot can release the dashboard independently. If none arrives the one-second deadline still applies. Pending phone figures display a dash and announce loading. The own-car count uses the scoped total when supplied and otherwise adds a plus sign for a partial list. It is scoped to the user, role, dealership, sign-in generation and active request. A complete period summary can supply deal counts independently. Opening details still requires the corresponding list. Failed reads never supply zeroes. [Home tests](../../mobile/__tests__/redesignHome.test.tsx) exercise the queue arriving last, delayed analytics, the time limit and a dealership switch.
 
 On opening or stepping to another car, the phone can reuse an inline picture associated with the exact live feed row. The gallery keeps the thumbnail through early taps and then shows the last decoded image with its own number until the selection loads. Both the detail view and enlarged view show a separate loading cue after 700 ms. Moving on, closing the view, success or failure clears the cue. It starts one adjacent display copy alongside the first unless data saver or a 2G connection prevents warming. If the browser omits image dimensions the phone fits the picture inside the frame without another size request. A failed transfer still exposes the retry control.
 
@@ -896,9 +896,45 @@ The desktop Worklist overview still links to Recent activity (`/since`). Receive
 
 [History CSV](../../mobile/src/redesign/history/useHistory.ts) starts at offset zero with the same filters and order. The client verifies count, version, continuation and unique IDs before saving. A shifted page requires a fresh export. A sign-in or dealership change cancels delivery. The CSV still uses formula-safe cells and a temporary share file on phones.
 
+## Read and display performance (#1444)
+
+Dealer web tabs and sidebar links start loading route code on press-down. Dashboard shortcuts also respond to hover. This leaves the router in charge of navigation and waits for the mounted screen to request dealer data. Browser data-saving mode skips this speculative work.
+
+Dealer and admin screens reuse up to 64 explicit date and time formatters by method, locale and options. Only formatter instances are retained. Implicit defaults and the UTC fallback for devices without Johannesburg zone support continue through Date.
+
+On web, Metro resolves app imports of the icon barrel to Ionicons. Import other families through their specific package paths. Home, sign-in, cover and selected NOC deep links start loading screen code while the session resolves.
+
+Web Home loads the admin tiles and their icon set only when rendering the admin panel. Native Home retains a static import. Direct Operations and Backup links start their panel downloads only on NOC-capable displays. Screen focus and role checks still gate data access.
+
+Submitting the sign-in form starts the Home module while authentication runs. Phone Home for cover agents also starts the Give cover module. A direct vehicle link requests its route module alongside session resolution. These imports neither request protected data nor register visits. Optional warming skips data saver and 2G connections.
+
+The browser input root uses React Native Web's View, PanResponder and scroll view. The narrow admin offer page reserves scroll padding for focus. Android and iOS retain the native gesture root and keyboard controller. Keep both InputControls files on the same extension so Metro resolves the web implementation. This keeps the animation runtime in the narrow admin Home chunk, outside the shared startup scripts.
+
+## Vehicle lists and table focus (#1444)
+
+On phones, My Valuations, History’s own vehicles and Deal Outcomes use one FlatList per screen with six initial cards. Filters, search, totals and page controls remain tied to the complete page. On desktop, DTable memoises column layout and individual body rows. Focus changes redraw the previously focused row and the new one when row inputs stay stable.
+
+## Sign-in and session restore (#1444)
+
+A local preference without an account identifier offers passkey first on supported browsers after registration or successful use. Only an explicit gesture starts a challenge. Password fallback retains the security check. Signed-in devices are available under profile security.
+
+## Loading and response times (#1444)
+
+Dealer Home can show the exact owner or available count when that particular request completes. Only totals from the same authenticated generation, dealership scope and active load are eligible. Failed loads clear the preview. Drill-downs still require complete lists. The [admin dashboard](../../mobile/src/components/WebAdminDashboard.tsx) defers optional panels until selection, so first opening one may require a network fetch. Overview and the queue remain on the initial path.
+
+## Give Cover search timing (#1444)
+
+The [Give Cover controller](../../mobile/src/redesign/give/useGiveCover.ts) groups typed search changes for 280 ms from the last keystroke. Applying a filter sheet or saved search clears that delay. A later tab change, sort or refresh can start immediately once typing has settled. Requests still belong to the active session, visit and query.
+
+After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedesign.tsx) can load vehicle route code ahead of the tap. Save Data and slow 2G connections skip this work. The cost for leaving without opening a vehicle was about 79 kB compressed in the test build. Vehicle and gallery requests still follow a tap. Give Cover Next can carry the existing adjacent thumbnail within the same scoped list. A new session, dealership or list discards that association.
+
 ## Ownership service hours (#1449, in review)
 
 Vehicle, Give Cover and standalone Reports screens use the server stage. Scheduled work shows the reopening in SAST. The first read runs five seconds after reopening with one retry 30 seconds later if the same opening is still scheduled. Cover and standalone Reports views keep a delivered report accessible while ownership is still pending. The notice gives a processing start time without predicting delivery. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Returning to a session (#1444)
+
+On foreground, visible or focus events, a confirmed session outside the idle warning can prepare a short access credential. A simultaneous tap shares the exchange. The keeper checks the selected session before exchanging and leaves idle renewal to activity. Passkey sign-in with a synthetic returning browser is shown on [phone](../evidence/1445/passkey-phone.png) and [desktop](../evidence/1445/passkey-desktop.png).
 
 ## Revision history
 

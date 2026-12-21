@@ -27,7 +27,7 @@ import { beginNavigation } from "@/src/utils/navigationPerformance";
 import { body } from "./fonts";
 import { jokeOfTheDay, sastDay, untilNextSastDay } from "./dadJokes";
 import { useDealerDialog } from "./dealerDialogContext";
-import { MENU, activeKey, shownWith } from "./nav";
+import { MENU, activeKey, shownWith, warmDealerRoute } from "./nav";
 import { C, radius } from "./tokens";
 import { useTradingDeskAccess } from "./trading-desk/access";
 
@@ -39,6 +39,7 @@ function SidebarLink({ href, label, icon: Icon, active, testID }: {
 }) {
   return (
     <Link href={href} testID={testID} accessibilityLabel={label} aria-current={active ? "page" : undefined}
+      onPressIn={() => { if (!active && typeof href === "string") warmDealerRoute(href); }}
       onPress={e => { if (!active && typeof href === "string") beginNavigation(href, e); }} style={[sidebar.link, active && sidebar.selected]}>
       <Icon size={19} color={active ? C.brandGreenMuted : C.paper} strokeWidth={1.6} aria-hidden />
       <Text style={[sidebar.label, active && sidebar.labelActive]}>{label}</Text>

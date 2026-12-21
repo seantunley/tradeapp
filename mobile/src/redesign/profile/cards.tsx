@@ -55,7 +55,7 @@ function Line({ label, sub, action, hint, onPress, testID }: { label: string; su
 export function SecurityCard({ inline = false }: { inline?: boolean } = {}) {
   const colors = useThemeColors();
   const [status, setStatus] = useState<{ totp: boolean; passkeys: number } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean | "devices">(false);
   const [changing, setChanging] = useState(false);
   const load = useCallback(() => { apiFetch("/api/auth/mfa").then(setStatus, () => {}); }, []);
   useEffect(load, [load]);
@@ -64,16 +64,17 @@ export function SecurityCard({ inline = false }: { inline?: boolean } = {}) {
       <Rows>
         <Line label="Password" action="Change" hint="Change your password (your current password is needed)"
           onPress={() => setChanging(true)} testID="profile-password" />
+        <Line label="Signed-in devices" action="Manage" onPress={() => setOpen("devices")} testID="profile-devices" />
         <Line label="Passkeys" sub={passkeyLine(status?.passkeys ?? 0)} action="Add passkey" onPress={() => setOpen(true)} testID="profile-passkeys" />
         <Line label="Authenticator app" sub={status?.totp ? "On · 6-digit code at sign-in" : "6-digit code at sign-in"}
           action={status?.totp ? "Manage" : "Set up"} onPress={() => setOpen(true)} testID="profile-totp" />
       </Rows>
       <PasswordChange visible={changing} onClose={() => setChanging(false)} />
-      <PopupModal visible={open} transparent animationType="fade" onRequestClose={() => { setOpen(false); load(); }}>
+      <PopupModal visible={!!open} transparent animationType="fade" onRequestClose={() => { setOpen(false); load(); }}>
         <View style={popupBackdrop}>
           <View style={s.pop}>
             <ScrollView contentContainerStyle={{ padding: 16 }}>
-              <SecuritySection colors={colors} />
+              <SecuritySection colors={colors} openDevices={open === "devices"} />
               <Btn label="Done" onPress={() => { setOpen(false); load(); }} testID="profile-security-done" />
             </ScrollView>
           </View>

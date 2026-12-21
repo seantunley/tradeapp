@@ -131,6 +131,75 @@ export function TableHeading({ label, tip, align, style, textStyle, dir, onSort,
   );
 }
 
+function tableLayout<T>(columns: Col<T>[], flat?: boolean, spacious?: boolean, vehicleRows?: boolean) {
+  const scrollAcross = columns.some(c => c.minWidth != null);
+  const gutter = vehicleRows ? 6 : scrollAcross ? 7 : spacious ? 10 : 8;
+  const edge = vehicleRows ? 10 : spacious ? 18 : 14;
+  const pad = (i: number) => ({
+    paddingLeft: i === 0 ? (flat ? 0 : edge) : gutter,
+    paddingRight: i === columns.length - 1 ? (flat ? 0 : edge) : gutter,
+  });
+  const cell = (c: Col<T>, i: number, heading = false): ViewStyle => {
+    const padding = pad(i);
+    const horizontal = padding.paddingLeft + padding.paddingRight;
+    return {
+      ...(c.width ? { width: c.width + horizontal } : { flex: c.flex ?? 1, minWidth: c.minWidth ? c.minWidth + horizontal : 0 }),
+      // The vehicle sort button owns its padding so the entire heading responds to clicks.
+      ...(!(heading && vehicleRows) && padding),
+      alignItems: c.align === "center" ? "center" : c.align === "right" ? "flex-end" : "flex-start",
+    };
+  };
+
+  const bodyCell = [s.td, spacious && s.tdSpacious, vehicleRows && s.vehicleCell];
+  const bodyText = [s.tdText, spacious && s.tdTextSpacious, vehicleRows && s.vehicleText];
+  const minTableWidth = columns.reduce((width, c, i) => {
+    const padding = pad(i);
+    return width + (c.width ?? c.minWidth ?? 0) + padding.paddingLeft + padding.paddingRight;
+  }, 0);
+
+  const cells = columns.map((column, i) => [cell(column, i), bodyCell]);
+  return { cell, pad, cells, bodyText, minTableWidth, scrollAcross };
+}
+
+type RowProps<T> = Pick<Props<T>, "columns" | "onOpen" | "expand" | "testID" | "flat" | "vehicleRows"> & {
+  k: string; r: T; on: boolean; tabStop: boolean; last: boolean;
+  els: React.RefObject<Map<string, unknown>>; setSel: (key: string) => void;
+  layout: ReturnType<typeof tableLayout<T>>;
+};
+
+// Moving focus changes only the old and new row. Keep column renderers and
+// callbacks in the comparison so a refresh or new action is never hidden.
+function TableRow<T>({ k, r, on, tabStop, last, columns, layout, els, setSel,
+  onOpen, expand, testID, flat, vehicleRows }: RowProps<T>) {
+  const open = expand?.(r) ?? null;
+  return (
+    <>
+      <Pressable ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
+        role="row" {...(Platform.OS === "web" ? { tabIndex: tabStop ? 0 : -1 } : {})} accessibilityState={{ selected: on, ...(expand ? { expanded: !!open } : {}) }}
+        aria-selected={on} {...(expand ? { "aria-expanded": !!open } : {})}
+        onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
+        testID={testID ? `${testID}-row-${k}` : undefined}
+        style={({ hovered }: any) => [s.tr, !last && s.line, vehicleRows && s.vehicleRow,
+          hovered || on || open ? { backgroundColor: C.slate } : vehicleRows && s.vehicleSurface,
+          vehicleRows && on && s.focused, !!open && s.expandedRow]}>
+        {columns.map((c, j) => (
+          <View key={c.key} style={layout.cells[j]} role="cell">
+            {vehicleRows && j > 0 ? <View pointerEvents="none" style={s.divider} /> : null}
+            {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={layout.bodyText}>{v}</Text> : v; })()}
+          </View>
+        ))}
+      </Pressable>
+      {open ? (
+        <View role="row" style={[s.xrow, !last && s.line, flat && { paddingHorizontal: 0 }]} testID={testID ? `${testID}-open-${k}` : undefined}>
+          <View role="cell" style={{ flex: 1, minWidth: 0 }}>{open}</View>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+const BodyRow = React.memo(TableRow) as typeof TableRow;
+
 export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, label, empty, expand, flat, spacious, vehicleRows, sort, onSort, defaultSort, initialFocusId, selected, style, testID }: Props<T>) {
   const [localSort, setLocalSort] = useState(defaultSort);
   const activeSort = onSort ? sort : localSort;
@@ -162,33 +231,11 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, 
     (els.current.get(to) as { focus?: () => void } | undefined)?.focus?.();
   };
 
-  const scrollAcross = columns.some(c => c.minWidth != null);
-  const gutter = vehicleRows ? 6 : scrollAcross ? 7 : spacious ? 10 : 8;
-  const edge = vehicleRows ? 10 : spacious ? 18 : 14;
-  const pad = (i: number) => ({
-    paddingLeft: i === 0 ? (flat ? 0 : edge) : gutter,
-    paddingRight: i === columns.length - 1 ? (flat ? 0 : edge) : gutter,
-  });
-  const cell = (c: Col<T>, i: number, heading = false): ViewStyle => {
-    const padding = pad(i);
-    const horizontal = padding.paddingLeft + padding.paddingRight;
-    return {
-      ...(c.width ? { width: c.width + horizontal } : { flex: c.flex ?? 1, minWidth: c.minWidth ? c.minWidth + horizontal : 0 }),
-      // The vehicle sort button owns its padding so the entire heading responds to clicks.
-      ...(!(heading && vehicleRows) && padding),
-      alignItems: c.align === "center" ? "center" : c.align === "right" ? "flex-end" : "flex-start",
-    };
-  };
-
+  const layout = React.useMemo(() => tableLayout(columns, flat, spacious, vehicleRows),
+    [columns, flat, spacious, vehicleRows]);
+  const { cell, pad, minTableWidth, scrollAcross } = layout;
   const headCell = [s.th, spacious && s.thSpacious, vehicleRows && s.vehicleHeading];
   const headText = [body(spacious || vehicleRows ? 600 : 500), s.thText, spacious && s.thTextSpacious, vehicleRows && s.vehicleText];
-  const bodyCell = [s.td, spacious && s.tdSpacious, vehicleRows && s.vehicleCell];
-  const bodyText = [s.tdText, spacious && s.tdTextSpacious, vehicleRows && s.vehicleText];
-  const minTableWidth = columns.reduce((width, c, i) => {
-    const padding = pad(i);
-    return width + (c.width ?? c.minWidth ?? 0) + padding.paddingLeft + padding.paddingRight;
-  }, 0);
-
   const table = (
     <>
       <View role="rowgroup" style={s.header}>
@@ -203,36 +250,11 @@ export function DTable<T>({ columns, rows: incomingRows, rowKey, onOpen, onEnd, 
         </View>
       </View>
       <ScrollRegion onEnd={onEnd} style={s.body} role="rowgroup" testID={testID ? `${testID}-scroll` : undefined}>
-        {rows.length ? rows.map((r, i) => {
-          const k = keys[i];
-          const on = k === (selected ?? sel);
-          const open = expand?.(r) ?? null;
-          const last = i === rows.length - 1;
-          return (
-            <React.Fragment key={k}>
-              <Pressable ref={(el) => { if (el) els.current.set(k, el); else els.current.delete(k); }}
-                role="row" {...(Platform.OS === "web" ? { tabIndex: k === tabStop ? 0 : -1 } : {})} accessibilityState={{ selected: on, ...(expand ? { expanded: !!open } : {}) }}
-                aria-selected={on} {...(expand ? { "aria-expanded": !!open } : {})}
-                onFocus={() => setSel(k)} onPress={onOpen ? () => { setSel(k); onOpen(r); } : undefined}
-                testID={testID ? `${testID}-row-${k}` : undefined}
-                style={({ hovered }: any) => [s.tr, !last && s.line, vehicleRows && s.vehicleRow,
-                  hovered || on || open ? { backgroundColor: C.slate } : vehicleRows && s.vehicleSurface,
-                  vehicleRows && on && s.focused, !!open && s.expandedRow]}>
-                {columns.map((c, j) => (
-                  <View key={c.key} style={[cell(c, j), bodyCell]} role="cell">
-                    {vehicleRows && j > 0 ? <View pointerEvents="none" style={s.divider} /> : null}
-                    {(() => { const v = c.render(r); return typeof v === "string" || typeof v === "number" ? <Text style={bodyText}>{v}</Text> : v; })()}
-                  </View>
-                ))}
-              </Pressable>
-              {open ? (
-                <View role="row" style={[s.xrow, !last && s.line, flat && { paddingHorizontal: 0 }]} testID={testID ? `${testID}-open-${k}` : undefined}>
-                  <View role="cell" style={{ flex: 1, minWidth: 0 }}>{open}</View>
-                </View>
-              ) : null}
-            </React.Fragment>
-          );
-        }) : empty}
+        {rows.length ? rows.map((r, i) => (
+          <BodyRow key={keys[i]} k={keys[i]} r={r} columns={columns} layout={layout} els={els} setSel={setSel}
+            tabStop={keys[i] === tabStop} on={keys[i] === (selected ?? sel)} last={i === rows.length - 1}
+            flat={flat} vehicleRows={vehicleRows} expand={expand} onOpen={onOpen} testID={testID} />
+        )) : empty}
       </ScrollRegion>
     </>
   );

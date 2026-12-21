@@ -277,6 +277,26 @@ The gateway still prevents shared caching of private API data. The PWA reuses sh
 
 [Vehicle search](../../mobile/src/redesign/submissions/useListPages.ts) posts its filters to a fixed API path. It stays outside the service worker asset cache and the [GET sharing logic](../../mobile/src/api.ts). A warm visit can reuse the current page after a matching scoped change check. A failed refresh can show the current page with Retry. A new filter cannot show that page as its answer. The service worker stores neither the typed term nor the exported records.
 
+## Startup and request performance (#1444)
+
+The exported HTML advertises up to three hashed Expo layout scripts for early download. Expo controls execution. Route preloading does not persist session or vehicle data in the service worker.
+
+## Phone list rendering (#1444)
+
+Phone browser and installed web layouts render a window of cards for My Valuations, own History and Deal Outcomes. Image reuse stays in session memory. The service worker does not store the report.
+
+## Cloudflare navigation hints (#1444)
+
+A direct GET for a supported static route can start fetching its public route script while the browser parses the shell. This only applies to network responses. The router still determines execution and the service worker cache rules stay unchanged. There are no hints for API data, individual vehicles or large admin panels.
+
+## Sign-in and session restore (#1444)
+
+A static shell displays no account data. Protected launches start the session request during bundle initialization. Screens wait for acceptance of the current session. The startup payload carries the server clock and family deadline, avoiding a second session request. Public links skip this warmup.
+
+## Loading and response times (#1444)
+
+The [public loader](../../mobile/public/index.html) moves one clipped strip through six messages. Logo motion starts after half a second. Reduced motion displays only the first line. The layout placeholders stay inert. This change introduces no boot script, extra asset, HTML cache or session data. Measure first contentful paint with the same origin, primed worker and cached scripts. Read the browser paint entries directly so the measurement avoids forcing layout during parsing.
+
 ## Revision history
 
 | Date | Version | Change |

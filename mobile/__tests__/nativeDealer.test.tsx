@@ -660,11 +660,13 @@ it("opens each detail afresh on phone web and never records a prepared car as vi
   }
 });
 
-it("Next shows only the selected feed card until a fresh detail arrives and drops it on denial", async () => {
-  const second = { ...demo("two"), model_name: "Corolla", thumbnail: "data:image/jpeg;base64,AAAA" };
+it.each(["inline", "lazy"])("Next uses only the selected %s thumbnail until a fresh detail arrives and drops it on denial", async mode => {
+  const thumbnail = "data:image/jpeg;base64,AAAA";
+  const second = { ...demo("two"), model_name: "Corolla", ...(mode === "inline" ? { thumbnail } : { thumbnail_pending: true }) };
   mockCars.lists.waiting = [demo("one"), second];
   let fail!: () => void;
   mockFetch.mockImplementation(async path => {
+    if (path === "/api/cover/thumbnails?ids=two") return { submissions: [{ id: "two", thumbnail }] };
     if (path === "/api/cover/submissions/one") return { submission: demo("one"), can_place_cover: true };
     if (path === "/api/cover/submissions/two") return new Promise((_, reject) => {
       fail = () => reject({ status: 403, message: "No longer available" });
@@ -681,7 +683,8 @@ it("Next shows only the selected feed card until a fresh detail arrives and drop
   const pending = within(screen.getByTestId("cover-car-loading"));
   expect(pending.getByText("TA-two")).toBeTruthy();
   expect(pending.getByText(/Corolla/)).toBeTruthy();
-  expect(pending.getByTestId("opening-thumbnail").props.source.uri).toBe(second.thumbnail);
+  expect(pending.getByTestId("opening-thumbnail").props.source.uri).toBe(thumbnail);
+  expect(mockFetch.mock.calls.filter(([path]) => path.startsWith("/api/cover/thumbnails?"))).toHaveLength(mode === "inline" ? 0 : 1);
   expect(pending.getByTestId("opening-thumbnail") === warmed).toBe(true);
   expect(screen.queryByText("Loading the car…")).toBeNull();
   expect(screen.queryByTestId("cover-car")).toBeNull();

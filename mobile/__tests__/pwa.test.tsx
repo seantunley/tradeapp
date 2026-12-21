@@ -167,16 +167,17 @@ describe("installable", () => {
       "Polishing the bonnet…", "Checking the spare wheel…", "Warming up the showroom…",
     ]);
     expect(boot).not.toMatch(/\sstyle=/); // no inline style attributes required
-    expect(html).toMatch(/\.boot \.lines \{ display: grid; width: 100%; max-width: 300px;/);
-    expect(html).toMatch(/\.boot \.lines span:first-child \{ opacity: 1; animation-delay: -\.33s; \}/);
+    expect(html).toContain('.boot .strip { animation: boot-line 13.2s steps(6) infinite; }');
+    expect(html).toContain('@keyframes boot-line { to { transform: translateY(-100%); } }');
+    expect(html).not.toMatch(/\.boot \.lines span[^{}]*\{[^}]*animation:/);
     expect(html).toContain("--accent: #22C78A");
     expect(html).toContain("--accent: #087A53");
     expect(html).toContain("background: var(--accent)");
     const reduced = html.slice(html.indexOf("prefers-reduced-motion: reduce) {"));
     expect(reduced).toMatch(/\.boot \.tile, \.boot \.tile::after, \.boot \.floor \{ animation: none; \}/);
     expect(reduced).toMatch(/\.boot \.bar::after \{ animation: none; transform: translateX\(75%\); \}/);
-    expect(reduced).toMatch(/\.boot \.lines span \{ animation: none; \}/);
-    expect(reduced).toMatch(/\.boot \.lines span:first-child \{ opacity: 1; \}/);
+    expect(reduced).toContain('.boot .strip { animation: none; }');
+    expect(reduced).toContain('.boot .lines span:not(:first-child) { display: none; }');
     expect(boot).not.toMatch(/\b(AI|OpenAI|Claude|Kredo|OutVIN|CarTrust|TransUnion)\b/);               // nothing a dealer shouldn't see
     expect(html).not.toMatch(/<script|@import|url\(http/);                                              // no extra requests, no scripts
     expect(Buffer.byteLength(html)).toBeLessThan(10_000);                                               // it exists to cover the bundle's load: keep it tiny

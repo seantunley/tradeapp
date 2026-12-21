@@ -3,13 +3,17 @@ import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { storage } from "@/src/utils/storage";
-import { apiFetch, COOKIE_SESSION, endSession, keepSession, setUnauthorizedHandler, storedToken, TOKEN_KEY, setActingDealership } from "@/src/api";
+import { apiFetch, endSession, keepSession, setUnauthorizedHandler, storedToken, setActingDealership } from "@/src/api";
+import { authGeneration } from "./authGeneration";
+import { launchRead } from "@/src/features/session/launch";
 import { endScanSession } from "@/src/features/scan/discScan";
 import { clearPendingPush } from "@/src/features/notifications/pushOpen";
 import { dropUnfinished, holdUnfinished } from "@/src/features/session/unfinished";
 import { getPasskey } from "@/src/utils/webauthn";
 import { answerOffer } from "@/src/features/auth/passkeyOffer";
 import { PUSH_DEVICE_KEY, PUSH_SECRET_KEY, syncWebPush, unsubscribeWebPush } from "@/src/pwa/webPush";
+
+export { warmSession } from "@/src/features/session/launch";
 
 export type User = {
   id: string;
@@ -89,9 +93,9 @@ async function releaseDevice(deviceToken: string, deviceSecret: string): Promise
 }
 
 /** Finish a release that failed at logout (e.g. offline). */
-async function releasePendingPush(): Promise<void> {
+async function releasePendingPush(): Promise<boolean> {
   const raw = await storage.secureGet<string>(PENDING_RELEASE_KEY, "");
-  if (!raw) return;
+  if (!raw) return false;
   try {
     const { deviceToken, deviceSecret } = JSON.parse(raw);
     if (!deviceToken || !deviceSecret || (await releaseDevice(deviceToken, deviceSecret))) {
@@ -100,6 +104,7 @@ async function releasePendingPush(): Promise<void> {
   } catch {
     await storage.secureRemove(PENDING_RELEASE_KEY);
   }
+  return true;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -132,18 +137,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // The saved session, checked once at launch. Only a rejected session (401) signs the user out. A network blip,
   // timeout or server restart is retried, and the saved session is kept so the next launch can try again.
   const bootstrap = useCallback(async (): Promise<{ user?: User; notice?: string | null }> => {
-    await releasePendingPush();
-    const token = COOKIE_SESSION ? await storedToken() : await storage.secureGet<string>(TOKEN_KEY, "");
-    if (!token) return {};  // The browser stores only the selected cookie's reference.
+    const generation = authGeneration();
+    const release = releasePendingPush();
     for (const waitMs of [0, 1500, 4000]) {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       try {
-        const data = await apiFetch("/api/auth/me?startup=1");
+        const data = await launchRead(generation);
+        // Never register a shared device before its previous release attempt.
+        // If we waited on that network call, verify the tab still owns this sign-in.
+        if (await release && !(await storedToken())) return {};
+        if (generation !== authGeneration()) return {};
         if (data.user?.role === "regional_manager") setActingDealership(null);
         else registerForPush();
         return { user: data.user };
       } catch (e: any) {
-        if (e?.cancelled) return {};
+        await release;
+        if (e?.cancelled || generation !== authGeneration()) return {};
         if (e?.status === 401) {
           try { await endSession(); } catch (e: any) { return { notice: e?.message || "Could not clear your sign-in." }; }
           return { notice: e?.message || null };
@@ -178,7 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     dropUnfinished(data.user.id);
     setNotice(null);
     if (data.user?.role === "regional_manager") setActingDealership(null);
-    if (withPasskey) await answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
+    if (withPasskey) void answerOffer(data.user.id, "added").catch(() => undefined);  // silent-ok: at worst the offer shows once more
     setPasskeyOffer(!withPasskey && data.passkey_offer === true);
     setUser(data.user);
     if (data.user?.role !== "regional_manager") registerForPush();

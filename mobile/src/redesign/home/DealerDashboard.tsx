@@ -13,6 +13,7 @@ import { takeScannedDisc } from "@/src/features/scan/discScan";
 import { sastLocaleDateString, sastLocaleTimeString, sastMonth, sastMonthStart } from "@/src/utils/sast";
 import { AccountHold } from "../billing/Billing";
 import { body, TYPE } from "../fonts";
+import { warmDealerRoute } from "../nav";
 import { NavIcon } from "../NavIcon";
 import { Page } from "../Page";
 import { Sheet } from "../Sheet";
@@ -73,8 +74,8 @@ function Surface({ tone = "normal", action, face }: { tone?: keyof typeof surfac
     start={{ x: 0, y: 0 }} end={{ x: face ? 1 : action ? 0.24 : tone === "normal" ? 0.55 : 0, y: 1 }} />;
 }
 
-function Card({ children, style, onPress, label, id, tone, action, face, disabled = false }: {
-  children: React.ReactNode; style: ViewStyle; onPress: () => void; label: string; id: string;
+function Card({ children, style, route, onPress, label, id, tone, action, face, disabled = false }: {
+  children: React.ReactNode; style: ViewStyle; route?: string; onPress: () => void; label: string; id: string;
   tone?: keyof typeof surfaces; action?: Action; face?: Face; disabled?: boolean;
 }) {
   const [hover, setHover] = useState(false);
@@ -82,7 +83,8 @@ function Card({ children, style, onPress, label, id, tone, action, face, disable
   const accent = action && HOME.actions[action];
   const { flexDirection, alignItems, justifyContent, gap, ...frame } = style;
   return <Pressable testID={id} accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
-    onPress={onPress} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
+    onPressIn={() => { if (route) warmDealerRoute(route); }}
+    onPress={onPress} onHoverIn={() => { setHover(true); if (route && !disabled) warmDealerRoute(route); }} onHoverOut={() => setHover(false)}
     onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     style={({ pressed }) => [s.panel, frame,
       accent && { borderColor: accent.edge, borderTopColor: accent.rim, borderBottomColor: accent.edge },
@@ -107,7 +109,7 @@ function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
   const tone = HOME.tiles[kind];
   const Icon = get ? Layers : ShieldCheck;
   const id = secondary ? (get ? "dashboard-link-submissions" : "dashboard-link-cover") : "dashboard-action-" + kind;
-  return <Card id={id} label={title} onPress={onPress} disabled={disabled} action={kind}
+  return <Card id={id} route={secondary ? (get ? "/submissions" : undefined) : get ? "/get-cover" : "/cover"} label={title} onPress={onPress} disabled={disabled} action={kind}
     face={secondary ? tone.secondary : tone.face}
     style={{ flex: 1, justifyContent: "space-between", gap: 12, padding: compact ? 15 : 24,
       minHeight: compact ? 150 : clamp(182, height * .175, 222) }}>
@@ -136,14 +138,18 @@ function DesktopAction({ kind, secondary, compact, onPress, disabled }: {
 // Returning from the worklist remounts the dashboard in the same scope: that is not a
 // first paint, so it never brings the opening mark back. A new sign-in starts afresh.
 const openedScopes = new Set<string>();
-function useFirstFigures(desk: boolean, settled: boolean, home: string) {
+function useFirstFigures(desk: boolean, settled: boolean, partial: boolean, home: string) {
   const scope = `${authGeneration()}|${home}`;
   const [released, release] = useState(() => desk || settled || openedScopes.has(scope));
-  if (!released && (desk || settled)) release(true);
+  // Group fast results for one short window. After that, let real figures through
+  // without waiting for the slowest list. A completely stalled screen still has a deadline.
+  const [grouped, finishGrouping] = useState(false);
+  if (!released && (desk || settled || (grouped && partial))) release(true);
   useEffect(() => {
     if (released) { openedScopes.add(scope); return; }
+    const group = setTimeout(() => finishGrouping(true), 100);
     const timer = setTimeout(() => release(true), 1000);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(group); clearTimeout(timer); };
   }, [released, scope]);
   return released;
 }
@@ -194,7 +200,15 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const analytics = useHomeAnalytics(now, month, offset, h.scope);
   const activity = usePlatformFeed();
   const showFigures = useFirstFigures(desk, !!h.error ||
-    (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)), h.scope);
+    (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)),
+    !!(h.early || data || (analytics.snapshot && !analytics.snapshot.partial)), h.scope);
+  useEffect(() => {
+    // Queue Home's reads first on connection-limited phones. Code only,
+    // since opening Give cover is what should record a visit.
+    if (!agent || desk) return;
+    const timer = setTimeout(() => warmDealerRoute("/cover"), 0);
+    return () => clearTimeout(timer);
+  }, [agent, desk]);
   // A dashboard full of empty cards followed by one simultaneous update still flashes.
   // Keep the app's opening mark until the first phone dashboard can paint as a unit.
   // The deadline still releases navigation if a single read stalls. Never re-enter on refresh.
@@ -250,10 +264,10 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   function stats(list: readonly typeof metrics[number][]) {
     return <View style={[s.row, { gap }]}>{list.map(({ key, icon: Icon, label }) => {
       const pending = key === "covered" && data?.detailsPending;
-      const early = !desk && key === "mine" ? h.earlyMine : null;
-      const exact = data?.totals[key];
+      const early = key === "mine" ? h.early?.mine : null;
+      const exact = data?.totals[key] ?? (key === "available" || key === "today" ? h.early?.queue?.[key] : undefined);
       const value = early ? count(early.count, early.cut, true) :
-        count(exact ?? cars[key].length, exact == null && cut[key], !!data && !pending);
+        count(exact ?? cars[key].length, exact == null && cut[key], (!!data || exact != null) && !pending);
       const review = key === "mine" && h.calls > 0;
       const size = desk ? 17 : 20;
       const space = desk ? 5 : 7;
@@ -276,16 +290,19 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   }
 
   function summary({ title, source, first, second, total: vehicles, unit, color, due }: typeof cars.summaries[number]) {
-    const all = data?.totals[source] ?? vehicles;
-    const tally = (part: typeof first | typeof second | typeof due) => data?.totals[part.key] ?? part.rows.length;
-    const partial = all !== tally(first) + tally(second) || (cut[source] && data?.totals[source] == null);
-    const percentage = data && all && !partial ? Math.round(tally(first) * 100 / all) : null;
+    const totals = data?.totals ?? (source === "mine" ? h.early?.mine?.totals : h.early?.queue);
+    // A percentage needs a complete breakdown from the same response.
+    const ready = !!data || (totals?.[source] != null && totals[first.key] != null && totals[second.key] != null);
+    const all = totals?.[source] ?? vehicles;
+    const tally = (part: typeof first | typeof second | typeof due) => totals?.[part.key] ?? part.rows.length;
+    const partial = all !== tally(first) + tally(second) || (cut[source] && totals?.[source] == null);
+    const percentage = ready && all && !partial ? Math.round(tally(first) * 100 / all) : null;
     return <View style={[s.panel, { width: side, paddingHorizontal: narrow ? 12 : 17, paddingTop: compact ? 11 : 16, paddingBottom: 4 }]}>
       <Surface />
       <View style={[s.inline, { justifyContent: "space-between", gap: 4, flexWrap: "wrap" }]}>
         <Text accessibilityRole="header" style={[s.bold, { fontSize: narrow ? 15 : 17 }]}>{title}</Text>
         <Text style={[s.label, { color, fontSize: 13 }]}>{percentage != null ? percentage + "% " + unit
-          : !data ? count(0) : partial ? "Partial results" : source === "mine" ? "No open valuations" : "Queue clear"}</Text>
+          : !ready ? count(0) : partial ? "Partial results" : source === "mine" ? "No open valuations" : "Queue clear"}</Text>
       </View>
       <View style={[s.track, snug && { marginTop: 6, marginBottom: 2 }]} aria-hidden>
         {percentage != null && <View style={{ backgroundColor: color, width: `${percentage}%`, borderRadius: 5 }} />}
@@ -295,14 +312,16 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
           disabled={!data} onPress={() => open(item.key)}
           style={({ pressed, hovered }) => [s.summaryCell, { minHeight: compact ? 31 : 37 }, (pressed || hovered) && s.tint]}>
           <Text style={[s.muted, s.flex]}>{item.label}</Text>
-          <Text style={[s.number, { fontSize: 19 }]}>{count(tally(item), partial)}</Text>
+          <Text style={[s.number, { fontSize: 19 }]}>{count(tally(item), partial, ready)}</Text>
           <NavIcon name="chevron" size={15} color={HOME.hint} />
         </Pressable>)}
       <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)} {...FOCUS_ROOM}
         style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 34 : 45, marginTop: snug ? 2 : 6 }, (pressed || hovered) && s.tint]}>
         <NavIcon name="clock" size={16} color={tally(due) ? C.amber : HOME.muted} />
         <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Closing for covers within 24h</Text>
-        <Text style={[s.number, { fontSize: 17, color: tally(due) ? C.amber : C.white }]}>{count(tally(due), cut[source] && data?.totals[due.key] == null)}</Text>
+        <Text style={[s.number, { fontSize: 17, color: tally(due) ? C.amber : C.white }]}>
+          {count(tally(due), cut[source] && totals?.[due.key] == null, !!data || totals?.[due.key] != null)}
+        </Text>
         <NavIcon name="chevron" size={15} color={HOME.hint} />
       </Pressable>
     </View>;
@@ -401,7 +420,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
       {agent ? <>{stats(metrics.slice(0, 2))}{stats(metrics.slice(2))}</> : stats(metrics.slice(0, 1))}
       <View style={[s.row, { gap }]}>
         {tasks.map(({ key, title }) => key === "give" && !agent ? null :
-          <Card key={key} action={key} label={title} id={"dashboard-action-" + key} onPress={buttons[key]}
+          <Card key={key} action={key} route={key === "give" ? "/cover" : key === "get" ? "/get-cover" : undefined} label={title} id={"dashboard-action-" + key} onPress={buttons[key]}
             style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: 4, paddingVertical: 14 }}>
             <View style={{ filter: HOME.artShadow(HOME.actions[key].depth) }}>
               {key === "tu" ? <TransUnionMark size={iconSize * 106 / 112} color={C.white} /> : <ActionArt name={key} size={iconSize} />}
@@ -415,7 +434,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
         {/* Styled like the Get and Give cover buttons above them (owner, 16 Dec 2026, #1219). */}
         {[{ id: "submissions", name: "My Valuations", icon: Layers, go: myValuations, action: "get" as const },
           ...(agent ? [{ id: "cover", name: "My Covers", icon: ShieldCheck, go: myCovers, action: "give" as const }] : [])].map(({ id, name, icon: Icon, go, action }) =>
-          <Card key={id} label={name} id={"dashboard-link-" + id} onPress={go} disabled={id === "cover" && (!data || data.detailsPending)}
+          <Card key={id} route={id === "submissions" ? "/submissions" : undefined} label={name} id={"dashboard-link-" + id} onPress={go} disabled={id === "cover" && (!data || data.detailsPending)}
             action={action} style={{ ...s.inline, flex: 1, gap: 7, paddingHorizontal: 8, minHeight: 56 }}>
             <Icon size={17} color={HOME.tiles[action].light} strokeWidth={1.7} />
             <Text style={[s.bold, s.flex, { fontSize: 14 }]}>{name}</Text>

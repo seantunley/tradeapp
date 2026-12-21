@@ -29,14 +29,14 @@ def test_home_read_capacity_and_cancellation():
             order.append("finish")
             return 1
 
-        assert await home.home_reads(pool, read, read) == (1, 1)
+        assert await home.read_pair(pool, read, read) == (1, 1)
         assert order == ["start", "start", "finish", "finish"]
         for transaction in (False, True):
             order.clear()
             pool.idle = 2 if transaction else 1
             token = home.docstore._TX_CONN.set(object() if transaction else None)
             try:
-                await home.home_reads(pool, read, read)
+                await home.read_pair(pool, read, read)
             finally:
                 home.docstore._TX_CONN.reset(token)
             assert order == ["start", "finish", "start", "finish"]
@@ -50,7 +50,7 @@ def test_home_read_capacity_and_cancellation():
             finally:
                 ended.set()
 
-        task = asyncio.create_task(home.home_reads(pool, read, slow))
+        task = asyncio.create_task(home.read_pair(pool, read, slow))
         await asyncio.wait_for(started.wait(), 1)
         task.cancel()
         try:

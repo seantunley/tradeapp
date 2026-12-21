@@ -97,8 +97,18 @@ export type CostBook = {
     missing: number;
   };
 };
+const numberFormats = new Map<number, Intl.NumberFormat>();
+function fixed(n: number, digits: number) {
+  let format = numberFormats.get(digits);
+  if (!format) {
+    format = new Intl.NumberFormat("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    numberFormats.set(digits, format);
+  }
+  return format.format(n);
+}
+
 export const fmt = (n: number, d = 2) =>
-  n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }).replaceAll(",", " ");
+  fixed(n, d).replaceAll(",", " ");
 export const usd = (n: number | null | undefined) => (n == null ? "—" : "$" + fmt(n, n > 0 && n < 0.01 ? 6 : 2));
 export const sum = <T>(rows: T[], f: (r: T) => number) => rows.reduce((a, x) => a + f(x), 0);
 export const tasks: Record<string, string> = {

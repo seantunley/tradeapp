@@ -1,6 +1,6 @@
 """GET /api/changes: has anything this caller's lists show changed? (#332; core/live_changes.py)
 
-In single-instance mode, no database read, so polling it never wakes the database. The token's signature and expiry are checked, and its
+In single-instance mode, commits invalidate the local poll profile. The token's signature and expiry are checked, and its
 session claims against the copy the caller's last ordinary request left (live_changes.remember). Without a current
 copy (a restart, a revoked or changed account), the answer is `{"version": null}`: the app then relies on reloading
 on focus until its next ordinary request. The version is opaque and covers only the caller's own audiences."""
@@ -15,8 +15,10 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
 
-from core import jwt_keys, live_changes, scale_store
-from core.auth import SESSION_ENDED
+from core import jwt_keys, live_changes, scale_store, session_family
+import docstore
+import governance
+from core.auth import SESSION_ENDED, check_continuation
 
 router = APIRouter()
 
@@ -32,7 +34,7 @@ def _claims(authorization):
     return claims
 
 
-async def _audience(claims):
+async def _audience(claims, *, stream=False):
     if scale_store.enabled():
         from core.auth import _user_for_claims
         # A different instance may have revoked this family or changed the caller's reach.
@@ -43,7 +45,20 @@ async def _audience(claims):
         if current.get("role") == "regional_manager":
             return None, None
         return live_changes.scopes_of_user(current), current
-    return live_changes.session_scopes(claims), None
+    scopes = live_changes.session_scopes(claims)
+    if scopes is not None and claims.get("fid"):
+        deadline = live_changes.remembered_deadline(claims)
+        # Only the opaque single-process poll can use the post-commit fence.
+        # Streams, missing invalidation hooks and legacy rows use a live read.
+        if not stream and docstore.AUDIT_HOOK is governance.change_entries and type(deadline) in (int, float):
+            return (scopes, None) if session_family._now() < deadline else (None, None)
+        try:
+            await session_family.check_live(claims["fid"], claims["sub"], SESSION_ENDED)
+        except HTTPException:
+            return None, None
+        # A profile may have been invalidated while the database read was in flight.
+        scopes = live_changes.session_scopes(claims)
+    return scopes, None
 
 
 async def _snapshot(claims, current):
@@ -57,7 +72,7 @@ async def _snapshot(claims, current):
 
 
 async def _read_change(claims):
-    scopes, user = await _audience(claims)
+    scopes, user = await _audience(claims, stream=True)
     return scopes, await _snapshot(claims, user) if scopes is not None else {"version": None}
 
 
@@ -91,6 +106,10 @@ async def _events(authorization, claims, scopes, current, topics):
         dirty.clear()
         snapshot = await _snapshot(claims, current)
         while not hub.failed:
+            try:
+                check_continuation(claims)
+            except HTTPException:
+                return
             yield "data: " + json.dumps(snapshot) + "\n\n"
             if not snapshot["version"]:
                 return
@@ -100,9 +119,15 @@ async def _events(authorization, claims, scopes, current, topics):
             except asyncio.TimeoutError:
                 pass  # heartbeat also reconciles a lost notification
             try:
-                claims = _claims(authorization)
-            except HTTPException:
-                return  # expired token, let the next normal read handle sign-in
+                # Only the original, already admitted stream can continue.
+                # Recheck its signature (including key withdrawal) and the
+                # signed session cutoff. All new connections use _claims.
+                verified = jwt_keys.decode(authorization.split(" ", 1)[1], verify_exp=False)
+                if verified != claims:
+                    return
+                check_continuation(verified)
+            except Exception:  # silent-ok: invalid, expired or withdrawn proof ends the stream
+                return
             if hub.failed:
                 return
             dirty.clear()
@@ -116,7 +141,7 @@ async def _events(authorization, claims, scopes, current, topics):
 async def changes(response: Response, authorization: Optional[str] = Header(None),
                   accept: Optional[str] = Header(None), activity: bool = False, dealer_only: bool = False):
     claims = _claims(authorization)
-    scopes, current = await _audience(claims)
+    scopes, current = await _audience(claims, stream=accept == "text/event-stream")
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
     if scopes is None:
         return {"version": None}

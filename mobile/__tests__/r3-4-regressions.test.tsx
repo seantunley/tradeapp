@@ -248,8 +248,8 @@ describe("the focus refresh and the licence-disc attach on the screen (#540 revi
     return h;
   };
   const reply = async (h: Held, v: unknown) => { await act(async () => { h.resolve(v); }); };
-  const light = (id: string) => (h: Held) => h.path === `/api/submissions/${id}?light=1&recon_links=1`;
-  const lightReads = (id: string) => calls("GET").filter(([p]) => p === `/api/submissions/${id}?light=1&recon_links=1`);
+  const light = (id: string) => (h: Held) => h.path === `/api/submissions/${id}?light=1&recon_links=1&gallery=1`;
+  const lightReads = (id: string) => calls("GET").filter(([p]) => p === `/api/submissions/${id}?light=1&recon_links=1&gallery=1`);
   const fullReads = () => calls("GET").filter(([p]) => /^\/api\/submissions\/[^/?]+$/.test(p));
   const before = { submission: { id: "sub-1", vin: "TBC", license_disk_photo: "disc-old" } };
   const after = { submission: { id: "sub-1", vin: "AHTBB3HE300012345", license_disk_photo: "disc-new" }, vin: "AHTBB3HE300012345" };

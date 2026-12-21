@@ -346,11 +346,12 @@ def remember(user: dict, epoch: int, fenced_at: int, fid: str | None = None) -> 
     # The sign-ins (families) this copy answers for: those that made an ordinary request since the copy was last dropped. A
     # revoke drops the copy (core.session_family.revoke), so another live sign-in of the same person can never keep
     # answering for a revoked one (version_for needs the caller's own family in the set).
-    fids = set((_profiles.pop(user["id"], None) or {}).get("fids", ()))
+    fids = dict((_profiles.pop(user["id"], None) or {}).get("fids", {}))
     if fid:
-        fids.add(fid)
+        fids.pop(fid, None)
+        fids[fid] = (user.get("_session") or {}).get("family_deadline")
     _profiles[user["id"]] = {"scopes": scopes_of_user(user), "valid_from": user.get("sessions_valid_from") or 0,
-                             "sv": epoch, "at": time.monotonic(), "fids": set(list(fids)[-20:])}
+                             "sv": epoch, "at": time.monotonic(), "fids": dict(list(fids.items())[-20:])}
     while len(_profiles) > PROFILE_MAX:
         _profiles.popitem(last=False)
 
@@ -378,6 +379,12 @@ def activity_version() -> str:
     """Opaque invalidation for the signed-in platform strip. Never part of the regular list version."""
     state = f"activity={_counts.get('activity', 0)}"
     return f"{_EPOCH}.{hashlib.sha256(_SALT + state.encode()).hexdigest()[:16]}"
+
+
+def remembered_deadline(claims: dict):
+    """Only for the local opaque poll, after session_scopes matched this family."""
+    profile = _profiles.get(str(claims.get("sub") or "")) or {}
+    return profile.get("fids", {}).get(claims.get("fid"))
 
 
 def session_scopes(claims: dict) -> frozenset | None:

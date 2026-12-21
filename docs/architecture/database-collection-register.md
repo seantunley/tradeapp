@@ -205,6 +205,18 @@ No new collection is needed. `notify_outbox` owns pending deliveries and leases.
 
 `market_snapshots` holds one replaceable observation per public query digest. It stores the source, UTC `observed_at`, payload version and a bounded allowlisted response with precomputed public variant features. No submission ID, user or dealer is part of this document. The table joins the transaction allowlist for restricted runtime access. Archive and cache retention policies remain separate.
 
+## Read and display performance (#1444)
+
+The submissions, users and cover_offers collections share page-scoped projection trees. These trees describe permitted fields only and expire with the cursor read. This change adds no tables, columns or cross-request row storage.
+
+A standard photo lookup projects the submission access fields and the six shareable positions of its media manifest together by submission ID. The lookup leaves the original objects and manifest format unchanged.
+
+Submission ID pages reuse the existing document GIN and primary key indexes. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
+
+## Sign-in and session restore (#1444)
+
+New push registrations carry a session_handle for scoped cleanup. Older rows gain the binding on registration. Device listings derive from active session families. No separate device inventory is required.
+
 ## Revision history
 
 | Date | Version | Change |

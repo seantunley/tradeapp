@@ -12,9 +12,12 @@ those off and pass as the phone app: this stops browsers and lazy bots, not a de
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 import os
+from contextlib import nullcontext
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Optional
 
 import httpx
@@ -40,6 +43,29 @@ ACTION_FORGOT_PASSWORD = "forgot_password"
 TOKEN_HEADER = "x-turnstile-token"
 # Headers only a browser sends on a request it makes: the web app is a browser, the phone app is not.
 _BROWSER_HEADERS = ("origin", "sec-fetch-site", "x-session-transport")
+
+
+class _NoCookies(DefaultCookiePolicy):
+    def set_ok(self, cookie, request):
+        return False
+
+
+_clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
+
+
+def start() -> None:
+    """Prepare the TLS context once per server loop. No outbound call until a form arrives."""
+    loop = asyncio.get_running_loop()
+    if TURNSTILE_SECRET and loop not in _clients:
+        _clients[loop] = httpx.AsyncClient(
+            timeout=10.0, cookies=CookieJar(policy=_NoCookies()),
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=8, keepalive_expiry=30))
+
+
+async def close() -> None:
+    client = _clients.pop(asyncio.get_running_loop(), None)
+    if client is not None:
+        await client.aclose()
 
 
 async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PUBLIC_VALUATION) -> None:
@@ -70,7 +96,9 @@ async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PU
         # tokens from arbitrary domains from being accepted.
         logger.error("TURNSTILE_HOSTNAMES is empty — refusing to verify")
         raise HTTPException(500, "Anti-abuse configuration missing")
-    async with httpx.AsyncClient(timeout=10.0) as cli:
+    # Outside the API lifespan the caller owns a single short-lived connection.
+    shared = _clients.get(asyncio.get_running_loop())
+    async with (nullcontext(shared) if shared is not None else httpx.AsyncClient(timeout=10.0)) as cli:
         try:
             r = await cli.post(
                 TURNSTILE_VERIFY_URL,

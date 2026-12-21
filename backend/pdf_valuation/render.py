@@ -4,6 +4,8 @@ from __future__ import annotations
 from core.car_name import car_name
 from core.media_execution import reports as report_pool
 import os
+from copy import copy
+from functools import lru_cache
 from io import BytesIO
 
 from reportlab.lib.pagesizes import A4
@@ -44,16 +46,46 @@ def page_doc(buf, title: str, subject: str) -> BaseDocTemplate:
     return doc
 
 
+@lru_cache(maxsize=1)
+def _encoded_logo(path, mtime_ns, size):
+    """Only the shipped header artwork. The version arguments invalidate a replaced asset."""
+    from reportlab.pdfbase.pdfdoc import PDFImageXObject
+    return PDFImageXObject("TradeAppHeader", path, mask="auto")
+
+
+def _draw_logo(canvas, logo, x, y, height):
+    # ReportLab attaches document references to an XObject and its alpha mask.
+    # Share only the compressed streams, never a registered object across documents.
+    if not canvas.hasForm(logo.name):
+        image = copy(logo)
+        alpha = getattr(image, "_smask", None)
+        if alpha is not None:
+            image.smask = canvas._doc.Reference(copy(alpha), canvas._doc.getXObjectName(logo.name + "Alpha"))
+            del image._smask
+        canvas._doc.addForm(image.name, image)
+    canvas.saveState()
+    try:
+        canvas.translate(x, y)
+        canvas.scale(height * logo.width / logo.height, height)
+        canvas.doForm(logo.name)
+    finally:
+        canvas.restoreState()
+
+
 def page_canvas(heading: str, subheading: str, footer: str, *, dealer_file: bool = False):
     """A canvas class that stamps every page with TradeAPP's bands: the charcoal header (logo, heading, subheading)
     and the footer (footer text, "Page N of M"). Shared by the Trust Report and the vehicle report PDFs (#840)."""
-    has_logo = os.path.exists(_LOGO)
-
     class NumberedCanvas(rl_canvas.Canvas):
         # The page total is only known at the end, so pages are held in showPage() and the bands drawn in save().
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             self._saved_page_states: list = []
+            # The canvas is constructed during doc.build, on the report worker.
+            try:
+                stat = os.stat(_LOGO)
+                self._header_logo = _encoded_logo(_LOGO, stat.st_mtime_ns, stat.st_size)
+            except Exception:  # silent-ok: the text wordmark remains available
+                self._header_logo = None
 
         def showPage(self):
             self._saved_page_states.append(dict(self.__dict__))
@@ -83,14 +115,10 @@ def page_canvas(heading: str, subheading: str, footer: str, *, dealer_file: bool
             self.setFillColor(ACCENT)
             self.rect(0, band_bot - 1.2, page_w, 1.2, stroke=0, fill=1)
 
-            if has_logo:
+            if self._header_logo is not None:
                 try:
-                    from reportlab.lib.utils import ImageReader
-                    img = ImageReader(_LOGO)
-                    iw, ih = img.getSize()
                     tgt_h = 12.5 * mm  # owner, 8 Dec 2026: bigger (the green logo; the band is 17)
-                    self.drawImage(img, left, band_bot + (band_h - tgt_h) / 2, width=(iw / ih) * tgt_h,
-                                   height=tgt_h, preserveAspectRatio=True, mask="auto")
+                    _draw_logo(self, self._header_logo, left, band_bot + (band_h - tgt_h) / 2, tgt_h)
                 except Exception:  # silent-ok: a logo that can't be drawn: the wordmark is drawn instead
                     self._wordmark(band_bot + band_h / 2 - 4)
             else:

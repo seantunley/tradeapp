@@ -88,21 +88,29 @@ export function PhotoStage({ photos, photo, next, later, visible = true, poster,
   return <>
     {preview ? <Image source={{ uri: preview }} defaultSource={{ uri: preview }} resizeMode="contain" fadeDuration={0}
       accessibilityLabel={photo === photos[0] && label ? label : "Vehicle thumbnail"} style={StyleSheet.absoluteFill} testID="gallery-opening-thumbnail" /> : null}
-    {asked.filter(uri => photos.includes(uri) && !failed.includes(uri)).map(uri => (
-      <Image key={`${uri}#${tries[uri] ?? 0}`} source={{ uri }} fadeDuration={0} style={[StyleSheet.absoluteFill, { opacity: !preview && uri === shown ? 1 : 0 }]}
-        resizeMode={typeof resizeMode === "function" ? resizeMode(uri) : resizeMode}
-        onLoad={event => {
-          const source = event?.nativeEvent?.source;
-          setLoaded(known => including(known, uri));
-          // On web the decoded HTML image is the event target. Reuse it instead of
-          // asking Image.getSize to fetch the same protected display copy again.
-          const decoded = Platform.OS === "web" ? (event?.nativeEvent as unknown as
-            { target?: { naturalWidth?: number; naturalHeight?: number } } | undefined)?.target : undefined;
-          onLoad?.(uri, source?.width || decoded?.naturalWidth, source?.height || decoded?.naturalHeight);
-        }}
-        onError={() => setFailed(known => including(known, uri))}
-        {...(uri === shown && !preview ? { accessibilityLabel: standIn ? standIn.label : label, testID } : { "aria-hidden": true })} />
-    ))}
+    {asked.filter(uri => photos.includes(uri) && !failed.includes(uri)).map(uri => {
+      const key = `${uri}#${tries[uri] ?? 0}`;
+      const active = !preview && uri === shown;
+      const name = standIn ? standIn.label : label;
+      const mode = typeof resizeMode === "function" ? resizeMode(uri) : resizeMode;
+      const loadedImage = (width?: number, height?: number) => {
+        setLoaded(known => including(known, uri));
+        onLoad?.(uri, width, height);
+      };
+      const fail = () => setFailed(known => including(known, uri));
+      // One browser element owns fetch, dimensions and display. Keep the selected
+      // image ahead of speculative neighbours even while a poster is visible.
+      if (Platform.OS === "web" && typeof document !== "undefined" && (mode === "contain" || mode === "cover")) {
+        return <img key={key} src={uri} fetchPriority={uri === photo ? "high" : "low"} draggable={false}
+          alt={active ? name ?? "" : ""} aria-hidden={!active} data-testid={active ? testID : undefined}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none",
+            objectFit: mode, opacity: active ? 1 : 0 }}
+          onLoad={event => loadedImage(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={fail} />;
+      }
+      return <Image key={key} source={{ uri }} fadeDuration={0} style={[StyleSheet.absoluteFill, { opacity: active ? 1 : 0 }]}
+        resizeMode={mode} onLoad={event => loadedImage(event?.nativeEvent?.source?.width, event?.nativeEvent?.source?.height)}
+        onError={fail} {...(active ? { accessibilityLabel: name, testID } : { "aria-hidden": true })} />;
+    })}
     {visible && broken ? <PhotoFailed onRetry={() => retry(photo)} /> : null}
     {renderCounter?.(previous)}
     {visible && photo && keep(photo) && !ready && !broken ? pendingCue : null}

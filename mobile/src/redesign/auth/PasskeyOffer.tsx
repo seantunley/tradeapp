@@ -80,7 +80,7 @@ function Offer({ userId, gen }: { userId: string; gen: number }) {
         method: "POST", generation: f.gen, body: JSON.stringify({ challenge_id, credential, name: deviceName() }),
       });
       if (!still(f)) return; // nothing to show for a session that has gone
-      toast.success("Passkey added", "Next time, tap Use Face ID / passkey to sign in.");
+      toast.success("Passkey added", "Next time, choose the passkey button to sign in.");
       close(f, "added");
     } catch (e: any) {
       if (!still(f)) return;

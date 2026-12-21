@@ -7,6 +7,7 @@ import logging
 import time
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
@@ -626,7 +627,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         subs = await db.submissions.find(
             {"$and": [query, {"id": {"$in": shown}}]},
             {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields},
-        ).sort(order).skip(0 if worklist else offset).limit(page_size + 1).to_list(page_size + 1) if shown else []
+        ).sort(order).skip(0 if worklist else offset).limit(page_size + 1).to_text_page() if shown else []
     truncated = len(subs) > page_size
     subs = subs[:page_size]
     if limit is None and not worklist:
@@ -775,7 +776,7 @@ _activity_lock = asyncio.Lock()
 
 
 async def _activity_rows(now, start, limit, today):
-    from services.home_analytics import home_reads
+    from core.read_pair import read_pair
 
     window = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lte": now.isoformat()}
     date_filter = {"created_at": window} if today else {}
@@ -830,7 +831,7 @@ async def _activity_rows(now, start, limit, today):
         covers = await db.cover_offers.count_documents({"created_at": window}) if today else 0
         return public_docs, covers
 
-    dealer_docs, (public_docs, covers) = await home_reads(db, dealer_rows, public_rows_and_count)
+    dealer_docs, (public_docs, covers) = await read_pair(db, dealer_rows, public_rows_and_count)
     return dealer_docs, public_docs, covers
 
 
@@ -1019,6 +1020,10 @@ _STORED_MEDIA = {"photos": 0, "license_disk_photo": 0}
 async def _readable(sub_id: str, current: dict, projection: dict) -> dict:
     """The submission (under `projection`) if this user may read it: 404 when it doesn't exist, 403 otherwise."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **projection})
+    return await _require_readable(sub, current)
+
+
+async def _require_readable(sub: Optional[dict], current: dict) -> dict:
     if not sub:
         raise HTTPException(404, "Valuation not found")
     if not await _can_access_submission(sub, current):
@@ -1049,13 +1054,78 @@ async def _agent_view(current: dict, sub: dict) -> bool:
         current.get("role") != "admin" and is_cover_agent(current) and not await owns(current, sub))
 
 
+@dataclass
+class _Detail:
+    submission: dict
+    gallery: Optional[dict]
+    province: Optional[str]
+    no_orders: bool
+    no_covers: bool
+    no_recordings: bool
+
+
+async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
+    """One current home-dealership snapshot. Use normal readers for other scopes, ambiguous
+    IDs and populated lists, so sorting, limits and the cover rules remain in one place."""
+    import docstore
+
+    did = current.get("dealership_id")
+    if (current.get("role") != "dealer" or current.get("dealership_ids") or db is not photo_store.db
+            or not isinstance(did, str) or not did or "\x00" in did or "\x00" in sub_id):
+        return None
+    gallery = photo_store.GalleryAccess(sub_id)
+    tables = (*gallery.tables, "users", "dealerships", "report_orders", "cover_offers")
+    async with docstore.read_connection(db, tables, overlap_reset=True) as reader:
+        where = db.submissions._where()
+        match = where.filter({"id": sub_id})
+        home = where.filter({"id": did})
+        related = where.filter({"submission_id": sub_id})
+        if not match or not home or not related:
+            return None
+        fields = {"_id": 0, **_STORED_MEDIA}
+        record = docstore._read_col(fields, {"id": sub_id}, None, where.args, db.submissions._flags_tbl)
+        province = docstore._read_col({"_id": 0, "province": 1}, {"id": did}, None,
+                                       where.args, db.dealerships._flags_tbl)
+        columns = gallery.columns(where)
+        if not columns:
+            return None
+        where.args.append(did)
+        row = await reader.fetchrow(f"""
+            SELECT u.raw,
+                (SELECT {province} FROM {db.dealerships._tbl} WHERE {home} ORDER BY seq + 0 LIMIT 1) AS home,
+                NOT EXISTS (SELECT 1 FROM {db.report_orders._tbl} WHERE {related}) AS no_orders,
+                NOT EXISTS (SELECT 1 FROM {db.cover_offers._tbl} WHERE {related}) AS no_covers
+                {columns}
+            FROM (SELECT {record}, 'dealer' AS role, to_jsonb(${len(where.args)}::text) AS did,
+                         doc->'dealership_id' AS owner
+                  FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
+            WHERE u.owner = u.did""", *where.args)
+    if not row:
+        return None
+    sub = docstore._project(docstore._load(row["raw"]), fields)
+    dealer = docstore._load(row["home"]) if row["home"] else {}
+    if sub.get("id") != sub_id or sub.get("dealership_id") != did or dealer.get("id") != did:
+        return None
+    await _require_readable(sub, current)
+    gallery.collect(row)
+    rows = None
+    if gallery.rows:
+        vehicle, manifest = gallery.rows
+        if vehicle.get("dealership_id") == did and _submitter(vehicle) == _submitter(sub):
+            rows = manifest
+    return _Detail(sub, rows, dealer.get("province"), row["no_orders"], row["no_covers"],
+                   bool(rows and gallery.no_recordings))
+
+
 @router.get("/submissions/{sub_id}")
 async def get_submission(sub_id: str, current: dict = Depends(get_current_user), light: Optional[bool] = None,
-                         recon_links: bool = False):
+                         recon_links: bool = False, gallery: bool = False):
     # The photos come from /media (#513, #546). In the compatible phase of the cutover (photo_store.off_record unset,
     # #552 review) a read without light=1, as older apps make it, still gets the photos the record holds, exactly as
     # before; once the photos are off the records it is light whatever is asked.
-    sub = await _readable(sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
+    detail = await _dealer_detail(sub_id, current) if gallery and light else None
+    sub = detail.submission if detail else await _readable(
+        sub_id, current, {} if light is not True and not photo_store.off_record() else _STORED_MEDIA)
     # Older apps still need data URLs. Only a link-aware owner or admin opts in. A cover agent's copies
     # continue through the image allowlist below, never through a signed recon link (#609).
     sign = _photo_signer(current) if light and recon_links and await owns(current, sub) else None
@@ -1078,14 +1148,16 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
     from routes.submission_ai import current_ai_results
     sub = await current_ai_results(sub)
     # Attach report orders (dealer-visible list of ordered VIN reports).
-    reports = await db.report_orders.find(
+    reports = [] if detail and detail.no_orders else await db.report_orders.find(
         {"submission_id": sub_id}, {"_id": 0}
     ).sort("ordered_at", -1).to_list(50)
     sub["report_orders"] = reports
     if light is not True and not photo_store.off_record():  # an older app, in the compatible phase: as before (#552)
         sub.update((await _submitter_pictures(sub, _photo_signer(current), False))[1])  # on the record: checked below
     # The car's province is its dealership's (dealer portal redesign #211); every viewer may see it.
-    if sub.get("dealership_id"):
+    if detail:
+        sub["dealership_province"] = detail.province
+    elif sub.get("dealership_id"):
         dship = await db.dealerships.find_one({"id": sub["dealership_id"]}, {"_id": 0, "province": 1})
         sub["dealership_province"] = (dship or {}).get("province")
     # A valuation holds until the car archives (core.deals.open_until).
@@ -1109,7 +1181,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
         # detail response even when other dealers had placed binding
         # covers — the reason FB-000143 wasn't showing Zelda's R450 000
         # highest-cover chip in the submission view.
-        await _enrich_submissions_with_covers([sub])
+        await _enrich_submissions_with_covers([sub], confirmed_empty=bool(detail and detail.no_covers))
         if current.get("role") != "admin":  # never the vendor's PDF or payload (#390 review)
             sub = without_vendor_report(sub)
         elif isinstance((sub.get("reports") or {}).get("kredo_cartrust"), dict):
@@ -1120,25 +1192,41 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
             kct["has_original_pdf"] = cartrust_files.stored(kct, "pdf_b64")
             kct["has_certificate"] = cartrust_files.stored(kct, "certificate_b64")  # and the certificate (#471)
 
+        if detail and detail.gallery and await owns(current, sub):
+            stored, linked, _ = await photo_store.vehicle_links(
+                sub_id, _submitter(sub), _photo_signer(current), agent=False, rows=detail.gallery)
+            # A validated photo manifest can prove there is no audio. For an
+            # attached recording keep the owner's private summary check.
+            if not detail.no_recordings:
+                await inspection_recordings.add_summaries(sub, current)
+            return {"submission": sub, "media": {**stored, **{f"submitter_{k}": v for k, v in linked.items()}}}
     await inspection_recordings.add_summaries(sub, current)
     return {"submission": sub}
 
 
 @router.get("/submissions/{sub_id}/media")
-async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user), original: bool = False):
+async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user), original: bool = False,
+                               request: Request = None):
     """A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the
     submitter's pictures (shown to every viewer, SD-7), with get_submission's access check. A cover agent from another
     dealership gets them through the same allowlist as the record (real images only, never the disc). `original=1`
     gives the photos as uploaded, for Edit & Re-submit: never to a cover agent; with the recon lines, their photos as
     uploaded too (#591). Nothing is enriched or written."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
-                                            **({photo_store.RECON: 1, "panel_photo_ids": 1} if original else {}),
-                                            **{k: 1 for k in _STORED_MEDIA}})
+    gallery = getattr(request.state, "gallery_access", None) if request else None
+    rows = None
+    if (gallery and gallery.sub_id == sub_id and not original and current.get("role") == "dealer"
+            and current.get("dealership_id") == gallery.rows[0].get("dealership_id")):
+        sub, rows = gallery.rows
+        sub = await _require_readable(sub, current)
+    else:
+        sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
+                                                **({photo_store.RECON: 1, "panel_photo_ids": 1} if original else {}),
+                                                **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
     sign = _photo_signer(current)
-    linked, pictures = await _submitter_pictures(sub, sign, agent)
     if original and not agent:
+        linked, pictures = await _submitter_pictures(sub, sign, agent)
         stored = await photo_store.originals(sub_id)
         if sub.get("panel_photo_ids") and await owns(current, sub):
             try:
@@ -1154,7 +1242,9 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     # Photo links (#546, #585): each display copy is its own file at a hashed URL, cached by the viewer's browser; a
     # cover agent's links are made for the allowlisted photos only (photo_store.links, user_photos.links), and the
     # photo routes serve them only those.
-    stored = await photo_store.links(sub_id, sign, ("photos",) if agent else photo_store.FIELDS, agent=agent) or {}
+    stored, person_links, person = await photo_store.vehicle_links(sub_id, _submitter(sub), sign, agent=agent, rows=rows)
+    linked = {f"submitter_{k}": v for k, v in person_links.items()}
+    pictures = {f"submitter_{k}": person[k] for k in user_photos.FIELDS if person.get(k)}
     if agent:  # the rest (a record not moved yet, pictures still on the user's record) through the record's allowlist;
         # the car's stored photo links win over its record (main), a picture on the user's record over its link (#585)
         return {"media": {**linked, **_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id")),
@@ -1186,14 +1276,17 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
     that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
     access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1,
-                                            "status": 1, "retracted": 1, "deleted_at": 1})
+    row, manifest = await photo_store.photo_access_rows(sub_id, digest, getattr(request.state, "photo_access", None))
+    sub = await _require_readable(row, current)
     if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
         raise HTTPException(404, "Photo not found")
     if is_regional(current) and not counted(sub):  # a link handed out before the car was replaced or deleted stops working (#1054)
         raise HTTPException(404, "Photo not found")
     agent = await _agent_view(current, sub)
-    ref = await photo_store.display_ref(sub_id, digest, agent=agent)
+    ref = photo_store.match_display(manifest, digest, ("photos",), agent=agent)
+    if not ref and not agent:
+        # Owners can also have legacy positions and a private licence disc.
+        ref = await photo_store.display_ref(sub_id, digest)
     if not ref and not agent and sub.get("panel_photo_ids") and await owns(current, sub):
         ref = await photo_store.display_ref(sub_id, digest, panel_photos=True)
     if not ref and not agent and photo_store.refs_on() and photo_store.off_record():

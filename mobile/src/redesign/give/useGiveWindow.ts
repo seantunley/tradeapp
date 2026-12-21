@@ -1,6 +1,7 @@
 /** A query is scoped to one visit snapshot and one tab. Only the active query requests more rows. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
+import { clock } from "@/src/utils/clientPerformance";
 import { readDealerList } from "../submissions/listThumbnails";
 import { FIRST_SORT, filtersOn, type Filters, type GiveCar, type GiveSort } from "./filters";
 import type { Tab } from "./useGiveCover";
@@ -43,7 +44,7 @@ type Request = { base: object; path: string };
 type Answer = Request & { page?: GiveWindow; error?: string; loading?: boolean };
 
 export function useGiveWindow(base: { generation: number } | null, tab: List, path: string, initial: GiveWindow | undefined,
-  focused: boolean, search: boolean, reload: () => void) {
+  focused: boolean, typingUntil: RefObject<number>, reload: () => void) {
   const [answer, setAnswer] = useState<Answer>();
   const flight = useRef<AbortController | null>(null);
   const current = answer?.base === base && answer?.path === path ? answer : undefined;
@@ -88,7 +89,9 @@ export function useGiveWindow(base: { generation: number } | null, tab: List, pa
   useEffect(() => {
     if (!base || !focused) return;
     // A changed query or Saved starts at zero. The other tabs can finish without replacing this query.
-    const timer = initial ? undefined : setTimeout(() => { void request(); }, search ? 280 : 0);
+    // Changing tabs, sorting or refreshing must not restart a completed debounce.
+    const delay = Math.max(0, typingUntil.current - clock());
+    const timer = initial ? undefined : setTimeout(() => { void request(); }, delay);
     const cancel = () => {
       clearTimeout(timer);
       flight.current?.abort();
@@ -96,7 +99,7 @@ export function useGiveWindow(base: { generation: number } | null, tab: List, pa
     };
     const unsubscribe = subscribeAuthGeneration(cancel);
     return () => { unsubscribe(); cancel(); };
-  }, [base, request, focused, initial, search]);
+  }, [base, request, focused, initial, typingUntil]);
 
   const loadMore = useCallback(() => request(page), [request, page]);
   return { page, fetching: !!current?.loading, error: current?.error, loadMore };

@@ -383,7 +383,8 @@ async def _dashboard_cover_totals(ids: list[str]) -> dict | None:
             for r in rows}
 
 
-async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False, dashboard: bool = False) -> None:
+async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False, dashboard: bool = False,
+                                          confirmed_empty: bool = False) -> None:
     """Attach `highest_cover_zar` + `cover_count` to each submission in place.
 
     Runs a single aggregation over the `cover_offers` collection so listing
@@ -415,7 +416,8 @@ async def _enrich_submissions_with_covers(subs: list, *, activity: bool = False,
         fields.update(id=1, agent_user_id=1, updated_at=1, created_at=1)
         if activity:
             fields.update(last_price_change=1, declined_at=1)
-    rows = await db.cover_offers.find({"submission_id": {"$in": ids}}, fields).to_list(None)
+    # A single detail read can already have checked absence in the vehicle's statement.
+    rows = [] if confirmed_empty else await db.cover_offers.find({"submission_id": {"$in": ids}}, fields).to_list(None)
     order = lambda c: (-(c.get("price_zar") or 0), c.get("updated_at") or c.get("created_at") or "", c.get("id") or "")  # noqa: E731
     by_sub: dict[str, list] = {}
     for c in rows:

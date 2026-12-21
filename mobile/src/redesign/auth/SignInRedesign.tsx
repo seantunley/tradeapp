@@ -10,7 +10,9 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Asset } from "expo-asset";
 
 import { useAuth, type SecondStep } from "@/src/context/AuthContext";
+import { warmDealerRoute } from "../nav";
 import { signInError } from "@/src/features/auth/signInError";
+import { passkeyFirst, preferPasskey } from "@/src/features/auth/passkeyPreference";
 import { returningToCover } from "@/src/navigation/returnTo";
 import { passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
 import ArrowUpRight from "lucide-react-native/icons/arrow-up-right";
@@ -48,6 +50,7 @@ function useSignIn() {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true); setError(null);
+    warmDealerRoute("/"); // Code only while credentials are verified.
     try { await work(); } finally {
       inFlight.current = false;
       setBusy(false);
@@ -55,7 +58,14 @@ function useSignIn() {
   };
   // Signed in: the root layout navigates, to a scan link opened while signed out or home (one owner, #337).
   const home = () => undefined;
-  const check = useSecurityCheck("login");
+  // No credential prompt or passkey challenge until the user asks for it.
+  const [quick, setQuick] = useState(() => passkeysAvailable() && passkeyFirst());
+  const showPassword = () => {
+    if (inFlight.current) return;
+    preferPasskey(false);
+    setQuick(false);
+  };
+  const check = useSecurityCheck("login", !quick);
   const signIn = () => {
     if (inFlight.current || !check.ready) return; // the security check's token is still to come (web)
     if (!email.trim() || !password) return setError("Enter your email and password.");
@@ -72,6 +82,7 @@ function useSignIn() {
   };
   const passkey = () => once(async () => {
     try { await passkeyLogin(); home(); } catch (e: any) {
+      setQuick(false); // A cancelled, missing or removed passkey must never strand a user.
       if (passkeyCancelled(e)) setHint(true);
       else setError(signInError(e, "Passkey sign-in didn't work. Try again, or sign in with your password."));
     }
@@ -79,7 +90,7 @@ function useSignIn() {
   // A stale error goes as soon as the dealer retypes (#401).
   const edit = (set: (v: string) => void) => (v: string) => { set(v); setError(null); };
   return { email, setEmail: edit(setEmail), password, setPassword: edit(setPassword), busy, error, hint, notice, second, setSecond,
-    signIn, passkey, home, router, check };
+    signIn, passkey, home, router, check, quick, showPassword };
 }
 
 /** On the web, a real form so password managers pair the email and password (#393); `display: contents` keeps the
@@ -108,7 +119,6 @@ function SignInLink({ label, testID, onPress, icon }: {
 }
 
 function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
-  const passwordInput = useRef<TextInput>(null);
   const desk = useWide();
   if (x.second) {
     return <SecondStepRedesign step={x.second} onCancel={() => { x.setSecond(null); x.setPassword(""); }} onDone={x.home} />;
@@ -131,6 +141,33 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
           <Text style={s.noticeText}>Sign in to give cover. You&apos;ll go straight to the shared car.</Text>
         </View>
       ) : null}
+      {x.quick ? (
+        <>
+          <Text style={[TYPE.textMd, { color: silver }]}>Use your face, fingerprint or screen lock to sign in.</Text>
+          <SignInAction passkey secondary={false} label={x.busy ? "Signing in…" : "Sign in with a passkey"}
+            onPress={x.passkey} disabled={x.busy} />
+          <SignInAction secondary icon={false} label="Use email and password" testID="login-use-password"
+            onPress={x.showPassword} disabled={x.busy} />
+        </>
+      ) : (
+        <PasswordForm x={x} />
+      )}
+      <View style={[s.row, s.access]}>
+        <Text style={[TYPE.textSm, { color: silver }]}>New to TradeApp?</Text>
+        <SignInLink icon="access" label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
+      </View>
+      <View style={[s.row, s.footer]}>
+        <SignInLink icon="help" label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" />
+        <SignInLink icon="info" label="Why TradeApp?" onPress={() => x.router.push("/why" as never)} testID="login-why-link" />
+      </View>
+    </FormTag>
+  );
+}
+
+function PasswordForm({ x }: { x: ReturnType<typeof useSignIn> }) {
+  const passwordInput = useRef<TextInput>(null);
+  return (
+    <>
       <Labelled label="Email" labelStyle={s.label}>
         <View style={s.field}>
           <Field value={x.email} onChangeText={x.setEmail} placeholder="you@dealer.co.za" autoCapitalize="none" keyboardType="email-address"
@@ -158,18 +195,10 @@ function Form({ x }: { x: ReturnType<typeof useSignIn> }) {
       {passkeysAvailable() && <SignInAction passkey label="Use Face ID / passkey" onPress={x.passkey} disabled={x.busy} />}
       {x.hint ? (
         <Text role="status" style={[TYPE.textSm, { color: silver }]} testID="login-passkey-hint">
-          {"No passkey on this device yet? Sign in with your password and we'll offer to set one up."}
+          {"You can try again or sign in with your password. Add a passkey in Profile under Sign-in security."}
         </Text>
       ) : null}
-      <View style={[s.row, s.access]}>
-        <Text style={[TYPE.textSm, { color: silver }]}>New to TradeApp?</Text>
-        <SignInLink icon="access" label="Request dealer access" onPress={() => x.router.push("/(auth)/register")} testID="login-request-account-link" />
-      </View>
-      <View style={[s.row, s.footer]}>
-        <SignInLink icon="help" label="Need help?" onPress={() => x.router.push("/support" as never)} testID="login-help-link" />
-        <SignInLink icon="info" label="Why TradeApp?" onPress={() => x.router.push("/why" as never)} testID="login-why-link" />
-      </View>
-    </FormTag>
+    </>
   );
 }
 

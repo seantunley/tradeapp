@@ -587,6 +587,22 @@ A security operator requesting endpoint timings with `market_timings=true` recei
 
 With local reads configured, security operators receive `capacity.market_index.active` and `instance_counts` when requesting market timings. Counts reset per process. Compare hit, older, expired, miss and read error counters on the same instance over the same interval. Inspect worker logs for failed writes and compare the source queue before expanding capacity.
 
+## Read and display performance (#1444)
+
+Operations reuses number formatters by precision. Costs keeps separate US formatting. The security wall reuses a day formatter and the billing register sorts once per snapshot and selected order. The operator picker limits its email-ordered query to 50 matches.
+
+## Concurrent snapshot reads (#1444)
+
+An authorised snapshot starts the shared incident read alongside local collection. Thresholds, the database probe, provider health and configured recovery status can overlap. A shared store failure keeps acknowledgement disabled. Passive economy heartbeats still avoid primary database reads and external provider probes.
+
+## Sign-in and session restore (#1444)
+
+Treat access exchange like renewal when separating background traffic from user actions. A successful exchange leaves authentication age and idle expiry unchanged.
+
+## Wall clock updates (#1444)
+
+The [freshness clock](../../mobile/src/features/operations/useReadingClock.ts) tracks separate deadlines for main, database and edge readings. It checks visibility, page resume and system time changes. Only a transition in freshness or changed inputs require a new wall calculation. The displayed clock continues to tick separately and source polling intervals stay unchanged.
+
 ## Ownership service hours (#1449, in review)
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).

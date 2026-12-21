@@ -39,6 +39,9 @@
         "backend/tests_docstore/test_market_snapshots.py",
         "backend/tests_docstore/test_dealer_latency.py",
         "backend/core/cover_browse.py",
+        "backend/core/cover_pages.py",
+        "backend/tests_docstore/test_cover_pages.py",
+        "backend/tests_docstore/test_cover_repeat.py",
         "backend/tests_docstore/test_capacity_costs.py",
         "mobile/src/redesign/give/useGiveWindow.ts",
         "backend/core/capacity.py",
@@ -243,6 +246,7 @@
       "id": "billing-noc",
       "doc": "docs/modules/billing-noc.md",
       "globs": [
+        "mobile/src/features/operations/useReadingClock.ts",
         "backend/core/billing_wall.py",
         "backend/core/billing_wall_store.py",
         "mobile/src/features/operations/billingWall/**"
@@ -256,6 +260,7 @@
         "backend/core/threat.py",
         "backend/core/turnstile.py",
         "backend/routes/auth.py",
+        "backend/routes/devices.py",
         "infrastructure/cloudflare/worker.mjs",
         "mobile/public/robots.txt"
       ]
@@ -306,6 +311,7 @@
       "id": "database-architecture",
       "doc": "docs/architecture/database-architecture.md",
       "globs": [
+        "backend/core/read_pair.py",
         "backend/*.sql",
         "backend/*indexes.py",
         "backend/core/startup.py",
@@ -417,6 +423,8 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
+        "mobile/scripts/web-icons.js",
+        "mobile/scripts/preload-layouts.mjs",
         "mobile/tsconfig.json",
         "mobile/yarn.lock",
         "package-lock.json",
@@ -522,6 +530,8 @@
         "mobile/src/components/DataBitsHero.tsx",
         "mobile/src/components/EditDealershipDetailsModal.tsx",
         "mobile/src/components/HapticButtons.tsx",
+        "mobile/src/components/InputControls.tsx",
+        "mobile/src/components/InputControls.web.tsx",
         "mobile/src/components/MeasuredImage.tsx",
         "mobile/src/components/MonthYearPicker.tsx",
         "mobile/src/components/OptionPicker.tsx",
@@ -816,6 +826,7 @@
       "id": "operations-control-centre",
       "doc": "docs/architecture/operations-control-centre.md",
       "globs": [
+        "mobile/src/features/operations/useReadingClock.ts",
         "backend/core/client_performance.py",
         "backend/core/noc_diagnostics.py",
         "backend/core/operations_catalogue.py",
@@ -960,6 +971,7 @@
         "backend/core/photo_store.py",
         "backend/core/r2.py",
         "backend/core/session_cookie.py",
+        "backend/core/session_access.py",
         "backend/core/session_family.py",
         "backend/core/storage.py",
         "backend/core/stored_documents.py",
@@ -967,6 +979,7 @@
         "backend/core/threat.py",
         "backend/routes/account.py",
         "backend/routes/auth.py",
+        "backend/routes/devices.py",
         "backend/routes/mfa.py",
         "backend/routes/passkeys.py",
         "backend/routes/security_operators.py",
@@ -984,6 +997,7 @@
         "mobile/src/api.ts",
         "mobile/src/context/**",
         "mobile/src/features/auth/**",
+        "mobile/src/features/session/**",
         "mobile/src/pwa/**",
         "mobile/src/redesign/auth/**",
         "mobile/src/utils/authedDownload.ts",
@@ -996,6 +1010,7 @@
       "id": "security-noc",
       "doc": "docs/modules/security-noc.md",
       "globs": [
+        "mobile/src/features/operations/useReadingClock.ts",
         "backend/core/security_edge.py",
         "backend/core/security_wall.py",
         "backend/core/security_worker.py",
@@ -1017,6 +1032,7 @@
         "backend/routes/admin_dealers.py",
         "backend/routes/admin_staff.py",
         "backend/routes/auth.py",
+        "backend/routes/devices.py",
         "backend/routes/dealer_groups.py",
         "backend/routes/regional_cars.py",
         "backend/routes/regional_managers.py",
@@ -1058,6 +1074,7 @@
       "id": "workflow-architecture",
       "doc": "docs/architecture/workflow-architecture.md",
       "globs": [
+        "backend/core/read_pair.py",
         "backend/core/*outbox.py",
         "backend/core/__init__.py",
         "backend/core/billing_removal.py",

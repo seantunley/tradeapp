@@ -1,17 +1,6 @@
 import { View } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
-import AdminRewardsScreen from "@/src/components/AdminRewardsScreen";
-import AdminAdvertisingScreen from "@/src/components/AdminAdvertisingScreen";
-import AdminPartnerApiScreen from "@/src/components/AdminPartnerApiScreen";
-import AdminCatalogueScreen from "@/src/components/AdminCatalogueScreen";
-import AdminAiScreen from "@/src/features/admin-ai/AdminAiScreen";
-import AdminUsersScreen from "@/src/features/admin-users/AdminUsersScreen";
-import AdminRatingScreen from "@/src/features/admin-rating/AdminRatingScreen";
-import AdminBillingScreen from "@/src/features/admin-billing/AdminBillingScreen";
-import AdminNotificationsScreen from "@/src/features/admin-notifications/AdminNotificationsScreen";
-import SecretsRegisterScreen from "@/src/features/admin-secrets/SecretsRegisterScreen";
 import { useWebAdminDashboard } from "@/src/features/admin-dashboard/useWebAdminDashboard";
-import { CarPage } from "@/src/features/admin-dashboard/sections/car/CarPage";
 import { Button, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import Car from "lucide-react-native/icons/car";
 import { SubmissionsQueue } from "@/src/features/admin-dashboard/sections/SubmissionsQueue";
@@ -21,6 +10,18 @@ import { useEffect } from "react";
 import { useFeatures } from "@/src/utils/features";
 import { deferScreen } from "@/src/features/admin-shell/deferScreen";
 
+// Load each admin panel only when selected. Keep the overview and queue on the initial path.
+const AdminRewardsScreen = deferScreen(() => import("@/src/components/AdminRewardsScreen").then(module => module.default));
+const AdminAdvertisingScreen = deferScreen(() => import("@/src/components/AdminAdvertisingScreen").then(module => module.default));
+const AdminPartnerApiScreen = deferScreen(() => import("@/src/components/AdminPartnerApiScreen").then(module => module.default));
+const AdminCatalogueScreen = deferScreen(() => import("@/src/components/AdminCatalogueScreen").then(module => module.default));
+const AdminAiScreen = deferScreen(() => import("@/src/features/admin-ai/AdminAiScreen").then(module => module.default));
+const AdminUsersScreen = deferScreen(() => import("@/src/features/admin-users/AdminUsersScreen").then(module => module.default));
+const AdminRatingScreen = deferScreen(() => import("@/src/features/admin-rating/AdminRatingScreen").then(module => module.default));
+const AdminBillingScreen = deferScreen(() => import("@/src/features/admin-billing/AdminBillingScreen").then(module => module.default));
+const AdminNotificationsScreen = deferScreen(() => import("@/src/features/admin-notifications/AdminNotificationsScreen").then(module => module.default));
+const SecretsRegisterScreen = deferScreen(() => import("@/src/features/admin-secrets/SecretsRegisterScreen").then(module => module.default));
+const CarPage = deferScreen(() => import("@/src/features/admin-dashboard/sections/car/CarPage").then(module => module.CarPage));
 const ReconReview = deferScreen(() => import("@/src/features/admin-recon/ReconReview").then(module => module.default));
 
 /**

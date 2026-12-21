@@ -71,8 +71,12 @@ async function serve(request, env, url, policy) {
   const revalidated = res.status === 304 && (headers.has("If-None-Match") || headers.has("If-Modified-Since"));
   if (res.status !== 200 && !revalidated) return error(res.status === 404 ? 404 : 502);
   const out = new Response(res.body, res);
-  if (asset.pathname === "/index.html") out.headers.set("Cache-Control","no-cache, must-revalidate");
-  else if (path.startsWith("/_expo/static/")) out.headers.set("Cache-Control",policy.immutable);
+  if (asset.pathname === "/index.html") {
+    out.headers.set("Cache-Control","no-cache, must-revalidate");
+    if (request.method === "GET" && Object.hasOwn(policy.hints || {}, path)) {
+      out.headers.set("Link", policy.hints[path]);
+    }
+  } else if (path.startsWith("/_expo/static/")) out.headers.set("Cache-Control",policy.immutable);
   else if (Object.hasOwn(policy.cache, path)) out.headers.set("Cache-Control",policy.cache[path]);
   if (Object.hasOwn(policy.video, path)) return partial(request, out, policy.video[path]);
   return out;

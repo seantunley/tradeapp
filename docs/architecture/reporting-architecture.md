@@ -255,6 +255,20 @@ PDF rendering and image preparation have separate bounded executors. Integrity c
 
 Covering users receive a separately fingerprinted, private `valuation:cover-certificate` edition (audience `cover:<dealership_id>:<user_id>`). The legacy Give Cover Trust Report route is an equally protected alias and never delivers the original. Both routes require a bearer session and active submitted cover. The renderer includes dealership name, submitting user, value and latest cover timestamp with a private-use notice. Certificates are generated on demand with zero additional persisted PDF bytes per user or revision, using the bounded build queue and existing media cache. Rechecks include the full document fingerprint and current cover identity/version; no storage lookup or insertion. The owner edition is not modified; no supplier reorder. Downloaded files cannot be recalled.
 
+## Startup and request performance (#1444)
+
+The shared report canvas caches one compressed copy of the bundled header artwork by filename, modification time and size. Each document registers its own image and transparency references. No customer data, document or signing state enters the artwork cache. A two-document raster comparison checks the ReportLab image integration on upgrades. The wordmark fallback still handles an unavailable image.
+
+## Admin Home month to date (#1444)
+
+The South African calendar boundary, report catalogue labels, last supplied order name and first appearance for tied counts are preserved in the database aggregation. The original document calculation remains available for legacy values.
+
+## PDF input consistency (#1444)
+
+The owner report reads submitter details, dealership and both sets of image descriptors in one database statement per preparation. A stored hit or a build still requires a fresh check. The renderer loads the specific originals named in its fingerprint and retains the legacy inline fallback.
+
+For the photo grid and recon thumbnails, the JPEG decoder reduces oversized originals before orientation. Each tile is cropped and scaled in one pass. The PDF still uses 900-pixel-wide tiles and leaves the original uploads unchanged.
+
 ## Ownership service hours (#1449, in review)
 
 The valuation PDF labels pending ownership and invites the reader to generate a fresh copy later. It avoids a countdown that would become stale and omits a final owner count while the check remains pending. The new PDF version invalidates existing cached renders. Standalone VIN downloads use the same wait as the order detail. See the [service calendar and checks](../modules/ownership-hours.md).

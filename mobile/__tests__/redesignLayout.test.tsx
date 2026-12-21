@@ -9,6 +9,7 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 
 let mockRole = "dealer";
 let mockLoading = false;
+let mockSignedOut = false;
 let mockWidth = 1280;
 let mockCanGive = false;
 let mockPath = "/";
@@ -31,7 +32,7 @@ jest.mock("expo-router", () => {
 });
 jest.mock("@/src/context/AuthContext", () => ({
   useAuth: () => ({
-    user: mockLoading ? null : { id: "u1", role: mockRole, name: "Test User", is_cover_agent: mockCanGive },
+    user: mockLoading || mockSignedOut ? null : { id: "u1", role: mockRole, name: "Test User", is_cover_agent: mockCanGive },
     loading: mockLoading,
     logout: mockLogout,
   }),
@@ -62,6 +63,7 @@ afterEach(async () => {
   Platform.OS = realOS;
   mockRole = "dealer";
   mockLoading = false;
+  mockSignedOut = false;
   mockWidth = 1280;
   mockCanGive = false;
   mockPath = "/";
@@ -143,6 +145,11 @@ describe("app layout", () => {
     await rerender(<Layout />);
     expect(screen.getByText("screen")).toBeTruthy();
     expect(screen.getByTestId("dealer-sidebar")).toBeTruthy();
+    // A failed restoration or sign-out must unmount private screens before the login redirect.
+    mockSignedOut = true;
+    await rerender(<Layout />);
+    expect(screen.queryByText("screen")).toBeNull();
+    expect(screen.queryByTestId("dealer-sidebar")).toBeNull();
   });
 
   test("dealer, flag off: Skip to content first, the content area is main and takes focus without being a Tab stop", async () => {

@@ -13,7 +13,7 @@ import { CHECK_SUBMISSION } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { VehiclePager } from "../submissions/VehiclePager";
 import { dayMonthYear, km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
-import { Page, PageControls, PageHead } from "../Page";
+import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { ListSearch, ListToolbar } from "../ListToolbar";
@@ -346,32 +346,32 @@ function GivenTab({ h, g, layout }: { h: History; g: GivenPages; layout?: Return
 
 function Phone({ h, g }: { h: History; g: GivenPages | null }) {
   const router = useRouter();
-  return (
-    <Page style={[p.page, { gap: 10 }]} key={h.tab === "mine" ? h.revision : "given"} testID="history-page">
-      <View style={p.row}>
-        <Text style={[p.title, p.grow]} accessibilityRole="header">History</Text>
-        {h.tab === "mine" ? <Btn small kind="graphite" icon="download" iconColor={HOME.tiles.get.light} label={h.busy ? "Exporting…" : `Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.busy || h.loading || !!h.error || !h.exportCount} testID="history-export" /> : null}
-      </View>
-      <Top h={h} g={g} />
-      {h.tab === "mine" ? (
-        <>
-          <MineSearch h={h} />
-          <MineFilters h={h} phone />
-          <View style={row.cards}>
-            {h.shown.map(({ raw: r, status, needsCheck }) => (
-              <VehicleListCard key={r.id} target="history" photo={photo(r)} car={r} status={{ label: status, tone: TONE[status] }}
-                amount={{ label: "Highest cover", value: rand(r.highest_cover_zar || null) }}
-                footer={[submittedTime(r.created_at), valueSource(carValues(r))].filter(Boolean).join(" · ")}
-                onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`}>
-                {needsCheck ? <SubmissionAttention /> : null}
-              </VehicleListCard>
-            ))}
-            {!h.shown.length ? <Nothing h={h} text={NO_MATCH} /> : null}
-            <VehiclePager page={h} id="history" />
-          </View>
-        </>
-      ) : g ? <GivenTab h={h} g={g} /> : null}
+  const heading = <>
+    <View style={p.row}>
+      <Text style={[p.title, p.grow]} accessibilityRole="header">History</Text>
+      {h.tab === "mine" ? <Btn small kind="graphite" icon="download" iconColor={HOME.tiles.get.light} label={h.busy ? "Exporting…" : `Export (${h.exportCount})`} accessibilityLabel={`Export filtered results (${h.exportCount})`} onPress={h.exportCsv} disabled={h.busy || h.loading || !!h.error || !h.exportCount} testID="history-export" /> : null}
+    </View>
+    <Top h={h} g={g} />
+  </>;
+  if (h.tab !== "mine") return (
+    <Page style={[p.page, { gap: 10 }]} key="given" testID="history-page">
+      {heading}
+      {g ? <GivenTab h={h} g={g} /> : null}
     </Page>
+  );
+  return (
+    <PhoneListPage key={h.revision} testID="history-page" data={h.shown} rowKey={item => item.raw.id} gap={10}
+      header={<>{heading}<MineSearch h={h} /><MineFilters h={h} phone /></>}
+      renderRow={({ raw: r, status, needsCheck }) => (
+        <VehicleListCard target="history" photo={photo(r)} car={r} status={{ label: status, tone: TONE[status] }}
+          amount={{ label: "Highest cover", value: rand(r.highest_cover_zar || null) }}
+          footer={[submittedTime(r.created_at), valueSource(carValues(r))].filter(Boolean).join(" · ")}
+          onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`}>
+          {needsCheck ? <SubmissionAttention /> : null}
+        </VehicleListCard>
+      )}
+      empty={<Nothing h={h} text={NO_MATCH} />}
+      footer={h.previous || h.more ? <VehiclePager page={h} id="history" /> : null} />
   );
 }
 

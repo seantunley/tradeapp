@@ -13,6 +13,8 @@ import {
   number,
   priority,
   recordsAt,
+  relatedEvents,
+  replaySummary,
   replayTarget,
   sourceName,
   tone,
@@ -59,37 +61,51 @@ function PlaybackButton({
     </button>
   );
 }
-function TimeTrack({
-  data,
-  rows,
-  at,
-  lo,
-  hi,
-  seek,
-}: {
+type TrackWindow = {
   data: Dataset;
   rows: Reading[];
-  at: number;
   lo: number;
   hi: number;
-  seek: (at: number) => void;
-}) {
-  const cursor = (100 * (at - lo)) / (hi - lo);
-  const samples = useMemo(
-    () =>
-      lines.map(([, , , match], idx) => {
-        const b = Array<number>(96).fill(0);
-        for (const r of rows)
-          if (match(r) && r.at >= lo && r.at <= hi)
-            b[Math.min(95, Math.floor((96 * (r.at - lo)) / (hi - lo)))] += r.amount ?? 1;
-        const missing =
-          idx < 2
-            ? !usable(data, idx ? "crawlers" : "firewall")
-            : data.sources[idx === 2 ? "audit" : "threats"] === "unavailable";
-        return { b, missing, max: Math.max(...b) };
-      }),
-    [data, rows, lo, hi],
+};
+
+// The playhead moves independently of the four 96-bin charts.
+const Lanes = React.memo(function Lanes({ data, rows, lo, hi }: TrackWindow) {
+  return (
+    <>
+      {lines.map(([name, , colour, match], i) => {
+        const missing = i < 2
+          ? !usable(data, i ? "crawlers" : "firewall")
+          : data.sources[i === 2 ? "audit" : "threats"] === "unavailable";
+        const bins = Array<number>(96).fill(0);
+        if (!missing) {
+          for (const r of rows)
+            if (r.at >= lo && r.at <= hi && match(r))
+              bins[Math.min(95, Math.floor((96 * (r.at - lo)) / (hi - lo)))] += r.amount ?? 1;
+        }
+        const max = Math.max(...bins);
+        return (
+          <div className={"r-lane " + colour} key={name}>
+            {missing ? (
+              <span>No samples</span>
+            ) : (
+              <svg viewBox="0 0 960 32" preserveAspectRatio="none" aria-label={name + " · Peak " + number(max)}>
+                {bins.map((n, j) => {
+                  if (n <= 0) return null;
+                  const height = Math.max(3, 29 * Math.sqrt(n / max));
+                  return (
+                    <rect key={j} x={j * 10 + 1} y={31 - height} width="7.6" height={height} rx="1.5" fill="currentColor" />
+                  );
+                })}
+              </svg>
+            )}
+          </div>
+        );
+      })}
+    </>
   );
+});
+function TimeTrack({ data, rows, at, lo, hi, seek }: TrackWindow & { at: number; seek: (at: number) => void }) {
+  const cursor = (100 * (at - lo)) / (hi - lo);
   return (
     <div className="r-time">
       <div className="r-labels">
@@ -103,33 +119,7 @@ function TimeTrack({
         ))}
       </div>
       <div className="r-graph">
-        {samples.map(({ b, missing, max }, i) => (
-          <div className={"r-lane " + lines[i][2]} key={i}>
-            {missing ? (
-              <span>No samples</span>
-            ) : (
-              <svg
-                viewBox="0 0 960 32"
-                preserveAspectRatio="none"
-                aria-label={lines[i][0] + " · Peak " + number(max)}
-              >
-                {b.map((n, j) =>
-                  n > 0 ? (
-                    <rect
-                      key={j}
-                      x={j * 10 + 1}
-                      y={31 - Math.max(3, 29 * Math.sqrt(n / max))}
-                      width="7.6"
-                      height={Math.max(3, 29 * Math.sqrt(n / max))}
-                      rx="1.5"
-                      fill="currentColor"
-                    />
-                  ) : null,
-                )}
-              </svg>
-            )}
-          </div>
-        ))}
+        <Lanes data={data} rows={rows} lo={lo} hi={hi} />
         <div className="r-shade" style={{ left: cursor + "%" }} />
         <span className="r-needle" style={{ left: cursor + "%" }} />
         <div className="r-times">
@@ -155,9 +145,11 @@ function TimeTrack({
 const title = eventTitle;
 const refLabel = (r: Reading) =>
   r.account ? "Account " + r.account.slice(0, 8) : r.case ? "Case " + r.case.slice(0, 8) : sourceName[r.feed];
-function EventRow({ r, active, go }: { r: Reading; active: boolean; go: () => void }) {
+const EventRow = React.memo(function EventRow({ r, active, select }: {
+  r: Reading; active: boolean; select: (r: Reading) => void;
+}) {
   return (
-    <button className="r-event" aria-current={active ? "step" : undefined} onClick={go}>
+    <button className="r-event" aria-current={active ? "step" : undefined} onClick={() => select(r)}>
       <span className={"r-ind " + tone(r)} />
       <span className="r-desc">
         <b>{title(r)}</b>
@@ -169,7 +161,7 @@ function EventRow({ r, active, go }: { r: Reading; active: boolean; go: () => vo
       <time>{clock(r.at)}</time>
     </button>
   );
-}
+});
 function jump(list: Reading[], at: number, dir: number) {
   if (dir < 0) {
     let i = recordsAt(list, at);
@@ -204,16 +196,23 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
     hi = zoom == null ? data.end : lo + 3600;
   const cursor = recordsAt(list, at);
   const active = pick && pick.at === at && list.includes(pick) ? pick : list[cursor];
-  const same = active ? all.filter((r) => r.at <= at && linked(active, r)).length : 0;
+  const related = useMemo(() => relatedEvents(all), [all]);
+  const summary = useMemo(() => replaySummary(list), [list]);
+  const same = active ? related(active, at) : 0;
   const before = jump(list, at, -1),
     after = jump(list, at, 1);
-  const seek = (time: number, r?: Reading) => {
+  const scroll = useRef<HTMLDivElement>(null);
+  // Keep the newest event in view without remounting up to 79 unchanged rows.
+  React.useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [cursor, list]);
+  const seek = React.useCallback((time: number, r?: Reading) => {
     run(false);
     setAt(Math.max(data.start, Math.min(time, data.end)));
     setPick(r);
     if (zoom != null && (time < lo || time > hi)) zoomTo(time);
-  };
-  const select = (e: Reading) => seek(e.at, e);
+  }, [data.start, data.end, zoom, lo, hi]);
+  const select = React.useCallback((e: Reading) => seek(e.at, e), [seek]);
   const toggle = () => {
     if (!list.length) return;
     if (!play && after == null) select(list[0]);
@@ -292,12 +291,9 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
     if (first) select(first);
     else seek(data.start);
   };
-  const elapsed = list.slice(0, cursor + 1);
-  const last = active?.case
-    ? elapsed.find((e) => e.case === active.case && ["ack", "closed"].includes(e.kind))
-    : null;
+  const last = active?.case ? summary.resolution(active.case, at) : null;
   const partial = Object.values(data.sources).some((x) => x !== "available");
-  const history = elapsed.slice(-80).reverse();
+  const history = list.slice(Math.max(0, cursor - 79), cursor + 1).reverse();
   return (
     <div ref={ref} className={"sec-replay" + (full ? " r-full" : "")}>
       <style>{replayStyle}</style>
@@ -427,9 +423,9 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
                 </div>
               )}
             </div>
-            <div className="r-scroll" key={cursor}>
+            <div className="r-scroll" ref={scroll} key={scope ? "related" : filter}>
               {history.map((r, i) => (
-                <EventRow key={i} r={r} active={active === r} go={() => select(r)} />
+                <EventRow key={cursor - i} r={r} active={active === r} select={select} />
               ))}
               {!history.length && (
                 <p>
@@ -544,7 +540,7 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
                     <b>
                       {data.sources.audit === "unavailable" || filter === "Edge" || filter === "App"
                         ? "—"
-                        : number(elapsed.filter((r) => r.kind === key).length)}
+                        : number(summary.count(key, at))}
                     </b>
                   </div>
                 ))}

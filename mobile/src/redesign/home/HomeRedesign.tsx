@@ -10,6 +10,7 @@ import { CoverPicture, useCoverPicture } from "../give/CoverPicture";
 import { SelectBox } from "../give/SelectBox";
 import { Hatch } from "../Hatch";
 import { NavIcon } from "../NavIcon";
+import { warmDealerRoute } from "../nav";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { Page, PageControls } from "../Page";
 import { ScrollRegion } from "../ScrollRegion";
@@ -415,6 +416,12 @@ function HomeView({ worklist, coversView }: { worklist: boolean; coversView: boo
   const router = useRouter();
   const h = useHome(worklist);
   useScreenPerformance("home", !!h.data, !!h.error);
+  // Load the route code only after a valuation is available to open.
+  // Vehicle access, gallery grants and the audit trail still start on navigation.
+  const hasValuation = worklist && h.items.some(row => row.k === "call" || row.k === "mine");
+  useEffect(() => {
+    if (hasValuation) warmDealerRoute("/vehicle/[id]");
+  }, [hasValuation]);
   const desk = useDesk();
   // Bind a URL shortcut to the scope that opened it, even if the dealer changes while loading.
   const [coversScope, setCoversScope] = useState<string | null>(coversView ? h.scope : null);

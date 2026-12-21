@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
+
+import docstore
 
 from core import live_changes
 from core.auth import get_current_user, require_admin
@@ -11,6 +13,7 @@ from core.db import db
 from core.dealerships import _get_user_dealership_id
 from core.tenancy import visible_dealerships
 from core.deals import auto_expire_pending_deal_outcomes
+from core.list_thumbnails import reuse_thumbnails
 from core.report_catalog import REPORT_CATALOG
 from core.util import SAST, parse_iso
 
@@ -158,7 +161,8 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
 
 
 @router.get("/stats/deal-outcomes/list")
-async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot: bool = False):
+async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot: bool = False,
+                             accept: str | None = Header(None)):
     """Full deal-outcomes report — the list of dealership submissions
     (last 90 days) that have a TradeAPP offer recorded, grouped by
     outcome bucket. Powers the "Deal Outcomes" report screen.
@@ -258,6 +262,9 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
         else:
             pending_list.append(row)
 
+    # One bounded image budget across all three buckets, after the scoped read.
+    if isinstance(accept, str) and accept.startswith("application/json; thumbs="):
+        reuse_thumbnails(pending_list + done_list + nod_list, "front_photo", accept, current["id"])
     answered = len(done_list) + len(nod_list)
     return {
         "change_version": version,
@@ -397,6 +404,87 @@ async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
     start_iso = start.isoformat()
     now_iso = now.isoformat()
 
+    totals = await _month_totals(start_iso)
+    if totals is None:
+        totals = await _month_documents(start)
+    priced_count, report_count, reports_by_type, covers_count, covers_total_zar = totals
+
+    return {
+        "period": {
+            "start": start_iso,
+            "end": now_iso,
+            "month": f"{start.year:04d}-{start.month:02d}",
+        },
+        "evaluations": {"priced_count": priced_count},
+        "reports": {"count": report_count, "by_type": reports_by_type},
+        "covers": {"count": covers_count, "total_zar": covers_total_zar},
+    }
+
+
+async def _month_totals(start_iso: str):
+    """Admin only. Keep counts, sums and the last label per type in a single snapshot.
+    The original report uses lexical dates, with an additional ISO parse for priced cars.
+    Defer nonstandard documents to its lossless path. No totals are cached.
+    """
+    if not isinstance(db.submissions, docstore.Collection):
+        return None
+    async with docstore.read_connection(db, ("submissions", "report_orders", "cover_offers")) as conn:
+        cars, orders, offers = db.submissions, db.report_orders, db.cover_offers
+        args = [start_iso]
+        car_raw, order_raw, offer_raw = (docstore._read_whole_sql(c._flags_tbl, args)
+                                         for c in (cars, orders, offers))
+
+        # A string range never matches a missing date. Arrays may contain a matching value.
+        def since(field):
+            return f"""(jsonb_typeof(doc->'{field}') = 'array' OR
+                        (jsonb_typeof(doc->'{field}') = 'string' AND doc->>'{field}' COLLATE "C" >= $1))"""
+
+        rows = await conn.fetch(f"""
+            WITH reports AS (
+                SELECT coalesce(nullif(doc->>'type', ''), 'unknown') COLLATE "C" AS kind,
+                       min(seq) AS first_seen, max(seq) AS last_seen, count(*) AS n,
+                       bool_or(({order_raw}) OR jsonb_typeof(doc->'ordered_at') = 'array'
+                               OR jsonb_typeof(doc->'type') NOT IN ('string','null')
+                               OR jsonb_typeof(doc->'name') NOT IN ('string','null')) AS unusual
+                  FROM {orders._tbl} WHERE {since('ordered_at')} GROUP BY 1
+            )
+            SELECT 'cars' AS category, count(*) AS n, NULL::text AS kind, NULL::text AS label,
+                   NULL::numeric AS amount, NULL::bigint AS first_seen,
+                   bool_or(({car_raw}) OR jsonb_typeof(doc->'status') = 'array'
+                           OR (right(stamp, 6) <> '+00:00' AND right(stamp, 1) <> 'Z')
+                           OR translate(stamp, '123456789', '000000000') NOT IN
+                               ('0000-00-00T00:00:00.000000+00:00', '0000-00-00T00:00:00+00:00',
+                                '0000-00-00T00:00:00.000000Z', '0000-00-00T00:00:00Z')
+                           OR substr(stamp, 12, 2) > '23' OR substr(stamp, 18, 2) > '59'
+                           OR NOT pg_input_is_valid(stamp, 'timestamptz')) AS unusual
+              FROM {cars._tbl} CROSS JOIN LATERAL (SELECT doc->>'priced_at' AS stamp) t
+             WHERE (doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array') AND {since('priced_at')}
+            UNION ALL
+            SELECT 'covers', count(*), NULL, NULL,
+                   sum(CASE WHEN jsonb_typeof(doc->'price_zar') = 'number'
+                            THEN trunc((doc->>'price_zar')::numeric) END), NULL,
+                   bool_or(({offer_raw}) OR jsonb_typeof(doc->'created_at') = 'array'
+                           OR jsonb_typeof(doc->'price_zar') NOT IN ('number','null'))
+              FROM {offers._tbl} WHERE {since('created_at')}
+            UNION ALL
+            SELECT 'reports', r.n, r.kind, o.doc->>'name', NULL, r.first_seen, r.unusual
+              FROM reports r JOIN {orders._tbl} o ON o.seq = r.last_seen
+        """, *args)
+    if any(row["unusual"] for row in rows):
+        return None
+    groups = {row["category"]: row for row in rows}
+    reports = sorted((r for r in rows if r["category"] == "reports"), key=lambda r: (-r["n"], r["first_seen"]))
+    breakdown = []
+    for row in reports:
+        kind = row["kind"]
+        name = (REPORT_CATALOG.get(kind) or {}).get("name") or row["label"] or kind.replace("_", " ").title()
+        breakdown.append({"type": kind, "name": name, "count": row["n"]})
+    return (groups["cars"]["n"], sum(r["n"] for r in reports), breakdown,
+            groups["covers"]["n"], int(groups["covers"]["amount"] or 0))
+
+
+async def _month_documents(start: datetime):
+    start_iso = start.isoformat()
     # --- 1) Evaluations (priced submissions) in the window ------------
     subs_cursor = db.submissions.find(
         {"status": "priced", "priced_at": {"$gte": start_iso}},
@@ -446,13 +534,4 @@ async def admin_home_mtd_stats(current: dict = Depends(require_admin)):
         except (TypeError, ValueError):
             continue
 
-    return {
-        "period": {
-            "start": start_iso,
-            "end": now_iso,
-            "month": f"{start.year:04d}-{start.month:02d}",
-        },
-        "evaluations": {"priced_count": priced_count},
-        "reports": {"count": report_count, "by_type": reports_by_type},
-        "covers": {"count": covers_count, "total_zar": covers_total_zar},
-    }
+    return priced_count, report_count, reports_by_type, covers_count, covers_total_zar
