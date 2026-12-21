@@ -603,6 +603,10 @@ Treat access exchange like renewal when separating background traffic from user 
 
 The [freshness clock](../../mobile/src/features/operations/useReadingClock.ts) tracks separate deadlines for main, database and edge readings. It checks visibility, page resume and system time changes. Only a transition in freshness or changed inputs require a new wall calculation. The displayed clock continues to tick separately and source polling intervals stay unchanged.
 
+## Ownership service hours (#1449, in review)
+
+The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Version | Change |

@@ -313,6 +313,10 @@ The Operations remediation picker fetches up to 50 eligible operators in email o
 
 After restoring media, check a standard display photo with its submission and manifest from the same recovery point. Verify that a revoked viewer cannot revalidate the URL. The combined lookup adds no durable state.
 
+## Ownership service hours (#1449, in review)
+
+Compare the restored calendar revision and closed dates with the latest approved hours. Inspect open holds and dispatch records before resuming the worker. A missing acknowledgement can mean a paid request already went through. Reconcile the original attempt before any further action. Preserve notification keys to prevent duplicate alerts. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Version | Change |

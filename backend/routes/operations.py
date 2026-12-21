@@ -17,8 +17,10 @@ from pydantic import BaseModel, Field, StringConstraints
 from core.auth import require_admin, get_current_user
 from core.db import client
 from core.economy import connection_budget, diagnostic_budget
+from routes.operations_ownership import router as ownership_router
 
 router = APIRouter(prefix="/operations", tags=["operations"])
+router.include_router(ownership_router)
 _probe_lock = asyncio.Lock()
 _probe_cache = None
 _size_cache = None

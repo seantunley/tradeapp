@@ -691,7 +691,7 @@ def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
             f"WHERE {e}.key = ANY({keys}))")
 
 
-def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None) -> str:
+def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None, *, keep_id: bool = True) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
     so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
     the database; an inclusion of a nested path ("reports.x.y") keeps only that path (#550). Paths the filter or sort
@@ -702,7 +702,11 @@ def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None) -> str:
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
-    read = _filter_paths(flt) | {p for p, _ in sort or ()} | {"_id"}
+    read = _filter_paths(flt) | {p for p, _ in sort or ()}
+    # Cursors may need _id for continuation. A bounded inclusion read that
+    # explicitly excludes it can skip decoding the BSON ID unless filtered on.
+    if keep_id or proj.get("_id", 1):
+        read.add("_id")
     if any(fields.values()):
         trimmed = _trim_sql("doc", _proj_tree(sorted({k for k, v in fields.items() if v} | read)), args)
     else:

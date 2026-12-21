@@ -172,3 +172,12 @@ The Give Cover detail returns `can_download_certificate` from the server using t
 ## Read and display performance (#1444)
 
 The ordinary Waiting list, redo candidates, declined covers and given covers use bounded text pages on string timestamps. The custom ranked path retains its existing ordering. Eligibility and previously declined vehicles are still checked after loading.
+
+## Ownership service hours (#1449, in review)
+
+The detail and lightweight status routes apply existing cover access checks before returning the ownership stage and service times. The feed can keep its ranking and saved filters while an open detail waits for the scheduled restart. Opening a vehicle alone does not subscribe a dealer to ownership alerts. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Revision history
+
+| Date | Change |
+| --- | --- |

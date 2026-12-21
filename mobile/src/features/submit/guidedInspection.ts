@@ -1,7 +1,7 @@
 /** #1350: local inspection guide and strict boundary for untrusted spoken observations.
  * Never infer missing observations, costs, or a mechanically sound vehicle. No provider or persistence here.
  */
-import { PANELS, PHOTO_ORDER, statesFor, isDetail, OTHER_MAX, TREAD_MAX, type MarkedPanel, type PhotoKey } from "./options";
+import { PANELS, PHOTO_ORDER, statesFor, isDetail, OTHER_MAX, TREAD_MAX, otherParts, isOtherPart, photoSlots, type OtherSection, type MarkedPanel, type PhotoKey } from "./options";
 
 export const PHOTO_GUIDANCE: Record<(typeof PHOTO_ORDER)[number]["key"], string> = {
   front_quarter: "Stand diagonally in front of the vehicle. Include the complete front and side, with space around the edges.",
@@ -20,7 +20,6 @@ export const INSPECTION_STAGES = [
   { title: "Tyres & rims", instruction: "Check each tyre and rim separately. For tyres, record whether replacement is needed; do not request a tread measurement." },
   { title: "Mechanical", instruction: "Record observed symptoms in suspension, gearbox, drivetrain, engine, electrical and brakes. Do not certify untested systems." },
   { title: "Detailing", instruction: "Record any cleaning or detailing needed and known repair costs." },
-  { title: "Photos", instruction: "Add all six required views. Take new photos in landscape. Gallery photos can be in any orientation." },
 ] as const;
 
 const ids = new Set(PANELS.map(([id]) => id));
@@ -41,11 +40,11 @@ export function validateInspectionMarks(value: unknown): MarkedPanel[] {
     const extra = own(p, "additional_states") ? p.additional_states : [];
     if (!Array.isArray(extra) || extra.some(v => typeof v !== "string" || !statesFor(panel).includes(v))
       || new Set([p.state, ...extra]).size !== extra.length + 1) throw new Error("Invalid additional conditions");
-    if ([p.state, ...extra].includes("No issues found") && extra.length) throw new Error("Conflicting observations");
+    if ([p.state, ...extra].includes("No issues found")) throw new Error("Conflicting observations");
     const mark: MarkedPanel = { panel, state: p.state, microns: null };
     if (extra.length) mark.additional_states = extra as string[];
     if ([p.state, ...extra].includes("Other")) {
-      if (typeof p.other !== "string" || !p.other.trim() || p.other.length > OTHER_MAX) throw new Error("Describe other condition");
+      if (typeof p.other !== "string" || !p.other.trim() || p.other.length > OTHER_MAX || Array.from(p.other).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) throw new Error("Describe other condition");
       mark.other = p.other.trim().replace(/</g, "‹").replace(/>/g, "›");
     }
     if (own(p, "note")) {
@@ -54,7 +53,6 @@ export function validateInspectionMarks(value: unknown): MarkedPanel[] {
     }
     if (own(p, "recon_zar")) {
       if (typeof p.recon_zar !== "number" || !Number.isSafeInteger(p.recon_zar) || p.recon_zar < 0 || p.recon_zar > maxCost) throw new Error("Invalid repair cost");
-      if (p.recon_zar > 0 && [p.state, ...extra].includes("No issues found")) throw new Error("Conflicting repair cost");
       mark.recon_zar = p.recon_zar;
     }
     if (own(p, "tread_mm")) {
@@ -94,21 +92,26 @@ export function validateInspectionResult(value: unknown): { marks: MarkedPanel[]
   if (!Array.isArray(unresolved) || unresolved.length > 24 || unresolved.some(x => typeof x !== "string" || !x.trim() || x.length > 240)) throw new Error("Invalid clarifications");
   return { marks: validateInspectionMarks(result.marks), unresolved: unresolved as string[] };
 }
-/** Only a request for the current known slot can open the photo card. Never executes the camera. */
-export function requestsPhoto(text: string, slot: PhotoKey): boolean {
-  const label: Record<PhotoKey,string> = { front_quarter: "front(?: three)?[ -]quarter", front: "front", driver_side: "driver(?:['’]s|s)? side", passenger_side: "passenger(?:['’]s|s)? side", rear: "rear", interior: "interior" };
-  return new RegExp("\\b(?:please\\s+)?(?:take|capture)\\s+(?:the|a)\\s+" + label[slot] + "\\s+(?:photo(?:graph)?|picture)\\b", "i").test(text);
-}
 
-/** Add explicitly reviewed compatible observations to existing panels, without replacing manual values.
+/** Add compatible observations to existing panels, without replacing manual values.
  * Conflicting findings stay visible for manual reconciliation. The original panel's photos/readings survive.
  */
-export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: unknown): { marks: MarkedPanel[]; conflicts: string[]; changed: string[] } {
+export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: unknown, photos: Record<string, string> = {}): { marks: MarkedPanel[]; conflicts: string[]; changed: string[] } {
   const next = validateInspectionMarks(proposed);
   const marks = [...existing];
   const conflicts: string[] = [];
   const changed: string[] = [];
-  for (const proposal of next) {
+  for (const finding of next) {
+    let proposal = finding;
+    if (isOtherPart(finding.panel)) {
+      // A new dictation starts numbering again. Match the item by its description,
+      // never by a slot that might belong to an earlier note or a manual entry.
+      const slots = otherParts(finding.panel.split("_")[0] as OtherSection);
+      const same = marks.find(m => slots.includes(m.panel) && m.other && spokenKey(m.other) === spokenKey(finding.other!));
+      const panel = same?.panel ?? slots.find(id => !marks.some(m => m.panel === id) && !photoSlots(id).some(key => photos[key]));
+      if (!panel) { conflicts.push(finding.panel); continue; }
+      proposal = { ...finding, panel, other: same?.other ?? finding.other };
+    }
     const index = marks.findIndex(m => m.panel === proposal.panel);
     if (index === -1) { marks.push(proposal); changed.push(proposal.panel); continue; }
     const prior = marks[index];
@@ -116,7 +119,7 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
     const fields = ["other", "note", "recon_zar", "tread_mm"] as const;
     if ((states.includes("No issues found") && states.length > 1) ||
       fields.some(field => prior[field] != null && proposal[field] != null && prior[field] !== proposal[field])) {
-      conflicts.push(proposal.panel);
+      conflicts.push(finding.panel);
       continue;
     }
     const state = prior.state ?? proposal.state;
@@ -126,7 +129,8 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
       if (prior[field] == null && proposal[field] != null) Object.assign(combined, { [field]: proposal[field] });
     }
     if (!additional.length) delete combined.additional_states;
-    if (JSON.stringify(combined) !== JSON.stringify(prior)) {
+    if (additional.length !== (prior.additional_states?.length ?? 0) || combined.state !== prior.state ||
+        fields.some(field => prior[field] !== combined[field])) {
       marks[index] = combined; changed.push(proposal.panel);
     }
   }
@@ -134,7 +138,7 @@ export function mergeReviewedInspectionMarks(existing: MarkedPanel[], proposed: 
 }
 
 /** #1360: best-effort cues from complete spoken guide sentences, not authoritative findings.
- * No cue writes the form, opens a device picker or certifies a system. Explicit review is required.
+ * No cue writes the form, opens a device picker or certifies a system. Finishing applies validated extraction results only.
  */
 export type InspectionMode = "guided" | "notes";
 export type InspectionSectionState = "pending" | "reviewed" | "skipped";
@@ -145,7 +149,7 @@ export type InspectionResumeContext = {
   next_photo: PhotoKey | null;
   history: { role: "user" | "assistant"; text: string }[];
 };
-export function inspectionResumeContext(text: string, stage: number, coverage: InspectionSectionState[], next: PhotoKey | null): InspectionResumeContext {
+export function inspectionResumeContext(text: string, stage: number, coverage: InspectionSectionState[]): InspectionResumeContext {
   const history: InspectionResumeContext["history"] = [];
   for (const line of text.split("\n")) {
     const match = /^(Dealer|Guide):\s*(.*)$/.exec(line);
@@ -154,8 +158,8 @@ export function inspectionResumeContext(text: string, stage: number, coverage: I
     if (match || !history.length) history.push({ role: match?.[1] === "Guide" ? "assistant" : "user", text: body });
     else history[history.length - 1].text += "\n" + body;
   }
-  // Original in-memory transcript remains intact for the final review.
-  return { stage, coverage: coverage.slice(0, 5), next_photo: next, history: history.slice(-80) };
+  // Original in-memory transcript remains intact for the final extraction.
+  return { stage, coverage: coverage.slice(0, 5), next_photo: null, history: history.slice(-80) };
 }
 const spokenKey = (text: string) => text.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ");
 const partNames = new Map(PANELS.map(([id,label]) => [spokenKey(label), id]));
@@ -167,8 +171,7 @@ export type InspectionCue =
   | { kind: "coverage"; stage: number; outcome: "reviewed" | "skipped" }
   | { kind: "finding"; mark: MarkedPanel; correction: boolean }
   | { kind: "withdraw"; panel: string }
-  | { kind: "damage"; panel: string }
-  | { kind: "summary" };
+  | { kind: "finish" };
 function stageFor(text: string): number {
   const name = spokenKey(text).replace(/\band\b/g, "&");
   return INSPECTION_STAGES.findIndex(item => spokenKey(item.title) === name);
@@ -182,11 +185,9 @@ export function parseInspectionCue(sentence: string): InspectionCue | null {
   if (m) { const stage = stageFor(m[2]); return stage >= 0 && stage < 5 ? { kind: "coverage", stage, outcome: /^(reviewed|we['’]ve covered)$/i.test(m[1]) ? "reviewed" : "skipped" } : null; }
   m = /^that['’]s\s+(?:the )?(.+?)\s+done$/i.exec(text);
   if (m) { const stage = stageFor(m[1]); return stage >= 0 && stage < 5 ? { kind: "coverage", stage, outcome: "reviewed" } : null; }
-  m = /^would you like (?:a |to take a )damage photo of\s+(.+)$/i.exec(text);
-  if (m) { const panel = partFor(m[1]); return panel ? { kind: "damage", panel } : null; }
   m = /^withdrawn[:,]\s*(.+)$/i.exec(text) ?? /^i['’]ll remove (?:the )?(.+?) finding$/i.exec(text);
   if (m) { const panel = partFor(m[1]); return panel ? { kind: "withdraw", panel } : null; }
-  if (/^ready for your review$/i.test(text)) return { kind: "summary" };
+  if (/^inspection finished[.!]$/i.test(sentence.trim())) return { kind: "finish" };
   const canonical = /^(noted|correction)[:,]\s*([^,]+),\s*(.+)$/i.exec(text);
   const natural = /^(?:i['’]ve got|got)\s+(?:the )?(.+?)\s+down for\s+(.+)$/i.exec(text);
   const changed = /^i['’]ll change\s+(?:the )?(.+?)\s+to\s+(.+)$/i.exec(text);

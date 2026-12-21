@@ -4,6 +4,8 @@ jest.mock("react-native-keyboard-controller", () => require("react-native-keyboa
 jest.mock("@react-native-async-storage/async-storage", () => require("@react-native-async-storage/async-storage/jest/async-storage-mock"));
 jest.mock("react-native-worklets", () => require("react-native-worklets/lib/module/mock"));
 jest.mock("react-native-reanimated", () => require("react-native-reanimated/mock"));
+// ES module only: Jest cannot load it, and any screen that imports expo-router reaches it.
+jest.mock("decode-uri-component", () => ({ __esModule: true, default: decodeURIComponent }));
 jest.mock("expo-audio", () => ({
   useAudioPlayer: () => ({ isLoaded: true, seekTo: jest.fn(async () => {}), play: jest.fn() }),
 }));

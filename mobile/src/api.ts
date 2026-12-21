@@ -579,7 +579,8 @@ function writesData(path: string, options: RequestInit) {
   return method !== "GET" && !(method === "POST" && bodyReads.has(path));
 }
 
-export async function apiFetch(path: string, options: RequestInit & { generation?: number } = {}) {
+type ApiRequest = RequestInit & { generation?: number; responseKind?: "blob" };
+export async function apiFetch(path: string, options: ApiRequest = {}) {
   const writing = writesData(path, options);
   if (!writing) {
     if ((batchable.has(path) || /^\/api\/dealer\/home-analytics\?months_back=\d{1,2}$/.test(path)) &&
@@ -602,7 +603,7 @@ export async function apiFetch(path: string, options: RequestInit & { generation
 /** `generation`: the session generation (src/context/authGeneration.ts) the action was decided under, e.g. when a
  * confirmation opened; the request is refused if the session has changed since. Without it, the generation at the
  * call is used. Either way the request goes out with the session and dealership it was asked for, or not at all. */
-async function apiFetchInner(path: string, { generation, ...options }: RequestInit & { generation?: number } = {}) {
+async function apiFetchInner(path: string, { generation, responseKind, ...options }: ApiRequest = {}) {
   const asked = generation ?? authGeneration();
   const writing = writesData(path, options);
   const method = (options.method || "GET").toUpperCase();
@@ -684,15 +685,18 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     throw e;
   }
   const signedIn = !!responseToken;
-  const text = await res.text().catch((e) => {
+  const binary = res.ok && responseKind === "blob";
+  const text = binary ? "" : await res.text().catch((e) => {
     if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked);
     throw e;
   });
-  let data: any = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = { raw: text };
+  let data: any = binary ? await res.blob() : null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { raw: text };
+    }
   }
   if (target) recordPerf("api", target, "network", res.ok ? "ok" : res.status >= 500 ? "failed" : "refused", start, asked, res.status);
   if (!res.ok) {

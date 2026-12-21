@@ -129,6 +129,10 @@ The manager write path rechecks authority under the dealership lock. The researc
 
 An explicit [photo hint](../../mobile/src/redesign/submit/ReconPhotoHint.tsx) sends a resized JPEG up to 768 pixels on its longest edge. The server decodes a bounded static image and produces a JPEG up to 1 024 pixels on its longest side. The hint cache stores no photo. Gallery upload rules and Ava remain independent.
 
+## Costs for Other findings (#1450)
+
+A dealer can give a specific amount for an uncatalogued item such as a missing badge. Keep the amount on that mark and include it once in the recon total. Without an amount, the finding remains available for manual pricing. Generic slots can represent entirely different work from vehicle to vehicle. `useReconSuggestions.ts` skips those slots and `backend/services/recon_pricing.py` returns no operation for them, preventing unrelated comparisons and paid research. Named catalogue work keeps the existing pricing sequence.
+
 ## Performance and scale
 
 Rate storage is capped at 300 active rows per dealership. Invoice matching samples up to 64 exact and 64 comparable records, deduplicates them and checks submission status in a batch. The rolling 365-day summary considers up to 2 000 actuals and signals truncation. Reopened, withdrawn or revised submissions cannot supply stale observations.

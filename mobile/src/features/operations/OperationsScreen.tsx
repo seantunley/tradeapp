@@ -15,6 +15,7 @@ import { DatabaseView } from "./views/DatabaseView";
 import { EndpointsView } from "./views/EndpointsView";
 import { IncidentsView } from "./views/IncidentsView";
 import { OverviewView } from "./views/OverviewView";
+import { OwnershipView } from "./views/OwnershipView";
 import { PerformanceView } from "./views/PerformanceView";
 import { ProtectionView } from "./views/ProtectionView";
 import { RunbooksView } from "./views/RunbooksView";
@@ -31,7 +32,7 @@ const CostsHost = React.lazy(() => import("./costs/CostsHost"));
 const BillingHost = React.lazy(() => import("./billingWall/BillingHost"));
 
 type View_ = "overview" | "incidents" | "endpoints" | "topology" | "database" | "performance" | "trends" | "infrastructure"
-  | "scans" | "security" | "protection" | "controls" | "runbooks" | "thresholds";
+  | "scans" | "security" | "protection" | "controls" | "runbooks" | "thresholds" | "ownership";
 
 type Wall = "wall" | "securityWall" | "billing" | "costs";
 const WALLS: { id: Wall; label: string; icon: IconName; testID: string }[] = [
@@ -44,7 +45,8 @@ const WALLS: { id: Wall; label: string; icon: IconName; testID: string }[] = [
 const NAV: { group: string; items: [View_, string, IconName][] }[] = [
   { group: "Monitor", items: [["overview", "Overview", "grid-outline"], ["incidents", "Incidents", "alert-circle-outline"],
     ["endpoints", "Endpoints", "git-branch-outline"], ["topology", "Topology & flows", "git-network-outline"],
-    ["database", "Database", "server-outline"], ["performance", "Performance", "speedometer-outline"],
+    ["database", "Database", "server-outline"], ["ownership", "Ownership History", "document-text-outline"],
+    ["performance", "Performance", "speedometer-outline"],
     ["trends", "Trends", "trending-up-outline"], ["infrastructure", "Infrastructure", "cube-outline"],
     ["scans", "Disc scans", "scan-outline"]] },
   { group: "Protect", items: [["security", "Security", "shield-outline"], ["protection", "Encryption & backups", "lock-closed-outline"]] },
@@ -119,7 +121,8 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
   }, [desktop, c.cardElev]);
   const securityAvailable = ops.data?.features?.security !== false;
   const [tab, setView] = useState<View_>("overview");
-  const view = tab === "security" && !securityAvailable ? "overview" : tab;
+  const ownershipAvailable = wide && Platform.OS === "web";
+  const view = (tab === "security" && !securityAvailable) || (tab === "ownership" && !ownershipAvailable) ? "overview" : tab;
   const costsAvailable = ops.data?.features?.running_costs === true;
   // A security view closed because Security went away stays closed when it returns. Adjusted during render
   // (React's "adjust state when a prop changes"), not in an effect, so there is no extra render pass.
@@ -164,7 +167,9 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
     }} />
   </ReadScope.Provider>;
   if (wall === "wall") return <ReadScope.Provider value={measurement}>
-    <NocWall ops={ops} held={hold} setHeld={setHold} onExit={(destination) => {
+    <NocWall ops={ops} held={hold} setHeld={setHold} onOwnership={ownershipAvailable ? () => {
+      setHold(false); setWall(null); setEvidence(null); setView("ownership");
+    } : undefined} onExit={(destination) => {
       setHold(false);
       setWall(null);
       if (destination) { setEvidence(null); setView(destination); }
@@ -234,12 +239,14 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall }: {
       {view === "controls" ? <ControlsView openView={open} /> : null}
       {view === "runbooks" ? <RunbooksView openView={open} focus={evidence?.runbook} /> : null}
       {view === "thresholds" ? <ThresholdsView data={ops.phase === "live" ? ops.data : null} /> : null}
+      {view === "ownership" && <OwnershipView />}
     </View></RevealDetails.Provider>
     </ReadScope.Provider>
   );
 
   // A view whose backend isn't on this server is left out rather than shown failing (Security needs #83/#85).
-  const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([id]) => id !== "security" || securityAvailable) }))
+  const nav = NAV.map((g) => ({ ...g, items: g.items.filter(([id]) =>
+    (id !== "security" || securityAvailable) && (id !== "ownership" || ownershipAvailable)) }))
     .filter((g) => g.items.length);
   const inline = desktop || width >= (costsAvailable ? 1430 : 1200);
   const split = costsAvailable && width < 440;

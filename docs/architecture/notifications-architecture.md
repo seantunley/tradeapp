@@ -488,6 +488,10 @@ The alert inbox reads a descending text page by k with one extra record to detec
 
 Push registration binds the token to the current owner and session handle. Remote revocation removes matching registrations transactionally. Legacy registrations without handles require re-registration for device-specific removal.
 
+## Ownership service hours (#1449, in review)
+
+The push preference `ownership_ready` covers vehicle and VIN orders plus vehicles with open covers. The outbox uses one key per order and recipient. An agent who withdraws cover before delivery loses that notification. The push contains a route and generic text. Owner details stay in the signed-in view. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Change | Source |

@@ -2,6 +2,18 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "ownership-hours",
+      "doc": "docs/modules/ownership-hours.md",
+      "globs": [
+        "backend/routes/operations_ownership.py",
+        "backend/services/ownership_calendar.py",
+        "backend/services/ownership_notifications.py",
+        "backend/services/vin_ownership.py",
+        "mobile/src/features/operations/views/OwnershipView.tsx",
+        "mobile/src/utils/ownershipSchedule.ts"
+      ]
+    },
+    {
       "id": "recon-estimates",
       "doc": "docs/modules/recon-estimates.md",
       "globs": [
@@ -1134,6 +1146,16 @@
       "globs": [
         "infrastructure/web-recovery/**",
         ".github/workflows/web-recovery.yml"
+      ]
+    },
+    {
+      "id": "inspection-recordings",
+      "doc": "docs/modules/inspection-recordings.md",
+      "globs": [
+        "backend/routes/inspection_recordings.py",
+        "mobile/src/features/submit/inspectionRecording.ts",
+        "mobile/src/features/submit/useInspectionAudio.ts",
+        "mobile/src/redesign/vehicle/InspectionAudio.tsx"
       ]
     },
     {

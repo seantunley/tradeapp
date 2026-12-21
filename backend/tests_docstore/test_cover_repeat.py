@@ -137,3 +137,16 @@ def test_ordinary_and_extended_json_are_lossless():
     value = "507f1f77bcf86cd799439011"
     for key in ("$oid", r"\u0024oid"):
         assert docstore._load('{"a":{"' + key + '":"' + value + '"}}') == {"a": ObjectId(value)}
+
+
+def test_plain_page_encoding_matches_framework_and_legacy_values_fall_back():
+    from datetime import datetime
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+    from routes.cover import _page_response
+
+    page = {"submissions": [{"id": "car", "name": "Citroën", "declined_at": None}], "total": 1}
+    assert _page_response(page).body == JSONResponse(jsonable_encoder(page)).body
+    for special in ({"_sa_private": 1}, datetime(2026, 1, 1)):
+        legacy = {"submissions": [{"field": special}]}
+        assert _page_response(legacy) is legacy

@@ -13,11 +13,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pdf_documents.cartrust import ReportEmpty, render_ownership_report
 from services.cartrust_ownership import (OWNERSHIP_DERIVATION_VERSION, derive_bounded,
-                                         history_arriving, submission_report_arriving, needs_ownership,
+                                         history_arriving, submission_report_arriving, needs_ownership, ownership_progress,
                                          ownership_fields, source_fingerprint)
 
 from core import field_crypto
-from services import cartrust_files
+import docstore
+from services import cartrust_files, ownership_notifications
 from services.cartrust_store import MAX_PDF_B64, MAX_SEALED_PDF, open_summary, payload_content
 from core.auth import get_current_user, get_user_flexible, reload_user
 from core.config import logger
@@ -72,7 +73,9 @@ async def kredo_cartrust_status(
     hold = report.get("hold")
     arriving = submission_report_arriving(*args, hold=hold)
     enriching = report.get("status") == "completed" and history_arriving(*args, hold=hold)
-    extra = {"ownership_arriving": True} if enriching else {}
+    extra = ownership_progress(report)
+    if enriching and extra.get("ownership_stage") != "scheduled":
+        extra["ownership_arriving"] = True
     if current.get("role") == "admin":
         return {"status": report.get("status", "unknown"), "report": report, "arriving": arriving, **extra}
     view = ownership_report_view(report) or {}
@@ -84,7 +87,8 @@ async def kredo_cartrust_status(
 _POLL_BASE = {"_id": 0, "id": 1, "dealership_id": 1, "dealer_id": 1}
 _POLL_DEALER = {**_POLL_BASE, **{f"reports.kredo_cartrust.{k}": 1 for k in (
     "status", "ordered_at", "completed_at", "failed_at", "last_callback_at", "error", "ownership_status",
-    "ownership_summary", "ownership_derivation", "hold.open")}}
+    "ownership_summary", "ownership_derivation", "hold.open", "hold.due_at", "hold.deadline_at",
+    "hold.resumes_at", "ownership_received_at")}}
 
 
 def _poll_fields(user: dict) -> dict:
@@ -150,8 +154,20 @@ async def rederive_ownership(coll: Any, doc: dict, prefix: str, version_fields: 
     match.update({f"{prefix}callback_payload.{k}": v for k, v in cb.items()} if isinstance(cb, dict)
                  else {prefix + "callback_payload": cb})
     match.setdefault(prefix + "callback_payload.sealed", None)  # sealed since it was read: a change
-    done = await coll.update_one({"id": doc.get("id"), **match},
-                                 {"$set": {prefix + k: v for k, v in fields.items()}})
+    update = {"$set": {prefix + k: v for k, v in fields.items()}}
+    vehicle = prefix == "reports.kredo_cartrust."
+    # A derivation migration must never notify the entire historical order book.
+    active = (report.get("hold") or {}).get("deadline_at") if vehicle else doc.get("ownership_starts_at")
+    if active and status == "populated" and report.get("ownership_status") != "populated":
+        table = "submissions" if vehicle else "vin_report_orders"
+        await docstore.prepare(db, (table, *ownership_notifications.TABLES))
+        async with docstore.transaction(db):
+            done = await coll.update_one({"id": doc["id"], **match}, update)
+            if done.matched_count:
+                key = "sub_id" if vehicle else "vin_order_id"
+                await ownership_notifications.mark_received(db, **{key: doc["id"]})
+    else:
+        done = await coll.update_one({"id": doc.get("id"), **match}, update)
     if not done.matched_count:
         logger.info("cartrust: ownership not written for %s: the report changed while it was derived", doc.get("id"))
         return False
@@ -178,7 +194,7 @@ async def rederive_stored_ownership() -> tuple[int, int]:
              {"_id": 0, "id": 1, "reports.kredo_cartrust": 1}, "reports.kredo_cartrust.", SUB_VERSION),
             (db.vin_report_orders, {"report_type": "kredo_cartrust", "status": "completed",
                                     "result_data.ownership_derivation.v": due},
-             {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "kredo_client_guid": 1,
+             {"_id": 0, "id": 1, "status": 1, "completed_at": 1, "callback_signed_at": 1, "kredo_client_guid": 1, "ownership_starts_at": 1,
               "result_data": 1},
              "result_data.", ORDER_VERSION))
     written = left = 0

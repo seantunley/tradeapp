@@ -31,7 +31,8 @@ logger = logging.getLogger(__name__)
 DRAFTS = "submission_drafts"
 DISC = ("license_disk_data", "license_disk_photo")
 # What a drafts list leaves out: the photos, the disc and the recon lines (which hold photos); no list screen shows them.
-LIST_PROJECTION = {"_id": 0, "media": 0, "media_at": 0, "data.photos": 0, "data.recon_items": 0, "data.license_disk_info": 0,
+LIST_PROJECTION = {"_id": 0, "media": 0, "media_at": 0, "recording_dealership_id": 0, "data.inspection_recording_ids": 0,
+                   "data.photos": 0, "data.recon_items": 0, "data.license_disk_info": 0,
                    "data.panel_photos": 0, **{f"data.{k}": 0 for k in DISC}}
 
 
@@ -106,7 +107,10 @@ def without_photos(data: dict) -> dict:
 
 def _fresh(draft: dict) -> list:
     """The draft's media, if the last save wrote it (one by an older server didn't: its data is its own)."""
-    return (draft.get("media") or []) if draft.get("media_at") == draft.get("updated_at") else []
+    if draft.get("media_at") != draft.get("updated_at"):
+        return []
+    # A recording uses the same private manifest and sweep but is never a photo or a form value.
+    return [m for m in draft.get("media") or [] if "recording" not in m]
 
 
 def _missing(draft: dict, media: list) -> list:
@@ -124,7 +128,7 @@ def _missing(draft: dict, media: list) -> list:
 async def with_photos(draft: dict, strict: bool = False) -> dict:
     """`draft` with its data as saved: each photo the row doesn't hold rebuilt from the store; `media` left out.
     `strict`: raise photo_store.Incomplete if any bytes are missing (the way back never half restores)."""
-    out = {k: v for k, v in draft.items() if k not in ("media", "media_at")}
+    out = {k: v for k, v in draft.items() if k not in ("media", "media_at", "recording_dealership_id")}
     missing = _missing(draft, _fresh(draft))
     if not missing:
         return out
@@ -151,8 +155,10 @@ async def _move_one(draft_id: str) -> bool:
         locked = (await db[DRAFTS].find_locked({"id": draft_id}) or [None])[0]
         if not locked or locked.get("data") != d["data"] or locked.get("updated_at") != d.get("updated_at"):
             return False
+        recordings = [m for m in locked.get("media") or [] if "recording" in m]
         await db[DRAFTS].update_one({"id": draft_id}, {"$set": {
-            "data": stripped(d["data"], prepared["media"]), "media": prepared["media"], "media_at": d.get("updated_at")}})
+            "data": stripped(d["data"], prepared["media"]), "media": prepared["media"] + recordings,
+            "media_at": d.get("updated_at")}})
         await photo_store.store_blobs(prepared["blobs"])
         after = await db[DRAFTS].find_one({"id": draft_id}, {"_id": 0})
         if (await with_photos(after, strict=True)).get("data") != d["data"]:
@@ -187,9 +193,11 @@ async def _restore_one(draft_id: str) -> bool:
         if not d or not _missing(d, _fresh(d)):
             return False
         back = (await with_photos(d, strict=True))["data"]
-        # The row exactly as an older server writes it: no references left that a sweep from before stage 2 could
-        # leave dangling (it doesn't know them).
-        await db[DRAFTS].update_one({"id": draft_id}, {"$set": {"data": back}, "$unset": {"media": "", "media_at": ""}})
+        # Rolling photos back must never remove private audio references.
+        recordings = [m for m in d.get("media") or [] if "recording" in m]
+        update = ({"$set": {"data": back, "media": recordings}} if recordings else
+                  {"$set": {"data": back}, "$unset": {"media": "", "media_at": ""}})
+        await db[DRAFTS].update_one({"id": draft_id}, update)
         after = await db[DRAFTS].find_one({"id": draft_id}, {"_id": 0, "data": 1})
         if after.get("data") != back:
             raise RuntimeError(f"draft photo restore: {draft_id} did not verify")  # rolled back
@@ -210,8 +218,10 @@ async def _restore_trashed() -> tuple[int, list]:
                     for doc in part.get("documents") or []:
                         if _missing(doc, _fresh(doc)):
                             doc["data"] = (await with_photos(doc, strict=True))["data"]
-                            doc.pop("media", None)  # as an older server would have trashed it
-                            doc.pop("media_at", None)
+                            doc["media"] = [m for m in doc.get("media") or [] if "recording" in m]
+                            if not doc["media"]:
+                                doc.pop("media")
+                                doc.pop("media_at", None)
                             changed = True
             if changed:
                 await docstore.prepare(db, [trash])

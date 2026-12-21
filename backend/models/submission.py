@@ -69,6 +69,20 @@ DETAILING = {
     "detail_headlights": "Headlight polish", "detail_other": "Other detailing",
 }
 PART_STATES.update({key: ("Other",) if key == "detail_other" else ("Required",) for key in DETAILING})
+
+
+def other_parts(section: str) -> list[str]:
+    """Independent, stable slots let each finding keep its own cost and evidence after edits."""
+    return [f"{section}_other", *(f"{section}_other_{i}" for i in range(2, 13))]
+
+
+OTHER_PARTS = {
+    key: f"Other {label}" + (f" {i}" if i > 1 else "")
+    for section, label in (("body", "exterior"), ("interior", "interior"),
+                           ("wheels", "wheel item"), ("mechanical", "mechanical item"))
+    for i, key in enumerate(other_parts(section), 1)
+}
+PART_STATES.update(dict.fromkeys(OTHER_PARTS, ("Other",)))
 OTHER_MAX = 120
 TREAD_MAX = 50
 PANELS = tuple(PART_STATES)
@@ -141,6 +155,8 @@ def clean_panels(value, *, draft=False) -> list[dict]:
         note = p.get("note")
         if p["panel"] in DETAILING and not state:
             raise ValueError("Choose a detailing service before adding a cost")
+        if p["panel"] in OTHER_PARTS and not state:
+            raise ValueError("Choose Other before adding a cost")
         if note is not None:
             if (p["panel"] not in DETAILING or not isinstance(note, str) or len(note) > OTHER_MAX
                     or (note and not note.isprintable())):
@@ -183,6 +199,8 @@ def clean_panels(value, *, draft=False) -> list[dict]:
 
 
 def panel_name(key: str) -> str:
+    if key in OTHER_PARTS:
+        return OTHER_PARTS[key]
     if key in DETAILING:
         return DETAILING[key]
     if key.endswith("_trim"):
@@ -213,8 +231,23 @@ def panel_recon_lines(marks):
                 category = area = "Mechanical"
             elif key in DETAILING:
                 category, area = "Valet", "Detailing"
+            elif key in OTHER_PARTS:
+                if key.startswith("interior_"):
+                    category, area = "Interior / Trim", "Interior"
+                elif key.startswith("mechanical_"):
+                    category = area = "Mechanical"
+                elif key.startswith("wheels_"):
+                    category = "Tyres" if re.search(r"\bt[yi]res?\b", mark.get("other", ""), re.I) else "Rims"
+                    area = "Wheel"
+            description = f"{area} · {panel_name(key)}"
+            if key in OTHER_PARTS and mark.get("other"):
+                # The derived label also appears on owner PDFs. Redact before checking its display limit.
+                from core.cover_view import redact_contacts
+                label = f"{area} · {redact_contacts(mark['other'])}"
+                if len(label) <= 60:
+                    description = label
             yield {"body_panel": key, "category": category, "label": category,
-                   "area": f"{area} · {panel_name(key)}", "amount_zar": mark["recon_zar"]}
+                   "area": description, "amount_zar": mark["recon_zar"]}
 
 
 def clean_panel_photos(value, marks, *, allow_upload=False, allow_keep=False) -> dict:
@@ -250,7 +283,20 @@ def _recon_photo(value):
     return f"upload:{m.group(1)}" if m else value
 
 
+def recording_ids(value: list) -> list[str]:
+    if (not isinstance(value, list) or len(value) > 12
+            or any(not isinstance(item, str) or not re.fullmatch("[0-9a-f]{32}", item) for item in value)
+            or len(set(value)) != len(value)):
+        raise ValueError("Use up to 12 different inspection recordings.")
+    return value
+
+
 class VehicleSubmission(BaseModel):
+    # One-use private media references. The submission builder never copies them to the public vehicle record.
+    inspection_recording_ids: list[str] = Field(default_factory=list, max_length=12)
+    inspection_recording_draft_id: Optional[str] = Field(default=None, max_length=100)
+    _recordings = field_validator("inspection_recording_ids")(recording_ids)
+
     # Progressive-filter picks (all now driven by /api/vehicles/options)
     make: str
     fuel_type: str

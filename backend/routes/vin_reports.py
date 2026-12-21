@@ -58,7 +58,9 @@ from core.auth import get_current_user, get_user_flexible
 from core.config import logger
 from core.cover_view import failed_message, service_history_view, vin_order_view
 from core.db import db
-from core.util import now_utc
+from core.util import now_utc, parse_iso
+from services.ownership_calendar import read_calendar
+from services.vin_ownership import active_order_start, start_of_wait
 
 # Reuse the same normalisation helper the /kredo/vin-history route uses
 # so the shape stored on the order matches what the app already knows
@@ -219,13 +221,15 @@ class VinReportOrderRequest(BaseModel):
 
 _SUMMARY_ACCEPT = "application/json; view=summary"
 _SUMMARY_FIELDS = {"_id": 0, "id": 1, "make": 1, "vin": 1, "report_type": 1, "report_label": 1,
-                   "ordered_at": 1, "status": 1, "failure": 1, "result_data.ownership_status": 1}
+                   "ordered_at": 1, "status": 1, "failure": 1, "result_data.ownership_status": 1,
+                   "ownership_starts_at": 1}
 
 
 def _summary(current: dict, row: dict) -> dict:
     item = _for(current, row)
     return {k: item[k] for k in ("id", "make", "vin", "report_type", "report_label",
-                                 "ordered_at", "status", "error") if k in item}
+                                 "ordered_at", "status", "error", "ownership_stage",
+                                 "ownership_resumes_at", "ownership_next_check_at") if k in item}
 
 
 @router.post("/vin-reports/order")
@@ -281,6 +285,9 @@ async def order_vin_report(
         "completed_at": None,
         "request_id": payload.request_id,
     }
+    ownership = entry["id"] == "kredo_cartrust"
+    if ownership:
+        await docstore.prepare(db, ("operations_settings",))
     # The right to act for the dealership, checked again under lock as the order is written. With a request_id, the
     # order for that request is looked for under its own lock first: a repeat returns it as it stands now.
     replay = None
@@ -288,12 +295,26 @@ async def order_vin_report(
         if payload.request_id:
             await docstore.lock(f"vin-order:{current['id']}:{payload.request_id}")
             replay = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": payload.request_id}, projection)
+        if ownership and not replay:
+            # Different presses (including from a second device) must not buy another report during the same wait.
+            await docstore.lock(f"vin-ownership:{current['id']}:{vin}")
+            previous = await db.vin_report_orders.find_one(
+                {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"],
+                 "status": {"$in": ["pending", "completed"]}}, _SUMMARY_FIELDS, sort=[("ordered_at", -1)])
+            if previous and active_order_start(previous):
+                raise HTTPException(409, "An ownership report for this VIN was already ordered. Open My reports to check it.")
+            # Serialize with Operations edits so their refresh sees every order on the old revision.
+            await docstore.lock("operations.ownership")
+            calendar, revision = await read_calendar(db)
+            base_row["ownership_starts_at"] = start_of_wait(calendar, parse_iso(now)).isoformat()
+            base_row["ownership_calendar_revision"] = revision
         if not replay:
             await db.vin_report_orders.insert_one(base_row)
     if replay:
         if replay.get("vin") != vin or replay.get("report_type") != entry["id"]:
             raise HTTPException(409, "This request was already used for a different report.")
-        return {"order": present(current, replay), "async_pending": replay.get("status") == "pending", "replayed": True}
+        order = present(current, replay)
+        return {"order": order, "async_pending": order.get("status") == "pending", "replayed": True}
 
     # Every table the stored answer, its charge and its event touch, opened before the supplier is paid (#326 review 3).
     await business_events.prepare("vin_report_orders", *billing_capture.tables())
@@ -529,11 +550,16 @@ async def order_by_request(request_id: str, current: dict = Depends(get_current_
     # The recovery path needs the same confirmation as placing the order. Keep the caller filter
     # even for admins and include only the status needed to honour the ownership hold.
     compact = accept == _SUMMARY_ACCEPT
-    fields = _SUMMARY_FIELDS if compact else {"_id": 0, "result_data": 0}
+    fields = _SUMMARY_FIELDS if compact else {**_SUMMARY_FIELDS, "request_id": 1, "completed_at": 1}
+    if not compact and current.get("role") == "admin":
+        fields = {"_id": 0, "result_data": 0}
     row = await db.vin_report_orders.find_one({"user_id": current["id"], "request_id": request_id}, fields)
     if not row:
         raise HTTPException(404, "No order for this request")
-    return {"order": _summary(current, row) if compact else _for(current, row)}
+    order = _summary(current, row) if compact else _for(current, row)
+    if not compact and current.get("role") != "admin":
+        order["result_data"] = None
+    return {"order": order}
 
 
 # ---------------------------------------------------------------------------
@@ -567,7 +593,6 @@ async def _order_viewed(row: dict, shown: str) -> None:
 # ---------------------------------------------------------------------------
 # GET /api/vin-reports/{order_id}/pdf — downloadable / previewable PDF
 # ---------------------------------------------------------------------------
-from pdf_safety import white_label  # noqa: E402  (vendor names never printed on our PDFs)
 from pdf_documents.vin_report import _build_vin_report_pdf
 from routes.cartrust_reports import NO_STORE, REPORT_KEY, certificate_pdf, ownership_report_pdf, recheck_after_render
 from core.vin import VIN_RE, VIN_RULE, typed_vin
@@ -595,11 +620,7 @@ async def get_order_pdf(
         admin = current.get("role") == "admin"
         if certificate and not admin:  # the supplier's certificate is for admins (#471)
             raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
-        # Held for dealers while the owner details are still arriving, as the order's JSON view is (#838, #839 review).
-        from services.cartrust_ownership import HISTORY_IN_PROGRESS, history_arriving
-        if not admin and history_arriving(row.get("status"), row.get("ordered_at"),
-                                          (row.get("result_data") or {}).get("ownership_status")):
-            raise HTTPException(409, HISTORY_IN_PROGRESS, headers=NO_STORE)
+        # Delivery unlocks the document. The separate ownership clock still guards duplicate orders.
         if certificate:
             pdf_bytes = await certificate_pdf(row.get("result_data") or {})
         else:

@@ -191,6 +191,10 @@ Only an opted-in vehicle detail read supplies display links. [The photo store](.
 
 The "Model" row of the Trust Report and the headings of the factory options and history reports use `model_name` in [car_name.py](../../backend/core/car_name.py). A catalogue model that lists several generations prints as the car's own model ("GOLF", not "GOLF 4 / 5 / 6/ 7/ 8"). When the derivative doesn't say one listed model's whole name, the list prints whole.
 
+## Other inspection findings (#1450)
+
+`backend/pdf_valuation/panels.py` groups valid uncatalogued marks under **OTHER FINDINGS** after detailing in the Trust Report. This keeps their descriptions visible even when the drawing has no corresponding part. Contact redaction applies to free text. A priced mark contributes one derived recon line. If the redacted area and description exceed 60 characters, the line uses the stable panel label. Private inspection audio and playback links stay outside the PDF.
+
 ## Recon photos sent by upload (#1029)
 
 Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.
@@ -227,7 +231,7 @@ A report a dealer ordered never prints what it cost, as the billing rule says (r
 
 ## Ownership report without its ownership section (#1114)
 
-A car's ownership report delivered with no ownership section is held 15 minutes from its delivery, re-ordered once by the system (free to the dealer), and held 15 more minutes, never past 30 minutes from the original order. The hold is a record on the report, open until the check closes it, so the completed vehicle report remains available to the dealer, cover page and PDFs throughout. If the owners are still missing at the end, the hold closes, the available report remains visible, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The checks are done by one job (`cartrust_reorder`, started with the server and shown in the operations console). Each pass reads the open holds that are due, in one small projected query paged by id, and in economy mode the job sleeps until the earliest is due, so an idle database stays asleep. Outside economy mode (production) the job reads every minute even when no hold is open: one small query, and it does not keep a database awake that is never asleep. Each check runs as its own task, so a cancelled or failed check ends only itself; the job's own cancellation (the server shutting down) still ends the job and its running check. The job does not depend on any one request or timer, so a hold is never left waiting for a restart. A standalone VIN order keeps its 30-minute hold. For vehicle submissions, completed PDFs are available during the hold; standalone VIN orders continue to use the bounded hold.
+A car's ownership report delivered with no ownership section gets a 15-minute service-hours check, one eligible automatic reorder free to the dealer and a second service-hours check. The hold is a record on the report, open until the check closes it, so the completed vehicle report remains available to the dealer, cover page and PDFs throughout. If the owners are still missing at the end, the hold closes, the available report remains visible, and staff are alerted to query the supplier. The flow and its limits are in the workflow and integrations architecture documents. The checks are done by one job (`cartrust_reorder`, started with the server and shown in the operations console). Each pass reads the open holds that are due, in one small projected query paged by id, and in economy mode the job sleeps until the earliest is due, so an idle database stays asleep. Outside economy mode (production) the job reads every minute even when no hold is open: one small query, and it does not keep a database awake that is never asleep. Each check runs as its own task, so a cancelled or failed check ends only itself; the job's own cancellation (the server shutting down) still ends the job and its running check. The job does not depend on any one request or timer, so a hold is never left waiting for a restart. A standalone VIN order keeps its 30-minute hold. For vehicle submissions, completed PDFs are available during the hold; standalone VIN orders continue to use the bounded hold.
 
 ## Report delivery and its named event (#326)
 
@@ -264,6 +268,10 @@ The South African calendar boundary, report catalogue labels, last supplied orde
 The owner report reads submitter details, dealership and both sets of image descriptors in one database statement per preparation. A stored hit or a build still requires a fresh check. The renderer loads the specific originals named in its fingerprint and retains the legacy inline fallback.
 
 For the photo grid and recon thumbnails, the JPEG decoder reduces oversized originals before orientation. Each tile is cropped and scaled in one pass. The PDF still uses 900-pixel-wide tiles and leaves the original uploads unchanged.
+
+## Ownership service hours (#1449, in review)
+
+The valuation PDF labels pending ownership and invites the reader to generate a fresh copy later. It avoids a countdown that would become stale and omits a final owner count while the check remains pending. The new PDF version invalidates existing cached renders. Standalone VIN downloads use the same wait as the order detail. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 

@@ -18,6 +18,7 @@ export type Callbacks = {
   onExit: (view?: Target) => Promise<void>;
   onToggle: () => Promise<void>;
   onBackups?: () => Promise<void>;
+  onOwnership?: () => Promise<void>;
   onCheck?: import("../Diagnostics").CheckNow;
   onRefresh: () => Promise<void>;
   onInspectDB: () => Promise<void>;
@@ -214,6 +215,10 @@ export default function WallSurface(props: Props) {
                   <Icon name="Network" />
                   <span>All services</span>
                 </button>
+                {props.onOwnership && <button onClick={() => void props.onOwnership?.()}>
+                  <Icon name="SlidersHorizontal" />
+                  <span>Ownership History</span>
+                </button>}
                 <button onClick={() => open("help")}>
                   <Icon name="CircleHelp" />
                   <span>Data sources &amp; controls</span>

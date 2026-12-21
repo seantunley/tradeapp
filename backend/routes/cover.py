@@ -37,6 +37,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 # Late-import from `server` — safe because by the time this module is
@@ -370,7 +371,7 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
         # The small decision rows can check raw text directly. Keep the
         # catalogue-backed fast path for documents that may contain PDFs.
         flags = db[name]._flags_tbl if name == "stored_documents" else None
-        col = docstore._read_col(projection, match, None, w.args, flags)
+        col = docstore._read_col(projection, match, None, w.args, flags, keep_id=False)
         parts.append(f"SELECT {part} AS part, seq, {col} FROM {db[name]._tbl} WHERE {where or 'false'}")
     if read and not detailed:
         active_sql = prefix + " UNION ALL ".join(parts)
@@ -575,6 +576,17 @@ async def cover_thumbnails(ids: Annotated[list[Annotated[str, Field(min_length=1
     return {"submissions": rows}
 
 
+def _page_response(page):
+    """Already authorised and sanitised window. Avoid another recursive walk
+    for plain JSON. Keep framework encoding for legacy types and excluded keys.
+    """
+    try:
+        response = JSONResponse(page)
+    except (ValueError, TypeError, OverflowError):
+        return page
+    return page if b'"_sa' in response.body else response
+
+
 @router.get("/cover/declined-submissions")
 async def list_declined_cover_submissions(
     current: dict = Depends(require_pricing_agent),
@@ -600,8 +612,10 @@ async def list_declined_cover_submissions(
     if window:
         hint = getattr(request.state, "cover_window", None) if request else None
         read = hint.bind(db, current, version) if hint else None
-        return {**await _window(current, "declined", window, start, browse=browse, read=read,
-                                probe=read.probe if read else None), "change_version": version}
+        page = await _window(current, "declined", window, start, browse=browse, read=read,
+                             probe=read.probe if read else None)
+        page["change_version"] = version
+        return _page_response(page) if request else page
     my_dealerships = list(await dealership_scope(current) or [])  # a group never covers its own cars
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
@@ -807,7 +821,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
         for card in work:
             card["viewed_before"] = card["id"] in viewed
     reuse_thumbnails(work, "thumbnail", accept, current["id"])
-    return result
+    return _page_response(result) if request and window else result
 
 
 async def _available_cover_submissions(visit: bool, current: dict):
@@ -975,12 +989,12 @@ async def undo_decline_cover_submission(
 async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pricing_agent)):
     """Is the car's vehicle history still arriving (#838)? The small read an open Give cover page repeats while its
     Trust Report is held, instead of the whole detail. Same access rule as the detail below."""
-    from services.cartrust_ownership import submission_report_arriving
+    from services.cartrust_ownership import submission_report_arriving, ownership_progress
     sub = await db.submissions.find_one({"id": sub_id}, {
         "_id": 0, "id": 1, "dealership_id": 1, "created_at": 1, "submitted_at": 1, "status": 1, "retracted": 1,
         "resubmit_in_progress": 1, "deal.done": 1, "reports.kredo_cartrust.status": 1,
         "reports.kredo_cartrust.ordered_at": 1, "reports.kredo_cartrust.ownership_status": 1,
-        "reports.kredo_cartrust.hold.open": 1})
+        "reports.kredo_cartrust.hold": 1, "reports.kredo_cartrust.ownership_received_at": 1})
     if not sub:
         raise HTTPException(404, "Submission not found")
     if await in_scope(current, sub):
@@ -989,7 +1003,7 @@ async def cover_history_arriving(sub_id: str, current: dict = Depends(require_pr
             {"submission_id": sub_id, "agent_user_id": current["id"]}, {"_id": 0, "id": 1}):
         raise HTTPException(404, "This vehicle is no longer open for covers.")
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
-    return {"history_arriving": submission_report_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
+    return {**ownership_progress(kct), "history_arriving": submission_report_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
                                                  hold=kct.get("hold"))}
 
 
@@ -1030,13 +1044,14 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
         {"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS
     ).to_list(50)
     from core.deals import feed_until
-    from services.cartrust_ownership import submission_report_arriving
+    from services.cartrust_ownership import submission_report_arriving, ownership_progress
     kct = (sub.get("reports") or {}).get("kredo_cartrust") or {}
     return {
         "submission": {**_sanitise_sub_for_pricing_agent(sub, current["id"]), **_plate_for_cover(sub), **(links or {})},
         "report_orders": _agent_report_orders(reports, current["id"]),
         "has_trust_report": sub_id in await submissions_with_trust_report([sub_id]),
         # The Trust Report waits only for first delivery; only the flag, no report data.
+        **ownership_progress(kct),
         "history_arriving": submission_report_arriving(kct.get("status"), kct.get("ordered_at"), kct.get("ownership_status"),
                                              hold=kct.get("hold")),
         "my_cover": my_cover,

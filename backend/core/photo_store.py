@@ -978,6 +978,7 @@ class GalleryAccess:
     def __init__(self, sub_id: str):
         self.sub_id = sub_id
         self.rows = None
+        self.no_recordings = False
 
     def columns(self, where) -> str:
         import docstore
@@ -1005,7 +1006,7 @@ class GalleryAccess:
                                     THEN coalesce(doc #> '{{cover_photo,display}}', 'false'::jsonb) END) END
                              FROM {db[USER_MEDIA]._tbl} WHERE {person} ORDER BY seq + 0 LIMIT 1),
                 'media', (SELECT CASE WHEN NOT ({raw_media}) AND jsonb_typeof(doc #> '{{photos,slots}}') = 'object'
-                            THEN jsonb_build_object('id', doc->'id',
+                            THEN jsonb_build_object('id', doc->'id', 'no_recordings', NOT (doc ? 'recordings'),
                               'slots', (SELECT jsonb_object_agg(key, value->'display')
                                         FROM jsonb_each(doc #> '{{photos,slots}}')),
                               'disc', CASE WHEN doc->>'license_disk_photo' IS NOT NULL
@@ -1046,6 +1047,7 @@ class GalleryAccess:
         if media["disc"]:
             car["license_disk_photo"] = {"display": media["disc"]}
         pictures = {k: {"display": d} for k, d in (pics or {}).items() if d}
+        self.no_recordings = media.get("no_recordings") is True
         self.rows = sub, {"car": car, "pictures": pictures}
 
 

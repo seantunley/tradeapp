@@ -23,6 +23,10 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 
 `recon_costs` contains private rates, revisioned invoice lines and manager-controlled benchmark participation. `recon_research` stores scoped evidence, optional allowances, checks and photo hints. Separate published records contain only approved public price data and expiry metadata. Reads enforce expiry before cleanup. See [recon estimates](../modules/recon-estimates.md).
 
+## Inspection recording references (#1450)
+
+`photo_uploads` holds a `recording-` prefixed ID and nested recording entry containing the original blob reference, uploader, dealership, mode and creation time. A draft checkpoint binds `recording_dealership_id` and stores the entry under `submission_drafts.media[].recording` and keeps only its opaque ID in form data. Submission moves the claimed entries to `submission_media.recordings`. Resubmission can inherit recordings from the previous vehicle record. Claims lock draft and upload rows, check ownership and freshness and coordinate with the sweep lock in the write transaction. A stale claim returns 409. An eligible owner detail read projects the recordings manifest by vehicle ID. List reads avoid the audio blobs.
+
 ## Dealer valuation checkpoints (#1385)
 
 [Draft saves](../../backend/routes/drafts.py) use the existing `submission_drafts` collection. A new checkpoint checks both live drafts and `trash` under a lock for its dealer-scoped create key. A retry can claim only the untouched first revision. An update matches the prior save time and the dealer ID. The optional `generated_label` flag distinguishes automatically refreshed labels from custom ones. No new collection or backfill is required.

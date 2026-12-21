@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiFetch } from "@/src/api";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
-import { panelConditions, type MarkedPanel } from "./options";
+import { isOtherPart, panelConditions, type MarkedPanel } from "./options";
 import type { SubmitVehicleVM } from "./useSubmitVehicle";
 
 type Basis = {
@@ -41,7 +41,8 @@ export function pendingRepairs(marks: MarkedPanel[], work: Work) {
   const seen = new Set(marks.filter(mark => mark.recon_zar != null).map(mark => mark.panel));
   return marks.flatMap(mark => {
     const { panel } = mark;
-    if (seen.has(panel)) return [];
+    // Uncatalogued items have no safe rate or comparable repair. Keep their manual costs only.
+    if (seen.has(panel) || isOtherPart(panel)) return [];
     seen.add(panel);
     const states = panelConditions(mark);
     if (!states.length || states.includes("No issues found")) return [];

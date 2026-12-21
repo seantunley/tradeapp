@@ -52,12 +52,19 @@ def test_light_detail_can_include_the_same_authorised_gallery(monkeypatch):
         assert (await api.get(link)).status_code == 200
         await db.report_orders.insert_one({"id": "r1", "submission_id": "sub-b", "ordered_at": "2026-01-01"})
         await db.cover_offers.insert_one({"id": "c1", "submission_id": "sub-b", "price_zar": 110000})
+        summary = {"id": "owner-audio", "created_at": "2026-12-01", "mode": "guided"}
+        await db.submission_media.update_one({"id": "sub-b"}, {"$set": {"recordings": [
+            {**summary, "dealership_id": "DB", "original": {"key": "private-key"}},
+            {**summary, "dealership_id": "DA", "id": "foreign-audio"}]}})
         after = await compare()
+        assert after["submission"]["inspection_recordings"] == [summary]
+        assert "private-key" not in str(after) and "foreign-audio" not in str(after)
         assert after["submission"]["cover_count"] == 1 and after["submission"]["report_orders"][0]["id"] == "r1"
         assert (await api.get(bundled, headers=auth(tokens["a"]))).status_code == 403
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         agent = await api.get(bundled, headers=auth(tokens["a"]))
         assert agent.status_code == 200 and "media" not in agent.json()
+        assert "owner-audio" not in agent.text and "foreign-audio" not in agent.text
         assert "media" not in (await api.get(bundled, headers=auth(tokens["admin"]))).json()
         await db.submission_media.update_one({"id": "sub-b"}, {"$set": {"photos.slots.front.display.key": "bad"}})
         damaged = await api.get(bundled, headers=owner)

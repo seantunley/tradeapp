@@ -116,8 +116,10 @@ def test_a_failed_order_write_after_acceptance_is_kept_to_reconcile_and_never_se
         first = await _order(api, a, "ct-write")
         monkeypatch.setattr(subs, "update_one", real)
         kept = await _report(db, "ct-write")
-        # A day later the supplier still hasn't called back: an ordinary pending order may be re-ordered, this one not.
-        await subs.update_one({"id": "ct-write"}, {"$set": {"reports.kredo_cartrust.ordered_at": _ago(hours=25)}})
+        # A day later, past its check deadline too (#1449), the supplier still hasn't called back: an ordinary pending
+        # order may be re-ordered, this one not.
+        await subs.update_one({"id": "ct-write"}, {"$set": {"reports.kredo_cartrust.ordered_at": _ago(hours=25),
+                                                            "reports.kredo_cartrust.hold.deadline_at": _ago(hours=24)}})
         later = await _order(api, a, "ct-write")
         paid_before_control = list(calls)
         events = await _events(db, "ct-write")

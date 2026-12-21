@@ -46,7 +46,14 @@ On a direct car link [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) rea
 
 The combined read of dealership details and original image descriptors is confined to the owner report path. Give Cover still builds the certificate from the agent’s allowed vehicle fields and the live qualifying cover. Each download reloads the user and checks the cover again before recording the release. A browser revalidating a vehicle photo cannot reuse that link to fetch a certificate.
 
+## Ownership service hours (#1449, in review)
+
+The Give Cover report area can show a scheduled ownership check even after the initial report is available. The certificate still requires an eligible active cover. The server checks permission again at download. The scheduled stage and the push notification grant no right to a certificate. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
+
+| Date | Change |
+| --- | --- |
 
 2026-12-19 — initial implementation and regression coverage (#1379 / #1380); not deployed or independently verified.
 

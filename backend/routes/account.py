@@ -30,6 +30,12 @@ router = APIRouter()
 # entry's `default` (opted in when it has none); an explicit bool always wins. Older apps read and write only
 # `preferences`, which keeps its meaning.
 NOTIFICATION_PREF_KEYS = {
+    "ownership_ready": {
+        "label": "Ownership history ready",
+        "description": "When ownership history arrives for a report you ordered or a vehicle you cover.",
+        "roles": ["dealer"],
+        "channels": ["push"],
+    },
     "cover_offer_received": {
         "label": "New cover on my vehicles",
         "description": "When a dealer gives, raises or reduces a cover on your vehicle.",

@@ -196,6 +196,10 @@ When the outbox delivers a push, [push_direct](../../backend/push_direct.py) now
 
 The [registration path](../../backend/push_direct.py) records the session handle when available. Signing out another device removes that family’s registrations before the transaction commits. Workers that select recipients after commit no longer see those rows. Delivery already handed to a provider cannot be recalled. Registrations made before session binding need a fresh registration for targeted cleanup.
 
+## Ownership service hours (#1449, in review)
+
+The worker keeps the phase and next due time on each open hold. When hours change it revisits future work as well as due checks. A late callback can complete the request while the service is closed. The push outbox rechecks whether a cover remains open before attempting delivery again. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Version | Change |

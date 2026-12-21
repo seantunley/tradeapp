@@ -2,6 +2,39 @@
 import pytest
 from routes import inspection
 
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_distinct_panel_and_accessory_prices_are_retained_in_either_spoken_order(reverse):
+    items = [{"panel": "bonnet", "state": "Dents", "recon_zar": 750},
+             {"panel": "bonnet", "state": "Other", "other": "Badge missing", "recon_zar": 300}]
+    result = inspection.condition_result({"marks": list(reversed(items)) if reverse else items})
+    assert result["unresolved"] == []
+    assert result["marks"][0]["state"] == "Dents"
+    assert result["marks"][0]["recon_zar"] == 750
+    assert result["marks"][1]["panel"] == "body_other"
+    assert result["marks"][1]["other"] == "Bonnet: Badge missing"
+    assert result["marks"][1]["recon_zar"] == 300
+
+
+def test_omitted_part_and_nullable_provider_fields_keep_real_observations_only():
+    result = inspection.condition_result({
+        "marks": [{"panel": None, "state": "Other", "other": "Aerial bent", "recon_zar": None,
+                   "additional_states": None, "note": None}],
+        "unresolved": ["Badge missing", "Is the badge missing?", "Not damaged", "Review the rear light manually."],
+    })
+    assert [m["other"] for m in result["marks"]] == ["Aerial bent", "Badge missing"]
+    assert all("recon_zar" not in m for m in result["marks"])
+
+
+def test_unpriced_non_observations_do_not_become_repairs():
+    result = inspection.condition_result({"marks": [], "unresolved": [
+        "Badge not missing but no allowed part ID for badges",
+        "Unclear whether clip broken but no allowed part ID for clips",
+    ]})
+    assert not result["marks"]
+
+
 def test_proposals_use_submission_schema():
     assert inspection.proposal([{"panel": "engine", "state": "Oil leak", "recon_zar": 1200}])[0]["recon_zar"] == 1200
     for bad in ([{"panel": "engine", "state": "No issues found"}],
@@ -97,7 +130,7 @@ def test_condition_result_preserves_detailing_and_body_panels_when_another_obser
         {"panel": "left_front_door", "state": "Scratches"},
         {"panel": "detail_valet", "state": "Required", "note": "Full interior clean"},
         {"panel": "detail_other", "state": "Other", "other": "General detailing requested; confirm service"},
-        {"panel": "engine", "state": "Dents"},
+        {"panel": "engine", "state": "Dents", "recon_zar": -100},
     ], "unresolved": ["Which bumper has the scratch?"]})
     assert {m["panel"] for m in result["marks"]} == {"left_front_door", "detail_valet", "detail_other"}
     assert next(m for m in result["marks"] if m["panel"] == "detail_valet")["note"] == "Full interior clean"
@@ -210,8 +243,10 @@ def test_generic_damage_on_known_rim_preserves_observation_without_guessing_type
 
 
 def test_generic_damage_does_not_guess_location_or_bypass_schema():
-    for mark in ({"panel": "rear_rim", "state": "Damaged"},
-                 {"panel": "right_rear_rim", "state": "Damaged", "recon_zar": -1},
+    result = inspection.condition_result({"marks": [{"panel": "rear_rim", "state": "Damaged"}]})
+    assert result["marks"][0]["panel"] == "wheels_other"
+    assert "rear rim" in result["marks"][0]["other"]
+    for mark in ({"panel": "right_rear_rim", "state": "Damaged", "recon_zar": -1},
                  {"panel": "right_rear_rim", "state": "Damaged", "microns": 200}):
         result = inspection.condition_result({"marks": [mark], "unresolved": []})
         assert not result["marks"]
@@ -250,22 +285,20 @@ def test_condition_request_preserves_generic_damage_with_one_existing_extraction
     assert calls == ["inspection_conditions"]
 
 
-def test_note_taker_closing_review_waits_for_confirmation_without_guided_checklist():
-    notes = inspection.voice_instructions("notes")
-    assert "finished with the whole inspection, not merely one part" in notes
-    assert "recap of their actual observations" in notes
-    assert "'Is that everything?' Wait for the dealer's answer" in notes
-    assert "If they add or correct anything, accept it and return to listening" in notes
-    assert "tap Finish and review notes" in notes
-    assert "Never infer final confirmation from silence" in notes
-    assert "Never end the session yourself" in notes
-    assert "never missing items" in notes
-    context = {"stage": 0, "coverage": ["pending"] * 5, "next_photo": None,
-               "history": [{"role": "user", "text": "I'm done."}]}
-    summary = inspection.voice_resume_input(context, "notes")[-1]["content"][0]["text"]
-    assert "ask once whether that is everything" in summary
-    assert "Wait for explicit confirmation" in summary
-    assert "tap Finish and review notes" in summary
+def test_both_modes_end_with_one_cue_without_requests_for_photos_or_repeated_review():
+    for mode in ("guided", "notes"):
+        instructions = inspection.voice_instructions(mode)
+        assert "reply with exactly 'Inspection finished.'" in instructions
+        assert "Never infer completion from silence" in instructions
+        assert "Never ask for clarification" in instructions
+        assert "Do not offer, request or guide photography" in instructions
+        assert "Is that everything?" not in instructions
+        assert "Ready for your review" not in instructions
+        context = {"stage": 0, "coverage": ["pending"] * 5, "next_photo": "rear",
+                   "history": [{"role": "user", "text": "I'm done."}]}
+        summary = inspection.voice_resume_input(context, mode)[-1]["content"][0]["text"]
+        assert "ask once whether" not in summary
+        assert "Next required view" not in summary
 
 
 def test_note_taker_welcome_does_not_repeat_during_dictation():
@@ -273,7 +306,7 @@ def test_note_taker_welcome_does_not_repeat_during_dictation():
     assert "one brief spoken readiness greeting" in notes
     assert "Do not add another unsolicited introduction" in notes
     assert "at least 10 seconds without speech" in notes
-    assert "tap Finish and review notes" in notes
+    assert "Do not recap or request confirmation at the end" in notes
 
 
 def test_ava_identity_in_both_inspection_modes():
@@ -285,3 +318,64 @@ def test_ava_identity_in_both_inspection_modes():
     assert "Hi, I'm Ava, your automotive valuation assistant." in guided
     assert "do not repeat the introduction on resume" in guided
     assert "Do not add another unsolicited introduction" in notes
+
+
+def test_missing_parts_use_the_named_panel_or_separate_other_lines_without_inventing_prices():
+    result = inspection.condition_result({"marks": [
+        {"panel": "bonnet", "state": "Dents"},
+        {"panel": "front_bonnet", "state": "Other", "other": "Badge missing", "recon_zar": 1000},
+        {"panel": "rear_boot_lid", "state": "Needs replacing", "note": "Badge missing", "recon_zar": 950},
+        {"panel": "left_tail_light", "state": "Mounting clip loose"},
+        {"panel": "tail_light", "state": "Loose"},
+        {"panel": "body_other", "state": "Other", "other": "Aerial missing", "recon_zar": 300},
+        {"panel": "body_other", "state": "Other", "other": "Aerial missing", "recon_zar": 300},
+        {"panel": "park_brake_handle_clip", "state": "Missing", "recon_zar": 150},
+        {"panel": "major_service", "state": "Requested"},
+    ]})
+    rows = {m["panel"]: m for m in result["marks"]}
+    assert not result["unresolved"]
+    assert rows["bonnet"]["state"] == "Dents"
+    assert rows["bonnet"]["additional_states"] == ["Other"]
+    assert rows["bonnet"]["other"] == "Badge missing"
+    assert rows["boot"]["state"] == "Other"
+    assert "Badge missing" in rows["boot"]["other"]
+    assert rows["left_taillight"]["other"] == "Mounting clip loose"
+    assert "tail light" in rows["body_other"]["other"]
+    assert rows["body_other_2"]["other"] == "Aerial missing"
+    assert "park brake handle clip" in rows["interior_other"]["other"]
+    assert "major service" in rows["mechanical_other"]["other"]
+    assert "recon_zar" not in rows["mechanical_other"]
+    assert sum(m.get("recon_zar", 0) for m in result["marks"]) == 2400
+    assert len(inspection.clean_panels(result["marks"])) == 7
+
+
+def test_recover_explicit_costs_from_provider_part_limitations_without_exposing_system_text():
+    result = inspection.condition_result({"marks": [], "unresolved": [
+        "Front BMW emblem/badge missing needs replacement (R1000) but no allowed part ID for badges/emblems",
+        "Rear boot lid badge needs replacement (R1000) but no allowed part ID for badges/emblems",
+        "Park brake handle clip missing (R1 000) but no allowed part ID for park brake handle/trim",
+        "Major service requested but no allowed part ID/service category to record it",
+        "Left headlight: review the spoken observation and select the condition manually.",
+        "Brakes: review the spoken observation and select the condition manually.",
+    ]})
+    rows = {m["panel"]: m for m in result["marks"]}
+    assert not result["unresolved"]
+    assert rows["body_other"]["other"] == "Front BMW emblem/badge missing needs replacement"
+    assert rows["boot"]["other"] == "Rear boot lid badge needs replacement"
+    assert rows["interior_other"]["other"] == "Park brake handle clip missing"
+    assert rows["mechanical_other"]["other"] == "Major service requested"
+    assert sum(m.get("recon_zar", 0) for m in rows.values()) == 3000
+
+
+def test_other_slots_do_not_overflow_or_turn_invalid_fields_into_marks():
+    result = inspection.condition_result({"marks": [
+        *({"panel": "body_other", "state": "Other", "other": f"Worn fixing {i}"} for i in range(13)),
+        {"panel": "other", "state": "Other", "other": "Missing grille", "recon_zar": -50},
+        {"panel": "unknown", "state": "No issues found"},
+        {"panel": "brakes", "state": "Other", "other": "x" * 121},
+        {"panel": "bonnet", "state": "Dents", "unexpected": "x"},
+        {"panel": "bonnet", "state": "Dents", "microns": 100},
+    ]})
+    assert len(result["marks"]) == 12
+    assert all(m["other"].startswith("Worn fixing") for m in result["marks"])
+    assert "Bonnet" in result["unresolved"]

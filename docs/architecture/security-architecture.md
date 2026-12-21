@@ -273,6 +273,10 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
+## Inspection conversation access (#1450)
+
+Recordings can contain identifiable voices. Require an active dealer in the selected dealership, excluding view-all contexts. Before submission only the uploader can retrieve a staged clip or play it through their draft ID. On the vehicle, check the owning dealership and manifest membership on every playback. Cover access and public report links convey no audio access. Missing or inaccessible clips return 404. Playback uses `private, no-store` and `nosniff`, with no signed public URL. Treat captured audio as sensitive through backup and deletion.
+
 ## Inspection evidence access (#965, #1012, #1033)
 
 Detailing uses the existing condition write permission and revision check. The cover projection allows service names, costs and sanitised Other text. It excludes free-form detailer instructions. The owner can add evidence through the existing restricted photo slots.
@@ -521,6 +525,10 @@ For a signed or bearer vehicle photo, [the account read](../../backend/core/auth
 [Live page reuse](../../backend/core/cover_pages.py) stores a limited set of candidate IDs, totals and public facets. The key includes the full query and bound arguments, including the agent and scope. All card requests recheck current rows. A [gallery projection](../../backend/core/photo_store.py) can return display descriptors within a dealer’s account read. The route verifies the acting dealership and vehicle access before signing. Session revocation, visit recording, audit sealing and private photo restrictions remain in force.
 
 A repeat request hint is bound to the database handle and a digest of the path, query string, bearer credential and acting dealership. It retains a bounded SELECT, its parameters and display facts limited to province labels, standing counts and report presence IDs. These facts require a matching database snapshot at both capture and reuse. The server reads vehicles, offers, declines and applicable view markers again on each hit. Each use still verifies the token, account, family when present, current scope, request budget, poll version and full statement with arguments. A changed snapshot or expired visibility window forces fresh selection. The response still passes the live membership and field checks. No credential, rendered card, permission or signed link is retained in the hint.
+
+## Ownership service hours (#1449, in review)
+
+Reading aggregate queue data requires an administrator. Calendar writes require a recently authenticated security operator whose permissions are confirmed again inside the transaction. The audit records both schedules, revision and reason. The dealer preference permits push alerts only. An alert route grants no additional report access. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 

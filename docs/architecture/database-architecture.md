@@ -471,6 +471,10 @@ All in backend/tests_docstore; presence verified, not run here. Migration accept
 
 Detailed provider configuration, identifiers, privileges and physical catalog evidence belong in the private operating record. See the public-safe [database](neon-live-catalog-2026-12-09.md), [edge](cloudflare-live-configuration-2026-12-09.md) and [hosting](hosting-configuration-2026-12-09.md) summaries. Current runtime verification is outstanding.
 
+## Inspection data and media (#1450)
+
+The existing panel array accommodates up to twelve independent Other marks for each of body, interior, wheels and mechanical. Stable IDs start at `body_other`, `interior_other`, `wheels_other` and `mechanical_other`, with suffixes `_2` through `_12`. Each submitted mark carries condition `Other` and a printable description in `other` of at most 120 characters. Its optional whole-rand cost and evidence stay tied to the same ID after edits. Detailing keeps its own catalogue. The audio uses separate managed media references, so no table or index migration is needed.
+
 ## Vehicle condition storage (#965, #1012, #1033)
 
 Detailing uses the existing submission document and condition revision. Each service has a stable key in `marked_panels`. The server rebuilds one `body_panel` row per positive service amount under the existing Valet supplier category. The area identifies the service. Existing manual Valet rows keep their original attachment and supplier references. No schema migration is needed.

@@ -1,3 +1,4 @@
+import { ownershipMessage, ownershipWake, scheduleOwnershipWake } from "@/src/utils/ownershipSchedule";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -38,6 +39,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     setCoverMeta,
     setCartrust,
   } = prev;
+  const [cartrustArriving, setCartrustArriving] = useState(false);
+  const [ownershipArriving, setOwnershipArriving] = useState(false);
+  const [wakeAt, setWakeAt] = useState<number | null>(null);
   const [cartrustLoading, setCartrustLoading] = useState(false);
   /** The Kredo VIN accident / claim history: the cached result, or a live lookup when `refresh` is set. */
   const fetchKredoHistory = async (refresh = false) => {
@@ -118,6 +122,11 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [seenView, setSeenView] = useState(view);
   if (view !== seenView) {
     setSeenView(view);
+    setCartrust(null);
+    setWakeAt(null);
+    setOwnershipArriving(false);
+    setCartrustArriving(false);
+    setCartrustLoading(false);
     if (id) {
       setSub(null);
       setCoverOffers([]);
@@ -187,37 +196,46 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   // Load CarTrust status on mount (dealer + admin), then poll the small status read while the report is pending or
   // its ownership enrichment is still arriving. First delivery opens the report; a one-shot
   // toast says the reports are ready.
-  const [cartrustArriving, setCartrustArriving] = useState(false);
-  const [ownershipArriving, setOwnershipArriving] = useState(false);
+  const reportRead = useRef<symbol | null>(null);
   const pollCartrust = cartrustArriving || ownershipArriving;
   const cartrustPrevRef = useRef<{ arriving?: boolean }>({});
   const cartrustSubId = sub?.id;
-  // State is set only when the answer arrives, never synchronously inside an effect (react-hooks/set-state-in-effect).
-  const fetchCartrust = useCallback(
-    () => (cartrustSubId ? apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`) : Promise.resolve(null)),
-    [cartrustSubId]);
   const applyCartrust = useCallback((r: any) => {
     if (!r) return;
-    const next = (r.report as CartrustReport | null) || null;
-    const arriving = r.arriving === true;
-    setOwnershipArriving(r.ownership_arriving === true);
+    const next: CartrustReport | null = r.report ? {
+      ...r.report, ownership_stage: r.ownership_stage ?? r.report.ownership_stage,
+      ownership_resumes_at: r.ownership_resumes_at ?? r.report.ownership_resumes_at,
+      ownership_next_check_at: r.ownership_next_check_at ?? r.report.ownership_next_check_at,
+    } : null;
+    const scheduled = next?.ownership_stage === "scheduled";
+    const arriving = !scheduled && r.arriving === true;
+    setWakeAt(ownershipWake(next));
+    setOwnershipArriving(!scheduled && (r.ownership_arriving === true || next?.ownership_stage === "processing"));
     if (cartrustPrevRef.current.arriving && !arriving && next?.status === "completed") {
       toast.success("Report ready", "The available vehicle report is ready to open.");
     }
     cartrustPrevRef.current = { arriving };
     setCartrustArriving(arriving);
     setCartrust(next);
-  }, []);
-  // Silent on failure: the polling loop tries again on the next tick.
-  const loadCartrustStatus = useCallback(() => fetchCartrust().then(applyCartrust).catch(() => {}), [fetchCartrust, applyCartrust]);  // silent-ok: apiFetch reports a failed request; polled again on the next tick
+  }, [setCartrust]);
+  // A delayed read must never replace a newer order, or follow the dealer to a different car.
+  const loadCartrustStatus = useCallback(() => {
+    if (!cartrustSubId) return;
+    const read = Symbol();
+    reportRead.current = read;
+    return apiFetch(`/api/kredo/cartrust/status/${cartrustSubId}`)
+      .then((r) => { if (read === reportRead.current) applyCartrust(r); })
+      .catch(() => {});  // silent-ok: apiFetch reports a failure, the next visit or active poll retries
+  }, [cartrustSubId, applyCartrust]);
   useEffect(() => {
-    let live = true;
-    fetchCartrust().then((r) => { if (live) applyCartrust(r); }).catch(() => {});  // silent-ok: apiFetch reports a failed request; the polling loop tries again on its next tick
-    return () => { live = false; };
-  }, [fetchCartrust, applyCartrust]);
+    cartrustPrevRef.current = {};
+    loadCartrustStatus();
+    return () => { reportRead.current = null; };
+  }, [loadCartrustStatus, view]);
   useEffect(() => {
-    if (!sub?.id) return;
-    // Poll while the vehicle history is arriving (#838): every 30 s, at most ~32 minutes (ownership enrichment ends 30 minutes after ordering), never for as long as the screen stays open (APP-14).
+    if (!sub?.id || cartrustLoading) return;
+    if (wakeAt !== null) return scheduleOwnershipWake(wakeAt, loadCartrustStatus);
+    // Never poll indefinitely. A later delivery still has its own notification.
     if (!pollCartrust) return;
     let polls = 0;
     const t = setInterval(() => {
@@ -226,7 +244,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       loadCartrustStatus();
     }, 30000);
     return () => clearInterval(t);
-  }, [sub?.id, pollCartrust, loadCartrustStatus]);
+  }, [sub?.id, pollCartrust, loadCartrustStatus, wakeAt, cartrustLoading]);
   // Load Cover Offers received on this submission — backend gates the
   // response so pricing agents / other dealers get [] here.
   const coverSubId = sub?.id;
@@ -305,23 +323,27 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   }, [loadCoverMeta, scope]);
   const orderCartrust = async () => {
     if (!sub?.id) return;
+    const order = Symbol();
+    reportRead.current = order;
     setCartrustLoading(true);
     try {
       const r = await apiFetch("/api/kredo/cartrust/order", {
         method: "POST",
         body: JSON.stringify({ submission_id: sub.id }),
       });
-      setCartrust((r?.report as CartrustReport | null) || null);
-      cartrustPrevRef.current = { arriving: true };
-      setCartrustArriving(true);  // just ordered: arriving until the poll says otherwise (#838)
-      const msg =
+      if (order !== reportRead.current) return;
+      applyCartrust({ ...r, arriving: r?.arriving ?? r?.report?.status !== "completed" });
+      const msg = ownershipMessage(r?.ownership_stage ? r : r?.report) ??
         "Ownership report ordered. Available information will be shown as soon as it arrives. The Trust Report and the report card " +
         "update automatically when it's ready.";
       toast.success("Ownership report ordered", msg);
     } catch (e: any) {
+      if (order !== reportRead.current) return;
+      setCartrustLoading(false);
+      loadCartrustStatus();
       toast.error("Couldn't order the ownership report", e, "Could not place the order.");
     } finally {
-      setCartrustLoading(false);
+      if (order === reportRead.current) setCartrustLoading(false);
     }
   };
 

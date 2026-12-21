@@ -207,7 +207,14 @@ async def _prefetch_pdf_images(sub: dict) -> dict:
 
 
 # Bump when _build_valuation_pdf changes what it renders, so cached PDFs from older code are rebuilt.
-VALUATION_PDF_VERSION = "2026-12-14-media-v1"
+VALUATION_PDF_VERSION = "2026-12-21-ownership-v1"
+
+
+def _ownership_pending(sub: dict) -> bool:
+    from services.cartrust_ownership import ownership_progress
+
+    report = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    return ownership_progress(report).get("ownership_stage") in ("scheduled", "processing")
 
 
 def _compute_valuation_pdf_etag(
@@ -227,6 +234,8 @@ def _compute_valuation_pdf_etag(
     canonical = json.dumps(
         {
             "v": VALUATION_PDF_VERSION,
+            # A deadline can pass without a callback or a write to the submission.
+            "ownership_pending": _ownership_pending(sub),
             "sub": {k: v for k, v in sub.items() if not k.startswith("pdf_cache_")},
             "reports": reports or [],
             "covers": cover_offers or [],

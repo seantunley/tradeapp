@@ -239,6 +239,10 @@ Track the proportion of fresh hits, older answers, expired observations, misses 
 
 The remediation operator list now requests a bounded page of 50 matches. A failed text-sort eligibility check retries with the general cursor. Both paths use the existing connection pool and retain the same operator eligibility filter.
 
+## Ownership service hours (#1449, in review)
+
+A closure moves waiting submissions into the scheduled count. During an open window, overdue counts active checks whose due time has passed. Compare that count to processing volume. Average time includes overnight waits, so a longer average after a weekend can coincide with zero overdue checks. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Change |
