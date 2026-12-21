@@ -689,9 +689,13 @@ The heavy CI jobs can run on the owner's PC instead of GitHub's runners, so they
 - **Rollback:** delete `CI_RUNNER`. That changes only runs that start afterwards: jobs already queued for the `tradeapp-pc` label keep waiting for it, so cancel those runs and re-run them to send them to GitHub.
 - **Retiring the machine:** remove both registrations, `tradeapp-pc` and `tradeapp-pc-2`, under Settings, Actions, Runners. In Ubuntu, run `sudo ./svc.sh uninstall` in `/home/runner/actions-runner` and again in `/home/runner2/actions-runner`; that removes the services `actions.runner.seantunley-tradeapp.tradeapp-pc.service` and `actions.runner.seantunley-tradeapp.tradeapp-pc-2.service`. In Windows, delete the scheduled task "TradeAPP CI runner" (`Unregister-ScheduledTask -TaskName "TradeAPP CI runner"`, as administrator).
 
-## Development inspection assistance · #1350 (PR #1349 in review)
+## Development inspection assistance (#1350)
 
 PR #1349 introduces a development-only inspection beta and a separate Railway secret. No schema migration is added. After external approval and green CI on the reviewed head, deploy only through the existing development pipeline and verify the API capability, an authenticated phone WebRTC session, termination, provider usage, photo checks and manual fallback. A present credential alone does not prove entitlement. Roll back the release or remove the dedicated inspection key and redeploy to disable the provider path without changing the ordinary subscription. See [Inspection assistance](../modules/inspection-assistance.md).
+
+### Inspection form and recording rollout (#1450)
+
+Deploy the API before the browser client so the server recognises new Other marks, draft recording IDs and private media routes. No schema migration is required. In development, check Guided and Note-taker on supported phones, finish into Condition, reopen a draft, submit and replay from Recon. Verify denial under another dealership. On rollback preserve the media store and use a reader that understands saved Other marks and recording references before allowing affected records to be edited. Disabling provider access leaves existing playback available.
 
 ### Inspection microphone policy (#1352)
 The development Cloudflare static origin now allows the microphone on the app's own origin (`microphone=(self)`) rather than blocking it everywhere. Browser permission remains mandatory; frames, other restricted permissions, and the CSP are unchanged. The frontend requests audio only on an explicit voice-start press. Production's web configuration is unchanged. After merge, verify the returned development HTML header, phone permission prompt, authenticated voice startup and finalization; a successful deploy does not establish provider entitlement.

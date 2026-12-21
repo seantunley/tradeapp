@@ -1,0 +1,18 @@
+docs/architecture/ai-processing-architecture.md	| 2026-12-21 | {version} | Map observations to known parts or independent Other findings (#1450). |
+docs/architecture/api-architecture.md	| 2026-12-21 | {version} | Describe recording endpoints and observation responses (#1450). |
+docs/architecture/configuration-register.md	| 2026-12-21 | {version} | Distinguish capture configuration from playback and retention (#1450). |
+docs/architecture/database-architecture.md	| 2026-12-21 | {version} | Describe independent Other marks and private media references (#1450). |
+docs/architecture/database-collection-register.md	| 2026-12-21 | {version} | Register staged, draft and vehicle recording ownership (#1450). |
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | Add rollout, access checks and rollback precautions for recorded inspections (#1450). |
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Explain direct form updates and inspection playback (#1450). |
+docs/architecture/integrations-architecture.md	| 2026-12-21 | {version} | Exclude generic repair slots from paid market research (#1450). |
+docs/architecture/media-architecture.md	| 2026-12-21 | {version} | Separate private audio originals from photo processing and display grants (#1450). |
+docs/architecture/pwa-architecture.md	| 2026-12-21 | {version} | Explain browser recording, retry limits and private playback (#1450). |
+docs/architecture/reporting-architecture.md	| 2026-12-21 | {version} | Explain Other findings and contact-safe recon labels in Trust Reports (#1450). |
+docs/architecture/security-architecture.md	| 2026-12-21 | {version} | Document uploader and owner access boundaries for inspection conversations (#1450). |
+docs/architecture/technical-reference.md	| 2026-12-21 | {version} | Link the inspection recordings module (#1450). |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | Cover inspection mapping, completion and audio recovery (#1450). |
+docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | Describe the single finish action and separate photo step (#1450). |
+docs/modules/inspection-assistance.md	| 2026-12-21 | {version} | Document Guided and Note-taker entry into Condition (#1450). |
+docs/modules/inspection-recordings.md	| 2026-12-21 | 1.0 | Document private recording capture, attachment and playback (#1450). |
+docs/modules/recon-estimates.md	| 2026-12-21 | {version} | Document manual prices and exclusions for uncatalogued findings (#1450). |

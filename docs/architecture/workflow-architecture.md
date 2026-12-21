@@ -768,9 +768,11 @@ The seller can record a sale immediately, then request purchase confirmation sep
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
-## Development inspection assistance · #1350 (PR #1349 in review)
+## Finishing an inspection with Ava (#1450)
 
-Standard take-on remains the default inspection form. In phone browser/PWA development, newly accepted required photos are checked automatically in either inspection mode. An optional guided session records observations for dealer review; extraction proposes allowed condition marks, and explicit apply adds only new parts to the draft. Existing marks are not overwritten; the ordinary form and submission remain authoritative. No inspection-assistance endpoint creates a vehicle, changes a cover or submits a report. See [Inspection assistance](../modules/inspection-assistance.md).
+A dealer can enter findings manually or start Guided assistance or Note-Taker. Both voice modes explain recording before the microphone starts. Guided assistance ends with detailing and leaves photos to the ordinary photo step. Finishing once returns validated observations to the Condition form. A missing boot badge belongs on the boot with a description. An unlocated badge goes to Other exterior. Separate repairs keep their own explicit prices. The dealer can edit the form before submission. Neither voice mode places a cover or orders a report.
+
+A dealer can listen to a saved recording from the draft. Once the vehicle is submitted, playback belongs to the authorised vehicle view. The [private recording](../modules/inspection-recordings.md) is independent of the [observation workflow](../modules/inspection-assistance.md). A playable clip does not prove that every spoken observation reached the form.
 
 ### Private TradeApp Cover Certificate (#1379)
 

@@ -56,6 +56,6 @@ export function draftWriter(opened?: Snapshot, interrupted = false) {
     await apiFetch(`/api/drafts/${encodeURIComponent(saved.id)}?revision=${encodeURIComponent(saved.updated_at)}`,
       { method: "DELETE", generation });
   }
-  return { save, remove, live, snapshot: () => saved, opened: !!opened,
+  return { save, remove, live, settled: () => pending, snapshot: () => saved, opened: !!opened,
     openedStep: opened?.data?.wizard_step, interrupted };
 }

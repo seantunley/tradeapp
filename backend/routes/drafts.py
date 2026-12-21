@@ -13,7 +13,8 @@ from core import draft_photos, photo_store
 from core.auth import get_current_user
 from core.db import db
 from core.util import now_utc
-from models.submission import clean_extras, clean_extras_other, clean_panel_photos, clean_panels
+from models.submission import clean_extras, clean_extras_other, clean_panel_photos, clean_panels, recording_ids
+from routes import inspection_recordings
 
 router = APIRouter()
 
@@ -30,6 +31,7 @@ class SubmissionDraft(BaseModel):
         """Extras fitted and marked panels (#631) keep the submission's shape in a draft too: an unknown extra or
         panel is refused here, not only at submit."""
         for key, clean in (("extras_fitted", clean_extras), ("extras_other", clean_extras_other),
+                           ("inspection_recording_ids", recording_ids),
                            ("marked_panels", lambda value: clean_panels(value, draft=True))):
             if key in data:
                 data[key] = clean(data[key])
@@ -85,7 +87,7 @@ async def get_draft(draft_id: str, current: dict = Depends(get_current_user)):
     """One draft, its data exactly as saved: photos (and the disc) rebuilt from the store, for the dealer who drafted
     it only. Every app reads it as before."""
     d = await db.submission_drafts.find_one(
-        {"id": draft_id, "dealer_id": current["id"]}, {"_id": 0}
+        {"id": draft_id, **inspection_recordings.draft_scope(current)}, {"_id": 0}
     )
     if not d:
         raise HTTPException(404, "Draft not found")
@@ -125,6 +127,8 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             if reuse:
                 projection.update({"media": 1, "media_at": 1})
                 projection.update({f"data.{path[0]}": 1 for path, _ in reuse})
+        # Read by id and user only to keep the narrow checkpoint projection in Postgres. The write
+        # below checks the draft's recording dealership atomically against the selected one.
         existing = await db.submission_drafts.find_one({"id": payload.id, "dealer_id": current["id"]}, projection)
         if not existing:
             raise HTTPException(404, "Draft not found")
@@ -146,6 +150,9 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
         media["media"].extend(retained)
     kept = draft_photos.stripped(data, media["media"]) if on and photo_store.off_record() else data
     import docstore
+    audio_ids = data.get("inspection_recording_ids")
+    if audio_ids:
+        await photo_store.tables()
     await docstore.prepare(db, ["submission_drafts", "trash"] if checkpoint and not payload.id else ["submission_drafts"])
     async with docstore.transaction(db):
         if checkpoint and not payload.id:
@@ -166,13 +173,17 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             "generated_label": bool(generated and not payload.label),
             "updated_at": now,
         }
-        refs = {"media": media["media"], "media_at": now} if on else {}
+        if audio_ids:
+            media["media"].extend(await inspection_recordings.keep_draft(audio_ids, draft_id, current))
+        refs = {"media": media["media"], "media_at": now} if on or audio_ids else {}
+        if audio_ids:
+            refs["recording_dealership_id"] = current["dealership_id"]
         if existing:
-            match = {"id": draft_id, "dealer_id": current["id"]}
+            match = {"id": draft_id, **inspection_recordings.draft_scope(current)}
             if checkpoint:
                 match["updated_at"] = existing["updated_at"]
             r = await db.submission_drafts.update_one(
-                match, {"$set": {**fields, **refs}, **({} if on else {"$unset": {"media": "", "media_at": ""}})})
+                match, {"$set": {**fields, **refs}, **({} if refs else {"$unset": {"media": "", "media_at": ""}})})
             if not r.matched_count:
                 if checkpoint:
                     raise conflict
@@ -189,11 +200,11 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
 
 @router.delete("/drafts/{draft_id}")
 async def delete_draft(draft_id: str, current: dict = Depends(get_current_user), revision: Optional[str] = None):
-    draft = await db.submission_drafts.find_one({"id": draft_id, "dealer_id": current["id"]}, {"id": 1})
+    match = {"id": draft_id, **inspection_recordings.draft_scope(current)}
+    draft = await db.submission_drafts.find_one(match, {"id": 1})
     if not draft:
         raise HTTPException(404, "Draft not found")
     # The row and the photos it names go to the trash together (trash.py holds the photo sweep's lock for it).
-    match = {"id": draft_id, "dealer_id": current["id"]}
     if revision:
         match["updated_at"] = revision
     moved = await trash.move_to_trash(db, "submission_drafts", match,

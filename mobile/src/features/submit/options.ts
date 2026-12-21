@@ -65,6 +65,18 @@ export function manualValet(lines: { body_panel?: string; category?: string | nu
 export const OTHER_MAX = 120;
 export const TREAD_MAX = 50;
 
+const otherLabels = { body: "exterior", interior: "interior", wheels: "wheel item", mechanical: "mechanical item" };
+export type OtherSection = keyof typeof otherLabels;
+export function otherParts(section: OtherSection): string[] {
+  return Array.from({ length: 12 }, (_, index) => section + "_other" + (index ? "_" + (index + 1) : ""));
+}
+// Stable slots keep photos and prices with their own observation when a different item is removed.
+export const OTHER_PARTS: Record<string, string> = Object.fromEntries(
+  (Object.keys(otherLabels) as OtherSection[]).flatMap(section => otherParts(section).map((key, i) =>
+    [key, "Other " + otherLabels[section] + (i ? " " + (i + 1) : "")])),
+);
+export const isOtherPart = (id?: string | null) => !!id && Object.prototype.hasOwnProperty.call(OTHER_PARTS, id);
+
 /** Submit's Body panels (#631): the server's PANELS ids with the design's names, front to back. */
 export const PANELS: [string, string][] = [
   ["front_bumper", "Front bumper"], ["bonnet", "Bonnet"], ["windscreen", "Windscreen"], ["roof", "Roof"],
@@ -84,10 +96,12 @@ export const PANELS: [string, string][] = [
   ...[...WHEELS, ...Object.keys(MECHANICAL)].map((key): [string, string] =>
     [key, key[0].toUpperCase() + key.slice(1).replace(/_/g, " ")]),
   ...Object.entries(DETAILING).map(([key, label]): [string, string] => [key, key === "detail_other" ? "Other detailing" : label]),
+  ...Object.entries(OTHER_PARTS),
 ];
 export const PANEL_STATES = ["Scratches", "Dents", "Resprayed", "Needs replacing"] as const;
 /** Same order as clean_panels so a photo-only change leaves the assessment untouched. */
 export function statesFor(panel?: string | null): readonly string[] {
+  if (isOtherPart(panel)) return ["Other"];
   if (isDetail(panel)) return panel === "detail_other" ? ["Other"] : ["Required"];
   const options = [...partStates(panel), "Other"];
   if (panel && Object.prototype.hasOwnProperty.call(MECHANICAL, panel)) options.push("No issues found");
@@ -121,6 +135,7 @@ export function panelConditions(mark?: Partial<MarkedPanel>): string[] {
 }
 
 export function panelDetails(mark: Partial<MarkedPanel>) {
+  if (isOtherPart(mark.panel) && mark.other) return [mark.other];
   const values = panelConditions(mark).map(item => item === "Other" && mark.other ? "Other – " + mark.other : item);
   if (mark.tread_mm != null) values.push(mark.tread_mm.toFixed(1) + " mm tread");
   return values;
@@ -129,11 +144,13 @@ export function panelDetails(mark: Partial<MarkedPanel>) {
 export function panelError(marks: MarkedPanel[]) {
   const missing = marks.find(m => panelConditions(m).includes("Other") && !m.other?.trim());
   if (missing?.panel === "detail_other") return "Describe the other detailing service.";
+  if (isOtherPart(missing?.panel)) return "Add a description to the other item.";
   return missing ? "Describe the other issue on " + panelName(missing.panel) + "." : null;
 }
 
 export function panelCosts(marks: MarkedPanel[] = []) {
-  return marks.flatMap(mark => mark.recon_zar ? [{ panel: mark.panel, name: panelName(mark.panel), amount: mark.recon_zar }] : []);
+  return marks.flatMap(mark => mark.recon_zar ? [{ panel: mark.panel,
+    name: (isOtherPart(mark.panel) && mark.other) || panelName(mark.panel), amount: mark.recon_zar }] : []);
 }
 
 export function panelCostTotal(marks: MarkedPanel[] = []) {
@@ -155,6 +172,7 @@ export function extrasText(sub: { extras_fitted?: string[] | null; extras_other?
 }
 /** A marked panel as the design's review writes it: "Bonnet (scratches)", "Left front door (180 microns)". */
 export function panelText(p: Partial<MarkedPanel>) {
+  if (isOtherPart(p.panel) && p.other) return panelName(p.panel ?? "") + " – " + p.other;
   const details = panelDetails(p).map(state => state.startsWith("Other") ? state : state.toLowerCase());
   if (p.microns) details.push(`${p.microns} microns`);
   return [panelName(p.panel ?? ""), details.length ? "(" + details.join(", ") + ")" : ""].filter(Boolean).join(" ");

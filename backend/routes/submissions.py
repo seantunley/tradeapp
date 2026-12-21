@@ -16,6 +16,7 @@ from fastapi.responses import Response
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
+from routes import inspection_recordings
 
 from core import business_events, live_changes, photo_store, user_photos, vin_match
 from core.auth import get_current_user, get_user_flexible, is_cover_agent
@@ -35,6 +36,7 @@ from services import tu_valuation
 from services.submission_builder import _build_submission_doc, next_version_reference
 
 router = APIRouter()
+router.include_router(inspection_recordings.router)
 
 
 @router.post("/submissions")
@@ -96,6 +98,8 @@ async def create_submission(
     from core import notify_outbox
     importlib.import_module("core.saved_searches")  # registers the alert senders
     await docstore.prepare(db, [notify_outbox.COLL])
+    if payload.inspection_recording_ids:
+        await docstore.prepare(db, ["submission_drafts"])
     timings = {}
     # New photo files (inline, inspection, recon) are stored now, with no lock or transaction held (#923).
     await photo_store.stage(media, timings=timings)
@@ -103,6 +107,7 @@ async def create_submission(
     try:
         async with write_guard(dealership_id, current):  # the right to act for the dealership, checked again under lock
             await db.submissions.insert_one(doc)
+            await inspection_recordings.bind(payload, media, current, dealership_id)
             await photo_store.put(sub_id, media, timings=timings)
             await business_events.emit("submission.created", f"{doc.get('reference') or sub_id} submitted", "submissions", sub_id,
                                        dealership_id=dealership_id, vin_present=bool(doc.get("vin")))
@@ -409,6 +414,8 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
     from routes.submission_edits import cover_state_lock
     from core.car_fields import DEAL, TITLE, car_fields
     await docstore.prepare(db, ["stock_items", trash.TRASH])  # before the transaction takes its connection
+    if payload.inspection_recording_ids:
+        await docstore.prepare(db, ["submission_drafts"])
     await photo_store.stage(media)  # new photo files stored before the transaction and its locks (#923)
     try:
         # One transaction (#1117 review): the new version, its photos, the cancelled covers and the old version's
@@ -439,6 +446,7 @@ async def _complete_resubmit(original: dict, payload: "VehicleSubmission", curre
                 raise HTTPException(409, "This vehicle changed while it was being saved. Open it again to edit it.")
 
             await db.submissions.insert_one(doc)
+            await inspection_recordings.bind(payload, media, current, doc.get("dealership_id"), original["id"])
             await photo_store.put(new_id, media)
             await business_events.emit("submission.resubmitted", f"{base_ref} withdrawn and submitted again as {doc.get('reference') or new_id}",
                                        "submissions", new_id, dealership_id=doc.get("dealership_id"), replaces=original.get("id"),
@@ -1112,6 +1120,7 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
             kct["has_original_pdf"] = cartrust_files.stored(kct, "pdf_b64")
             kct["has_certificate"] = cartrust_files.stored(kct, "certificate_b64")  # and the certificate (#471)
 
+    await inspection_recordings.add_summaries(sub, current)
     return {"submission": sub}
 
 

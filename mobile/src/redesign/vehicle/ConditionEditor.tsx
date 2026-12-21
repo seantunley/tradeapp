@@ -140,6 +140,7 @@ export function EditPanelsSheet({ owner, onClose, photoIds, photo }: PanelPhotos
       <View pointerEvents={editor.saving ? "none" : "auto"}>
         {photoError ? <Text accessibilityRole="alert" style={s.error}>{photoError}</Text> : null}
         <PanelEditor inSheet valet={valet} navigation={navigation} marks={marks} setMarks={setDraft} desk={desk}
+          removePhoto={remove}
           photoPanels={photographedParts([...saved, ...Object.keys(additions)])}
           attachment={(panel, name) => {
             const existing = photo?.(panel, name, saved);

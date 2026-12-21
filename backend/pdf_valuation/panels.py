@@ -16,7 +16,7 @@ from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.platypus import Flowable, KeepTogether
 
 from core.cover_view import redact_contacts
-from models.submission import DETAILING, MECHANICAL, WHEEL_PARTS, clean_panels, panel_name
+from models.submission import DETAILING, MECHANICAL, OTHER_PARTS, WHEEL_PARTS, clean_panels, panel_name
 from .theme import CONTENT_W_MM, HEADER_BG, section
 
 _ASSETS = Path(__file__).resolve().parents[2] / "mobile" / "assets" / "images"
@@ -140,10 +140,12 @@ def add_panels(ctx):
         logging.getLogger(__name__).warning("Omitting invalid stored panel map from Trust Report")
         return
     if marks:
-        layout = {**_layout(), "wheels": WHEEL_PARTS, "mechanical": MECHANICAL, "detailing": DETAILING}
+        layout = {**_layout(), "wheels": WHEEL_PARTS, "mechanical": MECHANICAL, "detailing": DETAILING,
+                  "other": OTHER_PARTS}
         offset = 0
         for view, title in (("panels", "BODY PANELS"), ("interior", "INTERIOR"), ("dashboard", "FRONT CABIN"),
-                            ("wheels", "TYRES & RIMS"), ("mechanical", "MECHANICAL"), ("detailing", "DETAILING")):
+                            ("wheels", "TYRES & RIMS"), ("mechanical", "MECHANICAL"), ("detailing", "DETAILING"),
+                            ("other", "OTHER FINDINGS")):
             group = [mark for mark in marks if mark["panel"] in layout[view]]
             # Bound each indivisible block even when every part has a finding.
             limit = 6 if any(m.get("other") for m in group) else 12

@@ -191,6 +191,10 @@ Only an opted-in vehicle detail read supplies display links. [The photo store](.
 
 The "Model" row of the Trust Report and the headings of the factory options and history reports use `model_name` in [car_name.py](../../backend/core/car_name.py). A catalogue model that lists several generations prints as the car's own model ("GOLF", not "GOLF 4 / 5 / 6/ 7/ 8"). When the derivative doesn't say one listed model's whole name, the list prints whole.
 
+## Other inspection findings (#1450)
+
+`backend/pdf_valuation/panels.py` groups valid uncatalogued marks under **OTHER FINDINGS** after detailing in the Trust Report. This keeps their descriptions visible even when the drawing has no corresponding part. Contact redaction applies to free text. A priced mark contributes one derived recon line. If the redacted area and description exceed 60 characters, the line uses the stable panel label. Private inspection audio and playback links stay outside the PDF.
+
 ## Recon photos sent by upload (#1029)
 
 Reports read a recon photo in the same way however it was sent. [The photo store](../../backend/core/photo_store.py) gives an uploaded photo the same manifest entry, with the original the app uploaded and one display copy. The uploaded original has had its camera and location data removed. Photos sent inside the submission keep their exact bytes, as before.

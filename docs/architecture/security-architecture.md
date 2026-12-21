@@ -273,6 +273,10 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
+## Inspection conversation access (#1450)
+
+Recordings can contain identifiable voices. Require an active dealer in the selected dealership, excluding view-all contexts. Before submission only the uploader can retrieve a staged clip or play it through their draft ID. On the vehicle, check the owning dealership and manifest membership on every playback. Cover access and public report links convey no audio access. Missing or inaccessible clips return 404. Playback uses `private, no-store` and `nosniff`, with no signed public URL. Treat captured audio as sensitive through backup and deletion.
+
 ## Inspection evidence access (#965, #1012, #1033)
 
 Detailing uses the existing condition write permission and revision check. The cover projection allows service names, costs and sanitised Other text. It excludes free-form detailer instructions. The owner can add evidence through the existing restricted photo slots.
