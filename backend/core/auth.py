@@ -300,18 +300,22 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         acting = decoded.get("acting") or acting  # a photo grant keeps the scope it was issued in (sign_photo_grant)
     elif url_path is not None:
         raise HTTPException(401, "Sign-in tokens are not accepted in links. Open the document again from the app.")
+    elif decoded.get("typ") == "refresh":
+        if request_method != "POST" or request_path not in ("/api/auth/access", "/api/auth/renew", "/api/auth/logout"):
+            raise HTTPException(401, SESSION_ENDED)
     elif decoded.get("typ") or decoded.get("type"):  # e.g. a password-reset link token: never a session
         raise HTTPException(401, SESSION_ENDED)
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await _user_for_claims(decoded, acting, writing,
-                                  profile=request_method == "GET" and request_path == "/api/auth/me")
+                                  exchange=request_path == "/api/auth/access",
+                                  profile=request_path in ("/api/auth/me", "/api/auth/access"))
     from core.tenancy import check_regional_request, is_regional
     governance.set_actor(user)
     if not (url_path is not None and is_regional(user)):  # a photo link was checked with its claims (_user_for_claims)
         check_regional_request(user, request_method, request_path)
-    if decoded.get("typ") != "download" and user.get("role") != "regional_manager":
-        live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))  # what GET /api/changes may answer, without the database
+    if not decoded.get("typ") and user.get("role") != "regional_manager":
+        live_changes.remember(user, decoded["sv"], fenced_at, decoded.get("fid"))
     return user, decoded
 
 
@@ -341,7 +345,7 @@ async def account_with_home(flt: dict, *, profile: bool = False):
     return user, home
 
 
-async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None):
+async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None, exchange: bool = False):
     """Read a single account and its own dealership from one fresh snapshot.
 
     Only plain string IDs take the joined path. Recheck both projected rows against
@@ -360,10 +364,14 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
             home = docstore._read_col(fields, {"id": True}, None, where.args, db.dealerships._flags_tbl)
             family_sql = "NULL::text"
             if fid:
+                family_fields = session_family.LIVE_FIELDS
+                if exchange:
+                    family_fields = {**family_fields, "id": 1, "current_sid": 1, "prev_sid": 1,
+                                     "prev_renewable": 1, "rotated_at": 1}
                 family_filter = {"id": fid}
                 family_match = where.filter(family_filter)
                 if family_match:
-                    family_col = docstore._read_col(session_family.LIVE_FIELDS, family_filter, None,
+                    family_col = docstore._read_col(family_fields, family_filter, None,
                                                     where.args, db.session_families._flags_tbl)
                     family_sql = (f"(SELECT {family_col} FROM {db.session_families._tbl} "
                                   f"WHERE {family_match} ORDER BY seq + 0 LIMIT 1)")
@@ -384,7 +392,7 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
             if fid and row["family"] is not None:
                 record = docstore._load(row["family"])
                 if docstore._match(record, family_filter):
-                    family = docstore._project(record, session_family.LIVE_FIELDS)
+                    family = docstore._project(record, family_fields)
             candidate = docstore._load(row["account"])
             if docstore._match(candidate, flt):
                 user = docstore._project(candidate, WITHOUT_PHOTOS)
@@ -401,14 +409,14 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
         return user, await home_dealership(user, profile=profile, reader=reader) if user else None, None
 
 
-async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False) -> dict:
-    # In shared mode every request already requires a fresh database check.
+async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False,
+                           exchange: bool = False) -> dict:
+    # Revocation must be visible on the next request, even on a different server.
     # Read both rows in one statement. No snapshot survives this request.
     fid = decoded.get("fid")
     family = None
-    if (isinstance(fid, str) and fid and "\x00" not in fid and session_family.scale_store.enabled()
-            and db is session_family.db):
-        user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid)
+    if (isinstance(fid, str) and fid and "\x00" not in fid and db is session_family.db):
+        user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid, exchange=exchange)
     else:
         user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
     if not user:
@@ -430,12 +438,13 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # The sign-in's family (core.session_family): a signed-out or replayed one authorizes nothing, whatever its token's
     # expiry; a download grant also ends at the family's idle deadline (its own expiry can be hours away).
     if decoded.get("fid"):
-        # A request that writes asks the database every time; a read may trust a live answer for a few seconds.
         refused_message = "You were signed out. Please sign in again."
         if family is None:  # includes missing or ambiguous legacy IDs
             await session_family.check_live(decoded["fid"], decoded.get("sub"), refused_message, fresh=writing)
         else:
             session_family.require_live_row(decoded["fid"], decoded.get("sub"), refused_message, family)
+        if exchange and decoded.get("typ") == "refresh":
+            await session_family.guard(fid, user["id"], decoded.get("sid"), refused_message, verified_row=family)
     elif session_family.REQUIRE_FAMILY:
         # Signed in before sessions had families (they could not be signed out on the server): sign in once more.
         raise HTTPException(401, "You were signed out. Please sign in again.")
@@ -460,7 +469,7 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
     # returned (routes/auth.py drops "_" keys) nor audited.
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
-                        "auth_time": decoded.get("auth_time"),
+                        "auth_time": decoded.get("auth_time"), "idle_exp": decoded.get("idle_exp"),
                         "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
                         "path": decoded.get("path"), "acting": acting, "writing": writing, "fid": decoded.get("fid")}
     return user

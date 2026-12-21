@@ -1,24 +1,27 @@
-docs/architecture/database-architecture.md	| 2026-12-21 | {version} | Limited cursors request the needed rows including skip and lookahead (#1444). |
-docs/architecture/database-collection-register.md	| 2026-12-21 | {version} | The submissions, users and cover_offers collections share page-scoped projection trees (#1444). |
-docs/architecture/api-architecture.md	| 2026-12-21 | {version} | Admin queue counts, first-page evaluations and selected cover lists use a single ordered text query for ordinary dates and IDs (#1444). |
+docs/architecture/database-architecture.md	| 2026-12-21 | {version} | Limited cursors request the needed rows including skip and lookahead. Documented sign-in and session restore (#1444). |
+docs/architecture/database-collection-register.md	| 2026-12-21 | {version} | The submissions, users and cover_offers collections share page-scoped projection trees. Documented sign-in and session restore (#1444). |
+docs/architecture/api-architecture.md	| 2026-12-21 | {version} | Admin queue counts, first-page evaluations and selected cover lists use a single ordered text query for ordinary dates and IDs. Documented sign-in and session restore (#1444). |
 docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | My Evaluations retains dealer scope on both reads (#1444). |
-docs/architecture/tenancy-architecture.md	| 2026-12-21 | {version} | The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered cursor before materialising results (#1444). |
-docs/architecture/security-architecture.md	| 2026-12-21 | {version} | Restricted users are read in ID order through a bounded text cursor (#1444). |
-docs/architecture/operations-control-centre.md	| 2026-12-21 | {version} | Operations reuses number formatters by precision (#1444). |
+docs/architecture/tenancy-architecture.md	| 2026-12-21 | {version} | The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered cursor before materialising results. Documented sign-in and session restore (#1444). |
+docs/architecture/security-architecture.md	| 2026-12-21 | {version} | Restricted users are read in ID order through a bounded text cursor. Documented sign-in and session restore (#1444). |
+docs/architecture/operations-control-centre.md	| 2026-12-21 | {version} | Operations reuses number formatters by precision. Documented sign-in and session restore (#1444). |
 docs/architecture/disaster-recovery.md	| 2026-12-21 | {version} | The Operations remediation picker fetches up to 50 eligible operators in email order using a bounded cursor (#1444). |
 docs/architecture/ha-slo-and-operations.md	| 2026-12-21 | {version} | The remediation operator list now requests a bounded page of 50 matches (#1444). |
-docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Dealer and admin screens reuse up to 64 explicit date and time formatters by method, locale and options (#1444). |
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Dealer and admin screens reuse up to 64 explicit date and time formatters by method, locale and options. Documented sign-in and session restore (#1444). |
 docs/modules/cover-picks.md	| 2026-12-21 | {version} | The ordinary Waiting list, redo candidates, declined covers and given covers use bounded text pages on string timestamps (#1444). |
 docs/modules/billing-noc.md	| 2026-12-21 | {version} | The register builds CSV cells and lower-case search text once per snapshot and page (#1444). |
 docs/modules/backup-noc.md	| 2026-12-21 | {version} | The backup timeline reuses separate day and minute formatters across refreshes (#1444). |
 docs/modules/running-costs.md	| 2026-12-21 | {version} | Cost labels reuse one number formatter per precision (#1444). |
 docs/modules/security-noc.md	| 2026-12-21 | {version} | Day labels reuse one UTC formatter after applying the SAST offset (#1444). |
-docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | The web export runs preload-layouts (#1444). |
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | The web export runs preload-layouts. Documented sign-in and session restore (#1444). |
 docs/architecture/media-architecture.md	| 2026-12-21 | {version} | Standard display photos use the vehicle and six projected manifest slots from one database snapshot (#1444). |
-docs/architecture/notifications-architecture.md	| 2026-12-21 | {version} | The alert inbox reads a descending text page by k with one extra record to detect the next page (#1444). |
-docs/architecture/pwa-architecture.md	| 2026-12-21 | {version} | The exported HTML advertises up to three hashed Expo layout scripts for early download (#1444). |
+docs/architecture/notifications-architecture.md	| 2026-12-21 | {version} | The alert inbox reads a descending text page by k with one extra record to detect the next page. Documented sign-in and session restore (#1444). |
+docs/architecture/pwa-architecture.md	| 2026-12-21 | {version} | The exported HTML advertises up to three hashed Expo layout scripts for early download. Documented sign-in and session restore (#1444). |
 docs/architecture/reporting-architecture.md	| 2026-12-21 | {version} | Report headers reuse encoded artwork. Photo tiles avoid an intermediate resize and the owner report reads related metadata together (#1444). |
-docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | The shared reader test checks checkout count, projections, filters and a subsequent deactivation (#1444). |
-docs/architecture/bot-protection.md	| 2026-12-21 | {version} | Password admission now counts both limits and conditionally reserves capacity after acquiring the locks (#1444). |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | The shared reader test checks checkout count, projections, filters and a subsequent deactivation. Documented sign-in and session restore (#1444). |
+docs/architecture/bot-protection.md	| 2026-12-21 | {version} | Password admission now counts both limits and conditionally reserves capacity after acquiring the locks. Documented sign-in and session restore (#1444). |
 docs/architecture/billing.md	| 2026-12-21 | {version} | Owner report billing after a combined media read (#1444). |
 docs/modules/cover-certificates.md	| 2026-12-21 | {version} | Certificate isolation from owner reports (#1444). |
+docs/architecture/background-processing.md	| 2026-12-21 | {version} | Push delivery after remote sign-out (#1444). |
+docs/architecture/data-governance.md	| 2026-12-21 | {version} | Sign-in audit consistency (#1444). |
+docs/modules/capacity.md	| 2026-12-21 | {version} | Session restore capacity (#1444). |

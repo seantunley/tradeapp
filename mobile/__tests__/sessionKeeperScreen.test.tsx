@@ -9,6 +9,7 @@ import { Text } from "react-native";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { IDLE_NOTICE } from "@/src/features/session/keeperRules";
+import { offerClock } from "@/src/features/session/startClock";
 
 const MIN = 60_000;
 const mockApi = jest.fn<any>();
@@ -66,6 +67,25 @@ beforeEach(() => {
   mockUser = { id: "u1" };
 });
 afterEach(() => { jest.useRealTimers(); });
+
+it("starts from the sign-in clock, charges elapsed network time, and renews only after work", async () => {
+  const stamp = Date.now() - MIN;
+  offerClock({ info: { ...info(5.5), family: "F", user_id: "u1" }, asked: stamp }, authGeneration());
+  await start();
+  expect(mockApi).not.toHaveBeenCalled();
+  expect(screen.getByTestId("session-warning-text").props.children).toContain("4:30");
+  await fireEvent.press(screen.getByTestId("session-stay"));
+  expect(renewals()).toBe(1);
+  expect(mockExpire).not.toHaveBeenCalled();
+});
+
+it("never adopts the clock of an earlier sign-in, even for the same account", async () => {
+  offerClock({ info: { ...info(1), family: "prior", user_id: "u1" }, asked: Date.now() }, authGeneration());
+  bumpAuthGeneration();
+  await start();
+  expect(mockApi).toHaveBeenCalledWith("/api/auth/session", expect.anything());
+  expect(screen.queryByTestId("session-warning")).toBeNull();
+});
 
 it("keeps checking a quiet session without rendering the hidden countdown", async () => {
   await start(30);

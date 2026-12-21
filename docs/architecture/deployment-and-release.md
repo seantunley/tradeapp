@@ -584,6 +584,10 @@ API replicas and the scheduler process initialise the Turnstile connection pool 
 
 At publish time the Cloudflare web origin derives navigation hints exclusively from the new build. It accepts one 32-hex hashed Metro script per listed route, limited to 160 KiB. Older retained chunks, ambiguous names, private paths and dynamic segments cannot supply a hint. A release with no matching file falls back to ordinary router loading.
 
+## Sign-in and session restore (#1444)
+
+Deploy the compatible API before updating clients. Keep both cookie flags coordinated as described in the [transport guide](../deployment/web-session-cookie.md). Verify sign-in, reload, renewal and remote logout in two browsers before rollout.
+
 ## Revision history
 
 | Date | Version | Change |

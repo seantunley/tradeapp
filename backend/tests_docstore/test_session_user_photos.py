@@ -129,7 +129,7 @@ def test_compact_login_restore_and_renewal_read_only_the_profile_data_needed(mon
                                                            "referral_code": "DEALER"}})
         await db.dealerships.update_one({"id": "DA"}, {"$set": {"active": True, "private_note": "hidden"}})
         locked, homes = [], []
-        real_user, real_account = db.users.find_locked, core_auth.account_with_home
+        real_user, real_account = db.users.find_locked, core_auth._account_snapshot
 
         async def lock_user(*args, **kwargs):
             rows = await real_user(*args, **kwargs)
@@ -137,16 +137,16 @@ def test_compact_login_restore_and_renewal_read_only_the_profile_data_needed(mon
             return rows
 
         async def account(*args, **kwargs):
-            user, home = await real_account(*args, **kwargs)
+            user, home, family = await real_account(*args, **kwargs)
             assert not set(PHOTOS) & user.keys()
             homes.append(home)
-            return user, home
+            return user, home, family
 
         async def unexpected_home(*args, **kwargs):
             raise AssertionError("Restore read the dealership twice")
 
         monkeypatch.setattr(db.users, "find_locked", lock_user)
-        monkeypatch.setattr(core_auth, "account_with_home", account)
+        monkeypatch.setattr(core_auth, "_account_snapshot", account)
         signed = await api.post("/api/auth/login?startup=1", json={"email": "a@example.com", "password": GOOD})
         assert signed.status_code == 200
         headers = auth(signed.json()["token"])

@@ -12,7 +12,7 @@ import { GestureHandlerRootView, KeyboardProvider } from "@/src/components/Input
 import { supportsNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
-import { AuthProvider, useAuth } from "@/src/context/AuthContext";
+import { AuthProvider, useAuth, warmSession } from "@/src/context/AuthContext";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
 import { HOME, rootRedirect } from "@/src/navigation/returnTo";
@@ -29,10 +29,13 @@ import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src
 import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
 
-// Start the directly requested route alongside the session check. Code only.
-// Reading the list still waits for the authenticated, scoped screen to mount.
+// Start the provider's one session check while downloading the first private route.
+// Route imports warm code only. Lists wait for an authenticated, scoped screen.
 if (Platform.OS === "web" && typeof window !== "undefined") {
   const path = window.location.pathname;
+  if (["/", "/submissions", "/history", "/cover", "/get-cover", "/operations", "/backups"].includes(path)) {
+    warmSession();
+  }
   const route = path === "/" ? import("./(app)/index")
     : path === "/submissions" ? import("./(app)/submissions")
     : path === "/history" ? import("./(app)/history")

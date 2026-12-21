@@ -595,6 +595,10 @@ Operations reuses number formatters by precision. Costs keeps separate US format
 
 An authorised snapshot starts the shared incident read alongside local collection. Thresholds, the database probe, provider health and configured recovery status can overlap. A shared store failure keeps acknowledgement disabled. Passive economy heartbeats still avoid primary database reads and external provider probes.
 
+## Sign-in and session restore (#1444)
+
+Treat access exchange like renewal when separating background traffic from user actions. A successful exchange leaves authentication age and idle expiry unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

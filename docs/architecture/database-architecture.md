@@ -627,6 +627,10 @@ The admin Home read aggregates priced submissions, report orders and cover offer
 
 The shared session lookup projects the family owner, revocation and deadline beside the account and dealership. Separate media reads use one read_together statement for the authorised car, submitter and their picture descriptors. PDF preparation also includes dealership details. The caller rechecks the full document filter before using each projected row.
 
+## Sign-in and session restore (#1444)
+
+Passkey admission and challenge creation share a transaction. Sign-in combines family creation with its required audit event. Session checks join account, home dealership and family data while retaining generation and expiry checks.
+
 ## Revision history
 
 | Date | Version | Change |

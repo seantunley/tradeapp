@@ -2,11 +2,19 @@
 
 The API and app switches are off by default. This describes the proposed release and its checks. No live activation is implied.
 
+## Paired credentials (#1444)
+
+Deploy API support first. With both cookie switches enabled, new clients request split=1. A web2 selector names
+a pair of __Host-tradeapp_access_ and __Host-tradeapp_refresh_ cookies with the same flags as legacy cookies.
+Only access exchange, renewal and logout select refresh. Exchange replaces access without extending idle time.
+Legacy clients can still sign in. On rollback, clients that cannot read the new selector must sign in again.
+Verify both Set-Cookie fields arrive separately through the proxy and that logout clears the pair.
+
 ## Protocol
 
 The web client marks requests with `X-Session-Transport: cookie` and includes credentials. Session responses expose a
 non-authorizing `session_ref`, `session: cookie` and a null token. The app stores only the accepted selector, which it
-sends as `X-Session-Reference`. Each selector names one host-only `__Host-tradeapp_session_*` cookie. The cookie contains
+sends as `X-Session-Reference`. Each legacy selector names one host-only `__Host-tradeapp_session_*` cookie. The cookie contains
 the signed session, uses Secure, HttpOnly, SameSite=Strict and Path=/, and expires with the JWT. A request requires both
 the selector and its matching cookie to authenticate. Native and legacy clients keep the bearer protocol.
 Only the selected name is parsed across all Cookie fields. The server ignores malformed unrelated values and rejects

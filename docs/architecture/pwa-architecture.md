@@ -285,6 +285,10 @@ Phone browser and installed web layouts render a window of cards for My Valuatio
 
 A direct GET for a supported static route can start fetching its public route script while the browser parses the shell. This only applies to network responses. The router still determines execution and the service worker cache rules stay unchanged. There are no hints for API data, individual vehicles or large admin panels.
 
+## Sign-in and session restore (#1444)
+
+A static shell displays no account data. Protected launches start the session request during bundle initialization. Screens wait for acceptance of the current session. The startup payload carries the server clock and family deadline, avoiding a second session request. Public links skip this warmup.
+
 ## Revision history
 
 | Date | Version | Change |

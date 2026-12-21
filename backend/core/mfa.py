@@ -87,7 +87,7 @@ async def _ready() -> None:
 
 # ----------------------------------------------------------------------------- challenges and tickets
 
-async def new_challenge(kind: str, ttl: int, **data) -> str:
+async def new_challenge(kind: str, ttl: int, *, join_transaction: bool = False, **data) -> str:
     """A random single-use token. Only its hash is stored, so a database read can't replay it. A user has at most
     one open challenge of each kind: a new one replaces the last."""
     await _ready()
@@ -95,7 +95,8 @@ async def new_challenge(kind: str, ttl: int, **data) -> str:
         await db.auth_challenges.delete_many({"kind": kind, "user_id": data["user_id"]})
     token = secrets.token_urlsafe(32)
     await db.auth_challenges.insert_one({"id": _hash(token), "kind": kind,
-                                         "expires_at": _now() + timedelta(seconds=ttl), **data})
+                                         "expires_at": _now() + timedelta(seconds=ttl), **data},
+                                        join_transaction=join_transaction)
     return token
 
 
@@ -188,7 +189,7 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
                       totp: bool = False, passkey_id: Optional[str] = None,
                       refused: str = EXPIRED, fid: Optional[str] = None, from_sid: Optional[str] = None,
                       renewal: bool = False, password_read: Optional[dict] = None,
-                      compact_dealer: bool = False) -> tuple[str, dict]:
+                      compact_dealer: bool = False, on_begin=None) -> tuple[str, dict]:
     """The last step of every sign-in and renewal: (token, the user re-read). Under the user's row lock (hold), the
     account must still have the session generation the sign-in was checked under (`epoch_was`), the password that
     was verified (`pwv`; None only for an older session that carried none: then the current one), a second factor
@@ -235,9 +236,14 @@ async def issue_token(user_id: str, *, epoch_was: int, pwv: Optional[str], amr, 
                            ttl=same["ttl"] if reissue else ttl, fid=family, sid=same.get("sid"))
         claims = jwt_keys.decode(token)
         if not fid:
-            await session_family.begin(family, user_id, claims["sid"], ttl, claims["amr"], claims["auth_time"])
+            await session_family.begin(family, user_id, claims["sid"], ttl, claims["amr"], claims["auth_time"],
+                                       generation=claims["sv"])
+            if on_begin is not None:
+                # A login and its named audit event share the same commit.
+                await on_begin(user)
         elif not reissue:
-            await session_family.rotate(fid, same["current_sid"], claims["sid"], ttl, claims["amr"], claims["auth_time"], renewal=renewal)
+            await session_family.rotate(fid, same["current_sid"], claims["sid"], ttl, claims["amr"], claims["auth_time"],
+                                        renewal=renewal, generation=claims["sv"])
     return token, user
 
 

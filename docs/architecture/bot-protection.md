@@ -226,6 +226,10 @@ Each serving API loop prepares one HTTP client for Cloudflare siteverify. It all
 
 For a web release configured with a public site key, the sign-in and forgot-password shell responses advertise the same Cloudflare script that the form requests. The browser may fetch the script earlier. The form still controls execution and requests its own challenge. No token, validation response or widget state is preloaded.
 
+## Sign-in and session restore (#1444)
+
+A passkey preference never submits a challenge automatically. Password fallback retains bot protection. Passkey prompts consume admission budget at creation. Redis can reject a spent challenge early. PostgreSQL consumption remains mandatory for success.
+
 ## Revision history
 
 | Date | Change |

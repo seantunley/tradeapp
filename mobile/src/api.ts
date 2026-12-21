@@ -7,6 +7,8 @@ import { authGeneration, bumpAuthGeneration, subscribeAuthGeneration } from "@/s
 import { markActivity } from "@/src/features/session/activity";
 import { SIGNED_OUT_ELSEWHERE } from "@/src/features/session/keeperRules";
 import { clearShared } from "@/src/features/session/sharedClock";
+import { acceptAccess, isReference, isSplit, issuedAccess, refreshProof, reusable, type Access } from "@/src/features/session/splitSession";
+import { offerClock, type StartClock } from "@/src/features/session/startClock";
 import { apiTarget, clock, configureClientPerformance, PERF_ENABLED, recordPerf } from "@/src/utils/clientPerformance";
 
 const BASE_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -15,7 +17,8 @@ export const TOKEN_KEY = "app.auth.token";
 // lets tabs recognize a rotation. The credential portion selects exactly one HttpOnly cookie.
 export const COOKIE_SESSION = Platform.OS === "web" && process.env.EXPO_PUBLIC_WEB_SESSION_COOKIE === "true";
 const REFERENCE = "X-Session-Reference";
-const isReference = (value: string) => /^web:[a-f0-9]{32}:[a-f0-9]{32}$/.test(value);
+const requestSplit = COOKIE_SESSION || Platform.OS === "ios" || Platform.OS === "android";
+const RESTORE = "/api/auth/me?startup=1";
 const credentialSent = (headers: Record<string, string>) => headers[REFERENCE] || (headers.Authorization || "").slice(7);
 /** A read started before a successful write cannot be shared with a later reader. */
 export let committedWriteVersion = 0;
@@ -27,7 +30,7 @@ let tabToken: string | undefined;
 let locallyBlockedToken = "";
 // A token returned by an authentication mutation is not permission to overwrite
 // whatever credential is current when the caller eventually saves it.
-type CredentialReceipt = { generation: number; previous: string; at: number };
+type CredentialReceipt = { generation: number; previous: string; at: number; access?: Access; clock?: StartClock };
 const credentialReceipts = new Map<string, CredentialReceipt>();
 const consumedReceipts = new Set<string>();
 const RECEIPT_MS = 120_000;
@@ -44,7 +47,7 @@ function recordCredential(token: string, receipt: CredentialReceipt): void {
   while (credentialReceipts.size > 32) credentialReceipts.delete(credentialReceipts.keys().next().value!);
 }
 function familyIdentity(token: string): string | null {
-  if (isReference(token)) return token.slice(0, 36);
+  if (isReference(token)) return token.split(":")[1];
   try {
     const part = token.split(".")[1];
     if (!part || typeof atob !== "function") return null;
@@ -128,6 +131,11 @@ export async function openChangeStream(generation: number, channels: string, sig
 
 /** Cookie mode and bearer mode are mutually exclusive. An unselected cookie can never sign the page back in. */
 export async function withSession(init: RequestInit = {}): Promise<RequestInit> {
+  return (await prepareSession(init)).init;
+}
+
+async function prepareSession(init: RequestInit, refresh = false) {
+  const generation = authGeneration();
   const headers: Record<string, string> = { ...((init.headers as Record<string, string>) || {}) };
   let token: string;
   if ((init.method || "GET").toUpperCase() === "GET") token = await readDispatchToken();
@@ -135,12 +143,18 @@ export async function withSession(init: RequestInit = {}): Promise<RequestInit> 
     await credentials;
     token = await boundToken();
   }
+  if (generation !== authGeneration()) throw new SessionChanged();
+  const short = isSplit(token) && !refresh ? await accessFor(token, generation) : undefined;
+  if (generation !== authGeneration()) throw new SessionChanged();
   if (COOKIE_SESSION) {
     if (token) headers[REFERENCE] = token;
-    return { ...init, headers: { ...headers, "X-Session-Transport": "cookie" }, credentials: "include" };
+    headers["X-Session-Transport"] = "cookie";
+  } else if (token) {
+    headers.Authorization = "Bearer " + (short ? short.bearer : refreshProof(token));
   }
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-  return { ...init, headers };
+  const request: RequestInit = { ...init, headers };
+  if (COOKIE_SESSION) request.credentials = "include";
+  return { init: request, selected: token, short };
 }
 
 /** One change to the stored credentials at a time, in the order asked (the review of PR #717): a late renewal answer must
@@ -180,6 +194,8 @@ export async function keepSession(token?: string | null) {
     sessionFamily = null;
     // The new credential is durable before observers learn of the generation.
     bumpAuthGeneration();
+    access = receipt?.access;
+    offerClock(receipt?.clock, authGeneration());
   }));
 }
 
@@ -261,7 +277,7 @@ function logoutRequest(token: string, signal?: AbortSignal) {
   const cookie = isReference(token);
   const headers: Record<string, string> = cookie
     ? { "X-Session-Transport": "cookie", [REFERENCE]: token }
-    : { Authorization: `Bearer ${token}` };
+    : { Authorization: `Bearer ${refreshProof(token)}` };
   tagNativeRequest(headers);
   return fetch(`${BASE_URL}/api/auth/logout`, { method: "POST", credentials: cookie ? "include" : "omit", headers, signal });
 }
@@ -271,6 +287,8 @@ function logoutRequest(token: string, signal?: AbortSignal) {
  *  and the browser alike: a copy of the token can no longer authorize or renew. In cookie mode the answer also expires
  *  the cookie. Never held up by the network: the person is signed out here at once. */
 export async function endSession() {
+  access = undefined;
+  offerClock(undefined, authGeneration());
   bumpAuthGeneration();
   const { sent, storageFailed } = await underCredentialLock(() => acrossTabs(async () => {
     const current = (await storage.secureGet<string>(TOKEN_KEY, "")) || "";
@@ -328,6 +346,57 @@ async function retryPendingLogout() {
 export async function storedToken(): Promise<string> {
   await credentials;
   return boundToken();
+}
+
+let access: Access | undefined;
+let exchanging: { selected: string; generation: number; result: Promise<Access> } | undefined;
+
+/** This exchange cannot rotate the session or extend idle time. It completes
+ * before dispatch, so there is no replay of a mutation after a 401. Keep it
+ * independent of the queue that serializes sign-in and renewal requests. */
+async function exchangeAccess(selected: string, generation: number): Promise<Access> {
+  const headers: Record<string, string> = COOKIE_SESSION
+    ? { "X-Session-Transport": "cookie", [REFERENCE]: selected }
+    : { Authorization: "Bearer " + refreshProof(selected) };
+  if (sessionFamily) headers["X-Session-Family"] = sessionFamily;
+  tagNativeRequest(headers);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), AUTH_REQUEST_MAX_MS);
+  const sent = Date.now();
+  try {
+    const res = await fetch(`${BASE_URL}/api/auth/access`, { method: "POST", headers, signal: stop.signal,
+      credentials: COOKIE_SESSION ? "include" : "omit", cache: "no-store" });
+    const data = res.ok ? JSON.parse(await res.text()) : null;
+    if (generation !== authGeneration() || selected !== await storedToken() || generation !== authGeneration()) {
+      throw new SessionChanged();
+    }
+    if (!res.ok) {
+      if (res.status === 401) onUnauthorized?.("Please sign in again.");
+      throw Object.assign(new Error("Could not refresh your sign-in. Please try again."), { status: res.status, notSent: true });
+    }
+    if (data?.token || data?.session_ref) throw new SessionChanged();
+    access = acceptAccess(data, selected, COOKIE_SESSION, sent);
+    return access;
+  } catch (e: any) {
+    if (e instanceof SessionChanged) throw e;
+    // Avoid a second access exchange to authenticate its own failure report,
+    // and never report parser errors that could contain credential fragments.
+    const error = Object.assign(new Error("Could not refresh your sign-in. Please try again."), { status: e?.status || 0, notSent: true });
+    if (!error.status || error.status >= 500) reportError("request", error, { status: error.status, action: "POST /api/auth/access", session: -1 });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function accessFor(selected: string, generation: number): Promise<Access> {
+  if (reusable(access, selected, Date.now())) return Promise.resolve(access);
+  if (exchanging?.selected === selected && exchanging.generation === generation) return exchanging.result;
+  const result = exchangeAccess(selected, generation).finally(() => {
+    if (exchanging?.result === result) exchanging = undefined;
+  });
+  exchanging = { selected, generation, result };
+  return result;
 }
 
 // Error reports go straight to fetch, not through apiFetch, so a failing report can never report itself.
@@ -424,13 +493,15 @@ export async function renewSession(token: string | null | undefined, generation:
     if (tabToken !== undefined && !sameSignIn(tabToken, current)) return false;
     if (expected !== undefined && current !== expected) return false;
     if (!token || isReference(token) !== COOKIE_SESSION || (familyIdentity(current) && !sameSignIn(current, token))) return false;
-    if (COOKIE_SESSION) {
-      const receipt = credentialReceipts.get(token);
+    const receipt = credentialReceipts.get(token);
+    if (COOKIE_SESSION || isSplit(token) || isSplit(current)) {
       if (!receipt || receipt.generation !== generation || receipt.previous !== current || Date.now() - receipt.at > RECEIPT_MS) return false;
+      if (isSplit(current) && !receipt.access) return false;
     }
     if (generation !== authGeneration()) return false;
     requireStored(await storage.secureSet(TOKEN_KEY, token));
     credentialReceipts.delete(token);
+    access = receipt?.access;
     tabToken = token;
     return true;
   }));
@@ -534,19 +605,28 @@ export async function apiFetch(path: string, options: RequestInit & { generation
 async function apiFetchInner(path: string, { generation, ...options }: RequestInit & { generation?: number } = {}) {
   const asked = generation ?? authGeneration();
   const writing = writesData(path, options);
+  const method = (options.method || "GET").toUpperCase();
+  const endpoint = path.split("?")[0];
+  const restore = method === "GET" && path === RESTORE;
+  const rotate = method === "POST" && (endpoint === "/api/auth/renew" || endpoint === "/api/auth/logout");
+  let responseToken = "";
+  let dispatchedAccess: Access | undefined;
   const forRequest = actingDealership === "all" && writing && recordDealership ? recordDealership : actingDealership;
   // The credentials, the session and the dealership go on at the moment of sending, never earlier: a sign-in change waits
   // its turn in the queue (below), and what it was asked under is checked again when its turn comes.
   const prepare = async (): Promise<RequestInit> => {
     if (asked !== authGeneration()) throw new SessionChanged();
-    const prepared = await withSession({
+    const { init: prepared, selected, short } = await prepareSession({
       ...options,
       headers: {
         // FormData sets its own multipart Content-Type (with the boundary); JSON is the default otherwise.
         ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         ...((options.headers as Record<string, string>) || {}),
       },
-    });
+    }, restore || rotate);
+    responseToken = selected;
+    dispatchedAccess = short;
+    if (restore && !selected) throw new SessionChanged();
     if (asked !== authGeneration()) throw new SessionChanged(); // signed in, out or switched while the token was read
     const h = prepared.headers as Record<string, string>;
     tagNativeRequest(h);
@@ -556,7 +636,6 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     if (sessionFamily && credentialSent(h)) h["X-Session-Family"] = sessionFamily;
     return prepared;
   };
-  const method = (options.method || "GET").toUpperCase();
   // Nothing fails silently (#290): a request that got no answer, or a server error, is reported to the server's
   // System log whatever the calling screen does with it. Never the body or the query string.
   const action = `${method} ${path.split("?")[0]}`;
@@ -573,6 +652,7 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   }
   let target: ReturnType<typeof apiTarget> = null;
   let start = 0;
+  let sentAt = 0;
   let res: Response;
   let init: RequestInit = {};
   const send = async (limit?: AbortSignal) => {
@@ -582,20 +662,27 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
       target = apiTarget(path);
       start = target ? clock() : 0;  // from the moment it is sent, never the wait before it
     }
-    const url = method === "POST" && signInSteps.has(path) ? path + "?startup=1" : path;
+    let url = method === "POST" && signInSteps.has(path) ? path + "?startup=1" : path;
+    if (restore && isSplit(responseToken)) {
+      // Validate and mint the first access proof in one request, without sliding the idle window.
+      url = "/api/auth/access?startup=1";
+      init.method = "POST";
+      init.cache = "no-store";
+    } else if (requestSplit && changesCredentials(path, method) && endpoint !== "/api/auth/logout" && endpoint !== "/api/auth/access") {
+      url += url.includes("?") ? "&split=1" : "?split=1";
+    }
+    sentAt = Date.now();
     return fetch(`${BASE_URL}${url}`, limit ? { ...init, signal: init.signal ?? limit } : init);
   };
   try {
     res = changesCredentials(path, method) ? await oneAuthRequestAtATime(send) : await send();
   } catch (e: any) {
-    if (e instanceof SessionChanged) throw e;
+    if (e instanceof SessionChanged || e?.notSent) throw e;
     // the report belongs to the session the request was sent with, even if someone else has signed in since
     if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked);
     if (e?.name !== "AbortError") reportError("request", e, { action, status: 0, session: asked });
     throw e;
   }
-  const headers = init.headers as Record<string, string>;
-  const responseToken = credentialSent(headers);
   const signedIn = !!responseToken;
   const text = await res.text().catch((e) => {
     if (target) recordPerf("api", target, "network", e?.name === "AbortError" ? "cancelled" : "failed", start, asked);
@@ -613,7 +700,11 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
     // never sign out whoever is signed in now.
     // A 401 for a token that has been renewed since it was sent (it ran out while the answer was on its way) says nothing
     // about the session now: the renewed one is fine, so it is not signed out (review of PR #717).
-    const staleToken = res.status === 401 && signedIn && responseToken !== (await storage.secureGet<string>(TOKEN_KEY, ""));
+    // An access exchange can replace an expired short proof without rotating
+    // the underlying refresh selector. A late 401 from that proof is stale too.
+    const replaced = dispatchedAccess && dispatchedAccess !== access &&
+      dispatchedAccess.until <= Date.now() && access?.selected === responseToken;
+    const staleToken = res.status === 401 && signedIn && (replaced || responseToken !== (await storage.secureGet<string>(TOKEN_KEY, "")));
     const staleSession = staleToken || asked !== authGeneration();
     if (res.status === 401 && signedIn && asked === authGeneration() && !path.startsWith("/api/auth/login") && !staleToken) {
       onUnauthorized?.(data?.detail);
@@ -653,8 +744,18 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
   }
   // Record the exact dispatch credential, not the one a later UI callback happens to see.
   if (asked !== authGeneration()) throw new SessionChanged();
-  const endpoint = path.split("?")[0];
   if (endpoint.startsWith("/api/auth/") && endpoint !== "/api/auth/download-grant") {
+    const initial = data?.session_info && data?.user?.id === data.session_info.user_id
+      ? { info: data.session_info, asked: sentAt } : undefined;
+    if (COOKIE_SESSION && data?.access_token != null) throw new Error("Web sign-in is unavailable. Reload and try again.");
+    if (restore) {
+      if (data?.token || data?.session_ref || responseToken !== stored) throw new SessionChanged();
+      if (isSplit(responseToken)) {
+        access = acceptAccess(data, responseToken, COOKIE_SESSION, sentAt);
+        delete data.access_token;
+      }
+      offerClock(initial, asked);
+    }
     if (COOKIE_SESSION && (data?.token || data?.session === "cookie")) {
       // Existing callers handle the returned selector exactly as a credential receipt. No bearer fallback.
       if (data.token !== null || data.session !== "cookie" || typeof data.session_ref !== "string" || !isReference(data.session_ref)) {
@@ -662,8 +763,15 @@ async function apiFetchInner(path: string, { generation, ...options }: RequestIn
       }
       data.token = data.session_ref;
     }
-    if ((COOKIE_SESSION || endpoint !== "/api/auth/renew") && typeof data?.token === "string" && data.token) {
-      recordCredential(data.token, { generation: asked, previous: responseToken, at: Date.now() });
+    if (typeof data?.token === "string" && data.token) {
+      const issued = issuedAccess(data, COOKIE_SESSION, sentAt);
+      if (issued) {
+        data.token = issued.selected;
+        delete data.access_token;
+      }
+      if (COOKIE_SESSION || issued || endpoint !== "/api/auth/renew") {
+        recordCredential(data.token, { generation: asked, previous: responseToken, at: Date.now(), access: issued, clock: initial });
+      }
     }
   }
   void retryErrorReports();  // the server answered: any error report that couldn't be sent goes now

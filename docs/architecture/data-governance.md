@@ -277,6 +277,10 @@ The web app's host is Cloudflare. The privacy policy (app, prototype copy and `d
 
 The worker writes only the public projection after winning publication. It removes query strings, photos, notes and seller fields. Match decisions, dealership, requester, private derivative and submission references stay outside the reusable observation. As with existing market observations, routine cache writes are excluded from business change auditing. Permission and access checks remain mandatory. Rows older than a day enter bounded deletion.
 
+## Sign-in audit consistency (#1444)
+
+The [sign-in transaction](../../backend/routes/auth.py) records auth.login with the locked account before it can issue a session. A failure rolls back the family. [Remote logout](../../backend/routes/devices.py) commits the target revocation, push cleanup and auth.device_signed_out together. Audit details identify the target by an opaque handle. Session credentials remain outside the event.
+
 ## Revision history
 
 | Date | Version | Change |

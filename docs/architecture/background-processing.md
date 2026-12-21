@@ -192,6 +192,10 @@ When the outbox delivers a push, [push_direct](../../backend/push_direct.py) now
 
 `TRADEAPP_SCHEDULES=replica` keeps request handling and governance but skips primary scheduled jobs. One owner handles periodic checks, retention and the collector. The external notification process drains the existing leased outbox and stops taking new claims on termination. Market search leases expire after 30 seconds and a late writer loses publication rights. Monitor each service separately.
 
+## Push delivery after remote sign-out (#1444)
+
+The [registration path](../../backend/push_direct.py) records the session handle when available. Signing out another device removes that family’s registrations before the transaction commits. Workers that select recipients after commit no longer see those rows. Delivery already handed to a provider cannot be recalled. Registrations made before session binding need a fresh registration for targeted cleanup.
+
 ## Revision history
 
 | Date | Version | Change |

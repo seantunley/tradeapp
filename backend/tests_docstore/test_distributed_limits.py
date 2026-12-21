@@ -129,14 +129,15 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
     async def test_shared_mode_rechecks_even_warm_families(self):
         from core import session_family as families
         now = families._now()
-        find = AsyncMock(return_value={"user_id": "u", "deadline": now + 300, "revoked_at": now})
+        find = AsyncMock(return_value={"user_id": "u", "deadline": now + 300, "revoked_at": None})
         fake = SimpleNamespace(session_families=SimpleNamespace(find_one=find))
-        with patch.object(families, "db", fake), patch.object(scale_store, "enabled", return_value=True), \
-                patch.dict(families._live, {"f": (now, "u", now + 300)}):
+        with patch.object(families, "db", fake), patch.object(scale_store, "enabled", return_value=True):
+            await families.check_live("f", "u", "signed out")
+            find.return_value["revoked_at"] = now
             with self.assertRaises(HTTPException) as err:
                 await families.check_live("f", "u", "signed out")
             self.assertEqual(err.exception.status_code, 401)
-            find.assert_awaited_once()
+            self.assertEqual(find.await_count, 2)
 
 
 @unittest.skipUnless(os.getenv("TEST_SCALE_REDIS_URL"), "requires isolated test store")

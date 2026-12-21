@@ -4,6 +4,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+test("the public shell shows inert navigation placeholders before the app loads", () => {
+  const html = readFileSync(join(__dirname, "../public/index.html"), "utf8");
+  const root = html.slice(html.indexOf('<div id="root">'), html.indexOf("</body>"));
+  expect(root).toContain('role="status" aria-live="polite"');
+  expect(root).not.toMatch(/<(?:a|button|input|form|script|nav)\b|tabindex|\/api\/|\bon\w+=/i);
+  expect(html).toMatch(/\.boot::before, \.boot::after \{ content: "";/);
+  expect(html).toMatch(/\.boot::after \{ bottom: calc\(\d+px \+ env\(safe-area-inset-bottom\)\)/);
+  expect(html).toMatch(/@media \(min-width: \d+px\) \{\s*\.boot::after \{ top:/);
+});
+
 test("web startup preloads hashed layouts once and leaves route scripts alone", () => {
   const root = mkdtempSync(join(tmpdir(), "tradeapp-web-"));
   try {

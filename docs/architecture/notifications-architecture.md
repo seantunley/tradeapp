@@ -484,6 +484,10 @@ A push used to show only "TradeAPP / You have a new update. Open TradeAPP to see
 
 The alert inbox reads a descending text page by k with one extra record to detect the next page. Scope, recipient, cursor and unread state retain their existing semantics.
 
+## Sign-in and session restore (#1444)
+
+Push registration binds the token to the current owner and session handle. Remote revocation removes matching registrations transactionally. Legacy registrations without handles require re-registration for device-specific removal.
+
 ## Revision history
 
 | Date | Change | Source |

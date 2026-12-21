@@ -209,6 +209,10 @@ A standard photo lookup projects the submission access fields and the six sharea
 
 Submission ID pages reuse the existing document GIN and primary key indexes. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
 
+## Sign-in and session restore (#1444)
+
+New push registrations carry a session_handle for scoped cleanup. Older rows gain the binding on registration. Device listings derive from active session families. No separate device inventory is required.
+
 ## Revision history
 
 | Date | Version | Change |

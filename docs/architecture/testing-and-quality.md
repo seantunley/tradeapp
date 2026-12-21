@@ -546,6 +546,10 @@ Compare month totals to the document reader, including legacy values. Exercise t
 
 Compare successful Railway requests by deployment and endpoint. Separate conditional photo responses and long-lived change polls. Keep Cloudflare wall time separate from API time and browser paint. Compare builds against synthetic local accounts with identical database delay. Verify quiet renewals, expiry, revocation, report changes during rendering and distinct verification tokens on one connection.
 
+## Sign-in and session restore (#1444)
+
+[Session tests](../../backend/tests_docstore/test_session_access.py) cover proof separation, rollback on audit failure and idle expiry. [Device tests](../../backend/tests_docstore/test_devices.py) exercise ownership, concurrency and revocation. Compare fresh login separately from restore and record browser cache state.
+
 ## Revision history
 
 | Date | Version | Change |

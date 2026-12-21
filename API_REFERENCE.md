@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-395 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+398 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -349,7 +349,10 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
+| POST | `/api/auth/access` | signed in | Non-sliding access exchange. Neither a reload nor a poll is evidence of user activity. |
 | POST | `/api/auth/change-password` | signed in | Change your password: the current password first (limited like sign-in), then the password rules. Every session ends, this one too: sign in again with the new p |
+| GET | `/api/auth/devices` | signed in | One entry per live sign-in. Renewals and tabs sharing it stay together. |
+| DELETE | `/api/auth/devices/{device_id}` | signed in, recent step-up | Revoke just one other live sign-in. Require fresh authentication under the owner lock. |
 | POST | `/api/auth/download-grant` | signed in | A five-minute link token for one document path, for opening it outside the app (in-app browser, file download). It ends with the session that asked for it. The  |
 | POST | `/api/auth/forgot-password` | no session | Kick off a password-reset flow. Always returns the same generic payload so callers can't enumerate which emails are registered. |
 | POST | `/api/auth/login` | no session |  |

@@ -4,6 +4,7 @@ server (core.mfa) and is used once. User verification (PIN, fingerprint, face) i
 signature counter must move forward when the authenticator keeps one."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -20,8 +21,8 @@ from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
                                       ResidentKeyRequirement, UserVerificationRequirement)
 
-from core import config, mfa
-from core.auth import session_key
+from core import config, mfa, scale_store
+from core.auth import WITHOUT_PHOTOS, session_key
 from core.db import db
 
 logger = logging.getLogger("passkeys")
@@ -90,26 +91,103 @@ def public(p: dict) -> dict:
     return {k: p.get(k) for k in ("id", "name", "created_at", "last_used_at", "backed_up")}
 
 
-async def authentication_options() -> dict:
+async def authentication_options(*, join_transaction: bool = False) -> dict:
     opts = generate_authentication_options(rp_id=config.WEBAUTHN_RP_ID, timeout=TIMEOUT_MS, user_verification=REQUIRED)
-    token = await mfa.new_challenge("passkey_signin", TTL, challenge=bytes_to_base64url(opts.challenge))
+    token = await mfa.new_challenge("passkey_signin", TTL, join_transaction=join_transaction,
+                                    challenge=bytes_to_base64url(opts.challenge))
     return {"challenge_id": token, "options": json.loads(options_to_json(opts))}
+
+
+async def _spent(digest: str, *, mark: bool = False) -> bool:
+    """Deny-only hint. Redis holds neither the bearer nor a WebAuthn challenge or identity.
+    Never rely on a cache miss, a timeout or a restored snapshot to allow a sign-in.
+    """
+    try:
+        async with asyncio.timeout(0.025):
+            key = scale_store.key("passkey:spent:" + digest)
+            client = scale_store.redis_client()
+            if mark:
+                return bool(await client.set(key, "1", ex=TTL))
+            return bool(await client.exists(key))
+    except Exception:
+        return False  # silent-ok: the one-shot database delete remains mandatory
+
+
+async def _take_signin(challenge_id: str, shared: bool):
+    """Consume exactly one anonymous sign-in challenge. Never touch enrolment or MFA tickets."""
+    live = mfa._live(challenge_id, "passkey_signin")
+    # Overlap the denial probe with connection checkout and BEGIN. Never spawn a
+    # task in a transaction or remember an uncommitted delete in shared state.
+    probe = asyncio.create_task(_spent(live["id"])) if shared else None
+    try:
+        challenges = db.auth_challenges
+        async with challenges._write_scope(False) as conn:
+            if probe and await probe:
+                return None
+            rows = await conn.fetch(f"""
+                DELETE FROM {challenges._tbl}
+                WHERE doc @> jsonb_build_object('id', $1::text, 'kind', 'passkey_signin')
+                  AND (doc #>> '{{expires_at,$date}}')::timestamptz > $2
+                RETURNING raw""", live["id"], mfa._now())
+            if not rows:
+                return None
+            docs = [docstore._load(row["raw"]) for row in rows]
+            await challenges._record(conn, "delete", [(doc, None) for doc in docs])
+            if len(docs) != 1 or not docstore._match(docs[0], mfa._live(challenge_id, "passkey_signin")):
+                return None
+            return docs[0]
+    finally:
+        if probe and not probe.done():
+            probe.cancel()
+            await asyncio.gather(probe, return_exceptions=True)
+
+
+async def _credential_owner(credential_id: str):
+    """Read a credential and its owner together. The client-supplied handle never selects the user."""
+    if not credential_id or "\x00" in credential_id:
+        return None, None
+    async with docstore.read_connection(db, ("passkeys", "users")) as reader:
+        args = [credential_id]
+        account = docstore._read_col(WITHOUT_PHOTOS, {"id": True}, None, args, db.users._flags_tbl)
+        row = await reader.fetchrow(f"""
+            SELECT p.raw AS credential, u.raw AS account
+            FROM (SELECT raw, doc->'user_id' AS owner FROM {db.passkeys._tbl}
+                  WHERE doc @> jsonb_build_object('credential_id', $1::text)
+                  ORDER BY seq + 0 LIMIT 1) p
+            LEFT JOIN LATERAL (
+                SELECT {account} FROM {db.users._tbl}
+                WHERE jsonb_typeof(p.owner) = 'string' AND doc @> jsonb_build_object('id', p.owner)
+                ORDER BY seq + 0 LIMIT 1
+            ) u ON true""", *args)
+    if not row:
+        return None, None
+    pk = docstore._load(row["credential"])
+    if pk.get("credential_id") != credential_id or not isinstance(pk.get("user_id"), str):
+        return None, None
+    user = docstore._load(row["account"]) if row["account"] else None
+    if not user or user.get("id") != pk["user_id"]:
+        return pk, None
+    return pk, docstore._project(user, WITHOUT_PHOTOS)
 
 
 async def authenticate(challenge_id: str, credential: dict) -> tuple[dict, str]:
     """The user the passkey belongs to (read before the passkey is checked, so its session epoch and password are
     the ones the sign-in is bound to) and the passkey's id, or 400/401. Raises before any session can be issued."""
-    ch = await mfa.take_challenge(challenge_id, "passkey_signin")
+    shared = scale_store.enabled() and docstore._TX_CONN.get() is None
+    ch = await _take_signin(challenge_id, shared)
     if not ch:
         raise HTTPException(400, "This passkey request has expired. Try again.")
-    pk = await db.passkeys.find_one({"credential_id": str(credential.get("id") or "")}, {"_id": 0})
+    read = _credential_owner(str(credential.get("id") or ""))
+    if shared:
+        (pk, user), _ = await asyncio.gather(read, _spent(ch["id"], mark=True))
+    else:
+        pk, user = await read
     if not pk:
         raise HTTPException(401, "This passkey isn't registered with TradeAPP. Sign in with your password.")
     resp = credential.get("response")
     handle = resp.get("userHandle") if isinstance(resp, dict) else None
     if handle and handle != bytes_to_base64url(pk["user_id"].encode()):
         raise HTTPException(401, "This passkey doesn't match its account.")
-    user = await db.users.find_one({"id": pk["user_id"]})
     if not user:
         raise HTTPException(401, "This passkey isn't registered with TradeAPP.")
     try:

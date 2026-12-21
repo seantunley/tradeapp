@@ -145,6 +145,10 @@ On 18 December 2026 a cache-only certificate file overrode public HTTPS trust fo
 
 Each authorised Cover Certificate download is one render admitted through the existing bounded stored-document build queue, without inserting a persisted PDF version. Repeated downloads reuse the display media cache but not a personal PDF. The successful dealer latency test exercises an eligible cover and a separate Waiting vehicle; its existing budget is unchanged. Measure render admission, execution and download latency before expanding concurrent use; overload returns the existing busy response.
 
+## Session restore capacity (#1444)
+
+Measure a returning visit separately from password and passkey verification. The client coalesces concurrent access requests for the selected session. Startup exchanges include the account and idle deadline in one response. PostgreSQL remains on the authorization path for revocation. Shared Redis can reject spent challenges early, and a cache timeout falls back to database consumption. Count exchanges separately from activity renewals when sizing API capacity.
+
 ## Capacity signals
 
 The security operator's endpoint timing request with `market_timings=true` includes declared SQL slots, per-process media counts and, with shared storage, worker presence and market reservations. Workers announce every ten seconds with a thirty-second expiry. A reservation can linger until the next admission or expiry after a crash. Presence measures event-loop activity. Cross-check completed searches, aged outbox rows and failed jobs. Readiness uses an expiring write. On store failure, protected requests can return 503 and shared listings degrade to the site link. Never let an additional API use a fresh local budget.

@@ -1,6 +1,6 @@
 """GET /api/changes: has anything this caller's lists show changed? (#332; core/live_changes.py)
 
-In single-instance mode, no database read, so polling it never wakes the database. The token's signature and expiry are checked, and its
+In single-instance mode, check a family's revocation before answering from a cached profile. The token's signature and expiry are checked, and its
 session claims against the copy the caller's last ordinary request left (live_changes.remember). Without a current
 copy (a restart, a revoked or changed account), the answer is `{"version": null}`: the app then relies on reloading
 on focus until its next ordinary request. The version is opaque and covers only the caller's own audiences."""
@@ -15,7 +15,7 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
 
-from core import jwt_keys, live_changes, scale_store
+from core import jwt_keys, live_changes, scale_store, session_family
 from core.auth import SESSION_ENDED
 
 router = APIRouter()
@@ -43,7 +43,15 @@ async def _audience(claims):
         if current.get("role") == "regional_manager":
             return None, None
         return live_changes.scopes_of_user(current), current
-    return live_changes.session_scopes(claims), None
+    scopes = live_changes.session_scopes(claims)
+    if scopes is not None and claims.get("fid"):
+        try:
+            await session_family.check_live(claims["fid"], claims["sub"], SESSION_ENDED)
+        except HTTPException:
+            return None, None
+        # A profile may have been invalidated while the database read was in flight.
+        scopes = live_changes.session_scopes(claims)
+    return scopes, None
 
 
 async def _snapshot(claims, current):

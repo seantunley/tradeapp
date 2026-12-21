@@ -40,8 +40,14 @@ export default function AppLayout() {
   useToastPill(redesign || regional); // the redesign's toast look while a dealer is in it
   const Area = redesign ? MainArea : View; // the redesign's content area is the skip link's target
 
+  // A rejected or ended session can reach this render before the root redirects.
+  // Keep all private screens and their data requests unmounted during that gap.
+  if (!user || loading || ((redesign || regional) && !fontsReady)) {
+    return <View style={[layoutStyles.loading, { backgroundColor: t.bg }]}><TradeAppLoading size="large" /></View>;
+  }
+
   // Regional managers never mount dealer tabs, write modals or the global admin cockpit, including deep links.
-  if (regional && !loading && fontsReady) return <RegionalWorkspace key={user.id} />;
+  if (regional) return <RegionalWorkspace key={user.id} />;
 
   // Wide-screen web admin cockpit: a left sidebar with every section (Data Governance included) beside it.
   if (Platform.OS === "web" && isAdmin && width >= 1024) {
@@ -51,10 +57,6 @@ export default function AppLayout() {
       </View>
     );
   }
-
-  // Mount the navigator after we know its shell. Switching from the classic wrapper to the dealer
-  // wrapper during session bootstrap remounts the tabs and can drop the incoming deep link.
-  if (loading || regional || (redesign && !fontsReady)) return <View style={[layoutStyles.loading, { backgroundColor: t.bg }]}><TradeAppLoading size="large" /></View>;
 
   // Streamlined bottom tab bar — only the three primary destinations  // (My Vehicles, Submit, Profile) live in the bar so it stays uncluttered
   // and thumb-friendly. Everything else (History, Rewards, Dealers,

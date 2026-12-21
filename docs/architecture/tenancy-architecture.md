@@ -299,6 +299,10 @@ The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered
 
 The shared reader derives the home dealership ID from the current user row on each request. It retains no cross-request tenant state. Existing acting-dealer checks still apply.
 
+## Sign-in and session restore (#1444)
+
+Regional users may exchange a refresh proof and manage their own devices. The selected dealership confers no authority over a colleague’s sessions. Ownership is rechecked under lock before revocation.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -29,6 +29,7 @@ import { Btn } from "@/src/redesign/ui";
 import { lastActivityAt, markActivity } from "./activity";
 import { clockFrom, formatLeft, idleEnd, IDLE_NOTICE, merge, nextStep, readAgainAfter, SHORTEST_WINDOW, SIGNED_OUT_ELSEWHERE, type SessionClock, type SessionInfo } from "./keeperRules";
 import { readShared, SHARED_KEY, writeShared } from "./sharedClock";
+import { takeClock } from "./startClock";
 
 const LOOK_EVERY_MS = 10_000;
 /** A renewal that did not take is tried again no sooner than this (the pressed "Stay signed in" is never held back). */
@@ -181,7 +182,11 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
     markActivity();
     lastRenew.current = lastActivityAt(); // a sign-in or a page load is work, but the session is fresh enough: no renewal yet
     clock.current = { expiresAt: lastActivityAt() + idleS * 1000, idleMs: idleS * 1000, warnMs: warnS * 1000 };
-    void learn();
+    const start = takeClock(uid, authGeneration(), idleS, warnS);
+    if (start && adopt(start.info, start.generation, start.asked)) {
+      // A restored session can already be inside its warning period.
+      if (clock.current.expiresAt - Date.now() <= warnS * 1000) look();
+    } else void learn();
     // Whenever the credentials change under it (a new sign-in, another dealership) the server is asked again at once. The
     // deadline, and a question already on screen, stay as they are until it answers.
     const stop = subscribeAuthGeneration(() => {
@@ -194,7 +199,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
       void learn();
     });
     return () => { stop(); setWarn(null); };
-  }, [uid, learn, idleS, warnS]);
+  }, [uid, learn, idleS, warnS, adopt, look]);
 
   useEffect(() => {
     if (!signedIn) return;

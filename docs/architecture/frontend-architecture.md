@@ -906,6 +906,10 @@ The browser input root uses React Native Web's View, PanResponder and scroll vie
 
 On phones, My Valuations, History’s own vehicles and Deal Outcomes use one FlatList per screen with six initial cards. Filters, search, totals and page controls remain tied to the complete page. On desktop, DTable memoises column layout and individual body rows. Focus changes redraw the previously focused row and the new one when row inputs stay stable.
 
+## Sign-in and session restore (#1444)
+
+A local preference without an account identifier offers passkey first on supported browsers after registration or successful use. Only an explicit gesture starts a challenge. Password fallback retains the security check. Signed-in devices are available under profile security.
+
 ## Revision history
 
 | Date | Version | Change |

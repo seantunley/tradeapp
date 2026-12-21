@@ -5,13 +5,14 @@ import asyncio
 import json
 from typing import Dict, Literal, Optional
 
+import docstore
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from models.registration import DealershipUpdate
 from pydantic import BaseModel, Field
 
-from core import field_crypto
-from core.auth import get_current_user, get_user_flexible, is_manager
+from core import field_crypto, session_family
+from core.auth import SESSION_ENDED, get_current_user, get_user_flexible, is_manager
 from core.config import logger
 from core.db import db
 from core.util import now_utc
@@ -118,7 +119,22 @@ async def register_push(body: RegisterPushBody, current: dict = Depends(get_curr
             raise HTTPException(422, str(e))
     try:
         import push_direct  # device tokens are stored in Postgres
-        secret = await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=token)
+        fid = (current.get("_session") or {}).get("fid")
+        if fid:
+            # Register and revoke take the family lock before changing a subscription, so a
+            # registration already in flight cannot put a device back after remote sign-out.
+            await docstore.prepare(db, ("session_families", "push_tokens", "audit_events"))
+            async with docstore.transaction(db):
+                rows = await db.session_families.find_locked(
+                    {"id": fid, "user_id": current["id"]}, session_family.LIVE_FIELDS)
+                if len(rows) != 1 or not session_family.is_live(rows[0]):
+                    raise HTTPException(401, SESSION_ENDED)
+                secret = await push_direct.register(db, user_id=current["id"], platform=body.platform,
+                                                    device_token=token, session_handle=session_family.device_handle(fid))
+        else:
+            secret = await push_direct.register(db, user_id=current["id"], platform=body.platform, device_token=token)
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("register-push failed")
         raise HTTPException(503, "Push notifications could not be enabled right now. Please try again later.")

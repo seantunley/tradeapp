@@ -2,7 +2,7 @@
  *  (set up, recovery codes shown once, remove). The server refuses removing an admin's or manager's last factor,
  *  asks to confirm it's you first when the last sign-in was a while ago (428: StepUpPrompt, then the change is
  *  retried), and ends every other session after a change: this device keeps going with the token it returns. */
-import { sastDay } from "@/src/utils/sast";
+import { sastDay, sastLocaleString } from "@/src/utils/sast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, TextInput, StyleSheet } from "react-native";
 import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
@@ -14,9 +14,13 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { spacing, radius, fonts } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
 import { createPasskey, passkeyCancelled, passkeysAvailable } from "@/src/utils/webauthn";
+import { preferPasskey } from "@/src/features/auth/passkeyPreference";
 import { CodeField, makeMfaStyles, RecoveryCodes, TotpSetupBlock, type TotpSetup } from "@/src/features/auth/mfaUi";
 import StepUpPrompt from "./StepUpPrompt";
 
+type SignIn = { id: string; label: string; started_at: number; renewed_at: number | null; current: boolean };
+type DevicePage = { devices: SignIn[]; more: boolean };
+const timeOf = (seconds: number) => sastLocaleString(seconds * 1000, "en-ZA", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 type Passkey = { id: string; name: string; created_at: string; last_used_at: string | null };
 type Status = { required: boolean; totp: boolean; recovery_codes_left: number; passkeys: number };
 
@@ -31,11 +35,12 @@ type Step = { send: (asked: number) => Promise<any>; keep?: (data: any) => void 
 /** A change that ended the other sessions returns this device's new one. */
 const keepSession = (data: any) => keepToken(data?.token);  // renewed session (none in cookie mode: the server set it)
 
-export default function SecuritySection({ colors }: { colors: Palette }) {
+export default function SecuritySection({ colors, openDevices = false }: { colors: Palette; openDevices?: boolean }) {
   const s = useMemo(() => ({ ...makeMfaStyles(colors), ...makeStyles(colors) }), [colors]);
   const { user } = useAuth();
   const [status, setStatus] = useState<Status | null>(null);
   const [keys, setKeys] = useState<Passkey[]>([]);
+  const [devices, setDevices] = useState<DevicePage | null>(null);
   const [name, setName] = useState("");
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [code, setCode] = useState("");
@@ -52,8 +57,22 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
     setKeys(pk.passkeys || []);
   }, []);
   useEffect(() => {
-    fetchSettings().then(show, (e) => setError(e?.message || "Couldn't load your sign-in settings."));
-  }, [show]);
+    const generation = authGeneration();
+    let active = true;
+    fetchSettings(generation).then(settings => {
+      if (active && generation === authGeneration()) show(settings);
+    }, (e) => {
+      if (active && generation === authGeneration()) setError(e?.message || "Couldn't load your sign-in settings.");
+    });
+    if (openDevices) {
+      apiFetch("/api/auth/devices?offset=0", { generation }).then(page => {
+        if (active && generation === authGeneration()) setDevices(page);
+      }, (e) => {
+        if (active && generation === authGeneration()) setError(e?.message || "Couldn't load your devices.");
+      });
+    }
+    return () => { active = false; };
+  }, [openDevices, show]);
 
   /** Reads only, so it can be asked again without repeating the change. */
   const refresh = async () => {
@@ -62,6 +81,7 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
       const settings = await fetchSettings(asked);
       if (asked !== authGeneration()) { setStale(true); return; } // another session now: offer to read again (signed out, this is gone)
       show(settings);
+      setDevices(null); // A factor change can end every other sign-in.
       setStale(false);
     } catch {
       setStale(true);
@@ -97,6 +117,37 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
     }
   };
 
+  const readDevices = async (generation: number, offset = 0) => {
+    try {
+      const page: DevicePage = await apiFetch(`/api/auth/devices?offset=${offset}`, { generation });
+      if (generation !== authGeneration()) return;
+      setDevices(previous => {
+        if (!offset || !previous) return page;
+        const rows = new Map(previous.devices.map(d => [d.id, d]));
+        page.devices.forEach(d => rows.set(d.id, d));
+        return { devices: [...rows.values()], more: page.more };
+      });
+    } catch (e: any) {
+      if (generation === authGeneration()) {
+        setDevices(null);
+        setError(e?.message || "Couldn't load your devices.");
+      }
+    }
+  };
+  const loadDevices = (offset = 0) => act({ send: generation => readDevices(generation, offset) });
+
+  const endDevice = (id: string) => {
+    if (confirming !== id) { setConfirming(id); return; }
+    void act({
+      send: generation => apiFetch(`/api/auth/devices/${id}`, { method: "DELETE", generation }),
+      keep: async () => {
+        toast.success("Device signed out");
+        setDevices(null);
+        await readDevices(authGeneration());
+      },
+    });
+  };
+
   const addPasskey = () => act({
     send: async (generation) => {
       const { challenge_id, options } = await apiFetch("/api/auth/passkeys/register/options", { method: "POST", generation });
@@ -107,13 +158,21 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
         method: "POST", generation, body: JSON.stringify({ challenge_id, credential, name: name.trim() }),
       });
     },
-    keep: () => setName(""),
+    keep: () => { preferPasskey(true); setName(""); },
     done: ["Passkey added", "You can now sign in with it."],
   });
 
   const remove = (key: string, path: string) =>
     confirming === key
-      ? act({ send: (generation) => apiFetch(path, { method: "DELETE", generation }), keep: keepSession, renews: true, done: ["Sign-in method removed"] })
+      ? act({
+          send: (generation) => apiFetch(path, { method: "DELETE", generation }),
+          keep: (data) => {
+            // Passkeys can sync. Without saving credential IDs we can't tell which one was used here.
+            if (path.startsWith("/api/auth/passkeys/")) preferPasskey(false);
+            return keepSession(data);
+          },
+          renews: true, done: ["Sign-in method removed"],
+        })
       : setConfirming(key);
 
   const confirmTotp = () => act({
@@ -163,6 +222,38 @@ export default function SecuritySection({ colors }: { colors: Palette }) {
         </View>
       ) : null}
 
+      <View style={s.item}>
+        <Text style={[s.heading, { flex: 1 }]}>Signed-in devices</Text>
+        <TouchableOpacity testID="show-devices" onPress={() => loadDevices()} disabled={busy || stale || !!retry}>
+          <Text style={s.link}>{devices ? "Refresh" : "View"}</Text>
+        </TouchableOpacity>
+      </View>
+      {devices ? (
+        <>
+          <Text style={s.sub}>Each sign-in is listed separately. Device names are estimates. Times are in SAST.</Text>
+          {devices.devices.map(device => (
+            <View key={device.id} style={s.item}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.text}>{device.label}{device.current ? " · This session" : ""}</Text>
+                <Text style={s.sub}>Signed in {timeOf(device.started_at)}</Text>
+                {device.renewed_at ? <Text style={s.sub}>Renewed {timeOf(device.renewed_at)}</Text> : null}
+              </View>
+              {!device.current ? (
+                <TouchableOpacity testID={`end-device-${device.id}`} onPress={() => endDevice(device.id)}
+                  accessibilityLabel={`${confirming === device.id ? "Confirm sign out" : "Sign out"} ${device.label}, ${timeOf(device.started_at)}`}
+                  disabled={busy || stale || !!retry}>
+                  <Text style={[s.link, { color: colors.danger }]}>{confirming === device.id ? "Tap to confirm" : "Sign out"}</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ))}
+          {devices.more ? (
+            <TouchableOpacity onPress={() => loadDevices(devices.devices.length)} disabled={busy || stale || !!retry}>
+              <Text style={s.link}>Show more devices</Text>
+            </TouchableOpacity>
+          ) : null}
+        </>
+      ) : null}
       <Text style={s.heading}>Passkeys</Text>
       {keys.length === 0 ? <Text style={s.sub}>No passkeys yet.</Text> : null}
       {keys.map((k) => (

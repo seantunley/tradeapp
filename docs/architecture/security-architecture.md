@@ -183,7 +183,7 @@ sequenceDiagram
  U->>A: Verify factor or enroll
  A->>D: Consume challenge and validate epoch
  end
- A-->>U: Bearer or HttpOnly cookie with reference
+ A-->>U: Bearer or selected HttpOnly cookies
  U->>A: Authorized API request
  A->>D: Resolve current user, session and tenancy
 ```
@@ -482,7 +482,7 @@ A shared credential lookup expires at the next microtask and is fenced by sessio
 
 ## Session checks during a burst (#1302)
 
-Same-family read misses on one event loop can share a recent live check within the existing five-second validity window. The user and idle deadline must still match. A local invalidation fences older in-flight cache writes. Writes and checks inside a transaction read fresh state. The change does not lengthen sessions or remove password, passkey or second-factor checks.
+Concurrent identical reads may join an in-flight check. Completed checks are discarded. Writes and transactional checks read fresh state.
 
 ## Cross-process request limits (#1304)
 
@@ -507,6 +507,10 @@ The Security NOC builds temporary indexes over the events already visible to the
 ## Shared session checks (#1444)
 
 In shared mode the account, home dealership and session family are read together. The family must still belong to the user, remain unrevoked and meet its idle deadline on every request. Ambiguous legacy identifiers fall back to ordinary reads. No shared-mode live answer is cached. Local revocation and transaction checks continue to apply.
+
+## Sign-in and session restore (#1444)
+
+[Session access](../../backend/core/session_access.py) limits the access proof to five minutes for password-only dealers and two minutes otherwise, capped by the original idle deadline. Refresh proofs work only for access exchange, rotation and logout. Exchange preserves authentication age. Each protected request still checks account, generation and family. The locked sign-in transaction must persist `auth.login` before issuing credentials. Removing another device requires recent authentication and a second factor for privileged accounts. A failed `auth.device_signed_out` write rolls back revocation.
 
 ## Revision history
 

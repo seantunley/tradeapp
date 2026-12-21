@@ -1,4 +1,4 @@
-/** The sign-in panel's two buttons: mint (main, with an arrow) and dark (passkey, with Face ID). The passkey offer after
+/** The sign-in panel's two buttons: mint (primary action) and dark (alternative). The passkey offer after
  * sign-in uses them too, so it looks like the sign-in screen (#1308). */
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -10,19 +10,19 @@ import { C } from "../tokens";
 
 export const MINT = "#7bf1c6";
 
-export function SignInAction({ label, disabled, onPress, passkey = false, icon = true, testID }: {
-  label: string; disabled: boolean; onPress: () => void; passkey?: boolean; icon?: boolean; testID?: string;
+export function SignInAction({ label, disabled, onPress, passkey = false, secondary = passkey, icon = true, testID }: {
+  label: string; disabled: boolean; onPress: () => void; passkey?: boolean; secondary?: boolean; icon?: boolean; testID?: string;
 }) {
-  const ink = passkey ? C.white : disabled ? "#bac8c3" : "#062019";
+  const ink = secondary ? C.white : disabled ? "#bac8c3" : "#062019";
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
       testID={testID ?? (passkey ? "login-passkey-button" : "login-submit-button")}
       disabled={disabled} onPress={disabled ? undefined : onPress}
-      style={({ pressed }) => [s.button, passkey ? s.secondary : { borderColor: disabled ? "#41554f" : "#9afbd6" },
-        (pressed || (passkey && disabled)) && { opacity: 0.68 }]}>
-      <LinearGradient style={[s.action, passkey && { minHeight: 42, paddingVertical: 7 }]} start={{ x: 0, y: 0 }} end={{ x: 0.5, y: 1 }}
-        colors={passkey ? ["#303538", "#1a1e20"] : disabled ? ["#30463f", "#243831"] : ["#99f8d7", "#60e9b2"]}>
-        {passkey && icon && <ScanFace size={27} color={MINT} />}
+      style={({ pressed }) => [s.button, secondary ? s.secondary : { borderColor: disabled ? "#41554f" : "#9afbd6" },
+        (pressed || (secondary && disabled)) && { opacity: 0.68 }]}>
+      <LinearGradient style={[s.action, secondary && { minHeight: 42, paddingVertical: 7 }]} start={{ x: 0, y: 0 }} end={{ x: 0.5, y: 1 }}
+        colors={secondary ? ["#303538", "#1a1e20"] : disabled ? ["#30463f", "#243831"] : ["#99f8d7", "#60e9b2"]}>
+        {passkey && icon && <ScanFace size={27} color={secondary ? MINT : ink} />}
         <Text style={[s.actionText, { color: ink }]}>{label}</Text>
         {!passkey && icon && <View style={s.arrow}><ArrowRight size={22} color={ink} /></View>}
       </LinearGradient>
