@@ -566,6 +566,8 @@ Release compatible API and phone clients before activating queued reads. Drain o
 
 Keep the combined public and cache certificate bundle while any process still relies on it. Confirm the API and each worker revision supports `CACHE_CERT_B64` directly before retiring that service’s shell wrapper. A worker can still run an older image even after an API release. Follow the [certificate rollout](../modules/capacity.md#redis-certificate-rollout-1320) one service at a time, then check both queue operation and password sign-in. Restore the combined trust bundle before rolling a service back to a version without per-pool trust.
 
+Since #1441 the Redis client library is `redis` 8.2.1 (Dependabot #1429), and `async-timeout` is no longer installed. The client still talks protocol 2 to the server and keeps the same connection pools, TLS settings and change-event subscription. After deployment, check that a new cover still appears on an open car page without reloading (#1438).
+
 ## Rolling out stored market comparisons (#1306)
 
 Run the owner preparation and restricted check in development for this head before merge. Verify `market_snapshots` and its observation-time index, keep the switch off during mixed deployments, deploy the compatible clients, then follow the [activation and rollback procedure](../modules/capacity.md). The performance fixtures run only on disposable CI services.
