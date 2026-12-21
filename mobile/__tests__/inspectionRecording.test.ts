@@ -4,6 +4,15 @@ import { act, renderHook } from "@testing-library/react-native";
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { createRecording, MAX_AUDIO, recordingFormat } from "@/src/features/submit/inspectionRecording";
 import { useInspectionAudio } from "@/src/features/submit/useInspectionAudio";
+import { useSubmitFields } from "@/src/features/submit/hooks/useSubmitFields";
+import { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
+
+jest.mock("expo-router", () => ({ useNavigation: () => ({ setParams: jest.fn() }), useRouter: () => ({}),
+  useLocalSearchParams: () => ({}), useFocusEffect: jest.fn() }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "dealer" } }) }));
+jest.mock("@/src/utils/useSafeTabBarHeight", () => ({ useBottomTabBarHeight: () => 0 }));
+jest.mock("@/src/theme/ThemeContext", () => ({ useThemeColors: () => ({}) }));
+jest.mock("@/src/features/submit/styles", () => ({ makeStyles: () => ({}) }));
 
 const mockApi = jest.fn<(path: string, init: RequestInit) => Promise<{ id: string }>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: RequestInit) => mockApi(path, init) }));
@@ -58,6 +67,22 @@ afterEach(() => {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
     else Reflect.deleteProperty(globalThis, key);
   }
+});
+
+it("keeps recorded observations after disc scanning and manual entry, then clears them on reset", async () => {
+  const { result } = await renderHook(() => {
+    const fields = useSubmitFields();
+    const picker = useVehiclePicker(fields as Parameters<typeof useVehiclePicker>[0]);
+    return { ...fields, ...picker };
+  });
+  await act(async () => result.current.setRecordingIds([id]));
+  await act(async () => result.current.applyLicenseDiskParsed({ raw: "disc", licenseNumber: "CA123" }));
+  expect(result.current.manualLicenseNumber).toBe("CA123");
+  expect(result.current.collectDraftPayload().inspection_recording_ids).toEqual([id]);
+  await act(async () => { result.current.bumpForm(); result.current.setManualEntry(true); });
+  expect(result.current.collectDraftPayload().inspection_recording_ids).toEqual([id]);
+  await act(async () => result.current.resetAll());
+  expect(result.current.collectDraftPayload().inspection_recording_ids).toBeUndefined();
 });
 
 it("mixes both speakers into one playable type and releases resources once", async () => {

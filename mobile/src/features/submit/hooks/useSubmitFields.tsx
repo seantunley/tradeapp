@@ -18,7 +18,8 @@ export function useSubmitFields() {
   // on the old form (the redesigned Submit's catalogue checks, #239) sees the change and drops its result.
   const formEpoch = useRef(0);
   const [recordingIds, setRecordingIds] = useState<string[]>([]);
-  const bumpForm = useCallback(() => { formEpoch.current += 1; setRecordingIds([]); }, []);
+  // A disc scan or manual catalogue change invalidates lookups, not the inspection.
+  const bumpForm = useCallback(() => { formEpoch.current += 1; }, []);
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
@@ -171,6 +172,7 @@ export function useSubmitFields() {
    */
   const resetAll = useCallback(() => {
     bumpForm();
+    setRecordingIds([]);
     setMake(null);
     setFuelType(null);
     setYearOfProduction(null);

@@ -182,8 +182,11 @@ async def upsert_draft(payload: SubmissionDraft, current: dict = Depends(get_cur
             match = {"id": draft_id, **inspection_recordings.draft_scope(current)}
             if checkpoint:
                 match["updated_at"] = existing["updated_at"]
+            unset = {} if refs else {"media": "", "media_at": ""}
+            if not audio_ids:
+                unset["recording_dealership_id"] = ""
             r = await db.submission_drafts.update_one(
-                match, {"$set": {**fields, **refs}, **({} if refs else {"$unset": {"media": "", "media_at": ""}})})
+                match, {"$set": {**fields, **refs}, **({"$unset": unset} if unset else {})})
             if not r.matched_count:
                 if checkpoint:
                     raise conflict

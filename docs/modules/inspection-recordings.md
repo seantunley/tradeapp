@@ -45,7 +45,9 @@ sequenceDiagram
 | `GET /api/inspection/recordings/{recording_id}` | Only the uploader at the same dealership can play an unexpired staged clip. Include `draft_id` for a saved draft. |
 | `GET /api/submissions/{sub_id}/recordings/{recording_id}` | Recheck the vehicle, owning dealership and matching media entry on each play, including History. Cover access alone grants no playback. |
 
-A shared two-slot limit per worker bounds concurrent recording uploads and reads. Busy requests return 503. Unrecognised audio returns 415. A missing or inaccessible clip returns 404 on playback. Playback uses `private, no-store` and `nosniff`. A dealer who can play audio can potentially retain a copy. There is no public media link.
+Each worker reserves two slots for uploads and two separate slots for playback. The server allows 75 seconds to receive a recording and returns 408 on timeout. Busy requests return 503. Unrecognised audio returns 415. A missing or inaccessible clip returns 404 on playback. Playback uses `private, no-store` and `nosniff`. A dealer who can play audio can potentially retain a copy. There is no public media link.
+
+Scanning a licence disc or changing to manual entry preserves the recordings alongside the existing condition entries. Resetting the form clears its references. Opening a draft replaces them with the draft’s own list. Removing or transferring the final recording also releases the draft’s dealership restriction. The draft still belongs to the same user.
 
 ### Persistence and retention
 

@@ -22,7 +22,9 @@ from routes import inspection
 
 router = APIRouter()
 MAX_BYTES = 16 * 1024 * 1024
-_SLOTS = asyncio.Semaphore(2)
+_UPLOAD_SLOTS = asyncio.Semaphore(2)
+_PLAYBACK_SLOTS = asyncio.Semaphore(2)
+BODY_TIMEOUT = 75
 PREFIX = "recording-"
 
 
@@ -59,10 +61,13 @@ async def upload_recording(request: Request, mode: Literal["guided", "notes"], c
     if not inspection.enabled():
         raise HTTPException(404, "Inspection recording is unavailable.")
     uid, dealer = inspection._identity(current)
-    if _SLOTS.locked():
+    if _UPLOAD_SLOTS.locked():
         raise HTTPException(503, "Recordings are busy saving. Please try again.")
-    async with _SLOTS:
-        raw = await inspection._body(request, MAX_BYTES)
+    async with _UPLOAD_SLOTS:
+        try:
+            raw = await asyncio.wait_for(inspection._body(request, MAX_BYTES), timeout=BODY_TIMEOUT)
+        except asyncio.TimeoutError:
+            raise HTTPException(408, "Recording upload timed out. Please retry.") from None
         mime = _audio_type(raw, request.headers.get("content-type", ""))
         key = blob_key("original", raw)
         staged = {"blobs": {key: (raw, mime)}}
@@ -127,8 +132,11 @@ async def _claim(ids, draft_id, current, *, submitting):
     if submitting and draft and len(missing) < len(ids):
         # Prevent another submission from taking the same saved recording, even after a lost response.
         remaining = [item for item in draft["media"] if item.get("recording", {}).get("id") not in ids]
-        await db.submission_drafts.update_one(match, {"$set": {"media": remaining,
-            "data.inspection_recording_ids": [i for i in entries if i not in ids]}})
+        update = {"$set": {"media": remaining,
+            "data.inspection_recording_ids": [i for i in entries if i not in ids]}}
+        if not any("recording" in item for item in remaining):
+            update["$unset"] = {"recording_dealership_id": ""}
+        await db.submission_drafts.update_one(match, update)
     await docstore.lock(photo_store.SWEEP_LOCK)
     if missing:
         await db[UPLOADS].delete_many({"id": {"$in": missing}})
@@ -165,9 +173,9 @@ async def add_summaries(sub, current):
 
 async def _play(entry):
     if entry:
-        if _SLOTS.locked():
+        if _PLAYBACK_SLOTS.locked():
             raise HTTPException(503, "Recordings are busy. Please try again.")
-        async with _SLOTS:
+        async with _PLAYBACK_SLOTS:
             original = entry["original"]
             got = await photo_store.BLOBS.get(original["key"])
             if got and got[1] == original["type"]:

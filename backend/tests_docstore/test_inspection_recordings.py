@@ -75,6 +75,15 @@ def test_private_recording_lifecycle(monkeypatch):
         await photo_store.sweep()
         after = (await api.get("/api/drafts/" + did, headers=a)).json()["draft"]["data"]
         assert not after["inspection_recording_ids"] and after["photos"] == data["photos"]
+        assert (await api.get("/api/drafts/" + did, headers=other_dealer)).status_code == 200
+        for kept in ({}, {"photos": {"front": FRONT}}):
+            new = await upload("guided", "audio/webm", WEBM)
+            saved = await api.post("/api/drafts", headers=a, json={"data": {"inspection_recording_ids": [new["id"]]}})
+            draft_id = saved.json()["draft"]["id"]
+            assert (await api.get("/api/drafts/" + draft_id, headers=other_dealer)).status_code == 404
+            cleared = await api.post("/api/drafts", headers=a, json={"id": draft_id, "data": kept})
+            assert cleared.status_code == 200
+            assert (await api.get("/api/drafts/" + draft_id, headers=other_dealer)).status_code == 200
         full = (await api.get(path, headers=a)).json()["submission"]
         assert full["inspection_recordings"] == [first, second]
         assert (await api.get(path + "?light=1", headers=a)).json()["submission"]["inspection_recordings"] == [first, second]
@@ -115,6 +124,13 @@ def test_recording_constraints_and_expiry(monkeypatch):
         clip = (await api.post(path, headers=headers, content=raw)).json()
         rid = clip["id"]
         assert (await api.get(PATH + "/" + rid, headers=a)).content == raw
+        async with inspection_recordings._UPLOAD_SLOTS, inspection_recordings._UPLOAD_SLOTS:
+            assert (await api.post(path, headers=headers, content=raw)).status_code == 503
+            assert (await api.get(PATH + "/" + rid, headers=a)).content == raw
+        with monkeypatch.context() as patch:
+            patch.setattr(inspection_recordings, "BODY_TIMEOUT", 0)
+            assert (await api.post(path, headers=headers, content=raw)).status_code == 408
+        assert (await api.post(path, headers=headers, content=raw)).status_code == 200
         for ids in [[rid, rid], ["bad"], [f"{i:032x}" for i in range(13)]]:
             payload = {"inspection_recording_ids": ids}
             assert (await api.post("/api/drafts", headers=a, json={"data": payload})).status_code == 422

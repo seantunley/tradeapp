@@ -87,9 +87,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
     bumpForm();
-    if (Array.isArray(d.inspection_recording_ids)) {
-      setRecordingIds(d.inspection_recording_ids.filter(clipId).slice(0, MAX_CLIPS));
-    }
+    setRecordingIds(Array.isArray(d.inspection_recording_ids)
+      ? d.inspection_recording_ids.filter(clipId).slice(0, MAX_CLIPS) : []);
     setMake(d.make_name ?? null);
     setFuelType(d.fuel_type ?? null);
     setYearOfProduction(d.year_of_production ?? null);
