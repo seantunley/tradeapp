@@ -892,6 +892,8 @@ The desktop Worklist overview still links to Recent activity (`/since`). Receive
 
 Dealer and admin screens reuse up to 64 explicit date and time formatters by method, locale and options. Only formatter instances are retained. Implicit defaults and the UTC fallback for devices without Johannesburg zone support continue through Date.
 
+On web, Metro resolves app imports of the icon barrel to Ionicons. Import other families through their specific package paths. Home, sign-in, cover and selected NOC deep links start loading screen code while the session resolves.
+
 ## Revision history
 
 | Date | Version | Change |

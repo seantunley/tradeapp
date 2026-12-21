@@ -115,6 +115,8 @@ if (mode === "build-web") {
   const code = await exited(run(isWin ? "npx.cmd" : "npx", ["expo", "export", "--platform", "web", "--output-dir", "dist", "--clear"],
     { cwd: join(root, "mobile"), shell: isWin }));
   if (code === 0) {
+    const preload = await exited(run(process.execPath, ["scripts/preload-layouts.mjs", "dist"], { cwd: join(root, "mobile") }));
+    if (preload !== 0) process.exit(preload);
     const { readdirSync } = await import("node:fs");
     const dir = join(root, "mobile", "dist", "_expo", "static", "js", "web");
     const host = new URL(url).host;

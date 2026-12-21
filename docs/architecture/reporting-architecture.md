@@ -251,6 +251,10 @@ PDF rendering and image preparation have separate bounded executors. Integrity c
 
 Covering users receive a separately fingerprinted, private `valuation:cover-certificate` edition (audience `cover:<dealership_id>:<user_id>`). The legacy Give Cover Trust Report route is an equally protected alias and never delivers the original. Both routes require a bearer session and active submitted cover. The renderer includes dealership name, submitting user, value and latest cover timestamp with a private-use notice. Certificates are generated on demand with zero additional persisted PDF bytes per user or revision, using the bounded build queue and existing media cache. Rechecks include the full document fingerprint and current cover identity/version; no storage lookup or insertion. The owner edition is not modified; no supplier reorder. Downloaded files cannot be recalled.
 
+## Startup and request performance (#1444)
+
+Trust and vehicle report headers measure the logo once per canvas class and draw by local filename. ReportLab can reuse the embedded image across pages. The wordmark fallback still handles an unavailable image.
+
 ## Revision history
 
 | Date | Version | Change |

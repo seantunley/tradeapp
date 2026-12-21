@@ -297,6 +297,8 @@ A version token conveys freshness only. Re-resolve the current user, acting bran
 
 The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered cursor before materialising results. Each read still uses its original tenant and role predicates. Mixed sort types use the general cursor.
 
+The shared reader derives the home dealership ID from the current user row on each request. It retains no cross-request tenant state. Existing acting-dealer checks still apply.
+
 ## Revision history
 
 | Date | Version | Change |

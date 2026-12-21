@@ -311,6 +311,8 @@ Treat stored comparisons as disposable public observations. Keep local reads dis
 
 The Operations remediation picker fetches up to 50 eligible operators in email order using a bounded cursor. Recovery assignments still require their own server-side checks. A missing picker entry cannot grant recovery authority.
 
+After restoring media, check a standard display photo with its submission and manifest from the same recovery point. Verify that a revoked viewer cannot revalidate the URL. The combined lookup adds no durable state.
+
 ## Revision history
 
 | Date | Version | Change |

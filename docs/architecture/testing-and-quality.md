@@ -530,6 +530,10 @@ Before a visual merge, capture the actual branch UI on a 390 × 844 phone viewpo
 
 Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same-origin microphone header in both the emitted asset policy and served HTML without changing other restrictions; `inspectionVoice.test.ts` covers permission/error wording, cancellation and bounded browser promises. Exercise first permission, denial, cancellation, network loss, playback unlock, close, background and the combined photo gate on real iOS and Android browsers/PWAs after rollout.
 
+## Startup and request performance (#1444)
+
+The shared reader test checks checkout count, projections, filters and a subsequent deactivation. The web startup test runs the export step twice to detect duplicate links. Compare cold browser timings separately from warm API timings and use identical logo assets for PDF comparisons.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -405,6 +405,8 @@
         "mobile/scripts/measure-web-build.mjs",
         "mobile/scripts/reset-project.js",
         "mobile/scripts/site-names.cjs",
+        "mobile/scripts/web-icons.js",
+        "mobile/scripts/preload-layouts.mjs",
         "mobile/tsconfig.json",
         "mobile/yarn.lock",
         "package-lock.json",

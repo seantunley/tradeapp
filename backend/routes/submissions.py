@@ -1011,6 +1011,10 @@ _STORED_MEDIA = {"photos": 0, "license_disk_photo": 0}
 async def _readable(sub_id: str, current: dict, projection: dict) -> dict:
     """The submission (under `projection`) if this user may read it: 404 when it doesn't exist, 403 otherwise."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, **projection})
+    return await _require_readable(sub, current)
+
+
+async def _require_readable(sub: Optional[dict], current: dict) -> dict:
     if not sub:
         raise HTTPException(404, "Valuation not found")
     if not await _can_access_submission(sub, current):
@@ -1177,14 +1181,19 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
     that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
     access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1,
-                                            "status": 1, "retracted": 1, "deleted_at": 1})
+    row, manifest = await photo_store.photo_access_rows(sub_id, {
+        "id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1,
+        "status": 1, "retracted": 1, "deleted_at": 1})
+    sub = await _require_readable(row, current)
     if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
         raise HTTPException(404, "Photo not found")
     if is_regional(current) and not counted(sub):  # a link handed out before the car was replaced or deleted stops working (#1054)
         raise HTTPException(404, "Photo not found")
     agent = await _agent_view(current, sub)
-    ref = await photo_store.display_ref(sub_id, digest, agent=agent)
+    ref = photo_store.match_display(manifest, digest, ("photos",), agent=agent)
+    if not ref and not agent:
+        # Owners can also have legacy positions and a private licence disc.
+        ref = await photo_store.display_ref(sub_id, digest)
     if not ref and not agent and sub.get("panel_photo_ids") and await owns(current, sub):
         ref = await photo_store.display_ref(sub_id, digest, panel_photos=True)
     if not ref and not agent and photo_store.refs_on() and photo_store.off_record():

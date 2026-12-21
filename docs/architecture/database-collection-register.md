@@ -205,6 +205,8 @@ No new collection is needed. `notify_outbox` owns pending deliveries and leases.
 
 The submissions, users and cover_offers collections share page-scoped projection trees. These trees describe permitted fields only and expire with the cursor read. This change adds no tables, columns or cross-request row storage.
 
+A standard photo lookup projects the submission access fields and the six shareable positions of its media manifest together by submission ID. The lookup leaves the original objects and manifest format unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

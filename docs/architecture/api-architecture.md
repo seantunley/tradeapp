@@ -1036,6 +1036,8 @@ A signed-in comparison can return `local_observation` and `older_observation` wi
 
 Admin queue counts, first-page evaluations and selected cover lists use a single ordered text query for ordinary dates and IDs. The cursor falls back to the general sorter for unusual types, offset pages or incomplete candidate checks. Existing scope filters and response shapes still apply.
 
+Standard vehicle photo requests read access fields and the six display descriptors in one statement. Access and regional checks still precede a response, including a conditional 304.
+
 ## Revision history
 
 | Date | Version | Change |

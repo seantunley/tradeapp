@@ -496,6 +496,8 @@ The [client](../../mobile/src/api.ts) and [session middleware](../../backend/cor
 
 Restricted users are read in ID order through a bounded text cursor. The restricted and locked totals are still counted separately over their full predicates. Display caps do not affect enforcement.
 
+Each request reads fresh user and home dealership status through one connection. Account refusal, password checks and session family validation remain in force. A photo cache validator grants no access by itself.
+
 ## Revision history
 
 | Date | Version | Change |

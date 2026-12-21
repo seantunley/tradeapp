@@ -199,6 +199,10 @@ A covering dealer’s detail view reads its media references together. Each imag
 
 Image decodes, photo transformations and profile checks use the image executor. It admits four waiting jobs per configured image slot. A cancelled request holds its place until submitted work really ends. Report rendering and stored-file checks have separate limits. The private storage and dealer visibility rules apply before serving an image on any replica.
 
+## Startup and request performance (#1444)
+
+Standard display photos use the vehicle and six projected manifest slots from one database snapshot. Cover agents still require a matching WebP in those slots. The authorised fallback handles private positions, licence discs, panel photos and recon evidence.
+
 ## Revision history
 
 | Date | Version | Change |

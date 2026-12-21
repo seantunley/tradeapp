@@ -330,11 +330,15 @@ SESSION_DEALER = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1, "ac
 
 
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False) -> dict:
-    user = await db.users.find_one({"id": decoded.get("sub")}, WITHOUT_PHOTOS)
-    password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
-    if not user:
-        raise HTTPException(401, SESSION_ENDED)
-    home = await home_dealership(user, profile=profile)
+    import docstore
+
+    # Keep the two fresh reads together. Release before family checks, locks or other I/O.
+    async with docstore.read_connection(db, ("users", "dealerships")) as reader:
+        user = await db.users.find_one({"id": decoded.get("sub")}, WITHOUT_PHOTOS, _reader=reader)
+        password_hash = (user or {}).pop("password_hash", None)  # compared below, never handed to routes
+        if not user:
+            raise HTTPException(401, SESSION_ENDED)
+        home = await home_dealership(user, profile=profile, reader=reader)
     refused = account_refusal(user, home)
     if refused:
         raise refused
@@ -401,14 +405,14 @@ def account_refusal(user: dict, dealership: Optional[dict]) -> Optional[HTTPExce
     return None
 
 
-async def home_dealership(user: dict, *, locked: bool = False, profile: bool = False) -> Optional[dict]:
+async def home_dealership(user: dict, *, locked: bool = False, profile: bool = False, reader=None) -> Optional[dict]:
     """A dealer's own dealership (None for others). `locked`: inside a transaction, its row locked until it commits."""
     if user.get("role") != "dealer" or not user.get("dealership_id"):
         return None
     projection = SESSION_DEALER if profile else {"_id": 0, "active": 1}
     if locked:
         return (await db.dealerships.find_locked({"id": user["dealership_id"]}, projection) or [None])[0]
-    return await db.dealerships.find_one({"id": user["dealership_id"]}, projection)
+    return await db.dealerships.find_one({"id": user["dealership_id"]}, projection, _reader=reader)
 
 
 def end_sessions(update: Optional[dict] = None) -> dict:

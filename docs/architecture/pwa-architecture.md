@@ -273,6 +273,10 @@ The gateway still prevents shared caching of private API data. The PWA reuses sh
 
 [Vehicle search](../../mobile/src/redesign/submissions/useListPages.ts) posts its filters to a fixed API path. It stays outside the service worker asset cache and the [GET sharing logic](../../mobile/src/api.ts). A warm visit can reuse the current page after a matching scoped change check. A failed refresh can show the current page with Retry. A new filter cannot show that page as its answer. The service worker stores neither the typed term nor the exported records.
 
+## Startup and request performance (#1444)
+
+The exported HTML advertises up to three hashed Expo layout scripts for early download. Expo controls execution. Route preloading does not persist session or vehicle data in the service worker.
+
 ## Revision history
 
 | Date | Version | Change |

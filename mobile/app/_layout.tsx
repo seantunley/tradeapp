@@ -29,12 +29,20 @@ import { installGlobalErrorReports, setReportContext, reportCaught } from "@/src
 import { installFocusFrames } from "@/src/utils/focusFrame";
 import Constants from "expo-constants";
 
-// Start a directly requested worklist alongside the session check. Code only.
+// Start the directly requested route alongside the session check. Code only.
 // Reading the list still waits for the authenticated, scoped screen to mount.
 if (Platform.OS === "web" && typeof window !== "undefined") {
   const path = window.location.pathname;
-  if (path === "/submissions" || path === "/history") {
-    const route = path === "/submissions" ? import("./(app)/submissions") : import("./(app)/history");
+  const route = path === "/" ? import("./(app)/index")
+    : path === "/submissions" ? import("./(app)/submissions")
+    : path === "/history" ? import("./(app)/history")
+    : path === "/cover" ? import("./(app)/cover")
+    : path === "/login" ? import("./(auth)/login")
+    : path === "/get-cover" ? import("./(app)/get-cover")
+    : path === "/operations" ? import("./operations")
+    : path === "/backups" ? import("./backups")
+    : null;
+  if (route) {
     void route.catch(() => undefined); // silent-ok: normal navigation handles the actual load failure
   }
 }

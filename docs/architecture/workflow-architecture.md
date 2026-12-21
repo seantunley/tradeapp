@@ -695,6 +695,8 @@ The [dealer selector](../../backend/core/vehicle_page.py) counts records matchin
 
 My Evaluations retains dealer scope on both reads. The first detail page and admin queue snapshot can now each use one statement for string dates and IDs. Later pages still honour offsets. Classification and the lookahead row determine counts and truncation as before.
 
+Direct links start fetching screen code during session resolution. Worklist and cover queries still originate from mounted, scoped screens. No early request submits or changes a cover.
+
 ## Revision history
 
 | Date | Version | Change |

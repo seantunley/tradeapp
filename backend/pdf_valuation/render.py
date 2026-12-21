@@ -47,7 +47,16 @@ def page_doc(buf, title: str, subject: str) -> BaseDocTemplate:
 def page_canvas(heading: str, subheading: str, footer: str, *, dealer_file: bool = False):
     """A canvas class that stamps every page with TradeAPP's bands: the charcoal header (logo, heading, subheading)
     and the footer (footer text, "Page N of M"). Shared by the Trust Report and the vehicle report PDFs (#840)."""
-    has_logo = os.path.exists(_LOGO)
+    # A filename lets ReportLab reuse the same image object across pages without
+    # decoding and hashing the full RGBA raster for each header.
+    logo_ratio = None
+    if os.path.exists(_LOGO):
+        try:
+            from reportlab.lib.utils import ImageReader
+            iw, ih = ImageReader(_LOGO).getSize()
+            logo_ratio = iw / ih
+        except Exception:  # silent-ok: the text wordmark remains available
+            logo_ratio = None
 
     class NumberedCanvas(rl_canvas.Canvas):
         # The page total is only known at the end, so pages are held in showPage() and the bands drawn in save().
@@ -83,13 +92,10 @@ def page_canvas(heading: str, subheading: str, footer: str, *, dealer_file: bool
             self.setFillColor(ACCENT)
             self.rect(0, band_bot - 1.2, page_w, 1.2, stroke=0, fill=1)
 
-            if has_logo:
+            if logo_ratio:
                 try:
-                    from reportlab.lib.utils import ImageReader
-                    img = ImageReader(_LOGO)
-                    iw, ih = img.getSize()
                     tgt_h = 12.5 * mm  # owner, 8 Dec 2026: bigger (the green logo; the band is 17)
-                    self.drawImage(img, left, band_bot + (band_h - tgt_h) / 2, width=(iw / ih) * tgt_h,
+                    self.drawImage(_LOGO, left, band_bot + (band_h - tgt_h) / 2, width=logo_ratio * tgt_h,
                                    height=tgt_h, preserveAspectRatio=True, mask="auto")
                 except Exception:  # silent-ok: a logo that can't be drawn: the wordmark is drawn instead
                     self._wordmark(band_bot + band_h / 2 - 4)

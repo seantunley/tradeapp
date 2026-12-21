@@ -572,6 +572,10 @@ Since #1441 the Redis client library is `redis` 8.2.1 (Dependabot #1429), and `a
 
 Run the owner preparation and restricted check in development for this head before merge. Verify `market_snapshots` and its observation-time index, keep the switch off during mixed deployments, deploy the compatible clients, then follow the [activation and rollback procedure](../modules/capacity.md). The performance fixtures run only on disposable CI services.
 
+## Startup and request performance (#1444)
+
+The web export runs preload-layouts.mjs before checking the scanner asset. Verify that the script URLs in index.html point to the same release as the exported Expo chunks. Deploy or roll back the complete export together.
+
 ## Revision history
 
 | Date | Version | Change |

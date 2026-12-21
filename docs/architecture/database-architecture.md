@@ -615,6 +615,8 @@ The SQL builder still receives the original filter. Each result batch reuses a p
 
 Limited cursors request the needed rows including skip and lookahead. SQL candidates still pass the Python filter. A shortfall widens the next read from the last sequence or sorted offset. A nonempty filter with no insertion-order SQL predicate starts wide. Projection trees are built once per page. Sparse matches can cost another round trip.
 
+Session resolution prepares users and dealerships before borrowing one connection for consecutive reads. The reader releases the connection before family checks and reuses an existing transaction when present.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -400,6 +400,16 @@ async def prepare(db: "Database", names) -> None:
         await db[name]._conn_pool()
 
 
+@contextlib.asynccontextmanager
+async def read_connection(db: "Database", names):
+    """Reuse a checkout for consecutive find_one calls, without caching results or opening a transaction.
+    Prepare both tables before borrowing the connection, including on a cold single-slot pool.
+    """
+    await prepare(db, names)
+    async with _acquire(await db.client._pool.get()) as conn:
+        yield conn
+
+
 async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
                         projections: list[dict | None] | None = None) -> list[list[dict]]:
     """The documents matching each (collection, filter), all read in ONE SQL statement, so every list reflects the
@@ -1016,7 +1026,7 @@ class Collection:
                 out.append((r["_id"], d))
         return out
 
-    async def _first_matches(self, flt, need: int, proj=None) -> list[dict]:
+    async def _first_matches(self, flt, need: int, proj=None, *, conn=None) -> list[dict]:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
         w = self._where()
         where = w.filter(flt)
@@ -1032,7 +1042,7 @@ class Collection:
         out: list[dict] = []
         last = 0
         pool = await self._conn_pool()
-        async with _acquire(pool) as c:
+        async with (contextlib.nullcontext(conn) if conn is not None else _acquire(pool)) as c:
             while len(out) < need:
                 rows = await c.fetch(sql, *w.args, last, batch)
                 for r in rows:
@@ -1252,9 +1262,14 @@ class Collection:
             out.append(((int(r["t"]), int(r["seq"])), doc if _match(doc, flt or {}) else None))
         return out, seq_high
 
-    async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, **_ignored):
+    async def find_one(self, filter=None, projection=None, *args, sort=None, skip=0, _reader=None, **_ignored):
         if filter is not None and not isinstance(filter, dict):
             filter = {"_id": filter}
+        if _reader is not None:
+            if sort or skip:
+                raise ValueError("Shared reader only supports first-match lookups")
+            docs = await self._first_matches(filter, 1, projection, conn=_reader)
+            return _project(docs[0], projection) if docs else None
         docs = await Cursor(self, filter, projection, sort=sort, skip=skip, limit=1).to_list(1)
         return docs[0] if docs else None
 

@@ -1181,15 +1181,34 @@ def _recon_uncovered(rec: dict, manifest: dict) -> bool:
     items = rec.get(RECON) if isinstance(rec.get(RECON), list) else []
     lines = ((manifest or {}).get(RECON) or {}).get("lines") or []
     return bool(_bare_lines(items, lines)) or _unbound_lines(items, lines)
+
+
+async def photo_access_rows(sub_id: str, fields: dict) -> tuple[Optional[dict], Optional[dict]]:
+    """One snapshot for vehicle access fields and the six shareable display descriptors.
+    The caller must authorise the vehicle before using a descriptor, even for a 304.
+    Private positions, disc, panel and recon lookups stay on their own authorised paths.
+    """
+    import docstore
+
+    cars, manifests = await docstore.read_together(
+        db, [("submissions", {"id": sub_id}), (MEDIA, {"id": sub_id})],
+        projections=[{"_id": 0, **fields}, {"_id": 0, **dict.fromkeys(_cover_fields(), 1)}])
+    return (cars[0] if cars else None, manifests[0] if manifests else None)
+
+
 async def display_ref(sub_id: str, digest: str, agent: bool = False, *, panel_photos: bool = False) -> Optional[dict]:
     """{"key", "field"} of the display copy `digest` if this submission's manifest names it (for a cover agent: one
     of the six slots' WebP copies, never the disc), else None. Reads only the small manifest, so a browser's
     revalidation is answered without reading the photo."""
-    from core.cover_view import PHOTO_SLOTS
-    key = f"display/{digest}"
     fields = ("photos",) if agent else (PANEL_PHOTOS,) if panel_photos else FIELDS
     projection = _cover_fields() if agent else fields
-    for f, slot, e in _slots(await _manifest(sub_id, projection), fields):
+    return match_display(await _manifest(sub_id, projection), digest, fields, agent=agent)
+
+
+def match_display(manifest: Optional[dict], digest: str, fields: tuple, *, agent: bool) -> Optional[dict]:
+    from core.cover_view import PHOTO_SLOTS
+    key = f"display/{digest}"
+    for f, slot, e in _slots(manifest, fields):
         if e.get("display", {}).get("key") != key:
             continue
         if agent and (slot not in PHOTO_SLOTS or e["display"]["type"] != "image/webp"):

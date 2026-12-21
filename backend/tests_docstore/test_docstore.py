@@ -461,3 +461,27 @@ def test_a_table_first_used_inside_a_transaction_with_no_free_connection_fails_i
             await db.not_created_yet.insert_one({"id": "y"})
         assert await db.not_created_yet.count_documents({}) == 1
     run(t)
+
+
+def test_shared_reader_borrows_once_and_observes_fresh_rows(monkeypatch):
+    async def t(db):
+        await db.users.insert_one({"id": "u", "dealer": "d", "private": "hidden"})
+        await db.dealerships.insert_one({"id": "d", "active": True})
+        checkout = docstore._checkout
+        calls = []
+
+        async def counted(*args, **kwargs):
+            calls.append(1)
+            return await checkout(*args, **kwargs)
+
+        monkeypatch.setattr(docstore, "_checkout", counted)
+        async with docstore.read_connection(db, ("users", "dealerships")) as reader:
+            user = await db.users.find_one({"id": "u"}, {"dealer": 1, "_id": 0}, _reader=reader)
+            assert user == {"dealer": "d"}
+            assert await db.dealerships.find_one({"id": user["dealer"], "active": True}, _reader=reader)
+            assert not await db.dealerships.find_one({"id": "other"}, _reader=reader)
+        assert len(calls) == 1
+        await db.dealerships.update_one({"id": "d"}, {"$set": {"active": False}})
+        async with docstore.read_connection(db, ("dealerships",)) as reader:
+            assert not await db.dealerships.find_one({"id": "d", "active": True}, _reader=reader)
+    run(t)
