@@ -385,7 +385,7 @@ def _order_route(monkeypatch, stored_report, matched):
 
     async def owns(*_a):
         return True
-    monkeypatch.setattr(cartrust, "db", SimpleNamespace(submissions=Subs()))
+    monkeypatch.setattr(cartrust, "db", SimpleNamespace(submissions=Subs(), operations_settings=Subs()))
     monkeypatch.setattr(cartrust, "owns", owns)
     monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
     monkeypatch.setattr(cartrust, "_extract_plate_from_license_disk", lambda _s: "XYZ123GP")

@@ -3,6 +3,7 @@
  * its search beside the New VIN report form (400 wide), filling the window. Phones separate ordering and saved reports. Reports are the dealer's own orders; a missing field is said under that field only. A report
  * opens in the report sheet (app.js `reportSheet`, #623), from its row or from a link to the order (`?orderId=`).
  */
+import { OWNERSHIP_NOTICE, ownershipMessage } from "@/src/utils/ownershipSchedule";
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
@@ -17,7 +18,7 @@ import { phone as p, PhoneCard } from "../Phone";
 import { C, HOME, radius, useDesk } from "../tokens";
 import { Btn, Callout, Chip, Chips, Empty, Field, Labelled, Panel, Row, Rows, TabsBar, Tag } from "../ui";
 import { useScopeKey } from "../useScopeKey";
-import { GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
+import { CARTRUST, GAP_FIELD, matching, reportLines, statusOf, type Order } from "./model";
 import { useVinReports, type VinReports } from "./useVinReports";
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -72,7 +73,7 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
   if (id && (!op.open || op.id !== id)) setOp({ id, n: op.n + 1, open: true });
   else if (!id && op.open) setOp({ ...op, open: false });
   const summary = v.orders.find(o => o.id === op.id);
-  const { order, error, retry } = useOrder(op, summary?.status);
+  const { order, error, retry } = useOrder(op, `${summary?.status}|${summary?.ownership_stage}|${summary?.ownership_resumes_at}`);
   const [busyN, setBusyN] = useState(-1);
   const flight = useRef<AbortController | null>(null);
   // A close, a new opening or leaving the screen drops a PDF still on its way (nothing is saved or shared late).
@@ -125,7 +126,7 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
             {order.ordered_at ? <Row label="Ordered" value={dayMonthYear(order.ordered_at)} /> : null}
             {failText(order) ? <Text role="alert" style={[TYPE.textSm, { color: C.red, paddingVertical: 12 }]}>{failText(order)}</Text>
               : order.status === "failed" || order.status === "expired" ? null
-              : <Text style={[sand, { paddingVertical: 12 }]}>{"It usually arrives within 1–2 minutes. We'll notify you when it's ready."}</Text>}
+              : <Text style={[sand, { paddingVertical: 12 }]}>{ownershipMessage(order) ?? "It usually arrives within 1–2 minutes. We'll notify you when it's ready."}</Text>}
           </Rows>
         )}
       </View>
@@ -144,6 +145,7 @@ const columns = (v: VinReports): Col<Order>[] => [
   { key: "report", label: "Report", flex: 1.1, sortValue: reportOf, render: (o) => (
     <View style={{ minWidth: 0 }}>
       <Text style={[TYPE.textSm, { color: C.white }]}>{reportOf(o)}</Text>
+      {o.ownership_stage ? <Text style={sand}>{ownershipMessage(o)}</Text> : null}
       {o.ordered_at ? <Text style={sand}>{`Ordered ${dayMonthYear(o.ordered_at)}`}</Text> : null}
       {failText(o) ? <Text style={[TYPE.textSm, { color: C.red }]}>{failText(o)}</Text> : null}
     </View>
@@ -164,6 +166,7 @@ function Card({ o, v }: { o: Order; v: VinReports }) {
         </View>
       </View>
       <Text style={p.small}>{[reportOf(o), o.ordered_at && dayMonthYear(o.ordered_at)].filter(Boolean).join(" · ")}</Text>
+      {o.ownership_stage ? <Text style={p.meta}>{ownershipMessage(o)}</Text> : null}
       {failText(o) ? <Text style={[p.small, { color: C.red }]}>{failText(o)}</Text> : null}
       <View style={[p.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
         <Tag {...statusOf(o)} />
@@ -279,6 +282,7 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
         ) : !v.reports.length ? (
           <Text style={sand}>{v.reportsLoading ? "Loading the reports for this make…" : "Choose a make to see the reports for it."}</Text>
         ) : blurb ? <Text style={sand}>{blurb}</Text> : null}
+        {v.pick === CARTRUST ? <Text style={sand}>{OWNERSHIP_NOTICE}</Text> : null}
         {err("report") ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]}>{err("report")}</Text> : null}
       </View>
       {v.failed ? <Text role="alert" style={[TYPE.textSm, { color: C.red }]} testID="vin-failed">{v.failed}</Text> : null}

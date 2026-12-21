@@ -50,17 +50,20 @@ function Option({ name, detail, reason, checked, saving, toggle, testID }: {
 }
 
 function Readiness({ screen: x }: { screen: VehicleScreen }) {
+  const stage = x.v.cartrust?.ownership_stage;
+  const history = stage === "scheduled" ? "History scheduled" : stage === "processing" ? "History processing"
+    : x.historyArriving ? "History pending" : "Ownership history";
   const checks = [
     ["Vehicle details", x.sub.make_name && x.sub.model_name],
     ["Valuation", x.valuation != null],
-    [x.historyArriving ? "History pending" : "Ownership history", !x.historyArriving && x.v.cartrust?.status === "completed" && x.v.cartrust.ownership_status === "populated"],
+    [history, !x.historyArriving && x.v.cartrust?.status === "completed" && x.v.cartrust.ownership_status === "populated"],
     ["Inspection", !x.sub.unseen && x.condition],
     ["Photos", x.v.carouselPhotos?.length],
   ] as const;
   return <View style={s.checks}>
     {checks.map(([name, ready]) => <View key={name} style={s.check}>
       <NavIcon name={ready ? "check" : "info"} color={ready ? C.green : C.reportGold} size={14} />
-      <Text style={s.detail}>{name}{!ready && name !== "History pending" ? " unavailable" : ""}</Text>
+      <Text style={s.detail}>{name}{!ready && (name !== history || history === "Ownership history") ? " unavailable" : ""}</Text>
     </View>)}
   </View>;
 }

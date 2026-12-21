@@ -939,7 +939,7 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 ## Automatic ownership re-order (#1114)
 
-`routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a check job (in the operations console) that reads the open holds that are due; the CarTrust callback only wakes it. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. A standalone VIN order is not part of this: it keeps a 30-minute hold. Vehicle status, cover and PDF reads distinguish first delivery from background ownership enrichment; the latter is capped at 30 minutes from the original order.
+`routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a check job (in the operations console) that reads the open holds that are due; the CarTrust callback only wakes it. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. Standalone VIN orders keep their 30-minute duplicate guard and open on delivery. Vehicle status, cover and PDF reads distinguish first delivery from background ownership enrichment; checks for the latter can resume in a later service window.
 
 ## Reading API latency (#1255)
 
@@ -1031,6 +1031,10 @@ Give Cover accepts `window` from 1 through 60 and nonnegative `start`. For paged
 ## Market result age and status (#1306)
 
 A signed-in comparison can return `local_observation` and `older_observation` with the original `fetched_at` timestamp. A local hit still runs private matching. Missing results use shared dispatch. A failed database read can only consult existing shared status. Status polling never initiates a new request. An operator may inspect process counts and the active index state through endpoint timings.
+
+## Ownership service hours (#1449, in review)
+
+GET /api/operations/ownership returns the current calendar, revision and queue metrics to admins. PATCH requires a security operator, recent authentication and an edit reason. A stale revision returns 409. Dealer status responses may include `ownership_stage`, `ownership_resumes_at` and `ownership_next_check_at`. Consumers should tolerate absent fields on older reports. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 
@@ -1179,7 +1183,7 @@ On development phone web/PWA, new standard photo candidates stay in the bounded 
 
 ### Progressive vehicle report delivery (#1370)
 
-For a vehicle submission, the first completed report opens immediately, even during an ownership enrichment hold. The small status read projects `hold.open` along with the existing safe fields. Its `arriving` flag controls first-delivery availability; optional `ownership_arriving: true` keeps the owner page polling while more ownership information is expected. The dealer view remains allowlisted and says ownership is pending without masking completed status. The Give Cover flag and PDF gate use first-delivery availability. The one automatic re-order and its existing quota, deadline, alert and billing protections are unchanged; standalone VIN orders retain a hold but now use the 30-minute ceiling. No new storage, provider calls or schema changes.
+For a vehicle submission, the first completed report opens immediately, even during an ownership enrichment hold. The small status read projects `hold.open` along with the existing safe fields. Its `arriving` flag controls first-delivery availability; optional `ownership_arriving: true` keeps the owner page polling while more ownership information is expected. The dealer view remains allowlisted and says ownership is pending without masking completed status. The Give Cover flag and PDF gate use first-delivery availability. A full hourly quota defers an unsent claim until its next eligible service hour. Staff are alerted. Standalone VIN reports and their PDFs open on delivery, even while the separate ownership update is scheduled. The 30-minute duplicate guard remains. No new storage, provider calls or schema changes.
 
 
 ### Ownership verification before paid reorder (#1370)

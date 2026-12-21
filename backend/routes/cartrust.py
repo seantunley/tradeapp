@@ -16,6 +16,9 @@ from typing import Any, Optional
 import httpx as _httpx
 import uuid
 import docstore
+from services.ownership_calendar import plan, read_calendar
+from services.cartrust_ownership import ownership_progress
+from services import ownership_notifications
 import governance
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -113,6 +116,8 @@ async def kredo_cartrust_order(
             # Not one the supplier accepted but that was stored only after a failure (`reconcile`, #326 review): staff
             # check it with the supplier first, so it is never sent again on its own.
             {"reports.kredo_cartrust.status": "pending", "reports.kredo_cartrust.reconcile": {"$exists": False},
+             "$or": [{"reports.kredo_cartrust.hold.deadline_at": {"$exists": False}},
+                     {"reports.kredo_cartrust.hold.deadline_at": {"$lte": claimed_at}}],
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(hours=24)).isoformat()}},
             {"reports.kredo_cartrust.status": "ordering", "reports.kredo_cartrust.dispatched_at": {"$exists": False},
              "reports.kredo_cartrust.ordered_at": {"$lt": (now_dt - timedelta(minutes=5)).isoformat()}},
@@ -124,7 +129,7 @@ async def kredo_cartrust_order(
         # Another order holds it, or it completed meanwhile: the report as it is now, as a dealer may see it (#404).
         now_sub = await db.submissions.find_one({"id": payload.submission_id}, {"_id": 0, "reports.kredo_cartrust": 1})
         report = ((now_sub or {}).get("reports") or {}).get("kredo_cartrust")
-        return {"status": (report or {}).get("status"), "report": ownership_report_view(report)}
+        return {"status": (report or {}).get("status"), "report": ownership_report_view(report), **ownership_progress(report or {})}
     # This claim, and nothing that replaced it: every later write is fenced on it.
     fence = {"id": payload.submission_id, "reports.kredo_cartrust.status": "ordering",
              "reports.kredo_cartrust.ordered_at": claimed_at}
@@ -191,11 +196,13 @@ async def _disc_photo(sub_id: str) -> Optional[str]:
 
 
 async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, before_send=None) -> dict:
+    calendar, revision = await read_calendar(db)
     raw = await _kredo_order(current, sub, vin, before_send)
     now = now_utc()
     record = {
         "status": "pending",
         "ordered_at": now,
+        "hold": plan(calendar, revision, datetime.now(timezone.utc), payload.submission_id, 0),
         "ordered_by_id": current["id"],
         "ordered_by_role": current.get("role"),
         "ordered_by_email": current.get("email"),
@@ -217,7 +224,7 @@ async def _place_cartrust_order(payload, current: dict, sub: dict, vin: str, bef
                                             kind="kredo_cartrust", status="pending")
     except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001  any failure after the supplier accepted, a dropped request too
         raise _AcceptedNotStored(record) from exc
-    return {"status": "pending", "report": ownership_report_view(record)}  # never the vendor's acknowledgement
+    return {"status": "pending", "report": ownership_report_view(record), **ownership_progress(record or {})}  # never the vendor's acknowledgement
 
 
 class _AcceptedNotStored(Exception):
@@ -256,15 +263,15 @@ async def _keep_for_reconciliation(sub_id: str, sub: dict, kept: _AcceptedNotSto
                 logger.error("cartrust_order: the supplier accepted the order for %s but storing it failed (%s); kept "
                              "for staff to reconcile, never ordered again on its own", sub_id,
                              type(cause).__name__ if cause else "unknown")
-                return {"status": "pending", "report": ownership_report_view(record)}
+                return {"status": "pending", "report": ownership_report_view(record), **ownership_progress(record or {})}
             row = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "reports.kredo_cartrust": 1}) or {}
             stored = (row.get("reports") or {}).get("kredo_cartrust") or {}
             if guid and (stored.get("ack") or {}).get("client_guid") == guid:
                 # The first write committed; only its answer was lost. Already stored, with its one event.
-                return {"status": stored.get("status"), "report": ownership_report_view(stored)}
+                return {"status": stored.get("status"), "report": ownership_report_view(stored), **ownership_progress(stored or {})}
             logger.error("cartrust_order: the accepted order for %s (client GUID %s) could not be kept because its "
                          "claim was replaced meanwhile; reconcile it with the supplier", sub_id, guid)
-            return {"status": stored.get("status"), "report": ownership_report_view(stored)}
+            return {"status": stored.get("status"), "report": ownership_report_view(stored), **ownership_progress(stored or {})}
         except Exception:  # noqa: BLE001  tried again; the last failure is logged below
             if attempt + 1 == RECONCILE_ATTEMPTS:
                 logger.exception("cartrust_order: could not keep the accepted order for %s; it stays sent and is never "
@@ -273,7 +280,7 @@ async def _keep_for_reconciliation(sub_id: str, sub: dict, kept: _AcceptedNotSto
                 logger.warning("cartrust_order: keeping the accepted order for %s failed (attempt %d); trying again",
                                sub_id, attempt + 1, exc_info=True)
                 await asyncio.sleep(0.2 * (attempt + 1))
-    return {"status": "pending", "report": ownership_report_view(record)}
+    return {"status": "pending", "report": ownership_report_view(record), **ownership_progress(record or {})}
 
 
 # The car's fields an order sends and checks (#555), not the photos or the other reports.
@@ -897,7 +904,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     again by a 503 after the report is applied (the retry is a duplicate, which fetches only the certificate)."""
     started = time.monotonic()
     await docstore.prepare(db, ("submissions", "vin_report_orders", "cartrust_callback_deliveries",
-                                "cartrust_unmatched_callbacks", report_ai.JOB, *cartrust_files.TABLES,
+                                "cartrust_unmatched_callbacks", report_ai.JOB, *ownership_notifications.TABLES, *cartrust_files.TABLES,
                                 *billing_capture.tables()))
 
     # The docs describe the callback as containing at minimum:
@@ -924,7 +931,7 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     sub_projection = {"_id": 0, "id": 1, "reports.kredo_cartrust.status": 1, "reports.kredo_cartrust.vin": 1,  # fences
                       "dealership_id": 1, "reports.kredo_cartrust.ordered_by_id": 1,  # who is charged, who ordered
                       "reports.kredo_cartrust.ordered_by_role": 1,
-                      "reports.kredo_cartrust.ordered_at": 1,  # the 90-minute ceiling of its hold (#1114)
+                      "reports.kredo_cartrust.ordered_at": 1,
                       "reports.kredo_cartrust.auto_reorder.first_client_guid": 1}  # which attempt a callback is for
     if client_guid:
         sub = await db.submissions.find_one({guid_field: client_guid}, sub_projection)
@@ -1086,17 +1093,13 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
     set_updates.update({f"reports.kredo_cartrust.{k}": v for k, v in ownership.items()})
     set_updates["reports.kredo_cartrust.last_callback_at"] = now
 
-    # A car's report delivered without its ownership section is held from its delivery: written with the completion, so
-    # its check is never lost with a timer (#1114). Not past 30 minutes from the original order (open_hold).
-    hold: Optional[dict] = None
+    # Persist the first check with the first delivery. A later delivery cannot reset the clock.
+    hold = None
     if sub_id and fetched and ownership_status in ("not_included", "unknown", None):
-        from routes import cartrust_reorder
-        hold = cartrust_reorder.open_hold(
-            ((sub.get("reports") or {}).get("kredo_cartrust") or {}).get("ordered_at"), datetime.now(timezone.utc))
-        if hold:
-            if ownership_status != "not_included":
-                hold["verification_pending"] = True
-            first_completion["reports.kredo_cartrust.hold"] = hold
+        hold = plan(*await read_calendar(db), datetime.now(timezone.utc), sub_id, 1)
+        if ownership_status != "not_included":
+            hold["verification_pending"] = True
+        first_completion["reports.kredo_cartrust.hold"] = hold
 
     applied = 0
     delivered = False  # a car's report delivered for the first time by this callback
@@ -1119,6 +1122,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                     sub_match, {"$set": _content_refresh(set_updates, refresh_status, "reports.kredo_cartrust.")})
                 applied += first.matched_count
             if first.matched_count:
+                if fetched and ownership_status == "populated":
+                    await ownership_notifications.mark_received(db, sub_id=sub_id)
                 files |= sub_files
                 if fetched and guid_field.endswith("ack.client_guid"):
                     # the car's tyre estimate and recall check for the report: a job kept with it (#633); not for a
@@ -1152,6 +1157,8 @@ async def _apply_callback(payload: dict, delivery: tuple[str, str], signed_at: O
                     **order_stamp}})
                 applied += first.matched_count
             if first.matched_count:
+                if fetched and ownership_status == "populated":
+                    await ownership_notifications.mark_received(db, vin_order_id=vin_order_id)
                 files |= order_files
         if applied:
             await _write_certificate(certificate_target, signed_at, certificate, certificate_error, files=files)

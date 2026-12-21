@@ -446,7 +446,15 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## Phone sheet spacing and ownership history (#1448)
+
+The standard [phone sheet](../../mobile/src/redesign/Sheet.tsx) extends the scroll viewport 12 points into the right gutter and reserves the same space inside it. The indicator stays clear of values and controls while the content lines up with the header and footer. The final row can scroll above the pinned actions. Full-screen sheets and desktop dialogs keep their own layout.
+
+[Ownership history](../../mobile/src/redesign/vehicle/Sheets.tsx) puts the VIN on a separate line and each value below its label on phones. Names and dates wrap without a line limit. Desktop retains two columns. Both layouts use the same report rows and status notes.
+
 ## Deal outcomes without a buy-in or profit (#833)
+
+In the [Deal done sheet](../../mobile/src/redesign/vehicle/parts.tsx), Change returns an unsaved outside sale to “Who bought it?” on phones and desktop. The label can wrap beside the inset button. The [outcome draft](../../mobile/src/redesign/vehicle/useOutcome.ts) clears the buyer, version and agreed price together. Save stays disabled until the owner chooses again. A new cover supplies its own price and version. Changing the selection sends no deal update and does not reopen an existing outside sale (#1446).
 
 Dealers record no buy-in (#819), so no screen shows a profit. The [Deal outcomes report](../../mobile/src/redesign/history/DealOutcomes.tsx) has one amount column, "Recorded value", in every outcome bucket (the valuation's recorded price); the admin copy of the screen does the same. The car's outcome line shows the agreed sale price only, and no longer falls back to a historic buy-in. The deal hook ([useVehicleDeal](../../mobile/src/features/vehicle/hooks/useVehicleDeal.ts)) keeps only My Offer and the Deal done toggle: the unused classic Deal Tracking card, its buy-in, recon and sale inputs and its profit PDF download were deleted. The deal reply is `{ok, deal}` and the Home tile's counts carry no profit total.
 
@@ -887,6 +895,10 @@ The desktop Worklist overview still links to Recent activity (`/since`). Receive
 [useListPages](../../mobile/src/redesign/submissions/useListPages.ts) waits 250 ms after typing. The selected timeframe, query, sort, outcome and offset identify one response. Changing filters starts from the first page. [Previous and Next](../../mobile/src/redesign/submissions/VehiclePager.tsx) replace the displayed page on phone, desktop table and grid. This bounds mounted cards and resets scrolling when the page changes. Returning from a detail retains the mounted screen and its position. Changing account or dealership remounts it. Covers given keeps its own pagination.
 
 [History CSV](../../mobile/src/redesign/history/useHistory.ts) starts at offset zero with the same filters and order. The client verifies count, version, continuation and unique IDs before saving. A shifted page requires a fresh export. A sign-in or dealership change cancels delivery. The CSV still uses formula-safe cells and a temporary share file on phones.
+
+## Ownership service hours (#1449, in review)
+
+Vehicle, Give Cover and standalone Reports screens use the server stage. Scheduled work shows the reopening in SAST. The first read runs five seconds after reopening with one retry 30 seconds later if the same opening is still scheduled. Cover and standalone Reports views keep a delivered report accessible while ownership is still pending. The notice gives a processing start time without predicting delivery. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 

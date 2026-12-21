@@ -114,6 +114,7 @@ function SellerReports({ d, onView, onTrustReport }: {
   return (
     <View style={{ gap: 8 }}>
       <Text style={sand}>{[carTitle(sub), sub?.vin].filter(Boolean).join(" · ")}</Text>
+      {d.historyMessage ? <Text style={sand}>{d.historyMessage}</Text> : null}
       {d.hasTrustReport ? (
         <View style={s.trustReportEntry}>
           <TrustReportButton certificate locked={!d.canDownloadCertificate} waiting={d.historyArriving} testID="vin-open-trust-report" onPress={onTrustReport} />

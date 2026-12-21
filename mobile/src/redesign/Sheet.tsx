@@ -181,7 +181,9 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, fullSc
                 </Pressable>
               </View>
               {headerControl}
-              <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: desk ? 12 : 0, paddingTop: desk ? 12 : 8 }}>
+              {/* Move the overlay scrollbar into the phone gutter without narrowing the content. */}
+              <ScrollView style={[s.scroll, !desk && s.phoneScroll]}
+                contentContainerStyle={desk ? s.dialogContent : s.phoneContent}>
                 <SheetFocusContext.Provider value={yieldFocus}>
                   {typeof children === "string" ? <Text style={[body(400), { fontSize: 16, lineHeight: 24, color: C.sand }]}>{children}</Text> : children}
                 </SheetFocusContext.Provider>
@@ -196,7 +198,12 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, fullSc
   );
 }
 
+const indicatorRoom = 12;
 const s = StyleSheet.create({
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  phoneScroll: { marginRight: -indicatorRoom },
+  phoneContent: { paddingTop: 8, paddingRight: indicatorRoom, paddingBottom: 12 },
+  dialogContent: { gap: 12, paddingTop: 12 },
   center: { alignItems: "center", justifyContent: "center" },
   bottom: { justifyContent: "flex-end" },
   inner: { flexShrink: 1, minHeight: 0 },
