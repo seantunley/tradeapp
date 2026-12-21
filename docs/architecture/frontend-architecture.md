@@ -894,6 +894,8 @@ Dealer and admin screens reuse up to 64 explicit date and time formatters by met
 
 On web, Metro resolves app imports of the icon barrel to Ionicons. Import other families through their specific package paths. Home, sign-in, cover and selected NOC deep links start loading screen code while the session resolves.
 
+Web Home loads the admin tiles and their icon set only when rendering the admin panel. Native Home retains a static import. Direct Operations and Backup links start their panel downloads only on NOC-capable displays. Screen focus and role checks still gate data access.
+
 ## Revision history
 
 | Date | Version | Change |

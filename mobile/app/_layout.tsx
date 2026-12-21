@@ -10,6 +10,7 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
+import { supportsNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth } from "@/src/context/AuthContext";
@@ -42,6 +43,15 @@ if (Platform.OS === "web" && typeof window !== "undefined") {
     : path === "/operations" ? import("./operations")
     : path === "/backups" ? import("./backups")
     : null;
+  if (path === "/operations" || path === "/backups") {
+    const browser = window.navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+    if (supportsNocLayout(window.screen?.width || window.innerWidth, window.screen?.height || window.innerHeight,
+      browser?.userAgent, browser?.userAgentData?.mobile)) {
+      const panel = path === "/operations" ? import("@/src/features/operations/OperationsScreen")
+        : import("@/src/features/backups/BackupHost");
+      void panel.catch(() => undefined); // silent-ok: the mounted screen handles import failure
+    }
+  }
   if (route) {
     void route.catch(() => undefined); // silent-ok: normal navigation handles the actual load failure
   }
