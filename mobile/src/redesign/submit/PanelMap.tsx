@@ -7,7 +7,7 @@ import Svg, { Circle, G, Path, Text as SvgText } from "react-native-svg";
 import { Detailing } from "./Detailing";
 import { PanelSuggestion } from "./ReconSuggestions";
 import { ConditionParts } from "./ConditionParts";
-import { type MarkedPanel, isDetail, manualValet, MECHANICAL, WHEELS, OTHER_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
+import { type MarkedPanel, isDetail, isOtherPart, otherParts, manualValet, MECHANICAL, WHEELS, OTHER_MAX, panelDetails, panelError, panelConditions, panelCostTotal, PANELS, photoSlots, photographedParts, statesFor } from "@/src/features/submit/options";
 import type { SubmitVehicleVM } from "@/src/features/submit/useSubmitVehicle";
 import { phoneMotion, liftPanel } from "../phoneMotion";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
@@ -34,6 +34,12 @@ const art = {
 };
 export function viewFor(id?: string | null): ConditionView {
   if (isDetail(id)) return "detailing";
+  if (id && isOtherPart(id)) {
+    if (id.startsWith("interior_")) return "interior";
+    if (id.startsWith("wheels_")) return "wheels";
+    if (id.startsWith("mechanical_")) return "mechanical";
+    return "panels";
+  }
   if (id && WHEELS.includes(id)) return "wheels";
   if (id && Object.prototype.hasOwnProperty.call(MECHANICAL, id)) return "mechanical";
   return id && layout.dashboard[id] ? "dashboard" : id && layout.interior[id] ? "interior" : "panels";
@@ -287,6 +293,7 @@ export function PanelMap({ vm, desk }: { vm: SubmitVehicleVM; desk: boolean }) {
   const navigation = useConditionNavigation(vm.markedPanels);
   const valet = manualValet((vm.reconItems ?? []).map(r => ({ category: r.category, amount_zar: Number(r.amount.replace(/,/g, "")) })));
   return <PanelEditor valet={valet} navigation={navigation} marks={vm.markedPanels} setMarks={vm.setMarkedPanels} desk={desk}
+    removePhoto={vm.removePanelPhoto}
     photoPanels={vm.markedPanels.filter(({ panel }) => pins.includes(panel)).map(({ panel }) => panel)}
     attachment={(panel, name) => <PartPhotos panel={panel} name={name} photos={photos}
       pick={vm.pickPanelPhoto} remove={vm.removePanelPhoto} />} />;
@@ -348,8 +355,9 @@ export function useConditionNavigation(marks: MarkedPanel[], initial?: string) {
   return { view, sel, select, change, collapsed, setCollapsed, listing, setListing };
 }
 
-export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, inSheet = false, navigation, valet }: {
+export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, removePhoto, inSheet = false, navigation, valet }: {
   valet?: number;
+  removePhoto?: (id: string) => void;
   marks: MarkedPanel[]; setMarks: (next: MarkedPanel[]) => void; desk: boolean; inSheet?: boolean;
   attachment?: (panel: string, name: string) => React.ReactNode; photoPanels?: string[];
   navigation: ReturnType<typeof useConditionNavigation>;
@@ -364,12 +372,16 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   const idx = PANELS.findIndex(([id]) => id === sel);
   const name = PANELS[idx]?.[1];
   const cur = marks.find(p => p.panel === sel);
+  const otherItem = isOtherPart(sel);
+  const section = view === "panels" ? "body" : view === "dashboard" ? "interior" : view;
+  const available = section === "detailing" ? undefined : otherParts(section)
+    .find(id => !marks.some(mark => mark.panel === id) && !photoPanels?.includes(id));
   const conditions = panelConditions(cur);
   const [costError, setCostError] = useState<string | null>(null);
   const wheel = view === "wheels";
   const mechanical = view === "mechanical";
   const defaultChecked = mechanical ? conditions.includes(CLEAR) : !conditions.length && !cur?.recon_zar;
-  const position = wheel && sel ? sel.slice(0, sel.lastIndexOf("_")) : null;
+  const position = wheel && sel && !otherItem ? sel.slice(0, sel.lastIndexOf("_")) : null;
   const amount = (kind: string) => marks.find(m => m.panel === position + "_" + kind)?.recon_zar ?? 0;
   const invalid = panelError(marks);
   const conditionLabel = mechanical ? "Condition" : wheel ? (tyre ? "Tyre condition" : "Rim condition") :
@@ -403,7 +415,8 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
   };
   const step = (delta: number) => {
     if (view === "detailing") return;
-    const ids = wheel ? WHEELS : mechanical ? Object.keys(MECHANICAL) : Object.keys(layout[view]);
+    const regular = wheel ? WHEELS : mechanical ? Object.keys(MECHANICAL) : Object.keys(layout[view]);
+    const ids = [...regular, ...marks.filter(m => isOtherPart(m.panel) && viewFor(m.panel) === view).map(m => m.panel)];
     const i = sel ? ids.indexOf(sel) : delta > 0 ? -1 : 0;
     select(ids[(i + delta + ids.length) % ids.length]);
   };
@@ -420,7 +433,8 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
     {view === "detailing" ? <Detailing marks={marks} setMarks={setMarks} valet={valet} attachment={attachment} photoPanels={photoPanels} /> :
     <View style={[s.dmg, stacked && s.dmgPhone]} testID="panel-map">
       <View style={[s.mapColumn, stacked && { width: "100%" }]}>
-        {listing ? <View style={s.parts}>{PANELS.filter(([key]) => viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard"))
+        {listing ? <View style={s.parts}>{PANELS.filter(([key]) => !isOtherPart(key) &&
+          (viewFor(key) === view || (view === "interior" && viewFor(key) === "dashboard")))
           .map(([key, label]) => <Pressable key={key} accessibilityRole="button" testID={"choose-" + key}
             onPress={() => select(key)} style={({ hovered, focused }: any) => [s.part, !desk && s.touch, (hovered || focused) && { borderColor: C.green }]}>
             <Badge marks={marks} panel={key} />
@@ -430,6 +444,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
             selected={sel} onSelect={select} photoPanels={photoPanels} centered={stacked} fill />}
         {!wheel && !mechanical ? <Btn small kind="graphite" label={listing ? "Back to map" : "View parts list"}
           onPress={() => setListing(!listing)} testID="toggle-parts" /> : null}
+        {available ? <Btn kind="graphite" label="Add other item" testID="add-other-part" onPress={() => select(available)} /> : null}
       </View>
       <View style={[s.ed, !stacked && s.wide]}>
         <View style={s.section}>
@@ -450,6 +465,7 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           </Pressable> : null}
         </View>
         {!sel ? <Text style={s.hint}>{prompt}</Text> : <Reveal open={!stacked || !collapsed} style={{ gap: 8 }}>
+          {!otherItem ? <>
           <View style={s.section}>
             <Text style={s.label}>{conditionLabel}</Text>
             <Text style={s.hint}>{tyre ? "Select one" : "Select all that apply"}</Text>
@@ -462,11 +478,17 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
           {tyre && conditions.some(value => value !== "Needs replacing") ? <Text style={s.hint}>
             Previously recorded: {panelDetails(cur ?? {}).join(" · ")}
           </Text> : null}
-          {!tyre && conditions.includes("Other") ? <>
-            <Text style={s.label}>{mechanical ? "Describe other issue" : "Describe other damage"}</Text>
+          </> : null}
+          {otherItem || (!tyre && conditions.includes("Other")) ? <>
+            <Text style={s.label}>{otherItem ? "Item and issue" : mechanical ? "Describe other issue" : "Describe other damage"}</Text>
             <Field value={cur?.other ?? ""} maxLength={OTHER_MAX} testID="panel-other" accessibilityLabel="Other description"
-              placeholder="Required" bad={!cur?.other?.trim()}
-              onChangeText={text => set(conditions, cur?.recon_zar, cur?.microns, text)} />
+              placeholder="Required" bad={!!cur && !cur.other?.trim()}
+              onChangeText={text => set(otherItem ? ["Other"] : conditions, cur?.recon_zar, cur?.microns, text)} />
+            {otherItem && cur ? <Btn small kind="graphite" label="Remove item" testID="remove-other-part" onPress={() => {
+              set([]);
+              if (removePhoto) photoSlots(sel).forEach(removePhoto);
+              step(1);
+            }} /> : null}
           </> : null}
           <View style={s.cost}>
             <View style={s.pair}>
@@ -480,13 +502,13 @@ export function PanelEditor({ marks, setMarks, desk, attachment, photoPanels, in
                       setCostError(sel);
                       return;
                     }
-                    set(conditions, Number(raw));
+                    set(otherItem ? ["Other"] : conditions, Number(raw));
                   }} />
               </View>
             </View>
             {costError === sel ? <Text accessibilityRole="alert" style={s.hint}>Amount unchanged. Enter whole rand up to R 10 000 000.</Text>
               : <Text style={s.hint}>Included in the recon estimate automatically.</Text>}
-            <PanelSuggestion key={sel} panel={sel} />
+            {!otherItem ? <PanelSuggestion key={sel} panel={sel} /> : null}
             {cur?.microns ? <View style={s.section}>
               <Text style={s.hint}>Previous reading · {cur.microns} µm</Text>
               <Btn small kind="graphite" label="Remove reading" onPress={() => set(conditions, cur.recon_zar, null)} />

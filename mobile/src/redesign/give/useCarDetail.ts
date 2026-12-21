@@ -1,4 +1,5 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
+import { ownershipMessage, ownershipWake, scheduleOwnershipWake, type OwnershipSchedule } from "@/src/utils/ownershipSchedule";
 import { useEffect, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
 
@@ -20,11 +21,20 @@ import { useCoverSignal } from "../useCoverSignal";
  */
 export type CoverDraft = { amount: number | null | undefined; edit: (change: (amount: number | null | undefined) => number | null) => void };
 
+function historyState(r: OwnershipSchedule & { history_arriving?: boolean }) {
+  return {
+    historyArriving: r?.history_arriving === true && r.ownership_stage !== "scheduled",
+    historyMessage: ownershipMessage(r, true),
+    processing: r?.ownership_stage === "processing",
+    wakeAt: ownershipWake(r),
+  };
+}
+
 export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft) {
   const key = id ? `${session}#${id}` : null;
   const focused = useIsFocused();
   const acting = useActingDealership();
-  const [data, setData] = useState<{ key: string; generation: number; coverRevision?: number; sub: any; reports: any[]; hasTrustReport: boolean; canDownloadCertificate: boolean; historyArriving: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
+  const [data, setData] = useState<ReturnType<typeof historyState> & { key: string; generation: number; coverRevision?: number; sub: any; reports: any[]; hasTrustReport: boolean; canDownloadCertificate: boolean; mine: any; canPlace: boolean; feedUntil: string | null } | null>(null);
   const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
   const val = draft?.amount === undefined ? loadedAmount : draft.amount;
   const edited = useRef(false);
@@ -51,7 +61,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     apiFetch(`/api/cover/submissions/${id}`, { signal: request.signal })
       .then((r: any) => {
         if (!live || generation !== authGeneration()) return;
-        setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, canDownloadCertificate: r?.can_download_certificate === true, historyArriving: r?.history_arriving === true, mine: r?.my_cover ?? null,
+        setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, canDownloadCertificate: r?.can_download_certificate === true, ...historyState(r), mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
         edited.current = false;
         setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
@@ -60,36 +70,45 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     return () => { live = false; request.abort(); };
   }, [id, key, attempt]);
 
-  // While the Trust Report is held (#838), ask only "still arriving?" every 30 s on the focused page and lift the hold
-  // in place: the dealer's draft cover and the rest of the detail stay as they are (#839 review). The server's answer
-  // turns false at the latest 30 minutes after ordering, which ends the loop.
-  const heldKey = data?.historyArriving && data.key === key ? key : null;
+  // Only read history status, preserving the draft cover. Scheduled orders wake once at reopening.
+  const wakeAt = data?.wakeAt ?? null;
+  const heldKey = data?.key === key && (data.historyArriving || data.processing || wakeAt !== null) ? key : null;
   useEffect(() => {
     if (!heldKey || !id || !focused) return;
     const generation = authGeneration();
     // Bounded (#839 re-review): stop on a terminal answer (403/404: not ours to see, or off the feed), after 5
-    // failures in a row, or after 65 checks (~32 minutes, past the server's 30-minute release).
+    // failures in a row, or after 65 checks (~32 minutes).
+    let timer: ReturnType<typeof setInterval> | undefined;
     let checks = 0;
     let failures = 0;
     const request = new AbortController();
     let pending = false;
-    const timer = setInterval(() => {
+    let cancelWake: (() => void) | undefined;
+    const check = () => {
       if (++checks > 65) return clearInterval(timer);
       if (pending) return;
       pending = true;
       apiFetch(`/api/cover/submissions/${id}/history-arriving`, { signal: request.signal })
         .then((r: any) => {
           failures = 0;
-          if (request.signal.aborted || r?.history_arriving !== false || generation !== authGeneration()) return;
-          setData((d) => (d && d.key === heldKey ? { ...d, historyArriving: false } : d));
+          if (request.signal.aborted || typeof r?.history_arriving !== "boolean" || generation !== authGeneration()) return;
+          setData((d) => (d && d.key === heldKey ? { ...d, ...historyState(r) } : d));
         })
         .catch((e: any) => {
-          if (e?.status === 403 || e?.status === 404 || ++failures >= 5) clearInterval(timer);
+          if (e?.status === 403 || e?.status === 404 || ++failures >= 5) {
+            cancelWake?.();
+            clearInterval(timer);
+          }
         })
         .finally(() => { pending = false; });
-    }, 30_000);
+    };
+    if (wakeAt !== null) {
+      cancelWake = scheduleOwnershipWake(wakeAt, check);
+      return () => { cancelWake?.(); request.abort(); };
+    }
+    timer = setInterval(check, 30_000);
     return () => { clearInterval(timer); request.abort(); };
-  }, [heldKey, id, focused]);
+  }, [heldKey, id, focused, wakeAt]);
 
   const error = failed && failed.key === key ? failed.message : null;
   const errorStatus = error ? failed?.status ?? null : null;
@@ -161,7 +180,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   };
 
   return {
-    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, canDownloadCertificate: current?.canDownloadCertificate ?? false, historyArriving: current?.historyArriving ?? false, mine: current?.mine ?? null,
+    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, canDownloadCertificate: current?.canDownloadCertificate ?? false, historyMessage: current?.historyMessage ?? null, historyArriving: current?.historyArriving ?? false, mine: current?.mine ?? null,
     canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)

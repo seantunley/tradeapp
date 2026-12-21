@@ -12,7 +12,7 @@ import re
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import PageBreak, Paragraph, Spacer
 
-from core.pdf_support import _fmt_zar
+from core.pdf_support import _fmt_zar, _ownership_pending
 from services.cartrust_ownership import (
     HIDDEN, SHORTENED, _PERSON_COLUMN, cell, has_fact, is_person_section, is_vehicle_label, label_kind, person_text,
 )
@@ -71,11 +71,20 @@ def add_ownership_history(ctx: PdfContext) -> None:
 
     # The per-owner timeline captured from NaTIS, in our own layout: no vendor page, no vendor branding.
     kct_report = (sub.get("reports") or {}).get("kredo_cartrust") or {}
+    if not kct_report:
+        return
     from services.cartrust_store import open_summary
     ownership_summary = open_summary(kct_report.get("ownership_summary")) or {}  # stored sealed (#466)
     timeline = ownership_summary.get("timeline") if isinstance(ownership_summary, dict) else None
+    # A saved copy is a snapshot. Keep the wording valid across closing and reopening
+    # without caching a countdown or treating title holders as a final owner count.
+    pending = _ownership_pending(sub)
+    if pending:
+        story.append(section("OWNERSHIP HISTORY"))
+        story.append(Paragraph(
+            "<b>Ownership history pending.</b> Open the report again once the ownership check is complete.", body))
     if not (isinstance(timeline, list) and timeline):
-        if not kct_report:
+        if pending:
             return
         status = kct_report.get("ownership_status")
         if status == "populated":
@@ -113,21 +122,22 @@ def add_ownership_history(ctx: PdfContext) -> None:
         ])
     if not rows:
         return
-    # The count sits in the heading: under the table, it could land alone on the next page.
-    # Owners only: title holders are listed, never counted (#1087); a stored zero stays zero.
-    owners = sum(1 for e in timeline if isinstance(e, dict) and e.get("role") != "title_holder")
-    try:
-        count = max(0, int(ownership_summary["count"]))
-    except (KeyError, TypeError, ValueError):
-        count = owners
-    prefix = "At least " if ownership_summary.get("complete") is False else ""
-    meta_bits = [f"{prefix}{count} owner{'s' if count != 1 else ''} on record"]
-    if ownership_summary.get("complete") is False:
-        meta_bits.append("available entries; history may be incomplete")
-    last_change = str(ownership_summary.get("last_change") or "")
-    if _ISO_DATE.match(last_change):
-        meta_bits.append(f"last change {fmt_date(last_change)}")
-    story.append(section("OWNERSHIP HISTORY", note=" · ".join(meta_bits)))
+    if not pending:
+        # The count sits in the heading: under the table, it could land alone on the next page.
+        # Owners only: title holders are listed, never counted (#1087); a stored zero stays zero.
+        owners = sum(1 for e in timeline if isinstance(e, dict) and e.get("role") != "title_holder")
+        try:
+            count = max(0, int(ownership_summary["count"]))
+        except (KeyError, TypeError, ValueError):
+            count = owners
+        prefix = "At least " if ownership_summary.get("complete") is False else ""
+        meta_bits = [f"{prefix}{count} owner{'s' if count != 1 else ''} on record"]
+        if ownership_summary.get("complete") is False:
+            meta_bits.append("available entries; history may be incomplete")
+        last_change = str(ownership_summary.get("last_change") or "")
+        if _ISO_DATE.match(last_change):
+            meta_bits.append(f"last change {fmt_date(last_change)}")
+        story.append(section("OWNERSHIP HISTORY", note=" · ".join(meta_bits)))
     story.append(data_table(["#", "Name", "Status", "Type", "Date"], rows,
                             [10, CONTENT_W_MM - 10 - 26 - 28 - 28, 26, 28, 28], right=(4,)))
     if len(timeline) > MAX_OWNERS:

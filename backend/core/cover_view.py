@@ -425,16 +425,16 @@ def ownership_report_view(report: Any) -> Optional[dict]:
     history is stored sealed (#466) and opened here."""
     if not isinstance(report, dict):
         return None
-    from services.cartrust_ownership import history_arriving, submission_report_arriving
+    from services.cartrust_ownership import history_arriving, submission_report_arriving, ownership_progress
     from services.cartrust_store import open_summary
     args = (report.get("status"), report.get("ordered_at"), report.get("ownership_status"))
     hold = report.get("hold")
     if submission_report_arriving(*args, hold=hold):
-        return _OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")})
+        return {**_OWNERSHIP_REPORT({"status": "pending", "ordered_at": report.get("ordered_at")}), **ownership_progress(report)}
     view = {**report, "ownership_summary": open_summary(report.get("ownership_summary"))}
     if report.get("status") == "completed" and history_arriving(*args, hold=hold):
         view["ownership_status"] = "pending"
-    return _OWNERSHIP_REPORT(view)
+    return {**_OWNERSHIP_REPORT(view), **ownership_progress(report)}
 
 
 # The Service History report (#431): each part's title and its sections of label and value rows. Never the
@@ -547,11 +547,10 @@ def vin_order_view(row: Any) -> Any:
     failed = failed_message(row)
     out = _VIN_ORDER(row) or {}
     out["result_data"] = view(row.get("result_data")) if view else None
-    from services.cartrust_ownership import history_arriving
-    if row.get("report_type") == "kredo_cartrust" and history_arriving(
-            row.get("status"), row.get("ordered_at"),
-            (row.get("result_data") or {}).get("ownership_status")):
-        out.update(status="pending", result_data=None)  # still arriving (#838)
+    from services.vin_ownership import progress
+    out.update(progress(row))
+    if row.get("status") != "completed" and out.get("ownership_stage") in ("scheduled", "processing"):
+        out.update(status="pending", result_data=None)
     if failed:
         out["error"] = failed
     return out

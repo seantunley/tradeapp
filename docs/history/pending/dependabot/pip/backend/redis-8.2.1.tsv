@@ -1,0 +1,2 @@
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | Redis client update (#1429, #1441): redis 8.2.1, async-timeout removed; check live covers after deployment. |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | Redis client update (#1429, #1441): which Redis-backed tests cover the new client. |

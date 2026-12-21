@@ -121,7 +121,12 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       const endpoint = resubmitFromId
         ? `/api/submissions/${encodeURIComponent(resubmitFromId)}/resubmit${confirmCovers ? `?confirm_covers=${encodeURIComponent(confirmCovers)}` : ""}`
         : "/api/submissions";
+      if (prev.recordingIds?.length) await prev.writer.settled();
       const payload = {
+          ...(prev.recordingIds?.length ? {
+            inspection_recording_ids: prev.recordingIds,
+            inspection_recording_draft_id: prev.writer.snapshot()?.id ?? loadedDraftId ?? undefined,
+          } : {}),
           make, fuel_type: fuelType, year_of_production: yearOfProduction, transmission,
           model, derivative, year_registered: yearRegistered,
           // Free-text / classic-vehicle path. Sending this flag tells

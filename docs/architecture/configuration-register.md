@@ -427,7 +427,7 @@ The [publisher](../../infrastructure/cloudflare/web/publish.mjs) uses the existi
 
 The card projection requires no new setting. LIVE_LISTINGS_ENABLED still controls external searches. MARKET_LISTINGS_STORE only permits remembering a search when the existing eligibility and ownership checks also succeed. A card can overlap this write with its read. The route waits for both before returning. Turning storage off removes that branch entirely.
 
-#1114 adds one setting, `KREDO_AUTO_REORDER_PER_HOUR` (default 20, listed in `backend/.env.example`). It is the most automatic ownership re-orders the platform places in a rolling hour. The count is kept in the database (one `operations_settings` row, `kredo-auto-reorder-quota`, changed under a lock in the same transaction that moves the re-order to dispatching, so the slot is reserved only when a paid send actually goes, and the off switch is read again then), so it holds across restarts and replicas. 0, or a value that isn't a number, switches the re-order off. Changing it in Railway restarts the server but needs no code deploy. When the limit is reached, the rest are released without a re-order and staff get one alert an hour. `NOT_INCLUDED_WAIT` (a code constant beside `HISTORY_WAIT` in `services/cartrust_ownership.py`) is 15 minutes. It is how long a delivered ownership report whose document has no ownership section is held from its delivery before the re-order, and again from the re-order. Neither wait runs past `HISTORY_WAIT` (90 minutes) from the original order. Both waits are owner decisions (#838, #1114), so they are constants, not settings.
+#1114 adds one setting, `KREDO_AUTO_REORDER_PER_HOUR` (default 20, listed in `backend/.env.example`). It is the most automatic ownership re-orders the platform places in a rolling hour. The count is kept in the database (one `operations_settings` row, `kredo-auto-reorder-quota`, changed under a lock in the same transaction that moves the re-order to dispatching, so the slot is reserved only when a paid send actually goes, and the off switch is read again then), so it holds across restarts and replicas. 0, or a value that isn't a number, switches the re-order off. Changing it in Railway restarts the server but needs no code deploy. When the limit is reached, the rest are released without a re-order and staff get one alert an hour. `NOT_INCLUDED_WAIT` (a code constant beside `HISTORY_WAIT` in `services/cartrust_ownership.py`) is 15 minutes. It is how long a delivered ownership report whose document has no ownership section is held from its delivery before the re-order, and again from the re-order. A wait that would reach closing starts again after reopening. Standalone VIN reports use `HISTORY_WAIT` (30 minutes). Both waits are owner decisions (#838, #1114), so they are constants, not settings.
 
 ### expo-router sitemap off (#415)
 
@@ -483,6 +483,10 @@ Market searches now treat a matching three-digit model number ("E 220d", "320i")
 ## Market thumbnail rollout (#1331)
 
 Update the API and market worker together. No switch, migration or cache flush is needed. Older results lack thumbnail links until a successful refresh replaces them. Redis results expire after 30 minutes and saved comparisons stop serving after six hours. Reopen a freshly fetched detailed comparison to verify the image. Rolling back either reader or writer can restore the placeholder.
+
+## Ownership service hours (#1449, in review)
+
+The `ownership-service-calendar` setting in `operations_settings` defaults to Monday through Friday 08:00–17:00 and Saturday 08:00–13:00 SAST. Sunday starts closed. Operators can close individual dates and set each weekly window to closed or at least 30 minutes. Keep at least one weekly window open. Changes are revisioned and audited. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 
@@ -574,13 +578,17 @@ Both options default to off and apply only to the enabled development Backup NOC
 
 The action principal needs no direct ECS, database, vault or key administration grants. The [offline procedure](../modules/development-recovery.md) uses separate verified connections and keeps the owner login outside the application.
 
-## Development inspection assistance · #1350 (PR #1349 in review)
+## Inspection audio settings (#1450)
 
-`OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses inspection requests outside development even if the variable exists. The admin Cockpit reports presence only, not validity or model entitlement. Unset the value and redeploy the development service to disable the provider beta; the local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
+Recording uploads share the development inspection gate. `PHOTO_UPLOAD_HOURS` controls how long an unclaimed recording remains valid (default 24 hours). Saved draft and vehicle recordings follow their parent media lifecycle. Removing the provider secret disables new capture without revoking authorised playback of stored clips. The service uses fixed limits of 16 MiB per clip and two simultaneous recording reads or uploads per worker. No new credential is needed.
+
+## Development inspection assistance (#1350)
+
+`OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses provider requests and new recording uploads outside development even if the variable exists. The admin Cockpit reports presence only. Unset the value and redeploy the development service to disable the provider beta. The local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
 
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.
 
 
 ### Ownership verification and dealer control settings (#1370, #1381)
-The ownership hold ceiling is a code-level 30-minute limit, not a new environment setting. Local verification retries back off 1, 2, 4 and 8 minutes, bounded by that ceiling. Existing automatic re-order quota configuration remains unchanged. The dealer control palette is defined in `mobile/src/redesign/tokens.ts` (`CONTROL`); no runtime setting or NOC palette changes are required.
+Legacy ownership holds retain their 30-minute ceiling. New holds use the service calendar and a stored deadline per phase (#1449). Local verification retries back off 1, 2, 4 and 8 minutes within that deadline. Existing automatic re-order quota configuration remains unchanged. The dealer control palette is defined in `mobile/src/redesign/tokens.ts` (`CONTROL`); no runtime setting or NOC palette changes are required.

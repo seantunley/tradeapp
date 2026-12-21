@@ -17,6 +17,8 @@ export function useSubmitFields() {
   // Bumped whenever the form is replaced wholesale (reset, a draft or re-submit loaded, a disc applied): work started
   // on the old form (the redesigned Submit's catalogue checks, #239) sees the change and drops its result.
   const formEpoch = useRef(0);
+  const [recordingIds, setRecordingIds] = useState<string[]>([]);
+  // A disc scan or manual catalogue change invalidates lookups, not the inspection.
   const bumpForm = useCallback(() => { formEpoch.current += 1; }, []);
   const colors = useThemeColors();
   const styles = useMemo(() => makeStyles(colors), [colors]);
@@ -169,7 +171,8 @@ export function useSubmitFields() {
    * is fresh for the next vehicle).
    */
   const resetAll = useCallback(() => {
-    formEpoch.current += 1;
+    bumpForm();
+    setRecordingIds([]);
     setMake(null);
     setFuelType(null);
     setYearOfProduction(null);
@@ -210,7 +213,7 @@ export function useSubmitFields() {
     setVariantYearRange(null);
     setError(null);
     clearDraft();
-  }, [clearDraft]);
+  }, [clearDraft, bumpForm]);
   /** Collect current form state into a plain object for draft persistence. */
   const collectDraftPayload = useCallback(() => ({
     make_name: make,
@@ -252,11 +255,14 @@ export function useSubmitFields() {
     extras_fitted: extrasFitted,
     extras_other: extrasOther,
     marked_panels: markedPanels,
+    ...(recordingIds.length ? { inspection_recording_ids: recordingIds } : {}),
     panel_photos: photosOfMarkedPanels(panelPhotos, markedPanels),
-  }), [make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, licenseDiskInfo, licenseDiskPhoto, manualLicenseNumber, manualEntry, unseen, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
+  }), [recordingIds, make, fuelType, yearOfProduction, transmission, model, derivative, yearRegistered, licenseDisk, licenseDiskInfo, licenseDiskPhoto, manualLicenseNumber, manualEntry, unseen, colour, vin, engineNo, mechanicalRating, cosmeticRating, interiorRating, historyRating, serviceHistory, lastServiceDate, lastServiceMileage, photos, mileage, paintEvidence, paintQuality, accidentDamage, accidentTypes, reconItems, factoryWarrantyStatus, maintenancePlanStatus, servicePlanStatus, bodyType, overallCondition, feedDays, extrasFitted, extrasOther, markedPanels, panelPhotos]);
 
   return {
     formEpoch,
+    recordingIds,
+    setRecordingIds,
     bumpForm,
     colors,
     styles,

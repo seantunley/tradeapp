@@ -168,3 +168,12 @@ Give Cover filters, sorting and saved searches use the shared mint selected and 
 ### Private TradeApp Cover Certificate (#1379)
 
 The Give Cover detail returns `can_download_certificate` from the server using the current cover record. A stored Trust Report badge is not an authorisation to download. The report shortcut opens the VIN list rather than auto-downloading a certificate.
+
+## Ownership service hours (#1449, in review)
+
+The detail and lightweight status routes apply existing cover access checks before returning the ownership stage and service times. The feed can keep its ranking and saved filters while an open detail waits for the scheduled restart. Opening a vehicle alone does not subscribe a dealer to ownership alerts. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Revision history
+
+| Date | Change |
+| --- | --- |

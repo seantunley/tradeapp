@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, requestsPhoto, validateInspectionResult, mergeReviewedInspectionMarks, readInspectionCues, parseInspectionCue, updateSpokenFindings, inspectionResumeContext, emptyInspectionCoverage } from "../src/features/submit/guidedInspection";
+import { appendNewInspectionMarks, nextRequiredPhoto, validateInspectionMarks, PHOTO_GUIDANCE, formatInspectionConversation, INSPECTION_STAGES, validateInspectionResult, mergeReviewedInspectionMarks, readInspectionCues, parseInspectionCue, updateSpokenFindings, inspectionResumeContext, emptyInspectionCoverage } from "../src/features/submit/guidedInspection";
 import { PHOTO_ORDER } from "../src/features/submit/options";
 
 describe("guided inspection", () => {
@@ -26,6 +26,7 @@ describe("guided inspection", () => {
     [{ panel: "engine", state: "Dents" }],
     [{ panel: "engine", state: "Oil leak", recon_zar: -5 }],
     [{ panel: "engine", state: "Other" }],
+    [{ panel: "engine", state: "No issues found" }],
     [{ panel: "engine", state: "No issues found", additional_states: ["Oil leak"] }],
     [{ panel: "engine", state: "Oil leak", tread_mm: 4 }],
     [{ panel: "engine", state: "Oil leak" }, { panel: "engine", state: "Smoke" }],
@@ -52,13 +53,13 @@ it("maps confirmed scratches and detailing to the real form, preserving notes", 
   expect(result.marks[1].note).toBe("Full clean");
   expect(result.unresolved).toEqual(["Which bumper?"]);
 });
-it("only recognizes an explicit request for the current required view", () => {
-  expect(requestsPhoto("Please take the front quarter photo.", "front_quarter")).toBe(true);
-  expect(requestsPhoto("Please take the front quarter photo.", "front")).toBe(false);
-  expect(requestsPhoto("Please take the driver's side photo.", "driver_side")).toBe(true);
-  expect(requestsPhoto("Please take the driver’s side photo.", "driver_side")).toBe(true);
-  expect(requestsPhoto("Please take the passenger’s side photo.", "passenger_side")).toBe(true);
-  expect(requestsPhoto("The rear photo looks nice.", "rear")).toBe(false);
+it("keeps photo guidance out of Ava and finishes only on the complete closing acknowledgement", () => {
+  expect(INSPECTION_STAGES.map(s => s.title)).toEqual(["Bodywork", "Interior", "Tyres & rims", "Mechanical", "Detailing"]);
+  const pending = readInspectionCues("", "Inspection fin");
+  expect(pending.cues).toEqual([]);
+  expect(readInspectionCues(pending.tail, "ished.").cues).toEqual([{ kind: "finish" }]);
+  expect(readInspectionCues("", "Inspection finished? Was the inspection finished? Ready for your review.").cues).toEqual([]);
+  expect(parseInspectionCue("Let's look at photos next.")).toBeNull();
 });
 
 it("adds compatible spoken damage to an existing marked panel and preserves manual costs", () => {
@@ -72,14 +73,14 @@ it("adds compatible spoken damage to an existing marked panel and preserves manu
   expect(conflicting.conflicts).toEqual(["left_front_door"]);
 });
 
-it("recognizes complete natural navigation and damage cues, never partial text", () => {
+it("recognizes complete natural navigation cues, never partial text", () => {
   const first = readInspectionCues("", "Moving to Inte");
   expect(first.cues).toEqual([]);
   expect(readInspectionCues(first.tail, "rior. Reviewed Interior.").cues).toEqual([
     { kind: "stage", stage: 1 }, { kind: "coverage", stage: 1, outcome: "reviewed" },
   ]);
   expect(parseInspectionCue("Skipping Tyres and rims for now.")).toEqual({ kind: "coverage", stage: 2, outcome: "skipped" });
-  expect(parseInspectionCue("Would you like a damage photo of the left rear door?")).toEqual({ kind: "damage", panel: "left_rear_door" });
+  expect(parseInspectionCue("Would you like a damage photo of the left rear door?")).toBeNull();
   expect(parseInspectionCue("Would you like a damage photo of the door?")).toBeNull();
 });
 it("keeps provisional amounts per part and replaces corrected cost rather than doubling it", () => {
@@ -94,7 +95,8 @@ it("keeps provisional amounts per part and replaces corrected cost rather than d
   expect(updateSpokenFindings(result, { kind: "withdraw", panel: "left_front_door" })).toEqual([]);
 });
 it("seeds a replacement session with speaker-separated in-form history and coverage", () => {
-  const context = inspectionResumeContext("Dealer: Scratch on the bonnet.\nGuide: Noted: bonnet, scratches.", 1, emptyInspectionCoverage(), "front_quarter");
+  const context = inspectionResumeContext("Dealer: Scratch on the bonnet.\nGuide: Noted: bonnet, scratches.", 1, emptyInspectionCoverage());
+  expect(context.next_photo).toBeNull();
   expect(context.history).toEqual([{ role: "user", text: "Scratch on the bonnet." }, { role: "assistant", text: "Noted: bonnet, scratches." }]);
   expect(context.stage).toBe(1);
 });
@@ -110,7 +112,21 @@ it("accepts conversational guided transitions and confirmations without mechanic
   expect(parseInspectionCue("I'll remove the left front door finding.")).toEqual({ kind: "withdraw", panel: "left_front_door" });
 });
 
-it("recognizes natural guided photo requests", () => {
-  expect(requestsPhoto("Let's take the front quarter photo.", "front_quarter")).toBe(true);
-  expect(requestsPhoto("Could you take the driver's side photo?", "driver_side")).toBe(true);
+it("fills unoccupied Other slots across dictations, avoiding photos and never doubling a repeated cost", () => {
+  const prior = [{ panel: "body_other", state: "Other", other: "Front badge missing", recon_zar: 1000, microns: null }];
+  const additions = [
+    { panel: "body_other", state: "Other", other: "Aerial broken", recon_zar: 350 },
+    { panel: "body_other_2", state: "Other", other: "front badge missing", recon_zar: 1000 },
+    { panel: "mechanical_other", state: "Other", other: "Major service requested" },
+    { panel: "boot", state: "Other", other: "Badge missing", recon_zar: 1000 },
+  ];
+  const photos = { body_other_2__2: "retained" };
+  const result = mergeReviewedInspectionMarks(prior, additions, photos);
+  expect(result.marks[0]).toEqual(prior[0]);
+  expect(result.marks[1]).toMatchObject({ panel: "body_other_3", other: "Aerial broken", recon_zar: 350 });
+  expect(result.marks[2].recon_zar).toBeUndefined();
+  expect(result.marks[3]).toMatchObject({ panel: "boot", other: "Badge missing", recon_zar: 1000 });
+  expect(result.conflicts).toEqual([]);
+  expect(mergeReviewedInspectionMarks(result.marks, additions, photos).marks).toEqual(result.marks);
+  expect(mergeReviewedInspectionMarks(prior, [{ ...prior[0], recon_zar: 750 }]).conflicts).toEqual(["body_other"]);
 });

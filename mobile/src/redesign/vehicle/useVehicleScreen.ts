@@ -80,12 +80,15 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
     });
     if (sub.vin && sub.vin.trim() && sub.vin.toUpperCase() !== "TBC") {
       const ct = v.cartrust;
+      const delivered = ct?.status === "completed";
+      const scheduled = ct?.ownership_stage === "scheduled";
+      const outstanding = scheduled || ct?.ownership_stage === "processing" || ct?.status === "pending";
       rows.push({
         key: "kredo_cartrust", badge: "OWN", title: "Ownership report", sub: ownershipNote(ct) ?? SUB.kredo_cartrust,
-        ready: ct?.status === "completed",
-        cta: ct?.status === "completed" ? "View" : ct?.status === "pending" ? "Ordered" : "Order",
-        disabled: ct?.status === "pending" || v.cartrustArriving || v.cartrustLoading,
-        onPress: ct?.status === "completed" ? gate(() => setOwnershipOpen(true))
+        ready: delivered,
+        cta: delivered ? "View" : scheduled ? "Scheduled" : outstanding ? "Ordered" : "Order",
+        disabled: !delivered && (outstanding || v.cartrustArriving || v.cartrustLoading),
+        onPress: delivered ? gate(() => setOwnershipOpen(true))
           : gate(() => v.setConfirmReport({ type: "kredo_cartrust", name: v.REPORT_CATALOG.kredo_cartrust.name })),
       });
     }

@@ -21,6 +21,11 @@ describe("VIN reports search", () => {
 });
 
 describe("VIN reports status tags", () => {
+  it("distinguishes a scheduled order from an available report awaiting ownership", () => {
+    const order = { id: "b", ownership_stage: "scheduled" as const };
+    expect(statusOf({ ...order, status: "pending" }).label).toBe("Scheduled");
+    expect(statusOf({ ...order, status: "completed" }).label).toBe("Ready");
+  });
   it("Ready in green, Processing dim, a failure in red", () => {
     expect(statusOf({ id: "a", status: "completed" })).toEqual({ label: "Ready", tone: "green" });
     expect(statusOf({ id: "a", status: "pending" })).toEqual({ label: "Processing", tone: "dim" });

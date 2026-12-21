@@ -28,7 +28,7 @@ jest.mock("@/src/utils/photoUploads", () => ({
 // eslint-disable-next-line import/first
 import { apiFetch } from "@/src/api";
 // eslint-disable-next-line import/first
-import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
+import { extrasText, DETAILING, isDetail, type MarkedPanel, MECHANICAL, WHEELS, PANELS, OTHER_PARTS, panelCosts, panelError, statesFor, panelsText, photosOfMarkedPanels } from "@/src/features/submit/options";
 // eslint-disable-next-line import/first
 import { InteractivePanelDiagram, PanelDiagram, PanelMap, PartPhotos, PANEL_GEOMETRY, viewFor } from "@/src/redesign/submit/PanelMap";
 // eslint-disable-next-line import/first
@@ -51,7 +51,8 @@ function Harness({ children, initialMarks = [] }: { children: (vm: any) => React
 
 describe("Body panels", () => {
   it("keeps every outline inside a distinct touch target on its own view", () => {
-    expect([...Object.keys(PANEL_GEOMETRY), ...WHEELS, ...Object.keys(MECHANICAL), ...Object.keys(DETAILING)]).toEqual(PANELS.map(([id]) => id));
+    expect([...Object.keys(PANEL_GEOMETRY), ...WHEELS, ...Object.keys(MECHANICAL), ...Object.keys(DETAILING),
+      ...Object.keys(OTHER_PARTS)]).toEqual(PANELS.map(([id]) => id));
     for (const [id] of PANELS) expect(statesFor(id)).toContain(isDetail(id) && id !== "detail_other" ? "Required" : "Other");
     const shapes = Object.entries(PANEL_GEOMETRY);
     for (const [id, { d, hit: [x, y, w, h], label }] of shapes) {
@@ -95,6 +96,38 @@ describe("Body panels", () => {
     await fireEvent.press(screen.getByTestId("pstate-No damage"));
     expect(screen.getByTestId("condition-Exterior").props.accessibilityLabel).toBe("Exterior, 1 marked");
     expect(last.markedPanels).toEqual([{ panel: "left_front_door", state: null, microns: null, recon_zar: 2350 }]);
+  });
+
+  it("keeps other findings editable in their own sections without moving costs or photos between them", async () => {
+    const marks = [
+      { panel: "body_other", state: "Other", other: "Badge missing", recon_zar: 1000, microns: null },
+      { panel: "mechanical_other", state: "Other", other: "Major service", microns: null },
+    ];
+    await render(<Harness initialMarks={marks}>{vm => <PanelMap vm={vm} desk={false} />}</Harness>);
+    const press = (id: string) => fireEvent.press(screen.getByTestId(id));
+    const type = (id: string, text: string) => fireEvent.changeText(screen.getByTestId(id), text);
+    expect(viewFor("interior_other_2")).toBe("interior");
+    expect(viewFor("wheels_other_12")).toBe("wheels");
+    await press("panel-row-mechanical_other");
+    expect(screen.getByTestId("condition-Mechanical").props.accessibilityState.selected).toBe(true);
+    await type("panel-cost", "2250");
+    await press("panel-row-body_other");
+    await press("add-panel-photo");
+    await press("add-other-part");
+    await type("panel-other", "Aerial broken");
+    await type("panel-cost", "450");
+    expect(panelCosts(last.markedPanels)).toEqual([
+      { panel: "body_other", name: "Badge missing", amount: 1000 },
+      { panel: "body_other_2", name: "Aerial broken", amount: 450 },
+      { panel: "mechanical_other", name: "Major service", amount: 2250 },
+    ]);
+    await press("panel-row-body_other");
+    await press("remove-other-part");
+    expect(last.panelPhotos).toEqual({});
+    expect(last.markedPanels.map((mark: MarkedPanel) => mark.panel)).toEqual(["body_other_2", "mechanical_other"]);
+    await press("panel-row-body_other_2");
+    await type("panel-other", "");
+    expect(panelError(last.markedPanels)).toContain("description");
   });
 
   it("prices separate lamps, seat and steering wheel and preserves them between views", async () => {

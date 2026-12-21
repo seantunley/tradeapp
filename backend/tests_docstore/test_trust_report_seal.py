@@ -403,11 +403,13 @@ def test_panel_other_redacts_contacts_before_wrapping_and_reuses_layout(no_certi
         {"panel": "bonnet", "state": "Other", "other": "Loose latch test@example.com"},
         {"panel": "left_front_rim", "state": "Other", "other": "Missing cap 082 123 4567"},
         {"panel": "engine", "state": "Misfire", "additional_states": ["Other"], "other": "Check loom 0012345678901"},
+        {"panel": "body_other_2", "state": "Other", "other": "Badge missing 082 123 4567"},
     ]
     _layout.cache_clear()
     text = _text(asyncio.run(_build({**SUB, "unseen": False, "marked_panels": marks})))
     assert _layout.cache_info().misses == 1
-    for description in ("Loose latch", "Missing cap", "Check loom"):
+    assert "OTHER FINDINGS" in text
+    for description in ("Loose latch", "Missing cap", "Check loom", "Badge missing"):
         assert description + " [hidden]" in text
     assert "test@example.com" not in text and "082 123 4567" not in text and "0012345678901" not in text
     assert marks[0]["other"] == "Loose latch test@example.com"
