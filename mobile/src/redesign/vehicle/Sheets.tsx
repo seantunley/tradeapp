@@ -96,15 +96,21 @@ export function ReportSheet({ report, car, vin, onClose, onOpenPdf }: {
 export function OwnershipHistorySheet({ report, car, vin, onClose }: {
   report: CartrustReport | null; car: string; vin?: string | null; onClose: () => void;
 }) {
+  const desk = useDesk();
   const { blocks, notes } = reportLines({ report_type: CARTRUST, result_data: report });
   return (
     <Sheet open onClose={onClose} title="Ownership history" testID="ownership-history-sheet" accent={C.sky} icon="vinReports"
       actions={<Btn block label="Close" onPress={onClose} testID="close-ownership-history" />}>
       <View style={{ gap: 12 }}>
-        <Text style={sand}>{[car, vin].filter(Boolean).join(" · ")}</Text>
+        <Text style={sand}>{[car, vin].filter(Boolean).join(desk ? " · " : "\n")}</Text>
         {blocks.map((block, i) => (
-          <Rows key={i}>{block.rows.map(([label, value], j) => (
+          <Rows key={i}>{block.rows.map(([label, value], j) => desk ? (
             <Row key={j} label={label} value={<Text style={reportStyles.reportRowValue}>{value}</Text>} />
+          ) : (
+            <View key={j} style={s.historyEntry}>
+              <Text style={sand}>{label}</Text>
+              <Text style={[reportStyles.reportRowValue, s.historyValue]}>{value}</Text>
+            </View>
           ))}</Rows>
         ))}
         {notes.map(note => <Text key={note} style={sand}>{note}</Text>)}
@@ -223,6 +229,8 @@ export const listingsStyles = (wide: boolean): ListingsStyles => {
 };
 
 const s = StyleSheet.create({
+  historyEntry: { gap: 4, paddingVertical: 10, minWidth: 0 },
+  historyValue: { textAlign: "left", fontSize: 16, lineHeight: 23 },
   pgrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   fig: { gap: 6 },
   pic: { aspectRatio: 4 / 3, borderRadius: 10, overflow: "hidden", backgroundColor: C.slate },

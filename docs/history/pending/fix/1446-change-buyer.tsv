@@ -1,1 +1,1 @@
-docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Restore buyer selection from an unsaved outside sale and keep Change inside the phone sheet (#1446). |
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Restore buyer selection from an unsaved outside sale and keep Change inside the phone sheet (#1446). Keep phone ownership values clear of the scrollbar (#1448). |

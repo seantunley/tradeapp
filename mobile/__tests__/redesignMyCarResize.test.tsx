@@ -231,6 +231,7 @@ it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("
       timeline: [
         { kind: "current", name: "N. Dlamini", date_iso: "2025-09-11", email: "private@example.test" },
         { kind: "previous", name: "T. Jacobs", date_iso: "2023-04-05" },
+        { kind: "previous", role: "title_holder", name: "Example Vehicle Distributors (Pty) Ltd", date_iso: "2022-04-22" },
         { kind: "previous", date_iso: "2022-03-01" },
       ] }, finance: "Private finance details", pdf_url: "https://example.test/report.pdf" },
   };
@@ -244,6 +245,9 @@ it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("
   expect(history.getByText("N. Dlamini · 11 Sep 2025")).toBeTruthy();
   expect(history.getByText("T. Jacobs · 5 Apr 2023")).toBeTruthy();
   expect(history.getByText("1 Mar 2022")).toBeTruthy();
+  const holder = history.getByText("Example Vehicle Distributors (Pty) Ltd · 22 Apr 2022");
+  expect(holder).toHaveStyle({ textAlign: desk ? "right" : "left" });
+  expect(holder.props.numberOfLines).toBeUndefined();
   expect(history.queryByText(/PDF|finance|private@example/)).toBeNull();
   expect(openCartrust).not.toHaveBeenCalled();
 

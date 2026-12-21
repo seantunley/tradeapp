@@ -446,6 +446,12 @@ The ticker can pause rotation independently of day and data refresh. The chevron
 day sheet even when the current message links to a vehicle. See the [workflow](workflow-architecture.md)
 and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundaries and routes.
 
+## Phone sheet spacing and ownership history (#1448)
+
+The standard [phone sheet](../../mobile/src/redesign/Sheet.tsx) extends the scroll viewport 12 points into the right gutter and reserves the same space inside it. The indicator stays clear of values and controls while the content lines up with the header and footer. The final row can scroll above the pinned actions. Full-screen sheets and desktop dialogs keep their own layout.
+
+[Ownership history](../../mobile/src/redesign/vehicle/Sheets.tsx) puts the VIN on a separate line and each value below its label on phones. Names and dates wrap without a line limit. Desktop retains two columns. Both layouts use the same report rows and status notes.
+
 ## Deal outcomes without a buy-in or profit (#833)
 
 In the [Deal done sheet](../../mobile/src/redesign/vehicle/parts.tsx), Change returns an unsaved outside sale to “Who bought it?” on phones and desktop. The label can wrap beside the inset button. The [outcome draft](../../mobile/src/redesign/vehicle/useOutcome.ts) clears the buyer, version and agreed price together. Save stays disabled until the owner chooses again. A new cover supplies its own price and version. Changing the selection sends no deal update and does not reopen an existing outside sale (#1446).
