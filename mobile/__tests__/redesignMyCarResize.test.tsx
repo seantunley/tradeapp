@@ -78,6 +78,23 @@ const patches = () => mockPending.filter((p) => p.init?.method === "PATCH");
 
 beforeEach(() => { mockDesk = true; mockPending = []; mockChanges = undefined; mockMarket.mockClear(); });
 
+it.each([true, false])("shows only live offers in the current count, keeping past offers accessible (desktop %s)", async desk => {
+  mockDesk = desk;
+  const v = view({ covers: [covers[0], { ...covers[1], status: "cancelled", price_zar: 350000 }] });
+  const checkCovers = jest.fn(async () => "done" as const);
+  await render(<VehicleRedesign view={{ ...v, checkCovers, totalCoverOffers: 2 }} />);
+  if (desk) {
+    expect(screen.getByTestId("received-cover-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 310 000");
+    expect(screen.getByText("Cancelled · vehicle changed")).toBeTruthy();
+  } else {
+    expect(screen.getByText("1 cover received")).toBeTruthy();
+    expect(screen.getByText("Other covers")).toBeTruthy();
+  }
+  await act(async () => { mockChanges?.(); });
+  expect(checkCovers).toHaveBeenCalledTimes(1);
+});
+
 describe("Covers received on phones", () => {
   beforeEach(() => { mockDesk = false; });
 

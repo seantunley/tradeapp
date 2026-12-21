@@ -26,7 +26,7 @@ it("coalesces changes during an open, retries a missed update and rechecks on re
   jest.spyOn(Math, "random").mockReturnValue(0.5);
   (AppState as any).currentState = "active";
   const check = jest.fn(async (_version: string | null): Promise<"done" | "busy" | "retry"> => "done");
-  const { rerender } = await renderHook(({ key }) => useCoverSignal(key, "dealer_version", check),
+  const { rerender } = await renderHook(({ key }: { key: string | null }) => useCoverSignal(key, "dealer_version", check),
     { initialProps: { key: "car" as string | null } });
   expect(check).not.toHaveBeenCalled();
   await tick();
