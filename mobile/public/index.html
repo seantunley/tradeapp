@@ -38,14 +38,14 @@
       .boot .stage { perspective: 560px; display: flex; flex-direction: column; align-items: center; gap: 15px; }
       .boot .tile { position: relative; width: 104px; height: 104px; border-radius: 24px; overflow: hidden;
                     background: #101412; box-shadow: 0 1px 0 #37413C, 0 3px 0 #202824, 0 5px 0 #141B17;
-                    animation: boot-turn 3.6s ease-in-out infinite; }
+                    animation: boot-turn 3.6s .5s ease-in-out infinite; }
       .boot .tile img { display: block; width: 100%; height: 100%; }
       .boot .tile::after { content: ""; position: absolute; inset: 0; transform: translateX(-130%);
                            background: linear-gradient(105deg, transparent 38%, var(--glare) 50%, transparent 62%);
-                           animation: boot-glare 3.6s ease-in-out infinite; }
+                           animation: boot-glare 3.6s .5s ease-in-out infinite; }
       .boot .floor { width: 88px; height: 12px; border-radius: 50%;
                      background: radial-gradient(ellipse, var(--floor), transparent 70%);
-                     animation: boot-floor 3.6s ease-in-out infinite; }
+                     animation: boot-floor 3.6s .5s ease-in-out infinite; }
       @keyframes boot-turn {
         25% { transform: translateY(-5px) rotateY(-22deg) rotateX(5deg); }
         50% { transform: translateY(-9px) rotateY(0deg) rotateX(-4deg); }
@@ -57,16 +57,11 @@
       .boot .bar::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); border-radius: 3px;
                           animation: boot 1.5s ease-in-out infinite; }
       @keyframes boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-      .boot .lines { display: grid; width: 100%; max-width: 300px; text-align: center; overflow-wrap: anywhere; }
-      .boot .lines span { grid-area: 1 / 1; align-self: center; opacity: 0; animation: boot-line 13.2s ease-in-out infinite; }
-      .boot .lines span:first-child { opacity: 1; animation-delay: -.33s; }
-      .boot .lines span:nth-child(2) { animation-delay: 1.87s; }
-      .boot .lines span:nth-child(3) { animation-delay: 4.07s; }
-      .boot .lines span:nth-child(4) { animation-delay: 6.27s; }
-      .boot .lines span:nth-child(5) { animation-delay: 8.47s; }
-      .boot .lines span:nth-child(6) { animation-delay: 10.67s; }
-      @keyframes boot-line { 0% { opacity: 0; transform: translateY(3px); } 2.5%, 14.5% { opacity: 1; transform: none; }
-                             16.666%, 100% { opacity: 0; transform: translateY(-3px); } }
+      /* One clipped strip instead of six simultaneously animated layers. */
+      .boot .lines { margin-block: -.7em; width: 100%; max-width: 300px; text-align: center; overflow: hidden; height: 2.8em; }
+      .boot .strip { animation: boot-line 13.2s steps(6) infinite; }
+      .boot .lines span { display: flex; align-items: center; justify-content: center; height: 2.8em; overflow-wrap: anywhere; }
+      @keyframes boot-line { to { transform: translateY(-100%); } }
       .boot .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       @media (prefers-color-scheme: light) {
         body, .boot { background: #FFF; color: #52525B; }
@@ -77,8 +72,8 @@
         .boot .tile, .boot .tile::after, .boot .floor { animation: none; }
         .boot .tile::after { display: none; }
         .boot .bar::after { animation: none; transform: translateX(75%); }
-        .boot .lines span { animation: none; }
-        .boot .lines span:first-child { opacity: 1; }
+        .boot .strip { animation: none; }
+        .boot .lines span:not(:first-child) { display: none; }
       }
     </style>
     <style id="web-polish">
@@ -130,9 +125,11 @@
         <div class="bar" aria-hidden="true"></div>
         <span class="sr">Loading TradeAPP</span>
         <div class="lines" aria-hidden="true">
-          <span>Loading TradeAPP…</span><span>Kicking the tyres…</span>
-          <span>Haggling with the numbers…</span><span>Polishing the bonnet…</span>
-          <span>Checking the spare wheel…</span><span>Warming up the showroom…</span>
+          <div class="strip">
+            <span>Loading TradeAPP…</span><span>Kicking the tyres…</span>
+            <span>Haggling with the numbers…</span><span>Polishing the bonnet…</span>
+            <span>Checking the spare wheel…</span><span>Warming up the showroom…</span>
+          </div>
         </div>
       </div>
     </div>

@@ -58,7 +58,10 @@ def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False)
             # Let the JPEG decoder skip unneeded resolution before allocating
             # the raster. Leave enough pixels on either axis for EXIF rotation.
             if fill and source.format == "JPEG":
-                source.draft(None, (max(target),) * 2)
+                # draft() works in stored coordinates, before exif_transpose.
+                # Only orientations 5–8 exchange the two axes.
+                swapped = source.getexif().get(274) in (5, 6, 7, 8)
+                source.draft(None, target[::-1] if swapped else target)
             ImageOps.exif_transpose(source, in_place=True)
             im = source
             if im.mode not in ("RGB", "L"):

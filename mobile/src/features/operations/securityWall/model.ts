@@ -204,16 +204,22 @@ export function linked(a: Reading, b: Reading) {
   return !!((a.account && a.account === b.account) || (a.case && a.case === b.case));
 }
 export function priority(rows: Reading[]) {
-  const settled = new Set(rows.filter((r) => r.kind === "ack" || r.kind === "closed").map((r) => r.case));
-  const open = rows.filter((r) => !r.case || !settled.has(r.case));
-  const latest = (fn: (r: Reading) => boolean) => open.slice().reverse().find(fn);
-  return (
-    latest((r) => r.severity === "critical") ??
-    latest((r) => r.severity === "high") ??
-    latest((r) => r.kind === "after") ??
-    latest((r) => r.feed === "findings") ??
-    latest((r) => r.kind === "ddos" || r.kind === "lock" || r.kind === "breadth" || r.kind === "dropped")
-  );
+  // Resolve the entire snapshot first, including actions at the same timestamp.
+  const settled = new Set<string>();
+  for (const r of rows)
+    if (r.case && (r.kind === "ack" || r.kind === "closed")) settled.add(r.case);
+  // Newest first. Keep only the first match in each tier.
+  let high: Reading | undefined, after: Reading | undefined, finding: Reading | undefined, alert: Reading | undefined;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.case && settled.has(r.case)) continue;
+    if (r.severity === "critical") return r;
+    if (r.severity === "high") high ??= r;
+    else if (r.kind === "after") after ??= r;
+    else if (r.feed === "findings") finding ??= r;
+    else if (r.kind === "ddos" || r.kind === "lock" || r.kind === "breadth" || r.kind === "dropped") alert ??= r;
+  }
+  return high ?? after ?? finding ?? alert;
 }
 export function accounts(rows: Reading[]) {
   const groups = new Map<string, Reading[]>();

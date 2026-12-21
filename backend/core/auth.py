@@ -6,7 +6,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 import bcrypt
 import governance
@@ -15,6 +15,9 @@ from fastapi import Depends, Header, HTTPException, Query, Request
 from core import jwt_keys, read_budget, session_family
 from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
+
+if TYPE_CHECKING:
+    from core.photo_store import PhotoAccess
 
 
 BCRYPT_ROUNDS = 12
@@ -284,7 +287,7 @@ LINK_ENDED = "This link has expired. Open the document again from the app."
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
                               writing: bool = False, request_method: Optional[str] = None,
-                              request_path: Optional[str] = None) -> tuple[dict, dict]:
+                              request_path: Optional[str] = None, photo: Optional[PhotoAccess] = None) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
@@ -307,7 +310,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
         raise HTTPException(401, SESSION_ENDED)
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
-    user = await _user_for_claims(decoded, acting, writing,
+    user = await _user_for_claims(decoded, acting, writing, photo=photo,
                                   exchange=request_path == "/api/auth/access",
                                   profile=request_path in ("/api/auth/me", "/api/auth/access"))
     from core.tenancy import check_regional_request, is_regional
@@ -345,7 +348,8 @@ async def account_with_home(flt: dict, *, profile: bool = False):
     return user, home
 
 
-async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None, exchange: bool = False):
+async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None, exchange: bool = False,
+                            photo: Optional[PhotoAccess] = None):
     """Read a single account and its own dealership from one fresh snapshot.
 
     Only plain string IDs take the joined path. Recheck both projected rows against
@@ -355,6 +359,8 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
     import docstore
 
     tables = ("users", "dealerships") + (("session_families",) if fid else ())
+    if photo:
+        tables += photo.tables
     async with docstore.read_connection(db, tables) as reader:
         where = db.users._where()
         match = where.filter(flt)
@@ -375,8 +381,9 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
                                                     where.args, db.session_families._flags_tbl)
                     family_sql = (f"(SELECT {family_col} FROM {db.session_families._tbl} "
                                   f"WHERE {family_match} ORDER BY seq + 0 LIMIT 1)")
+            photo_sql = photo.columns(where) if photo else ""
             row = await reader.fetchrow(f"""
-                SELECT u.raw AS account, d.raw AS home, {family_sql} AS family
+                SELECT u.raw AS account, d.raw AS home, {family_sql} AS family{photo_sql}
                 FROM (SELECT {account}, doc->'dealership_id' AS did, doc->>'role' AS role
                       FROM {db.users._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
                 LEFT JOIN LATERAL (
@@ -396,6 +403,8 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
             candidate = docstore._load(row["account"])
             if docstore._match(candidate, flt):
                 user = docstore._project(candidate, WITHOUT_PHOTOS)
+                if photo and photo_sql and family:
+                    photo.collect(row)
                 did = user.get("dealership_id")
                 if user.get("role") != "dealer" or not did:
                     return user, None, family
@@ -410,13 +419,14 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
 
 
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False,
-                           exchange: bool = False) -> dict:
+                           exchange: bool = False, photo: Optional[PhotoAccess] = None) -> dict:
     # Revocation must be visible on the next request, even on a different server.
     # Read both rows in one statement. No snapshot survives this request.
     fid = decoded.get("fid")
     family = None
     if (isinstance(fid, str) and fid and "\x00" not in fid and db is session_family.db):
-        user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid, exchange=exchange)
+        user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid,
+                                                     exchange=exchange, photo=photo)
     else:
         user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
     if not user:
@@ -587,14 +597,22 @@ async def get_user_flexible(
 ) -> dict:
     """For GET endpoints that return documents: the Authorization header, or an `?access_token=` download grant
     for this exact path (see sign_download_grant)."""
+    photo = None
+    path = re.fullmatch(r"/api/submissions/([^/\x00]+)/photos/([0-9a-f]{16,64})", request.url.path)
+    if path:
+        from core import photo_store
+        if db is photo_store.db:
+            photo = photo_store.PhotoAccess(path[1], path[2])
     if authorization and authorization.startswith("Bearer "):
-        user = await _user_from_token(authorization.split(" ", 1)[1])
+        user, _ = await _session_from_token(authorization.split(" ", 1)[1], photo=photo)
     elif access_token:
-        user = await _user_from_token(access_token, url_path=request.url.path)
+        user, _ = await _session_from_token(access_token, url_path=request.url.path, photo=photo)
     else:
         raise HTTPException(401, SESSION_ENDED)
     await _billing_hold(user, request)
     await _request_budget(user, request)
+    if photo and photo.rows:
+        request.state.photo_access = photo
     return user
 
 

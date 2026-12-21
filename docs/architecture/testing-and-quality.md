@@ -550,6 +550,10 @@ Compare successful Railway requests by deployment and endpoint. Separate conditi
 
 [Session tests](../../backend/tests_docstore/test_session_access.py) cover proof separation, rollback on audit failure and idle expiry. [Device tests](../../backend/tests_docstore/test_devices.py) exercise ownership, concurrency and revocation. Compare fresh login separately from restore and record browser cache state.
 
+## Loading and response times (#1444)
+
+The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rotated images, out-of-order work and rejection. The [Home read tests](../../backend/tests_docstore/test_dealer_summary_reads.py) check scope and aggregate parity. Browser comparisons need matched worker state, viewport, CPU and network settings, with first contentful paint and authenticated loading reported separately.
+
 ## Revision history
 
 | Date | Version | Change |

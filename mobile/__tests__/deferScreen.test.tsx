@@ -7,6 +7,26 @@ import { deferScreen } from "@/src/features/admin-shell/deferScreen";
 jest.mock("@/src/theme/ThemeContext", () => ({ useThemeColors: () => ({ text: "black", primary: "blue" }) }));
 jest.mock("@/src/components/brand/TradeAppLoading", () => ({ TradeAppLoading: () => null }));
 
+jest.mock("@/src/features/admin-dashboard/useWebAdminDashboard", () => ({
+  useWebAdminDashboard: () => ({ view: "home" }),
+}));
+jest.mock("@/src/features/admin-shell/ui", () => ({ useAdminUi: () => ({ c: {} }) }));
+jest.mock("@/src/utils/features", () => ({ useFeatures: () => ({ rewards: false }) }));
+jest.mock("@/src/features/admin-overview/Overview", () => {
+  const { Text } = require("react-native");
+  return { Overview: () => <Text>Overview</Text> };
+});
+jest.mock("@/src/features/admin-dashboard/sections/SubmissionsQueue", () => ({ SubmissionsQueue: () => null }));
+jest.mock("@/src/features/admin-users/AdminUsersScreen", () => { throw new Error("Loaded Accounts on Home"); });
+jest.mock("@/src/components/AdminPartnerApiScreen", () => { throw new Error("Loaded Partner API on Home"); });
+jest.mock("@/src/features/admin-dashboard/sections/car/CarPage", () => { throw new Error("Loaded car detail on Home"); });
+
+test("admin Home opens without loading Accounts, Partner API or car detail", async () => {
+  const Dashboard = require("@/src/components/WebAdminDashboard").default;
+  await render(<Dashboard />);
+  expect(screen.getByText("Overview")).toBeTruthy();
+});
+
 function Panel({ name }: { name: string }) {
   return <Text>{name}</Text>;
 }

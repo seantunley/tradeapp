@@ -221,6 +221,10 @@ Day labels reuse one UTC formatter after applying the SAST offset. The restricte
 
 Replay uses time-ordered indexes for cases, accounts, overlapping events and event kinds. At each seek, only records up to that timestamp contribute to the summary. The visible history is bounded to the latest 80 qualifying entries.
 
+## Loading and response times (#1444)
+
+[Replay](../../mobile/src/features/operations/securityWall/Replay.tsx) retains unchanged chart elements and rows as the selection moves. Priority selection scans inputs without reversing copies. The wall still receives the same source events, ordering and acknowledgement state. Compare keyboard steps separately from network retrieval and browser painting.
+
 ## Revision history
 
 | Date | Version | Change |

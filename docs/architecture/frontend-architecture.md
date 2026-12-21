@@ -910,6 +910,10 @@ On phones, My Valuations, History’s own vehicles and Deal Outcomes use one Fla
 
 A local preference without an account identifier offers passkey first on supported browsers after registration or successful use. Only an explicit gesture starts a challenge. Password fallback retains the security check. Signed-in devices are available under profile security.
 
+## Loading and response times (#1444)
+
+Dealer Home can show the exact owner or available count when that particular request completes. Only totals from the same authenticated generation, dealership scope and active load are eligible. Failed loads clear the preview. Drill-downs still require complete lists. The [admin dashboard](../../mobile/src/components/WebAdminDashboard.tsx) defers optional panels until selection, so first opening one may require a network fetch. Overview and the queue remain on the initial path.
+
 ## Revision history
 
 | Date | Version | Change |

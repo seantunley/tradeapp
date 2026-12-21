@@ -21,6 +21,51 @@ FRONT, DISC, PIC = _img("JPEG", "red"), _img("JPEG", "blue"), _img("PNG", "green
 PHOTOS = {"front": FRONT, "rear": "data:image/jpeg;base64,QkJCQg=="}  # rear isn't a real image: an agent never sees it
 
 
+def test_family_photo_checks_the_current_vehicle_and_public_slot_with_the_session(monkeypatch):
+    import docstore
+    from core import photo_store
+    from test_session_renew import sign_in
+
+    async def scenario(api, tokens, db):
+        await photo_store.save("sub-b", photos={"front": FRONT, "rear": DISC, "private": DISC}, license_disk_photo=DISC)
+        token = await sign_in(api, db, "b@example.com")
+        media = (await api.get("/api/submissions/sub-b/media", headers=auth(token))).json()["media"]
+        link = media["photos"]["front"]
+        bare = link.split("?")[0]
+        snapshots = []
+        collect = photo_store.PhotoAccess.collect
+
+        def capture(access, row):
+            collect(access, row)
+            snapshots.append(access.rows)
+
+        async def unexpected(*args, **kwargs):
+            raise AssertionError("A normal session photo should need no second metadata read")
+
+        with monkeypatch.context() as mp:
+            mp.setattr(photo_store.PhotoAccess, "collect", capture)
+            mp.setattr(docstore, "read_together", unexpected)
+            image = await api.get(bare, headers=auth(token))
+            assert image.status_code == 200
+            conditional = {"If-None-Match": image.headers["etag"]}
+            assert (await api.get(link, headers=conditional)).status_code == 304
+            assert (await api.get(link.replace("sub-b", "sub-a"), headers=conditional)).status_code == 401
+            assert len(snapshots) == 2
+            car, manifest = snapshots[0]
+            assert "vin" not in car and set(manifest) == {"id", "photos"}
+            slots = manifest["photos"]["slots"]
+            assert set(slots) == {"front"} and set(slots["front"]) == {"display"}
+            assert set(slots["front"]["display"]) == {"key", "type"}
+
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"dealership_id": "DA", "dealer_id": "ua"}})
+        assert (await api.get(link, headers=conditional)).status_code == 403
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"dealership_id": "DB", "dealer_id": "ub"}})
+        await photo_store.save("sub-b", photos={"front": DISC})
+        assert (await api.get(link, headers=conditional)).status_code == 404
+
+    run(monkeypatch, scenario)
+
+
 def test_the_record_has_no_photos_and_media_gives_each_viewer_its_view(monkeypatch):
     async def scenario(api, tokens, db):
         from core import photo_store

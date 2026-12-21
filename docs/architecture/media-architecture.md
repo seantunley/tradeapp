@@ -213,6 +213,10 @@ Pending, done and no-deal cars share the same per-response budget of 96 referenc
 
 Quiet renewal preserves the signed URL inside its existing expiry period by using the last authentication time when it is no later than issuance and after the account cutoff. The URL still binds the same vehicle path, family, user, password version, session generation and acting scope. A browser must revalidate and the API must authorise the current photo before sending a 304. The disc remains no-store.
 
+## Loading and response times (#1444)
+
+[Report tiles](../../backend/pdf_valuation/vehicle.py) process up to two photos concurrently within the existing bounded report pool. Results retain slot order and admission failures abort the grid. JPEG decoder targets account for EXIF rotation before cropping. Original media, access rechecks, fingerprints and signing requirements remain in force.
+
 ## Revision history
 
 | Date | Version | Change |

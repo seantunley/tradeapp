@@ -201,7 +201,7 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   const activity = usePlatformFeed();
   const showFigures = useFirstFigures(desk, !!h.error ||
     (!!data && !data.detailsPending && !!(analytics.snapshot || analytics.error)),
-    !!(h.earlyMine || data || (analytics.snapshot && !analytics.snapshot.partial)), h.scope);
+    !!(h.early || data || (analytics.snapshot && !analytics.snapshot.partial)), h.scope);
   useEffect(() => {
     // Queue Home's reads first on connection-limited phones. Code only,
     // since opening Give cover is what should record a visit.
@@ -264,10 +264,10 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   function stats(list: readonly typeof metrics[number][]) {
     return <View style={[s.row, { gap }]}>{list.map(({ key, icon: Icon, label }) => {
       const pending = key === "covered" && data?.detailsPending;
-      const early = !desk && key === "mine" ? h.earlyMine : null;
-      const exact = data?.totals[key];
+      const early = key === "mine" ? h.early?.mine : null;
+      const exact = data?.totals[key] ?? (key === "available" || key === "today" ? h.early?.queue?.[key] : undefined);
       const value = early ? count(early.count, early.cut, true) :
-        count(exact ?? cars[key].length, exact == null && cut[key], !!data && !pending);
+        count(exact ?? cars[key].length, exact == null && cut[key], (!!data || exact != null) && !pending);
       const review = key === "mine" && h.calls > 0;
       const size = desk ? 17 : 20;
       const space = desk ? 5 : 7;
@@ -290,16 +290,19 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
   }
 
   function summary({ title, source, first, second, total: vehicles, unit, color, due }: typeof cars.summaries[number]) {
-    const all = data?.totals[source] ?? vehicles;
-    const tally = (part: typeof first | typeof second | typeof due) => data?.totals[part.key] ?? part.rows.length;
-    const partial = all !== tally(first) + tally(second) || (cut[source] && data?.totals[source] == null);
-    const percentage = data && all && !partial ? Math.round(tally(first) * 100 / all) : null;
+    const totals = data?.totals ?? (source === "mine" ? h.early?.mine?.totals : h.early?.queue);
+    // A percentage needs a complete breakdown from the same response.
+    const ready = !!data || (totals?.[source] != null && totals[first.key] != null && totals[second.key] != null);
+    const all = totals?.[source] ?? vehicles;
+    const tally = (part: typeof first | typeof second | typeof due) => totals?.[part.key] ?? part.rows.length;
+    const partial = all !== tally(first) + tally(second) || (cut[source] && totals?.[source] == null);
+    const percentage = ready && all && !partial ? Math.round(tally(first) * 100 / all) : null;
     return <View style={[s.panel, { width: side, paddingHorizontal: narrow ? 12 : 17, paddingTop: compact ? 11 : 16, paddingBottom: 4 }]}>
       <Surface />
       <View style={[s.inline, { justifyContent: "space-between", gap: 4, flexWrap: "wrap" }]}>
         <Text accessibilityRole="header" style={[s.bold, { fontSize: narrow ? 15 : 17 }]}>{title}</Text>
         <Text style={[s.label, { color, fontSize: 13 }]}>{percentage != null ? percentage + "% " + unit
-          : !data ? count(0) : partial ? "Partial results" : source === "mine" ? "No open valuations" : "Queue clear"}</Text>
+          : !ready ? count(0) : partial ? "Partial results" : source === "mine" ? "No open valuations" : "Queue clear"}</Text>
       </View>
       <View style={[s.track, snug && { marginTop: 6, marginBottom: 2 }]} aria-hidden>
         {percentage != null && <View style={{ backgroundColor: color, width: `${percentage}%`, borderRadius: 5 }} />}
@@ -309,14 +312,16 @@ export function DealerDashboard({ h, worklist, coversView = false }: { h: Home; 
           disabled={!data} onPress={() => open(item.key)}
           style={({ pressed, hovered }) => [s.summaryCell, { minHeight: compact ? 31 : 37 }, (pressed || hovered) && s.tint]}>
           <Text style={[s.muted, s.flex]}>{item.label}</Text>
-          <Text style={[s.number, { fontSize: 19 }]}>{count(tally(item), partial)}</Text>
+          <Text style={[s.number, { fontSize: 19 }]}>{count(tally(item), partial, ready)}</Text>
           <NavIcon name="chevron" size={15} color={HOME.hint} />
         </Pressable>)}
       <Pressable testID={"dashboard-" + due.key} accessibilityRole="button" disabled={!data} onPress={() => open(due.key)} {...FOCUS_ROOM}
         style={({ pressed, hovered }) => [s.segment, { gap: 7, minHeight: compact ? 34 : 45, marginTop: snug ? 2 : 6 }, (pressed || hovered) && s.tint]}>
         <NavIcon name="clock" size={16} color={tally(due) ? C.amber : HOME.muted} />
         <Text style={[s.muted, s.flex, { fontSize: 13 }]}>Closing for covers within 24h</Text>
-        <Text style={[s.number, { fontSize: 17, color: tally(due) ? C.amber : C.white }]}>{count(tally(due), cut[source] && data?.totals[due.key] == null)}</Text>
+        <Text style={[s.number, { fontSize: 17, color: tally(due) ? C.amber : C.white }]}>
+          {count(tally(due), cut[source] && totals?.[due.key] == null, !!data || totals?.[due.key] != null)}
+        </Text>
         <NavIcon name="chevron" size={15} color={HOME.hint} />
       </Pressable>
     </View>;

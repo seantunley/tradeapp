@@ -631,6 +631,10 @@ The shared session lookup projects the family owner, revocation and deadline bes
 
 Passkey admission and challenge creation share a transaction. Sign-in combines family creation with its required audit event. Session checks join account, home dealership and family data while retaining generation and expiry checks.
 
+## Loading and response times (#1444)
+
+[Paired reads](../../backend/core/read_pair.py) share a single extra concurrency slot per event loop across lists, Home, activity and owner report inputs. These independent reads can use different snapshots. Only start the second task with two idle connections and outside a transaction. Cancel and drain the sibling on failure. Decisions needing one consistent snapshot continue to use one SQL statement.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -289,6 +289,10 @@ A direct GET for a supported static route can start fetching its public route sc
 
 A static shell displays no account data. Protected launches start the session request during bundle initialization. Screens wait for acceptance of the current session. The startup payload carries the server clock and family deadline, avoiding a second session request. Public links skip this warmup.
 
+## Loading and response times (#1444)
+
+The [public loader](../../mobile/public/index.html) moves one clipped strip through six messages. Logo motion starts after half a second. Reduced motion displays only the first line. The layout placeholders stay inert. This change introduces no boot script, extra asset, HTML cache or session data. Measure first contentful paint with the same origin, primed worker and cached scripts. Read the browser paint entries directly so the measurement avoids forcing layout during parsing.
+
 ## Revision history
 
 | Date | Version | Change |

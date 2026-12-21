@@ -767,7 +767,7 @@ _activity_lock = asyncio.Lock()
 
 
 async def _activity_rows(now, start, limit, today):
-    from services.home_analytics import home_reads
+    from core.read_pair import read_pair
 
     window = {"$gte": start.astimezone(timezone.utc).isoformat(), "$lte": now.isoformat()}
     date_filter = {"created_at": window} if today else {}
@@ -822,7 +822,7 @@ async def _activity_rows(now, start, limit, today):
         covers = await db.cover_offers.count_documents({"created_at": window}) if today else 0
         return public_docs, covers
 
-    dealer_docs, (public_docs, covers) = await home_reads(db, dealer_rows, public_rows_and_count)
+    dealer_docs, (public_docs, covers) = await read_pair(db, dealer_rows, public_rows_and_count)
     return dealer_docs, public_docs, covers
 
 
@@ -1183,9 +1183,7 @@ async def get_submission_photo(sub_id: str, digest: str, request: Request,
     A car photo may be kept by the viewer's browser but is checked here on every view (#561 review): a revalidation
     that passes the access check is answered 304 with no bytes and without reading the photo; a sign-out or lost
     access is refused at once. The licence disc is never kept by a browser (no-store, server.py's default)."""
-    row, manifest = await photo_store.photo_access_rows(sub_id, {
-        "id": 1, "dealership_id": 1, "dealer_id": 1, "panel_photo_ids": 1,
-        "status": 1, "retracted": 1, "deleted_at": 1})
+    row, manifest = await photo_store.photo_access_rows(sub_id, digest, getattr(request.state, "photo_access", None))
     sub = await _require_readable(row, current)
     if not re.fullmatch(r"[0-9a-f]{16,64}", digest):
         raise HTTPException(404, "Photo not found")

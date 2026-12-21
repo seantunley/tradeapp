@@ -1220,13 +1220,67 @@ def _recon_uncovered(rec: dict, manifest: dict) -> bool:
     return bool(_bare_lines(items, lines)) or _unbound_lines(items, lines)
 
 
-async def photo_access_rows(sub_id: str, fields: dict) -> tuple[Optional[dict], Optional[dict]]:
+class PhotoAccess:
+    """One request's vehicle and public-slot metadata, never a permission or cached on a user.
+
+    A normal display request can take both from the same statement as the live session.
+    Keep raw-only records and legacy shapes on the ordinary post-authentication read.
+    """
+
+    tables = ("submissions", MEDIA)
+    fields = ("id", "dealership_id", "dealer_id", "status", "retracted", "deleted_at")
+
+    def __init__(self, sub_id: str, digest: str):
+        self.sub_id = sub_id
+        self.digest = digest
+        self.rows = None
+
+    def columns(self, where) -> str:
+        import docstore
+        from core.cover_view import PHOTO_SLOTS
+
+        match = where.filter({"id": self.sub_id})
+        if not match:
+            return ""
+        car = docstore._trim_sql("doc", docstore._proj_tree(self.fields), where.args)
+        raw_car = docstore._read_whole_sql(db.submissions._flags_tbl, where.args)
+        raw_media = docstore._read_whole_sql(db[MEDIA]._flags_tbl, where.args)
+        where.args.extend((list(PHOTO_SLOTS), f"display/{self.digest}"))
+        n = len(where.args)
+        # Project just the requested WebP from the first matching manifest. Never skip
+        # past a raw-only row or a replacement to an older copy that still has this key.
+        return f"""
+            , (SELECT CASE WHEN NOT ({raw_car}) THEN {car}::text END
+               FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) AS vehicle
+            , (SELECT CASE WHEN NOT ({raw_media}) AND jsonb_typeof(doc #> '{{photos,slots}}') = 'object'
+                    THEN (SELECT jsonb_build_object('id', doc->'id', 'photos', jsonb_build_object('slots',
+                              jsonb_build_object(slot.key, jsonb_build_object('display', jsonb_build_object(
+                                  'key', slot.value #> '{{display,key}}', 'type', slot.value #> '{{display,type}}')))))::text
+                          FROM jsonb_each(doc #> '{{photos,slots}}') slot
+                          WHERE slot.key = ANY(${n - 1}::text[])
+                            AND slot.value #> '{{display,key}}' = to_jsonb(${n}::text)
+                            AND slot.value #> '{{display,type}}' = '"image/webp"'::jsonb LIMIT 1) END
+               FROM {db[MEDIA]._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) AS manifest"""
+
+    def collect(self, row):
+        import docstore
+
+        if row["vehicle"] and row["manifest"]:
+            car, manifest = docstore._load(row["vehicle"]), docstore._load(row["manifest"])
+            if car.get("id") == manifest.get("id") == self.sub_id:
+                self.rows = car, manifest
+
+
+async def photo_access_rows(sub_id: str, digest: str, access: Optional[PhotoAccess]) -> tuple[Optional[dict], Optional[dict]]:
     """One snapshot for vehicle access fields and the six shareable display descriptors.
     The caller must authorise the vehicle before using a descriptor, even for a 304.
     Private positions, disc, panel and recon lookups stay on their own authorised paths.
     """
     import docstore
 
+    if access and access.sub_id == sub_id and access.digest == digest and access.rows:
+        return access.rows
+    fields = dict.fromkeys((*PhotoAccess.fields, "panel_photo_ids"), 1)
     cars, manifests = await docstore.read_together(
         db, [("submissions", {"id": sub_id}), (MEDIA, {"id": sub_id})],
         projections=[{"_id": 0, **fields}, {"_id": 0, **dict.fromkeys(_cover_fields(), 1)}])

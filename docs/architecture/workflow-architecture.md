@@ -701,6 +701,10 @@ Direct links start fetching screen code during session resolution. Worklist and 
 
 My Valuations and History keep their search and page controls inside the scrolling list. Deal Outcomes keeps the full selected bucket available as cards mount and unmount. Selecting a card still opens the vehicle by ID.
 
+## Loading and response times (#1444)
+
+[Home totals](../../backend/services/home_analytics.py) use only authorised vehicle IDs to narrow offer placement and revision scans. Legacy values take the document path. Give Cover batches one dealership’s view markers with card metadata after eligibility checks. A combined dealership view still uses the existing user and dealership filters.
+
 ## Revision history
 
 | Date | Version | Change |

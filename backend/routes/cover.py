@@ -26,7 +26,6 @@ can re-import them for the non-cover code path that also references
 
 from __future__ import annotations
 
-import asyncio
 import json
 from core.car_name import car_name
 import uuid
@@ -46,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
 from core.config import logger
 from core.db import db
+from core.read_pair import read_pair
 from core.cover_certificates import eligible_cover
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
@@ -198,7 +198,7 @@ async def _standing_counts(sub_ids: list[str]) -> dict[str, int]:
     return {row["car"]: row["total"] for row in rows}
 
 
-async def _list_cards(subs: list) -> dict:
+async def _list_cards(subs: list, *, viewer=None) -> dict:
     """List rows by submission id: the allowlisted card plus its dealership's province, when it leaves the live feed
     (`open_until`, the car's time left), whether a cover can be given or changed now (`can_place_cover`, #454) and
     how many covers stand on it (`open_cover_count`, Give cover's Covers column, #615): a count only, never whose or
@@ -210,24 +210,28 @@ async def _list_cards(subs: list) -> dict:
     sub_ids = [s["id"] for s in subs]
     # Only authorised cars reach this point. Read report presence with the seller
     # provinces. Keep the same owner-only test as submissions_with_trust_report.
-    dealers, reports = await docstore.read_together(
-        db, [("dealerships", {"id": {"$in": ids}}),
+    reads = [("dealerships", {"id": {"$in": ids}}),
              ("stored_documents", {"submission_id": {"$in": sub_ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)},
-                                   "audience": "owner"})],
-        projections=[{"_id": 0, "id": 1, "province": 1}, {"_id": 0, "submission_id": 1}])
-    province = {d["id"]: d.get("province") for d in dealers[:len(ids) or 1]}
-    with_report = {row["submission_id"] for row in reports}
-    card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
-                   for s in subs]
+                                   "audience": "owner"})]
+    projections = [{"_id": 0, "id": 1, "province": 1}, {"_id": 0, "submission_id": 1}]
+    if viewer:
+        # Only a single dealership can use the primary-key read. Group requests
+        # keep the bounded, user-scoped query in _viewed.
+        keys = [_view_id(*viewer, sid) for sid in sub_ids]
+        reads.append(("cover_vehicle_views", {"_id": {"$in": keys}}))
+        projections.append({"_id": 0, "submission_id": 1})
 
-    cards, standing = await asyncio.gather(cover_view.list_cards(card_inputs), _standing_counts(sub_ids),
-                                          return_exceptions=True)
-    # Both jobs have finished. Propagate the original failure rather than serving partial cards.
-    if isinstance(standing, BaseException):
-        raise standing
-    if isinstance(cards, BaseException):
-        raise cards
-    return {s["id"]: {**card,
+    async def metadata():
+        dealers, reports, *views = await docstore.read_together(db, reads, projections=projections)
+        opened = {row["submission_id"] for row in views[0]} if views else set()
+        province = {d["id"]: d.get("province") for d in dealers[:len(ids) or 1]}
+        with_report = {row["submission_id"] for row in reports}
+        card_inputs = [{**s, "dealership_province": province.get(s.get("dealership_id")), "open_until": feed_until(s)}
+                       for s in subs]
+        return await cover_view.list_cards(card_inputs), opened, with_report
+
+    (cards, opened, with_report), standing = await read_pair(db, metadata, lambda: _standing_counts(sub_ids))
+    return {s["id"]: {**card, **({"viewed_before": s["id"] in opened} if viewer else {}),
                       **_plate_for_cover(s), "can_place_cover": open_for_cover(s), "open_cover_count": standing.get(s["id"], 0),
                       "has_trust_report": s["id"] in with_report} for s, card in zip(subs, cards, strict=True)}
 
@@ -295,16 +299,22 @@ async def _window_members(current, ids, tab, scope, *, pictures=False, first_pic
     offer_fields = {"_id": 0, "id": 1, "submission_id": 1, "price_zar": 1, "created_at": 1,
                     "updated_at": 1, "status": 1}
     # One snapshot for both decisions. Filter on the agent, but never add that ID to the card.
-    placed, skipped = await docstore.read_together(
-        db, [("cover_offers", mine), ("cover_declines", mine)],
-        projections=[offer_fields, {"_id": 0, "submission_id": 1, "declined_at": 1}])
+
+    async def decisions():
+        return await docstore.read_together(
+            db, [("cover_offers", mine), ("cover_declines", mine)],
+            projections=[offer_fields, {"_id": 0, "submission_id": 1, "declined_at": 1}])
+
+    async def vehicles():
+        fields = _DASHBOARD_FIELDS if dashboard else _THUMB_FIELDS if pictures else _WINDOW_FIELDS
+        # The indexed unique-ID reader rejects duplicate/ambiguous legacy records.
+        async with docstore._acquire(await db.submissions._conn_pool()) as conn:
+            requests = [{"submission_id": i} for i in ids]
+            return await _history_cars(conn, requests, fields, preview_id=ids[0] if first_picture else None)
+
+    (placed, skipped), cars = await read_pair(db, decisions, vehicles)
     offers = {c["submission_id"]: c for c in placed[:len(ids)]}
     hidden = {d["submission_id"]: d.get("declined_at") for d in skipped[:len(ids)]}
-    fields = _DASHBOARD_FIELDS if dashboard else _THUMB_FIELDS if pictures else _WINDOW_FIELDS
-    # The indexed unique-ID reader rejects duplicate/ambiguous legacy records.
-    async with docstore._acquire(await db.submissions._conn_pool()) as conn:
-        requests = [{"submission_id": i} for i in ids]
-        cars = await _history_cars(conn, requests, fields, preview_id=ids[0] if first_picture else None)
     by_id = {s["id"]: s for s in cars}
     visible, extras = [], {}
     for sid in ids:
@@ -378,24 +388,33 @@ async def _saved_ids(user_id):
 
 
 async def _window(current, tab, size, start, *, visit=False, picks=None, learned=None, saved_only=False, browse=None,
-                  first_picture=False):
+                  first_picture=False, viewer=None):
     scope = list(await dealership_scope(current) or [])
     request = browse or cover_browse.Browse()
     visiting = visit and not start and not saved_only
     since = _visit_time(await _visit_baseline(current, visiting)) if visiting or not request.since else request.since
     meta = {"last_visit_at": _iso(since)}
-    saved = []
-    if tab == "waiting":
-        saved = list(dict.fromkeys(await _saved_ids(current["id"])))
-        meta["saved_ids"] = saved
-    if saved_only:
-        tab = "saved"
     reach = await visible_dealerships(current) if request.key == "status" else None
-    ids, counts = await cover_browse.page(
-        db, current, tab, start, size, scope, request, since=since, saved=saved,
-        reach=reach["$in"] if isinstance(reach, dict) else [reach] if reach else [], picks=picks, learned=learned)
+
+    async def page(saved, selected_tab):
+        return await cover_browse.page(
+            db, current, selected_tab, start, size, scope, request, since=since, saved=saved,
+            reach=reach["$in"] if isinstance(reach, dict) else [reach] if reach else [], picks=picks, learned=learned)
+
+    async def saved_ids():
+        return list(dict.fromkeys(await _saved_ids(current["id"])))
+
+    # A normal waiting page displays bookmarks but never filters on them.
+    # Saved-only pagination must instead count and order just those keys.
+    if tab == "waiting" and not saved_only:
+        (ids, counts), meta["saved_ids"] = await read_pair(db, lambda: page([], tab), saved_ids)
+    else:
+        saved = []
+        if tab == "waiting":
+            saved = meta["saved_ids"] = await saved_ids()
+        ids, counts = await page(saved, "saved" if saved_only else tab)
     cars, extras = await _window_members(current, ids, tab, scope, first_picture=first_picture and visiting)
-    cards = await _list_cards(cars)
+    cards = await _list_cards(cars, viewer=viewer)
     rows = []
     for car in cars:
         sid = car["id"]
@@ -601,6 +620,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     version = await live_changes.read_version(current)
     reach = None
     learned = {}
+    viewer = None
     if personal and worklist:
         user_id = current["id"]
         preferences = await db.cover_preferences.find_one({"_id": user_id}, {"_id": 0, "picks": 1, "learning": 1})
@@ -612,8 +632,11 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
             revision = await live_changes.read_history(user_id) if docstore.AUDIT_HOOK is not None else None
             learned = await cover_picks.learn(db, user_id, dealers, revision)
         if window:
+            reach = reach or await visible_dealerships(current)
+            if isinstance(reach, str) and reach:
+                viewer = (user_id, reach)
             result = await _window(current, "waiting", window, start, visit=visit, picks=picks, learned=learned,
-                                   saved_only=saved_only, browse=browse, first_picture=first_picture)
+                                   saved_only=saved_only, browse=browse, first_picture=first_picture, viewer=viewer)
         else:
             result = await cover_queue(current, visit=visit, picks=(picks or {}) if picks or learned else None,
                                        learned=learned, mark_redo=True, version=version)
@@ -630,7 +653,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
         result = await _available_cover_submissions(visit, current)
     result["change_version"] = version
     work = result["submissions"]
-    if worklist and work:
+    if worklist and work and not viewer:
         reach = reach or await visible_dealerships(current)
         viewed = await _viewed(current["id"], reach["$in"] if isinstance(reach, dict) else [reach], [card["id"] for card in work])
         for card in work:

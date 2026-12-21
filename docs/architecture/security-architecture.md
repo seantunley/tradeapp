@@ -512,6 +512,10 @@ In shared mode the account, home dealership and session family are read together
 
 [Session access](../../backend/core/session_access.py) limits the access proof to five minutes for password-only dealers and two minutes otherwise, capped by the original idle deadline. Refresh proofs work only for access exchange, rotation and logout. Exchange preserves authentication age. Each protected request still checks account, generation and family. The locked sign-in transaction must persist `auth.login` before issuing credentials. Removing another device requires recent authentication and a second factor for privileged accounts. A failed `auth.device_signed_out` write rolls back revocation.
 
+## Loading and response times (#1444)
+
+For a signed or bearer vehicle photo, [the account read](../../backend/core/auth.py) can include one matching public WebP descriptor and the vehicle access fields. Neither grants permission. The request still checks a live family, account, tenancy and vehicle access before delivery or revalidation. The fast path excludes private positions, raw-only rows and mismatched keys. No cross-request grant or decision is retained.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -295,6 +295,7 @@
       "id": "database-architecture",
       "doc": "docs/architecture/database-architecture.md",
       "globs": [
+        "backend/core/read_pair.py",
         "backend/*.sql",
         "backend/*indexes.py",
         "backend/core/startup.py",
@@ -1055,6 +1056,7 @@
       "id": "workflow-architecture",
       "doc": "docs/architecture/workflow-architecture.md",
       "globs": [
+        "backend/core/read_pair.py",
         "backend/core/*outbox.py",
         "backend/core/__init__.py",
         "backend/core/billing_removal.py",

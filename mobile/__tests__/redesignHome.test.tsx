@@ -235,6 +235,35 @@ describe("Home dashboard", () => {
     } finally { jest.useRealTimers(); desk.mockRestore(); }
   });
 
+  it.each([true, false])("shows exact queue figures before standing covers and clears them on denial (desk=%s)", async desktop => {
+    const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(desktop);
+    jest.useFakeTimers({ now: NOW });
+    try {
+      const page = await render(<HomeRedesign />);
+      const queue = mockPending.find(p => p.path.startsWith("/api/cover/submissions"))!;
+      const mine = mockPending.find(p => p.path.startsWith("/api/submissions/my"))!;
+      const standing = mockPending.find(p => p.path.startsWith("/api/cover/mine?window"))!;
+      await act(async () => queue.resolve({ submissions: [], truncated: true,
+        totals: { available: 87, today: 0, viewed: 29, unseen: 58, queueDue: 7 } }));
+      await act(async () => { jest.advanceTimersByTime(100); });
+      expect(screen.getByLabelText("Cars available for cover, 87")).toBeDisabled();
+      expect(screen.getByLabelText("New to cover today, 0")).toBeDisabled();
+      await act(async () => mine.resolve({ submissions: [], totals: { mine: 25, hasCover: 10, needsCover: 15 } }));
+      if (desktop) {
+        expect(screen.getByText("33% viewed")).toBeTruthy();
+        expect(screen.getByText("40% with cover")).toBeTruthy();
+        expect(screen.getByTestId("dashboard-queueDue")).toBeDisabled();
+      }
+      expect(screen.getByLabelText("Valuations in progress, 25")).toBeDisabled();
+      expect(screen.getByLabelText("Cars available for cover, 87")).toBeDisabled();
+      await act(async () => standing.reject(Object.assign(new Error("Denied"), { status: 403 })));
+      expect(screen.queryByLabelText("Cars available for cover, 87")).toBeNull();
+      expect(screen.queryByLabelText("Valuations in progress, 25")).toBeNull();
+      expect(screen.queryByText("33% viewed")).toBeNull();
+      await page.unmount();
+    } finally { jest.useRealTimers(); desk.mockRestore(); }
+  });
+
   it("releases the own count after 100 ms and resets it on a dealership switch", async () => {
     const desk = jest.spyOn(tokens, "useDesk").mockReturnValue(false);
     jest.useFakeTimers({ now: NOW });
