@@ -263,6 +263,8 @@ The South African calendar boundary, report catalogue labels, last supplied orde
 
 The owner report reads submitter details, dealership and both sets of image descriptors in one database statement per preparation. A stored hit or a build still requires a fresh check. The renderer loads the specific originals named in its fingerprint and retains the legacy inline fallback.
 
+For the photo grid and recon thumbnails, the JPEG decoder reduces oversized originals before orientation. Each tile is cropped and scaled in one pass. The PDF still uses 900-pixel-wide tiles and leaves the original uploads unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

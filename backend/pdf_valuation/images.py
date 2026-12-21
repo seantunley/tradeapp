@@ -53,18 +53,24 @@ def as_rlimage(raw: bytes, max_w_mm: float, max_h_mm: float, fill: bool = False)
     if not raw:
         return None
     try:
-        im = ImageOps.exif_transpose(PILImage.open(BytesIO(raw)))
-        if im.mode not in ("RGB", "L"):
-            im = im.convert("RGB")
-        # Downscale so the biggest dimension is ~1200 px — plenty for A4
-        # print but keeps the PDF under a few MB even with 5 photos.
-        im.thumbnail((1200, 1200), PILImage.LANCZOS)
-        if fill:
-            im = ImageOps.fit(im, (900, round(900 * max_h_mm / max_w_mm)), PILImage.LANCZOS)
-        buf = BytesIO()
-        im.save(buf, format="JPEG", quality=82, optimize=True)
-        buf.seek(0)
-        iw, ih = im.size
+        target = (900, round(900 * max_h_mm / max_w_mm)) if fill else (1200, 1200)
+        with PILImage.open(BytesIO(raw)) as source:
+            # Let the JPEG decoder skip unneeded resolution before allocating
+            # the raster. Leave enough pixels on either axis for EXIF rotation.
+            if fill and source.format == "JPEG":
+                source.draft(None, (max(target),) * 2)
+            ImageOps.exif_transpose(source, in_place=True)
+            im = source
+            if im.mode not in ("RGB", "L"):
+                im = im.convert("RGB")
+            if fill:
+                im = ImageOps.fit(im, target, PILImage.LANCZOS)
+            else:
+                im.thumbnail(target, PILImage.LANCZOS)
+            buf = BytesIO()
+            im.save(buf, format="JPEG", quality=82, optimize=True)
+            buf.seek(0)
+            iw, ih = im.size
         # Convert target from mm to points for reportlab.
         max_w_pt = float(max_w_mm) * mm
         max_h_pt = float(max_h_mm) * mm
