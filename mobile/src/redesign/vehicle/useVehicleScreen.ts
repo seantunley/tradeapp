@@ -7,7 +7,7 @@ import { tuFigures } from "@/src/features/vehicle/tuAnswer";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { km, parseRand, rand } from "../format";
 import {
-  conditionLabel, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, stageOf, steps,
+  conditionLabel, isOpen, liveCovers, marketLine, metaLine, ownershipNote, recordedOutcome, serviceLabel, stageOf, steps,
   titleOf,
   validLine, valuationOf, type Cover,
 } from "./model";
@@ -46,6 +46,10 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
   const v = view as any;
   const sub = v.sub;
   const covers: Cover[] = useMemo(() => liveCovers(v.coverOffers || []), [v.coverOffers]);
+  const decided = sub?.deal?.done != null;
+  const standing = decided ? covers.filter(c => c.status !== "declined" && c.status !== "cancelled")
+    : covers.filter(isOpen);
+  const coverCount = decided ? v.totalCoverOffers ?? covers.length : v.openCoverCount ?? standing.length;
   const stage = stageOf(sub, covers.length);
   const valuation = valuationOf(sub);
   const outcome = useOutcome(sub, v.setSub, covers, v.loadCoverOffers);
@@ -92,7 +96,7 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
 
   const cond = conditionLabel(sub);
   return {
-    v, sub, covers, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
+    v, sub, covers, coverCount, highest: standing[0]?.price_zar, coverActivity: view.coverActivity ?? null, stage, statusBadge: SUBMISSION_STATUS[submissionStatusOf(sub)],
     needsCheck: needsSubmissionCheck(sub), valuation, outcome, sheet, market, reportRows,
     requestMarket: () => setMarketCar(sub?.id ?? null),
     trustReportOpen, openTrustReport, closeTrustReport: () => setTrustReportOpen(false), historyArriving: !!v.cartrustArriving,
@@ -120,7 +124,6 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
     ],
     offer,
     openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },
-    openPhoto: (uri: string) => v.setCarouselIdx(Math.max(0, v.carouselPhotos.findIndex((p: any) => p.uri === uri))),
   };
 }
 

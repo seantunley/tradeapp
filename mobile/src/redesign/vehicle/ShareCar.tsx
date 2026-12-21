@@ -32,12 +32,13 @@ export function liveInFeed(x: VehicleScreen, now: number): boolean {
 }
 
 /** The Share button and its sheet; the sharer's name goes into the message. */
-export function ShareButton({ sub }: { sub: any }) {
+export function ShareButton({ sub, compact = false }: { sub: any; compact?: boolean }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const sharer = [user?.dealer_info?.first_name, user?.dealer_info?.last_name].filter(Boolean).join(" ");
   return <>
-    <Btn label="Share" kind="ghost" small icon="share" onPress={() => setOpen(true)}
+    <Btn label={compact ? "" : "Share"} kind="ghost" small icon="share"
+      style={compact ? { width: 44, paddingHorizontal: 0, gap: 0 } : undefined} onPress={() => setOpen(true)}
       accessibilityLabel="Share this car" testID="share-open" />
     <ShareCar sub={sub} sharer={sharer} open={open} onClose={() => setOpen(false)} />
   </>;

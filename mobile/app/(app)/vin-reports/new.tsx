@@ -381,7 +381,7 @@ function VinReportsNewScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={["top"]}>
       <ScreenBackButton />
       <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
-        <Text style={styles.title}>New VIN Report</Text>
+        <Text style={styles.title}>New Report</Text>
         <Text style={styles.subtitle}>
           Pick a make, scan or type the VIN, then choose the report you want to order.
         </Text>

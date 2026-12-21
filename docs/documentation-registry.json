@@ -651,6 +651,7 @@
         "mobile/src/redesign/trading-desk/**",
         "mobile/src/redesign/ui.tsx",
         "mobile/src/redesign/useChangeWatch.ts",
+        "mobile/src/redesign/useCoverSignal.ts",
         "mobile/src/redesign/useNow.ts",
         "mobile/src/redesign/useReduceMotion.ts",
         "mobile/src/redesign/useScopeKey.ts",

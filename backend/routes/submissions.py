@@ -705,7 +705,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
         raise HTTPException(403, "Only dealers can view these lists")
     if payload.history and payload.export:
         request.scope["_vehicle_export"] = True  # retain the export trail without logging search terms
-    version = await live_changes.read_version(current)
+    version = await live_changes.read_version(current, dealer_only=payload.history)
     query = await my_submissions_scope(current)
     ids, page = await vehicle_ids(db, query, payload, _LIST_VALUE_FIELDS)
     if payload.history and payload.export:

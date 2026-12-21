@@ -632,7 +632,8 @@ describe("market tab figures (useMarket, #377)", () => {
       expect(mockApiFetch).toHaveBeenCalledTimes(2);
       await act(async () => { jest.advanceTimersByTime(400); });
       expect(second.result.current[0]).toMatchObject({ ...figures, loading: false });
-      expect(second.result.current[2]).toMatchObject({ count: null, price: null, loading: false });
+      expect(second.result.current.find((row: { site: string }) => row.site === "webuycars"))
+        .toMatchObject({ count: null, price: null, loading: false });
       await act(async () => { jest.advanceTimersByTime(50000); });
       const [a, b, ...more] = mockApiFetch.mock.calls.map(([path]) => path);
       expect(more.sort()).toEqual([a + "&poll=1", b + "&poll=1"].sort());
@@ -659,7 +660,11 @@ describe("market tab figures (useMarket, #377)", () => {
     const first = mockApiFetch.mock.calls.map(([, options]) => options!.signal);
     expect(first).toHaveLength(2);
     expect(mockApiFetch.mock.calls.every(([url]) => url.includes("card=1") && !url.includes("source=carscoza"))).toBe(true);
-    expect(hook.result.current[1]).toMatchObject({ site: "carscoza", loading: false, count: null });
+    expect(hook.result.current).toMatchObject([
+      { site: "autotrader", count: 1 },
+      { site: "webuycars", count: 1 },
+      { site: "carscoza", loading: false, count: null },
+    ]);
     await hook.rerender({ sub: { ...SUB } });
     expect(mockApiFetch).toHaveBeenCalledTimes(2);
     mockApiFetch.mockImplementation(() => new Promise(() => {}));

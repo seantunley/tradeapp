@@ -17,7 +17,10 @@ let mockActing: string | null = null;
 let mockFocused = true;
 
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: { method?: string }) => mockApiFetch(path, init) }));
-jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: () => {} })); // its own tests: redesignChangeWatch
+let mockSignal: (v: string) => void;
+jest.mock("@/src/redesign/useChangeWatch", () => ({ useChangeWatch: (fn: typeof mockSignal, on: boolean) => {
+  if (on) mockSignal = fn;
+} }));
 jest.mock("@/src/components/feedback/toast", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
 jest.mock("@/src/redesign/vehicle/useMarket", () => ({ useMarket: () => [] }));
@@ -73,6 +76,22 @@ beforeEach(() => {
 });
 
 describe("Give cover car detail", () => {
+  it("updates only my controls, preserves typing and never prices an unseen revision", async () => {
+    const { result } = await renderHook(() => useCarDetail("b", "s1", true));
+    await answer("/api/cover/submissions/b", { ...detail("b"), cover_revision: 2 });
+    await act(async () => { result.current.setVal(95000); mockSignal("a.1"); });
+    await answer("/api/cover/submissions/b?meta=1", { cover_revision: 2, can_place_cover: true,
+      can_download_certificate: true, my_cover: { status: "active", price_zar: 88000 } });
+    expect(result.current.mine.price_zar).toBe(88000);
+    expect(result.current.val).toBe(95000);
+    expect(result.current.canDownloadCertificate).toBe(true);
+    expect(mockApiFetch.mock.calls.filter(([path]) => path === "/api/cover/views/b")).toHaveLength(1);
+    await act(async () => { mockSignal("a.2"); });
+    await answer("/api/cover/submissions/b?meta=1", { cover_revision: 3, can_place_cover: true });
+    expect(result.current.error).toMatch(/vehicle changed/);
+    expect(await result.current.give()).toBe(false);
+    expect(mockPending).toHaveLength(0);
+  });
   it("records a view only after the opened detail loads and is focused", async () => {
     mockFocused = false;
     const { rerender } = await renderHook(() => useCarDetail("b", "s1", true));
