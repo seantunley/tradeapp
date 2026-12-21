@@ -1474,10 +1474,10 @@ async def _cover_rows(sub_id: str, fields: dict) -> tuple[list, int]:
     """The first 100 covers: open first, then the accepted one (the sale's buyer is always listed, #1126 review), then
     the rest, highest within each group."""
     query = {"submission_id": sub_id}
-    active = {**query, "status": "active"}
+    active = {**query, "status": {"$in": ["active", None, ""]}}
     covers = await db.cover_offers.find(active, fields).sort("price_zar", -1).limit(100).to_list(100)
     open_rows = len(covers)
-    for status in ("accepted", {"$nin": ["active", "accepted"]}):
+    for status in ("accepted", {"$nin": ["active", None, "", "accepted"]}):
         if len(covers) >= 100:
             break
         # A cover may have closed between reads in the ordinary (non-snapshot) list.
@@ -1494,14 +1494,14 @@ async def _cover_book(sub_id: str, activity: bool) -> tuple[list, dict, dict | N
     page = (await db.cover_offers.find(query, {"_id": 0}).sort("price_zar", -1).limit(101).to_list(101)
             if 0 < total <= 100 else [])
     if total <= 100 and len(page) <= 100:
-        covers = sorted(page, key=lambda row: 0 if row.get("status") == "active" else
+        covers = sorted(page, key=lambda row: 0 if (row.get("status") or "active") == "active" else
                         1 if row.get("status") == "accepted" else 2)
-        open_count = sum(c.get("status") == "active" for c in covers)
+        open_count = sum((c.get("status") or "active") == "active" for c in covers)
         total = len(covers)
     else:
         covers, open_count = await _cover_rows(sub_id, {"_id": 0})
         if open_count == 100:
-            open_count = await db.cover_offers.count_documents({**query, "status": "active"})
+            open_count = await db.cover_offers.count_documents({**query, "status": {"$in": ["active", None, ""]}})
         if not activity and (len(page) > 100 or len(covers) < 100 or open_count > total):
             total = await db.cover_offers.count_documents(query)
     counts = {"open": open_count, "all": total}
@@ -1545,7 +1545,7 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
                                         {**fields, "submission_id": 1}).sort("price_zar", -1).limit(101).to_list(101)
     failed = []
     if len(offers) <= 100 and all(isinstance(c.get("submission_id"), str) for c in offers):
-        for cover in sorted(offers, key=lambda c: c.get("status") != "active"):
+        for cover in sorted(offers, key=lambda c: (c.get("status") or "active") != "active"):
             result[cover.pop("submission_id")].append(cover)
     else:
         for sid in list(result):

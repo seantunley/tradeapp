@@ -29,8 +29,10 @@ export function feedCountdown(until: string | null | undefined, now: number, for
 }
 export function coverPosition(covers: Cover[], trade?: number | null) {
   const prices = covers.filter(isOpen).map(c => c.price_zar).filter(p => Number.isFinite(p) && p > 0);
-  if (!prices.length || trade == null || !Number.isFinite(trade) || trade <= 0) return null;
-  const highest = Math.max(...prices);
+  return pricePosition(prices.length ? Math.max(...prices) : undefined, trade);
+}
+export function pricePosition(highest?: number, trade?: number | null) {
+  if (highest == null || !Number.isFinite(highest) || highest <= 0 || trade == null || !Number.isFinite(trade) || trade <= 0) return null;
   return { highest, percent: (highest / trade - 1) * 100, side: bandSide(highest, trade) };
 }
 

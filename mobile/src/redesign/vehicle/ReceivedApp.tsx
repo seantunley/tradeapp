@@ -167,7 +167,7 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
           items={[
             [
               decided ? "Highest received" : "Highest cover",
-              rand(decided ? past[0]?.price_zar : current[0]?.price_zar),
+              rand(x.highest),
               C.green,
             ],
             ["My offer", rand(x.offer.saved)],
@@ -193,13 +193,15 @@ export function ReceivedApp({ x, now, figures }: { x: VehicleScreen; now: number
             <View style={[p.row, p.edge, { paddingVertical: 6 }]}>
               {current.length ? <PhoneMark key={current[0].id} kind="received" size={25} /> : null}
               <Text accessibilityRole="header" style={[p.sub, p.grow]}>
-                {current.length
-                  ? `${current.length} cover${current.length === 1 ? "" : "s"} received`
-                  : "No covers received"}
+                {x.coverCount ? `${x.coverCount} cover${x.coverCount === 1 ? "" : "s"} received`
+                  : x.v.coversLoadedAt === undefined ? "Loading covers…"
+                  : x.v.coversLoadedAt === null ? "Unable to load covers"
+                  : past.length ? "No open covers" : "No covers received"}
               </Text>
               {current.length > 1 ? <Text style={p.meta}>Highest first</Text> : null}
             </View>
             {current.map(row)}
+            {x.v.coversLoadedAt === null ? <Btn kind="link" label="Retry covers" onPress={() => void x.v.loadCoverOffers()} /> : null}
           </View>
         ) : null}
         {past.length ? (

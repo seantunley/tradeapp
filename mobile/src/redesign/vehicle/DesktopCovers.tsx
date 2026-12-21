@@ -16,12 +16,12 @@ import { ScrollRegion } from "../ScrollRegion";
 import { nextTableSort, sortDate, sortTableRows, TableHeading, type TableSort } from "../Table";
 import { Btn, FOCUS_ROOM } from "../ui";
 import { rand, signed } from "../format";
-import { isOpen, type Cover } from "./model";
+import type { Cover } from "./model";
 import { StateCallout } from "./parts";
 import { telHref, waHref, coverAgentName, coverDealerName, coverStatus } from "./view";
 import { CoverTradingDesk } from "./CoverTradingDesk";
 import { useCoverSignal } from "../useCoverSignal";
-import { coverChange, coverPosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
+import { coverChange, pricePosition, coverTime, detailTime, feedCountdown } from "./desktopModel";
 import { D, ds } from "./desktopStyles";
 import { MileageForAge } from "./MileageForAge";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -30,8 +30,8 @@ import type { VehicleScreen } from "./useVehicleScreen";
 const BAND_COLOR = { below: D.red, inside: D.green, above: D.amber };
 
 function CoverSummary({ x, large }: { x: VehicleScreen; large: boolean }) {
-  const value = coverPosition(x.covers, x.tu.trade);
-  const high = value?.highest ?? x.covers.find(c => isOpen(c) && Number.isFinite(c.price_zar) && c.price_zar > 0)?.price_zar;
+  const value = pricePosition(x.highest, x.tu.trade);
+  const high = x.highest;
   const comparison = !value ? "—" : value.percent === 0 ? "At trade" :
     `${Math.abs(value.percent).toFixed(1)}% ${value.percent > 0 ? "above" : "below"}`;
   const label = x.tu.estimate ? "vs estimated trade" : "vs trade value";
@@ -118,7 +118,7 @@ export function DesktopCoverTable({ x, now }: { x: VehicleScreen; now: number })
     <View style={[ds.panel, ds.table]} testID="covers">
       <View style={s.title}>
         <Text accessibilityRole="header" style={[ds.heading, large && s.big]}>Covers received</Text>
-        <Text style={s.count}>{x.v.totalCoverOffers ?? covers.length}</Text>
+        <Text style={s.count} testID="received-cover-count">{x.v.coversLoadedAt == null && !covers.length ? "—" : x.coverCount}</Text>
         <InfoTip {...COVERS_TIP} below />
         <Pressable accessibilityRole="button" style={s.history} testID="open-cover-trading-desk" {...FOCUS_ROOM} onPress={() => setHistory({})}>
           <Text style={ds.text}>Cover history</Text><ArrowUpRight size={18} color={D.text} />

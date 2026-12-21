@@ -232,7 +232,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const coverVersion = useRef<string | null>(null);
   const coverDenied = useRef(false);
   const desktop = useDesk() && !isAdmin && !isCoverMode;
-  const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null; loadedAt: string | null } | null>(null);
+  const [activitySnapshot, setActivitySnapshot] = useState<{ scope: string; summary: CoverActivitySummary | null; loadedAt: string | null; open?: number } | null>(null);
   const loadCoverOffers = useCallback(async (withActivity = false) => {
     if (!coverSubId) return false;
     // After opening the desk, subsequent reloads for this car (including a sale conflict) keep the same payload.
@@ -247,7 +247,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
       if (request.signal.aborted) return false;
       coverVersion.current = r?.change_version ?? null;
       setCoverOffers((r?.covers as CoverOffer[]) || []);
-      setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null, loadedAt: new Date().toISOString() });
+      setActivitySnapshot({ scope: coverScope, summary: r?.activity ?? null, loadedAt: new Date().toISOString(), open: r?.counts?.open });
       setTotalCoverOffers(typeof r?.counts?.all === "number" ? r.counts.all : null);
       return true;
     } catch (error: any) {
@@ -338,6 +338,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     checkCovers,
     loadCoverOffers,
     coverActivity: activitySnapshot?.scope === coverScope ? activitySnapshot.summary : null,
+    openCoverCount: activitySnapshot?.scope === coverScope ? activitySnapshot.open : undefined,
     coversLoadedAt: activitySnapshot?.scope === coverScope ? activitySnapshot.loadedAt : undefined,
     totalCoverOffers,
     loadCoverMeta,
