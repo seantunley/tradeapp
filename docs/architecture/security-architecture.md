@@ -516,6 +516,10 @@ In shared mode the account, home dealership and session family are read together
 
 For a signed or bearer vehicle photo, [the account read](../../backend/core/auth.py) can include one matching public WebP descriptor and the vehicle access fields. Neither grants permission. The request still checks a live family, account, tenancy and vehicle access before delivery or revalidation. The fast path excludes private positions, raw-only rows and mismatched keys. No cross-request grant or decision is retained.
 
+## Rechecking page and media access (#1444)
+
+[Waiting page reuse](../../backend/core/cover_pages.py) stores a limited set of candidate IDs, totals and public facets. The key includes the full query and bound arguments, including the agent and scope. All card requests recheck current rows. A [gallery projection](../../backend/core/photo_store.py) can return display descriptors within a dealer’s account read. The route verifies the acting dealership and vehicle access before signing. Session revocation, visit recording, audit sealing and private photo restrictions remain in force.
+
 ## Revision history
 
 | Date | Version | Change |

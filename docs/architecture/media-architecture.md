@@ -217,6 +217,10 @@ Quiet renewal preserves the signed URL inside its existing expiry period by usin
 
 [Report tiles](../../backend/pdf_valuation/vehicle.py) process up to two photos concurrently within the existing bounded report pool. Results retain slot order and admission failures abort the grid. JPEG decoder targets account for EXIF rotation before cropping. Original media, access rechecks, fingerprints and signing requirements remain in force.
 
+## Dealer gallery requests (#1444)
+
+For ordinary home dealership display galleries, [the account lookup](../../backend/core/auth.py) projects the vehicle and its display descriptors together. The media route rechecks readability and signs the permitted links. Original photos, agent views and legacy inline pictures keep their ordinary reads. Compare metadata latency separately from the bytes downloaded from storage and the time to paint an image.
+
 ## Revision history
 
 | Date | Version | Change |

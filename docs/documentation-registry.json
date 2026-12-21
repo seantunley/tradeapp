@@ -27,6 +27,8 @@
         "backend/tests_docstore/test_market_snapshots.py",
         "backend/tests_docstore/test_dealer_latency.py",
         "backend/core/cover_browse.py",
+        "backend/core/cover_pages.py",
+        "backend/tests_docstore/test_cover_pages.py",
         "backend/tests_docstore/test_capacity_costs.py",
         "mobile/src/redesign/give/useGiveWindow.ts",
         "backend/core/capacity.py",
@@ -231,6 +233,7 @@
       "id": "billing-noc",
       "doc": "docs/modules/billing-noc.md",
       "globs": [
+        "mobile/src/features/operations/useReadingClock.ts",
         "backend/core/billing_wall.py",
         "backend/core/billing_wall_store.py",
         "mobile/src/features/operations/billingWall/**"
@@ -810,6 +813,7 @@
       "id": "operations-control-centre",
       "doc": "docs/architecture/operations-control-centre.md",
       "globs": [
+        "mobile/src/features/operations/useReadingClock.ts",
         "backend/core/client_performance.py",
         "backend/core/noc_diagnostics.py",
         "backend/core/operations_catalogue.py",
@@ -993,6 +997,7 @@
       "id": "security-noc",
       "doc": "docs/modules/security-noc.md",
       "globs": [
+        "mobile/src/features/operations/useReadingClock.ts",
         "backend/core/security_edge.py",
         "backend/core/security_wall.py",
         "backend/core/security_worker.py",

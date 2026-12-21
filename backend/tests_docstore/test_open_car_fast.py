@@ -21,6 +21,48 @@ FRONT, DISC, PIC = _img("JPEG", "red"), _img("JPEG", "blue"), _img("PNG", "green
 PHOTOS = {"front": FRONT, "rear": "data:image/jpeg;base64,QkJCQg=="}  # rear isn't a real image: an agent never sees it
 
 
+def test_family_gallery_matches_authorised_links_and_rechecks_changes(monkeypatch):
+    from core import photo_store, user_photos
+    from test_session_renew import sign_in
+
+    async def scenario(api, tokens, db):
+        await photo_store.save("sub-b", photos={"front": FRONT, "rear": DISC}, license_disk_photo=DISC)
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"submitted_by_user_id": "staff"}})
+        await db.users.insert_one({"id": "staff", "dealership_id": "DB"})
+        await user_photos.save("staff", profile_pic=PIC)
+        owner = auth(await sign_in(api, db, "b@example.com"))
+        url = "/api/submissions/sub-b/media"
+        normal = await api.get(url + "?original=0", headers=owner)
+        assert normal.status_code == 200
+        assert "/people/staff/" in normal.json()["media"]["submitter_profile_pic"]
+        collect = photo_store.GalleryAccess.collect
+
+        def inspect(access, row):
+            assert "original" not in row["gallery"] and "vin" not in row["gallery"]
+            collect(access, row)
+
+        async def unexpected(*args, **kwargs):
+            raise AssertionError("The gallery should not need another metadata read")
+
+        with monkeypatch.context() as mp:
+            mp.setattr(photo_store.GalleryAccess, "collect", inspect)
+            mp.setattr(photo_store, "media_snapshot", unexpected)
+            fast = await api.get(url, headers=owner)
+            assert fast.status_code == 200 and fast.json() == normal.json()
+            stale = await api.get(url, headers={**owner, "X-Session-Family": "other"})
+            assert stale.status_code == 409
+
+        assert (await api.get(url + "?original=1", headers=owner)).json()["media"]["photos"]["front"] == FRONT
+        await db.users.update_one({"id": "staff"}, {"$set": {"profile_pic": PIC}})
+        assert (await api.get(url, headers=owner)).json()["media"]["submitter_profile_pic"] == PIC
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"dealership_id": "DA", "dealer_id": "ua"}})
+        assert (await api.get(url, headers=owner)).status_code == 403
+        assert (await api.post("/api/auth/logout", headers=owner)).status_code == 200
+        assert (await api.get(url, headers=owner)).status_code == 401
+
+    run(monkeypatch, scenario)
+
+
 def test_family_photo_checks_the_current_vehicle_and_public_slot_with_the_session(monkeypatch):
     import docstore
     from core import photo_store

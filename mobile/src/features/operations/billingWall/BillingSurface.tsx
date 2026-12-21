@@ -1,6 +1,7 @@
 "use dom";
 
 import { Diagnostics } from "../Diagnostics";
+import { useSnapshotStale } from "../useReadingClock";
 import { billingEvidence } from "./evidence";
 import React, { useEffect, useRef, useState } from "react";
 import type { DOMProps } from "expo/dom";
@@ -45,13 +46,12 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
   const [stack, navigate] = useState<string[]>([]);
   const [wide, expand] = useState(false);
   const [warning, warn] = useState(false);
-  const [now, tick] = useState(Date.now);
+  const stale = useSnapshotStale(receivedAt, manual);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const change = () => expand(document.fullscreenElement === root.current);
     document.addEventListener("fullscreenchange", change);
-    const timer = setInterval(() => tick(Date.now()), 10000);
-    return () => { clearInterval(timer); document.removeEventListener("fullscreenchange", change); };
+    return () => document.removeEventListener("fullscreenchange", change);
   }, []);
   const full = async () => {
     try {
@@ -67,7 +67,6 @@ export default function BillingSurface({ input, onExit, onCheck, onRefresh, onPa
   const choose = (n: number) => { navigate([]); void onCycle(n); };
   const d = data?.enabled ? data : null;
   const flagged = d ? exceptions(d) : [];
-  const stale = !receivedAt || now - receivedAt > (manual ? 300000 : 120000);
   const unverified = d && (d.jobs.sync.health !== "healthy" || d.jobs.checks.health !== "healthy");
   const red = flagged.some(r => r[1] === "rose");
   const tone = !d || paused ? "dim" : stale ? "gold" : red ? "rose" : flagged.length ? "gold" : unverified ? "dim" : "mint";

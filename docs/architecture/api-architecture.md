@@ -1052,6 +1052,10 @@ After checking the car, the media endpoint reads the display descriptors and sub
 
 `split=1` requests paired credentials. Native saves the refresh proof in secure storage and keeps access in memory. Cookie clients select the pair using `web2:`. `POST /api/auth/access?startup=1` returns access, user and `session_info` without sliding expiry. `GET /api/auth/devices` pages over the caller’s active sessions. `DELETE /api/auth/devices/{device_id}` signs out another session owned by the caller after step-up. See [device routes](../../backend/routes/devices.py).
 
+## Give Cover pagination (#1444)
+
+The [list endpoints](../../backend/routes/cover.py) retain the existing offsets, filters, totals and ordering. For Waiting, nearby offsets can share a range of ordered keys including enough lookahead for an unaligned window. The response still contains at most the requested number of cards. An ambiguous vehicle or one that became unavailable can shorten the returned page. Continue using next_start. Saved uses the same membership rules for both selection and card assembly.
+
 ## Revision history
 
 | Date | Version | Change |

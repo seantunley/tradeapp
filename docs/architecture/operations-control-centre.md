@@ -599,6 +599,10 @@ An authorised snapshot starts the shared incident read alongside local collectio
 
 Treat access exchange like renewal when separating background traffic from user actions. A successful exchange leaves authentication age and idle expiry unchanged.
 
+## Wall clock updates (#1444)
+
+The [freshness clock](../../mobile/src/features/operations/useReadingClock.ts) tracks separate deadlines for main, database and edge readings. It checks visibility, page resume and system time changes. Only a transition in freshness or changed inputs require a new wall calculation. The displayed clock continues to tick separately and source polling intervals stay unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -225,6 +225,10 @@ Replay uses time-ordered indexes for cases, accounts, overlapping events and eve
 
 [Replay](../../mobile/src/features/operations/securityWall/Replay.tsx) retains unchanged chart elements and rows as the selection moves. Priority selection scans inputs without reversing copies. The wall still receives the same source events, ordering and acknowledgement state. Compare keyboard steps separately from network retrieval and browser painting.
 
+## Snapshot freshness (#1444)
+
+The [security wall](../../mobile/src/features/operations/securityWall/SecuritySurface.tsx) updates stale status at the automatic or manual freshness deadline and checks again when a background tab returns. Incident evidence, replay and acknowledgement keep their existing inputs. Validate both a suspended tab and a newly received reading.
+
 ## Revision history
 
 | Date | Version | Change |

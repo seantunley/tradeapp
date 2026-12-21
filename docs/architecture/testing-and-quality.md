@@ -554,6 +554,10 @@ Compare successful Railway requests by deployment and endpoint. Separate conditi
 
 The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rotated images, out-of-order work and rejection. The [Home read tests](../../backend/tests_docstore/test_dealer_summary_reads.py) check scope and aggregate parity. Browser comparisons need matched worker state, viewport, CPU and network settings, with first contentful paint and authenticated loading reported separately.
 
+## Give Cover verification (#1444)
+
+[Page tests](../../backend/tests_docstore/test_cover_pages.py) exercise user and scope separation, unaligned offsets, direct SQL deletion, rollback, primary visibility and clock boundaries. For timings, measure authenticated requests with both empty and extensive account history. Include runs with audited writes between requests. Check ordered IDs and totals at a fixed feed age. Report simulated database latency separately from device and network measurements.
+
 ## Revision history
 
 | Date | Version | Change |

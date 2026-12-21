@@ -1120,15 +1120,23 @@ async def get_submission(sub_id: str, current: dict = Depends(get_current_user),
 
 
 @router.get("/submissions/{sub_id}/media")
-async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user), original: bool = False):
+async def get_submission_media(sub_id: str, current: dict = Depends(get_current_user), original: bool = False,
+                               request: Request = None):
     """A car page's photos (#513): the display copies of its photos and disc photo (core/photo_store), and the
     submitter's pictures (shown to every viewer, SD-7), with get_submission's access check. A cover agent from another
     dealership gets them through the same allowlist as the record (real images only, never the disc). `original=1`
     gives the photos as uploaded, for Edit & Re-submit: never to a cover agent; with the recon lines, their photos as
     uploaded too (#591). Nothing is enriched or written."""
-    sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
-                                            **({photo_store.RECON: 1, "panel_photo_ids": 1} if original else {}),
-                                            **{k: 1 for k in _STORED_MEDIA}})
+    gallery = getattr(request.state, "gallery_access", None) if request else None
+    rows = None
+    if (gallery and gallery.sub_id == sub_id and not original and current.get("role") == "dealer"
+            and current.get("dealership_id") == gallery.rows[0].get("dealership_id")):
+        sub, rows = gallery.rows
+        sub = await _require_readable(sub, current)
+    else:
+        sub = await _readable(sub_id, current, {"id": 1, "dealership_id": 1, "dealer_id": 1, "submitted_by_user_id": 1,
+                                                **({photo_store.RECON: 1, "panel_photo_ids": 1} if original else {}),
+                                                **{k: 1 for k in _STORED_MEDIA}})
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
     sign = _photo_signer(current)
@@ -1149,7 +1157,7 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     # Photo links (#546, #585): each display copy is its own file at a hashed URL, cached by the viewer's browser; a
     # cover agent's links are made for the allowlisted photos only (photo_store.links, user_photos.links), and the
     # photo routes serve them only those.
-    stored, person_links, person = await photo_store.vehicle_links(sub_id, _submitter(sub), sign, agent=agent)
+    stored, person_links, person = await photo_store.vehicle_links(sub_id, _submitter(sub), sign, agent=agent, rows=rows)
     linked = {f"submitter_{k}": v for k, v in person_links.items()}
     pictures = {f"submitter_{k}": person[k] for k in user_photos.FIELDS if person.get(k)}
     if agent:  # the rest (a record not moved yet, pictures still on the user's record) through the record's allowlist;

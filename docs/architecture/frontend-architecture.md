@@ -914,6 +914,10 @@ A local preference without an account identifier offers passkey first on support
 
 Dealer Home can show the exact owner or available count when that particular request completes. Only totals from the same authenticated generation, dealership scope and active load are eligible. Failed loads clear the preview. Drill-downs still require complete lists. The [admin dashboard](../../mobile/src/components/WebAdminDashboard.tsx) defers optional panels until selection, so first opening one may require a network fetch. Overview and the queue remain on the initial path.
 
+## Give Cover search timing (#1444)
+
+The [Give Cover controller](../../mobile/src/redesign/give/useGiveCover.ts) groups typed search changes for 280 ms from the last keystroke. Applying a filter sheet or saved search clears that delay. A later tab change, sort or refresh can start immediately once typing has settled. Requests still belong to the active session, visit and query.
+
 ## Revision history
 
 | Date | Version | Change |

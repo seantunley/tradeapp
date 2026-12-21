@@ -17,7 +17,9 @@ from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logge
 from core.db import db
 
 if TYPE_CHECKING:
-    from core.photo_store import PhotoAccess
+    from core.photo_store import GalleryAccess, PhotoAccess
+
+    MediaRead = PhotoAccess | GalleryAccess
 
 
 BCRYPT_ROUNDS = 12
@@ -287,7 +289,7 @@ LINK_ENDED = "This link has expired. Open the document again from the app."
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
                               writing: bool = False, request_method: Optional[str] = None,
-                              request_path: Optional[str] = None, photo: Optional[PhotoAccess] = None) -> tuple[dict, dict]:
+                              request_path: Optional[str] = None, photo: Optional[MediaRead] = None) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
@@ -349,7 +351,7 @@ async def account_with_home(flt: dict, *, profile: bool = False):
 
 
 async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None, exchange: bool = False,
-                            photo: Optional[PhotoAccess] = None):
+                            photo: Optional[MediaRead] = None):
     """Read a single account and its own dealership from one fresh snapshot.
 
     Only plain string IDs take the joined path. Recheck both projected rows against
@@ -419,7 +421,7 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
 
 
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False,
-                           exchange: bool = False, photo: Optional[PhotoAccess] = None) -> dict:
+                           exchange: bool = False, photo: Optional[MediaRead] = None) -> dict:
     # Revocation must be visible on the next request, even on a different server.
     # Read both rows in one statement. No snapshot survives this request.
     fid = decoded.get("fid")
@@ -534,8 +536,15 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, SESSION_ENDED)
     read = request.method in ("GET", "HEAD", "OPTIONS") or read_budget.body_read(request.method, request.url.path)
+    gallery = None
+    if request.method == "GET" and request.url.path.endswith("/media"):
+        path = re.fullmatch(r"/api/submissions/([^/\x00]+)/media", request.url.path)
+        if path and "original" not in request.query_params:
+            from core import photo_store
+            if db is photo_store.db:
+                gallery = photo_store.GalleryAccess(path[1])
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
-                                        writing=not read,
+                                        writing=not read, photo=gallery,
                                         request_method=request.method, request_path=request.url.path)
     # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
     expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")
@@ -543,6 +552,8 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     await _billing_hold(session[0], request)
     await _request_budget(session[0], request)
+    if gallery and gallery.rows:
+        request.state.gallery_access = gallery
     return session
 
 

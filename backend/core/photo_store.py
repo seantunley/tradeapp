@@ -965,14 +965,92 @@ async def media_snapshot(sub_id, submitter_id, *, car_fields, user_fields, pictu
     return {name: part[0] for name, part in zip(names, parts) if part}
 
 
-async def vehicle_links(sub_id, submitter_id, sign, *, agent):
+class GalleryAccess:
+    """A dealer's own gallery, projected in the session statement. No bytes or grants.
+
+    Read the first vehicle by ID before restricting by dealership. Only that vehicle's
+    submitter can supply the picture descriptors. An ambiguous ID, inline value, legacy
+    entry or lossless-only row leaves the ordinary authorised read to handle it.
+    """
+
+    tables = ("submissions", MEDIA, USER_MEDIA)
+
+    def __init__(self, sub_id: str):
+        self.sub_id = sub_id
+        self.rows = None
+
+    def columns(self, where) -> str:
+        import docstore
+
+        match = where.filter({"id": self.sub_id})
+        if not match:
+            return ""
+        fields = ("id", "dealership_id", "dealer_id", "submitted_by_user_id")
+        car = docstore._trim_sql("doc", docstore._proj_tree(fields), where.args)
+        raw_car, raw_media, raw_pics, raw_user = (
+            docstore._read_whole_sql(db[table]._flags_tbl, where.args) for table in (*self.tables, "users"))
+        person = """(doc @> jsonb_build_object('id', c.uid)
+                     OR doc @> jsonb_build_object('id', jsonb_build_array(c.uid)))"""
+        # A missing pictures row is normal. False distinguishes an unsafe row from missing.
+        return f"""
+            , (SELECT jsonb_build_object('vehicle', c.vehicle,
+                'moved', (SELECT NOT ({raw_user}) AND doc->'id' = c.uid
+                            AND coalesce(doc->>'profile_pic', '') = '' AND coalesce(doc->>'cover_photo', '') = ''
+                          FROM {db.users._tbl} WHERE {person} ORDER BY seq + 0 LIMIT 1),
+                'pictures', (SELECT CASE WHEN {raw_pics} OR doc->'id' <> c.uid THEN 'false'::jsonb
+                             ELSE jsonb_build_object(
+                                'profile_pic', CASE WHEN doc->>'profile_pic' IS NOT NULL
+                                    THEN coalesce(doc #> '{{profile_pic,display}}', 'false'::jsonb) END,
+                                'cover_photo', CASE WHEN doc->>'cover_photo' IS NOT NULL
+                                    THEN coalesce(doc #> '{{cover_photo,display}}', 'false'::jsonb) END) END
+                             FROM {db[USER_MEDIA]._tbl} WHERE {person} ORDER BY seq + 0 LIMIT 1),
+                'media', (SELECT CASE WHEN NOT ({raw_media}) AND jsonb_typeof(doc #> '{{photos,slots}}') = 'object'
+                            THEN jsonb_build_object('id', doc->'id',
+                              'slots', (SELECT jsonb_object_agg(key, value->'display')
+                                        FROM jsonb_each(doc #> '{{photos,slots}}')),
+                              'disc', CASE WHEN doc->>'license_disk_photo' IS NOT NULL
+                                  THEN coalesce(doc #> '{{license_disk_photo,display}}', 'false'::jsonb) END) END
+                          FROM {db[MEDIA]._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1))::text
+               FROM (SELECT CASE WHEN NOT ({raw_car}) AND NOT (doc ?| ARRAY['photos','license_disk_photo'])
+                                 THEN {car} END AS vehicle,
+                            CASE WHEN doc->>'submitted_by_user_id' <> '' THEN doc->'submitted_by_user_id'
+                                 ELSE doc->'dealer_id' END AS uid
+                     FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) c
+               WHERE u.role = 'dealer' AND jsonb_typeof(u.did) = 'string' AND c.vehicle->'dealership_id' = u.did
+                 AND jsonb_typeof(c.uid) = 'string') AS gallery"""
+
+    def collect(self, row):
+        import docstore
+
+        if not row["gallery"]:
+            return
+        data = docstore._load(row["gallery"])
+        sub, media, pics = data["vehicle"], data["media"], data["pictures"]
+        if not data["moved"] or pics is False or not media or sub.get("id") != self.sub_id or media["id"] != self.sub_id:
+            return
+        if not isinstance(sub.get("submitted_by_user_id") or sub.get("dealer_id"), str):
+            return
+        slots = media["slots"] or {}
+        if not slots or any(not isinstance(d, dict) for d in slots.values()):
+            return
+        if media["disc"] is False or any(d is False for d in (pics or {}).values()):
+            return
+        car = {"photos": {"slots": {k: {"display": d} for k, d in slots.items()}}}
+        if media["disc"]:
+            car["license_disk_photo"] = {"display": media["disc"]}
+        pictures = {k: {"display": d} for k, d in (pics or {}).items() if d}
+        self.rows = sub, {"car": car, "pictures": pictures}
+
+
+async def vehicle_links(sub_id, submitter_id, sign, *, agent, rows=None):
     """Apply the same slot restrictions as links() before signing any path."""
     from core import user_photos
 
     fields = user_photos.FIELDS
-    rows = await media_snapshot(sub_id, submitter_id,
-                                car_fields=_cover_fields(urls=True) if agent else FIELDS,
-                                user_fields=fields, picture_fields=fields)
+    if rows is None or agent:
+        rows = await media_snapshot(sub_id, submitter_id,
+                                    car_fields=_cover_fields(urls=True) if agent else FIELDS,
+                                    user_fields=fields, picture_fields=fields)
     car = _display_links(sub_id, rows.get("car"), sign, ("photos",) if agent else FIELDS, agent)
     linked = user_photos._picture_links(rows.get("pictures", {}), submitter_id, sub_id, sign, fields, agent)
     return car or {}, linked, rows.get("submitter", {})

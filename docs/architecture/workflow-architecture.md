@@ -705,6 +705,10 @@ My Valuations and History keep their search and page controls inside the scrolli
 
 [Home totals](../../backend/services/home_analytics.py) use only authorised vehicle IDs to narrow offer placement and revision scans. Legacy values take the document path. Give Cover batches one dealership’s view markers with card metadata after eligibility checks. A combined dealership view still uses the existing user and dealership filters.
 
+## Give Cover lists (#1444)
+
+[Card assembly](../../backend/routes/cover.py) reads the selected vehicles, own offers and declines, applicable views, seller provinces, report presence and standing counts in one statement for ordinary rows. It rechecks deal state and scope. A saved vehicle can be Waiting, Given or Declined. Each returned vehicle must still qualify for one of these groups. The same visit lock and audited update handle simultaneous opens.
+
 ## Revision history
 
 | Date | Version | Change |

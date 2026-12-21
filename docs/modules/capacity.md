@@ -169,6 +169,10 @@ The tests require the existing submission-id index for the analysed sample, two 
 
 Before rollout measure cold and warm p50/p95/p99 at device, edge, API and database separately. Test 200 daily sessions and 200 concurrent requests separately. Include group changes, logout on another node, in-flight cancellation, worker loss, store failover, a cold Trust Report and an unchanged report, browser and installed app. Check for cross-account exposure, duplicate sends, chargeable calls, slow queries, pool waits and incomplete cards. Compare the same region, release, population and traffic mix. Synthetic results exclude network, authentication and real site variability.
 
+## Give Cover page limits (#1444)
+
+Each event loop retains at most 128 [Waiting ranges](../../backend/core/cover_pages.py) with a maximum encoded result of 64 KiB each for up to 15 seconds. Reuse requires the same database handle, database, role, primary start time, timezone and visibility snapshot. Transactions and replicas bypass reuse. A feed deadline, midnight or the dashboard due boundary can end reuse sooner. Even unrelated commits can force fresh selection. Size capacity for cold reads during sustained writes.
+
 ## Rollback
 
 Pause marketplace reads and new delivery intake where necessary, drain workers and respect outstanding leases. Preserve committed outbox rows. Remove replicas before reverting API roles. Restore embedded delivery on one owner and confirm backlog falls. Keep shared counters until limits and cooldowns have elapsed. If shared state was lost, keep outbound reads paused for the longest remaining restriction, including provider cooldowns. Only then disable the queue, clear the shared settings together and return to one process. Redeploy the preceding client and API together if paged browsing needs to be reverted. Verify readiness, authorisation, list refresh, audit writes and notification progress.

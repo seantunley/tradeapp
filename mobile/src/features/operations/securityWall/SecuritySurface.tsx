@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { DOMProps } from "expo/dom";
 import { Asset } from "expo-asset";
 import { styles } from "../wall/styles";
+import { useSnapshotStale } from "../useReadingClock";
 import { Icon } from "../wall/Icon";
 import { type Dataset } from "./model";
 import { Replay } from "./Replay";
@@ -43,17 +44,15 @@ const css =
 export default function SecuritySurface({ input, dom: _, ...actions }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const { data, manual, paused, failing, replay, receivedAt, pending, focus } = input;
-  const [time, tick] = useState(Date.now);
   const [wide, setWide] = useState(false),
     [warning, warn] = useState(false);
-  const stale = failing || !receivedAt || time - receivedAt > (manual ? 300000 : 120000);
+  const expired = useSnapshotStale(replay ? null : receivedAt, manual);
+  const stale = failing || expired;
   useEffect(() => {
     if (replay) return;
-    const timer = setInterval(() => tick(Date.now()), 5000);
     const change = () => setWide(document.fullscreenElement === root.current);
     document.addEventListener("fullscreenchange", change);
     return () => {
-      clearInterval(timer);
       document.removeEventListener("fullscreenchange", change);
     };
   }, [replay]);
