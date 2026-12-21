@@ -12,7 +12,7 @@ annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.7.0
     # via pydantic
-anthropic==2.20.0
+anthropic==2.22.0
     # via -r requirements.in
 anyio==4.14.2
     # via
@@ -28,15 +28,13 @@ asn1crypto==1.5.1
     #   oscrypto
     #   pyhanko
     #   pyhanko-certvalidator
-async-timeout==5.0.1
-    # via redis
 asyncpg==0.32.0
     # via -r requirements.in
 attrs==26.1.0
     # via aiohttp
 bcrypt==5.1.0
     # via -r requirements.in
-botocore==1.44.23
+botocore==1.45.3
     # via -r requirements.in
 cbor2==6.3.0
     # via webauthn
@@ -79,15 +77,15 @@ email-validator==2.4.0
     # via -r requirements.in
 et-xmlfile==2.0.0
     # via openpyxl
-fastapi==0.167.0
+fastapi==0.168.3
     # via -r requirements.in
 frozenlist==1.8.0
     # via
     #   aiohttp
     #   aiosignal
-google-auth==2.56.0
+google-auth[requests]==2.56.0
     # via google-genai
-google-genai==3.9.0
+google-genai==3.11.1
     # via -r requirements.in
 greenlet==3.5.4
     # via playwright
@@ -100,7 +98,7 @@ h2==4.4.1
     # via -r requirements.in
 hpack==4.2.0
     # via h2
-http-ece==1.2.2
+http-ece==1.2.3
     # via -r requirements.in
 httpcore==1.0.9
     # via httpx
@@ -135,7 +133,7 @@ multidict==7.2.1
     # via
     #   aiohttp
     #   yarl
-openai==3.66.0
+openai==3.73.0
     # via -r requirements.in
 openpyxl==3.1.5
     # via -r requirements.in
@@ -196,7 +194,7 @@ python-dateutil==2.9.0.post0
     # via botocore
 python-dotenv==1.2.4
     # via -r requirements.in
-python-multipart==0.0.34
+python-multipart==0.0.36
     # via -r requirements.in
 redis==7.4.0
     # via -r requirements.in
@@ -227,19 +225,13 @@ truststore==0.10.5
     #   httpx2
 typing-extensions==4.16.0
     # via
-    #   aiohttp
-    #   aiosignal
     #   anthropic
-    #   anyio
     #   fastapi
     #   google-genai
-    #   httpx2
     #   openai
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
-    #   pyopenssl
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
     # via
@@ -249,12 +241,12 @@ tzlocal==5.4.5
     # via pyhanko
 uritools==7.0.2
     # via pyhanko-certvalidator
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -r requirements.in
     #   botocore
     #   requests
-uvicorn==0.56.0
+uvicorn==0.58.0
     # via -r requirements.in
 webauthn==3.0.1
     # via -r requirements.in
@@ -262,5 +254,5 @@ websockets==16.1
     # via google-genai
 yarl==1.25.1
     # via aiohttp
-zxing-cpp==3.1.0
+zxing-cpp==3.2.2
     # via -r requirements.in
