@@ -542,6 +542,10 @@ For sign-in, distinguish password verification from database waits and the time 
 
 Compare month totals to the document reader, including legacy values. Exercise thumbnail changes, dealer scope and a bucket move. Check that a 200-car phone report starts with a bounded set of cards, then scroll to the end in a browser. Compare replay seeks with filtering at each timestamp and verify only affected desktop rows rerender on focus changes.
 
+## Infrastructure comparison (#1444)
+
+Compare successful Railway requests by deployment and endpoint. Separate conditional photo responses and long-lived change polls. Keep Cloudflare wall time separate from API time and browser paint. Compare builds against synthetic local accounts with identical database delay. Verify quiet renewals, expiry, revocation, report changes during rendering and distinct verification tokens on one connection.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -211,3 +211,36 @@ def test_a_session_that_ran_out_or_was_ended_everywhere_cannot_be_renewed(monkey
     assert run(monkeypatch, scenario) == {"expired": 401, "none": 401, "bad": 401, "after_end_everywhere": 401}
 
 
+
+
+def test_photo_revalidation_survives_quiet_renewal_but_not_logout(monkeypatch):
+    from core import auth as auth_module, photo_store
+    from test_open_car_fast import FRONT
+
+    async def scenario(api, tokens, db):
+        Clock(monkeypatch)
+        # Keep the grant in one expiry period even at a wall-clock boundary.
+        now = time.time()
+        monkeypatch.setattr(auth_module, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic))
+        await photo_store.save("sub-b", photos={"front": FRONT})
+
+        async def link(token):
+            response = await api.get("/api/submissions/sub-b/media", headers=auth(token))
+            assert response.status_code == 200
+            return response.json()["media"]["photos"]["front"]
+
+        first = await sign_in(api, db, "b@example.com")
+        original = await link(first)
+        image = await api.get(original)
+        conditional = {"If-None-Match": image.headers["etag"]}
+        second = (await renew(api, first)).json()["token"]
+        assert claims(first)["iat"] != claims(second)["iat"]
+        renewed = await link(second)
+        if original != renewed:
+            pytest.fail("Quiet renewal changed the signed photo URL")
+        checked = await api.get(renewed, headers=conditional)
+        assert checked.status_code == 304 and not checked.content
+        assert (await api.post("/api/auth/logout", headers=auth(second))).status_code == 200
+        assert (await api.get(renewed, headers=conditional)).status_code == 401
+
+    run(monkeypatch, scenario)

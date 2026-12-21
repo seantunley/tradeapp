@@ -247,6 +247,10 @@ Cover Certificate generation uses the existing allowlisted report inputs and cac
 
 Certificates are rendered on demand, with no persisted PDF versions and no additional supplier order or billing capture. The owner's stored Trust Report and its once-per-car charge remain unchanged.
 
+## Owner report billing after a combined media read (#1444)
+
+Each owner edition reads its media descriptors, submitter and dealership together during preparation and again at the final check. This read never captures a charge. The existing trust_report capture runs only after the PDF has passed the current access and fingerprint checks. The first eligible edition still bills once per car. A failed build, stale fingerprint or denied request produces no new capture.
+
 ## Revision history
 
 | Date | Change | Scope |

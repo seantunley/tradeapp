@@ -218,6 +218,14 @@ Shared mode applies minute counters and hourly read budgets atomically by authen
 
 A successful sign-in answer now also carries `passkey_offer` (true after the account's full sign-in, false after a test account skipped its code or after a passkey sign-in). It is computed after every check on this page has passed and changes none of them: the security check, the attempt limits and the lock still run before a session is issued, and a refused or limited sign-in carries no flag. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).
 
+## Verification connections (#1444)
+
+Each serving API loop prepares one HTTP client for Cloudflare siteverify. It allows eight idle connections for up to 30 seconds, refuses cookies and closes during shutdown. Each submitted challenge is verified separately with the same timeout, action and hostname checks. No result is cached or retried.
+
+## Cloudflare navigation hints (#1444)
+
+For a web release configured with a public site key, the sign-in and forgot-password shell responses advertise the same Cloudflare script that the form requests. The browser may fetch the script earlier. The form still controls execution and requests its own challenge. No token, validation response or widget state is preloaded.
+
 ## Revision history
 
 | Date | Change |

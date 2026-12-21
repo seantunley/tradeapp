@@ -504,6 +504,10 @@ Login reserves capacity with a conditional insert after both advisory locks. The
 
 The Security NOC builds temporary indexes over the events already visible to the operator. Every seek truncates each lookup at the selected time, including related cases and account activity. No additional events are requested or persisted.
 
+## Shared session checks (#1444)
+
+In shared mode the account, home dealership and session family are read together. The family must still belong to the user, remain unrevoked and meet its idle deadline on every request. Ambiguous legacy identifiers fall back to ordinary reads. No shared-mode live answer is cached. Local revocation and transaction checks continue to apply.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -42,7 +42,29 @@ export async function prepare(root) {
   return { manifest, files };
 }
 
-export function config(policy, manifest) {
+// Only public, unambiguous route chunks from this release. Keep retained builds,
+// dynamic IDs and large admin panels out of the navigation hints.
+function navigationHints(manifest, verification) {
+  const routes = ["login", "forgot-password", "history", "deal-outcomes", "submissions", "cover",
+    "get-cover", "profile", "operations", "backups"];
+  const hints = {};
+  for (const route of routes) {
+    const prefix = "/_expo/static/js/web/" + route + "-";
+    const files = Object.keys(manifest).filter(path => path.startsWith(prefix)
+      && /^[a-f0-9]{32}\.js$/.test(path.slice(prefix.length)));
+    const links = [];
+    if (files.length === 1 && manifest[files[0]].size <= 160 * 1024) {
+      links.push(`<${files[0]}>; rel=preload; as=script`);
+    }
+    if (verification && (route === "login" || route === "forgot-password")) {
+      links.push("<https://challenges.cloudflare.com/turnstile/v0/api.js>; rel=preload; as=script");
+    }
+    if (links.length) hints["/" + route] = links.join(", ");
+  }
+  return hints;
+}
+
+export function config(policy, manifest, verification = false) {
   const security = { ...policy.routes[0].headers };
   if (!security["Content-Security-Policy"] || !security["Permissions-Policy"]) throw new Error("Missing web headers");
   security["Content-Security-Policy"] = security["Content-Security-Policy"].replace("connect-src 'self'",
@@ -68,7 +90,7 @@ export function config(policy, manifest) {
   const rules = [rule("/*",headers),rule("/_expo/static/*",immutable),
     ...Object.entries(cache).map(([path,value])=>rule(path,{"Cache-Control":value}))];
   return {
-    policy:{ headers, cache, video, immutable:immutable["Cache-Control"] },
+    policy:{ headers, cache, video, hints:navigationHints(manifest, verification), immutable:immutable["Cache-Control"] },
     assets:{ html_handling:"none", not_found_handling:"none", _headers:rules.join("\n\n") + "\n",
       run_worker_first:["/", "/api", "/api/*", "/index.html", ...Object.keys(video)] }
   };
@@ -174,7 +196,7 @@ async function publish() {
     }
   }
   const { manifest, files } = await prepare(resolve("mobile/dist"));
-  const settings = config(JSON.parse(await readFile(new URL("./policy.json", import.meta.url), "utf8")), manifest);
+  const settings = config(JSON.parse(await readFile(new URL("./policy.json", import.meta.url), "utf8")), manifest, !!process.env.PUBLIC_KEY);
   let previous = {};
   try {
     const response = await fetch(endpoint + script, { headers: { Authorization: "Bearer " + token },

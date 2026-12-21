@@ -37,6 +37,7 @@ import docstore
 from fastapi import HTTPException
 
 from core import scale_store
+from core.config import IS_PRODUCTION
 from core.db import db
 
 GRACE_S = 120          # the token before the current one may still renew this long after a rotation
@@ -46,7 +47,7 @@ LIVE_CACHE_S = 5       # how long a server trusts "this family is live" for a RE
 # A session token with no family is refused wherever APP_ENV is production (the commercial service AND the hosted development
 # server, which runs production mode): every family-less token there was signed before families existed, whatever day. Local runs
 # and tests (APP_ENV development or test) still accept them, for fixtures and old local tokens. A test may switch it.
-from core.config import IS_PRODUCTION as REQUIRE_FAMILY  # noqa: E402
+REQUIRE_FAMILY = IS_PRODUCTION
 
 _now = time.time       # the clock; a test replaces it instead of sleeping
 _live: dict[str, tuple[float, str, float]] = {}   # family id -> (when it was last read live, whose, its idle deadline)
@@ -104,12 +105,19 @@ async def check_live(fid: str, user_id: str, refused: str, *, fresh: bool = Fals
             await _check_row(fid, user_id, refused)
 
 
-async def _check_row(fid: str, user_id: str, refused: str) -> None:
-    started, marker = _now(), _cache_epoch
-    row = await db.session_families.find_one({"id": fid}, {"_id": 0, "user_id": 1, "revoked_at": 1, "deadline": 1})
+LIVE_FIELDS = {"_id": 0, "user_id": 1, "revoked_at": 1, "deadline": 1}
+
+
+def require_live_row(fid: str, user_id: str, refused: str, row: Optional[dict]) -> None:
     if not _live_enough(row, _now()) or row.get("user_id") != user_id:
         _forget(fid)
         raise HTTPException(401, refused)
+
+
+async def _check_row(fid: str, user_id: str, refused: str) -> None:
+    started, marker = _now(), _cache_epoch
+    row = await db.session_families.find_one({"id": fid}, LIVE_FIELDS)
+    require_live_row(fid, user_id, refused, row)
     if not scale_store.enabled() and marker is _cache_epoch and docstore._TX_CONN.get() is None:
         if len(_live) > 5000:
             _live.clear()

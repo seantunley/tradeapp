@@ -259,6 +259,10 @@ The shared report canvas caches one compressed copy of the bundled header artwor
 
 The South African calendar boundary, report catalogue labels, last supplied order name and first appearance for tied counts are preserved in the database aggregation. The original document calculation remains available for legacy values.
 
+## PDF input consistency (#1444)
+
+The owner report reads submitter details, dealership and both sets of image descriptors in one database statement per preparation. A stored hit or a build still requires a fresh check. The renderer loads the specific originals named in its fingerprint and retains the legacy inline fallback.
+
 ## Revision history
 
 | Date | Version | Change |

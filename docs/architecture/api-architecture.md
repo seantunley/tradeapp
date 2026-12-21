@@ -1044,6 +1044,10 @@ Sign-in keeps the final dealership read and successful attempt clearance on the 
 
 GET /api/stats/deal-outcomes/list accepts the dealer list thumbs=v1 extension on Accept. The server checks current access before matching fingerprints and returning a null front_photo with a known thumbnail_key. A legacy or malformed offer receives inline images.
 
+## Opening vehicle images (#1444)
+
+After checking the car, the media endpoint reads the display descriptors and submitter pictures together. It signs only the positions allowed for the viewer. The original download path stays separate. No HTTP response fields change.
+
 ## Revision history
 
 | Date | Version | Change |

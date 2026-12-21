@@ -623,6 +623,10 @@ For required string IDs, sorting the matches by sequence plus zero avoids encour
 
 The admin Home read aggregates priced submissions, report orders and cover offers together in PostgreSQL. It returns counts, amounts and one row per report type. Noncanonical dates, incompatible value types and lossless document flags can send this request back to the document reader. The query performs no writes and stores no rollup.
 
+## Request snapshots (#1444)
+
+The shared session lookup projects the family owner, revocation and deadline beside the account and dealership. Separate media reads use one read_together statement for the authorised car, submitter and their picture descriptors. PDF preparation also includes dealership details. The caller rechecks the full document filter before using each projected row.
+
 ## Revision history
 
 | Date | Version | Change |

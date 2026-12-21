@@ -209,6 +209,10 @@ The browser gallery uses the same image element for display and measurement. It 
 
 Pending, done and no-deal cars share the same per-response budget of 96 references and 4 MiB of inline image strings. The key binds the current user, vehicle and picture. Reusing a thumbnail after a bucket change requires a new authorised row. The gallery still uses its normal signed image requests.
 
+## Revalidation after renewal (#1444)
+
+Quiet renewal preserves the signed URL inside its existing expiry period by using the last authentication time when it is no later than issuance and after the account cutoff. The URL still binds the same vehicle path, family, user, password version, session generation and acting scope. A browser must revalidate and the API must authorise the current photo before sending a 304. The disc remains no-store.
+
 ## Revision history
 
 | Date | Version | Change |

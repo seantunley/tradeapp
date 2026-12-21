@@ -1132,8 +1132,8 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     agent = await _agent_view(current, sub)
     inline = {k: sub[k] for k in _STORED_MEDIA if k in sub}  # a record whose photos haven't moved yet
     sign = _photo_signer(current)
-    linked, pictures = await _submitter_pictures(sub, sign, agent)
     if original and not agent:
+        linked, pictures = await _submitter_pictures(sub, sign, agent)
         stored = await photo_store.originals(sub_id)
         if sub.get("panel_photo_ids") and await owns(current, sub):
             try:
@@ -1149,7 +1149,9 @@ async def get_submission_media(sub_id: str, current: dict = Depends(get_current_
     # Photo links (#546, #585): each display copy is its own file at a hashed URL, cached by the viewer's browser; a
     # cover agent's links are made for the allowlisted photos only (photo_store.links, user_photos.links), and the
     # photo routes serve them only those.
-    stored = await photo_store.links(sub_id, sign, ("photos",) if agent else photo_store.FIELDS, agent=agent) or {}
+    stored, person_links, person = await photo_store.vehicle_links(sub_id, _submitter(sub), sign, agent=agent)
+    linked = {f"submitter_{k}": v for k, v in person_links.items()}
+    pictures = {f"submitter_{k}": person[k] for k in user_photos.FIELDS if person.get(k)}
     if agent:  # the rest (a record not moved yet, pictures still on the user's record) through the record's allowlist;
         # the car's stored photo links win over its record (main), a picture on the user's record over its link (#585)
         return {"media": {**linked, **_sanitise_sub_for_pricing_agent({**inline, **pictures}, current.get("id")),

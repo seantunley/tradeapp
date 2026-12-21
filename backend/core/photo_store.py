@@ -942,6 +942,42 @@ def _needs_recon(items) -> bool:
                                            for it in items)
 
 
+async def media_snapshot(sub_id, submitter_id, *, car_fields, user_fields, picture_fields,
+                         dealership_id=None, dealership_fields=()):
+    """Read descriptors and legacy fields for one already authorised car.
+    Do not fetch originals here. A PDF recheck always takes its own snapshot.
+    """
+    import docstore
+
+    reads, projections, names = [], [], []
+
+    def add(name, collection, identity, fields):
+        if identity:
+            names.append(name)
+            reads.append((collection, {"id": identity}))
+            projections.append({"_id": 0, **dict.fromkeys(fields, 1)})
+
+    add("car", MEDIA, sub_id, car_fields)
+    add("submitter", "users", submitter_id, user_fields)
+    add("pictures", USER_MEDIA, submitter_id, picture_fields)
+    add("dealership", "dealerships", dealership_id, dealership_fields)
+    parts = await docstore.read_together(db, reads, projections=projections)
+    return {name: part[0] for name, part in zip(names, parts) if part}
+
+
+async def vehicle_links(sub_id, submitter_id, sign, *, agent):
+    """Apply the same slot restrictions as links() before signing any path."""
+    from core import user_photos
+
+    fields = user_photos.FIELDS
+    rows = await media_snapshot(sub_id, submitter_id,
+                                car_fields=_cover_fields(urls=True) if agent else FIELDS,
+                                user_fields=fields, picture_fields=fields)
+    car = _display_links(sub_id, rows.get("car"), sign, ("photos",) if agent else FIELDS, agent)
+    linked = user_photos._picture_links(rows.get("pictures", {}), submitter_id, sub_id, sign, fields, agent)
+    return car or {}, linked, rows.get("submitter", {})
+
+
 async def cover_media(sub: dict, sign) -> tuple:
     """One fresh manifest for the authorised Give Cover detail. Apply the existing allowlist and line bindings."""
     inline = "photos" in sub
@@ -999,7 +1035,7 @@ class _LegacyPhoto(Exception):
     """Use the full record-first rebuild for mixed, ambiguous or old media."""
 
 
-async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
+async def pdf_inputs(sub: dict, submitter_id=None, submitter=None, *, manifests: Optional[tuple[dict, dict]] = None) -> tuple:
     """Owner PDFs only. Return the two fingerprint inputs and an async loader for those exact originals.
 
     A moved photo is fully specified by its content key and its original data URL prefix. Bind each occurrence
@@ -1031,7 +1067,7 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
         if any(sub.get(f) is not None for f in FIELDS) or submitter.get("profile_pic") is not None \
                 or any(recon_photos(items)):
             raise _LegacyPhoto
-        doc = await _manifest(sub["id"], (*FIELDS, RECON)) or {}
+        doc = manifests[0] if manifests is not None else await _manifest(sub["id"], (*FIELDS, RECON)) or {}
         car, person = dict(sub), dict(submitter)
         if "photos" in doc and "photos" not in car:
             if _photos_field(doc["photos"]):
@@ -1053,7 +1089,8 @@ async def pdf_inputs(sub: dict, submitter_id=None, submitter=None) -> tuple:
             photos = recon_photos(lines)
             car[RECON] = [{**it, **photos[i]} if i in bound else it for i, it in enumerate(items)]
         if submitter and "profile_pic" not in submitter:
-            pic = await db[USER_MEDIA].find_one({"id": submitter_id}, {"_id": 0, "profile_pic": 1})
+            pic = manifests[1] if manifests is not None else await db[USER_MEDIA].find_one(
+                {"id": submitter_id}, {"_id": 0, "profile_pic": 1})
             if pic and pic.get("profile_pic"):
                 if not isinstance(pic["profile_pic"], dict) or "original" not in pic["profile_pic"]:
                     raise _LegacyPhoto

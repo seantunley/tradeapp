@@ -576,6 +576,14 @@ Run the owner preparation and restricted check in development for this head befo
 
 The web export runs preload-layouts.mjs before checking the scanner asset. Verify that the script URLs in index.html point to the same release as the exported Expo chunks. Deploy or roll back the complete export together.
 
+## Form verifier lifecycle (#1444)
+
+API replicas and the scheduler process initialise the Turnstile connection pool at startup when configured. The read standby skips it. No verification is sent until a form arrives. Shutdown closes the loop’s pool.
+
+## Cloudflare navigation hints (#1444)
+
+At publish time the Cloudflare web origin derives navigation hints exclusively from the new build. It accepts one 32-hex hashed Metro script per listed route, limited to 160 KiB. Older retained chunks, ambiguous names, private paths and dynamic segments cannot supply a hint. A release with no matching file falls back to ordinary router loading.
+
 ## Revision history
 
 | Date | Version | Change |

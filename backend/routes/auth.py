@@ -27,7 +27,7 @@ import asyncio
 import os
 import re
 import secrets as _pw_secrets
-from contextlib import AsyncExitStack, contextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from time import perf_counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -56,7 +56,20 @@ from models.registration import RegisterRequest
 from services.referral import allocate_unique_code
 
 
-router = APIRouter()
+@asynccontextmanager
+async def _verification_pool(_app):
+    from core import standby
+    if standby.enabled():
+        yield
+        return
+    turnstile.start()
+    try:
+        yield
+    finally:
+        await turnstile.close()
+
+
+router = APIRouter(lifespan=_verification_pool)
 
 
 # ============ Login request model ============

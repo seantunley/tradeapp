@@ -241,7 +241,14 @@ def sign_photo_grant(path: str, session: dict, user: dict) -> str:
     # every renewal. An older token (no family) still caps it.
     if isinstance(session.get("exp"), (int, float)) and not session.get("fid"):
         exp = min(exp, int(session["exp"]))
-    payload = {"sub": user["id"], "typ": "download", "path": path, "iat": session.get("iat", 0), "sv": session["sv"],
+    # A quiet renewal changes iat but preserves the last authentication time.
+    # Only move the grant timestamp earlier, never past a sign-out boundary.
+    issued = session.get("iat", 0)
+    verified = session.get("auth_time")
+    if (session.get("fid") and type(verified) in (float, int)
+            and (user.get("sessions_valid_from") or 0) < verified <= issued):
+        issued = verified
+    payload = {"sub": user["id"], "typ": "download", "path": path, "iat": issued, "sv": session["sv"],
                "exp": exp}
     for k in ("pwv", "acting", "fid"):
         if session.get(k):
@@ -330,6 +337,11 @@ SESSION_DEALER = {"_id": 0, "id": 1, "name": 1, "province": 1, "address": 1, "ac
 
 
 async def account_with_home(flt: dict, *, profile: bool = False):
+    user, home, _ = await _account_snapshot(flt, profile=profile)
+    return user, home
+
+
+async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None):
     """Read a single account and its own dealership from one fresh snapshot.
 
     Only plain string IDs take the joined path. Recheck both projected rows against
@@ -338,15 +350,25 @@ async def account_with_home(flt: dict, *, profile: bool = False):
     """
     import docstore
 
-    async with docstore.read_connection(db, ("users", "dealerships")) as reader:
+    tables = ("users", "dealerships") + (("session_families",) if fid else ())
+    async with docstore.read_connection(db, tables) as reader:
         where = db.users._where()
         match = where.filter(flt)
         if match:
             account = docstore._read_col(WITHOUT_PHOTOS, flt, None, where.args, db.users._flags_tbl)
             fields = SESSION_DEALER if profile else {"_id": 0, "active": 1}
             home = docstore._read_col(fields, {"id": True}, None, where.args, db.dealerships._flags_tbl)
+            family_sql = "NULL::text"
+            if fid:
+                family_filter = {"id": fid}
+                family_match = where.filter(family_filter)
+                if family_match:
+                    family_col = docstore._read_col(session_family.LIVE_FIELDS, family_filter, None,
+                                                    where.args, db.session_families._flags_tbl)
+                    family_sql = (f"(SELECT {family_col} FROM {db.session_families._tbl} "
+                                  f"WHERE {family_match} ORDER BY seq + 0 LIMIT 1)")
             row = await reader.fetchrow(f"""
-                SELECT u.raw AS account, d.raw AS home
+                SELECT u.raw AS account, d.raw AS home, {family_sql} AS family
                 FROM (SELECT {account}, doc->'dealership_id' AS did, doc->>'role' AS role
                       FROM {db.users._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
                 LEFT JOIN LATERAL (
@@ -357,25 +379,38 @@ async def account_with_home(flt: dict, *, profile: bool = False):
                     ORDER BY seq + 0 LIMIT 1
                 ) d ON true""", *where.args)
             if not row:
-                return None, None
+                return None, None, None
+            family = None
+            if fid and row["family"] is not None:
+                record = docstore._load(row["family"])
+                if docstore._match(record, family_filter):
+                    family = docstore._project(record, session_family.LIVE_FIELDS)
             candidate = docstore._load(row["account"])
             if docstore._match(candidate, flt):
                 user = docstore._project(candidate, WITHOUT_PHOTOS)
                 did = user.get("dealership_id")
                 if user.get("role") != "dealer" or not did:
-                    return user, None
+                    return user, None, family
                 if isinstance(did, str) and "\x00" not in did:
                     if row["home"] is None:
-                        return user, None
+                        return user, None, family
                     dealer = docstore._load(row["home"])
                     if docstore._match(dealer, {"id": did}):
-                        return user, docstore._project(dealer, fields)
+                        return user, docstore._project(dealer, fields), family
         user = await db.users.find_one(flt, WITHOUT_PHOTOS, _reader=reader)
-        return user, await home_dealership(user, profile=profile, reader=reader) if user else None
+        return user, await home_dealership(user, profile=profile, reader=reader) if user else None, None
 
 
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False) -> dict:
-    user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
+    # In shared mode every request already requires a fresh database check.
+    # Read both rows in one statement. No snapshot survives this request.
+    fid = decoded.get("fid")
+    family = None
+    if (isinstance(fid, str) and fid and "\x00" not in fid and session_family.scale_store.enabled()
+            and db is session_family.db):
+        user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid)
+    else:
+        user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
     if not user:
         raise HTTPException(401, SESSION_ENDED)
     password_hash = user.pop("password_hash", None)
@@ -396,8 +431,11 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # expiry; a download grant also ends at the family's idle deadline (its own expiry can be hours away).
     if decoded.get("fid"):
         # A request that writes asks the database every time; a read may trust a live answer for a few seconds.
-        await session_family.check_live(decoded["fid"], decoded.get("sub"), "You were signed out. Please sign in again.",
-                                        fresh=writing)
+        refused_message = "You were signed out. Please sign in again."
+        if family is None:  # includes missing or ambiguous legacy IDs
+            await session_family.check_live(decoded["fid"], decoded.get("sub"), refused_message, fresh=writing)
+        else:
+            session_family.require_live_row(decoded["fid"], decoded.get("sub"), refused_message, family)
     elif session_family.REQUIRE_FAMILY:
         # Signed in before sessions had families (they could not be signed out on the server): sign in once more.
         raise HTTPException(401, "You were signed out. Please sign in again.")
@@ -422,6 +460,7 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
     # returned (routes/auth.py drops "_" keys) nor audited.
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
+                        "auth_time": decoded.get("auth_time"),
                         "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
                         "path": decoded.get("path"), "acting": acting, "writing": writing, "fid": decoded.get("fid")}
     return user

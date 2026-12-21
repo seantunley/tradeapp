@@ -172,3 +172,35 @@ def test_account_snapshot_is_fresh_and_projected(monkeypatch):
         assert await account_with_home({"id": "gone"}) == (None, None)
 
     run(monkeypatch, scenario)
+
+
+def test_shared_family_snapshot_checks_owner_expiry_and_revocation(monkeypatch):
+    from core import auth, session_family
+    from types import SimpleNamespace
+
+    async def scenario(db):
+        monkeypatch.setattr(session_family, "scale_store", SimpleNamespace(enabled=lambda: True))
+        monkeypatch.setattr(session_family, "_now", lambda: 10)
+        await db.users.insert_one({"id": "u", "role": "dealer", "dealership_id": "D"})
+        await db.dealerships.insert_one({"id": "D", "active": True})
+        await db.session_families.insert_one({"id": "f", "user_id": "u", "deadline": 20})
+        claims = {"sub": "u", "sv": 0, "fid": "f"}
+
+        async def unexpected(*args, **kwargs):
+            raise AssertionError("Separate family read")
+
+        with monkeypatch.context() as joined:
+            joined.setattr(db.session_families, "find_one", unexpected)
+            assert (await auth._user_for_claims(claims, None, False))["id"] == "u"
+            for change in ({"user_id": "other"}, {"user_id": "u", "deadline": 9},
+                           {"deadline": 20, "revoked_at": 8}):
+                await db.session_families.update_one({"id": "f"}, {"$set": change})
+                for write in (False, True):
+                    with pytest.raises(HTTPException) as err:
+                        await auth._user_for_claims(claims, None, write)
+                    assert err.value.status_code == 401
+        with pytest.raises(HTTPException) as err:
+            await auth._user_for_claims({**claims, "fid": "absent"}, None, False)
+        assert err.value.status_code == 401
+
+    run(monkeypatch, scenario)

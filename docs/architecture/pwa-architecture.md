@@ -281,6 +281,10 @@ The exported HTML advertises up to three hashed Expo layout scripts for early do
 
 Phone browser and installed web layouts render a window of cards for My Valuations, own History and Deal Outcomes. Image reuse stays in session memory. The service worker does not store the report.
 
+## Cloudflare navigation hints (#1444)
+
+A direct GET for a supported static route can start fetching its public route script while the browser parses the shell. This only applies to network responses. The router still determines execution and the service worker cache rules stay unchanged. There are no hints for API data, individual vehicles or large admin panels.
+
 ## Revision history
 
 | Date | Version | Change |
