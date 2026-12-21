@@ -578,9 +578,13 @@ Both options default to off and apply only to the enabled development Backup NOC
 
 The action principal needs no direct ECS, database, vault or key administration grants. The [offline procedure](../modules/development-recovery.md) uses separate verified connections and keeps the owner login outside the application.
 
-## Development inspection assistance · #1350 (PR #1349 in review)
+## Inspection audio settings (#1450)
 
-`OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses inspection requests outside development even if the variable exists. The admin Cockpit reports presence only, not validity or model entitlement. Unset the value and redeploy the development service to disable the provider beta; the local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
+Recording uploads share the development inspection gate. `PHOTO_UPLOAD_HOURS` controls how long an unclaimed recording remains valid (default 24 hours). Saved draft and vehicle recordings follow their parent media lifecycle. Removing the provider secret disables new capture without revoking authorised playback of stored clips. The service uses fixed limits of 16 MiB per clip and two simultaneous recording reads or uploads per worker. No new credential is needed.
+
+## Development inspection assistance (#1350)
+
+`OPENAI_INSPECTION_API_KEY` is a dedicated development Railway API-service secret registered in the secrets catalogue. The server refuses provider requests and new recording uploads outside development even if the variable exists. The admin Cockpit reports presence only. Unset the value and redeploy the development service to disable the provider beta. The local photo quality gate and ordinary inspection remain available. Existing subscription and API-provider selection are unaffected. See [Inspection assistance](../modules/inspection-assistance.md).
 
 
 Inspection uses separate atomic hourly counters in the existing ai_usage collection. Default fixed beta budgets for photo/condition requests are 90 per user, 360 per dealership and 1,800 overall; voice starts have 6/24/120 respectively. Existing text and disc quota keys and environment defaults are unchanged. At most two of the four shared in-flight request slots can be used by inspection startup/text/photo calls; ongoing WebRTC supervision retains its separate local two-session cap. No schema change or new variable. The counters count admitted attempts, not successful vehicles.

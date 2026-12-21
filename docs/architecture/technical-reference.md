@@ -179,4 +179,6 @@ The independent console records backup events outside the business database. Its
 
 ## Inspection assistance
 
-[Inspection assistance](../modules/inspection-assistance.md) documents shared mobile still-photo checks, optional guided inspection, proposal validation, session lifecycle, security, usage measurement and beta verification.
+[Inspection assistance](../modules/inspection-assistance.md) covers guided and passive observation capture, mapping unfamiliar items to the ordinary form, manual edits and separate camera checks.
+
+[Private inspection recordings](../modules/inspection-recordings.md) covers microphone and guide capture, staging, draft and submission references, playback, access and retention.

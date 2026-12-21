@@ -15,6 +15,7 @@ import { Box, Grid, Pill, PillRow, Pills, RatingBlocks } from "./controls";
 import { PanelMap } from "./PanelMap";
 import { ReconSummary } from "./ReconSuggestions";
 import { GuidedInspection } from "./GuidedInspection";
+import { DraftAudio } from "../vehicle/InspectionAudio";
 import { nextRequiredPhoto, PHOTO_GUIDANCE } from "@/src/features/submit/guidedInspection";
 import { AREAS, type Area, OVERALL, PILL_SCORE, PILLS, pillOf, PRESET, type Pill as PillName } from "./model";
 
@@ -74,6 +75,7 @@ export function StepCondition({ vm, cols }: { vm: SubmitVehicleVM; cols: number 
   return (
     <View style={{ gap: 16 }}>
       {phoneWeb && !vm.unseen ? <GuidedInspection key={String(vm.formEpoch.current)} vm={vm} /> : null}
+      <DraftAudio vm={vm} />
       {vm.unseen ? null : (
         <>
           <Box label="Overall condition">

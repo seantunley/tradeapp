@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Uncatalogued repairs (#1450)
+
+The client excludes generic Other slots in `pendingRepairs`, and the server returns no pricing operations for those IDs in `options_for`. A badge or clip recorded there can retain the dealer’s spoken or typed amount. Its free text does not trigger a market search or select a supplier rate for an unrelated repair. The recording upload and playback paths use TradeApp media storage, without an additional AI request.
+
 ## Recon searches and photo hints (#1414, in review)
 
 A research call sends limited vehicle attributes and marked work. Dated fitted prices and separately labelled cosmetic guides must match consulted South African sources. A planning allowance has no supporting quote, stays private and requires confirmation. The separate photo request uses a bounded binary JPEG. Searches use dedicated concurrency, quota and failure counters. Invoice evidence stays internal. See [recon estimates](../modules/recon-estimates.md).

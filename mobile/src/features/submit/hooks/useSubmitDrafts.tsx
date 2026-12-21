@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { draftWriter } from "../draftCheckpoint";
+import { clipId, MAX_CLIPS } from "../inspectionRecording";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
@@ -55,6 +56,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setExtrasFitted,
     setExtrasOther,
     setMarkedPanels,
+    setRecordingIds,
     setPanelPhotos,
     setFactoryWarrantyStatus,
     setMaintenancePlanStatus,
@@ -85,6 +87,8 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
   /** Restore all form fields from a saved draft payload. */
   const applyDraft = useCallback((d: any) => {
     bumpForm();
+    setRecordingIds(Array.isArray(d.inspection_recording_ids)
+      ? d.inspection_recording_ids.filter(clipId).slice(0, MAX_CLIPS) : []);
     setMake(d.make_name ?? null);
     setFuelType(d.fuel_type ?? null);
     setYearOfProduction(d.year_of_production ?? null);
@@ -181,7 +185,7 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
         ? d.service_plan_status
         : null,
     );
-  }, [bumpForm]);
+  }, [bumpForm, setRecordingIds]);
   // Signed out by the app with this form unfinished: it is kept for this person (features/session/unfinished.ts).
   // Keep the last confirmed revision too, so a later edit from another device cannot be overwritten.
   useEffect(() => offerUnfinished(() => {

@@ -1,5 +1,6 @@
 /** Browser-only Live transport, allocated only after explicit user action. No microphone capture on mount. */
 import { apiFetch } from "@/src/api";
+import type { Capture } from "./inspectionRecording";
 import type { InspectionMode, InspectionResumeContext } from "./guidedInspection";
 
 export type VoiceStatus = "permission" | "connecting" | "waiting" | "listening" | "ended" | "unconfirmed";
@@ -36,7 +37,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   onText: (speaker: "dealer" | "guide", fragment: string, timing?: { startMs?: number; endMs?: number }) => void,
   onStatus: (status: VoiceStatus, message?: string) => void,
   onPlaybackBlocked: (blocked: boolean) => void = () => undefined,
-  context?: InspectionResumeContext, mode: InspectionMode = "guided"): Promise<VoiceConnection> {
+  context?: InspectionResumeContext, mode: InspectionMode = "guided", capture?: Capture): Promise<VoiceConnection> {
   if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined" || typeof document === "undefined")
     throw new VoiceStartupError("This browser cannot start a microphone session. Open TradeApp in a supported phone browser or continue manually.");
@@ -50,6 +51,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   audio.autoplay = true;
   audio.setAttribute("playsinline", "");
   let media: MediaStream | undefined;
+  let recording: ReturnType<Capture> | undefined;
   let dc: RTCDataChannel | undefined;
   let closed = false, finalized = false, listening = false, acknowledging = false, stopping = false;
   let ticket: string | undefined;
@@ -63,6 +65,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    recording?.stop(listening);
     clearTimeout(timer); clearTimeout(deadline); clearTimeout(photoPauseTimer);
     local.abort();
     media?.getTracks().forEach(t => t.stop());
@@ -79,6 +82,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   const stop = () => {
     if (closed || stopping) return;
     stopping = true;
+    recording?.stop(listening);
     clearTimeout(photoPauseTimer);
     media?.getTracks().forEach(t => t.stop());
     if (dc?.readyState === "open") {
@@ -101,10 +105,16 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   signal.addEventListener("abort", cleanup, { once: true });
   try {
     if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
+    if (capture) {
+      try { recording = capture(mode); }
+      catch { throw new VoiceStartupError("Couldn’t start recording. Check your browser or continue manually."); }
+    }
     dc = pc.createDataChannel("oai-events");
     pc.ontrack = e => {
-      if (closed) return;
+      if (closed || stopping) return;
       audio.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+      try { recording?.remote(audio.srcObject); }
+      catch { ended("Couldn’t record Ava’s voice. Please start again."); return; }
       if (!photoPaused) void resumeAudio();
     };
     pc.onconnectionstatechange = () => {
@@ -151,6 +161,8 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
     if (closed || signal.aborted) { media.getTracks().forEach(t => t.stop()); throw new VoiceStartupError("Voice connection cancelled."); }
     onStatus("connecting");
     const stream = media;
+    if (recording && !await waitForVoice(recording.ready, local.signal, 5000, "Audio recording could not start."))
+      throw new VoiceStartupError("Audio recording could not start. Try again or continue manually.");
     stream.getTracks().forEach(track => pc.addTrack(track, stream));
     const offer = await waitForVoice(pc.createOffer(), local.signal, 8000, "Could not prepare the voice connection. Try again.");
     await waitForVoice(pc.setLocalDescription(offer), local.signal, 8000, "Could not prepare the voice connection. Try again.");
@@ -171,6 +183,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       throw new VoiceStartupError("The voice service returned an incomplete connection. Try again.");
     ticket = answer.ticket;
     onStatus("waiting");
+    recording?.start(stream);
     timer = setTimeout(() => ended("The voice service did not become ready. Try again or continue manually."), 15_000);
     await waitForVoice(pc.setRemoteDescription({ type: "answer", sdp: answer.sdp }), local.signal, 8000, "The voice connection could not be negotiated. Try again.");
     if (closed || signal.aborted) throw new VoiceStartupError("Voice connection closed before it was ready. Try again.");
@@ -182,6 +195,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       const tracks = media.getAudioTracks();
       if (!tracks.length || tracks.some(track => track.readyState !== "live")) return false;
       photoPaused = true;
+      recording?.pause();
       tracks.forEach(track => { track.enabled = false; });
       audio.muted = true;
       // Independent of visibility events; the existing five-minute server cap still applies.
@@ -218,6 +232,7 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
       }
       clearTimeout(photoPauseTimer);
       photoPaused = false;
+      recording?.resume();
       tracks.forEach(track => { track.enabled = true; });
       audio.muted = false;
       if (audio.srcObject) void resumeAudio();

@@ -116,6 +116,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
     setResubmitFromRef,
     setResubmitDealershipId,
     setManualEntry,
+    setRecordingIds,
     bumpForm,
     formEpoch,
   } = prev;
@@ -316,6 +317,7 @@ export function usePhotosAndRecon(prev: ReturnType<typeof useSubmitFormState> & 
   // vehicle's data — visually looked like a duplicate submission).
   const resetForm = () => {
     bumpForm();
+    setRecordingIds([]);
     setMake(null); setFuelType(null); setYearOfProduction(null); setTransmission(null);
     setModel(null); setDerivative(null); setYearRegistered(null);
     setLicenseDisk(null); setLicenseDiskInfo(null); setLicenseDiskPhoto(null);

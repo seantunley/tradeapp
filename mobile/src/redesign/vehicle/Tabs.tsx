@@ -6,6 +6,7 @@ import { valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { extrasText, isDetail, manualValet, type MarkedPanel } from "@/src/features/submit/options";
 import { EstimateTag } from "../InfoTip";
 import type { DetailPhotos } from "./useDetailPhotos";
+import { InspectionAudio } from "./InspectionAudio";
 import { dayMonthTime, rand, reconRand } from "../format";
 import { body, TYPE } from "../fonts";
 import { Hatch } from "../Hatch";
@@ -189,6 +190,8 @@ export function VehicleRecon({ x, compact, heading, noFacts }: { x: VehicleScree
         panels={x.sub?.marked_panels} panelsEditedAt={x.sub?.body_panels_edited_at}
         photoIds={x.sub?.panel_photo_ids} photoSubId={photoSubId} />
     )}
+    {photoSubId && x.v.isOwningDealer && x.sub.inspection_recordings?.length ?
+      <InspectionAudio vehicle={photoSubId} clips={x.sub.inspection_recordings} /> : null}
     {photoSubId && x.v.isOwningDealer && !x.sub.unseen && x.sub.deal?.done === true && x.sub.reconditioning_items?.length
       ? <ReconManagement vehicle={x.sub} /> : null}
   </>;

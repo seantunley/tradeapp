@@ -1132,6 +1132,16 @@
       ]
     },
     {
+      "id": "inspection-recordings",
+      "doc": "docs/modules/inspection-recordings.md",
+      "globs": [
+        "backend/routes/inspection_recordings.py",
+        "mobile/src/features/submit/inspectionRecording.ts",
+        "mobile/src/features/submit/useInspectionAudio.ts",
+        "mobile/src/redesign/vehicle/InspectionAudio.tsx"
+      ]
+    },
+    {
       "id": "inspection-assistance",
       "doc": "docs/modules/inspection-assistance.md",
       "globs": [
