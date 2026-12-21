@@ -273,7 +273,7 @@ export function Recon({ sub, compact }: { sub: any; compact?: boolean }) {
 export function Reports({ reports }: { reports: any[] }) {
   const t = useTokens();
   return (
-    <Section title="VIN-linked reports">
+    <Section title="Reports">
       {reports.length ? reports.map((r) => (
         <View key={r.id} style={[s.report, { borderBottomColor: t.divider }]}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -281,7 +281,7 @@ export function Reports({ reports }: { reports: any[] }) {
             <Text style={[body(400), s.l12, { color: t.muted }]}>{r.status === "delivered" ? "Ordered by the seller" : "Ordered by the seller · pending"}</Text>
           </View>
         </View>
-      )) : <Text style={[body(400), s.l13, { color: t.muted }]}>{"The seller hasn't ordered any VIN reports."}</Text>}
+      )) : <Text style={[body(400), s.l13, { color: t.muted }]}>{"The seller hasn't ordered any reports."}</Text>}
     </Section>
   );
 }

@@ -121,8 +121,8 @@ function DetailPanels({ x }: { x: VehicleScreen }) {
       <DetailPanel id="vehicle-recon">
         <VehicleRecon x={x} compact heading={<Text accessibilityRole="header" style={ds.heading}>Condition & recon</Text>} />
       </DetailPanel>
-      <DetailPanel title="VIN reports" id="vehicle-reports">
-        {reports.length ? <ReportsTab compact rows={reports} /> : <Text style={ds.small}>No VIN reports available for this vehicle.</Text>}
+      <DetailPanel title="Reports" id="vehicle-reports">
+        {reports.length ? <ReportsTab compact rows={reports} /> : <Text style={ds.small}>No reports available for this vehicle.</Text>}
       </DetailPanel>
     </View>
   );

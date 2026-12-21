@@ -7,8 +7,7 @@ import ClipboardCheck from "lucide-react-native/icons/clipboard-check";
 import Images from "lucide-react-native/icons/images";
 import ScanLine from "lucide-react-native/icons/scan-line";
 
-import { PHOTO_ORDER } from "@/src/types/vehicle";
-import { resolvePhoto } from "@/src/utils/vehicle-detail";
+import type { DetailPhotos } from "./useDetailPhotos";
 import { body } from "../fonts";
 import { phone as p } from "../Phone";
 import { NavIcon } from "../NavIcon";
@@ -50,15 +49,14 @@ export function DetailRow({ title, summary, icon: Icon, secondary, initiallyOpen
 }
 
 const sections = [
-  { key: "market", label: "Market", accessibilityLabel: "Market & listings", icon: Chart },
   { key: "recon", label: "Recon", accessibilityLabel: "Condition & recon", icon: ClipboardCheck },
   { key: "photos", label: "Photos", accessibilityLabel: "Photos", icon: Images },
-  { key: "reports", label: "VIN", accessibilityLabel: "VIN reports", icon: ScanLine },
+  { key: "market", label: "Market", accessibilityLabel: "Market & listings", icon: Chart },
+  { key: "reports", label: "Reports", accessibilityLabel: "Reports", icon: ScanLine },
 ];
 
-export function VehicleDetailTabs({ photos, onPhoto, requestMarket, market, recon, reports, reconSummary, reportSummary }: {
-  photos: React.ComponentProps<typeof PhotosTab>["photos"];
-  onPhoto: (uri: string) => void;
+export function VehicleDetailTabs({ photos, requestMarket, market, recon, reports, reconSummary, reportSummary }: {
+  photos: DetailPhotos;
   requestMarket: () => void;
   market: React.ReactNode;
   recon: React.ReactNode;
@@ -69,7 +67,7 @@ export function VehicleDetailTabs({ photos, onPhoto, requestMarket, market, reco
   const [active, select] = React.useState("recon");
   const panelID = "vehicle-panel-" + React.useId();
   const title = sections.find(section => section.key === active)!.accessibilityLabel;
-  const photoCount = PHOTO_ORDER.filter(({ key, fallback }) => resolvePhoto(photos, key, fallback)).length;
+  const photoCount = photos.all.length;
   const summary = active === "market" ? "Compare"
     : active === "photos" ? `${photoCount} photo${photoCount === 1 ? "" : "s"}`
     : active === "reports" ? reportSummary : reconSummary;
@@ -86,7 +84,7 @@ export function VehicleDetailTabs({ photos, onPhoto, requestMarket, market, reco
         {summary ? <Text testID="vehicle-panel-summary" style={[styles.summary, styles.badge]}>{summary}</Text> : null}
       </View>
       {active === "market" ? market
-        : active === "photos" ? <PhotosTab photos={photos} onOpen={onPhoto} />
+        : active === "photos" ? <PhotosTab photos={photos} />
         : active === "reports" ? reports : recon}
     </LinearGradient>
   </>;

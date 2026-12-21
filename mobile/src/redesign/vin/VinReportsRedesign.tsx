@@ -98,7 +98,7 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
   const close = <Btn key="close" block={!desk} style={btn} label="Close" onPress={v.close} testID="vin-sheet-close" />;
   const get = ready ? <Btn key="pdf" kind={desk ? "info" : "success"} icon="download" block={!desk} style={desk ? btn : [p.btn, p.primary]} label={busy ? "Opening…" : "Download PDF"} disabled={busy} onPress={pdf} testID="vin-sheet-pdf" /> : null;
   return (
-    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "VIN report"} testID="vin-sheet" accent={desk ? C.sky : HOME.tiles.get.light} icon="vinReports"
+    <Sheet open={op.open} onClose={v.close} title={known ? reportOf(known) : "Report"} testID="vin-sheet" accent={desk ? C.sky : HOME.tiles.get.light} icon="vinReports"
       actions={op.open ? (desk ? <>{close}{get}</> : <>{get}{close}</>) : undefined}>
       <View style={{ gap: 12 }}>
         {known ? <Text style={[TYPE.textMd, { color: C.sand }]} testID="vin-sheet-car">{[known.make || "Vehicle", known.vin].filter(Boolean).join(" · ")}</Text> : null}
@@ -176,11 +176,11 @@ function Card({ o, v }: { o: Order; v: VinReports }) {
 function Reports({ v, q, desk, status }: { v: VinReports; q: string; desk: boolean; status?: string }) {
   const shown = matching(v.orders, q).filter(order => !status || order.status === status);
   const none = q.trim() || status ? "No reports match. Try a make or part of the VIN." :
-    desk ? "No reports yet. Order your first one with New VIN report." : "No reports yet. Choose New report to order one.";
+    desk ? "No reports yet. Order your first one with New report." : "No reports yet. Choose New report to order one.";
   return (
     <>
       {v.refreshError ? (
-        <Callout lead="Couldn't refresh your VIN reports." testID="vin-refresh-error">
+        <Callout lead="Couldn't refresh your reports." testID="vin-refresh-error">
           <View style={s.inline}>
             <Text style={[TYPE.textSm, { color: C.sand, flexShrink: 1 }]}>Showing what loaded before.</Text>
             <Btn small label="Retry" onPress={v.reload} testID="vin-refresh-retry" />
@@ -188,11 +188,11 @@ function Reports({ v, q, desk, status }: { v: VinReports; q: string; desk: boole
         </Callout>
       ) : null}
       {v.error ? (
-        <Empty text="Couldn't load your VIN reports.">
+        <Empty text="Couldn't load your reports.">
           <Btn small label="Retry" onPress={v.reload} testID="vin-list-retry" />
         </Empty>
       ) : desk ? (
-        <DTable label="Your VIN reports" columns={columns(v)} rows={shown} rowKey={(o) => o.id} onOpen={o => v.open(o.id)} testID="vin-table" style={s.hug}
+        <DTable label="Your reports" columns={columns(v)} rows={shown} rowKey={(o) => o.id} onOpen={o => v.open(o.id)} testID="vin-table" style={s.hug}
           empty={v.loading ? null : <Empty text={none} />} />
       ) : (
         <View style={{ gap: 10 }}>
@@ -253,7 +253,7 @@ function Form({ v, desk }: { v: VinReports; desk: boolean }) {
     </Labelled>
   );
   return (
-    <Panel flat={!desk} title={desk ? "New VIN report" : undefined} testID="vin-form">
+    <Panel flat={!desk} title={desk ? "New report" : undefined} testID="vin-form">
       {!desk ? <Btn block kind="success" style={[p.btn, p.primary]} icon="getCover" label="Scan disc" onPress={v.scan} testID="vin-scan" /> : null}
       <Labelled label="VIN" error={err("vin")}>
         {/* The VIN is kept exactly as typed or pasted (#457, review on #499): no upper-casing and no length cut here,
@@ -318,8 +318,8 @@ function Screen({ orderPage }: { orderPage: boolean }) {
   const searchLabel = "Search car, VIN or report";
   if (desk) {
     const report = v.reports.find(item => item.id === v.pick);
-    const header = <PageHead title={ordering ? "Order a VIN report" : "VIN reports"} sub={ordering ? "Choose a report and verify the vehicle details." : SUB}
-      right={ordering ? <Btn small label="Back to VIN reports" onPress={() => setOrdering(false)} disabled={v.busy} />
+    const header = <PageHead title={ordering ? "Order a report" : "Reports"} sub={ordering ? "Choose a report and verify the vehicle details." : SUB}
+      right={ordering ? <Btn small label="Back to Reports" onPress={() => setOrdering(false)} disabled={v.busy} />
         : <Btn small kind="primary" label="Order report" onPress={() => setOrdering(true)} />} />;
     return (
       <Page fit={!ordering} testID="vin-desktop">
@@ -358,8 +358,8 @@ function Screen({ orderPage }: { orderPage: boolean }) {
   const tab = phoneTab ?? (orderPage || firstOrder || formStarted ? "new" : "reports");
   return (
     <Page style={p.page}>
-      <Text accessibilityRole="header" style={p.title}>VIN reports</Text>
-      <TabsBar mint label="VIN reports" value={tab} onChange={key => setPhoneTab(key)} testID="vin-tab"
+      <Text accessibilityRole="header" style={p.title}>Reports</Text>
+      <TabsBar mint label="Reports" value={tab} onChange={key => setPhoneTab(key)} testID="vin-tab"
         tabs={[{ key: "new", label: "New report" }, { key: "reports", label: "My reports" }]} />
       {tab === "reports" && (v.failed || v.unsure || v.busy) ? (
         <Text role="status" style={p.small}>{v.busy ? "Checking your order…" : "Open New report to check your last order."}</Text>

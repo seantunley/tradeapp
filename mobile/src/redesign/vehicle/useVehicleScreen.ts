@@ -124,7 +124,6 @@ export function useVehicleScreen(view: VehicleDetailView, desk: boolean) {
     ],
     offer,
     openListings: (site: string) => { v.setLiveListingsBrand(site); v.setLiveListingsOpen(true); },
-    openPhoto: (uri: string) => v.setCarouselIdx(Math.max(0, v.carouselPhotos.findIndex((p: any) => p.uri === uri))),
   };
 }
 

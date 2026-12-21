@@ -343,7 +343,7 @@ export function useHomeScreen() {
           to: "/(app)/submissions",
           tint: "#A78BFA",
         },
-        { key: "vin-reports", label: "VIN Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text", to: "/(app)/vin-reports", tint: "#22C55E" },
+        { key: "vin-reports", label: "Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text", to: "/(app)/vin-reports", tint: "#22C55E" },
         // Partner API — Kredo & other resellers. Manage API keys,
         // IP allowlists and rate limits. Same screen as the desktop
         // cockpit's "Partner API" tile — just wrapped for mobile
@@ -393,7 +393,7 @@ export function useHomeScreen() {
         // "VIN Reports" — standalone (no-submission) vendor report
         // ordering. Every user can access it regardless of pricing-
         // agent status. Sits as the 6th tile per Nov 2026 spec.
-        { key: "vin-reports", label: "VIN Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text-outline", to: "/(app)/vin-reports", tint: TILE_TINT_MONO },
+        { key: "vin-reports", label: "Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text-outline", to: "/(app)/vin-reports", tint: TILE_TINT_MONO },
       ]) as QuickAction[]).filter((a) => rewardsOn || a.key !== "rewards");
   const tiles: Tile[] = dynamicTiles;
   // Split out the Ads + hero (trade) tiles so we can render them
