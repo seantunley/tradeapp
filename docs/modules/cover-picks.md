@@ -1,5 +1,11 @@
 # Give cover preferences and recommendations
 
+## Keeping the open car current (#1434)
+
+[Give Cover detail](../../mobile/src/redesign/give/useCarDetail.ts) checks the caller's offer, permission to place and certificate availability through the lightweight `meta=1` read when the shared change signal fires. Only an opened detail subscribes. An updated control does not record another view, download photos, place a cover or replace an amount the dealer is typing.
+
+If the inspection revision changes, the old detail is invalid. The dealer must reload the vehicle and review its condition before placing a cover. A refusal clears the detail. The server still checks the submitted revision on every write.
+
 ## Opening Give cover (#1385)
 
 Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
