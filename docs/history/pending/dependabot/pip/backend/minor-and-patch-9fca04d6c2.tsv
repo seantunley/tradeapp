@@ -1,0 +1,2 @@
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | Licence-disc barcode library (#1443, #1452): the image installs `zxing-cpp` 3.1.1. Only the Dockerfile paragraph was checked. |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | Licence-disc barcode library (#1443, #1452): `zxing-cpp` 3.1.1 passes the licence-disc tests; 3.2.x stays held back. |
