@@ -49,6 +49,7 @@ from core.auth import (account_with_home, DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, SE
                        _session_from_token)
 from core import jwt_keys, session_access
 from core.config import logger
+from routes.devices import router as devices_router
 from core.db import db
 from core.ops_telemetry import Meter
 from core.dealerships import _get_user_dealership_id
@@ -70,6 +71,7 @@ async def _verification_pool(_app):
 
 
 router = APIRouter(lifespan=_verification_pool)
+router.include_router(devices_router)
 
 
 # ============ Login request model ============
