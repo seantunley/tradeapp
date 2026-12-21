@@ -37,6 +37,12 @@ Budget one additional indexed lookup on the existing database connection for the
 
 The three 40-row Give cover reads still start in parallel. [Paging](../../mobile/src/redesign/give/useGiveWindow.ts) uses the identity of the visit batch so a sibling response does not invalidate an in-flight continuation. Retrying a failed tab keeps the successful first pages. Direct vehicle links request a bounded list of keys for navigation and skip the card, thumbnail and report projections. This saves transfer and enrichment work. The queue still checks the open window and the agent's offers and declines on every read.
 
+### Waiting photo history on phones (#1439)
+
+[The phone feed](../../mobile/src/redesign/give/GiveMobile.tsx) mounts up to four images regardless of inventory size. The recent history holds up to 12 lazy thumbnails of at most 256 KiB of encoded text each. This limit excludes browser decoding and the existing shared thumbnail reader. Fast continuous movement can spend one additional thumbnail beyond the immediate neighbour. A direction change can reuse that work. Preparation never advances the 40-row page or fetches a detail.
+
+A local 390 × 844 Chromium run used a synthetic page of 40 rows reporting 20,000 total, a repeated WebP fixture with per-row fingerprints and a 350 ms delay added to thumbnail fetches. After seven forward swipes spaced at least 450 ms apart, seven reverse swipes took a median 395 ms from touch release to a loaded image on the matching card before the change and 26 ms after. Reverse thumbnail requests fell from seven to zero and JSON response bodies from 721 bytes to zero. Startup and forward browsing together used nine thumbnail requests and 694,828 JSON bytes in both builds. These measurements cover client behaviour. They do not establish backend throughput or physical device memory usage.
+
 ### Local market comparisons (#1306)
 
 The optional comparison index runs under the signed-in listings route. It retains the public result of each approved search, including its original observation time. The current dealership's vehicle, trim and drive are matched after the read. A result for different model years, fuel or transmission cannot satisfy the request.

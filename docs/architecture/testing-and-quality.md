@@ -374,6 +374,10 @@ Report pass/fail/skipped and environment separately; do not count a documentatio
 
 Dependabot's server group from 14 December 2026 updates 19 packages, among them Playwright 1.66, FastAPI 0.167, httpx 0.29 and Pydantic 2.14. The full backend suite and the container build check them. One package is held back: with `zxing-cpp` 3.2.2, [test_licence_disc.py](../../backend/tests_docstore/test_licence_disc.py) `test_a_wrong_guess_does_not_starve_the_older_rescues` fails. One rescue decode throws "Codeword length exceeds field maximum", so that licence-disc photo is no longer read from its barcode. `zxing-cpp` stays at 3.1.0 in `requirements.in`, `requirements.txt` and `requirements-dev.txt` until that test passes with 3.2.x.
 
+## Server dependency updates (#1428, #1441)
+
+Dependabot's server group from 21 December 2026 updates ten packages: FastAPI 0.168.3, Uvicorn 0.58.0, python-multipart 0.0.36, http-ece 1.2.3, OpenAI 3.73.0, Anthropic 2.22.0, google-genai 3.11.1, botocore 1.45.3, urllib3 2.8.1 and pytest-xdist 3.9.0. It also pins the `requests` extra of `google-auth` and drops `async-timeout`, which nothing on Python 3.11 needs. The full backend suite and the container build check them. `zxing-cpp` 3.2.2 still fails the same licence-disc rescue test, so it stays at 3.1.0, and [Dependabot](../../.github/dependabot.yml) no longer offers 3.2.x.
+
 ## App dependency updates (#976, #1256)
 
 Dependabot's app group from 14 December 2026 brings three updates:
