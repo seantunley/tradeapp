@@ -11,6 +11,7 @@ import React from "react";
 let mockDesk = true;
 let mockChanges: (() => void) | undefined;
 type Pending = { path: string; init?: { method?: string; body?: string }; resolve: (v: unknown) => void };
+jest.mock("@/src/redesign/ExternalDealers", () => ({ DirectoryList: () => null }));
 let mockPending: Pending[] = [];
 
 jest.mock("@/src/api", () => ({
@@ -442,6 +443,22 @@ describe("My car: a resize keeps the outcome dialog and its draft (#506 review)"
 
 describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layout", (_name, desk) => {
   beforeEach(() => { mockDesk = desk as boolean; });
+
+  it("Change leaves an unsaved outside sale and lets the owner pick a different buyer", async () => {
+    await render(<VehicleRedesign view={view()} />);
+    await chooseOutcome("record-sale");
+    await fireEvent.press(screen.getByTestId("buyer-outside"));
+    await fireEvent.changeText(screen.getByTestId("agreed-price"), "299 000");
+    await fireEvent.press(within(screen.getByTestId("sale-sheet")).getByText("Change"));
+    expect(screen.getByText("Who bought it?")).toBeTruthy();
+    expect(screen.getByTestId("buyer-outside").props.accessibilityState.checked).toBe(false);
+    expect(screen.getByTestId("agreed-price").props.value).toBe("");
+    expect(screen.getByTestId("save-outcome")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("buyer-b"));
+    expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
+    expect(screen.getByTestId("agreed-price").props.value).toBe("305 000");
+    expect(patches()).toHaveLength(0);
+  });
 
   it("no Sell to or Decline on a cover; Deal done records who covered it, nobody chosen first (owner, 9 Dec)", async () => {
     await render(<VehicleRedesign view={view()} />);

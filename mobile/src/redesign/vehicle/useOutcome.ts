@@ -64,9 +64,8 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
         setDraftState(EMPTY_DRAFT); select(null); setReview(false);
       });
     },
-    // Every way a buyer is chosen pins it with its version: picking one, starting "Deal done" (the default shown) or
-    // typing a price for the default. A refresh that removes, re-prices or replaces it then asks the owner to choose
-    // again instead of applying a price to another offer (#443 review).
+    // Pin the version only when a buyer is explicitly chosen. Clearing the buyer
+    // must also release its version, even if the same update clears the price.
     setDraft: (p: Partial<Draft>) => {
       if ("buyer" in p || p.outcome === "nodeal") { select(null); setReview(false); }
       if (p.buyer === "outside") {
@@ -76,11 +75,10 @@ export function useOutcome(sub: any, setSub: (f: (p: any) => any) => void, cover
       }
       setDraftState((d) => {
         const next = { ...d, ...p };
-        if ("buyer" in p && p.buyer && p.version === undefined) {
-          next.version = options.find((o) => o.key === p.buyer)?.version ?? null;
-        } else if (!next.buyer && next.outcome === "done" && resolved.chosen && (p.outcome === "done" || p.final !== undefined)) {
-          next.buyer = resolved.chosen.key;
-          next.version = resolved.chosen.version ?? null;
+        if ("buyer" in p) {
+          next.version = p.buyer
+            ? (p.version === undefined ? options.find((o) => o.key === p.buyer)?.version ?? null : p.version)
+            : null;
         }
         return next;
       });

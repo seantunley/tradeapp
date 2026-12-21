@@ -448,6 +448,8 @@ and [Home tests](../../mobile/__tests__/redesignHome.test.tsx) for the boundarie
 
 ## Deal outcomes without a buy-in or profit (#833)
 
+In the [Deal done sheet](../../mobile/src/redesign/vehicle/parts.tsx), Change returns an unsaved outside sale to “Who bought it?” on phones and desktop. The label can wrap beside the inset button. The [outcome draft](../../mobile/src/redesign/vehicle/useOutcome.ts) clears the buyer, version and agreed price together. Save stays disabled until the owner chooses again. A new cover supplies its own price and version. Changing the selection sends no deal update and does not reopen an existing outside sale (#1446).
+
 Dealers record no buy-in (#819), so no screen shows a profit. The [Deal outcomes report](../../mobile/src/redesign/history/DealOutcomes.tsx) has one amount column, "Recorded value", in every outcome bucket (the valuation's recorded price); the admin copy of the screen does the same. The car's outcome line shows the agreed sale price only, and no longer falls back to a historic buy-in. The deal hook ([useVehicleDeal](../../mobile/src/features/vehicle/hooks/useVehicleDeal.ts)) keeps only My Offer and the Deal done toggle: the unused classic Deal Tracking card, its buy-in, recon and sale inputs and its profit PDF download were deleted. The deal reply is `{ok, deal}` and the Home tile's counts carry no profit total.
 
 ## TransUnion logo (#1025)
