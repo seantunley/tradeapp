@@ -103,7 +103,7 @@ Shared versions stay stable across minute boundaries. Failed publishes retry wit
 
 The listener starts on the first stream and stops when the last one closes. It subscribes before the initial read. Redis publishes hashed scope keys in the same transaction as the new revisions. Every subscriber checks its current scope and reads authoritative versions. If the listener fails, streams close and visible clients poll until they reconnect. The 25-second snapshot also repairs a missed notification.
 
-The earlier local poll measurement below predates the live family check. Sequential local polls with a family now require exactly one session lookup. A revoked family receives no version.
+Single-instance version polls use zero SQL reads with a current profile, verified family deadline and the standard change hook. A revoked family receives no version. A missing hook or missing deadline requires a family read. Live streams and shared instances still check the database.
 
 Warm loopback comparisons with PostgreSQL 16.2 and Redis 6.2.14. Synthetic authenticated requests used the actual handlers in a small ASGI harness with gzip, excluding unrelated middleware, public network and devices. Medians over five runs with 180 cars, 60 per tab, generated 160×120 JPEGs and three parallel list requests. Poll medians use 20 samples. Bytes are encoded response bodies.
 

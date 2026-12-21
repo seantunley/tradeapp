@@ -562,7 +562,9 @@ The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rot
 
 ## Read isolation checks (#1444)
 
-Keep both cover page files in the serial phase when testing exact reuse counts. Exercise intervening commits deliberately inside those tests. Capacity tests require a live family read on every sequential local poll and reject version disclosure after revocation.
+Only the exact-hit assertions substitute a stable snapshot identifier. Direct writes, scope changes, rollback and expiry have separate checks. The capacity test requires zero SQL reads for 20 consecutive single-instance polls, checks that rollback preserves the version and rejects it after revocation. Session tests advance time past access expiry and compare new requests, admitted reports and open streams.
+
+On a simulated 390 × 844 Chromium phone with 90 ms latency, 3× CPU slowdown and a synthetic two-minute credential, five paired focus-only returns gave median tap to detail request of 257 ms before and 126 ms after. First full photo paint took 801 ms and 698 ms. A visibility event already triggered an exchange in both builds (125 ms and 128 ms to dispatch). These are local web measurements, with service workers off and a tap about 300 ms after returning.
 
 ## Revision history
 

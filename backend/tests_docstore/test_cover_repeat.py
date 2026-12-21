@@ -38,16 +38,20 @@ def test_repeat_declined_and_waiting_read_current_rows(monkeypatch):
             assert response.status_code == 200, response.text
             return response.json()
 
-        for path, expected in [(declined, "sub-b"), (waiting, "other"), (dashboard, "other"),
-                               (waiting + "&saved_only=1", "other")]:
-            await get(path)  # cold tables can change the snapshot
-            first = await get(path)
-            hits.clear()
-            assert await get(path) == first
-            assert [row["id"] for row in first["submissions"]] == [expected]
-            assert len(hits) == 1 and hits[0].rows
-            if path == waiting:
-                assert first["saved_ids"] == ["other"] and first["picks"] == {"vw": 1}
+        # Freeze only the quiet interval. All subsequent mutations use the
+        # real primary snapshot, even under concurrent test workers.
+        with monkeypatch.context() as quiet:
+            quiet.setattr(cover_pages, "STAMP", cover_pages.STAMP.replace("pg_current_snapshot()::text", "'quiet'::text"))
+            for path, expected in [(declined, "sub-b"), (waiting, "other"), (dashboard, "other"),
+                                   (waiting + "&saved_only=1", "other")]:
+                await get(path)  # cold tables can change the snapshot
+                first = await get(path)
+                hits.clear()
+                assert await get(path) == first
+                assert [row["id"] for row in first["submissions"]] == [expected]
+                assert len(hits) == 1 and hits[0].rows
+                if path == waiting:
+                    assert first["saved_ids"] == ["other"] and first["picks"] == {"vw": 1}
 
         assert "WVWZZZ" not in repr(cover_pages._hints.get())
         assert h["Authorization"] not in repr(cover_pages._hints.get())
@@ -72,10 +76,14 @@ def test_repeat_declined_and_waiting_read_current_rows(monkeypatch):
                                           "price_zar": 110000})
         assert (await get(declined))["submissions"] == []
         given = "/api/cover/mine?window=40"
-        await get(given)
-        first = await get(given)
-        hits.clear()
-        assert await get(given) == first and hits
+        # Freeze only the quiet interval. All subsequent mutations use the
+        # real primary snapshot, even under concurrent test workers.
+        with monkeypatch.context() as quiet:
+            quiet.setattr(cover_pages, "STAMP", cover_pages.STAMP.replace("pg_current_snapshot()::text", "'quiet'::text"))
+            await get(given)
+            first = await get(given)
+            hits.clear()
+            assert await get(given) == first and hits
         assert first["submissions"][0]["my_cover"]["price_zar"] == 110000
         assert "110000" not in repr(cover_pages._hints.get())
         await db.cover_offers.update_one({"agent_user_id": "ua"}, {"$set": {"price_zar": 125000}})

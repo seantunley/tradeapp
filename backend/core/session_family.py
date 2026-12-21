@@ -6,7 +6,8 @@ sign-in starts a FAMILY, a row here, and the tokens of that sign-in belong to it
 
 - EVERY request is checked against the family (`check_live`, from core.auth): a family that was revoked (a sign-out, a replay)
   or that ran past its idle deadline authorizes nothing, not an ordinary call, not a sensitive action, not a download grant,
-  even though its token has not expired. No live result is cached. A normal session read checks the family with the
+  even though its token has not expired. Only a single-process opaque change poll may reuse the verified deadline
+  with post-commit invalidation (routes.changes). A normal session read checks the family with the
   account. Fallback readers may join the same query only before it starts.
 - A renewal must present the family's current token, or its predecessor for a short grace (a second tab, a request in flight):
   the predecessor gets the current token again, signed again from the family's own record of how it signed in (nothing

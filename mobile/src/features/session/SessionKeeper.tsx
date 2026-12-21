@@ -20,7 +20,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Modal, Platform, StyleSheet, Text, View } from "react-native";
 
-import { apiFetch, renewSession, requestsInFlight, setSessionFamily, storedToken } from "@/src/api";
+import { apiFetch, prepareAccessOnResume, renewSession, requestsInFlight, setSessionFamily, storedToken } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration, bumpAuthGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { TYPE } from "@/src/redesign/fonts";
@@ -122,7 +122,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
 
   /** `publish` false: another tab has just told this one something, so it only listens. Writing back would wake that tab
    *  again, and the two would answer each other (review of PR #717). */
-  const look = useCallback((publish = true) => {
+  const look = useCallback((publish = true, foreground = false) => {
     if (ended.current) return;
     if (!clock.current || !uid) return; // nobody is signed in
     // the other tabs of this browser: whoever renewed or worked last speaks for all of them
@@ -154,7 +154,11 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
       // The clock ticks in refs. Only a visible warning needs a render on a timer or another tab's update.
       setNow(t);
       setWarn({ until: idleEnd(c, lastActivityAt(), lastRenew.current), uid });
-    } else setWarn(null);
+    } else {
+      setWarn(null);
+      if (foreground && known.current && !m.relearn && renewing.current === null &&
+          idleEnd(c, lastActivityAt(), lastRenew.current) > t) void prepareAccessOnResume();
+    }
     if (publish && clock.current) {
       const own = { uid, family: family.current, expiresAt: clock.current.expiresAt, lastRenew: lastRenew.current };
       // Not yet confirmed by the server: pass on only the person's work, and leave a better informed tab's record as it is.
@@ -204,11 +208,12 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!signedIn) return;
     const now = () => look();
+    const resume = () => look(true, true);
     const timer = setInterval(now, LOOK_EVERY_MS);
     const subs: (() => void)[] = [];
     if (Platform.OS === "web" && typeof document !== "undefined") {
       for (const e of WEB_ACTIVITY) document.addEventListener(e, work, true);
-      const back = () => { if (document.visibilityState === "visible") look(); };
+      const back = () => { if (document.visibilityState === "visible") resume(); };
       // another tab's change to the shared clock: look at once. Its removal is a sign-out in that tab (the token is gone for
       // every tab), so this one follows rather than keep showing the person a session that no longer exists.
       const shared = (e: StorageEvent) => {
@@ -217,12 +222,12 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
         else look(false);
       };
       document.addEventListener("visibilitychange", back);
-      window.addEventListener("focus", now);
+      window.addEventListener("focus", back);
       window.addEventListener("storage", shared);
       subs.push(() => {
         for (const e of WEB_ACTIVITY) document.removeEventListener(e, work, true);
         document.removeEventListener("visibilitychange", back);
-        window.removeEventListener("focus", now);
+        window.removeEventListener("focus", back);
         window.removeEventListener("storage", shared);
       });
     } else {
@@ -232,7 +237,7 @@ export function SessionKeeper({ children }: { children: React.ReactNode }) {
         subs.push(() => k.remove());
       }
     }
-    const app = AppState.addEventListener("change", (s) => { if (s === "active") look(); });
+    const app = AppState.addEventListener("change", (s) => { if (s === "active") resume(); });
     subs.push(() => app.remove());
     return () => { clearInterval(timer); subs.forEach((f) => f()); };
   }, [signedIn, look, work, expireSession]);

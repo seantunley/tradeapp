@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import time
@@ -325,15 +326,33 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     return user, decoded
 
 
+def check_continuation(claims: dict) -> None:
+    """Only for work admitted with a valid token. Never admits a new request.
+    A split access proof expires before its sign-in. Grants and legacy sessions
+    remain bounded by their own expiry. Live family checks still apply.
+    """
+    expires = claims.get("exp")
+    if type(expires) not in (int, float) or not math.isfinite(expires):
+        raise HTTPException(401, SESSION_ENDED)
+    if claims.get("access_only") is True and claims.get("fid") and not claims.get("typ"):
+        idle = claims.get("idle_exp")
+        if type(idle) is not int or idle < expires:
+            raise HTTPException(401, SESSION_ENDED)
+        expires = idle
+    if expires <= time.time():
+        raise HTTPException(401, SESSION_ENDED)
+
+
 async def reload_user(user: dict) -> dict:
     """This request's user read again now, through every check a new request with the same session makes (the
     account, its home dealership, the session, the second factor, the group's reach), for work that must not act on
     what was read when the request began: a stored PDF before it is served (core/stored_documents). Raises as
     signing in would."""
     claims = user.get("_session") or {}
-    if not isinstance(claims.get("exp"), (int, float)) or claims["exp"] <= time.time():  # ran out while waiting
-        raise HTTPException(401, SESSION_ENDED)
-    return await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
+    check_continuation(claims)
+    fresh = await _user_for_claims({**claims, "sub": user.get("id")}, claims.get("acting"), bool(claims.get("writing")))
+    check_continuation(claims)
+    return fresh
 
 
 # A user row without the account's two photos (base64, up to ~0.7 MB together; every other field is under 1 KB).
@@ -487,6 +506,8 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # returned (routes/auth.py drops "_" keys) nor audited.
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
                         "auth_time": decoded.get("auth_time"), "idle_exp": decoded.get("idle_exp"),
+                        "access_only": decoded.get("access_only") is True,
+                        "family_deadline": family.get("deadline") if family else None,
                         "amr": decoded.get("amr"), "typ": decoded.get("typ"), "exp": decoded.get("exp"),
                         "path": decoded.get("path"), "acting": acting, "writing": writing, "fid": decoded.get("fid")}
     return user

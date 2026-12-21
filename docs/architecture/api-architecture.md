@@ -1064,6 +1064,10 @@ When the gallery manifest contains inspection audio, the owner still receives on
 
 GET /api/operations/ownership returns the current calendar, revision and queue metrics to admins. PATCH requires a security operator, recent authentication and an edit reason. A stale revision returns 409. Dealer status responses may include `ownership_stage`, `ownership_resumes_at` and `ownership_next_check_at`. Consumers should tolerate absent fields on older reports. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Change subscriptions (#1444)
+
+A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -399,6 +399,22 @@ function accessFor(selected: string, generation: number): Promise<Access> {
   return result;
 }
 
+/** Foreground only. Share a needed exchange with the next tap without
+ * renewing idle time, changing the stored selector or dispatching a write. */
+export async function prepareAccessOnResume(): Promise<void> {
+  const previous = access;
+  if (!previous) return;
+  const selected = previous.selected;
+  if (reusable(access, selected, Date.now())) return;
+  const generation = authGeneration();
+  try {
+    if (await storedToken() !== selected || generation !== authGeneration() || previous !== access) return;
+    await accessFor(selected, generation);
+  } catch {
+    // silent-ok: the exchange handles a current 401. A later request can retry a transport failure.
+  }
+}
+
 // Error reports go straight to fetch, not through apiFetch, so a failing report can never report itself.
 // A refusal or a server error is a failed send (with its status), so reportError keeps the report and sends it again.
 // A report kept for later carries the session it happened in. If the session has changed by the time it is sent

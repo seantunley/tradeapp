@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import json
 import os
+import time
 import unittest
 import uuid
 from types import SimpleNamespace
@@ -48,7 +49,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         from routes import changes
         from fastapi import Response
 
-        claims = {"sub": "owner", "sv": 1}
+        claims = {"sub": "owner", "sv": 1, "exp": int(time.time()) + 120}
         user = {**_dealer("owner"), "is_cover_agent": True}
         with patch.object(scale_store, "enabled", return_value=False), patch.object(
                 changes.jwt_keys, "decode", return_value=claims), patch.object(

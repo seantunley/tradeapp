@@ -8,6 +8,7 @@ selected cars, decisions and report presence afresh on every request.
 """
 import hashlib
 import json
+import logging
 import time
 from collections import OrderedDict
 from typing import NamedTuple
@@ -20,6 +21,7 @@ from docstore.query import NUL_ROWS, not_string, string_key
 
 _pages = RunVar("cover-candidate-pages", default=None)
 _hints = RunVar("cover-window-hints", default=None)
+_reuse = RunVar("cover-page-reuse", default=(0, 0))
 MAX_PAGES = 128
 MAX_BYTES = 64 * 1024
 MAX_AGE = 15
@@ -182,6 +184,19 @@ def _key(db, sql, args):
     return db, hashlib.sha256(sql.encode() + b"\0" + repr(args).encode()).digest()
 
 
+def _count_selection(hit: bool) -> None:
+    # One sample per eligible candidate selection. A probe miss only counts
+    # once the replacement query returns. No SQL, keys or request identifiers.
+    reads, hits = _reuse.get()
+    reads += 1
+    hits += int(hit)
+    if reads == 100:
+        _reuse.set((0, 0))
+        logging.getLogger(__name__).info("Cover page selections reads=%d hits=%d", reads, hits)
+    else:
+        _reuse.set((reads, hits))
+
+
 def lookup(db, sql, args, probe):
     index = _pages.get()
     if not index or probe is None or docstore._TX_CONN.get() is not None:
@@ -193,7 +208,9 @@ def lookup(db, sql, args, probe):
         stamp, now = probe
         if time.monotonic() < expires and stamp == previous and start <= now < stop:
             index.move_to_end(key)
-            return json.loads(encoded)
+            result = json.loads(encoded)
+            _count_selection(True)
+            return result
     return None
 
 
@@ -217,6 +234,7 @@ async def read(db, conn, sql, args, *, waiting, checked=False):
 
     # The query only returns IDs and public facets/counts, never card projections.
     row = dict(await conn.fetchrow(sql, *args))
+    _count_selection(False)
     stamp = row.pop("_stamp")
     start, stop = row.pop("_start"), row.pop("_stop")
     if stamp and start < stop and len(stamp[-1]) <= 4096:

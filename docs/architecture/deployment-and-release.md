@@ -596,6 +596,10 @@ Deploy the calendar-aware API and worker together before checking the Operations
 
 The CI serial phase runs both cover page reuse files after the parallel workers on each assigned shard. Concurrent transactions on the same cluster can correctly invalidate the visibility stamp even when the writers use unrelated tables. The tests still run once each.
 
+## Development verification (#1444)
+
+After release, sum hits and divide by reads across completed `Cover page selections` log batches for the same build and period. Each loop reports every 100 eligible candidate selections. Partial batches are lost at restart. The count excludes transactions, unindexed reads and card hydration. Compare with response times under ordinary write traffic before deciding whether to keep reuse. No development hit rate is assumed.
+
 ## Revision history
 
 | Date | Version | Change |

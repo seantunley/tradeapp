@@ -88,6 +88,25 @@ describe("short access and rotating refresh proofs", () => {
     for (const [, req] of send.mock.calls.slice(1)) expect(req.headers.Authorization).toBe("Bearer " + pair.access_token);
   });
 
+  test("resume shares one expired access exchange with a tap and skips switched sessions", async () => {
+    const { api, send, store } = load(paired);
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      send.mockResolvedValueOnce(answer(200, { ...startup, access_seconds: 120 }));
+      await api.apiFetch("/api/auth/me?startup=1");
+      await api.prepareAccessOnResume();
+      expect(send).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(1_800_000_125_000);
+      send.mockResolvedValueOnce(answer(200, { access_seconds: 120 }));
+      await Promise.all([api.prepareAccessOnResume(), api.prepareAccessOnResume(), api.apiFetch("/api/cars")]);
+      expect(send.mock.calls.map(([url]) => url.split("/api/")[1])).toEqual(["auth/access?startup=1", "auth/access", "cars"]);
+      now.mockReturnValue(1_800_000_250_000);
+      store.set(key, pairedNext);
+      await api.prepareAccessOnResume();
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally { now.mockRestore(); }
+  });
+
   test("expired access is exchanged before a write and a rejected write is never replayed", async () => {
     const { api, send } = load(paired);
     const now = jest.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);

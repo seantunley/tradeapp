@@ -140,3 +140,65 @@ def test_failed_passkey_challenge_commit_leaves_no_half_issued_prompt(monkeypatc
         assert await db.login_failures.count_documents({"state": "failed"}) == 0
 
     run(monkeypatch, scenario)
+
+
+def test_only_admitted_split_work_outlives_access_expiry(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    import jwt
+    import pytest
+    from fastapi import HTTPException
+    from core import auth as authentication, jwt_keys, live_changes
+    from routes import changes
+
+    async def scenario(api, tokens, db):
+        clock = Clock(monkeypatch)
+        signed = (await api.post("/api/auth/login?split=1", json=LOGIN)).json()
+        access = signed["access_token"]
+        claims = jwt_keys.decode(access)
+        old = jwt_keys.encode({k: v for k, v in claims.items() if k not in ("access_only", "idle_exp")})
+        users = [await authentication._user_from_token(token) for token in (access, old)]
+        streams = []
+        for token in (access, old):
+            header = "Bearer " + token
+            initial = changes._claims(header)
+            scopes, current = await changes._audience(initial, stream=True)
+            events = changes._events(header, initial, scopes, current, scopes)
+            assert '"version": "' in await anext(events)
+            streams.append(events)
+
+        class Future(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.fromtimestamp(clock.t, timezone.utc)
+
+        monkeypatch.setattr(jwt.api_jwt, "datetime", Future)
+        monkeypatch.setattr(authentication, "time", SimpleNamespace(time=lambda: clock.t))
+        clock.advance(claims["exp"] - clock.t + 1)
+        # Expiry still denies a new stream and a new report request.
+        for token in (access, old):
+            with pytest.raises(HTTPException):
+                changes._claims("Bearer " + token)
+            assert (await api.get("/api/auth/me", headers=auth(token))).status_code == 401
+        assert (await authentication.reload_user(users[0]))["id"] == "ua"
+        with pytest.raises(HTTPException):
+            await authentication.reload_user(users[1])
+        with pytest.raises(HTTPException):
+            authentication.check_continuation({**claims, "typ": "download"})
+        live_changes.bump(scopes)
+        assert '"version": "' in await asyncio.wait_for(anext(streams[0]), 2)
+        with pytest.raises(StopAsyncIteration):
+            await asyncio.wait_for(anext(streams[1]), 2)
+        # Revocation still wins before idle expiry, including on a stream.
+        await db.session_families.update_one({"id": claims["fid"]}, {"$set": {"revoked_at": clock.t}})
+        with pytest.raises(HTTPException):
+            await authentication.reload_user(users[0])
+        live_changes.bump(scopes)
+        assert '"version":null' in await asyncio.wait_for(anext(streams[0]), 2)
+        await streams[0].aclose()
+        clock.advance(claims["idle_exp"] - clock.t)
+        with pytest.raises(HTTPException):
+            authentication.check_continuation(claims)
+
+    run(monkeypatch, scenario)
