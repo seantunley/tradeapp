@@ -5,6 +5,12 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Code baseline:** [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Source and generated endpoint reference inspected at this baseline; Cloudflare Worker v12 directly inspected on 2026-12-09. Deployed API revision may differ. No new live endpoint test or CI run in this documentation change. [Maintenance index](technical-reference.md).
 
+## Live vehicle and outcome reads (#1431–1435)
+
+[Cover reads](../../backend/routes/cover.py) return the owner's dealership change version captured before reading offers. The client compares it with `dealer_version` from `GET /api/changes`. The agent-only response remains limited to that caller's cover. The owner receives both `counts.open` and `counts.all` even when only 100 rows are returned. Legacy offers without a status count as active. A desktop request keeps `activity=1` on refresh.
+
+The History vehicle page and [Deal Outcomes](../../backend/routes/stats.py) use the dealership version too. A change-driven outcomes request sets `snapshot=1` to bypass the expiry sweep. An ordinary visit retains the existing sweep. The [two-session test](../../backend/tests_docstore/test_live_cover_detail.py) checks a placement, a revision, the list sort and the read-only outcome path.
+
 ## Recon permissions (#1414, in review)
 
 Dealers can read estimates for one active dealership. POST `/api/recon/estimate` consumes the detail budget. POST `/api/recon/status` checks pending IDs and returns one boolean. These exact reads skip write tracking and successful request audit rows. Managers use `PUT /api/recon/network` with `enabled` and `revision` to manage provincial participation, initially off. The rate book includes current participation. Only aggregate prices are returned across dealerships. Research and photo calls can incur separate fees. Only administrators review evidence. See [recon estimates](../modules/recon-estimates.md).
@@ -52,6 +58,8 @@ Sources: [server.py](../../backend/server.py), [routes](../../backend/routes/), 
 Both `GET /api/admin/submissions` and `GET /api/admin/submissions/counts` send `counts_truncated` alongside `counts`. The phone reads both fields together, marking counts as lower bounds if older records were excluded. Home uses the counts-only endpoint. The inbox derives outcome filters from the returned set, with the same scope warning. The wire format and server cap remain unchanged.
 
 ## 2. Complete API inventory and versioning
+
+The vehicle report route still rejects an accident and claim history request with HTTP 400. Its message directs the user to Reports. Existing clients continue to use the standalone /api/vin-reports endpoints. The menu rename does not change the payload, authorisation or order type.
 
 [API_REFERENCE.md](../../API_REFERENCE.md) is the canonical generated route list. It contains **260 operations in 59 families** at this baseline (HEAD and OPTIONS deliberately omitted). The access label represents minimum dependency access plus reviewed overrides; a no-session label does not establish unrestricted access. For example /api/changes manually validates JWT claims; registration always refuses 403. Actual handler ownership, scope, feature flags and side effects remain authoritative. Most internal paths have /api without a version segment; partner endpoints use /api/partner/v1. No global deprecation policy verified. Counts reflect repository inventory, not live route discovery.
 
@@ -490,7 +498,7 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 
 The [dealer page selector](../../backend/core/dealer_worklist.py) returns `facets` with all, progress, done, nodeal and check counts before the requested `outcome` filter. The filtered count is `total`. Only `next_offset` continues a page. `truncated` indicates a capped source window. The full projections repeat the dealership predicate alongside the chosen IDs. On History and the admin list, `omit_images=1` skips the thumbnail projection for exports. [Integration cases](../../backend/tests_docstore/test_my_submissions_cap.py) check isolation, counts and export behaviour.
 
-GET /api/changes deliberately avoids DB query: JWT signature/expiry, ordinary token type and integer sv checked; live_changes.version_for returns opaque scope version or null when remembered profile absent/stale. A restart or invalidation means client must reload on focus until ordinary request refreshes profile. It is not a session-validity certification, durable event stream or multi-replica coherency guarantee. Source [changes.py](../../backend/routes/changes.py), [live_changes.py](../../backend/core/live_changes.py).
+[GET /api/changes](../../backend/routes/changes.py) defaults to a JSON snapshot. With `Accept: text/event-stream` a visible client receives the same opaque fields in single-line JSON data frames. The [revision store](../../backend/core/live_changes.py) registers interests before the first snapshot. `dealer_only=1` narrows wakeups to dealership changes, and `activity=1` adds the signed-in activity signal. Each change or 25-second heartbeat rechecks the token and current audience. An absent profile or unavailable version produces a null version. An expired token closes an existing stream. JSON reads still return 401 for invalid tokens. Streams carry no replay log, so every reconnect starts with the current snapshot.
 
 GET /api/operations/live tests process liveness; ready checks startup completed, not draining, writable DB and required users/dealerships/submissions tables. Readiness tests permission through no-row guarded UPDATE rolled back; shared in-flight check and cached result 2s; timeout 2s subject to diagnostic budget. It does not prove every schema migration, vendor, object store or HA writer fence. Startup requires unique indexes; query indexes and performance backfills run in background. Startup migrations advisory-lock serialized; shutdown marks draining first, flushes governance, stops scan writer, cancels and awaits jobs, closes pool. [ops readiness](../../backend/core/ops_readiness.py), [server.py](../../backend/server.py).
 

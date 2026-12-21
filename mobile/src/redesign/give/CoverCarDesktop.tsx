@@ -31,7 +31,7 @@ type QueueNavigation = { previous: () => void; next: () => void; position: strin
 function ReportsStrip({ d, onReports }: { d: CarDetail; onReports: () => void }) {
   return (
     <Panel style={s.strip} testID="gallery-reports-strip">
-      <Btn small kind="graphite" icon="vinReports" label={`VIN reports (${d.reports.length})`} accessibilityLabel={`VIN-linked reports (${d.reports.length})`}
+      <Btn small kind="graphite" icon="vinReports" label={`Reports (${d.reports.length})`} accessibilityLabel={`Reports (${d.reports.length})`}
         onPress={onReports} style={[s.button, s.reportsButton]} textStyle={s.reportsLabel} testID="open-reports" />
     </Panel>
   );

@@ -35,7 +35,8 @@ export function useListPages({ outcome, sort, history = false, start, end }: Opt
     return { body, rows: page.submissions as Row[], total: page.total as number, limit: page.limit as number,
       facets: page.facets as Record<Filter, number>, next: page.next_offset as number | null,
       version: page.change_version as string | null };
-  }, { requestKey: body, key: () => body, watch: !history, skipUnchanged: true, clearOnDenied: true,
+  }, { requestKey: body, key: () => body, watch: true, channel: history ? "dealer_version" : "version",
+    skipUnchanged: true, clearOnDenied: true,
     versionOf: result => result.version });
   const pending = term !== settled;
   const data = !pending && load.data?.body === body ? load.data : null;

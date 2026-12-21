@@ -1,7 +1,7 @@
 /**
  * New cars and covers without a manual refresh (#332). While a list screen has focus and the app is visible, one
- * shared watcher asks the server every ~5 s (with jitter) whether anything this account's lists show has changed
- * (GET /api/changes), and the focused lists reload when it has. A single API can answer from memory.
+ * shared watcher streams authorized versions (GET /api/changes), falling back to jittered checks every ~5 s.
+ * Focused lists reload on a new version. A single API can answer from memory.
  * Shared mode checks the live session and dealership in PostgreSQL before reading Redis revisions.
  *
  * - The version is "<epoch>.<digest>", opaque and scoped to this account's own dealership(s) and, for cover agents,
@@ -16,8 +16,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
-import { apiFetch } from "@/src/api";
-import { authGeneration } from "@/src/context/authGeneration";
+import { apiFetch, openChangeStream } from "@/src/api";
+import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 
 export const WATCH_MS = 5000;
 
@@ -56,50 +56,143 @@ let seen = baselines();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let session = authGeneration();
 let visit = 0; // bumped whenever nobody watches: an answer from an earlier visit is dropped
-let running = false; // single flight: one check at a time
+let active: AbortController | undefined;
+let retryAt = 0;
+let failures = 0;
+let stopListening: (() => void) | undefined;
+let channels = "";
 
 function visible(): boolean {
   if (Platform.OS === "web") return typeof document === "undefined" || document.visibilityState !== "hidden";
   return AppState.currentState === "active";
 }
 
+function canStream() {
+  return Platform.OS === "web" && typeof document !== "undefined" &&
+    typeof ReadableStream !== "undefined" && typeof TextDecoder !== "undefined";
+}
+
+function deliver(r: Record<string, string | null>, g: number) {
+  const healthy = typeof r?.version === "string" && /^[0-9a-f]+\.[0-9a-f]+$/.test(r.version);
+  subscribers.forEach(subscriber => subscriber.health(healthy));
+  const changes = new Map<ChangeChannel, boolean>();
+  subscribers.forEach(subscriber => {
+    const channel = subscriber.channel;
+    const version = r?.version === null ? null : r?.[channel];
+    if (!changes.has(channel)) changes.set(channel, changed(seen[channel], version));
+    // A visit write can invalidate the session copy before the very first poll. Re-establish it once.
+    const initialNull = subscriber.recoverNull && subscriber.checked !== g && r?.version === null;
+    if (healthy || r?.version === null) subscriber.checked = g;
+    if (changes.get(channel) || initialNull) subscriber.change(version);
+  });
+  return healthy;
+}
+
+// The endpoint emits only single-line JSON data frames, including a snapshot every 25 s.
+async function stream(controller: AbortController, g: number, current: () => boolean) {
+  let timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await openChangeStream(g, channels, controller.signal);
+    if (!response.ok || !response.headers.get("content-type")?.startsWith("text/event-stream")) return;
+    const reader = response.body?.getReader();
+    if (!reader) return;
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (current()) {
+      const { value, done } = await reader.read();
+      if (done || !current()) return;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() ?? "";
+      if (buffer.length > 4096) return;
+      for (const frame of frames) {
+        if (!current() || !frame.startsWith("data: ") || frame.length > 4096) return;
+        if (!deliver(JSON.parse(frame.slice(6)), g)) return;
+        clearTimeout(timeout);
+        timeout = setTimeout(() => controller.abort(), 35000);
+      }
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function schedule() {
-  if (!subscribers.size || timer || running) return;
-  timer = setTimeout(tick, WATCH_MS * (0.8 + Math.random() * 0.4)); // jitter: clients don't poll in step
+  if (!subscribers.size || timer || active) return;
+  if (canStream()) {
+    if (!visible()) return;
+    if (Date.now() >= retryAt) {
+      timer = setTimeout(tick, 0); // let screens registering together share one connection
+      return;
+    }
+  }
+  timer = setTimeout(tick, WATCH_MS * (0.8 + Math.random() * 0.4));
 }
 
 async function tick() {
   timer = undefined;
-  if (!subscribers.size || running) return;
-  running = true;
+  if (!subscribers.size || active) return;
+  if (!visible()) { schedule(); return; }
+  const g = authGeneration();
+  if (g !== session) { session = g; seen = baselines(); }
+  const mine = visit;
+  const controller = active = new AbortController();
+  const current = () => g === authGeneration() && mine === visit && visible() && !controller.signal.aborted;
+  const push = canStream() && Date.now() >= retryAt;
+  const start = Date.now();
   try {
-    if (visible()) {
-      const g = authGeneration();
-      if (g !== session) { session = g; seen = baselines(); } // another sign-in: a fresh baseline
-      const mine = visit;
-      try {
-        const r: any = await apiFetch("/api/changes", { generation: g });
-        if (g === authGeneration() && mine === visit && subscribers.size) {
-          const healthy = typeof r?.version === "string" && /^[0-9a-f]+\.[0-9a-f]+$/.test(r.version);
-          subscribers.forEach(subscriber => subscriber.health(healthy));
-          const changes = new Map<ChangeChannel, boolean>();
-          subscribers.forEach(subscriber => {
-            const channel = subscriber.channel;
-            const version = r?.version === null ? null : r?.[channel];
-            if (!changes.has(channel)) changes.set(channel, changed(seen[channel], version));
-            // A visit write can invalidate the session copy before the very first poll. Re-establish it once.
-            const initialNull = subscriber.recoverNull && subscriber.checked !== g && r?.version === null;
-            if (healthy || r?.version === null) subscriber.checked = g;
-            if (changes.get(channel) || initialNull) subscriber.change(version);
-          });
-        }
-      } catch {
-        // offline or signed out: the next tick tries again; the screens report their own load errors
-        if (g === authGeneration() && mine === visit) subscribers.forEach(subscriber => subscriber.health(false));
-      }
+    if (push) {
+      await stream(controller, g, current);
+    } else {
+      const result = await apiFetch("/api/changes", { generation: g, signal: controller.signal });
+      if (current()) deliver(result, g);
     }
+  } catch {
+    // Network, proxy or session failure. Ordinary reads handle sign-in and report errors.
+    if (!push && current()) subscribers.forEach(subscriber => subscriber.health(false));
   } finally {
-    running = false;
+    controller.abort();
+    if (active === controller) {
+      active = undefined;
+      if (push) {
+        failures = Date.now() - start > 30000 ? 1 : Math.min(5, failures + 1);
+        retryAt = Date.now() + 5000 * 2 ** failures * (0.8 + Math.random() * 0.4);
+        subscribers.forEach(subscriber => subscriber.health(false));
+        if (subscribers.size && visible()) timer = setTimeout(tick, 0); // catch up immediately via JSON
+      }
+      schedule();
+    }
+  }
+}
+
+function restart() {
+  visit++;
+  active?.abort();
+  active = undefined;
+  if (timer) clearTimeout(timer);
+  timer = undefined;
+  if (!subscribers.size) {
+    stopListening?.();
+    stopListening = undefined;
+    seen = baselines();
+  }
+  schedule();
+}
+
+function subscriptionsChanged() {
+  if (!subscribers.size) { restart(); return; }
+  if (canStream()) {
+    if (!stopListening) {
+      const unsubscribe = subscribeAuthGeneration(restart);
+      document.addEventListener("visibilitychange", restart);
+      stopListening = () => {
+        unsubscribe();
+        document.removeEventListener("visibilitychange", restart);
+      };
+    }
+    const interests = new Set([...subscribers].map(s => s.channel));
+    const next = interests.has("activity_version") ? "?activity=1" : interests.has("version") ? "" : "?dealer_only=1";
+    if (channels !== next) { channels = next; restart(); return; }
   }
   schedule();
 }
@@ -107,12 +200,10 @@ async function tick() {
 /** For tests: forget the shared state. */
 export function resetChangeWatch() {
   subscribers.clear();
-  if (timer) clearTimeout(timer);
-  timer = undefined;
-  seen = baselines();
+  restart();
   session = authGeneration();
-  visit += 1;
-  running = false;
+  retryAt = failures = 0;
+  channels = "";
 }
 
 export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (healthy: boolean) => void, recoverNull = false, channel: ChangeChannel = "version") {
@@ -122,16 +213,11 @@ export function useChangeWatch(onChange: OnChange, on = true, onHealth?: (health
     if (!on) return;
     const subscriber = { channel, recoverNull, change: (v: string | null) => latest.current.onChange(v), health: (healthy: boolean) => latest.current.onHealth?.(healthy) };
     subscribers.add(subscriber);
-    schedule();
+    subscriptionsChanged();
     return () => {
       subscribers.delete(subscriber);
       subscriber.health(false);
-      if (!subscribers.size) { // nobody watching: stop, and take a fresh baseline next time
-        if (timer) clearTimeout(timer);
-        timer = undefined;
-        seen = baselines();
-        visit += 1; // a check still in flight belongs to this visit: its answer is dropped
-      }
+      subscriptionsChanged();
     };
   }, [on, recoverNull, channel]));
 }

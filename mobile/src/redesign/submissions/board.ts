@@ -37,7 +37,7 @@ export function card(s: Row) {
     sub: [s.mileage != null ? km(s.mileage) : null, s.reference].filter(Boolean).join(" · "),
     submitted: dayMonthYear(s.created_at ?? s.submitted_at),
     feedAt: open && s.can_place_cover !== false && (s.feed_until || (stage === "decide" && s.feed_until === undefined)) ? feedUntil(s) : null,
-    covers: (s.cover_count ?? 0) as number,
+    covers: ((open ? s.open_cover_count : null) ?? s.cover_count ?? 0) as number,
     topValue: top as number | null | undefined,
     top: top ? rand(top) : "—",
     /** The phone row's figure: what it sold for, else the top cover. */

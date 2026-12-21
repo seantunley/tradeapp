@@ -38,7 +38,7 @@ function ReportMix({ reports }: { reports: MtdStats["reports"] }) {
           </Svg>
         </View>
         <Text style={{ color: c.text, fontWeight: "700", fontSize: 26 }}>{reports.count}</Text>
-        <Text style={{ color: c.textSecondary, fontSize: 12 }}>Reports</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 12 }}>VIN reports</Text>
       </View>
       <View style={{ flexGrow: 1, flexBasis: 190, gap: 16 }}>
         {!reports.count && <Text style={{ color: c.textSecondary, fontSize: 14 }}>No VIN reports ordered this month.</Text>}

@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { AppState } from "react-native";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -32,7 +33,20 @@ export function useVinReports(onOrdered?: () => void) {
   const orders = useScopedLoad(async (signal) => {
     const r: any = await apiFetch("/api/vin-reports/mine", { signal, headers: { Accept: "application/json; view=summary" } });
     return (Array.isArray(r?.orders) ? r.orders : []) as Order[];
-  });
+  }, { clearOnDenied: true });
+  // Check only stored summaries while a report is outstanding. Never reissue an order.
+  const pending = orders.data?.some(o => o.status === "pending");
+  const refreshOrders = orders.reload;
+  useFocusEffect(useCallback(() => {
+    if (!pending) return;
+    let checks = 0;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== "active") return;
+      refreshOrders();
+      if (++checks >= 60) clearInterval(timer);
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [pending, refreshOrders]));
   const makeList = useScopedLoad(async (signal) => {
     const r = await apiFetch("/api/vin-reports/makes", { signal });
     return (Array.isArray(r?.makes) ? r.makes : []) as string[];

@@ -19,6 +19,61 @@ def _dealer(uid, office="branch"):
 
 
 class Boundaries(unittest.IsolatedAsyncioTestCase):
+    async def test_only_overlapping_checks_for_the_same_token_share_the_database_read(self):
+        from routes import changes
+        hub = live_changes._Streams()
+        gate = asyncio.Event()
+
+        async def audience(claims):
+            await gate.wait()
+            return claims["sub"]
+
+        with patch.object(scale_store, "enabled", return_value=True), patch.object(
+                changes, "_read_change", AsyncMock(side_effect=audience)) as read:
+            tabs = [asyncio.create_task(changes._recheck(hub, token, {"sub": token}))
+                    for token in ("one", "one", "two")]
+            await asyncio.sleep(0)
+            tabs[0].cancel()
+            hub.notify()
+            tabs.append(asyncio.create_task(changes._recheck(hub, "one", {"sub": "one"})))
+            await asyncio.sleep(0)
+            gate.set()
+            self.assertEqual((await asyncio.gather(*tabs, return_exceptions=True))[1:], ["one", "two", "one"])
+            self.assertEqual(read.await_count, 3)
+            self.assertFalse(hub.checks)
+            await changes._recheck(hub, "one", {"sub": "one"})
+            self.assertEqual(read.await_count, 4)
+
+    async def test_stream_only_signals_current_scopes_and_stops_on_revocation(self):
+        from routes import changes
+        from fastapi import Response
+
+        claims = {"sub": "owner", "sv": 1}
+        user = {**_dealer("owner"), "is_cover_agent": True}
+        with patch.object(scale_store, "enabled", return_value=False), patch.object(
+                changes.jwt_keys, "decode", return_value=claims), patch.object(
+                live_changes, "_profiles", {}), patch.object(live_changes, "_counts", {}):
+            live_changes.remember(user, 1, live_changes.fence())
+            result = await changes.changes(Response(), "Bearer session", "text/event-stream", False, True)
+            stream = result.body_iterator
+            first = await anext(stream)
+            hub = live_changes._streams.get()
+            event, = hub.listeners
+            live_changes.bump({"activity", "d:hidden", "queue", "u:owner"})
+            self.assertFalse(event.is_set())
+            live_changes.bump({"d:branch"})
+            live_changes.bump({"d:branch"})
+            second = await asyncio.wait_for(anext(stream), 1)
+            self.assertNotEqual(first, second)
+            self.assertNotIn("branch", second)
+            self.assertFalse(event.is_set())
+            self.assertEqual(json.loads(second[6:]), await changes.changes(Response(), "Bearer session"))
+            live_changes.forget(["owner"])
+            live_changes.bump({"d:branch"})
+            self.assertEqual(json.loads((await anext(stream))[6:]), {"version": None})
+            await stream.aclose()
+            self.assertIsNone(live_changes._streams.get())
+
     async def test_post_commit_only_after_release_and_not_on_rollback(self):
         events = []
 
@@ -86,6 +141,24 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(os.getenv("TEST_SCALE_REDIS_URL"), "requires isolated test store")
 class SharedLimits(unittest.IsolatedAsyncioTestCase):
+    async def test_redis_stream_shares_one_listener_and_closes_after_last_tab(self):
+        with live_changes.subscribe({"d:branch"}) as (owner, hub):
+            with live_changes.subscribe({"d:other"}) as (other, second):
+                self.assertIs(hub, second)
+                await asyncio.wait_for(hub.ready.wait(), 2)
+                self.assertFalse(hub.failed)
+                await live_changes.bump({"d:branch"})
+                await asyncio.wait_for(owner.wait(), 2)
+                self.assertFalse(other.is_set())
+                owner.clear()
+                await live_changes.bump({live_changes._RECOVERY})
+                await asyncio.wait_for(other.wait(), 2)
+                self.assertTrue(owner.is_set())
+            self.assertFalse(hub.task.done())
+        await asyncio.gather(hub.task, return_exceptions=True)
+        self.assertTrue(hub.task.cancelled())
+        self.assertIsNone(live_changes._streams.get())
+
     async def asyncSetUp(self):
         settings = patch.dict(os.environ, TRADEAPP_SCALE_REDIS_URL=os.environ["TEST_SCALE_REDIS_URL"],
                               TRADEAPP_SCALE_NAMESPACE="it-" + uuid.uuid4().hex)

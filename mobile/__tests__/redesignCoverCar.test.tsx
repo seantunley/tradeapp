@@ -126,6 +126,9 @@ describe("the covering dealer's car page (#621)", () => {
     checkPanel("recon");
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("Good");
     await fireEvent.changeText(screen.getByTestId("cover-value"), "245000");
+    await fireEvent.press(screen.getByTestId("bar-place-cover"));
+    expect(screen.getByTestId("cover-value").props.value).toBe("245 000");
+    expect(screen.queryByTestId("confirm-cover")).toBeNull();
     for (const label of ["Identity & mileage", "Service & recalls"]) {
       await fireEvent.press(screen.getByText(label));
     }
@@ -154,8 +157,31 @@ describe("the covering dealer's car page (#621)", () => {
     expect(screen.getByTestId("subject-to-view")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("tab-photos"));
     expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("2 photos");
+    expect(screen.queryByText("Recon photos")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Photo: Passenger Side"));
     expect(screen.getByTestId("give-photos-sheet")).toHaveTextContent(/2 of 2 · Passenger Side/);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it("groups repair photos under Photos and steps between repair and vehicle images", async () => {
+    mockDesk = false;
+    const data = detail("c1");
+    await open("c1", { ...data, submission: { ...data.submission, photos: { front: "front.jpg" },
+      reconditioning_items: [{ category: "Dent", photos: ["first.jpg", "second.jpg"], photo: "first.jpg" },
+        { label: "Rim", photo: "rim.jpg" }] } });
+    expect(screen.queryByText("Recon photos")).toBeNull();
+    await fireEvent.press(screen.getByTestId("tab-photos"));
+    expect(screen.getByText("Recon photos")).toBeTruthy();
+    expect(screen.getByTestId("vehicle-panel-summary")).toHaveTextContent("4 photos");
+    await fireEvent.press(screen.getByLabelText("Photo: Recon · Dent 2"));
+    const viewer = screen.getByTestId("give-photos-sheet");
+    expect(viewer).toHaveTextContent(/3 of 4 · Recon · Dent 2$/);
+    await fireEvent.press(within(viewer).getByLabelText("Next photo"));
+    expect(viewer).toHaveTextContent(/4 of 4 · Recon · Rim$/);
+    await fireEvent.press(within(viewer).getByLabelText("Next photo"));
+    expect(viewer).toHaveTextContent(/1 of 4 · Front$/);
+    await fireEvent.press(within(viewer).getByLabelText("Previous photo"));
+    expect(viewer).toHaveTextContent(/4 of 4 · Recon · Rim$/);
     expect(posts()).toHaveLength(0);
   });
 
@@ -192,6 +218,9 @@ describe("the covering dealer's car page (#621)", () => {
     await open();
     expect(screen.queryByTestId("skip-car")).toBeNull();
     expect(screen.getByTestId("cover-next")).toBeTruthy();
+    expect(screen.getByTestId("cover-prev")).toBeTruthy();
+    expect(screen.queryByText("Your cover ↑")).toBeNull();
+    expect(screen.getByTestId("bar-place-cover")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("vehicle-actions"));
     await fireEvent.press(screen.getByTestId("skip-car"));
     expect(mockRouter.replace).toHaveBeenCalledWith("/cover/c2");

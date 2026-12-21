@@ -1,5 +1,11 @@
 # Give cover preferences and recommendations
 
+## Keeping the open car current (#1434)
+
+[Give Cover detail](../../mobile/src/redesign/give/useCarDetail.ts) checks the caller's offer, permission to place and certificate availability through the lightweight `meta=1` read when the shared change signal fires. Only an opened detail subscribes. An updated control does not record another view, download photos, place a cover or replace an amount the dealer is typing.
+
+If the inspection revision changes, the old detail is invalid. The dealer must reload the vehicle and review its condition before placing a cover. A refusal clears the detail. The server still checks the submitted revision on every write.
+
 ## Opening Give cover (#1385)
 
 Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
@@ -122,6 +128,12 @@ Local Chromium measurements used the shared web picker, a 123-make fixture, an e
 All twelve moved with positive separation in each sample, including separate 1.7 second runs with all twelve marked as favourites. Reduced motion at 390 px gave zero displacement. These checks cover web rendering only. Revert the #1270 picker and test changes together to restore adaptive page counts. No asset rebuild or data change is needed.
 
 A like plays a short pop. A favourite plays a brighter double pop. A pass or removal plays a lower sound. The device remembers mute locally. Three original, synthesised mono WAV clips play via [browser audio](../../mobile/src/redesign/give/useBubblePop.web.ts) or [Expo Audio](../../mobile/src/redesign/give/useBubblePop.ts). No music, recording, background playback or server audio preference is involved. A sound that won't play (a browser blocking autoplay) and a mute choice that can't be saved stay silent on purpose, with the reason beside each in the code (`silent-ok`, #323): neither changes what the screen shows.
+
+## Make preferences on Waiting cards (#1416)
+
+[MakePreference](../../mobile/src/redesign/give/Recommendation.tsx) uses the picker’s exact make aliases and bundled artwork. The Mercedes-Benz badge frames the star above the original wordmark so the name appears only once. A missing badge leaves the text and preference control intact. No make name means no button.
+
+A neutral make shows a silver outline and a liked make shows a filled mint heart. Favourites retain the star and passed makes retain the minus symbol. The accessible label includes the preference state. Tapping the row stops propagation before opening the preference editor for the displayed make. The car stays closed. [Component tests](../../mobile/__tests__/makePreference.test.tsx) exercise the fallback, an alias and tap isolation.
 
 ## Order and explanations
 

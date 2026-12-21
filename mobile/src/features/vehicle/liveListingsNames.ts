@@ -5,6 +5,7 @@ import { guessWbcModel, resolveWbcMake } from "@/src/data/webuycarsCatalogue";
 import { modelLabel } from "@/src/utils/carName";
 
 export type ListingsSite = "autotrader" | "webuycars" | "carscoza";
+export const LISTING_ORDER: ListingsSite[] = ["autotrader", "webuycars", "carscoza"];
 
 const clean = (s?: string | null) => (s || "").replace(/\([^)]*\)/g, "").replace(/\s{2,}/g, " ").trim();
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
