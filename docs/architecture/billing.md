@@ -59,7 +59,7 @@ flowchart LR
 
 ## 3. Charges
 
-The app labels the vin_report category Reports. Reconcile against the original item code, since accident_report and service_report still have separate lines. The navigation change creates no new item or price.
+The billing wall labels the vin_report fee category VIN reports to distinguish it from the separate Trust Report charge. Reconcile against the original item code, since accident_report and service_report still have separate lines. The navigation change creates no new item or price.
 
 `billing/capture.py`. When a billable action succeeds, the route writes one `billing_charges` row, keyed so the same action is one charge however often it is recorded:
 

@@ -14,7 +14,7 @@ import { valueTip } from "../keyTerms";
 import { rand, reconRand } from "../format";
 import { body } from "../fonts";
 import { Figures, PhoneHeader, phone as p } from "../Phone";
-import { C, HOME } from "../tokens";
+import { C, HOME, vehicleColors } from "../tokens";
 import { ActionBar } from "../TabBar";
 import { TrustSeal } from "../TrustReportButton";
 import { SUBMISSION_STATUS } from "../carStatus";
@@ -139,7 +139,7 @@ export function VehicleMobile({ s: x, backToDesk }: { s: VehicleScreen; backToDe
               disabled={x.historyArriving} accessibilityState={{ disabled: x.historyArriving, busy: x.historyArriving }}
               accessibilityLabel={x.historyArriving ? "Trust Report in progress" : "Open Trust Report PDF"}
               style={({ pressed }) => [styles.trust, tightReport && styles.tightReport, (pressed || x.historyArriving) && { opacity: 0.65 }]}>
-              <LinearGradient colors={["#28271f", "#1c1d1b"]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+              <LinearGradient colors={vehicleColors.trustAction.surface} style={StyleSheet.absoluteFill} pointerEvents="none" />
               {x.historyArriving ? <Clock size={17} color={C.reportGold} aria-hidden /> : <TrustSeal compact />}
               <Text style={[styles.trustLabel, tightReport && { fontSize: 12 }]}>{x.historyArriving ? "Preparing…" : "Trust Report"}</Text>
             </Pressable>
@@ -165,8 +165,8 @@ const mint = HOME.tiles.get.light;
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: 6 },
   trust: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, minHeight: 44,
-    overflow: "hidden", borderColor: "#736142", borderWidth: 1, borderRadius: 10, paddingLeft: 7, paddingRight: 10 },
-  trustLabel: { ...body(600), fontSize: 13, color: "#ffe6b1" },
+    overflow: "hidden", borderColor: vehicleColors.trustAction.edge, borderWidth: 1, borderRadius: 10, paddingLeft: 7, paddingRight: 10 },
+  trustLabel: { ...body(600), fontSize: 13, color: vehicleColors.trustAction.text },
   tightReport: { paddingLeft: 4, paddingRight: 6, gap: 3 },
   report: { minHeight: 65, paddingVertical: 9, gap: 9 },
   rule: { borderTopWidth: 1, borderTopColor: HOME.divider },

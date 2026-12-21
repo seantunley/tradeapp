@@ -26,7 +26,7 @@ The host calls the existing authenticated API. `BillingSurface` renders the resu
 
 ## Implementation
 
-The billing wall maps vin_report to Reports for display. When reconciling a row with the underlying fee, use its item code. The Accident & claims and Service history rows retain their own codes and amounts.
+The billing wall shows VIN reports for vin_report charges, separate from Trust Report fees. When reconciling a row with the underlying fee, use its item code. The Accident & claims and Service history rows retain their own codes and amounts.
 
 - `mobile/src/features/operations/OperationsScreen.tsx` lazy-loads `billingWall/BillingHost.tsx` and pauses the parent snapshot. `noc/useInsight.ts` associates a result with the signed-in user and exact path, cancels obsolete reads and defers background work.
 - `billingWall/Panels.tsx` renders the six figures, paired bars or daily receipts, collection ring, exceptions, fee mix, usage and PDF pipeline, ageing and service strip. `Inspector.tsx` explains the scope and opens the appropriate list. `Register.tsx` holds the search, sort, 50-row display increments and CSV selection. `model.ts` applies the same membership rules to amounts and lists.

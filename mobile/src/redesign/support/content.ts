@@ -102,7 +102,7 @@ export const FAQ: readonly Faq[] = [
   ["Reports & values", "What is My Offer?", "Your purchase offer to the customer. Save it on the vehicle. It appears only when you switch on Purchase Offer."],
   ["Reports & values", "Why are trade and retail values labelled as estimates?", "When TransUnion has no value and an estimate is available, TradeAPP marks it in amber. The estimate uses the M&M code, year and model."],
   ["Reports & values", "What does Check valuation mean?", "TradeAPP has declined this valuation. Open the vehicle to check its details, or contact support."],
-  ["Reports & values", "Where do I find Reports?", "On a computer, open Settings in the menu, then Reports. On a phone, open More, then Reports."],
+  ["Reports & values", "Where do I find Reports?", "On a computer, select Reports in the main menu. On a phone, open More, then Reports."],
   ["Account", "How do I change my password?", "Open Profile, then Security, and select Change password. Enter your current password first. Afterwards every session ends, and you sign in again with the new password."],
   ["Account", "I forgot my password. What now?", "Select Forgot password on the sign-in screen and follow the instructions sent to your email address."],
   ["Account", "How do I choose my notifications?", "Open Profile, then Notifications. Every notification has its own switch, including covers accepted, declined or cancelled, a declined valuation and an outside buyer's reply. Where a notification also has an Email switch, that one controls the email on its own. Push goes to your signed-in devices; email goes to your account address. A notification you switch off still shows in Alerts."],

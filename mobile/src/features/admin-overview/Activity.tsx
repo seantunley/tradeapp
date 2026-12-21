@@ -38,10 +38,10 @@ function ReportMix({ reports }: { reports: MtdStats["reports"] }) {
           </Svg>
         </View>
         <Text style={{ color: c.text, fontWeight: "700", fontSize: 26 }}>{reports.count}</Text>
-        <Text style={{ color: c.textSecondary, fontSize: 12 }}>Reports</Text>
+        <Text style={{ color: c.textSecondary, fontSize: 12 }}>VIN reports</Text>
       </View>
       <View style={{ flexGrow: 1, flexBasis: 190, gap: 16 }}>
-        {!reports.count && <Text style={{ color: c.textSecondary, fontSize: 14 }}>No reports ordered this month.</Text>}
+        {!reports.count && <Text style={{ color: c.textSecondary, fontSize: 14 }}>No VIN reports ordered this month.</Text>}
         {rows.map((row, i) => (
           <View key={row.type} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <View style={{ width: 9, height: 9, borderRadius: 3, backgroundColor: inks[i] }} />
@@ -70,7 +70,7 @@ export function Activity({ screen }: { screen: WebAdminDashboardVM }) {
   const period = data?.period?.start && sastLocaleDateString(data.period.start, "en-ZA", { month: "long", year: "numeric" });
   const figures = [
     { label: "Cars valued", value: data?.evaluations?.priced_count, icon: Tags, tone: c.ok, fill: c.okBg },
-    { label: "Reports", value: data?.reports?.count, icon: FileSearch, tone: c.info, fill: c.infoBg },
+    { label: "VIN reports", value: data?.reports?.count, icon: FileSearch, tone: c.info, fill: c.infoBg },
     { label: "Cover offers", value: data?.covers?.count, icon: Handshake, tone: c.warn, fill: c.warnBg },
     { label: "Value of cover offers", value: formatRand(data?.covers?.total_zar), icon: Banknote, tone: c.ok, fill: c.okBg },
   ];
@@ -97,7 +97,7 @@ export function Activity({ screen }: { screen: WebAdminDashboardVM }) {
         ))}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-        <Card title="Reports by type" style={{ flexBasis: 410, flexGrow: 1.6 }}>
+        <Card title="VIN reports by type" style={{ flexBasis: 410, flexGrow: 1.6 }}>
           {data?.reports && (data.reports.count === 0 || data.reports.by_type?.length) ? <ReportMix reports={data.reports} /> : (
             <Text style={{ color: c.textSecondary, paddingVertical: 12 }}>
               {mtdLoading ? "Loading reports…" : "Report breakdown unavailable."}

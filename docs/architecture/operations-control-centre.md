@@ -78,7 +78,7 @@ Diagram logical links only; not SQL FK declaration. Store INSTANCE UUID per proc
 
 ## 3. Collection and telemetry
 
-The administration overview labels the existing report count Reports and the breakdown Reports by type. Both read the same monthly report data as before. They do not count visits to the renamed menu or Trust Report previews.
+The administration overview shows VIN reports for the monthly count and VIN reports by type for its breakdown. The dealer menu uses the shorter Reports label. Both read the same monthly report data as before. They do not count visits to the renamed menu or Trust Report previews.
 
 Collector normal ~5s plus work, 20s stale heartbeat when another collector active. Economy mode avoids waking business DB for routine background probes, cached settings or explicit on-demand reads; missing/last-known source not measured healthy. Snapshot includes instance/deployment, DB metrics, API request rate/errors/latency, jobs, probes, disk, TLS, services, local incident candidates, shared state and controls. API read snapshot calls collect(), shared read available/not_configured/schema_outdated/failed; shared controls read_only unless available. One slow minute can be note on API card while collector still confirms incidents. History minutes for trends, per-process observed metrics, not global SLA. Database size current PostgreSQL DB not tenant; latency includes acquire; cumulative DB counters not per-second unless derived; missing is unknown.
 

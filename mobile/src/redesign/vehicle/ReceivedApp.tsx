@@ -7,7 +7,7 @@ import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Reveal } from "../Reveal";
 import { Figures, Disclosure, phone as p } from "../Phone";
-import { C, HOME } from "../tokens";
+import { C, HOME, vehicleColors } from "../tokens";
 import { Btn, Tag } from "../ui";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
@@ -38,11 +38,11 @@ export function CoverItem({
     : isOpen(c) ? null : c.status === "expired" ? "Expired" : "Closed";
   return (
     <View style={best ? leading.card : p.edge} testID={`cover-${c.id}`}>
-      {best && <LinearGradient colors={["#21282b", "#19211f"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.25 }}
+      {best && <LinearGradient colors={vehicleColors.highestCover.surface} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.25 }}
         pointerEvents="none" style={StyleSheet.absoluteFill} />}
       <Pressable
         accessibilityRole="button"
-        accessibilityHint={best ? "Highest open cover" : undefined}
+        accessibilityHint={best ? "Highest cover" : undefined}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
         style={[p.row, best ? leading.row : { paddingVertical: 12 }]}
@@ -89,7 +89,7 @@ export function CoverItem({
 }
 
 const leading = StyleSheet.create({
-  card: { borderWidth: 1, borderColor: "#42544d", borderLeftWidth: 4, borderLeftColor: HOME.tiles.get.light,
+  card: { borderWidth: 1, borderColor: vehicleColors.highestCover.edge, borderLeftWidth: 4, borderLeftColor: HOME.tiles.get.light,
     borderRadius: 12, overflow: "hidden" },
   row: { minHeight: 70, paddingVertical: 14, paddingLeft: 13, paddingRight: 9, gap: 7 },
   meta: { fontSize: 12, lineHeight: 17, marginTop: 3 },

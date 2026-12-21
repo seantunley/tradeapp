@@ -49,6 +49,8 @@ export const CONTROL = {
 
 /** Shared surfaces and status colours for dealer vehicle tables and phone cards. */
 export const vehicleColors = {
+  highestCover: { surface: ["#21282b", "#19211f"], edge: "#42544d" },
+  trustAction: { surface: ["#28271f", "#1c1d1b"], edge: "#736142", text: "#ffe6b1" },
   border: "#464d50",
   divider: "#3b4143",
   rowLine: "#42484b",

@@ -58,7 +58,7 @@ describe.each([["desktop", desktop], ["shared phone layout", phone]])("%s cover 
       expect(screen.getByTestId("cover-c")).not.toHaveStyle({ borderLeftWidth: 4 });
       expect(screen.queryByText("Highest")).toBeNull();
       const button = within(best).getByRole("button");
-      expect(button).toHaveProp("accessibilityHint", "Highest open cover");
+      expect(button).toHaveProp("accessibilityHint", "Highest cover");
       await fireEvent.press(button);
       expect(within(best).getByText("No contact details supplied")).toBeTruthy();
     } else {
