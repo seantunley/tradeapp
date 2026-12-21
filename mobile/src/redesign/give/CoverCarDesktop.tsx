@@ -151,6 +151,7 @@ export function CoverCarDesktop({ d, title, now, market, onBack, fromDesk, onRep
         </View>
       </VehicleDetailHeader>
       <ScrollRegion style={s.fill} contentContainerStyle={s.detailContent} testID="cover-detail-scroll">
+        {d.historyMessage ? <Text style={s.metaText}>{d.historyMessage}</Text> : null}
         <View style={[s.columns, stacked && s.stacked]}>
           <View style={[s.column, { gap: 0 }, !stacked && s.galleryColumn]}>
             <View style={[s.gallery, !stacked && s.grow]} testID="cover-vehicle-gallery">

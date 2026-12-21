@@ -273,6 +273,10 @@ Deployed historically inspected edge implementation source confirms fixed HTTPS 
 
 Detailed provider configuration and observations belong in the private operating record; current deployment verification is outstanding. See the [public-safe hosting summary](hosting-configuration-2026-12-09.md).
 
+## Inspection conversation access (#1450)
+
+Recordings can contain identifiable voices. Require an active dealer in the selected dealership, excluding view-all contexts. Before submission only the uploader can retrieve a staged clip or play it through their draft ID. On the vehicle, check the owning dealership and manifest membership on every playback. Cover access and public report links convey no audio access. Missing or inaccessible clips return 404. Playback uses `private, no-store` and `nosniff`, with no signed public URL. Treat captured audio as sensitive through backup and deletion.
+
 ## Inspection evidence access (#965, #1012, #1033)
 
 Detailing uses the existing condition write permission and revision check. The cover projection allows service names, costs and sanitised Other text. It excludes free-form detailer instructions. The owner can add evidence through the existing restricted photo slots.
@@ -491,6 +495,10 @@ In shared mode the database confirms the session family on each protected read. 
 ## Private vehicle filters (#1385)
 
 The [client](../../mobile/src/api.ts) and [session middleware](../../backend/core/auth.py) recognise the exact POST paths `/api/vehicle-page`, `/api/recon/estimate` and `/api/recon/status` as reads for write tracking and acting scope. A manager browsing all dealerships keeps that scope when a specific record was open. The [handler](../../backend/routes/submissions.py) requires a dealer session, resolves visible dealerships on the server and reuses the personal fallback for legacy records. Neither scope nor IDs come from the request body. Search terms remain in the body, outside URL and query logs. The read uses bound parameters, an allowlisted sort and the regular generation checks. Both local and shared limits charge each page against the account’s list budget. The older GET routes retain their previous contracts.
+
+## Ownership service hours (#1449, in review)
+
+Reading aggregate queue data requires an administrator. Calendar writes require a recently authenticated security operator whose permissions are confirmed again inside the transaction. The audit records both schedules, revision and reason. The dealer preference permits push alerts only. An alert route grants no additional report access. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 

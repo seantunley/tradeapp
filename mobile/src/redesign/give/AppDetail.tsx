@@ -200,6 +200,7 @@ export function AppDetail({
             testID="open-trust-report"
             onPress={onTrust}
           />
+          {d.historyMessage ? <Text style={p.meta}>{d.historyMessage}</Text> : null}
           <TradeFigures car={sub} />
           <View
             ref={panel}

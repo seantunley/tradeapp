@@ -168,7 +168,7 @@ function DealerWizard() {
   };
   const reset = () => confirmReset(() => { vm.resetForm(); setLinked(null); go(1); });
 
-  const busy = vm.submitting || checking || vm.savingDraft;
+  const busy = vm.submitting || checking || vm.savingDraft || !!vm.inspectionAudio?.blocked;
   // Editing a car already loaded (#1117, My Valuations > Edit): saving loads it again as a new version.
   const editing = !!vm.resubmitFromId;
   const resubmitFrom = useLocalSearchParams<{ resubmit_from?: string }>().resubmit_from;
@@ -199,7 +199,7 @@ function DealerWizard() {
   }, [desk, focused, vm.submittedModalOpen, previous]);
   const back = <Btn label="Back" onPress={() => go((step - 1) as Step)} testID="back" />;
   const forward = step < last
-    ? <Btn kind="primary" label={reviewing && !desk ? "Back to review" : "Continue"} disabled={checking || (!desk && busy)} onPress={next} testID="continue" />
+    ? <Btn kind="primary" label={reviewing && !desk ? "Back to review" : "Continue"} disabled={checking || !!vm.inspectionAudio?.blocked || (!desk && busy)} onPress={next} testID="continue" />
     : <Btn kind="primary" label={busy ? (editing ? "Saving…" : "Submitting…") : editing ? "Save changes" : "Submit for cover"} onPress={submit} disabled={busy || quote.state === "loading"} testID="submit" />;
   const nextText = QUOTE_TEXT[quote.state](quote.trade);
 

@@ -113,7 +113,13 @@ async def _push(to, payload: dict) -> bool:
         users = await filter_recipients_by_pref(users, payload["pref"])
     if not users:
         return True
-    data = {k: v for k, v in payload.items() if k not in ("pref", "tokens")}
+    if payload.get("ownership_cover_submission"):
+        from services.ownership_notifications import still_covering
+        users = [u for u in users if await still_covering(
+            db, payload["ownership_cover_submission"], u, payload.get("dealership_id"))]
+        if not users:
+            return True
+    data = {k: v for k, v in payload.items() if k not in ("pref", "tokens", "ownership_cover_submission")}
     result = await push_direct.send(db, users, data, tokens=payload.get("tokens"))
     if result and result.get("retry"):
         raise Retry(f"{len(result['retry'])} device(s) to try again", {**payload, "tokens": result["retry"]})

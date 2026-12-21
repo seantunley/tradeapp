@@ -587,6 +587,10 @@ A security operator requesting endpoint timings with `market_timings=true` recei
 
 With local reads configured, security operators receive `capacity.market_index.active` and `instance_counts` when requesting market timings. Counts reset per process. Compare hit, older, expired, miss and read error counters on the same instance over the same interval. Inspect worker logs for failed writes and compare the source queue before expanding capacity.
 
+## Ownership service hours (#1449, in review)
+
+The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
+
 ## Revision history
 
 | Date | Version | Change |

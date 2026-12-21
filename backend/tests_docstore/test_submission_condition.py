@@ -11,6 +11,36 @@ PATH = "/api/submissions/sub-b/condition"
 PANEL = {"panel": "bonnet", "state": "Scratches", "additional_states": ["Dents"], "microns": 180}
 
 
+def test_other_findings_keep_separate_descriptions_costs_and_their_section():
+    from core.cover_view import for_cover_agent
+    from models.submission import VehicleSubmission, clean_panels, other_parts
+    from services.recon_pricing import options_for
+    from test_lifecycle import CAR
+
+    marks = [
+        {"panel": "body_other", "state": "Other", "other": "Front badge missing", "recon_zar": 1000},
+        {"panel": "body_other_2", "state": "Other", "other": "Aerial broken", "recon_zar": 250},
+        {"panel": "interior_other", "state": "Other", "other": "Handbrake clip missing", "recon_zar": 1000},
+        {"panel": "mechanical_other", "state": "Other", "other": "Major service"},
+        {"panel": "wheels_other", "state": "Other", "other": "Tyre valve missing 082 123 4567", "recon_zar": 150},
+    ]
+    submitted = VehicleSubmission(**{**CAR, "unseen": False, "service_history": "Partial Service History",
+                                     "marked_panels": list(reversed(marks))})
+    lines = submitted.reconditioning_items
+    assert [r["category"] for r in lines] == ["Bodywork", "Bodywork", "Interior / Trim", "Tyres"]
+    assert sum(r["amount_zar"] for r in lines) == 2400
+    assert lines[0]["area"] == "Panel · Front badge missing"
+    assert lines[-1]["area"].endswith("[hidden]")
+    assert VehicleSubmission(**submitted.model_dump()).reconditioning_items == lines
+    shared = for_cover_agent(submitted.model_dump())
+    assert len(shared["marked_panels"]) == 5 and shared["marked_panels"][-1]["other"] == "Major service"
+    assert all(not options_for(key) for key in other_parts("body"))
+    for invalid in [{"other": " "}, {"panel": "body_other_13"}, {"state": "Dents"},
+                    {"state": None, "other": None}, {"microns": 150}, {"other": "a" * 121}]:
+        with pytest.raises(ValueError):
+            clean_panels([{**marks[0], **invalid}])
+
+
 def test_condition_and_recon_edits_are_atomic_and_audited(monkeypatch):
     async def scenario(api, tokens, db):
         from core import business_events, photo_store

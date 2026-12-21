@@ -566,9 +566,15 @@ Release compatible API and phone clients before activating queued reads. Drain o
 
 Keep the combined public and cache certificate bundle while any process still relies on it. Confirm the API and each worker revision supports `CACHE_CERT_B64` directly before retiring that service’s shell wrapper. A worker can still run an older image even after an API release. Follow the [certificate rollout](../modules/capacity.md#redis-certificate-rollout-1320) one service at a time, then check both queue operation and password sign-in. Restore the combined trust bundle before rolling a service back to a version without per-pool trust.
 
+Since #1441 the Redis client library is `redis` 8.2.1 (Dependabot #1429), and `async-timeout` is no longer installed. The client still talks protocol 2 to the server and keeps the same connection pools, TLS settings and change-event subscription. After deployment, check that a new cover still appears on an open car page without reloading (#1438).
+
 ## Rolling out stored market comparisons (#1306)
 
 Run the owner preparation and restricted check in development for this head before merge. Verify `market_snapshots` and its observation-time index, keep the switch off during mixed deployments, deploy the compatible clients, then follow the [activation and rollback procedure](../modules/capacity.md). The performance fixtures run only on disposable CI services.
+
+## Ownership service hours (#1449, in review)
+
+Deploy the calendar-aware API and worker together before checking the Operations editor. The first read uses built-in hours without a settings row. In development, save a closure, confirm a stale edit fails, then restore the previous hours. Check the queue before reverting worker code because older workers may act on pending checks outside service hours. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 
@@ -687,9 +693,13 @@ The heavy CI jobs can run on the owner's PC instead of GitHub's runners, so they
 - **Rollback:** delete `CI_RUNNER`. That changes only runs that start afterwards: jobs already queued for the `tradeapp-pc` label keep waiting for it, so cancel those runs and re-run them to send them to GitHub.
 - **Retiring the machine:** remove both registrations, `tradeapp-pc` and `tradeapp-pc-2`, under Settings, Actions, Runners. In Ubuntu, run `sudo ./svc.sh uninstall` in `/home/runner/actions-runner` and again in `/home/runner2/actions-runner`; that removes the services `actions.runner.seantunley-tradeapp.tradeapp-pc.service` and `actions.runner.seantunley-tradeapp.tradeapp-pc-2.service`. In Windows, delete the scheduled task "TradeAPP CI runner" (`Unregister-ScheduledTask -TaskName "TradeAPP CI runner"`, as administrator).
 
-## Development inspection assistance · #1350 (PR #1349 in review)
+## Development inspection assistance (#1350)
 
 PR #1349 introduces a development-only inspection beta and a separate Railway secret. No schema migration is added. After external approval and green CI on the reviewed head, deploy only through the existing development pipeline and verify the API capability, an authenticated phone WebRTC session, termination, provider usage, photo checks and manual fallback. A present credential alone does not prove entitlement. Roll back the release or remove the dedicated inspection key and redeploy to disable the provider path without changing the ordinary subscription. See [Inspection assistance](../modules/inspection-assistance.md).
+
+### Inspection form and recording rollout (#1450)
+
+Deploy the API before the browser client so the server recognises new Other marks, draft recording IDs and private media routes. No schema migration is required. In development, check Guided and Note-taker on supported phones, finish into Condition, reopen a draft, submit and replay from Recon. Verify denial under another dealership. On rollback preserve the media store and use a reader that understands saved Other marks and recording references before allowing affected records to be edited. Disabling provider access leaves existing playback available.
 
 ### Inspection microphone policy (#1352)
 The development Cloudflare static origin now allows the microphone on the app's own origin (`microphone=(self)`) rather than blocking it everywhere. Browser permission remains mandatory; frames, other restricted permissions, and the CSP are unchanged. The frontend requests audio only on an explicit voice-start press. Production's web configuration is unchanged. After merge, verify the returned development HTML header, phone permission prompt, authenticated voice startup and finalization; a successful deploy does not establish provider entitlement.

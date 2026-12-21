@@ -70,6 +70,7 @@ afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
 it("keeps one operation per physical part and excludes explicit prices, readings and all-clears", () => {
   const marks = [fender, fender, { ...tyre, recon_zar: 0 }, { ...tyre, panel: "spare_tyre", recon_zar: 1250 },
+    { panel: "body_other_2", state: "Other", other: "Aerial broken", microns: null },
     { panel: "engine", state: "No issues found", microns: null }, { panel: "roof", state: null, microns: 115 }];
   expect(pendingRepairs(marks, {})).toEqual([{ panel: fender.panel, states: ["Scratches", "Dents"] }]);
   const work = { [fender.panel]: { operation: "body_spray", states: "Scratches" } };

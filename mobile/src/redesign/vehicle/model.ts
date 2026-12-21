@@ -1,4 +1,5 @@
 /** Vehicle detail (07) and covers received (04): what the screens show, worked out from the submission and covers. */
+import { ownershipMessage } from "@/src/utils/ownershipSchedule";
 import { carName } from "@/src/utils/carName";
 import { latestNoPrice, tuFigures } from "@/src/features/vehicle/tuAnswer";
 import type { CoverPriceRevision } from "@/src/features/vehicle/vehicleTypes";
@@ -235,6 +236,8 @@ export function recordedOutcome(sub: any, covers: Cover[]) {
 /** What a completed ownership report says about owners, for its row on My car (#527; the classic card's chips,
  *  VinLinkedReportsCard): null leaves the row's usual description. */
 export function ownershipNote(ct: any): string | null {
+  const message = ownershipMessage(ct);
+  if (message && ct.ownership_stage !== "received") return message;
   if (ct?.status !== "completed") return null;
   switch (ct.ownership_status) {
     case "pending": return "Awaiting ownership information";
@@ -245,8 +248,9 @@ export function ownershipNote(ct: any): string | null {
       const n = ct.ownership_summary?.count;
       // complete false: the report was read in part (or had more owners than are kept), so the count is a minimum (#473)
       const atLeast = ct.ownership_summary?.complete === false ? "At least " : "";
-      return typeof n === "number" && n > 0 ? `${atLeast}${n} owner${n === 1 ? "" : "s"} on record` : null;
+      const count = typeof n === "number" && n > 0 ? `${atLeast}${n} owner${n === 1 ? "" : "s"} on record` : null;
+      return message && count ? `${message} · ${count}` : count ?? message;
     }
-    default: return null;
+    default: return message;
   }
 }

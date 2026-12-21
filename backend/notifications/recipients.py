@@ -19,7 +19,7 @@ def ref(to: dict) -> str:
     return str(to.get("user") or "")
 
 
-async def reaches(user_id: Optional[str], dealership_id: Optional[str]) -> bool:
+async def reaches(user_id: Optional[str], dealership_id: Optional[str], *, covering_for: Optional[str] = None) -> bool:
     """May this dealer still read news about this dealership's trading (#1130 review of PR 1138)? An email body
     carries the car, the amounts and the other dealer's name, and a sign-in can't protect it, so a dealer email names
     the dealership it is about and is checked when queued and again when sent.
@@ -34,7 +34,8 @@ async def reaches(user_id: Optional[str], dealership_id: Optional[str]) -> bool:
     from core.tenancy import attach_group, dealership_scope, live
     user = await db.users.find_one({"id": user_id}, {
         "_id": 0, "id": 1, "role": 1, "dealership_id": 1, "dealer_group_id": 1, "active": 1, "archived_at": 1,
-        "deleted_at": 1, "security_locked_at": 1, "security_hold_until": 1})
+        "deleted_at": 1, "security_locked_at": 1, "security_hold_until": 1,
+        **({"is_cover_agent": 1, "is_pricing_agent": 1} if covering_for else {})})
     if not user or user.get("role") != "dealer" or not live(user) or user.get("security_locked_at"):
         return False
     if (user.get("security_hold_until") or "") > datetime.now(timezone.utc).isoformat() or not user.get("dealership_id"):
@@ -44,7 +45,12 @@ async def reaches(user_id: Optional[str], dealership_id: Optional[str]) -> bool:
         return False
     if user.get("dealer_group_id"):
         await attach_group(user, None)  # the group's live dealerships, as for a request
-    return dealership_id in (await dealership_scope(user) or frozenset())
+    scope = await dealership_scope(user) or frozenset()
+    if covering_for:
+        from core.auth import is_cover_agent
+        if not is_cover_agent(user) or covering_for in scope:
+            return False
+    return dealership_id in scope
 
 
 async def address(to: dict, channel: str) -> Optional[str]:

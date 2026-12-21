@@ -9,6 +9,10 @@
 
 The [service worker](../../mobile/public/sw.js) leaves API traffic to the network. [The visible page](../../mobile/src/redesign/useChangeWatch.ts) opens a private, uncached change stream using the current sign-in. Hidden pages close the connection. The next visible session reads a fresh snapshot. When streaming fails the app checks JSON versions until streaming recovers. Offline changes can only appear once a server read succeeds.
 
+## Inspection audio in phone browsers (#1450)
+
+After an explicit voice start, the supported browser mixes microphone and remote tracks with Web Audio for MediaRecorder. The completed clip uploads as a binary body. One failed upload stays in memory for retry or confirmed discard, so a page reload can lose it. Draft checkpoints store IDs. The web player loads one authenticated blob only on demand, revokes the object URL when closed or unfocused and ignores late responses after an account change. Use the ordinary form when recording is unavailable.
+
 ## Inspection pricing reads (#1414, in review)
 
 The [request client](../../mobile/src/api.ts) treats the exact estimate and research status POST routes as reads. A poll preserves the acting dealership and leaves unrelated reads in progress. An account change or a new vehicle invalidates a pending response. The [estimator](../../mobile/src/features/submit/useReconSuggestions.ts) polls claim IDs only and refreshes full prices after completion. Reopening a draft can resume status checks without buying research.

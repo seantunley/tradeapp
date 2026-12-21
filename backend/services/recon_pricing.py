@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from statistics import median
 
-from models.submission import DETAILING, INTERIOR, MECHANICAL, PANELS, WHEEL_PARTS
+from models.submission import DETAILING, INTERIOR, MECHANICAL, OTHER_PARTS, PANELS, WHEEL_PARTS
 
 OPERATIONS = {
     "body_polish": "Polish one panel",
@@ -33,7 +33,7 @@ OPERATIONS = {
 
 
 def options_for(panel: str) -> tuple[str, ...]:
-    if panel not in PANELS:
+    if panel not in PANELS or panel in OTHER_PARTS:
         return ()
     if panel in DETAILING:
         return (panel,) if panel in OPERATIONS else ()

@@ -11,6 +11,7 @@ import React from "react";
 let mockDesk = true;
 let mockChanges: (() => void) | undefined;
 type Pending = { path: string; init?: { method?: string; body?: string }; resolve: (v: unknown) => void };
+jest.mock("@/src/redesign/ExternalDealers", () => ({ DirectoryList: () => null }));
 let mockPending: Pending[] = [];
 
 jest.mock("@/src/api", () => ({
@@ -230,6 +231,7 @@ it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("
       timeline: [
         { kind: "current", name: "N. Dlamini", date_iso: "2025-09-11", email: "private@example.test" },
         { kind: "previous", name: "T. Jacobs", date_iso: "2023-04-05" },
+        { kind: "previous", role: "title_holder", name: "Example Vehicle Distributors (Pty) Ltd", date_iso: "2022-04-22" },
         { kind: "previous", date_iso: "2022-03-01" },
       ] }, finance: "Private finance details", pdf_url: "https://example.test/report.pdf" },
   };
@@ -243,6 +245,9 @@ it.each([{ layout: "desktop", desk: true }, { layout: "phone", desk: false }])("
   expect(history.getByText("N. Dlamini · 11 Sep 2025")).toBeTruthy();
   expect(history.getByText("T. Jacobs · 5 Apr 2023")).toBeTruthy();
   expect(history.getByText("1 Mar 2022")).toBeTruthy();
+  const holder = history.getByText("Example Vehicle Distributors (Pty) Ltd · 22 Apr 2022");
+  expect(holder).toHaveStyle({ textAlign: desk ? "right" : "left" });
+  expect(holder.props.numberOfLines).toBeUndefined();
   expect(history.queryByText(/PDF|finance|private@example/)).toBeNull();
   expect(openCartrust).not.toHaveBeenCalled();
 
@@ -442,6 +447,22 @@ describe("My car: a resize keeps the outcome dialog and its draft (#506 review)"
 
 describe.each([["desktop", true], ["phone", false]])("#465 rules on the %s layout", (_name, desk) => {
   beforeEach(() => { mockDesk = desk as boolean; });
+
+  it("Change leaves an unsaved outside sale and lets the owner pick a different buyer", async () => {
+    await render(<VehicleRedesign view={view()} />);
+    await chooseOutcome("record-sale");
+    await fireEvent.press(screen.getByTestId("buyer-outside"));
+    await fireEvent.changeText(screen.getByTestId("agreed-price"), "299 000");
+    await fireEvent.press(within(screen.getByTestId("sale-sheet")).getByText("Change"));
+    expect(screen.getByText("Who bought it?")).toBeTruthy();
+    expect(screen.getByTestId("buyer-outside").props.accessibilityState.checked).toBe(false);
+    expect(screen.getByTestId("agreed-price").props.value).toBe("");
+    expect(screen.getByTestId("save-outcome")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("buyer-b"));
+    expect(screen.getByText("Save: sold to Annelie")).toBeTruthy();
+    expect(screen.getByTestId("agreed-price").props.value).toBe("305 000");
+    expect(patches()).toHaveLength(0);
+  });
 
   it("no Sell to or Decline on a cover; Deal done records who covered it, nobody chosen first (owner, 9 Dec)", async () => {
     await render(<VehicleRedesign view={view()} />);

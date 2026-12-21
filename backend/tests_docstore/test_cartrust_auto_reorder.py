@@ -7,13 +7,23 @@ import pathlib
 import re
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from test_cartrust_callback import OWNERS, VIN, pytestmark, run  # noqa: F401  (pytestmark: needs a database)
 
 from core import notify_outbox
 from routes import cartrust, cartrust_reorder
 from services.cartrust_ownership import history_arriving
+from services.ownership_calendar import Calendar, WAIT
 
 P = "reports.kredo_cartrust"
+
+
+@pytest.fixture(autouse=True)
+def _in_service_hours(monkeypatch):
+    """Exercise the legacy hold and dispatch rules regardless of when CI runs."""
+    monkeypatch.setattr(Calendar, "is_open", lambda self, at: True)
+    monkeypatch.setattr(Calendar, "schedule", lambda self, since, key="": (since + WAIT, None))
 
 
 def _ago(minutes):
@@ -194,9 +204,10 @@ def test_the_hourly_limit_is_durable_across_restarts_and_workers_and_the_off_swi
     states, limit_findings, limit_emails, held = run(monkeypatch, scenario)
     assert len(supplier.orders) == 2
     assert sum(1 for s, _ in states if s == "accepted") == 2
-    assert sorted(w for s, w in states if s == "skipped") == ["hourly limit", "hourly limit", "off"]
+    assert [w for s, w in states if s == "skipped"] == ["off"]
+    assert sum(1 for s, _ in states if s == "claimed") == 2
     assert limit_findings == 1 and limit_emails == 1                         # one alert for the hour, kept with the claim
-    assert held.count(True) == 2                                              # the over-limit reports were released
+    assert held.count(True) == 4                                              # two accepted and two queued
 
 
 def test_an_hour_later_the_quota_frees_up(monkeypatch):
@@ -819,8 +830,8 @@ def test_the_paid_send_is_counted_when_it_is_dispatched_not_when_it_was_claimed(
         return full, [(await _report(db, f"A{i}"))["auto_reorder"]["state"] for i in (2, 3, 4)], (await _report(db, "B"))["auto_reorder"]
 
     full, states, b = run(monkeypatch, scenario)
-    assert full["state"] == "skipped" and full["skipped"] == "hourly limit"
-    assert sorted(states) == ["accepted", "accepted", "skipped"] and len(supplier.orders) == 2
+    assert full["state"] == "claimed" and "dispatch_token" not in full
+    assert sorted(states) == ["accepted", "accepted", "claimed"] and len(supplier.orders) == 2
     assert b["state"] == "skipped" and b["skipped"] == "off"
 
 
@@ -860,13 +871,12 @@ def test_callbacks_of_both_orders_are_kept_whichever_interleaving(monkeypatch):
     assert charged == [] and len(supplier.orders) == 2
 
 
-def test_a_standalone_vin_report_keeps_the_30_minute_hold_it_always_had():
-    """Review P2: the system re-orders submissions' reports only. A standalone VIN order has no hold, so it is held 30
-    minutes from its order as before #1114, in its view and its PDF."""
+def test_a_standalone_vin_report_remains_available_during_the_30_minute_wait():
     from core.cover_view import vin_order_view
     row = {"id": "o1", "report_type": "kredo_cartrust", "status": "completed", "ordered_at": _ago(20),
            "result_data": {"ownership_status": "not_included"}}
-    assert vin_order_view(row)["status"] == "pending" and vin_order_view(row)["result_data"] is None
+    assert vin_order_view(row)["status"] == "completed" and vin_order_view(row)["result_data"]
+    assert vin_order_view(row)["ownership_stage"] == "processing"
     assert vin_order_view({**row, "ordered_at": _ago(31)})["status"] == "completed"
 
 
@@ -988,6 +998,38 @@ def test_reorder_does_not_send_on_evidence_change_after_verification(monkeypatch
     assert supplier.orders == []
     assert report["auto_reorder"]["state"] == "claimed"
     assert report["hold"]["open"]
+
+
+def test_document_replaced_after_quota_reservation_is_rechecked_before_send(monkeypatch):
+    from test_ownership_from_pdf import REAL_SHAPE, ROWS, pdf, sealed_report
+
+    verify = cartrust_reorder._verify_latest
+    supplier, _ = _setup(monkeypatch)
+    monkeypatch.setattr(cartrust_reorder, "_verify_latest", verify)
+    order = cartrust_reorder._kredo_order
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        car = _car("LATE")
+        car["reports"]["kredo_cartrust"].update(sealed_report(REAL_SHAPE, pdf(["Vehicle details"])))
+        await db.submissions.insert_one(car)
+
+        async def replace_during_order(*args, **kwargs):
+            # Only the document changes. The callback timestamp and derivation still look current.
+            replacement = sealed_report(REAL_SHAPE, pdf(ROWS))
+            await db.submissions.update_one({"id": "LATE"}, {"$set": {f"{P}.pdf_b64": replacement["pdf_b64"]}})
+            return await order(*args, **kwargs)
+
+        monkeypatch.setattr(cartrust_reorder, "_kredo_order", replace_during_order)
+        await cartrust_reorder.check("LATE")
+        claimed = await _report(db, "LATE")
+        await cartrust_reorder.check("LATE")
+        return claimed, await _report(db, "LATE")
+
+    claimed, report = run(monkeypatch, scenario)
+    assert supplier.orders == []
+    assert claimed["auto_reorder"]["state"] == "claimed"
+    assert report["ownership_status"] == "populated" and not report["hold"]["open"]
 
 
 def test_local_verification_backoff_is_bounded_and_persisted(monkeypatch):

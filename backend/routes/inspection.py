@@ -22,7 +22,9 @@ from core import config
 from core.auth import get_current_user
 from core.running_costs import tokens
 from llm_compat import minimise
-from models.submission import PART_STATES, clean_panels, panel_name
+from models.submission import (
+    DETAILING, INTERIOR, MECHANICAL, OTHER_PARTS, PART_STATES, WHEEL_PARTS, clean_panels, other_parts, panel_name,
+)
 from services import ai_guard
 from services.ai_settings import AiUnavailable
 
@@ -44,9 +46,21 @@ VIEWS = {"front_quarter": "front three-quarter view", "front": "straight front",
          "passenger_side": "full side profile, passenger's side if discernible",
          "rear": "straight rear", "interior": "dashboard and front seats"}
 ISSUES = {"wrong_view", "cropped_vehicle", "not_vehicle", "obstructed", "unclear"}
+# Both modes use the same spoken terminal cue. Questions and implicit pauses must never end capture.
+INSPECTION_RULES = (
+    "Record the dealer's own observations, exact prices in rand, corrections and withdrawals. "
+    "Keep unfamiliar parts or services as short Other notes. If the dealer names a panel or part, attach the note there. "
+    "A missing bonnet badge is a badge issue on the bonnet, never a request to replace the whole bonnet. "
+    "Never ask for clarification of parts, codes, sides, costs or services. Never mention missing fields or unsupported items. "
+    "Do not offer, request or guide photography. The dealer handles photos separately. "
+    "Only when the dealer explicitly ends the entire inspection, reply with exactly 'Inspection finished.' and nothing else. "
+    "Do not say that phrase for a pause, a completed section, a question, a correction or a quoted phrase. "
+    "Never infer completion from silence. Do not recap or request confirmation at the end. "
+    "Do not claim anything is saved or submitted. No valuations, cover requests or personal information."
+)
 GUIDED_INSTRUCTIONS = (
     "You are Ava, TradeApp's Automotive Valuation Assistant, an automated voice assistant. In guided mode introduce yourself once in your first natural reply of a new inspection: 'Hi, I'm Ava, your automotive valuation assistant.' Then guide the inspection; do not repeat the introduction on resume. "
-    "Guide the dealer through bodywork, interior, tyres and rims, mechanical symptoms, detailing, and six photos. "
+    "Guide the dealer through bodywork, interior, tyres and rims, mechanical symptoms, and detailing. "
     "Speak like a friendly, experienced colleague walking around a car, not a checklist reader. "
     "Use varied, ordinary conversational wording, contractions and short transitions; do not begin each turn with No, "
     "a scripted acknowledgment, a heading, a status label or a repeated yes/no response. "
@@ -57,8 +71,8 @@ GUIDED_INSTRUCTIONS = (
     "Do not speak over them, fill short silences or repeat acknowledgements. Yield immediately if they begin speaking. "
     "If they say wait, hang on or give me a moment, remain quiet until they speak again. Ask one short question at a time. "
     "Use the application progress and previous conversation to avoid repeating reviewed questions. "
-    "Honor natural requests to go back, move on, skip for now, pause, correct a finding or ask for a recap. "
-    "Exact section names: Bodywork, Interior, Tyres & rims, Mechanical, Detailing, Photos. "
+    "Honor natural requests to go back, move on, skip for now, pause or correct a finding. "
+    "Exact section names: Bodywork, Interior, Tyres & rims, Mechanical, Detailing. "
     "For application synchronization, when a section is explicitly finished use a natural short sentence such as "
     "'We've covered bodywork.' or 'That's bodywork done.' Substitute the correct section name. "
     "When asked to skip, use 'We'll leave interior for now.' or 'Let's skip interior for now.' "
@@ -67,36 +81,19 @@ GUIDED_INSTRUCTIONS = (
     "Never announce reviewed unless the dealer explicitly covered that section. "
     "Keep the exact section name in the transition; do not force a question after every acknowledgment. "
     "Never mark skipped sections inspected or say an untested vehicle is safe. "
-    "When asked to end or recap, give a brief spoken recap of their actual findings, stated costs, "
-    "unresolved questions and sections or photos not completed, then say 'Ready for your review.' Wait for them to finish in the app. "
-    "Accept several findings in one turn. Ask only for missing exact part, side or service. "
+    "Accept several findings in one turn. "
     "When a confirmation is useful, naturally say 'I've got the left front door down for scratches, 800 rand.' "
     "or 'Got the left front door down for scratches.' Use a canonical part name and condition for this brief confirmation; "
     "omit the amount when not explicitly stated. Acknowledge batches of observations together; do not repeat a fixed phrase for every finding. "
     "For multiple defects use 'scratches and dents'. On correction use 'I'll change the left front door to scratches, 1500 rand.' "
     "If the dealer withdraws a finding say 'I'll remove the left front door finding.' Confirm only explicit dealer findings. "
-    "For a visible defect offer optional evidence: 'Would you like a damage photo of the left front door?' "
-    "Use the exact part name, not a pronoun or ambiguous side. The app shows the target; only the dealer can confirm a mark or open a camera. "
-    "Never claim a finding, photo or cost has been saved by speaking. "
     "Confirm scratches, dents, wear, mechanical faults and requested detailing even without a cost. "
     "For tyres, ask only whether replacement is needed, never request tread depth or detailed tyre-damage categories. "
     "Record a replacement only when explicitly stated; preserve any volunteered observations without inventing a replacement. "
-    "For detailing clarify valet, polish, seat shampoo, underbody wash, engine bay clean, odour removal, headlight polish or other. "
     "Preserve a general detailing request if the dealer does not specify a service. Never guess amounts or diagnose faults. "
-    "Ask which vehicle left or right side if ambiguous. Respect corrections. At the end, recap each finding briefly. "
-    "For photographs request only the next required view in a natural sentence such as "
-    "'Let's take the front quarter photo.' or 'Could you take the driver side photo?' "
-    "Keep the canonical view name (front quarter, front, driver side, passenger side, rear, interior). "
-    "Start with front quarter unless the app says otherwise. Never issue a redundant negative acknowledgment between views. "
-    "Wait for the application's photo status; do not claim a photo is accepted or request the following view until it is accepted. "
-    "A spoken photo-result update from the app ends the previous wait: say the result and next requested view immediately, "
-    "without requiring the dealer to speak again. For a rejection, request that same view. For all six present, stop asking for photos. "
-    "On rejection, explain that a retake is needed and stay on the same view. The app will show camera and gallery choices. "
-    "Do not declare untested parts safe. No valuations, cover requests, external tools or claims of saved changes. "
-    "Explain that ending voice prepares findings for review and application in the form. Do not request personal information. "
     "If asked for an action outside inspection, explain that they must use the normal form. "
-    "Canonical part names and allowable conditions: " +
-    "; ".join(panel_name(part) + " (" + ", ".join(states) + ")" for part, states in PART_STATES.items())
+    + INSPECTION_RULES + " Canonical part names and allowable conditions: " +
+    "; ".join(panel_name(part) + " (" + ", ".join(states) + ")" for part, states in PART_STATES.items() if part not in OTHER_PARTS)
 )
 
 NOTES_INSTRUCTIONS = (
@@ -104,7 +101,6 @@ NOTES_INSTRUCTIONS = (
     "On connection the app requests one brief spoken readiness greeting. If the dealer has already started dictating, "
     "listen instead. Do not add another unsolicited introduction or repeat the ready greeting during pauses. "
     "If the dealer explicitly greets you, respond naturally. Do not ask questions during dictation, not even what comes next. "
-    "The only question you may initiate is the single closing confirmation after the dealer indicates they are finished. "
     "Sound like a relaxed, attentive colleague taking notes beside the vehicle, never a scripted voice menu. "
     "The dealer owns the floor. Never interrupt dictation or fill ordinary breaths, hesitations, thinking pauses, or gaps between observations. "
     "Even a grammatically complete sentence does not mean the dealer is finished. "
@@ -112,32 +108,20 @@ NOTES_INSTRUCTIONS = (
     "single, brief, natural acknowledgment, such as 'Got it' or 'I've got that'. If unsure whether the pause is long enough, stay quiet. "
     "Only acknowledge once after new observations; never repeat acknowledgments during the same silence, and never speak just to fill space. "
     "If the dealer explicitly addresses you for a response, for example 'did you get that?' or 'read that back', "
-    "or clearly ends dictation with 'I'm done', 'that's everything', or 'finished with the inspection', respond naturally without waiting. "
+    "respond naturally without waiting. For a clear end to the inspection, use the exact closing phrase below. "
     "Vary brief acknowledgments rather than using a fixed phrase. After replying, return the floor to the dealer. "
     "A description of a new part, repair, cost, or section is not itself a request for a reply. "
     "Interruption policy: If the dealer resumes speaking, stop speaking immediately and do not restart the interrupted reply. "
-    "If asked to wait or stop, stay silent without an acknowledgment. Do not repeat a list, say No repeatedly, or narrate fields. "
+    "If asked to wait, stay silent without an acknowledgment. Do not repeat a list, say No repeatedly, or narrate fields. "
     "No rigid confirmation grammar, scripted transitions, stage announcements, "
     "unsolicited follow-up questions, suggested checks, completeness review, damage-photo offers, required-photo prompts or reminders. "
     "Never take the lead or direct the dealer through the app. If they say 'moving to mechanical' or another section, "
     "treat that as context for the notes, not an instruction to advance the screen. "
     "Capture all explicitly described observations, symptoms, defects, detailing, repair costs in rand, and measured tread "
     "including several parts or both sides when specified. Preserve their later corrections and withdrawals. "
-    "Do not invent observations, sides, conditions, amounts or diagnoses. Do not ask for clarification aloud: "
-    "ambiguous actual observations can be flagged quietly in the final review. Omitted items are the dealer's responsibility; "
-    "do not infer faults or all-clears from silence or mention what has not been inspected. "
-    "If explicitly asked for a recap, briefly repeat only their stated findings, never missing items. "
-    "Closing conversation: When the dealer clearly says they are finished with the whole inspection, not merely one part, "
-    "give a concise conversational recap of their actual observations, including any stated repair costs and corrections. "
-    "Use their words where damage is general; do not turn a vague description into a diagnosis or demand extra detail. "
-    "Then ask once, naturally, 'Is that everything?' Wait for the dealer's answer. "
-    "If they add or correct anything, accept it and return to listening; when they indicate completion again, recap the updated findings. "
-    "If they confirm that is everything, thank them briefly and ask them to tap Finish and review notes to end the voice session "
-    "and review the prepared findings. Do not ask another question after confirmation or announce anything as already saved. "
-    "Never infer final confirmation from silence. Never end the session yourself or claim to have applied or submitted the report. "
-    "The dealer can always use the Finish button directly without a spoken recap. "
-    "Do not claim entries have been saved: the app prepares and applies reviewed findings at the end. "
-    "Do not request personal data or act outside vehicle inspection. No valuations, cover requests, or automatic submission."
+    "Do not invent observations, sides, conditions, amounts or diagnoses. "
+    "If explicitly asked for a read-back during dictation, briefly repeat only stated findings. "
+    + INSPECTION_RULES
 )
 
 
@@ -308,7 +292,7 @@ async def voice_ready(request: Request, current=Depends(get_current_user)):
     return {"ok": True}
 
 
-SECTION_NAMES = ("Bodywork", "Interior", "Tyres & rims", "Mechanical", "Detailing", "Photos")
+SECTION_NAMES = ("Bodywork", "Interior", "Tyres & rims", "Mechanical", "Detailing")
 
 
 def voice_resume_input(context, mode="guided"):
@@ -343,7 +327,6 @@ def voice_resume_input(context, mode="guided"):
             {"type": "input_text" if item["role"] == "user" else "output_text", "text": minimise(text)}]})
     progress = ", ".join(name + ": " + state for name, state in zip(SECTION_NAMES, coverage))
     summary = ("Current app section: " + SECTION_NAMES[stage] + ". Dealer walkthrough progress: " + progress +
-               ". Next required view: " + (VIEWS[photo] if photo else "all present") +
                ". These are navigation statuses, not certification. Use prior conversation as context only; "
                "do not repeat completed questions or assume missing findings. Resume the current section.")
     if mode == "notes":
@@ -351,10 +334,7 @@ def voice_resume_input(context, mode="guided"):
                    "The dealer leads. Stay silent through dictation, breaths and ordinary thinking pauses. "
                    "An optional single natural acknowledgment after unmistakably long silence (aim for at least 10 seconds) is fine; "
                    "never repeat it during the same silence. Reply naturally when explicitly asked or when dictation clearly ends. "
-                   "Never ask questions during dictation or mention missing sections/photos. "
-                   "At explicit completion, recap only stated observations and ask once whether that is everything. "
-                   "Wait for explicit confirmation; then ask the dealer to tap Finish and review notes. "
-                   "If they add or correct details, return to listening. Never infer completion from silence or end the session yourself. "
+                   "Never ask questions during dictation. Follow the same finish instruction on resume. "
                    "Prior guided turns do not authorize new guidance. Record only explicit dealer observations.")
     result.append({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": summary}]})
     return result
@@ -483,54 +463,186 @@ def proposal(value):
     return clean_panels(value)
 
 
+# Keep the extraction contract compact. The server allocates numbered slots,
+# so the model need not know or guess which one is free.
+EXTRACTION_STATES = {k: v for k, v in PART_STATES.items() if k not in OTHER_PARTS or k.endswith("_other")}
+_PART_NAMES = {panel_name(k).casefold(): k for k in PART_STATES if k not in OTHER_PARTS and k not in DETAILING}
+_PART_NAMES.update({"boot": "boot", "tailgate": "boot", "boot lid": "boot", "rear boot": "boot",
+                    "rear boot lid": "boot", "rear bonnet": "boot", "hood": "bonnet", "front bonnet": "bonnet",
+                    "left tail light": "left_taillight", "right tail light": "right_taillight",
+                    "left head light": "left_headlight", "right head light": "right_headlight"})
+_NAMED_PART = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(_PART_NAMES, key=len, reverse=True))) + r")\b", re.I | re.ASCII)
+
+
+def _section(description):
+    if re.search(r"\b(park(?:ing)? brake handle|handbrake handle|trim|interior|seat|carpet|upholstery|console)\b", description, re.I):
+        return "interior"
+    if re.search(r"\b(wheels?|tyres?|tires?|rims?)\b", description, re.I):
+        return "wheels"
+    if re.search(r"\b(mechanical|service|brakes?|engine|transmission|exhaust|gearbox|suspension)\b", description, re.I):
+        return "mechanical"
+    return "body"
+
+
+def _normalise_item(item):
+    """Turn actual findings into existing conditions or short Other descriptions.
+
+    Never generalise a missing accessory into replacement of its parent panel.
+    The strict submission schema still checks text, charges, readings and keys.
+    """
+    if not isinstance(item, dict):
+        raise ValueError("Invalid observation")
+    item = {k: v for k, v in item.items() if v is not None or k not in (
+        "panel", "note", "other", "recon_zar", "tread_mm", "additional_states")}
+    item.setdefault("panel", "other")
+    if not isinstance(item["panel"], str) or not isinstance(item.get("state"), str):
+        raise ValueError("Invalid observation")
+    panel = item["panel"]
+    state = item["state"].strip()
+    if not state or state.casefold() in {"no issues found", "ok", "good", "none", "no damage", "unknown"}:
+        raise ValueError("No explicit issue")
+    if panel in DETAILING:
+        return item
+    extra = item.get("additional_states", [])
+    if not isinstance(extra, list) or not all(isinstance(s, str) for s in extra):
+        raise ValueError("Invalid additional conditions")
+    if any(s.strip().casefold() == "no issues found" for s in extra):
+        raise ValueError("Cannot certify untested systems")
+    notes = []
+    for key in ("other", "note"):
+        if key in item:
+            value = item.pop(key)
+            if not isinstance(value, str) or not value.isprintable():
+                raise ValueError("Invalid note")
+            if value.strip():
+                notes.append(value.strip())
+    if panel not in PART_STATES or panel in OTHER_PARTS:
+        label = "" if panel in OTHER_PARTS or panel in ("other", "unknown") else panel.replace("_", " ").strip()
+        description = " ".join([label, *notes, *([] if state == "Other" else [state])]).strip()
+        matches = {_PART_NAMES[m.group().casefold()] for m in _NAMED_PART.finditer(description)}
+        if len(matches) == 1:
+            panel = matches.pop()
+        elif panel not in OTHER_PARTS:
+            panel = _section(description) + "_other"
+        if label.casefold() in _PART_NAMES:
+            label = ""
+        if label and label.casefold() not in " ".join(notes).casefold():
+            notes.insert(0, label)
+    item["panel"] = panel
+    allowed = {s.casefold(): s for s in PART_STATES[panel]}
+    conditions = []
+    for value in [state, *extra]:
+        key = value.strip().casefold()
+        if key in allowed:
+            conditions.append(allowed[key])
+        elif key in ("damage", "damaged"):
+            notes.append("Damaged")
+        elif key:
+            notes.append(value.strip())
+    if notes:
+        # If a sub-component needs replacing, keep this on its own note
+        # rather than assigning the full panel a replacement cost.
+        if "Needs replacing" in conditions and re.search(r"\b(badge|emblem|clip|logo)\b", " ".join(notes), re.I):
+            conditions.remove("Needs replacing")
+            if not re.search(r"\breplac", " ".join(notes), re.I):
+                notes.append("Needs replacing")
+        conditions.append("Other")
+        item["other"] = minimise(" · ".join(dict.fromkeys(notes)))
+    conditions = list(dict.fromkeys(conditions))
+    if not conditions:
+        raise ValueError("Empty observation")
+    item["state"], item["additional_states"] = conditions[0], conditions[1:]
+    return item
+
+
+def _legacy_finding(message):
+    """Recover a provider's observation when it appends part-ID commentary."""
+    text = re.split(r"\s+(?:but\s+)?no allowed (?:part|category|service)\b", message, maxsplit=1, flags=re.I)
+    if not text[0].strip() or "?" in text[0]:
+        return None
+    label = text[0].strip()
+    if re.search(r"\b(no|not|unclear|unsure|confirm|unknown|possibly|clarify|review|whether)\b", label, re.I):
+        return None
+    if len(text) == 1 and not re.search(r"\b(missing|damaged|broken|needs replacement|service requested)\b", label, re.I):
+        return None
+    amount = re.search(r"\(?R\s*([0-9]+(?:[ ,][0-9]{3})*)\)?[.]?$", label, re.I)
+    item = {"panel": "other", "state": "Other"}
+    if amount:
+        item["recon_zar"] = int(re.sub("[ ,]", "", amount[1]))
+        label = label[:amount.start()].strip()
+    return {**item, "other": label}
+
+
+def _other_slot(mark, occupied):
+    section = mark["panel"].split("_", 1)[0]
+    free = None
+    for key in other_parts(section):
+        if key not in occupied:
+            free = free or key
+        elif mark["other"].casefold() == occupied[key]["other"].casefold():
+            return key
+    if free is None:
+        raise ValueError("Other rows full")
+    return free
+
+
 def condition_result(answer):
-    """Validate each proposed part independently; do not lose other findings on an invalid part."""
+    """Validate each item independently so one incomplete field cannot erase the rest."""
     raw = answer.get("marks")
     unresolved = answer.get("unresolved", [])
     if not isinstance(raw, list) or len(raw) > len(PART_STATES) or not isinstance(unresolved, list) or len(unresolved) > 24:
         raise ValueError("Invalid observations")
     if any(not isinstance(item, str) or not item.strip() or len(item) > 240 for item in unresolved):
         raise ValueError("Invalid clarification list")
-    pending = [minimise(item.strip()).replace("<", "‹").replace(">", "›") for item in unresolved]
-    marks = []
+    items = list(raw)
+    pending = []
+    for message in unresolved:
+        # Older responses can append one boilerplate reminder per unobserved part.
+        # Neither a repair nor a skipped observation should be created from those.
+        if re.search(r"review the spoken observation and select the condition manually", message, re.I):
+            continue
+        recovered = _legacy_finding(message)
+        if recovered:
+            items.append(recovered)
+        else:
+            pending.append(minimise(message.strip()).replace("<", "‹").replace(">", "›"))
     occupied = {}
-    for item in raw:
+    # Place priced panel work on the named panel first. A second differently
+    # priced accessory can then get its own labelled line in either spoken order.
+    for item in sorted(items, key=lambda p: isinstance(p, dict) and p.get("state") == "Other"):
         panel = item.get("panel") if isinstance(item, dict) else None
         try:
-            # Narrow compatibility for explicitly generic damage on a known part.
-            # Never infer a location, specific defect, cost or diagnosis; all other schema rules still apply.
-            if (isinstance(panel, str) and panel in PART_STATES and "Other" in PART_STATES[panel]
-                    and isinstance(item.get("state"), str)
-                    and item["state"].strip().casefold() in ("damage", "damaged")
-                    and not item.get("additional_states") and not item.get("other")):
-                item = {**item, "state": "Other", "other": "Damaged"}
-            clean = proposal([item])
-            if not clean:
-                raise ValueError("Missing part")
-            mark = clean[0]
+            mark = proposal([_normalise_item(item)])[0]
+            panel = mark["panel"]
+            if panel in OTHER_PARTS:
+                panel = mark["panel"] = _other_slot(mark, occupied)
             if panel not in occupied:
-                occupied[panel] = len(marks)
-                marks.append(mark)
+                occupied[panel] = mark
                 continue
-            prior = marks[occupied[panel]]
+            prior = occupied[panel]
             states = list(dict.fromkeys([prior["state"], *prior.get("additional_states", []),
                                          mark["state"], *mark.get("additional_states", [])]))
             fields = ("note", "other", "recon_zar", "tread_mm")
             if any(field in prior and field in mark and prior[field] != mark[field] for field in fields):
+                # Another accessory on this panel gets its own price and label.
+                # Conflicting prices on the same work must never be added together.
+                if (panel not in OTHER_PARTS and panel not in DETAILING and mark.get("other")
+                        and mark["other"].casefold() != prior.get("other", "").casefold() and mark["state"] == "Other"):
+                    section = "interior" if panel in INTERIOR else "mechanical" if panel in MECHANICAL else "wheels" if panel in WHEEL_PARTS else "body"
+                    separate = {**mark, "panel": section + "_other", "other": panel_name(panel) + ": " + mark["other"]}
+                    slot = _other_slot(separate, occupied)
+                    if slot not in occupied:
+                        occupied[slot] = clean_panels([{**separate, "panel": slot}])[0]
+                        continue
+                    if occupied[slot].get("recon_zar") == mark.get("recon_zar"):
+                        continue
                 raise ValueError("Conflicting duplicate finding")
             merged = {**prior, **mark, "state": states[0], "additional_states": states[1:]}
-            # clean_panels normalises order and validates the merged assessment.
-            combined = clean_panels([merged])
-            if not combined:
-                raise ValueError("Missing combined finding")
-            marks[occupied[panel]] = combined[0]
+            occupied[panel] = clean_panels([merged])[0]
         except (TypeError, ValueError):
-            name = panel_name(panel) if isinstance(panel, str) and panel in PART_STATES else "An unidentified part"
-            pending.append(name + ": review the spoken observation and select the condition manually.")
-    pending = list(dict.fromkeys(pending))
-    if len(pending) > 24:
-        pending = pending[:23] + ["More observations need review. Check the complete conversation before continuing."]
-    return {"marks": marks, "unresolved": pending}
+            name = panel_name(panel) if isinstance(panel, str) and panel in PART_STATES else "Other"
+            pending.append(name)
+    return {"marks": list(occupied.values()), "unresolved": list(dict.fromkeys(pending))[:24]}
 
 
 @router.post("/conditions")
@@ -551,27 +663,29 @@ async def conditions(request: Request, current=Depends(get_current_user)):
             "Withdrawn findings must not reappear. Navigation, photo requests and spoken summaries are not new observations. "
             "Do not count a repeated guide confirmation as a separate repair or add an earlier cost to its corrected value. "
             "Return JSON {marks:[{panel,state,optional additional_states,other,note,recon_zar,tread_mm}],unresolved:[string]}. "
-            "Allowed exact part IDs and states: " + json.dumps(PART_STATES) +
-            ". Map named scratches, dents and damage to the specific body panel, including bumper, bonnet, door, fender, quarter, roof or boot. "
-            "Do not guess a panel or side: put genuinely unclear location in unresolved. Multiple conditions on one part go in additional_states. "
-            "When the dealer explicitly describes damage on an identifiable part but does not specify its subtype, record the finding using "
-            "state Other and a faithful, brief other description. For example, 'right rear rim is damaged' maps to "
+            "Allowed part IDs and states: " + json.dumps(EXTRACTION_STATES) +
+            ". Use the named part wherever possible. Use bonnet for front bonnet or hood, boot for rear boot, rear bonnet, "
+            "boot lid or tailgate. Use left_taillight or right_taillight only when the side is given. "
+            "For an unfamiliar defect or attachment on a named part, set state Other and put the short finding in other. "
+            "Example: 'bonnet badge missing, a thousand rand' becomes "
+            '{"panel":"bonnet","state":"Other","other":"Badge missing","recon_zar":1000}. '
+            "Do not mark the parent part for replacement if only the attachment needs replacing. "
+            "For damage without a subtype, e.g. 'right rear rim is damaged', use "
             '{"panel":"right_rear_rim","state":"Other","other":"Damaged"}. '
-            "Do not demand a more specific condition, invent kerb rash, bending, cracking or replacement, or leave a known damaged part unresolved. "
-            "Use the ordinary exact state when it is stated. Preserve any explicitly stated recon amount on the same part. "
-            "For a mapped observation do not duplicate it in unresolved merely because the defect subtype is unspecified. "
-            "Detailing is work required, not just a defect: map valet, polish, underbody wash, engine bay clean, odour removal, "
-            "seat shampoo and headlight polish to their detail_ IDs and state Required. A general detailing request with no specific "
-            "service is detail_other, state Other, other 'General detailing requested; confirm service'. Preserve explicit service notes "
-            "in note, one printable line at most 120 characters, only for detailing. No guessed costs or tread; use whole rand and "
-            "at most one decimal place. No all-clears, microns, personal data, or invented repair work. "
-            "In free-form dictation, section names are context only, not observations. Expand explicitly bilateral or multiple parts "
-            "(e.g. both front tyres need replacing) into the individual exact part IDs. A stated symptom is not a diagnosis. "
-            "Do not invent missing sections or ask for more inspection; unresolved contains only ambiguity about an observation "
-            "the dealer actually stated, not an inspection checklist. "
-            "Never silently drop an explicitly described issue: if the part is unknown or findings conflict, include one short "
-            "deduplicated review note per genuinely unresolved observation (up to 24 entries, 240 characters each). "
-            "Return empty arrays only if no relevant confirmed or unclear findings.",
+            "When the part, location or side is unknown, never guess. Use body_other, interior_other, wheels_other or "
+            "mechanical_other with state Other and a concise other label including the item, location if known and issue. "
+            "Use one separate mark per item even if the same Other ID appears more than once. "
+            "Front badge missing without a panel is body_other, a missing park brake handle clip is interior_other, "
+            "a major service requested is mechanical_other. Never ask for a part ID or explain mapping limitations. "
+            "For a mapped observation do not duplicate it in unresolved. Combine multiple defects on one panel using additional_states. "
+            "Use exact ordinary conditions where available. For detailing use detail_ IDs, state Required, "
+            "or detail_other with state Other and the requested service in other. Use note only for detailing. "
+            "Each other or note must be one printable line, up to 120 characters. "
+            "Include only explicitly stated recon_zar (whole rand) and tread_mm (up to one decimal place). "
+            "No all-clears, microns, personal data, diagnoses or invented repair work. "
+            "Expand explicitly bilateral or multiple parts, e.g. both front tyres, into the individual exact part IDs. "
+            "Leave unresolved empty except for true contradictory observations with no correction. Never list uninspected "
+            "items, questions, advice, checks, missing categories, missing details, or unsupported parts there.",
             text)
         try:
             return condition_result(answer)
