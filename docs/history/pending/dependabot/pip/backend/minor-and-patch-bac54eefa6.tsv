@@ -1,0 +1,2 @@
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | Server dependency update (#1428, #1441): FastAPI 0.168.3 and Uvicorn 0.58.0 in the image; zxing-cpp held at 3.1.0. |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | Server dependency update (#1428, #1441): ten packages updated; zxing-cpp 3.2.2 still fails the licence-disc rescue test and stays at 3.1.0. |

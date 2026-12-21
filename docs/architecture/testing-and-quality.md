@@ -378,6 +378,10 @@ Dependabot moves the Redis client library from 7.4.0 to 8.2.1. CI runs the backe
 
 Dependabot's server group from 14 December 2026 updates 19 packages, among them Playwright 1.66, FastAPI 0.167, httpx 0.29 and Pydantic 2.14. The full backend suite and the container build check them. One package is held back: with `zxing-cpp` 3.2.2, [test_licence_disc.py](../../backend/tests_docstore/test_licence_disc.py) `test_a_wrong_guess_does_not_starve_the_older_rescues` fails. One rescue decode throws "Codeword length exceeds field maximum", so that licence-disc photo is no longer read from its barcode. `zxing-cpp` stays at 3.1.0 in `requirements.in`, `requirements.txt` and `requirements-dev.txt` until that test passes with 3.2.x.
 
+## Server dependency updates (#1428, #1441)
+
+Dependabot's server group from 21 December 2026 updates ten packages: FastAPI 0.168.3, Uvicorn 0.58.0, python-multipart 0.0.36, http-ece 1.2.3, OpenAI 3.73.0, Anthropic 2.22.0, google-genai 3.11.1, botocore 1.45.3, urllib3 2.8.1 and pytest-xdist 3.9.0. It also pins the `requests` extra of `google-auth` and drops `async-timeout`, which nothing on Python 3.11 needs. The full backend suite and the container build check them. `zxing-cpp` 3.2.2 still fails the same licence-disc rescue test, so it stays at 3.1.0, and [Dependabot](../../.github/dependabot.yml) no longer offers 3.2.x.
+
 ## App dependency updates (#976, #1256)
 
 Dependabot's app group from 14 December 2026 brings three updates:
@@ -386,6 +390,10 @@ Dependabot's app group from 14 December 2026 brings three updates:
 - `test-renderer` 1.3.3, used in tests only.
 
 The mobile suite and type check cover them. [copyZxingWasm.test.ts](../../mobile/__tests__/copyZxingWasm.test.ts) checks that the postinstall step still copies the reader WASM, and the web export checks that `dist/zxing_reader.wasm` is served. Licence-disc scanning in the browser uses that WASM. After deployment, scan a real disc once to confirm.
+
+## App dependency updates (#1427, #1441)
+
+Dependabot's app group from 21 December 2026 also bumped `@react-native-async-storage/async-storage` to 2.2.1. CI's Expo compatibility check (`npx expo install --check`) refused it, because Expo 57 pins it to exactly 2.2.0. That bump is reverted, so the update brings only `lucide-react-native` 1.94.0, for icons. The mobile suite, type check and web export cover it. Check that the icons on Home, the car pages and the bottom bars still draw after deployment.
 
 ## Vehicle condition checks (#965, #1012, #1033)
 
