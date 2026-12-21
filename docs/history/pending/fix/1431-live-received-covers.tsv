@@ -1,0 +1,4 @@
+docs/architecture/api-architecture.md	| 2026-12-21 | {version} | Document cover versions, counts and outcome snapshots (#1431, #1432, #1435). |
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Describe cover refresh and pending report summaries (#1431, #1435). |
+docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | Align open and historical covers on dealer screens (#1432, #1433). |
+docs/modules/cover-picks.md	| 2026-12-21 | {version} | Explain live controls and changed inspection handling (#1434). |

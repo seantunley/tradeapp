@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 
+from core import live_changes
 from core.auth import get_current_user, require_admin
 from core.db import db
 from core.dealerships import _get_user_dealership_id
@@ -157,7 +158,7 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
 
 
 @router.get("/stats/deal-outcomes/list")
-async def deal_outcomes_list(current: dict = Depends(get_current_user)):
+async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot: bool = False):
     """Full deal-outcomes report — the list of dealership submissions
     (last 90 days) that have a TradeAPP offer recorded, grouped by
     outcome bucket. Powers the "Deal Outcomes" report screen.
@@ -206,7 +207,9 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
     # dealer-recorded outcome, so the report always reflects the
     # up-to-date bucketing. Copy the query so the sweep uses the same
     # scope (dealership / dealer_id) as the listing.
-    await auto_expire_pending_deal_outcomes(dict(query))
+    if not snapshot:
+        await auto_expire_pending_deal_outcomes(dict(query))
+    version = await live_changes.read_version(current, dealer_only=True)
 
     projection = {
         "_id": 0,
@@ -257,6 +260,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user)):
 
     answered = len(done_list) + len(nod_list)
     return {
+        "change_version": version,
         "period_days": 90,
         "counts": {
             "pending": len(pending_list),

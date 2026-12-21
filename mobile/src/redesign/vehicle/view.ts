@@ -22,6 +22,10 @@ export function coverRange(covers: Cover[]) {
 export function coverStatus(c: Cover, deal: any): { text: string; tone: "green" | "sand" | "white"; bought: boolean; result: boolean } {
   const r = coverResult(c, deal);
   if (r) return { text: r.text, tone: r.bought ? "green" : "sand", bought: r.bought, result: true };
+  if (c.status === "closed" || c.status === "accepted" || c.status === "expired") {
+    const text = c.status === "accepted" ? "Accepted" : c.status === "expired" ? "Expired" : "Closed";
+    return { text, tone: "sand", bought: false, result: false };
+  }
   return { text: c.status === "declined" ? "Declined" : "Open", tone: c.status === "declined" ? "sand" : "white", bought: false, result: false };
 }
 

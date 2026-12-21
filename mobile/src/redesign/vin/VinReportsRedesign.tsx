@@ -46,7 +46,7 @@ type OrderView = Order & { result_data?: unknown };
 type Opening = { id: string | null; n: number; open: boolean };
 
 /** The order read for one opening (a stored record: never a supplier call). Nothing from an earlier opening is used. */
-function useOrder(op: Opening) {
+function useOrder(op: Opening, status?: string) {
   const [got, setGot] = useState<{ n: number; order?: OrderView; error?: string } | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -57,7 +57,7 @@ function useOrder(op: Opening) {
       .then((r: any) => !c.signal.aborted && setGot(r?.order ? { n, order: r.order } : { n, error: GONE }))
       .catch((e: any) => !c.signal.aborted && setGot({ n, error: e?.status === 403 || e?.status === 404 ? GONE : "Couldn't open this report." }));
     return () => c.abort();
-  }, [op.open, op.id, op.n, tries]);
+  }, [op.open, op.id, op.n, tries, status]);
   const now = got?.n === op.n ? got : null;
   return { order: now?.order ?? null, error: now?.error ?? null, retry: () => { setGot(null); setTries((t) => t + 1); } };
 }
@@ -71,12 +71,13 @@ function ReportSheet({ id, v }: { id: string | null; v: VinReports }) {
   // Adjusted while rendering, so no frame ever shows an earlier opening's report or its Download.
   if (id && (!op.open || op.id !== id)) setOp({ id, n: op.n + 1, open: true });
   else if (!id && op.open) setOp({ ...op, open: false });
-  const { order, error, retry } = useOrder(op);
+  const summary = v.orders.find(o => o.id === op.id);
+  const { order, error, retry } = useOrder(op, summary?.status);
   const [busyN, setBusyN] = useState(-1);
   const flight = useRef<AbortController | null>(null);
   // A close, a new opening or leaving the screen drops a PDF still on its way (nothing is saved or shared late).
   useEffect(() => () => { flight.current?.abort(); flight.current = null; }, [op.open, op.n]);
-  const known = order ?? (error ? null : v.orders.find((o) => o.id === op.id) ?? null);
+  const known = order ?? (error ? null : summary ?? null);
   const ready = op.open && order?.status === "completed";
   const lines = order?.status === "completed" ? reportLines(order) : null;
   const busy = busyN === op.n;

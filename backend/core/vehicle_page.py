@@ -109,6 +109,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
     if r.sort in ("top", "covers"):
         joins += f""" LEFT JOIN (
              SELECT doc->>'submission_id' AS sid, count(*) AS covers,
+                    count(*) FILTER (WHERE state = 'active') AS open_covers,
                     max(amount) FILTER (WHERE state = 'active') AS active,
                     max(amount) FILTER (WHERE state NOT IN ('declined','cancelled')) AS standing
                FROM (SELECT doc, coalesce(nullif(doc->>'status',''),'active') AS state,
@@ -116,13 +117,15 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
                      FROM {db.cover_offers._tbl}
                      WHERE doc->>'submission_id' IN (SELECT id FROM eligible)) offers GROUP BY 1
              ) stats ON sid = id"""
-    top = "standing" if r.history else "CASE WHEN result='progress' AND status IS DISTINCT FROM 'declined' THEN active ELSE standing END"
+    live = "result='progress' AND status IS DISTINCT FROM 'declined'"
+    top = "standing" if r.history else f"CASE WHEN {live} THEN active ELSE standing END"
+    count = "covers" if r.history else f"CASE WHEN {live} THEN open_covers ELSE covers END"
     order = {
         "submitted": "made", "car": title, "ref": "nullif(lower(trim(reference)),'')", "plate": plate,
         "km": "CASE WHEN jsonb_typeof(mileage)='number' THEN mileage::numeric END",
         "val": "CASE WHEN status='priced' AND jsonb_typeof(price)='number' THEN price::numeric END",
         "status": "CASE result WHEN 'done' THEN 1 WHEN 'progress' THEN 2 ELSE 3 END",
-        "top": top, "covers": "coalesce(covers,0)", "source": "source",
+        "top": top, "covers": f"coalesce({count},0)", "source": "source",
         "feed": """CASE WHEN result='progress' AND coalesce(status,'pending') IN ('pending','priced')
                  AND resubmit_in_progress IS DISTINCT FROM 'true'::jsonb AND feed_end > now() THEN feed_end END""",
     }[r.sort]

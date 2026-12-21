@@ -6,6 +6,7 @@ import { BuyerStatus } from "../ExternalDealers";
 import { ago, rand, signed } from "../format";
 import { NavIcon } from "../NavIcon";
 import { Reveal } from "../Reveal";
+import { useCoverSignal } from "../useCoverSignal";
 import { Figures, Disclosure, phone as p } from "../Phone";
 import { C, HOME, vehicleColors } from "../tokens";
 import { Btn, Tag } from "../ui";
@@ -34,8 +35,7 @@ export function CoverItem({
   const status = coverStatus(c, deal);
   const name = coverDealerName(c);
   const when = ago(c.updated_at || c.created_at, now);
-  const state = status.result || c.status === "declined" ? status.text
-    : isOpen(c) ? null : c.status === "expired" ? "Expired" : "Closed";
+  const state = status.result || !isOpen(c) ? status.text : null;
   return (
     <View style={best ? leading.card : p.edge} testID={`cover-${c.id}`}>
       {best && <LinearGradient colors={vehicleColors.highestCover.surface} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.25 }}
@@ -116,6 +116,8 @@ export function ReceivedApp({ x, now, figures, gallery }: {
   x: VehicleScreen; now: number; figures?: React.ReactNode; gallery: DetailPhotos["gallery"];
 }) {
   const decided = !!x.committed || x.sub?.deal?.done != null;
+  useCoverSignal(decided ? null : x.sub.id, "dealer_version",
+    version => x.outcome.saving ? Promise.resolve("busy") : x.v.checkCovers(version));
   const current = decided ? [] : x.covers.filter(isOpen);
   const past = decided ? x.covers : x.covers.filter((c) => !isOpen(c));
   const banner = feedBanner(x.sub?.feed_until, now);
@@ -173,7 +175,7 @@ export function ReceivedApp({ x, now, figures, gallery }: {
           items={[
             [
               decided ? "Highest received" : "Highest cover",
-              rand(decided ? past[0]?.price_zar : current[0]?.price_zar),
+              rand(x.highest),
               C.green,
             ],
             ["My offer", rand(x.offer.saved)],
@@ -199,12 +201,15 @@ export function ReceivedApp({ x, now, figures, gallery }: {
             <View style={[p.row, current.length ? { marginBottom: 9 } : [p.edge, { paddingVertical: 6 }]]}>
               <Text accessibilityRole="header" style={[p.sub, p.grow, current.length > 0 && { fontSize: 21, lineHeight: 27 }]}>
                 {current.length
-                  ? `${current.length} cover${current.length === 1 ? "" : "s"} received`
-                  : "No covers received"}
+                  ? `${x.coverCount} cover${x.coverCount === 1 ? "" : "s"} received`
+                  : x.v.coversLoadedAt === undefined ? "Loading covers…"
+                  : x.v.coversLoadedAt === null ? "Unable to load covers"
+                  : past.length ? "No open covers" : "No covers received"}
               </Text>
               {current.length > 1 ? <Text style={p.meta}>Highest first</Text> : null}
             </View>
             {current.map(row)}
+            {x.v.coversLoadedAt === null ? <Btn kind="link" label="Retry covers" onPress={() => void x.v.loadCoverOffers()} /> : null}
           </View>
         ) : null}
         {past.length ? (
