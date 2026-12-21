@@ -73,9 +73,15 @@ it("waits for the scheduled opening before refreshing the VIN list without placi
     const { result } = await renderHook(() => useVinReports());
     await act(async () => { await jest.advanceTimersByTimeAsync(19 * 60_000); });
     expect(mockCalls.filter(c => c.path === "/api/vin-reports/mine")).toHaveLength(1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(65_000); });
+    expect(mockCalls.filter(c => c.path === "/api/vin-reports/mine")).toHaveLength(2);
+    mockStatus = "completed";
     mockSchedule = { ownership_stage: "processing" };
-    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
     expect(result.current.orders[0].ownership_stage).toBe("processing");
+    mockSchedule = { ownership_stage: "received" };
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(result.current.orders[0].ownership_stage).toBe("received");
     expect(orders()).toHaveLength(0);
   } finally {
     (AppState as any).currentState = initial;

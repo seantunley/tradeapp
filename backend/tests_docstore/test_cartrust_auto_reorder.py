@@ -204,9 +204,10 @@ def test_the_hourly_limit_is_durable_across_restarts_and_workers_and_the_off_swi
     states, limit_findings, limit_emails, held = run(monkeypatch, scenario)
     assert len(supplier.orders) == 2
     assert sum(1 for s, _ in states if s == "accepted") == 2
-    assert sorted(w for s, w in states if s == "skipped") == ["hourly limit", "hourly limit", "off"]
+    assert [w for s, w in states if s == "skipped"] == ["off"]
+    assert sum(1 for s, _ in states if s == "claimed") == 2
     assert limit_findings == 1 and limit_emails == 1                         # one alert for the hour, kept with the claim
-    assert held.count(True) == 2                                              # the over-limit reports were released
+    assert held.count(True) == 4                                              # two accepted and two queued
 
 
 def test_an_hour_later_the_quota_frees_up(monkeypatch):
@@ -829,8 +830,8 @@ def test_the_paid_send_is_counted_when_it_is_dispatched_not_when_it_was_claimed(
         return full, [(await _report(db, f"A{i}"))["auto_reorder"]["state"] for i in (2, 3, 4)], (await _report(db, "B"))["auto_reorder"]
 
     full, states, b = run(monkeypatch, scenario)
-    assert full["state"] == "skipped" and full["skipped"] == "hourly limit"
-    assert sorted(states) == ["accepted", "accepted", "skipped"] and len(supplier.orders) == 2
+    assert full["state"] == "claimed" and "dispatch_token" not in full
+    assert sorted(states) == ["accepted", "accepted", "claimed"] and len(supplier.orders) == 2
     assert b["state"] == "skipped" and b["skipped"] == "off"
 
 
@@ -870,13 +871,12 @@ def test_callbacks_of_both_orders_are_kept_whichever_interleaving(monkeypatch):
     assert charged == [] and len(supplier.orders) == 2
 
 
-def test_a_standalone_vin_report_keeps_the_30_minute_hold_it_always_had():
-    """Review P2: the system re-orders submissions' reports only. A standalone VIN order has no hold, so it is held 30
-    minutes from its order as before #1114, in its view and its PDF."""
+def test_a_standalone_vin_report_remains_available_during_the_30_minute_wait():
     from core.cover_view import vin_order_view
     row = {"id": "o1", "report_type": "kredo_cartrust", "status": "completed", "ordered_at": _ago(20),
            "result_data": {"ownership_status": "not_included"}}
-    assert vin_order_view(row)["status"] == "pending" and vin_order_view(row)["result_data"] is None
+    assert vin_order_view(row)["status"] == "completed" and vin_order_view(row)["result_data"]
+    assert vin_order_view(row)["ownership_stage"] == "processing"
     assert vin_order_view({**row, "ordered_at": _ago(31)})["status"] == "completed"
 
 

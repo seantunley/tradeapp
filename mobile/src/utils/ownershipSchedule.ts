@@ -21,8 +21,19 @@ export function ownershipMessage(info?: OwnershipSchedule | null, cover = false)
   return `Ownership history scheduled. Processing resumes ${opening}. ${notice}`;
 }
 
-/** A single status read at reopening, never a repeated after-hours check. */
+/** Only a scheduled report needs a reopening timer. */
 export function ownershipWake(info?: OwnershipSchedule | null): number | null {
   if (info?.ownership_stage !== "scheduled") return null;
   return parseTime(info.ownership_resumes_at ?? info.ownership_next_check_at)?.getTime() ?? null;
+}
+
+/** Allow for device clock skew. A new stage, time or screen cancels both timers.
+ * If the server still returns the same opening, make just one further read. */
+export function scheduleOwnershipWake(at: number, refresh: () => void) {
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const first = setTimeout(() => {
+    retry = setTimeout(refresh, 30_000);
+    refresh();
+  }, Math.max(0, at + 5_000 - Date.now()));
+  return () => { clearTimeout(first); clearTimeout(retry); };
 }

@@ -898,7 +898,7 @@ The desktop Worklist overview still links to Recent activity (`/since`). Receive
 
 ## Ownership service hours (#1449, in review)
 
-Vehicle, Give Cover and standalone Reports screens use the server stage. Scheduled work shows the reopening in SAST and schedules a status read at that point. The phone and desktop cover views keep a delivered report accessible while ownership is still pending. The notice gives a processing start time without predicting delivery. See the [service calendar and checks](../modules/ownership-hours.md).
+Vehicle, Give Cover and standalone Reports screens use the server stage. Scheduled work shows the reopening in SAST. The first read runs five seconds after reopening with one retry 30 seconds later if the same opening is still scheduled. Cover and standalone Reports views keep a delivered report accessible while ownership is still pending. The notice gives a processing start time without predicting delivery. See the [service calendar and checks](../modules/ownership-hours.md).
 
 ## Revision history
 

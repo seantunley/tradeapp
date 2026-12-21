@@ -82,7 +82,7 @@ def add_ownership_history(ctx: PdfContext) -> None:
     if pending:
         story.append(section("OWNERSHIP HISTORY"))
         story.append(Paragraph(
-            "<b>Ownership history pending.</b> Generate a new copy when the ownership check is complete.", body))
+            "<b>Ownership history pending.</b> Open the report again once the ownership check is complete.", body))
     if not (isinstance(timeline, list) and timeline):
         if pending:
             return

@@ -8,7 +8,7 @@
  * actions reset on a change. No prices (billing is removed, #47). Car Feed (#482): a missing field is said under that
  * field until it changes, a refusal under the form, and a placed order is a toast with the form cleared.
  */
-import { ownershipMessage, ownershipWake } from "@/src/utils/ownershipSchedule";
+import { ownershipMessage, ownershipWake, scheduleOwnershipWake } from "@/src/utils/ownershipSchedule";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { AppState } from "react-native";
@@ -36,13 +36,13 @@ export function useVinReports(onOrdered?: () => void) {
     return (Array.isArray(r?.orders) ? r.orders : []) as Order[];
   }, { clearOnDenied: true });
   // Check only stored summaries while a report is outstanding. Never reissue an order.
-  const pending = orders.data?.some(o => o.status === "pending" && o.ownership_stage !== "scheduled");
+  const pending = orders.data?.some(o => o.ownership_stage === "processing" ||
+    (o.status === "pending" && o.ownership_stage !== "scheduled"));
   const wakeAt = orders.data?.reduce((next, o) => Math.min(next, ownershipWake(o) ?? Infinity), Infinity) ?? Infinity;
   const refreshOrders = orders.reload;
   useFocusEffect(useCallback(() => {
     if (!Number.isFinite(wakeAt)) return;
-    const wake = setTimeout(refreshOrders, Math.max(0, wakeAt - Date.now()));
-    return () => clearTimeout(wake);
+    return scheduleOwnershipWake(wakeAt, refreshOrders);
   }, [refreshOrders, wakeAt]));
   useFocusEffect(useCallback(() => {
     if (!pending) return;

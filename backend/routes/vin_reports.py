@@ -60,7 +60,7 @@ from core.cover_view import failed_message, service_history_view, vin_order_view
 from core.db import db
 from core.util import now_utc, parse_iso
 from services.ownership_calendar import read_calendar
-from services.vin_ownership import progress, start_of_wait
+from services.vin_ownership import active_order_start, start_of_wait
 
 # Reuse the same normalisation helper the /kredo/vin-history route uses
 # so the shape stored on the order matches what the app already knows
@@ -301,8 +301,8 @@ async def order_vin_report(
             previous = await db.vin_report_orders.find_one(
                 {"user_id": current["id"], "dealership_id": dealer_id, "vin": vin, "report_type": entry["id"],
                  "status": {"$in": ["pending", "completed"]}}, _SUMMARY_FIELDS, sort=[("ordered_at", -1)])
-            if previous and progress(previous).get("ownership_stage") in ("scheduled", "processing"):
-                raise HTTPException(409, "An ownership report for this VIN is already in progress. Open My reports to check it.")
+            if previous and active_order_start(previous):
+                raise HTTPException(409, "An ownership report for this VIN was already ordered. Open My reports to check it.")
             # Serialize with Operations edits so their refresh sees every order on the old revision.
             await docstore.lock("operations.ownership")
             calendar, revision = await read_calendar(db)
@@ -620,13 +620,7 @@ async def get_order_pdf(
         admin = current.get("role") == "admin"
         if certificate and not admin:  # the supplier's certificate is for admins (#471)
             raise HTTPException(403, "You cannot access this document", headers=NO_STORE)
-        # Held for dealers while the owner details are still arriving, as the order's JSON view is (#838, #839 review).
-        from services.cartrust_ownership import HISTORY_IN_PROGRESS
-        stage = progress(row).get("ownership_stage")
-        if not admin and stage in ("scheduled", "processing"):
-            message = ("Ownership history is scheduled for the next service window." if stage == "scheduled"
-                       else HISTORY_IN_PROGRESS)
-            raise HTTPException(409, message, headers=NO_STORE)
+        # Delivery unlocks the document. The separate ownership clock still guards duplicate orders.
         if certificate:
             pdf_bytes = await certificate_pdf(row.get("result_data") or {})
         else:

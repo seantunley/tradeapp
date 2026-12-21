@@ -17,6 +17,8 @@ flowchart TD
   C --> F[Recheck report and permission]
   E --> F
   F -->|Eligible and within quota| G[One automatic reorder]
+  F -->|At capacity| K[Keep claim until next eligible hour]
+  K --> F
   F -->|Already received| H[Close hold]
   G --> I[Final service hours check]
   I -->|Still missing| J[Alert staff]
@@ -25,11 +27,13 @@ flowchart TD
 
 [The worker](../../backend/routes/cartrust_reorder.py) persists the phase, calendar revision, start, resumption, due time and deadline on the report. Phase zero represents the original order. Only open holds enter the check queue. Phase one verifies missing ownership before any automatic send. Phase two checks the accepted reorder. Both orders may deliver updates. A populated result can close the hold even outside service hours. Existing order identity, permission, evidence and spend checks still apply. Reconcile an uncertain send before taking action.
 
-[Standalone VIN reports](../../backend/services/vin_ownership.py) reserve one 30-minute interval that fits within the window. The stored start controls pending status, duplicate prevention and PDF access. Earlier records without the new field use their order time. These orders have no automatic follow-up.
+In economy mode the closed service sleeps until the earlier of opening and the shared wake. Local edits wake the worker. When the rolling hourly limit is full, the worker alerts staff and keeps the same unsent claim open. The next check runs an hour later or in the next opening window if the service has closed. It rechecks evidence, permissions and capacity before sending. A zero limit still disables automatic orders.
+
+[Standalone VIN reports](../../backend/services/vin_ownership.py) reserve a 30-minute service interval for ownership updates and duplicate prevention. A delivered report and its PDF open immediately. A no-record answer is final. Earlier records without the new field use their order time. These orders have no automatic follow-up.
 
 ## Dealer experience and notifications
 
-[Ownership progress](../../backend/services/cartrust_ownership.py) exposes a stage, optional reopening and next check time. The [mobile helper](../../mobile/src/utils/ownershipSchedule.ts) formats SAST and schedules a status read at reopening. Report availability and ownership progress are separate. A saved PDF can say ownership is pending. Generate a fresh copy after arrival.
+[Ownership progress](../../backend/services/cartrust_ownership.py) exposes a stage, optional reopening and next check time. The [mobile helper](../../mobile/src/utils/ownershipSchedule.ts) formats SAST and schedules a status read five seconds after opening. If the same opening remains scheduled, it retries once after 30 seconds. A dealer can reopen a saved report after the ownership update arrives.
 
 [Delivery notifications](../../backend/services/ownership_notifications.py) target the eligible ordering user and eligible agents with open covers. VIN purchases target the ordering user. An order and recipient identify a queued push across duplicate deliveries. The push omits owner names, VIN and report content. The destination checks access again. Cover delivery also rechecks eligibility when sending. Dealers can disable `ownership_ready`.
 

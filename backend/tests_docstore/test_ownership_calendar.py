@@ -35,6 +35,55 @@ class Clock(datetime):
         return cls.at.astimezone(tz)
 
 
+def test_closed_hours_share_the_economy_wake(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from core import economy
+    monkeypatch.setattr(worker, "datetime", Clock)
+    monkeypatch.setattr(worker, "read_calendar", AsyncMock(return_value=(Calendar(), 0)))
+    monkeypatch.setattr(economy, "enabled", lambda: True)
+    monkeypatch.setattr(economy, "until_shared_wake", lambda: 18000)
+    Clock.at = utc(19, 12)
+    assert asyncio.run(worker._next_wait()) == 18000
+    Clock.at = utc(21, 5, 30)
+    assert asyncio.run(worker._next_wait()) == 1800
+
+
+@pytest.mark.skipif(not URL, reason="needs DATABASE_URL")
+@pytest.mark.parametrize("at", [utc(18, 7), utc(19, 10)])
+def test_capacity_defers_same_claim_until_an_open_hour(monkeypatch, at):
+    supplier, _ = _setup(monkeypatch, limit="1")
+    monkeypatch.setattr(worker, "datetime", Clock)
+    monkeypatch.setattr(worker, "now_utc", lambda: Clock.at.isoformat())
+    Clock.at = at
+
+    async def scenario(db, callback):
+        await _dealer(db)
+        car = _car("queued", "guid")
+        report = worker._report(car)
+        report.update(ordered_at=(at - timedelta(minutes=20)).isoformat(),
+                      hold=plan(Calendar(), 0, at - timedelta(minutes=15), "queued", 1))
+        await db.submissions.insert_one(car)
+        await db.operations_settings.insert_one({"id": worker.QUOTA_ID, "slots": [{"sub": "other", "at": at.isoformat()}]})
+        await worker.check("queued")
+        queued = await _report(db, "queued")
+        token = queued["auto_reorder"]["token"]
+        assert queued["auto_reorder"]["state"] == "claimed" and queued["hold"]["open"]
+        due = datetime.fromisoformat(queued["hold"]["due_at"])
+        assert Calendar().is_open(due) and due >= at + timedelta(hours=1)
+        assert due == at + timedelta(hours=1) if at.day == 18 else utc(21, 6, 15) <= due < utc(21, 6, 20)
+        await worker._dispatch("queued")
+        assert not supplier.orders
+        Clock.at = due
+        await worker.check("queued")
+        await worker.check("queued")
+        final = await _report(db, "queued")
+        assert final["auto_reorder"]["token"] == token and final["auto_reorder"]["state"] == "accepted"
+        assert supplier.orders == [VIN]
+
+    run(monkeypatch, scenario)
+
+
 @pytest.mark.skipif(not URL, reason="needs DATABASE_URL")
 def test_weekend_order_checks_once_after_open_and_accepts_early_delivery(monkeypatch):
     supplier, charged = _setup(monkeypatch)

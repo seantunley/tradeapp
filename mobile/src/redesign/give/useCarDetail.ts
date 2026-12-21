@@ -1,5 +1,5 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
-import { ownershipMessage, ownershipWake, type OwnershipSchedule } from "@/src/utils/ownershipSchedule";
+import { ownershipMessage, ownershipWake, scheduleOwnershipWake, type OwnershipSchedule } from "@/src/utils/ownershipSchedule";
 import { useEffect, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
 
@@ -83,6 +83,7 @@ export function useCarDetail(id: string | null, session = "", recordView = false
     let failures = 0;
     const request = new AbortController();
     let pending = false;
+    let cancelWake: (() => void) | undefined;
     const check = () => {
       if (++checks > 65) return clearInterval(timer);
       if (pending) return;
@@ -94,13 +95,16 @@ export function useCarDetail(id: string | null, session = "", recordView = false
           setData((d) => (d && d.key === heldKey ? { ...d, ...historyState(r) } : d));
         })
         .catch((e: any) => {
-          if (e?.status === 403 || e?.status === 404 || ++failures >= 5) clearInterval(timer);
+          if (e?.status === 403 || e?.status === 404 || ++failures >= 5) {
+            cancelWake?.();
+            clearInterval(timer);
+          }
         })
         .finally(() => { pending = false; });
     };
     if (wakeAt !== null) {
-      const wake = setTimeout(check, Math.max(0, wakeAt - Date.now()));
-      return () => { clearTimeout(wake); request.abort(); };
+      cancelWake = scheduleOwnershipWake(wakeAt, check);
+      return () => { cancelWake?.(); request.abort(); };
     }
     timer = setInterval(check, 30_000);
     return () => { clearInterval(timer); request.abort(); };

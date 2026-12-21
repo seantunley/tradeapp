@@ -61,7 +61,7 @@ beforeEach(() => {
 });
 
 describe("ownership on the vehicle page", () => {
-  it("keeps an overnight order visible, ignores stale reads and wakes once at reopening", async () => {
+  it("keeps an overnight order visible and retries an early reopening read just once", async () => {
     jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
     try {
       const hook = await open();
@@ -74,12 +74,16 @@ describe("ownership on the vehicle page", () => {
       expect(hook.result.current.arriving).toBe(false);
       await act(async () => { jest.advanceTimersByTime(19 * 60_000); });
       expect(calls(path)).toHaveLength(1);
-      await act(async () => { jest.advanceTimersByTime(60_000); });
+      await act(async () => { jest.advanceTimersByTime(65_000); });
       expect(calls(path)).toHaveLength(2);
+      await answer(last(path), { report: { status: "pending", ownership_stage: "scheduled",
+        ownership_resumes_at: "2026-12-21T06:00:00Z" } });
+      await act(async () => { jest.advanceTimersByTime(30_000); });
+      expect(calls(path)).toHaveLength(3);
       await answer(last(path), { report: { status: "completed" }, ownership_stage: "received" });
       expect(hook.result.current.cartrust.ownership_stage).toBe("received");
       await act(async () => { jest.advanceTimersByTime(60_000); });
-      expect(calls(path)).toHaveLength(2);
+      expect(calls(path)).toHaveLength(3);
     } finally {
       jest.useRealTimers();
     }

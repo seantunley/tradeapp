@@ -14,20 +14,30 @@ def start_of_wait(calendar: Calendar, ordered: datetime) -> datetime:
     return calendar.next_open(ordered)
 
 
+def active_order_start(row: dict, now: datetime | None = None) -> datetime | None:
+    """Keep the original duplicate-purchase guard even for a delivered no-record answer."""
+    start = parse_iso(row.get("ownership_starts_at")) or parse_iso(row.get("ordered_at"))
+    owners = (row.get("result_data") or {}).get("ownership_status")
+    if start and history_arriving(row.get("status"), start, owners, now or datetime.now(timezone.utc)):
+        return start
+    return None
+
+
 def progress(row: dict, now: datetime | None = None) -> dict:
-    """One clock for the dealer's list, detail, PDF and duplicate-order guard. Old orders keep their original wait."""
+    """Time the ownership update independently of the delivered document."""
     if row.get("report_type") != "kredo_cartrust":
         return {}
-    now = now or datetime.now(timezone.utc)
-    start = parse_iso(row.get("ownership_starts_at")) or parse_iso(row.get("ordered_at"))
-    status = row.get("status")
     owners = (row.get("result_data") or {}).get("ownership_status")
-    if start and history_arriving(status, start, owners, now):
+    if owners == "no_record":
+        return {}
+    now = now or datetime.now(timezone.utc)
+    start = active_order_start(row, now)
+    if start:
         scheduled = start > now
         return {"ownership_stage": "scheduled" if scheduled else "processing",
                 "ownership_resumes_at": start.isoformat() if scheduled else None,
                 "ownership_next_check_at": (start + HISTORY_WAIT).isoformat()}
-    if status == "completed" and owners == "populated":
+    if row.get("status") == "completed" and owners == "populated":
         return {"ownership_stage": "received"}
     return {}
 
@@ -36,7 +46,7 @@ async def refresh_vin_calendar(db, calendar: Calendar, revision: int) -> None:
     """On an hours change only, move outstanding waits without reopening a released report."""
     now = datetime.now(timezone.utc)
     active = {"report_type": "kredo_cartrust", "status": {"$in": ["completed", "pending"]},
-              "result_data.ownership_status": {"$ne": "populated"},
+              "result_data.ownership_status": {"$nin": ["populated", "no_record"]},
               "ownership_starts_at": {"$gt": (now - HISTORY_WAIT).isoformat()},
               "ownership_calendar_revision": {"$lt": revision}}
     last = ""

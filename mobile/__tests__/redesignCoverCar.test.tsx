@@ -324,7 +324,9 @@ describe("the covering dealer's car page (#621)", () => {
       const path = "/api/cover/submissions/c1/history-arriving";
       await act(async () => { jest.advanceTimersByTime(19 * 60_000); });
       expect(gets()).not.toContain(path);
-      await act(async () => { jest.advanceTimersByTime(60_000); });
+      await act(async () => { jest.advanceTimersByTime(65_000); });
+      await answer(path, { history_arriving: false, ownership_stage: "scheduled", ownership_resumes_at: "2026-12-21T06:00:00Z" });
+      await act(async () => { jest.advanceTimersByTime(30_000); });
       await answer(path, { history_arriving: false, ownership_stage: "processing" });
       expect(screen.getByText(/Ownership history is processing/)).toBeTruthy();
       await act(async () => { jest.advanceTimersByTime(30_000); });

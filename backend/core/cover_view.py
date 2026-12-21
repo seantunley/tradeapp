@@ -549,8 +549,8 @@ def vin_order_view(row: Any) -> Any:
     out["result_data"] = view(row.get("result_data")) if view else None
     from services.vin_ownership import progress
     out.update(progress(row))
-    if out.get("ownership_stage") in ("scheduled", "processing"):
-        out.update(status="pending", result_data=None)  # still arriving (#838)
+    if row.get("status") != "completed" and out.get("ownership_stage") in ("scheduled", "processing"):
+        out.update(status="pending", result_data=None)
     if failed:
         out["error"] = failed
     return out

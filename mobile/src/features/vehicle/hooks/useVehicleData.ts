@@ -1,4 +1,4 @@
-import { ownershipMessage, ownershipWake } from "@/src/utils/ownershipSchedule";
+import { ownershipMessage, ownershipWake, scheduleOwnershipWake } from "@/src/utils/ownershipSchedule";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Alert } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
@@ -230,10 +230,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   }, [loadCartrustStatus, view]);
   useEffect(() => {
     if (!sub?.id || cartrustLoading) return;
-    if (wakeAt !== null) {
-      const timer = setTimeout(loadCartrustStatus, Math.max(0, wakeAt - Date.now()));
-      return () => clearTimeout(timer);
-    }
+    if (wakeAt !== null) return scheduleOwnershipWake(wakeAt, loadCartrustStatus);
     // Never poll indefinitely. A later delivery still has its own notification.
     if (!pollCartrust) return;
     let polls = 0;
