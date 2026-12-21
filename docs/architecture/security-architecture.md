@@ -518,7 +518,9 @@ For a signed or bearer vehicle photo, [the account read](../../backend/core/auth
 
 ## Rechecking page and media access (#1444)
 
-[Waiting page reuse](../../backend/core/cover_pages.py) stores a limited set of candidate IDs, totals and public facets. The key includes the full query and bound arguments, including the agent and scope. All card requests recheck current rows. A [gallery projection](../../backend/core/photo_store.py) can return display descriptors within a dealer’s account read. The route verifies the acting dealership and vehicle access before signing. Session revocation, visit recording, audit sealing and private photo restrictions remain in force.
+[Live page reuse](../../backend/core/cover_pages.py) stores a limited set of candidate IDs, totals and public facets. The key includes the full query and bound arguments, including the agent and scope. All card requests recheck current rows. A [gallery projection](../../backend/core/photo_store.py) can return display descriptors within a dealer’s account read. The route verifies the acting dealership and vehicle access before signing. Session revocation, visit recording, audit sealing and private photo restrictions remain in force.
+
+A repeat request hint is bound to the database handle and a digest of the path, query string, bearer credential and acting dealership. It retains a bounded SELECT, its parameters and display facts limited to province labels, standing counts and report presence IDs. These facts require a matching database snapshot at both capture and reuse. The server reads vehicles, offers, declines and applicable view markers again on each hit. Each use still verifies the token, account, family when present, current scope, request budget, poll version and full statement with arguments. A changed snapshot or expired visibility window forces fresh selection. The response still passes the live membership and field checks. No credential, rendered card, permission or signed link is retained in the hint.
 
 ## Revision history
 

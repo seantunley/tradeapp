@@ -400,14 +400,46 @@ async def prepare(db: "Database", names) -> None:
         await db[name]._conn_pool()
 
 
+_read_releases = set()
+
+
+def _released_read(task):
+    _read_releases.discard(task)
+    if not task.cancelled() and task.exception() is not None:
+        # asyncpg terminates the connection on reset failure. Never log arguments or SQL.
+        logging.getLogger(__name__).error("Read connection reset failed (%s)", type(task.exception()).__name__)
+
+
 @contextlib.asynccontextmanager
-async def read_connection(db: "Database", names):
+async def read_connection(db: "Database", names, *, overlap_reset=False):
     """Reuse a checkout for consecutive find_one calls, without caching results or opening a transaction.
     Prepare both tables before borrowing the connection, including on a cold single-slot pool.
     """
     await prepare(db, names)
-    async with _acquire(await db.client._pool.get()) as conn:
+    pool = await db.client._pool.get()
+    if not overlap_reset or _TX_CONN.get() is not None or pool.get_max_size() < 2:
+        async with _acquire(pool) as conn:
+            yield conn
+        return
+    # Explicitly opted-in SELECTs only. A single outstanding reset per event
+    # loop may overlap response work. asyncpg still owns the checkout until its
+    # full reset completes. Pool.close() waits for checked-out connections.
+    conn = await _checkout(pool)
+    success = False
+    try:
         yield conn
+        success = not conn.is_closed() and not conn.is_in_transaction()
+    finally:
+        loop = asyncio.get_running_loop()
+        if (success and not pool.is_closing() and (pool.get_idle_size() or pool.get_size() < pool.get_max_size())
+                and not any(t.get_loop() is loop and not t.done() for t in _read_releases)):
+            task = loop.create_task(pool.release(conn))
+            _read_releases.add(task)
+            task.add_done_callback(_released_read)
+            # Start the shielded release before this request can finish.
+            await asyncio.sleep(0)
+        else:
+            await pool.release(conn)
 
 
 async def read_together(db: "Database", reads: list[tuple[str, dict]], *,

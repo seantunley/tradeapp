@@ -918,6 +918,8 @@ Dealer Home can show the exact owner or available count when that particular req
 
 The [Give Cover controller](../../mobile/src/redesign/give/useGiveCover.ts) groups typed search changes for 280 ms from the last keystroke. Applying a filter sheet or saved search clears that delay. A later tab change, sort or refresh can start immediately once typing has settled. Requests still belong to the active session, visit and query.
 
+After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedesign.tsx) can load vehicle route code ahead of the tap. Save Data and slow 2G connections skip this work. The cost for leaving without opening a vehicle was about 79 kB compressed in the test build. Vehicle and gallery requests still follow a tap. Give Cover Next can carry the existing adjacent thumbnail within the same scoped list. A new session, dealership or list discards that association.
+
 ## Revision history
 
 | Date | Version | Change |

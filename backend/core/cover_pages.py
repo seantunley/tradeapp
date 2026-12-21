@@ -1,4 +1,4 @@
-"""Small, per-loop index of Waiting page keys. Never stores a car, credential or permission.
+"""Small, per-loop index of live page keys. Never stores a car, credential or permission.
 
 A poll version alone misses direct SQL, expired feeds and the interval between a
 commit and publication. Instead require the same PostgreSQL visibility snapshot,
@@ -10,6 +10,7 @@ import hashlib
 import json
 import time
 from collections import OrderedDict
+from typing import NamedTuple
 
 from anyio.lowlevel import RunVar
 
@@ -18,13 +19,14 @@ from docstore.query import NUL_ROWS, not_string, string_key
 
 
 _pages = RunVar("cover-candidate-pages", default=None)
+_hints = RunVar("cover-window-hints", default=None)
 MAX_PAGES = 128
 MAX_BYTES = 64 * 1024
 MAX_AGE = 15
 # Use the statement's own snapshot, never a version obtained after the query.
 # A promoted replica, a restart or a different database must invalidate reuse.
 STAMP = """CASE WHEN NOT pg_is_in_recovery() THEN
-    ARRAY[current_database(),current_user::text,pg_postmaster_start_time()::text,
+    ARRAY[current_database()::text,current_user::text,pg_postmaster_start_time()::text,
           current_setting('TimeZone'), pg_current_snapshot()::text] END"""
 CLOCK = "extract(epoch from now())::float8"
 BOUNDARY = """extract(epoch from least(
@@ -39,26 +41,129 @@ DASHBOARD_BOUNDARY = """extract(epoch from least(
 ))::float8"""
 
 
-async def personal_inputs(db, user_id, limit):
+class _Hint(NamedTuple):
+    expires: float
+    version: str
+    stamp: list[str]
+    sql: str
+    args: list
+    personal: tuple[str, int] | None
+    facts: str
+
+
+class WindowRead:
+    """A repeated authenticated read can issue the same bounded card SELECT with the account.
+
+    Only the statement, bound keys and aggregate display facts survive. The caller still reconstructs
+    the query from scratch after authorisation. Discard speculative rows unless
+    the version, scope, ordered keys and complete statement still agree.
+    """
+    tables = ()
+
+    def __init__(self, db, request, token, acting):
+        self.db = db
+        self.key = _key(db, request.url.path, (request.scope["query_string"], token, acting))
+        self.hint = (_hints.get() or {}).get(self.key)
+        if self.hint and (time.monotonic() >= self.hint.expires or docstore._TX_CONN.get() is not None):
+            self.hint = None
+        self.rows = self.probe = self.version = self.personal = self.inputs = None
+
+    def columns(self, where):
+        fields = f", {STAMP} AS window_stamp, {CLOCK} AS window_time"
+        if not self.hint:
+            return fields
+        _, _, stamp, sql, args, personal, _ = self.hint
+        # This must be the first projection. Its query owns $1..$n.
+        if where.args:
+            raise ValueError("Window keys must come first")
+        where.args.extend(args)
+        same = f"{STAMP} = {where.arg(stamp)}::text[]"
+        if personal:
+            fields += ", " + _personal_columns(self.db, where, *personal, guard=same)
+        return fields + f""", CASE WHEN {same} THEN
+            (SELECT array_agg(ARRAY[part::text, seq::text, raw] ORDER BY part,seq)
+               FROM ({sql}) AS page_rows) END AS window_rows"""
+
+    def collect(self, row):
+        if row["window_stamp"] and docstore._TX_CONN.get() is None:
+            self.probe = (row["window_stamp"], row["window_time"])
+            if self.hint:
+                self.rows = row["window_rows"]
+                if self.hint.personal and self.probe[0] == self.hint.stamp:
+                    self.inputs = _personal_values(row, self.hint.personal[0], self.probe)
+
+    def bind(self, db, current, version):
+        if (db is not self.db or not self.probe or current.get("role") != "dealer"
+                or not current.get("dealership_id") or current.get("dealer_group_id") or not version):
+            return None
+        self.version = version
+        if self.hint and version != self.hint.version:
+            self.rows = self.probe = None
+            _hints.get().pop(self.key, None)
+            return None
+        return self
+
+    def take(self, sql, args):
+        if not self.probe or docstore._TX_CONN.get() is not None:
+            return None
+        if (self.rows and self.hint.sql == sql and self.hint.args == args
+                and self.hint.personal == self.personal):
+            fresh = [{"part": int(part), "seq": int(seq), "raw": raw} for part, seq, raw in self.rows]
+            return fresh, json.loads(self.hint.facts)
+        return None
+
+    def remember(self, sql, args, facts):
+        # Never store a vehicle, an offer, a view or any permission decision.
+        if not self.probe or docstore._TX_CONN.get() is not None:
+            return
+        encoded = json.dumps(facts, separators=(",", ":"))
+        if len(sql) + len(repr(args)) + len(encoded) <= MAX_BYTES and len(self.probe[0][-1]) <= 4096:
+            hints = _hints.get()
+            if hints is None:
+                hints = OrderedDict()
+                _hints.set(hints)
+            hints[self.key] = _Hint(time.monotonic() + MAX_AGE, self.version, self.probe[0], sql, args,
+                                    self.personal, encoded)
+            hints.move_to_end(self.key)
+            while len(hints) > MAX_PAGES:
+                hints.popitem(last=False)
+
+
+def _personal_columns(db, w, user_id, limit, *, guard="true"):
+    pref = w.filter({"_id": user_id})
+    saved = w.filter({"user_id": user_id})
+    if not pref or not saved:
+        return None
+    return f"""CASE WHEN {guard} THEN
+                 (SELECT raw FROM {db.cover_preferences._tbl} WHERE {pref} LIMIT 1) END AS prefs,
+               CASE WHEN {guard} THEN ARRAY(SELECT raw FROM {db.saved_cars._tbl} WHERE {saved}
+                     ORDER BY ({NUL_ROWS} OR {not_string('saved_at')}) IS TRUE DESC,
+                              {string_key('saved_at')} DESC NULLS LAST, seq LIMIT {w.arg(limit)}) END AS saved"""
+
+
+async def personal_inputs(db, user_id, limit, read=None):
     """Read preferences, bounded bookmarks and the visibility stamp in the same statement.
 
     Only ordinary bookmark keys can use the SQL sort. Keep the cursor fallback
     for unusual legacy data or an imprecise user match.
     """
+    if read and read.inputs and read.hint.personal == (user_id, limit):
+        read.personal = (user_id, limit)
+        return read.inputs
     async with docstore.read_connection(db, ["cover_preferences", "saved_cars"]) as conn:
         w = docstore._Where()
-        pref = w.filter({"_id": user_id})
-        saved = w.filter({"user_id": user_id})
-        if not pref or not saved:
+        columns = _personal_columns(db, w, user_id, limit)
+        if not columns:
             return None
-        row = await conn.fetchrow(f"""
-            SELECT {STAMP} AS stamp, {CLOCK} AS observed,
-                   (SELECT raw FROM {db.cover_preferences._tbl} WHERE {pref} LIMIT 1) AS prefs,
-                   ARRAY(SELECT raw FROM {db.saved_cars._tbl} WHERE {saved}
-                         ORDER BY ({NUL_ROWS} OR {not_string('saved_at')}) IS TRUE DESC,
-                                  {string_key('saved_at')} DESC NULLS LAST, seq LIMIT {w.arg(limit)}) AS saved
-        """, *w.args)
+        row = await conn.fetchrow(f"SELECT {STAMP} AS stamp, {CLOCK} AS observed, {columns}", *w.args)
         probe = None if conn.is_in_transaction() else (row["stamp"], row["observed"])
+    if read:
+        read.rows = None
+        read.personal = (user_id, limit)
+    return _personal_values(row, user_id, probe)
+
+
+def _personal_values(row, user_id, probe):
     prefs = docstore._load(row["prefs"]) if row["prefs"] else None
     if prefs is not None:
         if prefs.get("_id") != user_id:

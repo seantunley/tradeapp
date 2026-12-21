@@ -1056,6 +1056,8 @@ After checking the car, the media endpoint reads the display descriptors and sub
 
 The [list endpoints](../../backend/routes/cover.py) retain the existing offsets, filters, totals and ordering. For Waiting, nearby offsets can share a range of ordered keys including enough lookahead for an unaligned window. The response still contains at most the requested number of cards. An ambiguous vehicle or one that became unavailable can shorten the returned page. Continue using next_start. Saved uses the same membership rules for both selection and card assembly.
 
+A dealer can request gallery=1 with light=1 on [vehicle detail](../../backend/routes/submissions.py). A successful response may contain a separate media object with authorised display links. Its absence requires the existing media request. An empty media object clears earlier images. Original files and a covering agent’s restricted view still follow their dedicated access paths.
+
 ## Revision history
 
 | Date | Version | Change |

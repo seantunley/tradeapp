@@ -281,6 +281,10 @@ The worker writes only the public projection after winning publication. It remov
 
 The [sign-in transaction](../../backend/routes/auth.py) records auth.login with the locked account before it can issue a session. A failure rolls back the family. [Remote logout](../../backend/routes/devices.py) commits the target revocation, push cleanup and auth.device_signed_out together. Audit details identify the target by an opaque handle. Session credentials remain outside the event.
 
+## Read timing (#1444)
+
+The [request pipeline](../../backend/server.py) keeps the existing governance and threat middleware, refusal accounting and response protections. Only successful, explicitly selected read checkouts can overlap a connection reset. Writes, commit callbacks and audit records stay on their existing paths. Pool reset errors are logged by exception class without query text or parameters.
+
 ## Revision history
 
 | Date | Version | Change |

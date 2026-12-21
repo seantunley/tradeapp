@@ -21,6 +21,58 @@ FRONT, DISC, PIC = _img("JPEG", "red"), _img("JPEG", "blue"), _img("PNG", "green
 PHOTOS = {"front": FRONT, "rear": "data:image/jpeg;base64,QkJCQg=="}  # rear isn't a real image: an agent never sees it
 
 
+def test_light_detail_can_include_the_same_authorised_gallery(monkeypatch):
+    from core import photo_store, user_photos
+    from test_session_renew import sign_in
+
+    async def scenario(api, tokens, db):
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"market_values": {"status": "ok"}}})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Gauteng", "secret": "private"}})
+        await photo_store.save("sub-b", photos={"front": FRONT}, license_disk_photo=DISC)
+        await user_photos.save("ub", profile_pic=PIC)
+        owner = auth(await sign_in(api, db, "b@example.com"))
+        url = "/api/submissions/sub-b"
+        light = url + "?light=1&recon_links=1"
+        bundled = light + "&gallery=1"
+
+        async def compare():
+            record = await api.get(light, headers=owner)
+            gallery = await api.get(url + "/media", headers=owner)
+            combined = await api.get(bundled, headers=owner)
+            assert record.status_code == gallery.status_code == combined.status_code == 200
+            assert set(record.json()) == {"submission"}
+            assert combined.json() == {**record.json(), **gallery.json()}
+            assert not any(value in combined.text for value in (FRONT, DISC, PIC, '"secret"', '"original"'))
+            return combined.json()
+
+        before = await compare()
+        assert before["submission"]["dealership_province"] == "Gauteng"
+        assert before["submission"]["cover_count"] == 0
+        link = before["media"]["photos"]["front"]
+        assert (await api.get(link)).status_code == 200
+        await db.report_orders.insert_one({"id": "r1", "submission_id": "sub-b", "ordered_at": "2026-01-01"})
+        await db.cover_offers.insert_one({"id": "c1", "submission_id": "sub-b", "price_zar": 110000})
+        after = await compare()
+        assert after["submission"]["cover_count"] == 1 and after["submission"]["report_orders"][0]["id"] == "r1"
+        assert (await api.get(bundled, headers=auth(tokens["a"]))).status_code == 403
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        agent = await api.get(bundled, headers=auth(tokens["a"]))
+        assert agent.status_code == 200 and "media" not in agent.json()
+        assert "media" not in (await api.get(bundled, headers=auth(tokens["admin"]))).json()
+        await db.submission_media.update_one({"id": "sub-b"}, {"$set": {"photos.slots.front.display.key": "bad"}})
+        damaged = await api.get(bundled, headers=owner)
+        assert damaged.status_code == 200 and "media" not in damaged.json()
+        await photo_store.save("sub-b", photos={"front": FRONT})
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"photos": {"front": DISC}}})
+        legacy = await api.get(bundled, headers=owner)
+        assert legacy.status_code == 200 and "media" not in legacy.json() and DISC not in legacy.text
+        assert (await api.post("/api/auth/logout", headers=owner)).status_code == 200
+        assert (await api.get(link)).status_code == 401
+        assert (await api.get(bundled, headers=owner)).status_code == 401
+
+    run(monkeypatch, scenario)
+
+
 def test_family_gallery_matches_authorised_links_and_rechecks_changes(monkeypatch):
     from core import photo_store, user_photos
     from test_session_renew import sign_in

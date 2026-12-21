@@ -709,6 +709,8 @@ My Valuations and History keep their search and page controls inside the scrolli
 
 [Card assembly](../../backend/routes/cover.py) reads the selected vehicles, own offers and declines, applicable views, seller provinces, report presence and standing counts in one statement for ordinary rows. It rechecks deal state and scope. A saved vehicle can be Waiting, Given or Declined. Each returned vehicle must still qualify for one of these groups. The same visit lock and audited update handle simultaneous opens.
 
+Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
+
 ## Revision history
 
 | Date | Version | Change |

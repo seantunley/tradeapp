@@ -1031,9 +1031,16 @@ class GalleryAccess:
         if not isinstance(sub.get("submitted_by_user_id") or sub.get("dealer_id"), str):
             return
         slots = media["slots"] or {}
-        if not slots or any(not isinstance(d, dict) for d in slots.values()):
+        # A damaged or legacy entry must not break opening the car or mint
+        # a grant for a path assembled from an arbitrary manifest string.
+        def display(d):
+            return (isinstance(d, dict) and isinstance(d.get("key"), str)
+                    and re.fullmatch(r"display/[0-9a-f]{16,64}", d["key"])
+                    and all(k in d and (d[k] is None or type(d[k]) is int) for k in ("w", "h")))
+
+        if not slots or not all(display(d) for d in slots.values()):
             return
-        if media["disc"] is False or any(d is False for d in (pics or {}).values()):
+        if any(d is not None and not display(d) for d in (media["disc"], *(pics or {}).values())):
             return
         car = {"photos": {"slots": {k: {"display": d} for k, d in slots.items()}}}
         if media["disc"]:

@@ -261,7 +261,7 @@ def _waiting_stock(table):
 
 
 async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned,
-               dashboard=False, totals=False, probe=None):
+               dashboard=False, totals=False, probe=None, read=None):
     """Apply scope, tab, filters and order before LIMIT. Keep the materialised set to scalar keys and facet values."""
     personalised = tab == "waiting" and bool(picks or learned)
     key = None if request.auto and personalised else request.key
@@ -403,9 +403,9 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             OFFSET 0
         )
     """
-    # Waiting is bounded by the live feed. MAX_FEED_DAYS never exceeds
+    # Waiting and Declined are bounded by the live feed. MAX_FEED_DAYS never exceeds
     # ARCHIVE_AFTER_DAYS, so a live car cannot archive before its deadline.
-    indexed = tab == "waiting" and MAX_FEED_DAYS <= ARCHIVE_AFTER_DAYS
+    indexed = tab in ("waiting", "declined") and MAX_FEED_DAYS <= ARCHIVE_AFTER_DAYS
     bound = cover_pages.DASHBOARD_BOUNDARY if dashboard else cover_pages.BOUNDARY
     if indexed and not dashboard:
         bound = f"(SELECT {bound} FROM eligible)"
@@ -428,8 +428,12 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                    ARRAY(SELECT sid FROM available ORDER BY {order}, seq LIMIT {w.arg(size)}) AS ids
               FROM available
         """
-        async with docstore._acquire(await cars._conn_pool()) as conn:
-            counts = await cover_pages.read(db, conn, sql, w.args, waiting=indexed)
+        counts = cover_pages.lookup(db, sql, w.args, probe) if indexed else None
+        if counts is None:
+            if read:
+                read.rows = None
+            async with docstore.read_connection(db, (), overlap_reset=True) as conn:
+                counts = await cover_pages.read(db, conn, sql, w.args, waiting=indexed, checked=probe is not None)
         ids = counts.pop("ids")
         counts["unseen"] = counts["available"] - counts["viewed"]
         return ids, {"truncated": counts["available"] > size, "totals": counts}
@@ -476,7 +480,10 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     """
     row = cover_pages.lookup(db, sql, w.args, probe) if indexed else None
     if row is None:
-        async with docstore._acquire(await cars._conn_pool()) as conn:
+        if read:
+            # A later selection statement might see updated cars under the same IDs.
+            read.rows = None
+        async with docstore.read_connection(db, (), overlap_reset=True) as conn:
             row = await cover_pages.read(db, conn, sql, w.args, waiting=indexed, checked=probe is not None)
     row["makes"] = json.loads(row["makes"] or "[]")
     row["personalised"] = personalised

@@ -62,19 +62,22 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const [loadError, setLoadError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   const [totalCoverOffers, setTotalCoverOffers] = useState<number | null>(null);
-  // The record opens without its photos (about 0.2 MB instead of 4), so the page shows at once; the photos follow from
-  // /media (the effect below). A reload keeps the photos already here for the same car until its own media arrive (#513).
+  // The light record can include the complete authorised gallery of display links.
+  // Otherwise /media follows, keeping this car's current photos until its own media arrive (#513).
   // Both belong to one car, user and acting dealership (`scope`: the session and the X-Dealership-Id a read is sent
   // under, api.ts); a change of any of them clears the record and its media at once and loads again (#514 review).
   const { user } = useAuth();
   const acting = useActingDealership();
   const scope = `${user?.id ?? ""}|${acting ?? ""}`;
-  const [mediaLoad, setMediaLoad] = useState(0); // one per applied record: each fetches its car's media afresh
-  const applySub = useCallback((s: any) => {
+  const [mediaLoad, setMediaLoad] = useState<{ bundled?: string }>({});
+  const applySub = useCallback((s: any, media: unknown) => {
     if (s === undefined) return;
-    setSub((prev: any) => sameCar(prev, s));
+    const bundled = media != null && typeof media === "object" && !Array.isArray(media);
+    // An empty snapshot is authoritative too. Never keep a removed image
+    // or copy unrelated response fields into the vehicle.
+    setSub((prev: any) => bundled ? { ...s, ...mediaSnapshot(media) } : sameCar(prev, s));
     setLoading(false);
-    if (s?.id) setMediaLoad((n) => n + 1);
+    if (s?.id) setMediaLoad({ bundled: bundled ? s.id : undefined });
   }, []);
   // The latest record's media, for this car, user and acting dealership only: a newer load, another car or a change of
   // user or dealership aborts the request in flight, and an aborted answer is never applied. 401/403 clears the
@@ -82,7 +85,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   const mediaId = sub?.id;
   const mediaFlight = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!mediaId) return;
+    if (!mediaId || mediaLoad.bundled === mediaId) return;
     const c = new AbortController();
     mediaFlight.current = c;
     const put = (m: any) => setSub((p: any) => (p?.id === mediaId ? { ...p, ...mediaSnapshot(m) } : p));
@@ -140,16 +143,17 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
     if (!id) return Promise.resolve(false);
     const c = new AbortController();
     flight.current = c;
-    return apiFetch(`/api/submissions/${id}?light=1&recon_links=1`, { signal: c.signal }).then(
+    const gallery = !isAdmin && !isCoverMode;
+    return apiFetch(`/api/submissions/${id}?light=1&recon_links=1${gallery ? "&gallery=1" : ""}`, { signal: c.signal }).then(
       (r: any) => {
         if (c.signal.aborted) return false;
         if (!r?.submission) { failSub(new Error("The vehicle response was empty.")); return false; }
-        applySub(resolveReconPhotos(r.submission));
+        applySub(resolveReconPhotos(r.submission), gallery && r.submission.id === id ? r.media : undefined);
         return true;
       },
       (e: any) => { if (!c.signal.aborted) failSub(e); return false; },
     );
-  }, [id, applySub, failSub]);
+  }, [id, isAdmin, isCoverMode, applySub, failSub]);
   const loadSub = useCallback(() => {
     setLoadError(null);
     setExpired(false);

@@ -111,6 +111,7 @@ export function warmDealerRoute(path: string) {
     : path === "/cover" ? import("../../app/(app)/cover")
     : path === "/get-cover" ? import("../../app/(app)/get-cover")
     : path === "/submissions" ? import("../../app/(app)/submissions")
+    : path === "/vehicle/[id]" ? import("../../app/(app)/vehicle/[id]")
     : path === "/history" ? import("../../app/(app)/history")
     : path === "/more" ? import("../../app/(app)/more")
     : null;

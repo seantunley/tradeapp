@@ -221,6 +221,8 @@ Quiet renewal preserves the signed URL inside its existing expiry period by usin
 
 For ordinary home dealership display galleries, [the account lookup](../../backend/core/auth.py) projects the vehicle and its display descriptors together. The media route rechecks readability and signs the permitted links. Original photos, agent views and legacy inline pictures keep their ordinary reads. Compare metadata latency separately from the bytes downloaded from storage and the time to paint an image.
 
+A light detail request from a home dealer can bundle the display links. The [gallery read](../../backend/routes/submissions.py) checks vehicle ownership and submitter consistency and confirms the absence of orders or covers within its snapshot before omitting those follow-up reads. Populated lists use their normal enrichment. Legacy or malformed descriptors fall back. The browser still revalidates protected photos. Test a removed gallery, an older server and access loss.
+
 ## Revision history
 
 | Date | Version | Change |

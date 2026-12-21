@@ -5,6 +5,7 @@ import React from "react";
 import * as visibility from "@/src/utils/appVisible";
 import * as economy from "@/src/features/operations/economy";
 import * as tokens from "@/src/redesign/tokens";
+import * as nav from "@/src/redesign/nav";
 
 import { HomeRedesign, NO_AGENT } from "@/src/redesign/home/HomeRedesign";
 import { readDealerList } from "@/src/redesign/submissions/listThumbnails";
@@ -954,6 +955,18 @@ describe("Home screen", () => {
     await finish("ab.02");
     await act(async () => mockWatch("ab.01"));
     expect(mockPending).toHaveLength(4);
+  });
+
+  it.each([0, 2])("warms only route code when the worklist has %i owner rows", async mine => {
+    const warm = jest.spyOn(nav, "warmDealerRoute").mockImplementation(() => {});
+    try {
+      mockView = "worklist";
+      await render(<HomeRedesign />);
+      expect(warm).not.toHaveBeenCalled();
+      await answer(mine, 1);
+      expect(warm.mock.calls).toEqual(mine ? [["/vehicle/[id]"]] : []);
+      expect(mockApiFetch.mock.calls.some(([path]) => path.includes("light=1") || path.endsWith("/media"))).toBe(false);
+    } finally { warm.mockRestore(); }
   });
 
   it("shows checking, not zero, until the counts arrive", async () => {

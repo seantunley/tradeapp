@@ -171,7 +171,9 @@ Before rollout measure cold and warm p50/p95/p99 at device, edge, API and databa
 
 ## Give Cover page limits (#1444)
 
-Each event loop retains at most 128 [Waiting ranges](../../backend/core/cover_pages.py) with a maximum encoded result of 64 KiB each for up to 15 seconds. Reuse requires the same database handle, database, role, primary start time, timezone and visibility snapshot. Transactions and replicas bypass reuse. A feed deadline, midnight or the dashboard due boundary can end reuse sooner. Even unrelated commits can force fresh selection. Size capacity for cold reads during sustained writes.
+Each event loop retains at most 128 [live page ranges](../../backend/core/cover_pages.py) with a maximum encoded result of 64 KiB each for up to 15 seconds. Reuse requires the same database handle, database, role, primary start time, timezone and visibility snapshot. Transactions and replicas bypass reuse. A feed deadline, midnight or the dashboard due boundary can end reuse sooner. Even unrelated commits can force fresh selection. Size capacity for cold reads during sustained writes.
+
+Declined shares the same bounded page index. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
 
 ## Rollback
 

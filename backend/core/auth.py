@@ -12,14 +12,14 @@ import bcrypt
 import governance
 from fastapi import Depends, Header, HTTPException, Query, Request
 
-from core import jwt_keys, read_budget, session_family
+from core import cover_pages, jwt_keys, read_budget, session_family
 from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
 
 if TYPE_CHECKING:
     from core.photo_store import GalleryAccess, PhotoAccess
 
-    MediaRead = PhotoAccess | GalleryAccess
+    AccountRead = PhotoAccess | GalleryAccess | cover_pages.WindowRead
 
 
 BCRYPT_ROUNDS = 12
@@ -289,7 +289,7 @@ LINK_ENDED = "This link has expired. Open the document again from the app."
 
 async def _session_from_token(token: str, *, url_path: Optional[str] = None, acting: Optional[str] = None,
                               writing: bool = False, request_method: Optional[str] = None,
-                              request_path: Optional[str] = None, photo: Optional[MediaRead] = None) -> tuple[dict, dict]:
+                              request_path: Optional[str] = None, photo: Optional[AccountRead] = None) -> tuple[dict, dict]:
     """The one place a token becomes a user (and its claims), for every way of signing in. A token from a URL
     (`url_path` set) must be a download grant for exactly that path; a session token must come in the
     Authorization header. Deleted accounts are refused either way; every other check below applies to grants and
@@ -313,6 +313,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await _user_for_claims(decoded, acting, writing, photo=photo,
+                                  detail=request_method == "GET" and bool(re.fullmatch(r"/api/submissions/[^/]+", request_path or "")),
                                   exchange=request_path == "/api/auth/access",
                                   profile=request_path in ("/api/auth/me", "/api/auth/access"))
     from core.tenancy import check_regional_request, is_regional
@@ -351,7 +352,7 @@ async def account_with_home(flt: dict, *, profile: bool = False):
 
 
 async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = None, exchange: bool = False,
-                            photo: Optional[MediaRead] = None):
+                            photo: Optional[AccountRead] = None, detail: bool = False):
     """Read a single account and its own dealership from one fresh snapshot.
 
     Only plain string IDs take the joined path. Recheck both projected rows against
@@ -363,8 +364,10 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
     tables = ("users", "dealerships") + (("session_families",) if fid else ())
     if photo:
         tables += photo.tables
-    async with docstore.read_connection(db, tables) as reader:
+    async with docstore.read_connection(db, tables, overlap_reset=photo is not None or detail) as reader:
         where = db.users._where()
+        window = isinstance(photo, cover_pages.WindowRead)
+        window_sql = photo.columns(where) if window else ""
         match = where.filter(flt)
         if match:
             account = docstore._read_col(WITHOUT_PHOTOS, flt, None, where.args, db.users._flags_tbl)
@@ -383,7 +386,7 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
                                                     where.args, db.session_families._flags_tbl)
                     family_sql = (f"(SELECT {family_col} FROM {db.session_families._tbl} "
                                   f"WHERE {family_match} ORDER BY seq + 0 LIMIT 1)")
-            photo_sql = photo.columns(where) if photo else ""
+            photo_sql = window_sql if window else photo.columns(where) if photo else ""
             row = await reader.fetchrow(f"""
                 SELECT u.raw AS account, d.raw AS home, {family_sql} AS family{photo_sql}
                 FROM (SELECT {account}, doc->'dealership_id' AS did, doc->>'role' AS role
@@ -405,7 +408,7 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
             candidate = docstore._load(row["account"])
             if docstore._match(candidate, flt):
                 user = docstore._project(candidate, WITHOUT_PHOTOS)
-                if photo and photo_sql and family:
+                if photo and photo_sql and (family or (window and not fid)):
                     photo.collect(row)
                 did = user.get("dealership_id")
                 if user.get("role") != "dealer" or not did:
@@ -421,14 +424,16 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
 
 
 async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, *, profile: bool = False,
-                           exchange: bool = False, photo: Optional[MediaRead] = None) -> dict:
+                           exchange: bool = False, photo: Optional[AccountRead] = None, detail: bool = False) -> dict:
     # Revocation must be visible on the next request, even on a different server.
     # Read both rows in one statement. No snapshot survives this request.
     fid = decoded.get("fid")
     family = None
     if (isinstance(fid, str) and fid and "\x00" not in fid and db is session_family.db):
         user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid,
-                                                     exchange=exchange, photo=photo)
+                                                     exchange=exchange, photo=photo, detail=detail)
+    elif not fid and isinstance(photo, cover_pages.WindowRead):
+        user, home, _ = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, photo=photo)
     else:
         user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
     if not user:
@@ -537,6 +542,9 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
         raise HTTPException(401, SESSION_ENDED)
     read = request.method in ("GET", "HEAD", "OPTIONS") or read_budget.body_read(request.method, request.url.path)
     gallery = None
+    if (request.method == "GET" and request.url.path in ("/api/cover/declined-submissions", "/api/cover/submissions")
+            and "window" in request.query_params):
+        gallery = cover_pages.WindowRead(db, request, authorization, x_dealership_id)
     if request.method == "GET" and request.url.path.endswith("/media"):
         path = re.fullmatch(r"/api/submissions/([^/\x00]+)/media", request.url.path)
         if path and "original" not in request.query_params:
@@ -552,7 +560,9 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
         raise HTTPException(409, "You signed in again in another window. Reload this page to continue.")
     await _billing_hold(session[0], request)
     await _request_budget(session[0], request)
-    if gallery and gallery.rows:
+    if isinstance(gallery, cover_pages.WindowRead):
+        request.state.cover_window = gallery
+    elif gallery and gallery.rows:
         request.state.gallery_access = gallery
     return session
 

@@ -29,6 +29,7 @@
         "backend/core/cover_browse.py",
         "backend/core/cover_pages.py",
         "backend/tests_docstore/test_cover_pages.py",
+        "backend/tests_docstore/test_cover_repeat.py",
         "backend/tests_docstore/test_capacity_costs.py",
         "mobile/src/redesign/give/useGiveWindow.ts",
         "backend/core/capacity.py",

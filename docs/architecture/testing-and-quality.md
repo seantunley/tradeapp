@@ -558,6 +558,8 @@ The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rot
 
 [Page tests](../../backend/tests_docstore/test_cover_pages.py) exercise user and scope separation, unaligned offsets, direct SQL deletion, rollback, primary visibility and clock boundaries. For timings, measure authenticated requests with both empty and extensive account history. Include runs with audited writes between requests. Check ordered IDs and totals at a fixed feed age. Report simulated database latency separately from device and network measurements.
 
+[Repeated read cases](../../backend/tests_docstore/test_cover_repeat.py) include real family sign-in, mismatched family, changed ownership, offer placement, revoked permission and logout. They also cover long snapshot tokens, plain and tagged JSON, bounded resets and a transaction already holding a connection. For [gallery testing](../../backend/tests_docstore/test_open_car_fast.py), separate tap-to-first-full-image time from both thumbnail appearance and server metadata latency.
+
 ## Revision history
 
 | Date | Version | Change |
