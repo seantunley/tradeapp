@@ -13,6 +13,8 @@ import {
   number,
   priority,
   recordsAt,
+  relatedEvents,
+  replaySummary,
   replayTarget,
   sourceName,
   tone,
@@ -204,7 +206,9 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
     hi = zoom == null ? data.end : lo + 3600;
   const cursor = recordsAt(list, at);
   const active = pick && pick.at === at && list.includes(pick) ? pick : list[cursor];
-  const same = active ? all.filter((r) => r.at <= at && linked(active, r)).length : 0;
+  const related = useMemo(() => relatedEvents(all), [all]);
+  const summary = useMemo(() => replaySummary(list), [list]);
+  const same = active ? related(active, at) : 0;
   const before = jump(list, at, -1),
     after = jump(list, at, 1);
   const seek = (time: number, r?: Reading) => {
@@ -292,12 +296,9 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
     if (first) select(first);
     else seek(data.start);
   };
-  const elapsed = list.slice(0, cursor + 1);
-  const last = active?.case
-    ? elapsed.find((e) => e.case === active.case && ["ack", "closed"].includes(e.kind))
-    : null;
+  const last = active?.case ? summary.resolution(active.case, at) : null;
   const partial = Object.values(data.sources).some((x) => x !== "available");
-  const history = elapsed.slice(-80).reverse();
+  const history = list.slice(Math.max(0, cursor - 79), cursor + 1).reverse();
   return (
     <div ref={ref} className={"sec-replay" + (full ? " r-full" : "")}>
       <style>{replayStyle}</style>
@@ -544,7 +545,7 @@ export function Replay({ data, logo, onExit, demo = false, focus }: Props) {
                     <b>
                       {data.sources.audit === "unavailable" || filter === "Edge" || filter === "App"
                         ? "—"
-                        : number(elapsed.filter((r) => r.kind === key).length)}
+                        : number(summary.count(key, at))}
                     </b>
                   </div>
                 ))}

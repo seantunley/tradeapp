@@ -60,6 +60,16 @@ async function open() {
   await act(async () => {});
 }
 
+it("mounts a bounded initial window of a large phone outcome list", async () => {
+  mockApi.mockResolvedValueOnce({
+    ...REPORT, pending: Array.from({ length: 200 }, (_, i) => car(String(i))),
+    counts: { ...REPORT.counts, pending: 200 },
+  });
+  await open();
+  expect(screen.getByTestId("outcome-row-TA-0")).toBeTruthy();
+  expect(screen.queryByTestId("outcome-row-TA-199")).toBeNull();
+});
+
 describe("deal outcomes wording", () => {
   it("counts the answered cars and splits them, pending left out", () => {
     expect(outcomeSummary(REPORT)).toBe("3 answered · 66.7% deal done · 33.3% no deal");

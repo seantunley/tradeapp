@@ -255,6 +255,10 @@ Covering users receive a separately fingerprinted, private `valuation:cover-cert
 
 The shared report canvas caches one compressed copy of the bundled header artwork by filename, modification time and size. Each document registers its own image and transparency references. No customer data, document or signing state enters the artwork cache. A two-document raster comparison checks the ReportLab image integration on upgrades. The wordmark fallback still handles an unavailable image.
 
+## Admin Home month to date (#1444)
+
+The South African calendar boundary, report catalogue labels, last supplied order name and first appearance for tied counts are preserved in the database aggregation. The original document calculation remains available for legacy values.
+
 ## Revision history
 
 | Date | Version | Change |

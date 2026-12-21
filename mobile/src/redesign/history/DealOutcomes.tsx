@@ -10,11 +10,11 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
-import { apiFetch } from "@/src/api";
+import { readDealerList } from "../submissions/listThumbnails";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, plateMatches, rand } from "../format";
-import { Page, PageControls, PageHead } from "../Page";
+import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
 import { VALUATION_TIP } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
@@ -164,7 +164,7 @@ function Screen() {
   const [seen, setSeen] = useState(asked);
   if (asked !== seen) { setSeen(asked); if (isBucket(asked)) setBucket(asked); }
   const { data: r, error, reload } = useScopedLoad<Report>((signal, visit) =>
-    apiFetch("/api/stats/deal-outcomes/list" + (visit ? "" : "?snapshot=1"), { signal }),
+    readDealerList("/api/stats/deal-outcomes/list" + (visit ? "" : "?snapshot=1"), "front_photo", signal),
   { watch: true, channel: "dealer_version", clearOnDenied: true, versionOf: report => report.change_version });
 
   const rows = r?.[bucket] ?? [];
@@ -226,35 +226,29 @@ function Screen() {
     );
   }
   return (
-    <Page testID="outcomes-page" style={p.page}>
-      {top}
-      {filters}
-      <View style={{ gap: 10 }}>
-        {rows.map((x) => (
-          <Pressable key={x.id} onPress={() => open(x)} accessibilityRole="link" testID={`outcome-row-${x.reference || x.id}`}
-            style={({ pressed }) => pressed && { opacity: 0.85 }}>
-            <PhoneCard>
-              <View style={p.row}>
-                <Thumb uri={x.front_photo} w={80} h={62} r={radius.thumbLg} />
-                <View style={p.grow}>
-                  <VehicleListName vehicle={x} small />
-                  <Text style={p.meta}>{[x.reference, x.mileage != null ? km(x.mileage) : null].filter(Boolean).join(" · ")}</Text>
-                </View>
+    <PhoneListPage testID="outcomes-page" data={rows} rowKey={x => x.id}
+      header={<>{top}{filters}</>} empty={empty} footer={note}
+      renderRow={x => (
+        <Pressable onPress={() => open(x)} accessibilityRole="link" testID={`outcome-row-${x.reference || x.id}`}
+          style={({ pressed }) => pressed && { opacity: 0.85 }}>
+          <PhoneCard>
+            <View style={p.row}>
+              <Thumb uri={x.front_photo} w={80} h={62} r={radius.thumbLg} />
+              <View style={p.grow}>
+                <VehicleListName vehicle={x} small />
+                <Text style={p.meta}>{[x.reference, x.mileage != null ? km(x.mileage) : null].filter(Boolean).join(" · ")}</Text>
               </View>
-              <View style={[p.row, { borderTopColor: HOME.divider, borderTopWidth: 1, paddingTop: 9, flexWrap: "wrap", justifyContent: "space-between" }]}>
-                <OutcomeTag row={x} bucket={bucket} />
-                <View style={{ alignItems: "flex-end" }}>
-                  <Text style={p.meta}>Recorded value</Text>
-                  <Text style={p.sub}>{outcomeFigure(x)}</Text>
-                </View>
+            </View>
+            <View style={[p.row, { borderTopColor: HOME.divider, borderTopWidth: 1, paddingTop: 9, flexWrap: "wrap", justifyContent: "space-between" }]}>
+              <OutcomeTag row={x} bucket={bucket} />
+              <View style={{ alignItems: "flex-end" }}>
+                <Text style={p.meta}>Recorded value</Text>
+                <Text style={p.sub}>{outcomeFigure(x)}</Text>
               </View>
-            </PhoneCard>
-          </Pressable>
-        ))}
-        {!rows.length ? empty : null}
-      </View>
-      {note}
-    </Page>
+            </View>
+          </PhoneCard>
+        </Pressable>
+      )} />
   );
 }
 

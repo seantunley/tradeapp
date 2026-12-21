@@ -619,6 +619,10 @@ Session resolution and password sign-in read a projected account and its home de
 
 For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. A submission page of 11–64 IDs can probe the JSONB index, deduplicate primary keys and retrieve those rows. The full original predicate and Python recheck still apply. For indexed text sorts, a same-statement existence check detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
 
+## Month totals (#1444)
+
+The admin Home read aggregates priced submissions, report orders and cover offers together in PostgreSQL. It returns counts, amounts and one row per report type. Noncanonical dates, incompatible value types and lossless document flags can send this request back to the document reader. The query performs no writes and stores no rollup.
+
 ## Revision history
 
 | Date | Version | Change |

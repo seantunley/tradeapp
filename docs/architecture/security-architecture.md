@@ -500,6 +500,10 @@ Each request reads fresh user and home dealership status through one connection.
 
 Login reserves capacity with a conditional insert after both advisory locks. The limits use a fresh snapshot and count pending attempts. A refused attempt writes nothing. Successful reservations still participate in audit rollback. The initial account snapshot can refuse a suspended dealership. Issuance still locks and verifies the account and dealership, then the route checks again before returning a session.
 
+## Replay time boundaries (#1444)
+
+The Security NOC builds temporary indexes over the events already visible to the operator. Every seek truncates each lookup at the selected time, including related cases and account activity. No additional events are requested or persisted.
+
 ## Revision history
 
 | Date | Version | Change |

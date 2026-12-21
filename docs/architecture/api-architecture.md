@@ -1040,6 +1040,10 @@ Standard vehicle photo requests read access fields and the six display descripto
 
 Sign-in keeps the final dealership read and successful attempt clearance on the same database connection. They remain separate statements after token issuance. Refusal skips clearance of prior failures.
 
+## Outcome report compatibility (#1444)
+
+GET /api/stats/deal-outcomes/list accepts the dealer list thumbs=v1 extension on Accept. The server checks current access before matching fingerprints and returning a null front_photo with a known thumbnail_key. A legacy or malformed offer receives inline images.
+
 ## Revision history
 
 | Date | Version | Change |

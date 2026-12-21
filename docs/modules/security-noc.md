@@ -217,6 +217,10 @@ The timeline distinguishes the first signal, latest scan pass and last confirmed
 
 Day labels reuse one UTC formatter after applying the SAST offset. The restricted-user list now limits its ID-ordered database read to the display cap. Full counts remain independent of the visible page.
 
+## Replay navigation (#1444)
+
+Replay uses time-ordered indexes for cases, accounts, overlapping events and event kinds. At each seek, only records up to that timestamp contribute to the summary. The visible history is bounded to the latest 80 qualifying entries.
+
 ## Revision history
 
 | Date | Version | Change |

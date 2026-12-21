@@ -149,6 +149,11 @@ async def collect(*, background: bool = False):
     from routes.operations_thresholds import ALERTING, effective
     from core.config import APP_ECONOMY_MODE
     passive = background and APP_ECONOMY_MODE
+    from core import recovery_status, backup_monitor
+
+    async def recovery():
+        return await recovery_status.reading() if recovery_status.configured() else None
+
     if passive:
         # Heartbeats and incident persistence continue on the independent store.
         # Never acquire a primary connection here, even to read thresholds.
@@ -156,14 +161,13 @@ async def collect(*, background: bool = False):
         db = {"status": "unknown", "latency_ms": None, "size_bytes": None,
               "last_checked_at": _probe_cache[1].get("observed_at") if _probe_cache else None,
               "measurement": "on_demand_only"}
-        providers = await provider_health(allow_probes=False)
+        providers, backup = await asyncio.gather(provider_health(allow_probes=False), recovery())
     else:
-        th, th_source = await effective()
-        # Independent probes have separate deadlines. A slow provider needn't wait for a database timeout.
-        db, providers = await asyncio.gather(database_probe(), provider_health())
-    from core import recovery_status, backup_monitor
-    if recovery_status.configured():
-        providers = [p for p in providers if p["id"] != "backups"] + [await recovery_status.reading()]
+        # Each reading has its own deadline. Keep primary reads out of passive heartbeats.
+        (th, th_source), db, providers, backup = await asyncio.gather(
+            effective(), database_probe(), provider_health(), recovery())
+    if backup is not None:
+        providers = [p for p in providers if p["id"] != "backups"] + [backup]
     limit_ms = th["api_p95_ms"]["crit"]
     api = request_metrics(limit_ms=limit_ms)
     jobs = job_health()
@@ -299,6 +303,16 @@ async def collector_loop():
             await store.close()
 
 
+async def _shared_snapshot():
+    try:
+        shared = await store.read()
+        return {"shared": shared, "shared_status": "available" if shared is not None else "not_configured"}
+    except SchemaOutdated as e:
+        return {"shared": None, "shared_status": "schema_outdated", "shared_problem": str(e)}
+    except Exception:  # silent-ok: fail closed, incident controls require an available store
+        return {"shared": None, "shared_status": "failed"}
+
+
 @router.get("/snapshot")
 async def snapshot(
     response: Response,
@@ -310,7 +324,8 @@ async def snapshot(
     client_timings: bool = True,
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    result = await collect()
+    result, shared = await asyncio.gather(collect(), _shared_snapshot())
+    result.update(shared)
     # Per-job recovery evidence is internal to the collector. The UI already
     # receives each job's health, even when it has no incident.
     from core.ops_jobs import JOB_PREFIX
@@ -321,14 +336,6 @@ async def snapshot(
     # still sees every reading, so an incident opens after two in a row, as before).
     if any(s["id"] == "api" and s.get("note") for s in result["services"]):
         result["incidents"] = [i for i in result["incidents"] if i["service"] != "api"]
-    try:
-        result["shared"] = await store.read()
-        result["shared_status"] = "available" if result["shared"] is not None else "not_configured"
-    except SchemaOutdated as e:
-        result["shared"], result["shared_status"], result["shared_problem"] = None, "schema_outdated", str(e)
-    except Exception:  # silent-ok: a reading that can't be taken is shown in the cockpit as failed or unknown, never as healthy
-        result["shared"] = None
-        result["shared_status"] = "failed"
     can_ack = bool(_admin.get("security_operator") and result["shared_status"] == "available")
     result["controls"] = {"mode": "incident_acknowledgement" if result["shared_status"] == "available" else "read_only",
                           "can_acknowledge": can_ack}

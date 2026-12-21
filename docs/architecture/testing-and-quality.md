@@ -538,6 +538,10 @@ ID page fixtures include dealership exclusions, repeated IDs, arrays, missing ID
 
 For sign-in, distinguish password verification from database waits and the time from API response to the first Home figures. Compare identical hash costs and database delays. For gallery checks use a cold vehicle link, then Next and Previous, recording image priorities, requests and the visible caption. Keep simulated browser timings separate from deployed telemetry.
 
+## List, dashboard and replay checks (#1444)
+
+Compare month totals to the document reader, including legacy values. Exercise thumbnail changes, dealer scope and a bucket move. Check that a 200-car phone report starts with a bounded set of cards, then scroll to the end in a browser. Compare replay seeks with filtering at each timestamp and verify only affected desktop rows rerender on focus changes.
+
 ## Revision history
 
 | Date | Version | Change |

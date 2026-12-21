@@ -902,6 +902,10 @@ Submitting the sign-in form starts the Home module while authentication runs. Ph
 
 The browser input root uses React Native Web's View, PanResponder and scroll view. The narrow admin offer page reserves scroll padding for focus. Android and iOS retain the native gesture root and keyboard controller. Keep both InputControls files on the same extension so Metro resolves the web implementation. This keeps the animation runtime in the narrow admin Home chunk, outside the shared startup scripts.
 
+## Vehicle lists and table focus (#1444)
+
+On phones, My Valuations, History’s own vehicles and Deal Outcomes use one FlatList per screen with six initial cards. Filters, search, totals and page controls remain tied to the complete page. On desktop, DTable memoises column layout and individual body rows. Focus changes redraw the previously focused row and the new one when row inputs stay stable.
+
 ## Revision history
 
 | Date | Version | Change |

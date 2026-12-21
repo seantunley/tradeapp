@@ -591,6 +591,10 @@ With local reads configured, security operators receive `capacity.market_index.a
 
 Operations reuses number formatters by precision. Costs keeps separate US formatting. The security wall reuses a day formatter and the billing register sorts once per snapshot and selected order. The operator picker limits its email-ordered query to 50 matches.
 
+## Concurrent snapshot reads (#1444)
+
+An authorised snapshot starts the shared incident read alongside local collection. Thresholds, the database probe, provider health and configured recovery status can overlap. A shared store failure keeps acknowledgement disabled. Passive economy heartbeats still avoid primary database reads and external provider probes.
+
 ## Revision history
 
 | Date | Version | Change |

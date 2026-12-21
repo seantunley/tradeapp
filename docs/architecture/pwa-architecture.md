@@ -277,6 +277,10 @@ The gateway still prevents shared caching of private API data. The PWA reuses sh
 
 The exported HTML advertises up to three hashed Expo layout scripts for early download. Expo controls execution. Route preloading does not persist session or vehicle data in the service worker.
 
+## Phone list rendering (#1444)
+
+Phone browser and installed web layouts render a window of cards for My Valuations, own History and Deal Outcomes. Image reuse stays in session memory. The service worker does not store the report.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -357,8 +357,8 @@ function Inspector({ detail, close, props, snapshot }: { detail: Detail; close: 
 }
 export function SecurityBoard(props: Props) {
   const { data: d, logo, manual, paused, stale, wide, full, onSwitch, onToggle, onExit, onRefresh } = props;
-  const rows = events(d);
-  const urgent = priority(rows);
+  const rows = React.useMemo(() => events(d), [d]);
+  const urgent = React.useMemo(() => priority(rows), [rows]);
   const sample = development(d);
   const worker = sample && readWorker(sample, d.end);
   const [detail, inspect] = useState<(Detail & { snapshot: Dataset }) | null>(null);

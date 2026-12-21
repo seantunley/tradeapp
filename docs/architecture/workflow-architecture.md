@@ -697,6 +697,10 @@ My Evaluations retains dealer scope on both reads. The first detail page and adm
 
 Direct links start fetching screen code during session resolution. Worklist and cover queries still originate from mounted, scoped screens. No early request submits or changes a cover.
 
+## Phone list navigation (#1444)
+
+My Valuations and History keep their search and page controls inside the scrolling list. Deal Outcomes keeps the full selected bucket available as cards mount and unmount. Selecting a card still opens the vehicle by ID.
+
 ## Revision history
 
 | Date | Version | Change |

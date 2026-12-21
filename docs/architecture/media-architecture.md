@@ -205,6 +205,10 @@ Standard display photos use the vehicle and six projected manifest slots from on
 
 The browser gallery uses the same image element for display and measurement. It gives the selected picture high fetch priority and the filmstrip and neighbours low priority. Adjacent images stay mounted for stepping back. Changed signed links must load again. The browser permissions and cache rules are unchanged.
 
+## Deal Outcomes thumbnails (#1444)
+
+Pending, done and no-deal cars share the same per-response budget of 96 references and 4 MiB of inline image strings. The key binds the current user, vehicle and picture. Reusing a thumbnail after a bucket change requires a new authorised row. The gallery still uses its normal signed image requests.
+
 ## Revision history
 
 | Date | Version | Change |
