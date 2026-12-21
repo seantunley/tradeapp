@@ -11,10 +11,11 @@ import { VIN_RULE } from "@/src/utils/vin";
 type Call = { path: string; init?: { method?: string; body?: string } };
 let mockCalls: Call[] = [];
 let failMakeList = false;
+let mockSchedule: object = {};
 let mockStatus: string | null = null;
 const mockApiFetch = jest.fn(async (path: string, init?: { method?: string; body?: string }) => {
   mockCalls.push({ path, init });
-  if (path === "/api/vin-reports/mine") return { orders: mockStatus ? [{ id: "o1", status: mockStatus }] : [] };
+  if (path === "/api/vin-reports/mine") return { orders: mockStatus ? [{ id: "o1", status: mockStatus, ...mockSchedule }] : [] };
   if (path === "/api/vin-reports/makes") {
     if (failMakeList) throw new Error("Make list unavailable");
     return { makes: ["Volkswagen"] };
@@ -60,7 +61,33 @@ async function ready() {
   await waitFor(() => expect(screen.getByTestId("vin-report-vin_history")).toBeTruthy());
 }
 
-beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; });
+beforeEach(() => { mockCalls = []; failMakeList = false; mockStatus = null; mockSchedule = {}; });
+
+it("waits for the scheduled opening before refreshing the VIN list without placing another order", async () => {
+  jest.useFakeTimers({ now: Date.parse("2026-12-21T05:40:00Z") });
+  const initial = AppState.currentState;
+  try {
+    (AppState as any).currentState = "active";
+    mockStatus = "pending";
+    mockSchedule = { ownership_stage: "scheduled", ownership_resumes_at: "2026-12-21T06:00:00Z" };
+    const { result } = await renderHook(() => useVinReports());
+    await act(async () => { await jest.advanceTimersByTimeAsync(19 * 60_000); });
+    expect(mockCalls.filter(c => c.path === "/api/vin-reports/mine")).toHaveLength(1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(65_000); });
+    expect(mockCalls.filter(c => c.path === "/api/vin-reports/mine")).toHaveLength(2);
+    mockStatus = "completed";
+    mockSchedule = { ownership_stage: "processing" };
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(result.current.orders[0].ownership_stage).toBe("processing");
+    mockSchedule = { ownership_stage: "received" };
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(result.current.orders[0].ownership_stage).toBe("received");
+    expect(orders()).toHaveLength(0);
+  } finally {
+    (AppState as any).currentState = initial;
+    jest.useRealTimers();
+  }
+});
 
 it("rechecks a pending summary, stops when ready and never orders again", async () => {
   jest.useFakeTimers();

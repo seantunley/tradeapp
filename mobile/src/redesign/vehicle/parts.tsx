@@ -187,7 +187,7 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
   const save = () => { void o.save().then((ok) => { if (ok) onClose(); }); };
   const outside = o.chosen?.key === "outside";
   const buyer = o.selection?.buyer;
-  const priceField = <Labelled label="Agreed price" style={{ marginTop: 12 }} hint={outside ? "Whole rand including VAT where applicable. Exclude separate fees." : "Change the price if you agreed a different amount."}>
+  const priceField = <Labelled label="Agreed price" style={{ marginTop: outside ? 0 : 12 }} hint={outside ? "Whole rand including VAT where applicable. Exclude separate fees." : "Change the price if you agreed a different amount."}>
           <Field testID="agreed-price" prefix="R" value={o.final ? group(o.final) : ""} placeholder="Enter price" keyboardType="number-pad"
             onChangeText={(v) => o.setDraft({ outcome: "done", final: parseRand(v) ?? 0 })} />
         </Labelled>;
@@ -226,10 +226,11 @@ export function OutcomeSheets({ x, which, onClose }: { x: Pick<VehicleScreen, "o
         </View> : <>
         {!outside && <Text nativeID="buyer-label" style={[...sand, { marginVertical: 8 }]}>Who bought it?</Text>}
         {o.stale ? <Text testID="buyer-stale" role="alert" style={[TYPE.textSm, { color: C.amber }]}>The cover you picked is no longer open or has changed. Choose again.</Text> : null}
-        {outside ? <View style={{ gap: 12 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={[TYPE.textMd, { color: C.green }]}>Outside TradeApp</Text>
-            {!o.outsideSale ? <Btn small label="Change" onPress={() => o.setDraft({ buyer: null, final: null })} /> : null}
+        {outside ? <View style={{ gap: 12, marginTop: 12 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingRight: 8 }}>
+            <Text style={[TYPE.textMd, { flex: 1, minWidth: 0, color: C.green }]}>Outside TradeApp</Text>
+            {!o.outsideSale ? <Btn small label="Change" style={{ flexShrink: 0 }}
+              onPress={() => o.setDraft({ buyer: null, final: null })} /> : null}
           </View>
           {priceField}
           <Text style={[body(600), { color: C.white }]}>Why did you sell outside TradeApp?</Text>

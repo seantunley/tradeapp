@@ -1,5 +1,4 @@
-"""#838: no report opens while the vehicle history is still arriving. The ownership report comes in parts, the owner
-details often last; the reports wait for them, at most 30 minutes after ordering (owner, 11 Dec 2026)."""
+"""Ownership delivery and progress. An available report can open while additional history is pending."""
 from datetime import datetime, timedelta, timezone
 
 from core.cover_view import ownership_report_view, vin_order_view
@@ -57,19 +56,22 @@ def test_a_dealer_sees_completed_report_while_ownership_is_enriched():
     assert ownership_report_view(late)["status"] == "completed"
 
 
-def test_a_vin_ownership_order_is_in_progress_while_its_history_arrives():
+def test_a_standalone_no_record_answer_is_final():
     row = {"id": "o1", "report_type": "kredo_cartrust", "status": "completed", "ordered_at": ago(5),
            "result_data": {"ownership_status": "no_record"}}
     out = vin_order_view(row)
-    assert out["status"] == "pending" and out["result_data"] is None
+    assert out["status"] == "completed" and out["result_data"]["ownership_status"] == "no_record"
+    assert "ownership_stage" not in out
     assert vin_order_view({**row, "ordered_at": ago(31)})["status"] == "completed"
     other = {**row, "report_type": "vin_history"}
     assert vin_order_view(other)["status"] == "completed"  # only the ownership report is held
 
 
-def test_a_dealer_cannot_open_a_vin_ownership_pdf_while_its_history_arrives(monkeypatch):
-    """#839 review: the PDF route holds it like the order view; an admin is not held."""
+def test_a_dealer_can_open_the_delivered_no_record_pdf(monkeypatch):
+    from unittest.mock import AsyncMock
+    from routes import vin_reports
     from test_api_core import auth, run
+    monkeypatch.setattr(vin_reports, "ownership_report_pdf", AsyncMock(return_value=b"%PDF-final"))
 
     async def scenario(api, tokens, db):
         await db.vin_report_orders.insert_one({"id": "vo-hold", "user_id": "ub", "report_type": "kredo_cartrust",
@@ -77,11 +79,9 @@ def test_a_dealer_cannot_open_a_vin_ownership_pdf_while_its_history_arrives(monk
                                                "result_data": {"ownership_status": "no_record"}})
         dealer = await api.get("/api/vin-reports/vo-hold/pdf", headers=auth(tokens["b"]))
         admin = await api.get("/api/vin-reports/vo-hold/pdf", headers=auth(tokens["admin"]))
-        return dealer.status_code, dealer.json().get("detail"), admin.status_code
+        return dealer.content, admin.content
 
-    dealer, detail, admin = run(monkeypatch, scenario)
-    assert dealer == 409 and "still arriving" in detail
-    assert admin != 409
+    assert run(monkeypatch, scenario) == (b"%PDF-final", b"%PDF-final")
 
 
 def test_give_cover_checks_only_whether_the_history_is_still_arriving(monkeypatch):

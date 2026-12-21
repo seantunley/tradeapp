@@ -1,11 +1,12 @@
 /** VIN reports: the checks before an order is sent, the key for one press of Order, and what an order's state means. */
+import { ownershipMessage, type OwnershipSchedule } from "@/src/utils/ownershipSchedule";
 import { SOURCE_NAMES, withoutSource } from "@/src/utils/dataSources";
 import { isVin, typedVin, VIN_RULE } from "@/src/utils/vin";
 import { dayMonthYear, km } from "../format";
 
 export const CARTRUST = "kredo_cartrust";
 
-export type Order = { id: string; make?: string; vin?: string; report_type?: string; report_label?: string; status?: string; ordered_at?: string; error?: string | null };
+export type Order = OwnershipSchedule & { id: string; make?: string; vin?: string; report_type?: string; report_label?: string; status?: string; ordered_at?: string; error?: string | null };
 export type Report = { id: string; label: string; blurb: string };
 
 type Form = { vin: string; make: string; pick: string | null; plate: string; km: string; reports: Report[] };
@@ -58,6 +59,7 @@ export function statusOf(o: Order): { label: string; tone: "green" | "dim" | "re
   if (o.status === "completed") return { label: "Ready", tone: "green" };
   if (o.status === "failed") return { label: "Failed", tone: "red" };
   if (o.status === "expired") return { label: "Expired", tone: "red" };
+  if (o.ownership_stage === "scheduled") return { label: "Scheduled", tone: "dim" };
   return { label: "Processing", tone: "dim" };
 }
 
@@ -77,7 +79,7 @@ export function reportLines(o: { report_type?: string; result_data?: any }): { b
   return { notes: r.notes, blocks: r.blocks.map((b) => ({ title: named(b.title) ? "Details" : b.title, rows: b.rows.filter(([k, v]) => !named(`${k} ${v}`)) })) };
 }
 
-function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Lines[]; notes: string[] } {
+function linesOf(o: OwnershipSchedule & { report_type?: string; result_data?: any }): { blocks: Lines[]; notes: string[] } {
   const d = o.result_data;
   if (!d || typeof d !== "object") return { blocks: [], notes: ["No details came back for this report."] };
   if (o.report_type === "vin_history") {
@@ -97,7 +99,7 @@ function linesOf(o: { report_type?: string; result_data?: any }): { blocks: Line
       not_included: "Ownership history not included in this report.", unknown: "Ownership details aren’t available to display.",
     };
     const populated = d.ownership_status === "populated";
-    const note = populated ? [] : [NOTE[d.ownership_status] ?? NOTE.unknown];
+    const note = populated ? [] : [ownershipMessage(o.ownership_stage ? o : d) ?? NOTE[d.ownership_status] ?? NOTE.unknown];
     // Not populated: only title holders are listed (#1087), with the status note; never owners, a count or a date.
     const timeline: unknown[] = (Array.isArray(sum.timeline) ? sum.timeline : [])
       .filter((e: any) => populated || e?.role === "title_holder");

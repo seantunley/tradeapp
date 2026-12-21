@@ -221,16 +221,13 @@ HISTORY_IN_PROGRESS = ("This report is in progress: the vehicle history is still
 
 def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: Optional[datetime] = None,
                      hold: Any = None) -> bool:
-    """The ownership report is still arriving (#838): ordered, or delivered without owner details, less than
-    HISTORY_WAIT ago. The report arrives in parts, the owners often last. A failed report, one with owners and one
-    ordered longer ago are final: the reports open with what has arrived.
-
-    `hold` (#1114, the report's `hold` record, only a car's report delivered without an ownership section has one):
-    the report stays held while the hold is open, through the 15-minute wait, the re-order and its wait, until the
-    check (routes/cartrust_reorder) closes it, so it never opens and then turns pending again. The original order time
-    stays the 30-minute ceiling either way."""
-    if status not in ("ordering", "pending", "completed") or (status == "completed" and ownership_status == "populated"):
+    """Use the durable service window for new requests and the old cap for legacy records."""
+    if status not in ("ordering", "pending", "completed") or ownership_status == "populated":
         return False
+    if isinstance(hold, dict) and hold.get("deadline_at"):
+        deadline = parse_iso(hold["deadline_at"])
+        return bool(deadline and (now or datetime.now(timezone.utc)) < deadline and
+                    (status != "completed" or hold.get("open")) and ownership_status != "no_record")
     at = ordered_at if isinstance(ordered_at, datetime) else parse_iso(ordered_at if isinstance(ordered_at, str) else None)
     if at is not None and at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
@@ -239,9 +236,29 @@ def history_arriving(status: Any, ordered_at: Any, ownership_status: Any, now: O
     return bool(hold.get("open")) if status == "completed" and isinstance(hold, dict) else True
 
 
+def ownership_progress(report: dict, now: Optional[datetime] = None) -> dict:
+    """Only service times and the stage may leave the internal job record."""
+    hold = report.get("hold") or {}
+    if report.get("ownership_status") == "populated":
+        return {"ownership_stage": "received"} if report.get("ownership_received_at") or hold.get("deadline_at") else {}
+    now = now or datetime.now(timezone.utc)
+    if not hold.get("deadline_at") or not history_arriving(
+            report.get("status"), report.get("ordered_at"), report.get("ownership_status"), now, hold):
+        return {}
+    resumes = parse_iso(hold.get("resumes_at"))
+    result = {"ownership_stage": "processing", "ownership_next_check_at": hold.get("due_at")}
+    if resumes and resumes > now:
+        result.update(ownership_stage="scheduled", ownership_resumes_at=resumes.isoformat())
+    return result
+
+
 def submission_report_arriving(status: Any, ordered_at: Any, ownership_status: Any,
                                now: Optional[datetime] = None, hold: Any = None) -> bool:
     """Vehicle report availability is independent of background ownership enrichment."""
+    resumes = parse_iso(hold.get("resumes_at")) if isinstance(hold, dict) else None
+    if resumes:
+        # An already available partial Trust Report must not lock again at reopening.
+        return False
     return status != "completed" and history_arriving(status, ordered_at, ownership_status, now, hold)
 
 

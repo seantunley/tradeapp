@@ -15,10 +15,11 @@ type Props = {
   held: boolean;
   setHeld: (next: boolean) => void;
   onExit: (target?: Target) => void;
+  onOwnership?: () => void;
 };
 
 /** Keep all API access, permission checks and mutations on the authenticated side of the DOM surface. */
-export function NocWall({ ops, held, setHeld, onExit }: Props) {
+export function NocWall({ ops, held, setHeld, onExit, onOwnership }: Props) {
   const manual = manualMonitoring();
   const [inspectDB, request] = useState(false);
   const [holdingFor, waitFor] = useState<number | null>(null);
@@ -95,6 +96,7 @@ export function NocWall({ ops, held, setHeld, onExit }: Props) {
           setHeld(!pause);
         }}
         onBackups={async () => router.push("/backups")}
+        onOwnership={onOwnership ? async () => onOwnership() : undefined}
         onCheck={async () => diagnose("operations")}
         onRefresh={async () => {
           if (!pause) ops.refresh();
