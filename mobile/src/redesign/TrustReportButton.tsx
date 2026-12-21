@@ -7,14 +7,14 @@ import { TradeAppMark } from "../components/brand/Wordmark";
 import { body, TYPE } from "./fonts";
 import { C, radius } from "./tokens";
 
-export function TrustSeal() {
+export function TrustSeal({ compact = false }: { compact?: boolean }) {
   const id = useId().replace(/[^a-z0-9]/gi, "");
   const metal = `medal-metal-${id}`;
   const enamel = `medal-enamel-${id}`;
   const rim = `url(#${metal})`;
   return (
-    <View style={s.medal} aria-hidden pointerEvents="none">
-      <Svg width={43} height={46} viewBox="0 0 43 46">
+    <View style={compact ? s.smallMedal : s.medal} aria-hidden pointerEvents="none" testID={compact ? "trust-report-seal" : undefined}>
+      <Svg width={compact ? 28 : 43} height={compact ? 30 : 46} viewBox="0 0 43 46">
         <Defs>
           <LinearGradient id={metal} x1="12%" y1="0%" x2="88%" y2="100%">
             <Stop offset="0" stopColor="#FFF3CF" />
@@ -39,8 +39,8 @@ export function TrustSeal() {
         <Circle cx="10.5" cy="19" r="1" fill={C.reportGold} />
         <Circle cx="32.5" cy="19" r="1" fill={C.reportGold} />
       </Svg>
-      <View style={s.medalMark}><TradeAppMark size={15} tone="onDark" /></View>
-      <Text style={s.medalTitle}>TRUST</Text>
+      <View style={compact ? s.smallMark : s.medalMark}><TradeAppMark size={compact ? 12 : 15} tone="onDark" /></View>
+      {!compact && <Text style={s.medalTitle}>TRUST</Text>}
     </View>
   );
 }
@@ -96,6 +96,8 @@ const s = StyleSheet.create({
   title: { ...body(700), fontSize: 16, lineHeight: 20, color: C.white },
   sub: { ...TYPE.textXs, fontSize: 11, lineHeight: 15, color: C.sand },
   medal: { width: 43, height: 46, alignItems: "center" },
+  smallMedal: { width: 28, height: 30 },
+  smallMark: { position: "absolute", top: 6, left: 8 },
   medalMark: { position: "absolute", top: 8, left: 14 },
   medalTitle: { position: "absolute", top: 23, ...body(700), fontSize: 6, lineHeight: 8, letterSpacing: 0.55, color: C.reportGold },
 });

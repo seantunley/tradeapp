@@ -24,6 +24,8 @@ Record per report: origin, version inputs, entitlement/payment condition, permit
 
 
 ## 2. Generation and authorization contracts
+
+Reports opens the existing order list on phones and desktop. Opening a list cannot trigger an order. The Get Cover header still opens the owner’s Trust Report preview, and the seller’s reports visible through Give Cover are read-only. The separate cover certificate still requires eligibility.
 | Report family | Implementation |
 | --- | --- |
 | Valuation | routes/submission_pdfs.py and pdf_valuation; owner snapshot can include pending watermark; original photos |

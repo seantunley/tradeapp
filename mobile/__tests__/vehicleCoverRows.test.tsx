@@ -2,7 +2,7 @@
  *  table's dealer and result cells, and the phone CoverItem), for a sale to a cover, stock, an outside sale, no deal and a legacy cover with
  *  no status; and no cover is marked Highest once the outcome is recorded. */
 import { describe, expect, it, jest } from "@jest/globals";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import React from "react";
 
 jest.mock("@/src/api", () => ({ apiFetch: jest.fn() }));
@@ -44,12 +44,26 @@ describe.each([["desktop", desktop], ["shared phone layout", phone]])("%s cover 
     await show(deal);
     for (const [id, text] of Object.entries(texts)) expect(screen.getByTestId(`cover-result-${id}`).props.children).toBe(text);
     expect(screen.queryByText("Highest")).toBeNull();
+    if (show === phone) {
+      for (const c of covers) expect(screen.getByTestId(`cover-${c.id}`)).not.toHaveStyle({ borderLeftWidth: 4 });
+    }
     expect(screen.queryAllByText("Bought").length).toBe(deal.buyer?.kind === "cover" ? 1 : 0);
   });
 
   it("an open deal marks the highest open cover and shows no result", async () => {
     await show({ done: null });
-    expect(screen.getByText("Highest")).toBeTruthy();
+    if (show === phone) {
+      const best = screen.getByTestId("cover-b");
+      expect(best).toHaveStyle({ borderLeftWidth: 4 });
+      expect(screen.getByTestId("cover-c")).not.toHaveStyle({ borderLeftWidth: 4 });
+      expect(screen.queryByText("Highest")).toBeNull();
+      const button = within(best).getByRole("button");
+      expect(button).toHaveProp("accessibilityHint", "Highest cover");
+      await fireEvent.press(button);
+      expect(within(best).getByText("No contact details supplied")).toBeTruthy();
+    } else {
+      expect(screen.getByText("Highest")).toBeTruthy();
+    }
     expect(screen.queryByTestId("cover-result-a")).toBeNull();
   });
 });

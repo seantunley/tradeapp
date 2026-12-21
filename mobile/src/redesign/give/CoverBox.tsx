@@ -5,7 +5,7 @@
  */
 import React from "react";
 import Lock from "lucide-react-native/icons/lock";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, type TextInput, View } from "react-native";
 
 import { carValues, valueLabel } from "@/src/features/vehicle/tuAnswer";
 import { dayMonth, parseRand, rand } from "../format";
@@ -87,7 +87,8 @@ function CoverDifference({ d }: { d: CarDetail }) {
   );
 }
 
-export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip, app }: {
+export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip, app, amountRef }: {
+  amountRef?: React.Ref<TextInput>;
   d: CarDetail; label: string; onGive: () => void; onDecline?: () => void; compact?: boolean; inline?: boolean; onSkip?: () => void; app?: boolean;
 }) {
   const v = carValues(d.sub); // TransUnion's, or the estimate (its label is the hint's, #704)
@@ -101,7 +102,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
       <View style={s.stepper}>
         <View style={s.inlineField}>
           <Text style={[s.amount, s.currency, detail && s.detailAmount]} pointerEvents="none">R</Text>
-          <Field testID="cover-value" accessibilityLabel="Your cover" value={d.val ? group(d.val) : ""} keyboardType="number-pad" placeholder={app ? "Amount" : undefined}
+          <Field ref={amountRef} testID="cover-value" accessibilityLabel="Your cover" value={d.val ? group(d.val) : ""} keyboardType="number-pad" placeholder={app ? "Amount" : undefined}
             onChangeText={n => d.setVal(parseRand(n))} style={[s.inlineInput, detail && s.detailInput]} />
         </View>
         <Btn small label="−" accessibilityLabel="Take off R 1 000" onPress={() => d.adjust(-1000)} style={[s.adjust, detail && s.detailAdjust, app && s.appAdjust]} textStyle={s.stepSymbol} />
