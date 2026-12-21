@@ -395,6 +395,12 @@ The mobile suite and type check cover them. [copyZxingWasm.test.ts](../../mobile
 
 Dependabot's app group from 21 December 2026 also bumped `@react-native-async-storage/async-storage` to 2.2.1. CI's Expo compatibility check (`npx expo install --check`) refused it, because Expo 57 pins it to exactly 2.2.0. That bump is reverted, so the update brings only `lucide-react-native` 1.94.0, for icons. The mobile suite, type check and web export cover it. Check that the icons on Home, the car pages and the bottom bars still draw after deployment.
 
+## GitHub Actions updates (#1442, #1452)
+
+Dependabot moves four actions to new major versions: `upload-artifact` 7.0.2, `download-artifact` 8.0.2, `setup-python` 7.1.0 and `configure-aws-credentials` 6.3.3. Each stays pinned to a commit, with its version in a comment.
+
+A pull request exercises only part of this. The [documentation workflow](../../.github/workflows/documentation.yml) runs the new `setup-python` and `upload-artifact`. The web build upload, its download by the publish and archive jobs, and the AWS sign-in run only on `main`. After merging a change to these actions, check the jobs listed in [deployment](deployment-and-release.md#actions-used-by-the-deployment-jobs-1442).
+
 ## Vehicle condition checks (#965, #1012, #1033)
 
 Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.
