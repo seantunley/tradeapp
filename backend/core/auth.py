@@ -542,8 +542,8 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
         raise HTTPException(401, SESSION_ENDED)
     read = request.method in ("GET", "HEAD", "OPTIONS") or read_budget.body_read(request.method, request.url.path)
     gallery = None
-    if (request.method == "GET" and request.url.path in ("/api/cover/declined-submissions", "/api/cover/submissions")
-            and "window" in request.query_params):
+    if (request.method == "GET" and "window" in request.query_params
+            and request.url.path in ("/api/cover/declined-submissions", "/api/cover/submissions", "/api/cover/mine")):
         gallery = cover_pages.WindowRead(db, request, authorization, x_dealership_id)
     if request.method == "GET" and request.url.path.endswith("/media"):
         path = re.fullmatch(r"/api/submissions/([^/\x00]+)/media", request.url.path)

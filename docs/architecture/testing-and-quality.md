@@ -560,6 +560,10 @@ The [tile tests](../../backend/tests_docstore/test_pdf_image_tiles.py) cover rot
 
 [Repeated read cases](../../backend/tests_docstore/test_cover_repeat.py) include real family sign-in, mismatched family, changed ownership, offer placement, revoked permission and logout. They also cover long snapshot tokens, plain and tagged JSON, bounded resets and a transaction already holding a connection. For [gallery testing](../../backend/tests_docstore/test_open_car_fast.py), separate tap-to-first-full-image time from both thumbnail appearance and server metadata latency.
 
+## Read isolation checks (#1444)
+
+Keep both cover page files in the serial phase when testing exact reuse counts. Exercise intervening commits deliberately inside those tests. Capacity tests require a live family read on every sequential local poll and reject version disclosure after revocation.
+
 ## Revision history
 
 | Date | Version | Change |

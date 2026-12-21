@@ -54,7 +54,7 @@ function inSast(fn: LocaleFn, v: unknown, locales?: string | string[], options?:
   if (zoneSupported === null) {
     try { new Date(0).toLocaleString("en-ZA", { timeZone: SAST_ZONE }); zoneSupported = true; } catch { zoneSupported = false; }
   }
-  if (zoneSupported && locales && options && typeof Intl !== "undefined" && Intl.DateTimeFormat) {
+  if (zoneSupported && locales && options && typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
     const date = options.day || options.month || options.year || options.weekday;
     const time = options.hour || options.minute || options.second;
     if ((fn === "toLocaleString" && (date || time)) ||

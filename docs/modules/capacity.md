@@ -103,6 +103,8 @@ Shared versions stay stable across minute boundaries. Failed publishes retry wit
 
 The listener starts on the first stream and stops when the last one closes. It subscribes before the initial read. Redis publishes hashed scope keys in the same transaction as the new revisions. Every subscriber checks its current scope and reads authoritative versions. If the listener fails, streams close and visible clients poll until they reconnect. The 25-second snapshot also repairs a missed notification.
 
+The earlier local poll measurement below predates the live family check. Sequential local polls with a family now require exactly one session lookup. A revoked family receives no version.
+
 Warm loopback comparisons with PostgreSQL 16.2 and Redis 6.2.14. Synthetic authenticated requests used the actual handlers in a small ASGI harness with gzip, excluding unrelated middleware, public network and devices. Medians over five runs with 180 cars, 60 per tab, generated 160×120 JPEGs and three parallel list requests. Poll medians use 20 samples. Bytes are encoded response bodies.
 
 | Path | ms | Bytes | SQL reads | Redis MGET |
@@ -173,7 +175,7 @@ Before rollout measure cold and warm p50/p95/p99 at device, edge, API and databa
 
 Each event loop retains at most 128 [live page ranges](../../backend/core/cover_pages.py) with a maximum encoded result of 64 KiB each for up to 15 seconds. Reuse requires the same database handle, database, role, primary start time, timezone and visibility snapshot. Transactions and replicas bypass reuse. A feed deadline, midnight or the dashboard due boundary can end reuse sooner. Even unrelated commits can force fresh selection. Size capacity for cold reads during sustained writes.
 
-Declined shares the same bounded page index. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
+Declined, Saved and Given share the bounded page index. Standing covers can outlive their feed and use the later of the priced archive and relisting deadlines. A pending standing deal has no archive boundary. The dashboard Given preview and full cover history keep their existing readers. A separate per-loop limit of 128 query hints applies for at most 15 seconds each with a 64 KiB combined SQL, arguments and encoded display facts size check. The session query can fetch fresh card rows on a matching snapshot. Writes can force another selection. At most one opted-in read reset overlaps other work per loop. Count the reset in database traffic even when it completes after the HTTP response.
 
 ## Rollback
 

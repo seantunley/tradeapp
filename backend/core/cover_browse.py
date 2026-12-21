@@ -405,7 +405,17 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     """
     # Waiting and Declined are bounded by the live feed. MAX_FEED_DAYS never exceeds
     # ARCHIVE_AFTER_DAYS, so a live car cannot archive before its deadline.
-    indexed = tab in ("waiting", "declined") and MAX_FEED_DAYS <= ARCHIVE_AFTER_DAYS
+    # A saved or given standing cover can survive its feed. Its membership
+    # ends only when the priced deal archives, including any relisting.
+    # Preserve the feed deadline for sorting and the public card.
+    membership_end = "deadline"
+    if tab in ("saved", "given") and not dashboard:
+        membership_end = f"""CASE WHEN standing THEN
+            CASE WHEN doc->>'status' = 'priced' THEN greatest(relisted + duration,
+              coalesce(made, {_date("doc->>'priced_at'")}, now()) + interval '{ARCHIVE_AFTER_DAYS * 24} hours')
+            END ELSE deadline END"""
+    indexed = MAX_FEED_DAYS <= ARCHIVE_AFTER_DAYS and (
+        tab in ("waiting", "declined") or (not dashboard and tab in ("saved", "given")))
     bound = cover_pages.DASHBOARD_BOUNDARY if dashboard else cover_pages.BOUNDARY
     if indexed and not dashboard:
         bound = f"(SELECT {bound} FROM eligible)"
@@ -460,7 +470,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                 {facts}
               FROM live_cars WHERE {live} OFFSET 0
         ), eligible AS MATERIALIZED (
-            SELECT sid, seq, make, province, yr, fresh, created, given_at, skipped_at, deadline,
+            SELECT sid, seq, make, province, yr, fresh, created, given_at, skipped_at, {membership_end} AS deadline,
                    (offered IS NOT NULL AND NOT standing) AS redo, ({points}) AS score, ({bonus or '0'}) AS affinity,
                    ({filters}) AS matches, ({_sort(key)}) AS sort_value
             FROM labels {joins}

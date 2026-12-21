@@ -38,7 +38,8 @@ def test_repeat_declined_and_waiting_read_current_rows(monkeypatch):
             assert response.status_code == 200, response.text
             return response.json()
 
-        for path, expected in [(declined, "sub-b"), (waiting, "other"), (dashboard, "other")]:
+        for path, expected in [(declined, "sub-b"), (waiting, "other"), (dashboard, "other"),
+                               (waiting + "&saved_only=1", "other")]:
             await get(path)  # cold tables can change the snapshot
             first = await get(path)
             hits.clear()
@@ -67,9 +68,37 @@ def test_repeat_declined_and_waiting_read_current_rows(monkeypatch):
         assert (await api.get(declined, headers=auth(tokens["b"]))).status_code == 403
         assert (await api.get(declined, headers={**h, "x-session-family": "another"})).status_code == 409
         # A committed offer changes eligibility even without version publication.
-        await db.cover_offers.insert_one({"agent_user_id": "ua", "submission_id": "sub-b", "status": "active"})
+        await db.cover_offers.insert_one({"agent_user_id": "ua", "submission_id": "sub-b", "status": "active",
+                                          "price_zar": 110000})
         assert (await get(declined))["submissions"] == []
+        given = "/api/cover/mine?window=40"
+        await get(given)
+        first = await get(given)
+        hits.clear()
+        assert await get(given) == first and hits
+        assert first["submissions"][0]["my_cover"]["price_zar"] == 110000
+        assert "110000" not in repr(cover_pages._hints.get())
+        await db.cover_offers.update_one({"agent_user_id": "ua"}, {"$set": {"price_zar": 125000}})
+        assert (await get(given))["submissions"][0]["my_cover"]["price_zar"] == 125000
+        # Given and Saved include an active offer after its feed closes,
+        # until archive. A relisting extends a priced car's life.
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        await db.saved_cars.insert_one({"user_id": "ua", "submission_id": "sub-b", "saved_at": RECENT})
+        saved = waiting + "&saved_only=1"
+        for age, relist, visible in [(20, None, True), (40, None, False), (40, RECENT, True)]:
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {
+                "status": "priced", "feed_days": 14, "cover_relisted_at": relist,
+                "created_at": (now - timedelta(days=age)).isoformat()}})
+            for path in (given, saved):
+                initial = await get(path)
+                repeated = await get(path)
+                assert repeated == initial
+                assert any(row["id"] == "sub-b" for row in repeated["submissions"]) is visible
+        await db.submissions.update_one({"id": "sub-b"}, {"$set": {"deal.done": True}})
+        assert (await get(given))["submissions"] == []
         await db.saved_cars.delete_many({"user_id": "ua"})
+        assert (await get(waiting + "&saved_only=1"))["submissions"] == []
         await db.submissions.update_one({"id": "other"}, {"$set": {"dealership_id": "DA"}})
         page = await get(waiting)
         assert page["submissions"] == [] and page["saved_ids"] == []

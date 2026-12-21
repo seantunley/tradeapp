@@ -592,6 +592,10 @@ Deploy the compatible API before updating clients. Keep both cookie flags coordi
 
 Deploy the calendar-aware API and worker together before checking the Operations editor. The first read uses built-in hours without a settings row. In development, save a closure, confirm a stale edit fails, then restore the previous hours. Check the queue before reverting worker code because older workers may act on pending checks outside service hours. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Cover page checks (#1444)
+
+The CI serial phase runs both cover page reuse files after the parallel workers on each assigned shard. Concurrent transactions on the same cluster can correctly invalidate the visibility stamp even when the writers use unrelated tables. The tests still run once each.
+
 ## Revision history
 
 | Date | Version | Change |

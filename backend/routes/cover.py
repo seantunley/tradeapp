@@ -765,7 +765,7 @@ async def list_cover_submissions(visit: bool = False, worklist: bool = False,
     if queue_only:
         return await cover_queue(current, queue_only=True)
     version = await live_changes.read_version(current)
-    hint = getattr(request.state, "cover_window", None) if request and not visit and not saved_only else None
+    hint = getattr(request.state, "cover_window", None) if request and not visit else None
     read = hint.bind(db, current, version) if hint else None
     reach = None
     learned = {}
@@ -1441,7 +1441,8 @@ def _activity_cards(cars: list) -> dict:
 async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200),
                                  current: dict = Depends(require_pricing_agent), activity: bool = False,
                                  accept: str | None = Header(None), window: WindowSize = None,
-                                 start: WindowStart = 0, browse: BrowseOptions = None, dashboard: bool = False):
+                                 start: WindowStart = 0, browse: BrowseOptions = None, dashboard: bool = False,
+                                 request: Request = None):
     """List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with
     no status) on a car whose deal is still open (core.deals.deal_open: no outcome recorded, not retracted, archived
     or re-submitting). Not the 14-day feed window: a standing cover stays after day 14 (#454). A declined one is back
@@ -1473,7 +1474,12 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     if dashboard and window and not start and not activity and _plain_dashboard(browse):
         return {**await _dashboard_window(current, "given", window), "change_version": version}
     if window:
-        return {**await _window(current, "given", window, start, browse=browse), "change_version": version}
+        hint = getattr(request.state, "cover_window", None) if request else None
+        read = hint.bind(db, current, version) if hint else None
+        result = await _window(current, "given", window, start, browse=browse, read=read,
+                               probe=read.probe if read else None)
+        result["change_version"] = version
+        return _page_response(result) if request else result
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
     my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_text_page()
     truncated = len(my_covers) > GIVEN_CAP

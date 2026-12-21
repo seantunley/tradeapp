@@ -643,7 +643,11 @@ Passkey admission and challenge creation share a transaction. Sign-in combines f
 
 [Give Cover](../../backend/core/cover_browse.py) computes offer and decline membership independently of the vehicle scan. A poor selectivity estimate on JSON filters previously let a nested loop aggregate the same account history for thousands of vehicles. Waiting uses membership sets and Given and Declined use arrays of candidate IDs. Null history keys cannot exclude unrelated cars. Check actual inner loop counts on a busy agent as well as one with no prior offers. The [live page index](../../backend/core/cover_pages.py) checks the statement snapshot and time boundaries before reuse.
 
-For repeat Waiting, totals and Declined reads, the account query can project current card data from the prior set of keys. A page miss discards those rows, even if a later selection happens to return identical IDs. Explicit text casts preserve long visibility tokens. Plain JSON without a possible dollar-prefixed type tag takes the standard decoder. Escaped and literal dollar signs retain the Extended JSON decoder. [Selected read checkouts](../../backend/docstore/__init__.py) can overlap response work with one pool reset per event loop. The driver keeps the connection unavailable until reset completes. Failures, transactions and single-slot pools keep synchronous cleanup.
+For repeat Waiting, totals, Declined, Saved and Given reads, the account query can project current card data from the prior set of keys. A page miss discards those rows, even if a later selection happens to return identical IDs. Explicit text casts preserve long visibility tokens. Plain JSON without a possible dollar-prefixed type tag takes the standard decoder. Escaped and literal dollar signs retain the Extended JSON decoder. [Selected read checkouts](../../backend/docstore/__init__.py) can overlap response work with one pool reset per event loop. The driver keeps the connection unavailable until reset completes. Failures, transactions and single-slot pools keep synchronous cleanup.
+
+## Transaction preparation (#1444)
+
+Startup prepares push_tokens alongside other transaction targets. It was already in the restricted runtime collection list. This changes neither the collection set nor grants.
 
 ## Revision history
 

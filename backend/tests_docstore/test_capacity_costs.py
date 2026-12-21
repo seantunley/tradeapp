@@ -45,7 +45,7 @@ def test_capacity_costs(monkeypatch):
     def watch(method):
         async def measured(conn, sql, *args, **kwargs):
             if sql.lstrip().upper().startswith(("SELECT", "WITH")):
-                reads.append(1)
+                reads.append(sql)
             return await method(conn, sql, *args, **kwargs)
         return measured
 
@@ -99,7 +99,17 @@ def test_capacity_costs(monkeypatch):
             # Authenticate normally to register this exact family for the single-process poll.
             (await api.get("/api/dealer/home-analytics", headers=agent)).raise_for_status()
             local, _, counts = await measure("poll local", ["/api/changes"], samples=20)
-            assert local[0]["version"] and max(counts) == 0
+            # Local polling checks live revocation even for a remembered profile.
+            # Exactly one family lookup, no unrelated reads. A revoked family
+            # cannot obtain the version from the still-cached local profile.
+            assert local[0]["version"] and counts == [1] * 20
+            assert db.session_families._tbl in reads[0]
+            revoked = await signed_in("ub", "b@example.com")
+            (await api.get("/api/dealer/home-analytics", headers=revoked)).raise_for_status()
+            assert (await api.get("/api/changes", headers=revoked)).json()["version"]
+            await db.session_families.update_many({"user_id": "ub"}, {"$set": {"revoked_at": time()}})
+            assert (await api.get("/api/changes", headers=revoked)).json() == {"version": None}
+            owner = await signed_in("ub", "b@example.com")
             monkeypatch.setenv("TRADEAPP_SCALE_REDIS_URL", os.environ["TEST_SCALE_REDIS_URL"])
             client = scale_store.redis_client()
             original = client.mget
