@@ -22,6 +22,10 @@ The preview uses the same vehicle query as the rest of the window. If the first 
 
 The first candidate is chosen after ranking. A phone browser or installed web app can request its thumbnail with the visit. Data saver and reported 2G connections keep the separate mounted reads. A rejected first candidate does not promote another picture into the response. The next visible row requests its own checked thumbnail. Changing the active dealership, session or preferences discards the phone's handoff.
 
+## Returning to a vehicle on the phone (#1439)
+
+Waiting keeps the previous and next pictures ready. A short history of 12 eligible thumbnails lets dealers reverse direction without repeating server checks for the same loaded rows. The phone can prepare a fourth picture during rapid swipes. It never requests another page just to prepare a photo. Older pictures outside this history can require a fresh read. See the [feed limits and invalidation rules](../architecture/frontend-architecture.md#preparing-the-next-give-cover-car-1237).
+
 ## Paging the personalised feed (#1304)
 
 The client requests 40 cards at a time. The server orders redo candidates and applies the user's preferences before selecting IDs, then checks current eligibility and visibility. Additional pages use the returned offset. PostgreSQL filters and sorts the eligible set before paging. The same query returns facet choices, totals and fresh counts. Recommendation badges use the loaded cards. A saved-only read retrieves eligible favourites outside the first pages. The new protocol requests thumbnails separately for mounted cards. The older inline protocol remains available to earlier builds.

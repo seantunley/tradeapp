@@ -11,6 +11,7 @@ import { Hatch } from "../Hatch";
 import { InfoTip } from "../InfoTip";
 import { FEED_TIP } from "../keyTerms";
 import { NavIcon } from "../NavIcon";
+import type { PhotoNetwork } from "../photoPlan";
 import { phone as p, PhoneRow } from "../Phone";
 import { Sheet } from "../Sheet";
 import { C, HOME } from "../tokens";
@@ -37,6 +38,7 @@ type OpenCar = (c: GiveCar, target: Target) => void;
 // Let browsers keep vertical scrolling and pinch zoom while the card handles sideways movement.
 const CARD_GAP = 6;
 const FEED_BOTTOM = 8;
+const QUICK_STEP_MS = 400;
 const TOOLS_HEIGHT = 44;
 const FIGURES_HEIGHT = 100; // Two label lines, amount and card padding.
 const INFO_HEIGHT = TOOLS_HEIGHT + FEED_IDENTITY_HEIGHT + FIGURES_HEIGHT + p.btn.minHeight + 3 * CARD_GAP;
@@ -70,7 +72,8 @@ function Waiting({
   availableHeight,
   noticeHeight,
   previews,
-  ahead,
+  warm,
+  lookAhead,
   g,
   index,
   go,
@@ -80,13 +83,23 @@ function Waiting({
   availableHeight: number;
   noticeHeight: number;
   previews: WeakMap<object, string>;
-  ahead?: GiveCar;
+  warm: boolean;
+  lookAhead: number;
   g: Give;
   index: number;
   go: (i: number) => void;
   open: OpenCar;
 }) {
   const now = useNow();
+  // Browse remounts on a session, dealership or ranking change. A fresh
+  // Waiting snapshot drops the history, while appending pages preserves it.
+  const recent = useMemo(() => g.waitingCars && !g.error ? new Map<object, string>() : undefined, [g.waitingCars, g.error]);
+  const network = Platform.OS === "web" && typeof navigator !== "undefined"
+    ? (navigator as Navigator & { connection?: PhotoNetwork }).connection : undefined;
+  const constrained = network?.saveData || network?.effectiveType === "slow-2g" || network?.effectiveType === "2g";
+  const fast = !constrained && (!network?.effectiveType || network.effectiveType === "4g") && (network?.downlink ?? 3) >= 3;
+  const offsets = warm ? [0, 1, -1] : [0];
+  if (warm && lookAhead && fast) offsets.push(2 * lookAhead);
   // Only the viewport and list-level notices affect the frame, never the
   // current car. Allow a little more room for Load more on shorter phones.
   const photoLimit = availableHeight
@@ -118,16 +131,19 @@ function Waiting({
             accessibilityLabel={"View " + carTitle(car)}
             onPress={() => open(car, "details")}
           >
-            {/* The warmed next image becomes current by key, without another thumbnail request. */}
-            {[car, ahead].map(item => item ? (
-              <CoverPicture key={item.id} car={item} previews={previews}>{uri => {
-                if (item.id === car.id) return uri ? <Image source={{ uri }} fadeDuration={0}
+            {/* Keep the same image mounted across reversals. Stay inside loaded pages. */}
+            {offsets.map(offset => {
+              const item = g.res[index + offset];
+              if (!item || (offset && constrained && !item.thumbnail && !recent?.has(item))) return null;
+              return <CoverPicture key={item.id} car={item} previews={previews} recent={recent} current={!offset}>{uri => {
+                if (!offset) return uri ? <Image source={{ uri }} fadeDuration={0}
                   style={StyleSheet.absoluteFill} resizeMode="cover" testID="feed-photo" /> : <Hatch />;
                 const nextPhoto = inlineThumbnail({ ...item, thumbnail: uri });
                 return nextPhoto ? <Image source={{ uri: nextPhoto }} fadeDuration={0} aria-hidden
-                  style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover" testID="next-feed-photo" /> : null;
-              }}</CoverPicture>
-            ) : null)}
+                  style={[StyleSheet.absoluteFill, { opacity: 0 }]} resizeMode="cover"
+                  testID={offset === 1 ? "next-feed-photo" : offset === -1 ? "previous-feed-photo" : "later-feed-photo"} /> : null;
+              }}</CoverPicture>;
+            })}
           </Pressable>
           <View pointerEvents="box-none" style={[p.row, s.deadline]}>
             <View pointerEvents="none" style={[p.row, { gap: 6 }]}>
@@ -220,7 +236,9 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const [noticeHeight, setNoticeHeight] = useState(0);
   const [filters, setFilters] = useState(false);
   const focused = useIsFocused();
-  const [selected, pick] = useState<{ id: string; index: number } | null>(null);
+  const [selected, pick] = useState<{
+    id: string; index: number; step?: number; movedAt?: number; lookAhead?: number;
+  } | null>(null);
   // Browse remounts on session, dealership or ranking changes. A refreshed row
   // with the same ID must still earn a new picture.
   const [previews] = useState(() => new WeakMap<object, string>());
@@ -240,17 +258,18 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
   const now = useNow();
   const waiting = !g.savedOnly && g.tab === "waiting";
   const ids = useMemo(() => g.res.map((c) => c.id), [g.res]);
-  const found = selected ? ids.indexOf(selected.id) : -1;
+  const found = selected ? (ids[selected.index] === selected.id ? selected.index : ids.indexOf(selected.id)) : -1;
   // Follow a moved listing by ID. If it leaves Waiting, keep its position or the new last card.
   const index = found >= 0 ? found : Math.max(0, Math.min(selected?.index ?? 0, ids.length - 1));
   const current = g.res[index];
   // A refresh can insert a new first car while a dealer is still reading this one.
   if (waiting && current && (current.id !== selected?.id || index !== selected?.index)) pick({ id: current.id, index });
+  const { remote, more, loadMore } = g;
   const go = useCallback(
     (i: number) => {
-      if (i === ids.length && g.remote && g.more) {
+      if (i === ids.length && remote && more) {
         // A changed tab, filter, visit or dealership cancels the read before it returns a next car.
-        void g.loadMore().then(car => {
+        void loadMore().then(car => {
           if (car) {
             pick({ id: car.id, index: i });
             scroll.current?.scrollTo({ y: 0, animated: false });
@@ -259,10 +278,16 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
         return;
       }
       if (!ids[i]) return;
-      pick({ id: ids[i], index: i });
+      // Only spend a second speculative thumbnail on sustained fast swipes.
+      const movedAt = Date.now();
+      pick(prev => {
+        const step = i - (prev?.index ?? 0);
+        const quick = Math.abs(step) === 1 && prev?.step === step && movedAt - (prev.movedAt ?? 0) < QUICK_STEP_MS;
+        return { id: ids[i], index: i, step, movedAt, lookAhead: quick ? step : 0 };
+      });
       scroll.current?.scrollTo({ y: 0, animated: false });
     },
-    [ids, g.remote, g.more, g.loadMore],
+    [ids, remote, more, loadMore],
   );
   const open: OpenCar = (c, target) => {
     pick({ id: c.id, index: ids.indexOf(c.id) });
@@ -371,7 +396,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             {notice}
           </View>
           {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} g={g} index={index} go={go} open={open}
-            ahead={focused && !detail && !filters && !g.error ? g.res[index + 1] : undefined} /> : empty}
+            warm={focused && !detail && !filters && !g.error} lookAhead={selected?.lookAhead ?? 0} /> : empty}
           {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
           {g.on || g.saved.rows.length ? (
