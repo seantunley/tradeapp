@@ -21,7 +21,7 @@ annotated-types==0.7.0
     # via
     #   -r requirements.txt
     #   pydantic
-anthropic==2.20.0
+anthropic==2.22.0
     # via -r requirements.txt
 anyio==4.14.2
     # via
@@ -39,10 +39,6 @@ asn1crypto==1.5.1
     #   oscrypto
     #   pyhanko
     #   pyhanko-certvalidator
-async-timeout==5.0.1
-    # via
-    #   -r requirements.txt
-    #   redis
 asyncpg==0.32.0
     # via -r requirements.txt
 attrs==26.1.0
@@ -51,7 +47,7 @@ attrs==26.1.0
     #   aiohttp
 bcrypt==5.1.0
     # via -r requirements.txt
-botocore==1.44.23
+botocore==1.45.3
     # via -r requirements.txt
 cbor2==6.3.0
     # via
@@ -109,18 +105,18 @@ et-xmlfile==2.0.0
     #   openpyxl
 execnet==2.1.2
     # via pytest-xdist
-fastapi==0.167.0
+fastapi==0.168.3
     # via -r requirements.txt
 frozenlist==1.8.0
     # via
     #   -r requirements.txt
     #   aiohttp
     #   aiosignal
-google-auth==2.56.0
+google-auth[requests]==2.56.0
     # via
     #   -r requirements.txt
     #   google-genai
-google-genai==3.9.0
+google-genai==3.11.1
     # via -r requirements.txt
 greenlet==3.5.4
     # via
@@ -138,7 +134,7 @@ hpack==4.2.0
     # via
     #   -r requirements.txt
     #   h2
-http-ece==1.2.2
+http-ece==1.2.3
     # via -r requirements.txt
 httpcore==1.0.9
     # via
@@ -189,7 +185,7 @@ multidict==7.2.1
     #   -r requirements.txt
     #   aiohttp
     #   yarl
-openai==3.66.0
+openai==3.73.0
     # via -r requirements.txt
 openpyxl==3.1.5
     # via -r requirements.txt
@@ -218,7 +214,9 @@ pillow==13.0.0
 playwright==1.66.0
     # via -r requirements.txt
 pluggy==1.7.0
-    # via pytest
+    # via
+    #   pytest
+    #   pytest-xdist
 propcache==0.5.4
     # via
     #   -r requirements.txt
@@ -275,7 +273,7 @@ pytest==9.2.0
     # via
     #   -r requirements-dev.in
     #   pytest-xdist
-pytest-xdist==3.8.0
+pytest-xdist==3.9.0
     # via -r requirements-dev.in
 python-dateutil==2.9.0.post0
     # via
@@ -283,7 +281,7 @@ python-dateutil==2.9.0.post0
     #   botocore
 python-dotenv==1.2.4
     # via -r requirements.txt
-python-multipart==0.0.34
+python-multipart==0.0.36
     # via -r requirements.txt
 redis==7.4.0
     # via -r requirements.txt
@@ -322,19 +320,13 @@ truststore==0.10.5
 typing-extensions==4.16.0
     # via
     #   -r requirements.txt
-    #   aiohttp
-    #   aiosignal
     #   anthropic
-    #   anyio
     #   fastapi
     #   google-genai
-    #   httpx2
     #   openai
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
-    #   pyopenssl
-    #   starlette
     #   typing-inspection
 typing-inspection==0.4.5
     # via
@@ -349,12 +341,12 @@ uritools==7.0.2
     # via
     #   -r requirements.txt
     #   pyhanko-certvalidator
-urllib3==2.8.0
+urllib3==2.8.1
     # via
     #   -r requirements.txt
     #   botocore
     #   requests
-uvicorn==0.56.0
+uvicorn==0.58.0
     # via -r requirements.txt
 webauthn==3.0.1
     # via -r requirements.txt
