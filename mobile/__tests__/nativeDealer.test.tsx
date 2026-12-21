@@ -498,6 +498,92 @@ it("reuses exactly one inline Waiting image on Next without requesting detail or
   expect(mockFetch.mock.calls.map(([path]) => path)).toEqual(["/api/cover/saved-searches"]);
 });
 
+function waitingThumbnails(count: number) {
+  const reads: string[] = [];
+  const waiting = Array.from({ length: count }, (_, i) => ({ ...demo("v" + i), thumbnail_pending: true }));
+  mockCars.lists.waiting = waiting;
+  mockFetch.mockImplementation(async path => {
+    if (!path.startsWith("/api/cover/thumbnails?")) return {};
+    const ids = new URLSearchParams(path.split("?")[1]).getAll("ids");
+    reads.push(...ids);
+    return { submissions: ids.map(id => ({ id, thumbnail: "data:image/jpeg;base64," + id })) };
+  });
+  return { waiting, reads };
+}
+
+it("reverses through recent Waiting photos without a read and bounds the window on long feeds", async () => {
+  const { waiting, reads } = waitingThumbnails(40);
+  mockCars.windows.waiting = { submissions: waiting, total: 20000, unfiltered_total: 20000, next_start: 40 };
+  mockCars.lastVisit = null;
+  const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now());
+  try {
+    await render(<Feed />);
+    expect(reads).toEqual(["v0", "v1"]);
+    for (let i = 1; i <= 7; i++) await press("cover-next");
+    expect(reads).toEqual(waiting.slice(0, 10).map(c => c.id));
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByTestId("later-feed-photo", hidden).props.source.uri).toContain("v9");
+    for (let i = 6; i >= 0; i--) {
+      const previous = screen.getByTestId("previous-feed-photo", hidden);
+      await press("cover-prev");
+      expect(screen.getByTestId("feed-photo") === previous).toBe(true);
+      expect(previous.props.source.uri).toBe("data:image/jpeg;base64,v" + i);
+    }
+    expect(reads).toHaveLength(10);
+    for (let i = 1; i <= 20; i++) await press("cover-next");
+    expect(reads).toEqual(waiting.slice(0, 23).map(c => c.id));
+    for (let i = 19; i >= 0; i--) await press("cover-prev");
+    expect(reads.filter(id => id === "v0")).toHaveLength(2);
+    expect(reads.filter(id => id === "v19")).toHaveLength(1);
+    expect(mockFetch.mock.calls.some(([path]) => path.includes("start=40"))).toBe(false);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("spends no speculative reads on data saver and still returns to the previous picture", async () => {
+  const os = Platform.OS;
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  try {
+    Platform.OS = "web";
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { connection: { saveData: true } } });
+    const { reads } = waitingThumbnails(8);
+    await render(<Feed />);
+    expect(reads).toEqual(["v0"]);
+    await press("cover-next");
+    await press("cover-next");
+    await press("cover-prev");
+    await press("cover-prev");
+    expect(screen.getByTestId("feed-photo").props.source.uri).toContain("v0");
+    expect(reads).toEqual(["v0", "v1", "v2"]);
+  } finally {
+    Platform.OS = os;
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else Reflect.deleteProperty(globalThis, "navigator");
+  }
+});
+
+it("does not carry a remembered photo into a changed row, dealer or session", async () => {
+  const { waiting } = waitingThumbnails(5);
+  const page = await render(<Feed />);
+  const current = () => screen.getByTestId("feed-photo").props.source.uri;
+  expect(current()).toContain("v0");
+  const replace = (value: string) => mockFetch.mockImplementation(async () => ({
+    submissions: [{ id: "v0", thumbnail: "data:image/png;base64," + value }],
+  }));
+  replace("updated");
+  mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: waiting.map(c => ({ ...c })) } };
+  await page.rerender(<Feed />);
+  expect(current()).toContain("updated");
+  replace("other");
+  mockDealer = "B";
+  await page.rerender(<Feed />);
+  expect(current()).toContain("other");
+  replace("signedin");
+  await act(async () => { bumpAuthGeneration(); });
+  expect(current()).toContain("signedin");
+});
+
 it("defers preparation and cancels it if Next is tapped before idle", async () => {
   const request = globalThis.requestIdleCallback;
   const cancel = globalThis.cancelIdleCallback;

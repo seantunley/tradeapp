@@ -742,7 +742,11 @@ The [thumbnail reader](../../mobile/src/redesign/submissions/listThumbnails.ts) 
 
 The list thumbnail is independent of originals and display copies in private R2. If [#148](https://github.com/seantunley/tradeapp/issues/148) moves thumbnails to links, revisit both preview paths before changing the feed. Remote links currently wait for selection to avoid speculative requests and access grants.
 
-[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps one inline image ready in Waiting. Once [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) opens successfully, the detail pager prepares the next vehicle from its original sequence of IDs. Both rows must still be in the current feed. [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) renders only the selected list fields off-screen, with no accessible controls or detail read. Next reuses that opening by step and vehicle ID. Returning to a previous vehicle creates a fresh opening.
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) keeps the current Waiting photo and its neighbours mounted by vehicle ID. Two consecutive steps in the same direction under 400 ms apart can warm one more image on a fast or unclassified connection. Data saver and 2G skip speculative reads. A hidden feed, filter sheet, open detail or feed error stops warming. No preview triggers pagination.
+
+[CoverPicture](../../mobile/src/redesign/give/CoverPicture.tsx) reuses completed lazy thumbnails only for the same row object in this Waiting snapshot. The phone retains up to 12 inline photos of at most 256 KiB each in this history. This bounds the encoded payload at 3 MiB, separate from decoded image surfaces and the shared list reader above. The history drops the least recently used entry first. Session, dealership and preference changes remount the feed. A replacement row with the same ID must obtain its own thumbnail. The existing batch reader still limits work to two concurrent requests of up to 12 IDs each.
+
+Once [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) opens successfully, the detail pager prepares the next vehicle from its original sequence of IDs. Both rows must still be in the current feed. [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) renders only the selected list fields off-screen, with no accessible controls or detail read. Next reuses that opening by step and vehicle ID. Returning to a previous vehicle creates a fresh opening.
 
 ```mermaid
 flowchart TD

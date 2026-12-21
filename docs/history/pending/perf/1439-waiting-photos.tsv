@@ -1,0 +1,2 @@
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Bound phone Waiting photo history and prepare nearby photos in both directions (#1439). |
+docs/modules/cover-picks.md	| 2026-12-21 | {version} | Describe phone photo reuse on reverse swipes and the limit on speculative reads (#1439). |
