@@ -587,6 +587,10 @@ A security operator requesting endpoint timings with `market_timings=true` recei
 
 With local reads configured, security operators receive `capacity.market_index.active` and `instance_counts` when requesting market timings. Counts reset per process. Compare hit, older, expired, miss and read error counters on the same instance over the same interval. Inspect worker logs for failed writes and compare the source queue before expanding capacity.
 
+## Read and display performance (#1444)
+
+Operations reuses number formatters by precision. Costs keeps separate US formatting. The security wall reuses a day formatter and the billing register sorts once per snapshot and selected order. The operator picker limits its email-ordered query to 50 matches.
+
 ## Revision history
 
 | Date | Version | Change |

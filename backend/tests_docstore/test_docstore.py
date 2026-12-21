@@ -133,6 +133,38 @@ def test_sort_skip_limit_and_cursor_iteration():
     run(t)
 
 
+def test_small_pages_bound_transfer_and_refill_after_recheck(monkeypatch):
+    async def t(db):
+        await db.s.insert_many([{"id": str(i), "rank": i, "parts": [{"x": i, "secret": "omit"}]}
+                                for i in range(240)])
+        fetch = docstore._MeasuredConnection.fetch
+        counts = []
+
+        async def measured(conn, sql, *args, **kwargs):
+            rows = await fetch(conn, sql, *args, **kwargs)
+            if "ORDER BY" in sql and "LIMIT" in sql:
+                counts.append(len(rows))
+            return rows
+
+        monkeypatch.setattr(docstore._MeasuredConnection, "fetch", measured)
+        fields = {"_id": 0, "id": 1, "parts.x": 1}
+        for ordered in (False, True):
+            def page():
+                cursor = db.s.find({}, fields).skip(1).limit(2)
+                return cursor.sort("rank", 1) if ordered else cursor
+
+            counts.clear()
+            assert await page().to_list(None) == [{"id": str(i), "parts": [{"x": i}]} for i in (1, 2)]
+            assert counts == [3]
+            # Simulate SQL candidates that fail the lossless Python recheck.
+            with monkeypatch.context() as patch:
+                patch.setattr(docstore, "_match", lambda doc, _: int(doc["id"]) >= 204)
+                counts.clear()
+                assert await page().to_list(None) == [{"id": str(i), "parts": [{"x": i}]} for i in (205, 206)]
+                assert counts == [3, 200, 37]
+    run(t)
+
+
 def test_distinct_and_the_codebases_aggregations():
     async def t(db):
         await db.vehicle_specs.insert_many([

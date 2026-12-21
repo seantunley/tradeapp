@@ -172,7 +172,7 @@ async def admin_get_dealership(dealership_id: str, current: dict = Depends(requi
     users = await db.users.find(
         {"dealership_id": dealership_id},
         _USER_VIEW,
-    ).sort("created_at", 1).to_list(200)
+    ).sort("created_at", 1).limit(200).to_text_page()
     for u in users:
         u["active"] = u.get("active", True)
     d["users"] = users

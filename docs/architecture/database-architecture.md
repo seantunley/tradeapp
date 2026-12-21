@@ -611,6 +611,10 @@ The SQL builder still receives the original filter. Each result batch reuses a p
 
 `market_snapshots` uses the digest of source, case-normalised make and model, year bounds, fuel and gearbox as its string primary key. Reads group up to 16 distinct keys per event-loop turn via the existing `_id` index. The worker locks that digest in a transaction, compares observation time and discards late writes. `observed_at` has the standard query index for bounded retention sweeps.
 
+## Read and display performance (#1444)
+
+Limited cursors request the needed rows including skip and lookahead. SQL candidates still pass the Python filter. A shortfall widens the next read from the last sequence or sorted offset. A nonempty filter with no insertion-order SQL predicate starts wide. Projection trees are built once per page. Sparse matches can cost another round trip.
+
 ## Revision history
 
 | Date | Version | Change |

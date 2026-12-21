@@ -327,15 +327,11 @@ export const colors: Record<string, string> = {
 };
 export const day = 86400;
 export const sastDay = (t: number) => Math.floor((t + 7200) / day);
+const dayOptions = { day: "2-digit", month: "short", timeZone: "UTC" } as const;
+const dayFormat = new Intl.DateTimeFormat("en-GB", dayOptions);
+const timeFormat = new Intl.DateTimeFormat("en-GB", { ...dayOptions, hour: "2-digit", minute: "2-digit" });
 export const when = (t?: number, time = true) =>
-  t
-    ? new Date((t + 7200) * 1000).toLocaleString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        ...(time ? { hour: "2-digit", minute: "2-digit" } : {}),
-        timeZone: "UTC",
-      })
-    : "—";
+  t ? (time ? timeFormat : dayFormat).format(new Date((t + 7200) * 1000)) : "—";
 export function age(t: number | undefined, now: number) {
   if (!t) return "No reading";
   const minutes = Math.max(0, Math.floor((now - t) / 60));

@@ -151,12 +151,8 @@ export function number(n?: number | null) {
 export function clock(at: number, seconds = true) {
   return new Date((at + 7200) * 1000).toISOString().slice(11, seconds ? 19 : 16);
 }
-export const dateLabel = (s: number) =>
-  new Date((s + 7200) * 1000).toLocaleDateString("en-ZA", {
-    timeZone: "UTC",
-    day: "2-digit",
-    month: "short",
-  });
+const dayFormat = new Intl.DateTimeFormat("en-ZA", { timeZone: "UTC", day: "2-digit", month: "short" });
+export const dateLabel = (s: number) => dayFormat.format(new Date((s + 7200) * 1000));
 export const sourceStatus = (ds: Dataset, k: EdgeFeed) => ds.edge[k]?.status ?? ds.edge.status;
 export const usable = (ds: Dataset, k: EdgeFeed) => ["limited", "sampled"].includes(sourceStatus(ds, k));
 export function edgeTotal(ds: Dataset, feed: EdgeFeed, keys?: string[]) {

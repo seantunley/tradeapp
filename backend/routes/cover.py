@@ -455,7 +455,7 @@ async def list_declined_cover_submissions(
     declines = await db.cover_declines.find(
         {"agent_user_id": current["id"]},
         {"_id": 0, "submission_id": 1, "declined_at": 1},
-    ).sort("declined_at", -1).limit(DECLINED_CAP + 1).to_list(DECLINED_CAP + 1)
+    ).sort("declined_at", -1).limit(DECLINED_CAP + 1).to_text_page()
     truncated = len(declines) > DECLINED_CAP
     declines = declines[:DECLINED_CAP]
     if not declines:
@@ -664,14 +664,14 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
                                                scope=my_dealerships, version=version)
     else:
         cursor = db.submissions.find(query, fields).sort(order)
-        subs = await cursor.limit(WAITING_CAP + 1).to_list(WAITING_CAP + 1)
+        subs = await cursor.limit(WAITING_CAP + 1).to_text_page()
     truncated = len(subs) > WAITING_CAP  # more live cars than this list's read window
     subs = subs[:WAITING_CAP]
     # Cars whose owner declined this agent's cover come first (#460), so they are read on their own: the newest
     # WAITING_CAP cars never push one out (#464 review). ponytail: an agent's WAITING_CAP newest declined covers.
     redo_ids = [c["submission_id"] for c in await db.cover_offers.find(
         {"agent_user_id": current["id"], "status": {"$in": ["declined", "cancelled"]}}, {"_id": 0, "submission_id": 1}).sort(
-        "updated_at", -1).limit(WAITING_CAP).to_list(WAITING_CAP) if c.get("submission_id")]
+        "updated_at", -1).limit(WAITING_CAP).to_text_page() if c.get("submission_id")]
     seen = {s["id"] for s in subs}
     if set(redo_ids) - seen:
         subs += await db.submissions.find(
@@ -1274,7 +1274,7 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     if window:
         return {**await _window(current, "given", window, start, browse=browse), "change_version": version}
     mine["status"] = {"$in": ["active", None]}  # None: a cover from before statuses
-    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_list(GIVEN_CAP + 1)
+    my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_text_page()
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
     given = await _given_rows(my_covers, standing_only=True)

@@ -50,9 +50,12 @@ from core import ops_telemetry
 
 from .aggregation import _aggregate
 from .query import NUL_ROWS, _for_recheck, _match, _pushable_scalar, _Where, not_string, plain_field, string_key
-from .updates import _apply_update, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
+from .updates import _apply_update, _project_many, _norm_sort, _proj_tree, _project, _sorted, _upsert_seed
 from .values import _dump, _eq, _is_num, _jsonb_text, _key, _load, _Unsupported, _values
-from .values import _LOAD, _MISSING, _STORE  # noqa: F401  (part of the module's API)
+from . import values as _codec
+
+# Keep the existing module exports for callers that use the BSON options and sentinel.
+_LOAD, _MISSING, _STORE = _codec._LOAD, _codec._MISSING, _codec._STORE
 
 
 # ----------------------------------------------------------------------------- connection
@@ -748,24 +751,24 @@ class Cursor:
         if len(rows) == self._limit and len(docs) < len(rows):
             return await self.to_list(None)
         self._buf = deque()
-        return [_project(d, self._proj) for d in docs]
+        return _project_many(docs, self._proj)
 
     async def _docs(self) -> list:
         if self._limit and not self._sort:
             # Only the first skip+limit matches are needed: read in insertion-order batches and stop early.
             docs = (await self._c._first_matches(self._flt, self._skip + self._limit, self._proj))[self._skip:]
-            return [_project(d, self._proj) for d in docs]
+            return _project_many(docs, self._proj)
         if self._limit:
             docs = await self._c._sorted_matches(self._flt, self._sort, self._skip + self._limit, self._proj)
             if docs is not None:
-                return [_project(d, self._proj) for d in docs[self._skip:]]
+                return _project_many(docs[self._skip:], self._proj)
         docs = [d for _, d in await self._c._select(self._flt, proj=self._proj, sort=self._sort)]
         if self._sort:
             docs = _sorted(docs, self._sort)
         docs = docs[self._skip:]
         if self._limit:
             docs = docs[: self._limit]
-        return [_project(d, self._proj) for d in docs]
+        return _project_many(docs, self._proj)
 
     async def _run(self) -> deque:
         if self._buf is None:
@@ -1020,23 +1023,29 @@ class Collection:
         col = _read_col(proj, flt, None, w.args, self._flags_tbl)
         flt = _for_recheck(flt)
         n = len(w.args)
-        batch = max(need * 2, 200)
+        # Most pages pass the recheck. Only widen the read after a rejected
+        # candidate, or immediately if SQL could not narrow a nonempty filter.
+        refill = max(need * 2, 200)
+        batch = refill if flt and not where else need
         sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
-               + f" ORDER BY seq LIMIT {batch}")
+               + f" ORDER BY seq LIMIT ${n + 2}")
         out: list[dict] = []
         last = 0
         pool = await self._conn_pool()
         async with _acquire(pool) as c:
             while len(out) < need:
-                rows = await c.fetch(sql, *w.args, last)
+                rows = await c.fetch(sql, *w.args, last, batch)
                 for r in rows:
                     d = _load(r["raw"])
                     if _match(d, flt):
                         out.append(d)
+                        if len(out) == need:
+                            return out
                 if len(rows) < batch:
                     break
                 last = rows[-1]["seq"]
-        return out[:need]
+                batch = refill
+        return out
 
     async def _sorted_matches(self, flt, spec, need: int, proj=None) -> list[dict] | None:
         """The first `need` matches in `spec` order, sorted by Postgres. Mongo's order is reproduced for sort
@@ -1081,11 +1090,10 @@ class Collection:
     async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None,
                            tbl: Optional[str] = None) -> list[dict]:
         """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
-        # A window of 500 cars and a lookahead row used to transfer up to 1,002 thumbnails.
-        # Keep a smaller first batch for media pages. An inexact SQL filter can still need
-        # later rows, so keep the ordered, lossless recheck and advance by rows examined.
+        # Fetch one page first. Keep the existing larger refill for sparse
+        # matches, and the smaller media refill to bound thumbnail transfer.
         media = isinstance(proj, dict) and proj.get("thumbnail") == 1
-        batch = max(need, 32) if media else max(need * 2, 200)
+        batch = int(need)
         args = list(args)
         col = _read_col(proj, flt, spec, args, tbl)
         flt = _for_recheck(flt)
@@ -1094,7 +1102,12 @@ class Collection:
         while len(out) < need:
             sql = f"SELECT {col} {base} ORDER BY {order}, seq LIMIT {batch} OFFSET ${len(args) + 1}"
             rows = await c.fetch(sql, *args, offset)
-            out += [d for d in (_load(r["raw"]) for r in rows) if _match(d, flt)]
+            for row in rows:
+                d = _load(row["raw"])
+                if _match(d, flt):
+                    out.append(d)
+                    if len(out) == need:
+                        return out
             if len(rows) < batch:
                 break
             offset += batch
@@ -1102,7 +1115,9 @@ class Collection:
                 # Refill a shortfall without fetching another whole page. If many candidates
                 # fail the lossless check, retain a substantial batch instead of walking by ones.
                 batch = max(need - len(out), min(need, 64), 32)
-        return out[:need]
+            else:
+                batch = max(need * 2, 200)
+        return out
 
     # ---- reads
 

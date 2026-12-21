@@ -1032,6 +1032,10 @@ Give Cover accepts `window` from 1 through 60 and nonnegative `start`. For paged
 
 A signed-in comparison can return `local_observation` and `older_observation` with the original `fetched_at` timestamp. A local hit still runs private matching. Missing results use shared dispatch. A failed database read can only consult existing shared status. Status polling never initiates a new request. An operator may inspect process counts and the active index state through endpoint timings.
 
+## Read and display performance (#1444)
+
+Admin queue counts, first-page evaluations and selected cover lists use a single ordered text query for ordinary dates and IDs. The cursor falls back to the general sorter for unusual types, offset pages or incomplete candidate checks. Existing scope filters and response shapes still apply.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -213,6 +213,10 @@ The [wall evidence](../../mobile/src/features/operations/securityWall/evidence.t
 
 The timeline distinguishes the first signal, latest scan pass and last confirmed independent audit comparison. Opening details reads the existing snapshot. The manual result reflects the serving instance. Check recipient eligibility and delivery separately and confirm the next pass clears outstanding work. Existing audit and finding permissions govern response actions. Replay remains historical and cannot run live checks.
 
+## Read and display performance (#1444)
+
+Day labels reuse one UTC formatter after applying the SAST offset. The restricted-user list now limits its ID-ordered database read to the display cap. Full counts remain independent of the visible page.
+
 ## Revision history
 
 | Date | Version | Change |

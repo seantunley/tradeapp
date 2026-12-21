@@ -56,7 +56,7 @@ async def remediation(response: Response, current: dict = Depends(require_admin)
     operators = await db.users.find(
         {"role": "admin", "security_operator": True, "security_locked_at": {"$in": [None, ""]},
          "deleted_at": {"$in": [None, ""]}, "archived_at": {"$in": [None, ""]}},
-        {"_id": 0, "id": 1, "email": 1, "name": 1}).sort("email", 1).to_list(50)
+        {"_id": 0, "id": 1, "email": 1, "name": 1}).sort("email", 1).limit(50).to_text_page()
     return {
         "switches": [{"name": name, "label": info["label"], "effect": info["effect"], "setting": info["setting"],
                       "engaged": name in engaged, **engaged.get(name, {})} for name, info in kill_switches.SWITCHES.items()],

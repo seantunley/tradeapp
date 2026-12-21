@@ -492,6 +492,10 @@ In shared mode the database confirms the session family on each protected read. 
 
 The [client](../../mobile/src/api.ts) and [session middleware](../../backend/core/auth.py) recognise the exact POST paths `/api/vehicle-page`, `/api/recon/estimate` and `/api/recon/status` as reads for write tracking and acting scope. A manager browsing all dealerships keeps that scope when a specific record was open. The [handler](../../backend/routes/submissions.py) requires a dealer session, resolves visible dealerships on the server and reuses the personal fallback for legacy records. Neither scope nor IDs come from the request body. Search terms remain in the body, outside URL and query logs. The read uses bound parameters, an allowlisted sort and the regular generation checks. Both local and shared limits charge each page against the account’s list budget. The older GET routes retain their previous contracts.
 
+## Read and display performance (#1444)
+
+Restricted users are read in ID order through a bounded text cursor. The restricted and locked totals are still counted separately over their full predicates. Display caps do not affect enforcement.
+
 ## Revision history
 
 | Date | Version | Change |

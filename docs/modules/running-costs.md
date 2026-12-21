@@ -68,6 +68,10 @@ The Vercel row, its billing reader, the build chart and the build-savings pane a
 
 The inspection sideband records the provider's terminal duration in the encrypted monthly book as `inspection_live`. Confirmed total seconds and, if available, active and standby seconds remain separate from tokens; absent or invalid final usage increments the missing count. Total-only reports are classified as unclassified duration. The inspector and CSV expose these counters. The [GPT-Live-1.2 model rate](https://developers.openai.com/api/docs/models/gpt-live-1.2), checked 18 December 2026, is USD 0.05/min active audio and 0.02/min standby. Total-only reports use the active rate as a conservative estimate. Missing final usage is not priced. The production forecast keeps voice pricing separate from the selected text model. Video is disabled in this integration; the distinct video rate is not used. No per-vehicle identifiers are stored in this book. No live provider or UI verification has been completed for this change.
 
+## Read and display performance (#1444)
+
+Cost labels reuse one number formatter per precision. Small positive dollar amounts retain six decimals below one cent and other amounts retain two. Formatting happens after cost calculation.
+
 ## Revision history
 
 | Date | Version | Change |

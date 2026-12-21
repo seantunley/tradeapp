@@ -168,3 +168,7 @@ Give Cover filters, sorting and saved searches use the shared mint selected and 
 ### Private TradeApp Cover Certificate (#1379)
 
 The Give Cover detail returns `can_download_certificate` from the server using the current cover record. A stored Trust Report badge is not an authorisation to download. The report shortcut opens the VIN list rather than auto-downloading a certificate.
+
+## Read and display performance (#1444)
+
+The ordinary Waiting list, redo candidates, declined covers and given covers use bounded text pages on string timestamps. The custom ranked path retains its existing ordering. Eligibility and previously declined vehicles are still checked after loading.

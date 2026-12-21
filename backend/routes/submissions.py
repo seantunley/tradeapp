@@ -618,7 +618,7 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         subs = await db.submissions.find(
             {"$and": [query, {"id": {"$in": shown}}]},
             {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields},
-        ).sort(order).skip(0 if worklist else offset).limit(page_size + 1).to_list(page_size + 1) if shown else []
+        ).sort(order).skip(0 if worklist else offset).limit(page_size + 1).to_text_page() if shown else []
     truncated = len(subs) > page_size
     subs = subs[:page_size]
     if limit is None and not worklist:

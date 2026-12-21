@@ -691,6 +691,10 @@ First visits mark the Waiting baseline once. Following pages preserve it. New wo
 
 The [dealer selector](../../backend/core/vehicle_page.py) counts records matching the dealership scope, search and timeframe before applying the selected outcome. A declined valuation with no decision still belongs to In Progress and Check valuation. Retracted originals stay out of both lists. A pending vehicle remains in My Valuations regardless of age. Priced and declined vehicles leave that list after their archive deadline, including any relist extension. History retains archived cars. The [route](../../backend/routes/submissions.py) rechecks scope for the selected IDs and resolves legacy registrations using the same rules as My Valuations.
 
+## Read and display performance (#1444)
+
+My Evaluations retains dealer scope on both reads. The first detail page and admin queue snapshot can now each use one statement for string dates and IDs. Later pages still honour offsets. Classification and the lookahead row determine counts and truncation as before.
+
 ## Revision history
 
 | Date | Version | Change |

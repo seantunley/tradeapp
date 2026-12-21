@@ -235,6 +235,10 @@ Readiness checks an expiring shared write when configured. The result is shared 
 
 Track the proportion of fresh hits, older answers, expired observations, misses and read errors. A timeout in the local store is an uncertain miss. Consult existing shared status only so database saturation cannot trigger an outbound surge. Reconcile worker health with new observation timestamps.
 
+## Read and display performance (#1444)
+
+The remediation operator list now requests a bounded page of 50 matches. A failed text-sort eligibility check retries with the general cursor. Both paths use the existing connection pool and retain the same operator eligibility filter.
+
 ## Revision history
 
 | Date | Change |

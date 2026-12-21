@@ -57,9 +57,19 @@ export function serviceName(id: string): string {
 
 const DASH = "—";
 
+const numberFormats = new Map<number, Intl.NumberFormat>();
+function fixed(n: number, digits: number) {
+  let format = numberFormats.get(digits);
+  if (!format) {
+    format = new Intl.NumberFormat("en-ZA", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    numberFormats.set(digits, format);
+  }
+  return format.format(n);
+}
+
 export function formatNumber(n: number | null | undefined, decimals = 0): string {
   if (n == null || !Number.isFinite(n)) return DASH;
-  return n.toLocaleString("en-ZA", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return fixed(n, decimals);
 }
 
 /** Milliseconds, without false precision: 4,3 ms, 162 ms, 1 285 ms. */

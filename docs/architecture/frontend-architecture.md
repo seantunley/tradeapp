@@ -888,6 +888,10 @@ The desktop Worklist overview still links to Recent activity (`/since`). Receive
 
 [History CSV](../../mobile/src/redesign/history/useHistory.ts) starts at offset zero with the same filters and order. The client verifies count, version, continuation and unique IDs before saving. A shifted page requires a fresh export. A sign-in or dealership change cancels delivery. The CSV still uses formula-safe cells and a temporary share file on phones.
 
+## Read and display performance (#1444)
+
+Dealer and admin screens reuse up to 64 explicit date and time formatters by method, locale and options. Only formatter instances are retained. Implicit defaults and the UTC fallback for devices without Johannesburg zone support continue through Date.
+
 ## Revision history
 
 | Date | Version | Change |

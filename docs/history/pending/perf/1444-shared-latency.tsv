@@ -1,0 +1,15 @@
+docs/architecture/database-architecture.md	| 2026-12-21 | {version} | Limited cursors request the needed rows including skip and lookahead (#1444). |
+docs/architecture/database-collection-register.md	| 2026-12-21 | {version} | The submissions, users and cover_offers collections share page-scoped projection trees (#1444). |
+docs/architecture/api-architecture.md	| 2026-12-21 | {version} | Admin queue counts, first-page evaluations and selected cover lists use a single ordered text query for ordinary dates and IDs (#1444). |
+docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | My Evaluations retains dealer scope on both reads (#1444). |
+docs/architecture/tenancy-architecture.md	| 2026-12-21 | {version} | The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered cursor before materialising results (#1444). |
+docs/architecture/security-architecture.md	| 2026-12-21 | {version} | Restricted users are read in ID order through a bounded text cursor (#1444). |
+docs/architecture/operations-control-centre.md	| 2026-12-21 | {version} | Operations reuses number formatters by precision (#1444). |
+docs/architecture/disaster-recovery.md	| 2026-12-21 | {version} | The Operations remediation picker fetches up to 50 eligible operators in email order using a bounded cursor (#1444). |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-21 | {version} | The remediation operator list now requests a bounded page of 50 matches (#1444). |
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | Dealer and admin screens reuse up to 64 explicit date and time formatters by method, locale and options (#1444). |
+docs/modules/cover-picks.md	| 2026-12-21 | {version} | The ordinary Waiting list, redo candidates, declined covers and given covers use bounded text pages on string timestamps (#1444). |
+docs/modules/billing-noc.md	| 2026-12-21 | {version} | The register builds CSV cells and lower-case search text once per snapshot and page (#1444). |
+docs/modules/backup-noc.md	| 2026-12-21 | {version} | The backup timeline reuses separate day and minute formatters across refreshes (#1444). |
+docs/modules/running-costs.md	| 2026-12-21 | {version} | Cost labels reuse one number formatter per precision (#1444). |
+docs/modules/security-noc.md	| 2026-12-21 | {version} | Day labels reuse one UTC formatter after applying the SAST offset (#1444). |

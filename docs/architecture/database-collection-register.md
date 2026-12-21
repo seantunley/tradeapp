@@ -201,6 +201,10 @@ No new collection is needed. `notify_outbox` owns pending deliveries and leases.
 
 `market_snapshots` holds one replaceable observation per public query digest. It stores the source, UTC `observed_at`, payload version and a bounded allowlisted response with precomputed public variant features. No submission ID, user or dealer is part of this document. The table joins the transaction allowlist for restricted runtime access. Archive and cache retention policies remain separate.
 
+## Read and display performance (#1444)
+
+The submissions, users and cover_offers collections share page-scoped projection trees. These trees describe permitted fields only and expire with the cursor read. This change adds no tables, columns or cross-request row storage.
+
 ## Revision history
 
 | Date | Version | Change |

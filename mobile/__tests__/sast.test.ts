@@ -8,6 +8,17 @@ import { lastOpened } from "@/src/redesign/give/shared";
 const LATE = "2026-12-08T22:30:00Z";
 
 describe("SAST", () => {
+  it("reuses explicit formats without mixing locales, options or timestamps", () => {
+    for (const locale of ["en-ZA", "en-GB", "en-ZA"]) {
+      for (const date of [new Date(LATE), new Date(0)]) {
+        for (const opts of [{ month: "short" }, { hour: "numeric", minute: "2-digit" }] as const) {
+          expect(sastLocaleString(date, locale, opts)).toBe(
+            date.toLocaleString(locale, { ...opts, timeZone: "Africa/Johannesburg" }));
+        }
+      }
+    }
+  });
+
   it("reads a stored UTC time in SAST", () => {
     expect(sastParts(new Date(LATE))).toMatchObject({ year: 2026, month: 11, day: 9, weekday: 3, hours: 0, minutes: 30 });
     expect(sastDate(new Date(LATE))).toBe("2026-12-09");
