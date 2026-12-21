@@ -6,9 +6,14 @@ copy (a restart, a revoked or changed account), the answer is `{"version": null}
 on focus until its next ordinary request. The version is opaque and covers only the caller's own audiences."""
 from __future__ import annotations
 
+import asyncio
+import contextvars
+import hashlib
+import json
 from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Response
+from fastapi.responses import StreamingResponse
 
 from core import jwt_keys, live_changes, scale_store
 from core.auth import SESSION_ENDED
@@ -16,8 +21,7 @@ from core.auth import SESSION_ENDED
 router = APIRouter()
 
 
-@router.get("/changes")
-async def changes(response: Response, authorization: Optional[str] = Header(None)) -> dict:
+def _claims(authorization):
     token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
     try:
         claims = jwt_keys.decode(token) if token else None  # signature and expiry
@@ -25,19 +29,102 @@ async def changes(response: Response, authorization: Optional[str] = Header(None
         claims = None
     if not claims or claims.get("typ") or claims.get("type") or type(claims.get("sv")) is not int:
         raise HTTPException(401, SESSION_ENDED)
-    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return claims
+
+
+async def _audience(claims):
     if scale_store.enabled():
         from core.auth import _user_for_claims
         # A different instance may have revoked this family or changed the caller's reach.
         try:
             current = await _user_for_claims(claims, None, False)
         except HTTPException:
-            return {"version": None}
+            return None, None
         if current.get("role") == "regional_manager":
-            return {"version": None}
+            return None, None
+        return live_changes.scopes_of_user(current), current
+    return live_changes.session_scopes(claims), None
+
+
+async def _snapshot(claims, current):
+    if current is not None:
         return await live_changes.read_poll(current)
     version = live_changes.version_for(claims)
     if version is None:
         return {"version": None}
     return {"version": version, "activity_version": live_changes.activity_version(),
             "dealer_version": live_changes.version_for(claims, dealer_only=True)}
+
+
+async def _read_change(claims):
+    scopes, user = await _audience(claims)
+    return scopes, await _snapshot(claims, user) if scopes is not None else {"version": None}
+
+
+async def _recheck(hub, authorization, claims):
+    """Join only overlapping reads for the same verified token and notification.
+    A later notification always requires a new snapshot, even during an existing read."""
+    if not scale_store.enabled():
+        return await _read_change(claims)
+    key = (hub.revision, hashlib.sha256(authorization.encode()).digest())
+    pending = hub.checks.get(key)
+    if pending is None or pending.done():
+        pending = asyncio.create_task(_read_change(claims), context=contextvars.Context())
+        hub.checks[key] = pending
+
+        def release(task):
+            if hub.checks.get(key) is task:
+                del hub.checks[key]
+            if not task.cancelled():
+                task.exception()  # observe failures even if all waiting tabs have closed
+
+        pending.add_done_callback(release)
+    return await asyncio.shield(pending)
+
+
+async def _events(authorization, claims, scopes, current, topics):
+    # Subscribe before reading. A commit during the read leaves the event set for the next pass.
+    with live_changes.subscribe(topics) as (dirty, hub):
+        await hub.ready.wait()
+        if hub.failed:
+            return
+        dirty.clear()
+        snapshot = await _snapshot(claims, current)
+        while not hub.failed:
+            yield "data: " + json.dumps(snapshot) + "\n\n"
+            if not snapshot["version"]:
+                return
+            try:
+                await asyncio.wait_for(dirty.wait(), timeout=25)
+                await asyncio.sleep(0.025)  # coalesce after-commit notifications for the same transaction
+            except asyncio.TimeoutError:
+                pass  # heartbeat also reconciles a lost notification
+            try:
+                claims = _claims(authorization)
+            except HTTPException:
+                return  # expired token, let the next normal read handle sign-in
+            if hub.failed:
+                return
+            dirty.clear()
+            latest, snapshot = await _recheck(hub, authorization, claims)
+            if latest != scopes:
+                yield 'data: {"version":null}\n\n'
+                return
+
+
+@router.get("/changes")
+async def changes(response: Response, authorization: Optional[str] = Header(None),
+                  accept: Optional[str] = Header(None), activity: bool = False, dealer_only: bool = False):
+    claims = _claims(authorization)
+    scopes, current = await _audience(claims)
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    if scopes is None:
+        return {"version": None}
+    if accept == "text/event-stream":
+        topics = {s for s in scopes if s == "all" or s.startswith("d:")} if dealer_only else set(scopes)
+        if activity:
+            topics.add("activity")
+        return StreamingResponse(_events(authorization, claims, scopes, current, topics),
+                                 media_type="text/event-stream",
+                                 headers={"Cache-Control": "private, no-store", "X-Accel-Buffering": "no"})
+    return await _snapshot(claims, current)

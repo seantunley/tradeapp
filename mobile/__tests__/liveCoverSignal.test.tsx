@@ -36,6 +36,8 @@ it("coalesces changes during an open, retries a missed update and rechecks on re
   mockVersion = "a.bb";
   check.mockResolvedValueOnce("busy").mockResolvedValueOnce("retry");
   await tick();
+  await act(async () => { await jest.advanceTimersByTimeAsync(1200); });
+  expect(check).toHaveBeenCalledTimes(4); // no new event or heartbeat needed
   await tick();
   await tick();
   await tick();

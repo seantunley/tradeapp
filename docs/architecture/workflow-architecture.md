@@ -5,6 +5,24 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Cover delivery between sessions (#1437)
+
+```mermaid
+sequenceDiagram
+    participant Agent
+    participant API
+    participant Changes
+    participant Owner
+    Agent->>API: Place or revise a cover
+    API->>API: Commit and release the database connection
+    API->>Changes: Update scoped versions and notify listeners
+    Changes-->>Owner: Send authenticated version snapshot
+    Owner->>API: Read current covers if dealership version changed
+    API-->>Owner: Return permitted offers and counts
+```
+
+[Cover writes](../../backend/routes/cover.py) notify the owner after commit. A rollback sends no signal. The [watcher](../../mobile/src/redesign/useChangeWatch.ts) compares the new version with the version captured before the displayed read. An interrupted connection recovers from a fresh snapshot.
+
 ## Received covers on a live valuation (#1431–1435)
 
 For a vehicle still open for a decision, My Valuations counts open offers and sorts by the same count. A declined or cancelled offer can remain in history without raising the current price. Once the dealer records an outcome, the count includes past offers. The highest historical figure excludes cancelled and declined prices. See [vehicle page sorting](../../backend/core/vehicle_page.py) and [the owner view](../../mobile/src/redesign/vehicle/useVehicleScreen.ts).

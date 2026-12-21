@@ -60,8 +60,8 @@ def redis_client():
 
 
 def wake_client():
-    """Only market consumers use this pool. Long waits never occupy API or lease connections."""
-    return _pooled(_wake, 4, 25.0)
+    """Market consumers and the change listener. Long waits never occupy API or lease connections."""
+    return _pooled(_wake, 5, 25.0)  # four market waits plus one subscription
 
 
 def _pooled(slot, limit, read_timeout):

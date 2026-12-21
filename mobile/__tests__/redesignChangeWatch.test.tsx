@@ -4,14 +4,15 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import React from "react";
 import { act, render } from "@testing-library/react-native";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { bumpAuthGeneration } from "@/src/context/authGeneration";
 import { changed, resetChangeWatch, useChangeWatch, WATCH_MS } from "@/src/redesign/useChangeWatch";
 
 let answers: (() => Promise<unknown>)[] = [];
 const mockApiFetch = jest.fn((_path: string) => (answers.shift() ?? (() => Promise.resolve({ version: null })))());
-jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path) }));
+const mockStream = jest.fn<() => Promise<unknown>>();
+jest.mock("@/src/api", () => ({ apiFetch: (path: string) => mockApiFetch(path), openChangeStream: () => mockStream() }));
 jest.mock("expo-router", () => {
   const R = require("react");
   return { useFocusEffect: (fn: () => void | (() => void)) => R.useEffect(fn, [fn]) };
@@ -142,6 +143,54 @@ describe("the shared watcher", () => {
     await poll();
     await poll();
     expect(mockApiFetch).toHaveBeenCalledTimes(asked); // nothing while in the background
+  });
+
+  it("shares one visible web stream, handles split frames and reconciles via polling on disconnect", async () => {
+    const original = Platform.OS;
+    const env = globalThis as any;
+    const globals = { document: env.document, ReadableStream: env.ReadableStream, TextDecoder: env.TextDecoder };
+    let visibility = () => {};
+    const doc = { visibilityState: "visible", removeEventListener: jest.fn(),
+      addEventListener: (_: string, cb: () => void) => { visibility = cb; } };
+    Object.assign(env, { document: doc, ReadableStream: class {}, TextDecoder: class { decode(v: string) { return v; } } });
+    let finish = (_: unknown) => {};
+    const response = () => ({ ok: true, headers: { get: () => "text/event-stream" },
+      body: { getReader: () => ({ read: () => new Promise(resolve => { finish = resolve; }) }) } });
+    const advance = async () => act(async () => { await jest.advanceTimersByTimeAsync(2); });
+    try {
+      Platform.OS = "web";
+      mockStream.mockResolvedValue(response());
+      const a = jest.fn(), b = jest.fn();
+      const view = await render(<><Watcher onChange={a} /><Watcher onChange={b} /></>);
+      await advance();
+      await act(async () => { finish({ value: 'data: {"version":"a.' }); });
+      await act(async () => { finish({ value: 'aa"}\n\ndata: {"version":"a.bb"}\n\n' }); });
+      await poll();
+      expect(a.mock.calls).toEqual([["a.aa"], ["a.bb"]]);
+      expect(b.mock.calls).toEqual(a.mock.calls);
+      expect(mockStream).toHaveBeenCalledTimes(1);
+      expect(mockApiFetch).not.toHaveBeenCalled();
+      doc.visibilityState = "hidden";
+      visibility();
+      await act(async () => { finish({ value: 'data: {"version":"a.cc"}\n\n' }); });
+      await poll();
+      expect(a).toHaveBeenCalledTimes(2);
+      doc.visibilityState = "visible";
+      visibility();
+      await advance();
+      expect(mockStream).toHaveBeenCalledTimes(2);
+      answers = [reply("a.dd")];
+      await act(async () => { finish({ done: true }); });
+      await advance();
+      expect(a).toHaveBeenLastCalledWith("a.dd");
+      expect(mockApiFetch).toHaveBeenCalledTimes(1);
+      await view.unmount();
+      expect(doc.removeEventListener).toHaveBeenCalled();
+    } finally {
+      resetChangeWatch();
+      Platform.OS = original;
+      Object.assign(env, globals);
+    }
   });
 
   it("drops an answer that arrives after another sign-in, and stops when no screen watches", async () => {

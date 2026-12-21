@@ -37,7 +37,7 @@ Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py
 | Layer | Baseline implementation | Config/constraint |
 | --- | --- | --- |
 | Client navigation | useScopedLoad retains same-scope data, aborts superseded request, skipUnchanged gate | useLoadOnOpen drops stale responses; not every screen necessarily uses it |
-| Live change signal | /api/changes opaque scope digest, in-memory profile | TTL 15 min, max 5000; per process, not multi-replica ready |
+| Live change signal | /api/changes streaming snapshots, JSON fallback | Local profiles expire after 15 min, max 5000. Shared mode uses Redis revisions and one listener per serving loop. |
 | PWA | navigation network-first, cached shell fallback; immutable hashed static | worker v2; API bypass; static cap ~150 |
 | API concurrency | request admission | MAX_CONCURRENT_REQUESTS default 200, wait 5 s |
 | DB | asyncpg pool; GIN and date B-tree; SQL candidate and exact matching | DB_POOL_SIZE default 10, acquire 10 s, statement 30 s, lock 10 s |
@@ -46,6 +46,8 @@ Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py
 | Upload | 2 processing slots, queue 16, wait 10 s | PHOTO_UPLOAD_SLOTS default 2, max 8 MiB |
 | PDFs | per-key build lock, bounded concurrent builds | STORED_DOCUMENTS_MAX_BUILDS 4, waiting default 16, 30 s admission, 120 s caller wait |
 | R2 | bounded concurrency 8, 5 s connect, 30 s read, 3 attempts | MEDIA_STORE and R2 settings; network actual unverified |
+
+[The watcher](../../mobile/src/redesign/useChangeWatch.ts) replaces about 12 JSON checks per idle minute with one open response and a snapshot every 25 seconds. Every relevant event also costs a version read, including a session check in shared mode. [The listener](../../backend/core/live_changes.py) coalesces writes over 25 ms and stores one pending flag per tab. Dealer-only screens skip queue and private view signals. Test both a quiet minute and concurrent changes, measuring from a second dealer's POST through visible price replacement.
 
 Dealer session restoration uses `GET /api/auth/me?startup=1` to skip reading the two original account pictures. Admin startup and ordinary profile reads still include them.
 
