@@ -1,0 +1,2 @@
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | GitHub Actions updates (#1442, #1452): versions used by the deployment jobs and the checks to run on `main` after merging. |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | GitHub Actions updates (#1442, #1452): which of the new actions a pull request can and can't exercise. |
