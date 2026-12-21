@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Code baseline:** [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Source and generated endpoint reference inspected at this baseline; Cloudflare Worker v12 directly inspected on 2026-12-09. Deployed API revision may differ. No new live endpoint test or CI run in this documentation change. [Maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+The bounded Give Cover list adds `opening_revision` and a boolean `unseen` for a new offer with a valid revision. The recon total is optional. Older cards continue to work. `GET /api/cover/submissions/{sub_id}` remains authoritative for the caller's offer, revision and certificate. `meta=1` returns only the four control fields. See the [route and projections](../../backend/routes/cover.py) and [contract tests](../../backend/tests_docstore/test_cover_opening.py).
+
 ## Live vehicle and outcome reads (#1431–1435)
 
 [Cover reads](../../backend/routes/cover.py) return the owner's dealership change version captured before reading offers. The client compares it with `dealer_version` from `GET /api/changes`. The agent-only response remains limited to that caller's cover. The owner receives both `counts.open` and `counts.all` even when only 100 rows are returned. Legacy offers without a status count as active. A desktop request keeps `activity=1` on refresh.

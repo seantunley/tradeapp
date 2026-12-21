@@ -656,6 +656,48 @@ it("keeps the identity still and waits for Subject to View before displaying any
   expect(paths()).toEqual(["/api/cover/submissions/one", "/api/cover/views/one"]);
 });
 
+it.each(["same", "revision", "price", "closed", "refused", "condition"])("drafts locally during verification and handles %s", async outcome => {
+  const card = { ...demo("one"), opening_revision: 7, unseen: true, overall_condition: "Excellent" };
+  mockCars.lists.waiting = [card];
+  let finish!: () => void;
+  mockFetch.mockImplementation(async path => path === "/api/cover/submissions/one"
+    ? new Promise((resolve, reject) => {
+      finish = () => outcome === "refused" ? reject({ status: 403, message: "Unavailable" }) : resolve({
+        submission: { ...card, unseen: outcome !== "condition", tu_values_trade: outcome === "price" ? 200000 : 220000 },
+        cover_revision: outcome === "revision" ? 8 : 7, can_place_cover: outcome !== "closed",
+      });
+    }) : {});
+  await render(<Feed />);
+  await press("details-one");
+  const opening = within(screen.getByTestId("cover-card-draft"));
+  expect(opening.getByText("Condition & recon · Subject to View")).toBeTruthy();
+  expect(opening.queryByText(/Excellent/)).toBeNull();
+  const field = opening.getByTestId("cover-value");
+  await fireEvent.changeText(field, "235000");
+  expect(opening.getByTestId("cover-give").props.accessibilityState.disabled).toBe(true);
+  expect(screen.queryByTestId("open-trust-report")).toBeNull();
+  expect(screen.queryByTestId("cover-decline")).toBeNull();
+  expect(screen.queryByTestId("confirm-cover")).toBeNull();
+  expect(mockFetch.mock.calls.filter(([path]) => path.endsWith("/one")).map(([path]) => path))
+    .toEqual(["/api/cover/submissions/one"]);
+  await act(async () => { finish(); });
+  expect(screen.queryByTestId("cover-card-draft")).toBeNull();
+  expect(mockFetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  if (outcome === "refused") {
+    expect(screen.getByTestId("cover-car-error")).toBeTruthy();
+    expect(screen.queryByTestId("cover-value")).toBeNull();
+    expect(mockFetch.mock.calls.some(([path]) => path.includes("/views/"))).toBe(false);
+  } else if (outcome === "closed") {
+    expect(screen.getByTestId("open-off-feed")).toBeTruthy();
+    expect(screen.queryByTestId("cover-value")).toBeNull();
+  } else {
+    expect(screen.getByTestId("cover-value")).toBe(field);
+    expect(field.props.value.replace(/\D/g, "")).toBe(outcome === "same" ? "235000" : "");
+    expect(screen.getByTestId("cover-give").props.accessibilityState.disabled).toBe(outcome !== "same");
+    expect(mockFetch.mock.calls.filter(([path]) => path.includes("/views/"))).toHaveLength(1);
+  }
+});
+
 it("aborts a dismissed opening and ignores its late answer on a fresh tap", async () => {
   const pending: { signal: AbortSignal; finish: (result: unknown) => void }[] = [];
   mockFetch.mockImplementation(async (path, init) => path === "/api/cover/submissions/one"

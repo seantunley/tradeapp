@@ -751,7 +751,7 @@ flowchart TD
 
 ## Moving between vehicles on phones (#1230)
 
-[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) passes the selected listing from the current dealership feed to [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx). The opening shows its thumbnail, reference and identity while waiting for detail. A missing listing leaves neutral placeholders. Back stays available. After 900 ms a short status explains the wait. A failed request removes the preview and offers the existing recovery controls. No price, report or cover action is taken from the preview.
+[GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) passes the current dealership's selected card to [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx). Back stays available. Missing cards use placeholders. Older cards, report shortcuts and existing offers keep the identity-only preview with a wait message after 900 ms. A failed request clears the preview and offers recovery.
 
 [AppDetail](../../mobile/src/redesign/give/AppDetail.tsx) can keep the matching thumbnail until the first display photo loads. Its gallery and [ReceivedApp](../../mobile/src/redesign/vehicle/ReceivedApp.tsx) opt into a one-photo head start on phone web. Test Next with a delayed detail, a removed listing, a dealership switch and a failed request in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
 
@@ -792,7 +792,7 @@ flowchart TD
   F -->|No| H[Remove summary and show error]
 ```
 
-The summary uses the existing list thumbnail, reference, identity and mileage. It shares the gallery height and reference row with the full page. Space for condition, certificate, figures and the form stays empty until the car is verified. A provisional score could contradict Subject to View. External thumbnails and inline strings above 512 KiB wait for selection.
+On selection the summary uses the existing inline thumbnail, reference, identity and mileage. For a new offer the phone can also show a revisioned card's trade and retail figures, condition and recon total. The explicit unseen flag takes precedence over any rating. The dealer can type locally while the page says “Checking current vehicle details…”. The form stays mounted on a matching response. A different revision, mileage, condition, total or reference values, a prior offer or lost eligibility discards that draft. The live response controls the gallery, checks, review, decline, certificate and view recording.
 
 On a feed tap, [GiveMobile](../../mobile/src/redesign/give/GiveMobile.tsx) starts one authenticated read before scheduling the sheet. [useCarDetail](../../mobile/src/redesign/give/useCarDetail.ts) takes that request once for the same vehicle and sign-in generation. Leaving the feed cancels an unclaimed read. The mounted page cancels its own request on exit. Changing session or dealership remounts the feed. Retry and returning to a car start fresh. A mismatched vehicle response fails before controls or view recording. Check image reuse, list changes, denial and a round trip through Previous in [nativeDealer.test.tsx](../../mobile/__tests__/nativeDealer.test.tsx).
 

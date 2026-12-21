@@ -25,7 +25,7 @@ import { Page } from "../Page";
 import { phone, PhoneHeader } from "../Phone";
 import { DETAIL_PHOTO_HEIGHT, DetailIdentity } from "./AppControls";
 import { Sheet } from "../Sheet";
-import type { FeedOpening } from "./AppDetail";
+import { AppDetail, type FeedOpening } from "./AppDetail";
 import { C, HOME, LAYOUT, useDesk } from "../tokens";
 import { TrustReportButton } from "../TrustReportButton";
 import { useNow } from "../useNow";
@@ -159,10 +159,11 @@ type Opening = {
 export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) {
   const { prepare, id, opening, feed } = props;
   // A prepared opening has no detail id, write lock, view, history check or report work.
-  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare, undefined, feed?.launch);
+  const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare, undefined, feed?.launch,
+    !prepare && !props.openReportsOnLoad ? feed?.listing : undefined);
   React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]);
   if (prepare) return <PhoneOpening listing={prepare} />;
-  if (feed && d.loading) {
+  if (feed && d.loading && !d.opening) {
     return <PhoneOpening back={feed.back} listing={feed.listing?.id === id ? feed.listing : undefined} />;
   }
   return <ActiveCar {...props} d={d} />;
@@ -191,7 +192,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   // refuses it without any owner-side read, and the car opens as theirs (VehicleRedesign).
   const ownStock = d.errorStatus === 403 && d.error === OWN_STOCK;
   useEffect(() => { if (ownStock) router.replace(`/vehicle/${id}` as never); }, [ownStock, id, router]);
-  const sub = d.sub;
+  const sub = d.sub ?? d.opening;
   const title = carTitle(sub);
   const trustReportPath = `/api/cover/submissions/${encodeURIComponent(id)}/cover-certificate.pdf`;
   const trustReportFilename = `TradeAPP_Cover_Certificate_${sub?.reference || id}.pdf`.replace(/[^A-Za-z0-9._-]+/g, "_");
@@ -261,7 +262,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     return <Page>{nav}{body}</Page>;
   }
   const cover = <CoverAction app={!desk} amountRef={desk ? undefined : amountRef} takes={feed?.takes} d={d} title={title} onGiven={done} onDeclined={declined} onSkip={desk ? navigation?.next ?? back : undefined} />;
-  const sheets = (
+  const sheets = !d.loading && (
     <>
       <Sheet open={showVin} onClose={() => setReportView(null)} title="Reports" testID="reports-sheet" accent={C.sky} icon="vinReports"
         actions={<Btn block label="Close" onPress={() => setReportView(null)} />}>
@@ -272,7 +273,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
     </>
   );
 
-  if (desk) {
+  if (desk && !d.loading) {
     return (
       <>
         <CoverCarDesktop d={d} title={title} now={now} market={market} onBack={back} fromDesk={fromDesk}
@@ -284,7 +285,6 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   }
   const mine = d.mine;
   const again = mine?.status === "declined" || mine?.status === "cancelled";
-  const { AppDetail } = require("./AppDetail") as typeof import("./AppDetail");
   const decline = d.canPlace && feed?.takes !== false && !feed?.declined && (!mine || again) ? () => {
     void d.decline().then(ok => { if (ok) declined(`Declined · ${title}`); });
   } : undefined;

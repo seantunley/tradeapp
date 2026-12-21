@@ -477,9 +477,9 @@ The CI web export (the build that is published to the Cloudflare development web
 
 ## Give Cover on phones (#1454)
 
-[Phone tests](../../mobile/__tests__/nativeDealer.test.tsx) hold the detail response for a card rated Excellent, then return a vehicle marked Subject to View. The opening must show the matching identity and withhold the condition, certificate and cover controls. Verify one read and one view on success, no view for a denied or mismatched response, and a fresh read after Back or Retry.
+[Phone tests](../../mobile/__tests__/nativeDealer.test.tsx) delay the response to verify the identity-only fallback and the new local editor. Check Subject to View against a stored Excellent rating, changed values, lost eligibility, denial and a new revision. No preview may record a view or offer a download. The [database tests](../../backend/tests_docstore/test_cover_opening.py) compare the combined read with ordinary cursors, check account and vehicle access, reject a stale price and verify one audited view across two explicit requests.
 
-For a browser comparison, use the same synthetic vehicle, a 390 by 844 viewport and a delayed detail response. Measure from pointer release to the start of the detail request and to the mounted cover panel. Compare the title position before and after the response, the compressed response size and the number of view requests.
+For a browser comparison, export both builds and use the same synthetic vehicles, 390 by 844 viewport and 320 ms delay in the detail handler. Measure pointer release to request start, editable amount field and verified panel separately. Check title movement without focus, then type during the delay and confirm that the same input keeps its value. Count detail requests and explicit views. Benchmark the API separately with and without injected database latency.
 
 ## Give cover picker (#1159, in review)
 

@@ -7,6 +7,10 @@ Evidence status: source-verified at the historical 9 December baseline only; cur
 
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code baseline supplemented by dated live catalog; not a test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+After authentication the [Give Cover route](../../backend/routes/cover.py) issues one bounded statement for the car, the caller's offer, media manifest, up to 50 report orders and the presence of an owner report. The metadata path reads only the first two. Lossless predicate checks precede projection. Ambiguous candidates can fall back to ordinary reads. Duplicate car or offer matches fail closed. The existing bounded connection reset can overlap response work. The write transaction and its locks are unchanged.
+
 ## Recon records and concurrency (#1414, in review)
 
 The transactional document store adds `recon_costs` and `recon_research` with unique application IDs. Cost indexes support dealership reads and a kind, province, body and date lookup for consenting peers. Review scans use status and submission time. Manager writes use the dealership guard. Invoice eligibility requires the current condition revision. Approving eligible prices writes a separate public price record within the review transaction. See [recon estimates](../modules/recon-estimates.md).

@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+The [photo store](../../backend/core/photo_store.py) accepts the selected vehicle's manifest from the same statement as the car. A mismatched or ambiguous manifest supplies no links. The route checks scope and eligibility before signing display links or resolving recon imagery. The opening card can reuse an inline thumbnail. It contains no originals, licence disc, recon lines or access grants.
+
 ## Private inspection originals (#1450)
 
 [Inspection recordings](../modules/inspection-recordings.md) reuse the content store’s `original` references. The server stages each audio blob before claiming its hold. Saved draft and submission references participate in ordinary sweep, backup and trash handling. Draft photo reconstruction skips the recording entries. They have no photo slot, resizing job, thumbnail or display grant. The authorised playback endpoint reads one original on demand and returns its verified media type. The upload TTL applies only while staged.

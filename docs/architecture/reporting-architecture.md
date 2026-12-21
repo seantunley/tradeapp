@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+[Give Cover](../../backend/routes/cover.py) reads up to 50 matching report orders and an owner Trust Report presence marker in the vehicle snapshot. The marker contains no PDF. The response still applies the covering dealer's report allowlist and removes other agents' offer entries. The initial price editor and metadata checks receive no orders. A separate permission check protects certificate delivery.
+
 ## Document lifecycle
 
 ```mermaid
