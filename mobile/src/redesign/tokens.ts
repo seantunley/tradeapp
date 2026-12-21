@@ -40,6 +40,16 @@ export const C = {
   washGlyph: "rgba(255,255,255,0.14)",
 } as const;
 
+export const preferenceColors = {
+  highlight: "#91FFDA",
+  likedShadow: "#008558",
+  silver: "#C4D2D0",
+  shadow: "#718785",
+  inset: "#1D292B",
+  rim: "#57EAB7",
+  badge: "#12212d",
+} as const;
+
 /** Dealer interaction surfaces. Status badges and NOC tokens deliberately remain separate. */
 export const CONTROL = {
   surface: "#242B2D", hover: "#30393B", edge: "#465052",

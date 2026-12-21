@@ -28,12 +28,12 @@ import { C, LAYOUT, useDesk } from "./tokens";
  * (`.brand .logo img`, 40px).
  */
 export function Logo({ height }: { height: 26 | 22 | 40 }) {
-  // The phone header uses the full lockup. Desktop and sign-in keep the compact logo.
+  // PhoneHead sizes its full wordmark separately from these compact logos.
   const desk = useDesk();
   const mark = height === 26 ? 36 : height === 40 ? (desk ? 84 : 64) : 32;
   return (
     <View style={{ paddingVertical: 4 }} accessibilityLabel="TradeApp">
-      <Wordmark height={mark} tone="onDark" tagline={height === 22} />
+      <Wordmark height={mark} tone="onDark" tagline={false} />
     </View>
   );
 }
@@ -45,28 +45,27 @@ const initials = (u: User | null) => {
 };
 
 /** Help (`.pill`, to Support) and the profile button (`.round`): 44 on the phone, 36 on desktop. */
-export function HeaderActions() {
+export function HeaderActions({ compact = false }: { compact?: boolean }) {
   const desk = useDesk();
   const { user } = useAuth();
   const showDialog = useDealerDialog();
   const vehicleHelp = useContext(VehicleSupportContext)?.open;
   const h = desk ? 36 : 44;
+  const help = <>
+    <NavIcon name="help" size={22} color={C.white} />
+    {!compact && <Text style={[body(600), s.small]}>Help</Text>}
+  </>;
   return (
     <View style={s.actions}>
       {desk ? null : <AlertsBell />}
       {showDialog || vehicleHelp ? (
         <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Help and FAQs" onPress={() => showDialog ? showDialog("help") : vehicleHelp?.()}
-          style={({ hovered }) => [s.pill, { height: h, paddingHorizontal: 12 }, hovered && { borderColor: C.sand }]}>
-          <NavIcon name="help" size={22} color={C.white} /><Text style={[body(600), s.small]}>Help</Text>
+          style={({ hovered }) => [compact ? s.round : s.pill, compact ? { height: h, width: h } : { height: h, paddingHorizontal: 12 }, hovered && { borderColor: C.sand }]}>
+          {help}
         </Pressable>
       ) : <HoverLink href="/support" accessibilityLabel="Help and FAQs"
-        style={(hover) => [s.pill, { height: h, paddingHorizontal: desk ? 12 : 16 }, hover && { borderColor: C.sand }]}>
-        {() => (
-          <>
-            <NavIcon name="help" size={22} color={C.white} />
-            <Text style={[body(600), s.small]}>Help</Text>
-          </>
-        )}
+        style={(hover) => [compact ? s.round : s.pill, compact ? { height: h, width: h } : { height: h, paddingHorizontal: desk ? 12 : 16 }, hover && { borderColor: C.sand }]}>
+        {() => help}
       </HoverLink>}
       {showDialog ? (
         <Pressable role="button" aria-haspopup="dialog" accessibilityLabel="Profile" onPress={() => showDialog("profile")}
