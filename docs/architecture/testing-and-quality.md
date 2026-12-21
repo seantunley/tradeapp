@@ -387,6 +387,10 @@ Dependabot's app group from 14 December 2026 brings three updates:
 
 The mobile suite and type check cover them. [copyZxingWasm.test.ts](../../mobile/__tests__/copyZxingWasm.test.ts) checks that the postinstall step still copies the reader WASM, and the web export checks that `dist/zxing_reader.wasm` is served. Licence-disc scanning in the browser uses that WASM. After deployment, scan a real disc once to confirm.
 
+## App dependency updates (#1427, #1441)
+
+Dependabot's app group from 21 December 2026 also bumped `@react-native-async-storage/async-storage` to 2.2.1. CI's Expo compatibility check (`npx expo install --check`) refused it, because Expo 57 pins it to exactly 2.2.0. That bump is reverted, so the update brings only `lucide-react-native` 1.94.0, for icons. The mobile suite, type check and web export cover it. Check that the icons on Home, the car pages and the bottom bars still draw after deployment.
+
 ## Vehicle condition checks (#965, #1012, #1033)
 
 Exercise the Detailing tab in `extrasPanels.test.tsx` with three services, an empty Other description, legacy Valet and cancelled confirmation. `test_submission_condition.py` covers repeat saves, retained costs, changes to the cover set and rollback if logging a closure fails. `test_trust_report_seal.py` exercises the full service list.

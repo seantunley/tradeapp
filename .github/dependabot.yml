@@ -29,6 +29,9 @@ updates:
       # docstore.py relies on bson / pymongo result classes; a major is a deliberate, tested upgrade.
       - dependency-name: pymongo
         update-types: [version-update:semver-major]
+      # 3.2.x fails a licence-disc rescue decode (#1256, #1441); retry when a later release fixes it.
+      - dependency-name: zxing-cpp
+        versions: [">=3.2.0, <3.3.0"]
     labels: [dependencies, backend]
     commit-message:
       prefix: "chore(deps)"
@@ -68,8 +71,10 @@ updates:
       - dependency-name: "@expo/vector-icons"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "@react-native-async-storage/async-storage"
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]  # exact SDK pin
       - dependency-name: "eslint-config-expo"
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: "expo-audio"
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: "expo-blur"
         update-types: [version-update:semver-major, version-update:semver-minor]

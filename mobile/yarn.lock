@@ -6356,10 +6356,10 @@ lru-cache@^5.1.1:
   dependencies:
     yallist "^3.0.2"
 
-lucide-react-native@1.90.0:
-  version "1.90.0"
-  resolved "https://registry.yarnpkg.com/lucide-react-native/-/lucide-react-native-1.90.0.tgz#3294337fc6c4f6b1e550f980d8e15d8509fe30c2"
-  integrity sha512-qQatgo11T8dnyiiSX90Q1OE/dQM3LezFRh4Oqxt+Os3wBmXaZaSfD69kMsLADU1xs/cDOQfuDa24vu43cyfywA==
+lucide-react-native@1.94.0:
+  version "1.94.0"
+  resolved "https://registry.yarnpkg.com/lucide-react-native/-/lucide-react-native-1.94.0.tgz#aac4455dd58bd98b120c8d11c4465bc49bfc5965"
+  integrity sha512-1ELiVzBKGsNOwIHQHo9VD7YcC6uQ+9NFHZKZ0Al9aEdDRy7B/x6oyZu4yVqBWo4s81E75e1pK6c3GyzZomW2Mw==
 
 make-dir@^4.0.0:
   version "4.0.0"

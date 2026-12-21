@@ -1,0 +1,2 @@
+docs/architecture/deployment-and-release.md	| 2026-12-21 | {version} | App dependency update (#1427, #1441): lucide-react-native 1.94.0; async-storage held at the exact SDK pin; Dependabot skips its patches and expo-audio SDK updates. |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | App dependency update (#1427, #1441): the async-storage patch reverted after the Expo compatibility check refused it. |
