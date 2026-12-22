@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { Platform, ScrollView, Text, type TextInput, View } from "react-native";
+import { Image, Platform, ScrollView, Text, type TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Gauge from "lucide-react-native/icons/gauge";
 import Wrench from "lucide-react-native/icons/wrench";
@@ -10,18 +10,19 @@ import { FEED_TIP } from "../keyTerms";
 import { phone as p, PhoneCard, PhoneHeader } from "../Phone";
 import { TrustReportButton } from "../TrustReportButton";
 import { ActionBar } from "../TabBar";
-import { C } from "../tokens";
+import { C, HOME } from "../tokens";
 import { conditionLabel, serviceLabel } from "../vehicle/model";
-import { Bookmark, IdentityHeading, Pager, TradeFigures, VehicleActions } from "./AppControls";
+import { Bookmark, DETAIL_PHOTO_HEIGHT, DetailIdentity, Pager, TradeFigures, VehicleActions } from "./AppControls";
 import { ConditionService, Identity, MileageIndicator, Recalls, Recon, SubjectToView, TuValues } from "./DetailSections";
 import { timeLeft, type GiveCar } from "./filters";
 import { Gallery } from "./OpenCar";
 import { useDetailPhotos } from "../vehicle/useDetailPhotos";
-import type { CarDetail } from "./useCarDetail";
+import type { CarDetail, DetailLaunch } from "./useCarDetail";
 import type { Give } from "./useGiveCover";
 import { reconTotal } from "./view";
 
 export type FeedOpening = {
+  launch?: DetailLaunch;
   listing?: GiveCar;
   ready: (id: string) => void;
   back: () => void;
@@ -107,15 +108,15 @@ export function AppDetail({
   const priceAt = useRef<number | null>(null);
   const bodyAt = useRef<number | null>(null);
   const jump = useRef(feed?.price);
-  const sub = d.sub;
-  const photos = useDetailPhotos(sub);
+  const sub = d.sub ?? d.opening;
+  const photos = useDetailPhotos(d.sub);
   const readyReports = d.reports.filter(r => r.status === "delivered").length;
   const ready = feed?.ready;
   const index = queue.indexOf(id);
   const following = index >= 0 ? queue[index + 1] : undefined;
   // Give the current car the first frame. A quick Next still opens from the live feed.
   React.useEffect(() => {
-    if (!ready || sub?.id !== id || !following) return;
+    if (!ready || d.loading || sub?.id !== id || !following) return;
     const prepare = () => ready(id);
     if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
       const task = requestIdleCallback(prepare, { timeout: 250 });
@@ -123,14 +124,14 @@ export function AppDetail({
     }
     const timer = setTimeout(prepare, 32);
     return () => clearTimeout(timer);
-  }, [id, sub?.id, ready, following]);
+  }, [id, sub?.id, ready, following, d.loading]);
   const step = (i: number) => {
     if (!d.pending() && queue[i]) go(queue[i]);
   };
   const total = reconTotal(sub);
   const condition = sub.unseen ? "Subject to View" : [conditionLabel(sub), total ? rand(total) : null].filter(Boolean).join(" · ");
-  const left = timeLeft({ id, open_until: d.feedUntil, can_place_cover: d.canPlace }, now);
-  const navigation = index >= 0 && queue.length > 1;
+  const left = d.opening ? timeLeft(d.opening, now) : timeLeft({ id, open_until: d.feedUntil, can_place_cover: d.canPlace }, now);
+  const navigation = !d.loading && index >= 0 && queue.length > 1;
   const leave = () => {
     if (!d.pending()) back();
   };
@@ -151,7 +152,7 @@ export function AppDetail({
         back={leave}
         right={
           <View style={p.row}>
-            {feed ? <Bookmark id={id} saved={feed.saved} /> : null}
+            {feed && !d.loading ? <Bookmark id={id} saved={feed.saved} /> : null}
             {navigation ? (
               <VehicleActions title={title} locked={d.busy} skip={() => step((index + 1) % queue.length)} />
             ) : null}
@@ -167,15 +168,18 @@ export function AppDetail({
           if (jump.current) jumpToPrice();
         }}
       >
-        <Gallery
+        {d.opening ? <View style={{ height: DETAIL_PHOTO_HEIGHT, backgroundColor: HOME.panel }}>
+          {d.opening.thumbnail ? <Image source={{ uri: d.opening.thumbnail }} resizeMode="contain" fadeDuration={0}
+            style={{ width: "100%", height: "100%" }} testID="opening-thumbnail" /> : null}
+        </View> : <Gallery
           {...photos.gallery}
           title={title}
           thumbnail={feed?.listing?.id === id ? feed.listing.thumbnail : undefined}
           warmNext
-          height={190}
+          height={DETAIL_PHOTO_HEIGHT}
           thumbs={false}
           flat
-        />
+        />}
         <View
           style={[p.page, { gap: 10 }]}
           onLayout={(e) => {
@@ -183,15 +187,15 @@ export function AppDetail({
             if (jump.current) jumpToPrice();
           }}
         >
-          <View style={p.row}>
-            <Text style={[p.meta, p.grow]}>{sub.reference}</Text>
+          <DetailIdentity car={sub}>
             <Text style={p.meta}>{left.endsWith(" left") ? "Covers close in " + left.slice(0, -5) : left}</Text>
-            {left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
-          </View>
-          <IdentityHeading car={sub} />
+            {!d.loading && left.endsWith(" left") ? <InfoTip {...FEED_TIP} /> : null}
+          </DetailIdentity>
           {condition ? <Text style={p.meta}>Condition & recon · {condition}</Text> : null}
           {feed?.declined && !d.mine ? <Text style={p.meta}>Previously declined by you</Text> : null}
-          <TrustReportButton
+          {d.loading ? <View style={[p.card, { minHeight: 58, justifyContent: "center" }]}>
+            <Text accessibilityLiveRegion="polite" style={p.meta}>Checking current vehicle details…</Text>
+          </View> : <TrustReportButton
             block
             simple
             certificate
@@ -199,7 +203,7 @@ export function AppDetail({
             waiting={d.historyArriving}
             testID="open-trust-report"
             onPress={onTrust}
-          />
+          />}
           {d.historyMessage ? <Text style={p.meta}>{d.historyMessage}</Text> : null}
           <TradeFigures car={sub} />
           <View
@@ -215,27 +219,29 @@ export function AppDetail({
               {cover}
             </PhoneCard>
           </View>
-          <DetailGroup title="Vehicle checks">
-            <DetailRow icon={Gauge} title="Identity & mileage" summary={km(sub.mileage)}>
-              <Identity sub={sub} columns={2} />
-              <MileageIndicator sub={sub} />
-            </DetailRow>
-            <DetailRow icon={Wrench} secondary title="Service & recalls" summary={serviceLabel(sub)}>
-              <ConditionService sub={sub} compact section="service" />
-              <Recalls sub={sub} />
-            </DetailRow>
-          </DetailGroup>
-          <VehicleDetailTabs
-            photos={photos} requestMarket={requestMarket}
-            market={<><TuValues sub={sub} />{listings}</>}
-            reconSummary={sub.unseen ? "" : condition}
-            recon={sub.unseen ? <SubjectToView /> : <>
-              <ConditionService sub={sub} compact section="condition" />
-              <Recon sub={sub} compact />
-            </>}
-            reportSummary={d.reports.length ? `${readyReports} of ${d.reports.length} ready` : "None ordered"}
-            reports={reports}
-          />
+          {!d.loading ? <>
+            <DetailGroup title="Vehicle checks">
+              <DetailRow icon={Gauge} title="Identity & mileage" summary={km(sub.mileage)}>
+                <Identity sub={sub} columns={2} />
+                <MileageIndicator sub={sub} />
+              </DetailRow>
+              <DetailRow icon={Wrench} secondary title="Service & recalls" summary={serviceLabel(sub)}>
+                <ConditionService sub={sub} compact section="service" />
+                <Recalls sub={sub} />
+              </DetailRow>
+            </DetailGroup>
+            <VehicleDetailTabs
+              photos={photos} requestMarket={requestMarket}
+              market={<><TuValues sub={sub} />{listings}</>}
+              reconSummary={sub.unseen ? "" : condition}
+              recon={sub.unseen ? <SubjectToView /> : <>
+                <ConditionService sub={sub} compact section="condition" />
+                <Recon sub={sub} compact />
+              </>}
+              reportSummary={d.reports.length ? `${readyReports} of ${d.reports.length} ready` : "None ordered"}
+              reports={reports}
+            />
+          </> : null}
           {navigation ? (
             <Pager
               index={index}
@@ -249,7 +255,7 @@ export function AppDetail({
     </>
   );
   return (
-    <SafeAreaView edges={["top"]} style={p.frame} testID="cover-car">
+    <SafeAreaView edges={["top"]} style={p.frame} testID={d.loading ? "cover-card-draft" : "cover-car"}>
       <ActionBar dismissMore={feed?.dismissMore} canLeave={() => !d.pending()} actions={[
         { key: "back", label: "Back", icon: "back", onPress: leave, testID: "bar-back" },
         ...(decline ? [{ key: "decline", label: "Decline", icon: "x" as const, color: C.amber,

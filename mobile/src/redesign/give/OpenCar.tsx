@@ -247,9 +247,9 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
   let action: React.ReactNode;
   if (d.error) {
     action = <Callout lead="Couldn't open this car" testID="open-error">{d.error}<Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>;
-  } else if (!sub) {
+  } else if (!sub && !(app && d.opening)) {
     action = <Text style={[TYPE.textSm, { color: C.sand }]}>Loading the car…</Text>;
-  } else if (!open) { // out of the live feed or concluded: the server's can_place_cover (#454)
+  } else if (!open && !(app && d.opening)) { // out of the live feed or concluded: the server's can_place_cover (#454)
     action = <Callout tone="dim" lead="No longer open for covers" testID="open-off-feed">{cancelled ? "Your cover was cancelled when the vehicle changed." : mine ? `${offFeedMine(declinedMine)} Your cover: ${rand(mine.price_zar)}.` : OFF_FEED}</Callout>;
   } else if (declinedByYou && !mine) {
     action = <Text style={[TYPE.textMd, { color: C.sand }]}>You declined this car.</Text>;
@@ -272,8 +272,8 @@ export function CoverAction({ d, title, takes = true, declinedByYou, onGiven, on
     <>
       {action}
       {onSkip && sub && !d.error && (!open || (mine && !declinedMine && !editing)) ? <><ReferenceSource sub={sub} /><ReferenceValues sub={sub} /></> : null}
-      <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
-        amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => { if (!app || !d.pending()) setConfirm(false); }} onConfirm={give} />
+      {!d.loading ? <CoverConfirmation shown={confirm} available={open} canGive={canGive} busy={d.busy} car={sub} title={title}
+        amount={d.val} previous={cancelled ? undefined : mine?.price_zar} onClose={() => { if (!app || !d.pending()) setConfirm(false); }} onConfirm={give} /> : null}
     </>
   );
 }

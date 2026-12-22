@@ -487,6 +487,12 @@ CI runs the [kit tests](../../infrastructure/recovery/kit/test.mjs) with disposa
 
 The CI web export (the build that is published to the Cloudflare development web origin from `main`) receives only the `EXPO_PUBLIC_*` settings `ci.yml` names. `EXPO_PUBLIC_WEB_SESSION_COOKIE` is now one of them, read from the repository variable of the same name, so a pull request's export and the published build use the same sign-in transport. It must be `true` only while the API has `WEB_SESSION_COOKIE` on.
 
+## Give Cover on phones (#1454)
+
+[Phone tests](../../mobile/__tests__/nativeDealer.test.tsx) delay the response to verify the identity-only fallback and the new local editor. Check Subject to View against a stored Excellent rating, changed values, lost eligibility, denial and a new revision. No preview may record a view or offer a download. The [database tests](../../backend/tests_docstore/test_cover_opening.py) compare the combined read with ordinary cursors, check account and vehicle access, reject a stale price and verify one audited view across two explicit requests.
+
+For a browser comparison, export both builds and use the same synthetic vehicles, 390 by 844 viewport and 320 ms delay in the detail handler. Measure pointer release to request start, editable amount field and verified panel separately. Check title movement without focus, then type during the delay and confirm that the same input keeps its value. Count detail requests and explicit views. Benchmark the API separately with and without injected database latency.
+
 ## Give cover picker (#1159, in review)
 
 For [Give cover preferences](../modules/cover-picks.md), exercise a missing badge, alias, retired make and a make outside the opening twelve using search and collections. Check pass, replacement, Undo and a one-make feed edit that preserves learning. Verify the popularity query ignores sparse cohorts and unavailable names stay out of the response. The [backend regression](../../backend/tests_docstore/test_cover_picks.py) checks separate storage, another-price ordering and reuse of ranking work on unchanged refreshes. The [Jest setup](../../mobile/jest.setup.js) supplies a test player so screen tests can import the native audio hook. Verify the browser plays a short clip for a vote and stays quiet during navigation, drag and mute. Check a native build with Expo Audio on a phone for repeated taps, silent mode and release on close.

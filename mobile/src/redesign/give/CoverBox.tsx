@@ -73,7 +73,7 @@ export function ReferenceValues({ sub }: { sub: CarDetail["sub"] }) {
 }
 
 function CoverDifference({ d }: { d: CarDetail }) {
-  const { trade, retail, estimate } = carValues(d.sub);
+  const { trade, retail, estimate } = carValues(d.sub ?? d.opening);
   const base = estimate ? "estimated trade" : "trade";
   const diff = d.val && trade ? d.val - trade : null;
   const warning = !!(d.val && retail && d.val > retail);
@@ -114,7 +114,7 @@ export function CoverBox({ d, label, onGive, onDecline, compact, inline, onSkip,
         {stepper}
         <CoverDifference d={d} />
         <Btn kind="primary" label="Review cover  →" accessibilityLabel="Review cover" onPress={onGive}
-          disabled={!d.val || d.busy} style={[phone.btn, phone.primary]} testID="cover-give" />
+          disabled={d.loading || !d.canPlace || !d.val || d.busy} style={[phone.btn, phone.primary]} testID="cover-give" />
       </View>
     );
     if (onSkip) return (

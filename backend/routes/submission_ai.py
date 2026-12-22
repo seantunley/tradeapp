@@ -179,7 +179,7 @@ def _result_fp(key: str, sub: dict, reports: Optional[dict] = None) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
-async def current_ai_results(view: dict) -> dict:
+async def current_ai_results(view: dict, *, fresh_projection: Optional[dict] = None) -> dict:
     """For every read or export of a submission (detail, cover view, valuation PDF): `view` without any stored AI
     result whose inputs have changed since it was made, so a stale valuation, estimate or advert is never shown or
     printed (regenerating brings it back). This is also what makes a report committed after a result was saved
@@ -196,7 +196,13 @@ async def current_ai_results(view: dict) -> dict:
     # A mismatch can still be a valid legacy whole-car fingerprint, so fall through unchanged.
     if all(k in _PROMPT_INPUTS and k not in _WITH_REPORTS and view[k].get("input_fp") for k in keys):
         fields = {field: 1 for k in keys for field in _PROMPT_INPUTS[k]}
-        inputs = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "id": 1, **fields})
+        # A fresh, unmodified database projection containing every prompt input
+        # can validate its own results. A partial projection must fetch missing
+        # inputs even if the absent field originally had a null value.
+        if fresh_projection and all(fresh_projection.get(field) == 1 for field in fields):
+            inputs = view
+        else:
+            inputs = await db.submissions.find_one({"id": view.get("id")}, {"_id": 0, "id": 1, **fields})
         if inputs and all(view[k]["input_fp"] == _result_fp(k, inputs) for k in keys):
             return view
     # Whole-record fingerprints explicitly ignore these fields. Do not transfer profile-independent

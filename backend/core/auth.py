@@ -314,7 +314,7 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
     from core import live_changes
     fenced_at = live_changes.fence()  # before the read: a drop after it means this request's copy is too old (#332)
     user = await _user_for_claims(decoded, acting, writing, photo=photo,
-                                  detail=request_method == "GET" and bool(re.fullmatch(r"/api/submissions/[^/]+", request_path or "")),
+                                  detail=request_method == "GET" and bool(re.fullmatch(r"/api/(?:cover/)?submissions/[^/]+", request_path or "")),
                                   exchange=request_path == "/api/auth/access",
                                   profile=request_path in ("/api/auth/me", "/api/auth/access"))
     from core.tenancy import check_regional_request, is_regional
@@ -451,8 +451,8 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     if (isinstance(fid, str) and fid and "\x00" not in fid and db is session_family.db):
         user, home, family = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, fid=fid,
                                                      exchange=exchange, photo=photo, detail=detail)
-    elif not fid and isinstance(photo, cover_pages.WindowRead):
-        user, home, _ = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, photo=photo)
+    elif not fid and (isinstance(photo, cover_pages.WindowRead) or detail):
+        user, home, _ = await _account_snapshot({"id": decoded.get("sub")}, profile=profile, photo=photo, detail=detail)
     else:
         user, home = await account_with_home({"id": decoded.get("sub")}, profile=profile)
     if not user:

@@ -1,0 +1,14 @@
+docs/architecture/frontend-architecture.md	| 2026-12-21 | {version} | The Give Cover opening shares the vehicle layout and starts one cancellable read on selection (#1454). |
+docs/architecture/testing-and-quality.md	| 2026-12-21 | {version} | Added phone checks for delayed, cancelled and mismatched vehicle details (#1454). |
+docs/architecture/workflow-architecture.md	| 2026-12-21 | {version} | Explained local drafting and the fresh check before review (#1454). |
+docs/modules/cover-picks.md	| 2026-12-21 | {version} | Explained the selection and view recording sequence for Give Cover (#1454). |
+docs/modules/cover-certificates.md	| 2026-12-21 | {version} | Documented the certificate control while the phone waits for matching vehicle details (#1454). |
+docs/architecture/api-architecture.md	| 2026-12-21 | {version} | A phone card can support a local amount while detail loads (#1454). |
+docs/architecture/database-architecture.md	| 2026-12-21 | {version} | Combined the Give Cover detail reads under one statement snapshot (#1454). |
+docs/architecture/media-architecture.md	| 2026-12-21 | {version} | Documented the Give Cover photo projection and grant boundary (#1454). |
+docs/architecture/security-architecture.md	| 2026-12-21 | {version} | Separated local price entry from permission to act on a car (#1454). |
+docs/architecture/audit-and-logging.md	| 2026-12-21 | {version} | Verified explicit Give Cover views and stale price rejection (#1454). |
+docs/architecture/disaster-recovery.md	| 2026-12-21 | {version} | Added Give Cover rollback and recovery checks (#1454). |
+docs/architecture/reporting-architecture.md	| 2026-12-21 | {version} | Documented report selection during Give Cover verification (#1454). |
+docs/architecture/tenancy-architecture.md	| 2026-12-21 | {version} | Bound local Give Cover input and verified actions to one dealership (#1454). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-21 | {version} | Explained tyre and recall validation from the fresh Give Cover snapshot (#1454). |
