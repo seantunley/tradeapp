@@ -13,7 +13,8 @@
       "android": {
         "buildType": "apk"
       },
-      "channel": "development"
+      "channel": "development",
+      "node": "22.22.1"
     },
     "preview": {
       "distribution": "internal",
@@ -23,11 +24,13 @@
       "android": {
         "buildType": "apk"
       },
-      "channel": "preview"
+      "channel": "preview",
+      "node": "22.22.1"
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
+      "node": "22.22.1",
       "ios": {
         "resourceClass": "m-medium"
       }

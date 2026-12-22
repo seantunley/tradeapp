@@ -173,7 +173,7 @@ change. A frontend rollback to the ticker revision restores the worklist as the 
 
 ### Advisory fixes in the native build tools (#1453)
 
-`plist` 5.2.2, which `simple-plist` uses to write the iOS build settings, is an ES module. Expo's build tools load it through `require`, which needs Node 22.12 or later (or 20.19 or later). CI uses Node 22. Before the next native build on EAS, check that the build image's Node meets this; the build fails early at prebuild if it doesn't. Web releases are unaffected.
+`plist` 5.2.2, which `simple-plist` uses to write the iOS build settings, is an ES module. Expo's build tools load it through `require`, which needs Node 22.12 or later (or 20.19 or later). The app declares `>=22.12.0 <23`, CI uses the latest Node 22, and every EAS build profile pins Node 22.22.1 in [the build settings](../../mobile/eas.json). Web releases are unaffected.
 
 ## 6. Deployment verification, rollback, monitoring
 

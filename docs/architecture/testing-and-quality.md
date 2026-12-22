@@ -407,7 +407,7 @@ A pull request exercises only part of this. The [documentation workflow](../../.
 
 ## Advisory fixes for plist and parse5, Pillow held (#1453)
 
-Three advisories published on 22 December 2026 failed both audit gates. Two are fixed by forcing the patched versions through the app's resolutions: `plist` 5.2.2 (from 3.1.0, read and written by `simple-plist` for the native build settings) and `parse5` 8.1.1 (from 7.3.0, used by `jsdom` in the app tests). Both are now ES modules. Node 22 loads them through `require`, which the CI and local Node versions support. A load check, a `simple-plist` write-and-read round trip and the jsdom app tests passed on the new versions.
+Three advisories published on 22 December 2026 failed both audit gates. Two are fixed by forcing the patched versions through the app's resolutions: `plist` 5.2.2 (from 3.1.1, read and written by `simple-plist` for the native build settings) and `parse5` 8.1.1 (from 7.3.0, used by `jsdom` in the app tests). Both are now ES modules. Node 22.12 and later load them through `require`, so the app now declares `>=22.12.0 <23` as its Node range. A load check, a `simple-plist` write-and-read round trip and the jsdom app tests passed on the new versions.
 
 The Pillow advisory (`GHSA-rr9w-vmjp-9cg9`) has no fixed release yet. It affects only `ImageMath` integer divide and modulo, which the server never calls. It is held as a dated exception in [the exceptions file](../../.github/audit-exceptions.json) until 31 January 2027, and is removed when Pillow ships a fix. The old `zod` exception is gone, because that advisory no longer appears.
 
