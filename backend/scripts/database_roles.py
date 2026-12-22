@@ -226,6 +226,10 @@ async def _prepare(db, pool) -> None:
                                    docstore.values._key("billing_removed_v1")):
             raise RuntimeError("Complete original database initialization first")
     await docstore.prepare(db, sorted(runtime.COLLECTIONS))
+    if short := [name for name in docstore.LIGHT if not db[name]._light]:  # the indexes on it could not be built (#1459)
+        raise runtime.MigrationNeeded("The light copy could not be added to " + ", ".join(short) + ": the table was in use, "
+                                      "or has a column named light built differently (see the log). Nothing was recorded; "
+                                      "run prepare again at a quiet moment.")
     await docstore.index_builds_done()
     await indexes(db)
     await ensure_query_indexes(db)  # skips everything if another build holds its lock: the check below catches that
