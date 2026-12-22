@@ -15,3 +15,4 @@ docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Added the li
 docs/modules/capacity.md	| 2026-12-22 | {version} | Measured lists, look-ups and writes with the light copy (#1459). |
 docs/modules/cover-picks.md	| 2026-12-22 | {version} | Candidates are read from the light copy (#1459). |
 docs/architecture/bot-protection.md	| 2026-12-22 | The photo read for a dealer's own rows counts as a photo request (#1459). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-22 | {version} | The list photo's revision is no input. Only that sentence was checked (#1459). |
