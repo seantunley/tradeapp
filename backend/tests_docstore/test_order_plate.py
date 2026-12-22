@@ -235,3 +235,57 @@ def test_the_order_checks_the_discs_vin_before_it_saves_a_plate_or_calls_the_sup
     assert sent == [(VIN, "CA0"), (VIN, "CA2")]
     assert {name: rows[name]["license_plate"] for name in discs} == {"own": "CA0", "other": "HNL275K", "unread": "CA2"}
     assert not (rows["other"].get("reports") or {}).get("kredo_cartrust")  # nothing pending: it can be ordered later
+
+
+def test_the_real_decoder_keeps_a_vin_read_with_spaces_so_another_cars_disc_is_refused(monkeypatch):
+    """PR 1464 second review: the text reader wrote the VIN with a space, the decoder dropped it as malformed, and with
+    an engine number read the disc then passed as one without a VIN. Only the text reader itself is stubbed here."""
+    import io
+    import json
+
+    from PIL import Image
+    from test_api_core import auth, run
+
+    from routes import cartrust, licence_disc
+    monkeypatch.setattr(ks, "_NO_PLATE", {})
+    monkeypatch.setattr(licence_disc, "GEMINI_ENABLED", True)
+
+    def spaced(vin):
+        return f"{vin[:8]} {vin[8:]}"
+    discs = {"own": VIN, "own-spaced": spaced(VIN), "own-lower": f" {spaced(VIN.lower())}\n",
+             "other": OTHER_VIN, "other-spaced": spaced(OTHER_VIN), "other-groups": " ".join(OTHER_VIN)}
+    sent, reads, left = [], [], iter(discs.values())
+
+    async def read_text(*a, **k):
+        reads.append(next(left))
+        return json.dumps({"vin": reads[-1], "engineNo": "CAX123456", "licenseNumber": "CA123456", "registerNumber": None})
+    monkeypatch.setattr(licence_disc, "_read_text", read_text)
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append((kw["vin"], kw["registration_number"]))
+            return {"client_guid": f"g-{len(sent)}"}
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+
+    def photo(n):
+        out = io.BytesIO()
+        Image.new("RGB", (300, 300), (200, 200, 200 + n)).save(out, "JPEG")
+        return _photo(out.getvalue())
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([
+            {"id": name, "dealership_id": "DB", "dealer_id": "ub", "status": "priced", "vin": VIN, "license_plate": "HNL275K",
+             "license_disk_photo": photo(n)} for n, name in enumerate(discs)])
+        answers = {name: await api.post("/api/kredo/cartrust/order", headers=auth(tokens["b"]), json={"submission_id": name})
+                   for name in discs}
+        return answers, await db.submissions.find({}, {"_id": 0}).to_list(None)
+
+    answers, rows = run(monkeypatch, scenario)
+    assert reads == list(discs.values())  # the real decoder ran for every photo
+    own = [name for name in discs if name.startswith("own")]
+    assert {name: a.status_code for name, a in answers.items()} == {n: 200 if n in own else 400 for n in discs}
+    assert all(answers[n].json()["detail"] == cartrust.OTHER_CARS_DISC for n in discs if n not in own)
+    assert sent == [(VIN, "CA123456")] * len(own)  # nothing sent on a mismatch, and nothing written
+    saved = {r["id"]: r for r in rows if r["id"] in discs}
+    assert {n: r["license_plate"] for n, r in saved.items()} == {n: "CA123456" if n in own else "HNL275K" for n in discs}
+    assert not any((r.get("reports") or {}).get("kredo_cartrust") for n, r in saved.items() if n not in own)
