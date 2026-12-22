@@ -1,6 +1,11 @@
 """Public Valuation Portal — anonymous submissions from members of the
 public via a mobile-web form. No login required.
 
+SWITCHED OFF unless PUBLIC_VALUATION_ENABLED is set (#1459): every route here
+answers 404, the admin ones too, because no screen uses them. Before it is ever
+switched on, the licence-disc reader below needs the same bot check as the form
+and a total daily cap: today only a per-address count protects a paid service.
+
 Separate collection (`public_submissions`) so dealer analytics, cover
 offers, deal tracking, etc. NEVER accidentally mix with public leads.
 
@@ -47,12 +52,19 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from core import turnstile
-from core.config import IS_PRODUCTION
+from core.config import IS_PRODUCTION, public_valuation_enabled
 from pydantic import BaseModel, EmailStr, Field
 
 logger = logging.getLogger("public_valuation")
 
-router = APIRouter()
+
+def _public_valuation_on() -> None:
+    """Every route of the module, public and admin: not there while it is off (core.config.public_valuation_enabled)."""
+    if not public_valuation_enabled():
+        raise HTTPException(404, "Not Found")
+
+
+router = APIRouter(dependencies=[Depends(_public_valuation_on)])
 
 # -----------------------------------------------------------------------------
 # Config
@@ -352,8 +364,10 @@ async def public_valuation_pdf(reference: str, t: str = ""):
     from core.db import db
     from pdf_valuation import _build_valuation_pdf
 
-    sub = await db.public_submissions.find_one({"reference": reference}, {"_id": 0})
-    if not sub:
+    # The link is checked on four small fields; the row with its six photos is read only for a link that is good.
+    sub = await db.public_submissions.find_one({"reference": reference},
+                                               {"_id": 0, "reference": 1, "status": 1, "priced_at": 1, "deleted_at": 1})
+    if not sub or sub.get("deleted_at"):
         raise HTTPException(404, "Valuation not found")
     if sub.get("status") != "priced" or not sub.get("priced_at"):
         raise HTTPException(400, "Valuation not yet finalised")
@@ -368,6 +382,10 @@ async def public_valuation_pdf(reference: str, t: str = ""):
             raise HTTPException(410, "This valuation link has expired")
     except ValueError:
         raise HTTPException(500, "Malformed valuation timestamp")
+
+    sub = await db.public_submissions.find_one({"reference": reference, "priced_at": sub["priced_at"]}, {"_id": 0})
+    if not sub or sub.get("deleted_at"):  # priced again or deleted a moment ago: the link no longer matches
+        raise HTTPException(404, "Valuation not found")
 
     # Shape a submission-like dict for the valuation PDF builder.
     shim = {
