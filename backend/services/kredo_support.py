@@ -1,6 +1,8 @@
 """Helpers shared by the Kredo endpoints: vendor error mapping, condition labels and reading the number plate from a licence disc."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
 from typing import Optional
 
@@ -102,57 +104,55 @@ def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
     return None
 
 
-async def _ocr_plate_from_disk_photo(photo_url: str) -> Optional[str]:
-    """Fetch a license-disk photograph and OCR the registration plate.
+_NO_PLATE: dict[str, None] = {}  # digests of photos read without finding a plate, newest last: never paid for twice
+_NO_PLATE_MAX = 500
 
-    Used as a fallback in `/kredo/cartrust/order` when the submission has
-    a photo but no decoded PDF-417 barcode string (typical when the
-    original submission decoded the disc via the LLM-OCR fallback, whose
-    result was previously not persisted as a top-level plate field).
 
-    Reuses the existing `/api/vehicles/license-disk/decode` handler
-    (`decode_license_disk`) so behaviour stays consistent — it does the
-    barcode attempt first, then LLM-vision OCR, and returns a normalised
-    `parsed.registration` value.
+def _no_plate(digest: str) -> None:
+    _NO_PLATE[digest] = None
+    if len(_NO_PLATE) > _NO_PLATE_MAX:
+        del _NO_PLATE[next(iter(_NO_PLATE))]
 
-    Returns the plate string (uppercased, spaces stripped) or None if we
-    couldn't recover anything. Never raises — the caller decides what to
-    do on failure.
-    """
-    if not photo_url or not isinstance(photo_url, str):
+
+async def _ocr_plate_from_disk_photo(photo: str) -> Optional[str]:
+    """The number plate read off a stored licence disc photo, or None. The ownership order's last resort, when the car
+    has a photo but no barcode text and no plate field. Never raises: the caller decides what to do without a plate.
+
+    `photo` is the value as stored: the image itself (a data URL, or bare base64 from older clients). A link is fetched
+    only from our own image hosts (core.media_safety). The scanner's decoder does the reading: the barcode first, then
+    the paid text reader. A photo it read without finding a plate is remembered, so ordering again doesn't pay again."""
+    if not photo or not isinstance(photo, str):
         return None
-    try:
-        import httpx
-        async with httpx.AsyncClient(timeout=20.0) as h:
-            r = await h.get(photo_url)
-        if r.status_code != 200 or not r.content:
-            logger.warning(
-                "ocr_plate_from_photo: fetch %s returned %s", photo_url, r.status_code
-            )
+    if "://" in photo[:2100]:
+        try:
+            from core.media_safety import fetchable_image_url
+            from core.pdf_support import _pdf_http
+            if not fetchable_image_url(photo):
+                logger.warning("ocr_plate_from_photo: the stored photo is a link we don't fetch")
+                return None
+            r = await _pdf_http().get(photo)
+            r.raise_for_status()
+            photo = base64.b64encode(r.content).decode("ascii")
+        except Exception as e:  # noqa: BLE001  the type only: the text can hold the link
+            logger.warning("ocr_plate_from_photo: photo download failed (%s)", type(e).__name__)
             return None
-        import base64 as _b64
-        img_b64 = _b64.b64encode(r.content).decode("ascii")
-    except Exception:
-        logger.exception("ocr_plate_from_photo: photo download failed")
-        return None
 
-    # Reuse the existing decode endpoint's handler.
-    try:
-        from core.licence_disc_parser import LicenseDiskDecodeRequest
-        from routes.licence_disc import decode_license_disk
-    except Exception:
-        logger.exception("ocr_plate_from_photo: could not import decode_license_disk")
+    digest = hashlib.sha256(photo.encode()).hexdigest()
+    if digest in _NO_PLATE:
         return None
-
+    from core.licence_disc_parser import LicenseDiskDecodeRequest
+    from routes import licence_disc
     try:
-        req = LicenseDiskDecodeRequest(image_base64=img_b64)
-        # `decode_license_disk` doesn't consult `current` — a stub role
-        # keeps it happy and avoids a real dependency-injection chain.
-        result = await decode_license_disk(
-            req, current={"id": "internal", "role": "internal"}
-        )
-    except Exception:
-        logger.exception("ocr_plate_from_photo: decode_license_disk raised")
+        # `decode_license_disk` doesn't use `current`; the scanner's route does the sign-in check.
+        result = await licence_disc.decode_license_disk(LicenseDiskDecodeRequest(image_base64=photo),
+                                                        current={"id": "internal", "role": "internal"})
+    except HTTPException as e:
+        logger.info("ocr_plate_from_photo: the photo could not be read (%s)", e.status_code)
+        if e.status_code in (413, 422) and e.detail not in (licence_disc.TEXT_READER_OFF, licence_disc.TEXT_READER_FAILED):
+            _no_plate(digest)  # this photo will never give one; a reader that is off or failed may later
+        return None
+    except Exception as e:  # noqa: BLE001  the type only: it can echo what was read off the disc
+        logger.warning("ocr_plate_from_photo: the decoder failed (%s)", type(e).__name__)
         return None
 
     # The plate only (#656): `licenseNumber` ("Licence no.") on both the barcode and the photo path. Never
@@ -164,5 +164,6 @@ async def _ocr_plate_from_disk_photo(photo_url: str) -> Optional[str]:
     )
     if not plate:
         logger.info("ocr_plate_from_photo: no plate read from the photo (the register number is never used)")
+        _no_plate(digest)
         return None
     return plate
