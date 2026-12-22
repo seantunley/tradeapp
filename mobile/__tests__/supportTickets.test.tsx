@@ -1,0 +1,121 @@
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import React from "react";
+import { bumpAuthGeneration } from "@/src/context/authGeneration";
+import { HelpCentre } from "@/src/redesign/support/HelpCentre";
+import { SupportContent } from "@/src/redesign/support/SupportRedesign";
+import { validTicketId } from "@/src/features/helpdesk/api";
+import { safeTarget } from "@/src/features/notifications/pushOpen";
+
+const mockFetch = jest.fn<(path: string, init?: RequestInit) => Promise<unknown>>();
+const mockReset = jest.fn();
+let mockReady = true;
+jest.mock("@/src/api", () => ({ apiFetch: (path: string, init?: RequestInit) => mockFetch(path, init) }));
+jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "d1", role: "dealer" } }) }));
+jest.mock("@/src/redesign/auth/securityCheck", () => ({
+  useSecurityCheck: (action: string) => ({ ready: mockReady, headers: { verification: action }, reset: mockReset }),
+}));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("expo-image-picker", () => ({
+  launchImageLibraryAsync: async () => ({ assets: [{ uri: "original", width: 3000, height: 1000 }] }),
+}));
+jest.mock("expo-image-manipulator", () => ({
+  manipulateAsync: async () => ({ uri: "original", base64: "c21hbGw=" }), SaveFormat: { JPEG: "jpeg" },
+}));
+
+const id = "HD-302BEEFD01234567";
+const at = "2026-12-10T13:15:00Z";
+const ticket = { id, subject: "Problem with photos", category: "bug", status: "resolved", version: 8, updated_at: at,
+  events: [
+    { id: "e1", author: "Support", at, action: "Resolved", message: "Please try again.", attachment: true },
+    { id: "e2", author: "Support", at, action: "Note", message: "Hidden note", internal: true },
+  ],
+};
+
+describe("Support tickets", () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    mockReset.mockReset();
+    mockReady = true;
+  });
+
+  it.each(["bug", "feature"])("opens %s from Help and sends only the selected fields and resized image", async category => {
+    mockFetch.mockResolvedValueOnce(ticket);
+    await render(<SupportContent embedded vehicle={{ reference: "TA0001", screen: "Valuation details" }} />);
+    expect(mockFetch).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText(category === "bug" ? "Report a bug" : "Request a feature"));
+    await fireEvent.changeText(screen.getByTestId("ticket-subject"), ticket.subject);
+    await fireEvent.changeText(screen.getByTestId("ticket-message"), "Photo order changes");
+    await fireEvent.press(screen.getByTestId("ticket-attach"));
+    expect(await screen.findByText("Remove screenshot")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ticket-submit"));
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][0]).toBe("/api/helpdesk/tickets");
+    expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body))).toEqual({
+      subject: ticket.subject, category, message: "Photo order changes", screenshot: "c21hbGw=",
+    });
+    expect(await screen.findByText("Please try again.")).toBeTruthy();
+  });
+
+  it("reads history on demand, hides notes, and uses the dealer-visible version to reopen", async () => {
+    mockFetch.mockResolvedValueOnce({ tickets: [ticket], more: false }).mockResolvedValueOnce(ticket)
+      .mockRejectedValueOnce(new Error("This ticket changed. Refresh before saving."))
+      .mockResolvedValueOnce({ ...ticket, version: 9 }).mockResolvedValueOnce({ ...ticket, version: 10, status: "open" });
+    await render(<HelpCentre hours="" wide={false} tickets="dealer" contact={null} />);
+    await fireEvent.press(screen.getByTestId("help-my-tickets"));
+    await fireEvent.press(await screen.findByTestId("open-" + id));
+    expect(await screen.findByText("View screenshot")).toBeTruthy();
+    expect(screen.queryByText("Hidden note")).toBeNull();
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    await fireEvent.changeText(screen.getByTestId("ticket-message"), "Still happening");
+    await fireEvent.press(screen.getByTestId("ticket-submit"));
+    expect(await screen.findByText("This ticket changed. Refresh before saving.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Refresh"));
+    await fireEvent.press(screen.getByTestId("ticket-submit"));
+    expect(JSON.parse(String(mockFetch.mock.calls[4][1]?.body))).toEqual({ version: 9, message: "Still happening", reopen: true });
+    expect(await screen.findByText("Reply to support")).toBeTruthy();
+  });
+
+  it("keeps account recovery public and generic, waits for the check and renews it", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true });
+    mockReady = false;
+    const ui = () => <HelpCentre hours="" wide contact={null} tickets="public" />;
+    const view = await render(ui());
+    await fireEvent.press(screen.getByTestId("help-access"));
+    expect(screen.queryByTestId("ticket-attach")).toBeNull();
+    await fireEvent.press(screen.getByTestId("ticket-mfa"));
+    await fireEvent.changeText(screen.getByTestId("ticket-email"), "member@example.test");
+    await fireEvent.changeText(screen.getByTestId("ticket-message"), "Authenticator unavailable");
+    await fireEvent.press(screen.getByTestId("ticket-submit"));
+    expect(mockFetch).not.toHaveBeenCalled();
+    mockReady = true;
+    await view.rerender(ui());
+    await fireEvent.press(screen.getByTestId("ticket-submit"));
+    expect(mockFetch).toHaveBeenCalledWith("/api/helpdesk/public", {
+      method: "POST", headers: { verification: "support_request" },
+      body: JSON.stringify({ email: "member@example.test", category: "mfa", message: "Authenticator unavailable" }),
+    });
+    expect(mockReset).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Request received")).toBeTruthy();
+  });
+
+  it("drops the thread and reply draft on a session change", async () => {
+    mockFetch.mockResolvedValueOnce({ tickets: [ticket], more: false }).mockResolvedValueOnce(ticket);
+    await render(<SupportContent embedded />);
+    await fireEvent.press(screen.getByTestId("help-my-tickets"));
+    await fireEvent.press(await screen.findByTestId("open-" + id));
+    await fireEvent.changeText(await screen.findByTestId("ticket-message"), "My reply");
+    await act(async () => bumpAuthGeneration());
+    expect(screen.getByTestId("help-home")).toBeTruthy();
+    expect(screen.queryByTestId("ticket-message")).toBeNull();
+  });
+
+  it("accepts only the precise ticket path for tapped notifications", () => {
+    const path = "/support?ticket=" + id;
+    expect(validTicketId(id)).toBe(true);
+    expect(safeTarget(path)).toBe(path);
+    expect(safeTarget(path + "&redirect=other")).toBeNull();
+    expect(safeTarget("/support?ticket=../admin")).toBeNull();
+    expect(validTicketId([id])).toBe(false);
+  });
+});

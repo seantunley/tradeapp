@@ -16,6 +16,7 @@ from fastapi import Depends, Header, HTTPException, Query, Request
 from core import cover_pages, jwt_keys, read_budget, session_family
 from core.config import JWT_EXPIRES_IN, MFA_TEST_OFF, MFA_TEST_OFF_EMAILS, logger
 from core.db import db
+from core.helpdesk_access import HELPDESK_ROLES, check_request as check_helpdesk_request
 
 if TYPE_CHECKING:
     from core.photo_store import GalleryAccess, PhotoAccess
@@ -85,6 +86,8 @@ def verify_password(pw: str, hashed: Optional[str]) -> bool:
 
 
 SECOND_FACTORS = {"otp", "hwk"}  # an authenticator-app or recovery code; a passkey
+_WORKSPACE_ONLY = HELPDESK_ROLES | {"regional_manager"}
+_MFA_ROLES = _WORKSPACE_ONLY | {"admin"}
 STEP_UP_SECONDS = 600  # changing sign-in factors needs a password or factor checked this recently
 STEP_UP = "Confirm it's you to change your sign-in settings."
 
@@ -319,6 +322,9 @@ async def _session_from_token(token: str, *, url_path: Optional[str] = None, act
                                   profile=request_path in ("/api/auth/me", "/api/auth/access"))
     from core.tenancy import check_regional_request, is_regional
     governance.set_actor(user)
+    if user.get("role") in HELPDESK_ROLES:
+        check_helpdesk_request(request_method, request_path)
+        return user, decoded  # never subscribe support staff to trading activity
     if not (url_path is not None and is_regional(user)):  # a photo link was checked with its claims (_user_for_claims)
         check_regional_request(user, request_method, request_path)
     if not decoded.get("typ") and user.get("role") != "regional_manager":
@@ -485,6 +491,11 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
         # Signed in before sessions had families (they could not be signed out on the server): sign in once more.
         raise HTTPException(401, "You were signed out. Please sign in again.")
     amr = set(decoded.get("amr") or ())
+    if user.get("role") in HELPDESK_ROLES or decoded.get("role") in HELPDESK_ROLES:
+        # No URL grants, test-switch sessions or credentials issued for a different role.
+        if (decoded.get("typ") == "download" or decoded.get("role") != user.get("role")
+                or not SECOND_FACTORS.intersection(amr) or TEST_AMR in amr):
+            raise HTTPException(401, SESSION_ENDED)
     if TEST_AMR in amr and not test_session_ok(decoded, user.get("email")):  # switch off, unlisted, or turned on since
         raise HTTPException(401, "Sign in again with your passkey or authenticator code.")
     if decoded.get("typ") != "download" and role_requires_mfa(user) and not (SECOND_FACTORS | {TEST_AMR}) & amr:
@@ -505,6 +516,7 @@ async def _user_for_claims(decoded: dict, acting: Optional[str], writing: bool, 
     # grant, when it runs out, and the scope it was read with (acting dealership, writing). Request-internal: never
     # returned (routes/auth.py drops "_" keys) nor audited.
     user["_session"] = {"iat": decoded.get("iat", 0), "sv": decoded.get("sv"), "pwv": decoded.get("pwv"),
+                        "role": decoded.get("role"),
                         "auth_time": decoded.get("auth_time"), "idle_exp": decoded.get("idle_exp"),
                         "access_only": decoded.get("access_only") is True,
                         "family_deadline": family.get("deadline") if family else None,
@@ -572,9 +584,10 @@ async def current_session(request: Request, authorization: Optional[str] = Heade
             from core import photo_store
             if db is photo_store.db:
                 gallery = photo_store.GalleryAccess(path[1])
+    # Match role allowlists against the ASGI router path, independent of the host header.
     session = await _session_from_token(authorization.split(" ", 1)[1], acting=x_dealership_id,
                                         writing=not read, photo=gallery,
-                                        request_method=request.method, request_path=request.url.path)
+                                        request_method=request.method, request_path=request.scope["path"])
     # Direct callers may omit FastAPI's Header default. Read the actual request in that case.
     expected_family = x_session_family if isinstance(x_session_family, str) else request.headers.get("x-session-family")
     if expected_family and expected_family != session[1].get("fid"):
@@ -662,24 +675,25 @@ async def get_user_flexible(
 # have it keep both permissions, and admins can now grant each on its own.
 def is_manager(user: dict) -> bool:
     """Managerial rights inside the user's OWN dealership: deal tracking, stock, suppliers, dealer offers."""
-    return user.get("role") != "regional_manager" and bool(user.get("is_manager", user.get("is_pricing_agent")))
+    return user.get("role") not in _WORKSPACE_ONLY and bool(user.get("is_manager", user.get("is_pricing_agent")))
 
 
 def role_requires_mfa(user: dict) -> bool:
-    """Admins, managers and group managers (dealer_group_id, PR #89) need a passkey or an authenticator app. This is
+    """Admins, staff and managers (including group managers) need a passkey or an authenticator app. This is
     the role's rule, used for the privileged session length and factor safeguards even while the test switch is on."""
     from core.tenancy import has_reporting
-    return has_reporting(user) or user.get("role") in ("admin", "regional_manager") or is_manager(user) or bool(user.get("dealer_group_id"))
+    return (has_reporting(user) or user.get("role") in _MFA_ROLES
+            or is_manager(user) or bool(user.get("dealer_group_id")))
 
 
 def second_factor_required(user: dict) -> bool:
-    """Whether signing in needs the second factor now: the role's rule, unless the account is a listed test account."""
-    return role_requires_mfa(user) and not mfa_test_off(user.get("email"))
+    """Helpdesk access always requires a factor, even when the test switch covers the whole development site."""
+    return user.get("role") in HELPDESK_ROLES or (role_requires_mfa(user) and not mfa_test_off(user.get("email")))
 
 
 def is_cover_agent(user: dict) -> bool:
     """Give Cover: read OTHER dealerships' submissions (TradeAPP's price hidden) and place covers on them."""
-    return user.get("role") != "regional_manager" and bool(user.get("is_cover_agent", user.get("is_pricing_agent")))
+    return user.get("role") not in _WORKSPACE_ONLY and bool(user.get("is_cover_agent", user.get("is_pricing_agent")))
 
 
 async def require_admin(current: dict = Depends(get_current_user)) -> dict:

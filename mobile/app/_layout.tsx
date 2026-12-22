@@ -15,7 +15,8 @@ import { checkForRequiredUpdate } from "@/src/utils/updateGate";
 import { AuthProvider, useAuth, warmSession } from "@/src/context/AuthContext";
 import { SessionKeeper } from "@/src/features/session/SessionKeeper";
 import { noteLaunchTap, notePushTap, noteResponse, usePushOpen } from "@/src/features/notifications/pushOpen";
-import { HOME, rootRedirect } from "@/src/navigation/returnTo";
+import { HOME, clearReturn, rootRedirect } from "@/src/navigation/returnTo";
+import { isHelpdesk } from "@/src/navigation/helpdesk";
 import { ThemeProvider, useTheme } from "@/src/theme/ThemeContext";
 import { registerServiceWorker } from "@/src/pwa/pwa";
 import { PwaBanners } from "@/src/pwa/PwaBanners";
@@ -184,6 +185,12 @@ function RootNavigation() {
     if (loading) return;
     // "+not-found": an address the app doesn't have shows its own page, never a silent jump to Home or sign-in (#415).
     const PUBLIC_ROUTES = new Set(["kredo-api", "privacy", "share", "support", "why", "+not-found"]);
+    if (isHelpdesk(user?.role) && !PUBLIC_ROUTES.has(segments[0] || "")) {
+      wasSignedIn.current = true;
+      clearReturn();
+      if (segments[0] !== "helpdesk") router.replace("/helpdesk" as never);
+      return;
+    }
     if (user?.role === "regional_manager" && !PUBLIC_ROUTES.has(segments[0] || "") && segments[0] !== "(app)") {
       wasSignedIn.current = true;
       router.replace("/(app)" as never);
@@ -210,7 +217,7 @@ function RootNavigation() {
 
   // A tapped notification (kept by pushOpen.ts) opens once the app is ready: signed in and on an app screen, after the
   // redirect above. Tried again when another tap is kept and when the app returns to the foreground.
-  usePushOpen(!loading && !!user && user.role !== "regional_manager" && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
+  usePushOpen(!loading && !!user && user.role !== "regional_manager" && !isHelpdesk(user.role) && segments[0] === "(app)", user?.id, (url) => router.push(url as any));
 
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />;
 }

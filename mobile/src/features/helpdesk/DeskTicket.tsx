@@ -1,0 +1,182 @@
+import React, { useCallback, useRef, useState } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import Lock from "lucide-react-native/icons/lock";
+import { apiFetch } from "@/src/api";
+import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
+import { sastLocaleString } from "@/src/utils/sast";
+import { Badge, Button, Card, useAdminUi } from "../admin-shell/ui";
+import { categoryLabels, getTicket, statusLabels, updateTicket, type Priority, type Status, type TicketDetail } from "./api";
+import { Screenshot } from "./Screenshot";
+import { IssueActions } from "./IssueActions";
+
+type Agent = { id: string; name: string };
+type Save = (action: () => Promise<TicketDetail>) => Promise<void>;
+type Props = { id: string; manager: boolean; userId: string; latest?: number; onClose: () => void; onChange: () => void };
+const priorities: Priority[] = ["low", "normal", "high", "urgent"];
+const statuses: Status[] = ["open", "waiting", "resolved", "closed"];
+
+export function DeskTicket({ id, manager, userId, latest, onClose, onChange }: Props) {
+  const { c } = useAdminUi();
+  const [ticket, setTicket] = useState<TicketDetail>();
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const waiting = useRef(false);
+  const read = useCallback(() => getTicket(id), [id]);
+  const loading = useLoadOnOpen(read, {
+    apply: setTicket, fail: () => setError("Couldn’t load this ticket."),
+  });
+  const save: Save = async action => {
+    if (waiting.current) return;
+    waiting.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      setTicket(await action());
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn’t update this ticket. Refresh to check its status.");
+    } finally {
+      setSaving(false);
+      waiting.current = false;
+    }
+  };
+  const stale = !!ticket && !!latest && latest > ticket.version;
+  const busy = loading || saving;
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 18, gap: 16 }} keyboardShouldPersistTaps="handled">
+    <View style={[s.line, { justifyContent: "space-between" }]}>
+      <Button icon={ArrowLeft} label="Queue" onPress={onClose} disabled={busy} />
+      <Button label="Reload ticket" onPress={() => void save(read)} disabled={busy} />
+    </View>
+    {loading && <Text style={{ color: c.textSecondary }}>Loading conversation…</Text>}
+    {ticket && <>
+      <View style={{ gap: 8 }}>
+        <View style={s.line}>
+          <Badge label={statusLabels[ticket.status]} tone="info" />
+          <Text selectable style={{ color: c.textSecondary }}>{id}</Text>
+          <Text style={{ color: c.textSecondary }}>{categoryLabels[ticket.category]} · {ticket.priority} priority</Text>
+          {ticket.overdue && <Badge label="Overdue" tone="warn" />}
+        </View>
+        <Text selectable accessibilityRole="header" style={{ fontSize: 23, fontWeight: "700", color: c.text }}>{ticket.subject}</Text>
+        <Text selectable style={{ color: c.text }}>{[ticket.dealer, ticket.requester, ticket.email].filter(Boolean).join(" · ")}</Text>
+        {ticket.public && <Text style={{ color: c.warn }}>
+          Unverified contact. Only a general status update goes to this address. Messages stay with support.
+        </Text>}
+        {["account", "password", "mfa"].includes(ticket.category) && <Text style={{ color: c.warn }}>
+          Verify identity through the approved account recovery process. Never ask for passwords or codes in a ticket.
+        </Text>}
+      </View>
+      <Card title={ticket.assignee ? "Assigned to " + ticket.assignee : "Unassigned"}>
+        {manager ? <Assignment ticket={ticket} save={save} disabled={busy || stale} /> :
+          !ticket.assignee_id ? <Button label="Assign to me" disabled={busy || stale}
+            onPress={() => void save(() => updateTicket(id, { version: ticket.version, assignee_id: userId }))} /> : null}
+      </Card>
+      <Card title="Activity">
+        {ticket.events.map(e => <View key={e.id} style={[s.entry, { borderTopColor: c.border,
+          backgroundColor: e.internal ? c.warnBg : "transparent" }]}>
+          <View style={s.line}>
+            {e.internal && <Lock size={14} color={c.warn} />}
+            <Text style={{ color: e.internal ? c.warn : c.primary, fontWeight: "600" }}>{e.action}</Text>
+            <Text style={{ color: c.textSecondary, fontSize: 13 }}>{e.author} · {sastLocaleString(e.at, "en-ZA")}</Text>
+          </View>
+          {!!e.message && <Text selectable style={{ color: c.text, fontSize: 15, lineHeight: 22 }}>{e.message}</Text>}
+          {e.attachment && <Screenshot ticketId={id} id={e.id} />}
+        </View>)}
+      </Card>
+      {(manager || !ticket.assignee_id || ticket.assignee_id === userId) &&
+        <Composer key={ticket.version} ticket={ticket} save={save} disabled={busy || stale} />}
+      {["feature", "bug"].includes(ticket.category) &&
+        <IssueActions key={"issue-" + ticket.version} manager={manager} ticket={ticket} disabled={busy || stale} save={save} />}
+    </>}
+    {stale && <Text accessibilityRole="alert" style={{ color: c.warn }}>This ticket has changed. Reload to review the latest activity. Reloading clears unsent drafts.</Text>}
+    {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}
+    {(stale || !!error) && <Button label="Reload latest" onPress={() => void save(read)} disabled={busy} />}
+  </ScrollView>;
+}
+
+function Assignment({ ticket, save, disabled }: { ticket: TicketDetail; save: Save; disabled: boolean }) {
+  const { c } = useAdminUi();
+  const [show, setShow] = useState(false);
+  const [agents, setAgents] = useState<Agent[]>();
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const choose = async () => {
+    setError(false);
+    setLoading(true);
+    try {
+      const data = await apiFetch("/api/helpdesk/agents");
+      setAgents(data.agents);
+      setShow(true);
+    } catch {
+      setError(true);
+    } finally { setLoading(false); }
+  };
+  return <View style={s.line}>
+    <Button label={show ? "Cancel" : "Choose agent"} loading={loading} disabled={disabled} onPress={() => show ? setShow(false) : void choose()} />
+    {show && [{ name: "Unassign", id: "" }, ...agents || []].map(a =>
+      <Button key={a.id} label={a.name} disabled={disabled || a.id === (ticket.assignee_id || "")}
+        onPress={() => {
+          setShow(false);
+          void save(() => updateTicket(ticket.id, { version: ticket.version, assignee_id: a.id }));
+        }} />)}
+    {error && <Text style={{ color: c.danger }}>Couldn’t load the team.</Text>}
+  </View>;
+}
+
+function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save; disabled: boolean }) {
+  const { c } = useAdminUi();
+  const [internal, setInternal] = useState(false);
+  const [message, setMessage] = useState("");
+  const [note, setNote] = useState("");
+  const [priority, setPriority] = useState(ticket.priority);
+  const [status, setStatus] = useState<Status>();
+  const text = (internal ? note : message).trim();
+  const change = (status && status !== ticket.status) || priority !== ticket.priority;
+  const ending = status === "resolved" || status === "closed";
+  const ready = text || (!internal && !ending && change);
+  const submit = () => save(() => updateTicket(ticket.id, {
+    version: ticket.version,
+    ...(internal ? { internal: true, message: text } : {
+      ...(text ? { message: text } : {}),
+      ...(status ? { status } : {}),
+      ...(priority !== ticket.priority ? { priority } : {}),
+    }),
+  }));
+  return <Card title={internal ? "Private note" : "Update ticket"}>
+    <View style={{ gap: 12 }}>
+      <View style={s.line}>
+        <Button label={ticket.public ? "Status update" : "Dealer reply"} variant={!internal ? "primary" : "secondary"} onPress={() => setInternal(false)} />
+        <Button label="Internal note" icon={Lock} variant={internal ? "primary" : "secondary"} onPress={() => setInternal(true)} />
+      </View>
+      <Text style={{ color: internal ? c.warn : c.textSecondary }}>
+        {internal ? "Only the support team can read this note." : ticket.public ? "Only the status is emailed. Do not include account details." :
+          "The dealer can read your reply. Sending a reply sets the status to Awaiting dealer unless you select another status."}
+      </Text>
+      <TextInput key={String(internal)} multiline accessibilityLabel={internal ? "Private message" : "Ticket message"}
+        maxLength={3000} editable={!disabled} value={internal ? note : message} onChangeText={internal ? setNote : setMessage}
+        placeholder={internal ? "Add context for the team" : ending ? "Describe the resolution" : "Write an update…"}
+        placeholderTextColor={c.textSecondary} style={[s.input, { color: c.text, backgroundColor: c.inputBg, borderColor: internal ? c.warn : c.borderLight }]} />
+      {!internal && <>
+        <View style={s.line}>
+          <Text style={{ color: c.textSecondary }}>Priority</Text>
+          {priorities.map(p => <Button key={p} size="small" label={p[0].toUpperCase() + p.slice(1)}
+            variant={priority === p ? "primary" : "secondary"} onPress={() => setPriority(p)} />)}
+        </View>
+        <View style={s.line}>
+          <Text style={{ color: c.textSecondary }}>Set status</Text>
+          {statuses.map(v => <Button key={v} size="small" label={statusLabels[v]}
+            variant={status === v ? "primary" : "secondary"} onPress={() => setStatus(status === v ? undefined : v)} />)}
+        </View>
+        {ending && !text && <Text style={{ color: c.warn }}>Describe the outcome before resolving or closing.</Text>}
+      </>}
+      <Button label={internal ? "Save private note" : ticket.public || !text ? "Save update" : "Send reply"}
+        variant="primary" disabled={disabled || !ready} onPress={() => void submit()} />
+    </View>
+  </Card>;
+}
+
+const s = StyleSheet.create({
+  line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
+  input: { minHeight: 100, textAlignVertical: "top", fontSize: 15, padding: 12, borderRadius: 10, borderWidth: 1 },
+  entry: { gap: 6, borderTopWidth: 1, paddingVertical: 14, paddingHorizontal: 6 },
+});
