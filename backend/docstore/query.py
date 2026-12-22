@@ -331,7 +331,9 @@ class _Where:
             mark = len(self.args)
             if op == "$eq":
                 c = self.field_eq(key, arg)
-            elif op == "$in" and isinstance(arg, (list, tuple)) and arg and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
+            elif op == "$in" and isinstance(arg, (list, tuple)) and not arg:
+                c = "FALSE"  # one of nothing: no document matches, so no table is read (#1459)
+            elif op == "$in" and isinstance(arg, (list, tuple)) and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
                 if key == "_id":
                     c = f"_id = ANY({self.arg([_key(a) for a in arg])}::text[])"
                 elif len(arg) > IN_LIST_MAX and plain_field(key) and all(isinstance(a, str) for a in arg):

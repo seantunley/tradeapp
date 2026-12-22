@@ -107,7 +107,16 @@ def _timed_query(method):
 
 class _MeasuredConnection(asyncpg.Connection):
     """Time public driver calls inline, without creating a query log or scheduling callbacks with SQL and values."""
-    __slots__ = ()
+    __slots__ = ("_plain",)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._plain = False
+
+    def keep_session(self) -> None:
+        """This checkout promises to leave the session as it found it, so its release needs no clean-up query (#1459)."""
+        self._plain = True
+
     execute = _timed_query(asyncpg.Connection.execute)
     executemany = _timed_query(asyncpg.Connection.executemany)
     fetch = _timed_query(asyncpg.Connection.fetch)
@@ -118,6 +127,18 @@ class _MeasuredConnection(asyncpg.Connection):
 
 async def _connect(*args, **kwargs):
     return await ops_telemetry.database.wait("connect", asyncpg.connect(*args, **kwargs))
+
+
+async def _clean_session(conn: _MeasuredConnection) -> None:
+    """Run by the pool on every release, after the driver has rolled back any open transaction. The driver's clean-up
+    query (settings, session locks, listeners, open cursors) is a database trip of its own, on every request (#1459).
+    A checkout through _checkout changes none of those, so it skips the query: it uses SET LOCAL and transaction locks
+    only, which end with the transaction (test_session_reset.py checks the source for it). Code that needs a session
+    setting or a session lock takes its connection with pool.acquire(), which is always cleaned."""
+    if conn._plain:
+        conn._plain = False
+    elif query := conn.get_reset_query():
+        await conn.execute(query)
 
 
 async def close_loop_pools() -> None:
@@ -154,6 +175,7 @@ class _Pool:
                 from core.economy import pool_options
                 pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
                                                  connect=_connect, connection_class=_MeasuredConnection,
+                                                 reset=_clean_session,
                                                  **pool_options(), **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
@@ -266,13 +288,18 @@ async def _acquire(pool):
 
 
 async def _checkout(pool, *, table=False, in_tx=False):
+    """A connection for reads and transactions. Never change a session setting or take a session lock on it: its release
+    doesn't clean those up (_clean_session). Take such a connection with pool.acquire()."""
     timeout = TABLE_WAIT if in_tx else ACQUIRE_TIMEOUT
     try:
-        return await ops_telemetry.database.wait("table_acquire" if table else "acquire", pool.acquire(timeout=timeout))
+        conn = await ops_telemetry.database.wait("table_acquire" if table else "acquire", pool.acquire(timeout=timeout))
     except asyncio.TimeoutError:
         if in_tx:
             raise  # a first-use table needs its own connection here, with a specific diagnostic below
         raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+    if keep := getattr(conn, "keep_session", None):  # a pool made elsewhere keeps its own clean-up
+        keep()
+    return conn
 
 
 @contextlib.asynccontextmanager
@@ -1289,7 +1316,7 @@ class Collection:
         next start (the reader works without the index, more slowly)."""
         name = _ident(_table_name(self.name)[:40] + "__commit")
         try:
-            async with _pooled(pool) as conn:
+            async with pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:  # changes a session setting: cleaned on release
                 state = await conn.fetchval(
                     "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n "
                     "ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
@@ -1371,17 +1398,18 @@ class Collection:
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
             base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
-            async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
-                                                      else c.transaction(isolation="repeatable_read", readonly=True)):
-                if not w.odd:
+            if not w.odd:  # one statement is one snapshot: no transaction around it, which is two more trips
+                async with _acquire(pool) as c:
                     n = await c.fetchval(f"SELECT count(*) {base}", *w.args)
-                else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
+            else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
+                async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
+                                                 else c.transaction(isolation="repeatable_read", readonly=True)):
                     odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
                     n = await c.fetchval(f"SELECT count(*) {base} AND NOT {odd}", *w.args)
                     n += sum(1 for r in await c.fetch(f"SELECT raw {base} AND {odd}", *w.args)
                              if _match(_load(r["raw"]), filter or {}))
-        else:
-            n = len(await self._select(filter or {}, ordered=False))  # a count needs no order
+        else:  # a count needs no order, and only the fields its filter reads (#1459)
+            n = len(await self._select(filter or {}, ordered=False, proj=dict.fromkeys(_filter_paths(filter), 1)))
         n = max(0, n - (skip or 0))
         return min(n, limit) if limit else n
 
