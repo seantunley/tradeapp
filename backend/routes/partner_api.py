@@ -125,17 +125,24 @@ def _whitelabel_outvin(value: Any) -> Any:
     return value
 
 
+async def _stored(vin: str) -> Optional[dict]:
+    """The stored row for this VIN while it still answers: its `payload`, or a `no_data_at` of the last NO_DATA_DAYS."""
+    row = await db.outvin_vin_cache.find_one({"vin": vin}, {"_id": 0, "payload": 1, "no_data_at": 1}) or {}
+    fresh = (datetime.now(timezone.utc) - timedelta(days=NO_DATA_DAYS)).isoformat()
+    return row if row.get("payload") or (row.get("no_data_at") or "") > fresh else None
+
+
 async def _stored_or_claimed(vin: str, holder: str) -> Optional[dict]:
     """What is already known about this VIN: its stored row (`payload`, or a recent `no_data_at`), or None once this
     request holds the one paid call for it. While another request holds it, wait for its answer instead of paying
     again. The claim is a short-lived row of partner_api_rate, which expires by itself if the server stops."""
+    if row := await _stored(vin):  # the usual case: one read, no lock
+        return row
     claim = {"id": "vin:" + vin}
     await docstore.prepare(db, ("outvin_vin_cache", "partner_api_rate"))
     for _ in range(WAIT_S):
         async with docstore.transaction(db, lock="partner-vin:" + vin):
-            row = await db.outvin_vin_cache.find_one({"vin": vin}, {"_id": 0, "payload": 1, "no_data_at": 1}) or {}
-            fresh = (datetime.now(timezone.utc) - timedelta(days=NO_DATA_DAYS)).isoformat()
-            if row.get("payload") or (row.get("no_data_at") or "") > fresh:
+            if row := await _stored(vin):
                 return row
             now = datetime.now(timezone.utc)
             if not await db.partner_api_rate.find_one({**claim, "at": {"$gte": now - timedelta(seconds=CLAIM_S)}}, {"_id": 0, "id": 1}):
