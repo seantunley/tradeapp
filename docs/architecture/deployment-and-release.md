@@ -171,6 +171,10 @@ This frontend depends on the today-only ticker contract from #812. Integrate tha
 first and recheck the combined revision. The dashboard adds no schema or environment
 change. A frontend rollback to the ticker revision restores the worklist as the default.
 
+### Advisory fixes in the native build tools (#1453)
+
+`plist` 5.2.2, which `simple-plist` uses to write the iOS build settings, is an ES module. Expo's build tools load it through `require`, which needs Node 22.12 or later (or 20.19 or later). The app declares `>=22.12.0 <23`, CI uses the latest Node 22, and every EAS build profile pins Node 22.22.1 in [the build settings](../../mobile/eas.json). Web releases are unaffected.
+
 ## 6. Deployment verification, rollback, monitoring
 
 1. Record approved main SHA, PRs, CI result/check URLs, changed migrations, build/runtime config diff; verify API and frontend deployments refer to intended revisions.
