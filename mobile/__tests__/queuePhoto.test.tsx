@@ -63,3 +63,16 @@ test("admin and dealer pictures are never asked for in one request", async () =>
   expect(mockFetch.mock.calls.map(([path]) => path).sort()).toEqual([
     "/api/admin/submissions/photos?ids=f", "/api/cover/thumbnails?ids=g"]);
 });
+
+test("an imported car's photo link is drawn in the admin queue and never in Give Cover", async () => {
+  const link = "https://photos.example/car.jpg";
+  mockFetch.mockImplementation(async (path) => ({ submissions: [...path.matchAll(/ids=([^&]+)/g)].map(([, id]) =>
+    ({ id, thumbnail: id === "plain" ? "http://photos.example/car.jpg" : link })) }));
+  await render(<>
+    <Row car={car("imported")} /><Row car={car("plain")} />
+    <CoverPicture car={{ id: "give", thumbnail_pending: true }}>{(uri) => <Text testID="give">{uri ?? "none"}</Text>}</CoverPicture>
+  </>);
+  await act(async () => {});
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  expect([shown("imported"), shown("plain"), shown("give")]).toEqual([link, "none", "none"]);
+});

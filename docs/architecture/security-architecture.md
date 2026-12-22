@@ -538,7 +538,7 @@ Reading aggregate queue data requires an administrator. Calendar writes require 
 
 A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
 
-`GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. The app clears its photo memory when the sign-in changes.
+`GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. An imported car's photo link passes [listed_photo](../../backend/core/media_safety.py), the same host list the upload check and the PDFs use, in the queue as well. Give Cover still passes on no link, on the server or in the app. The app clears its photo memory when the sign-in changes.
 
 ## List photos and the light copy (#1459, in review)
 

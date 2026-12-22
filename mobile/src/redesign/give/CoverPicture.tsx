@@ -6,6 +6,12 @@ type GiveCar = Record<string, any>;
 
 type Request = { id: string; path: string; generation: number; deliver: (image: string) => void; cancel?: () => void };
 const pending = new Set<Request>();
+const COVER = "/api/cover/thumbnails";
+
+/** Other dealers' cars show image data only. The lists of cars a person may open (their own, or an admin's) also show
+ *  an imported car's photo link: the server sends one only for an image host it trusts. */
+const usable = (image: unknown, path: string): image is string => typeof image === "string" &&
+  (image.startsWith("data:image/") || (path !== COVER && image.startsWith("https://")));
 let running = 0;
 
 async function flush() {
@@ -34,7 +40,7 @@ async function flush() {
     const result = await readDealerList(path + "?" + query, "thumbnail", controller.signal);
     if (generation !== authGeneration()) return;
     for (const row of result?.submissions ?? []) {
-      if (typeof row.thumbnail !== "string" || !row.thumbnail.startsWith("data:image/")) continue;
+      if (!usable(row.thumbnail, path)) continue;
       for (const request of group) if (request.id === row.id) request.deliver(row.thumbnail);
     }
   } catch {
@@ -46,7 +52,7 @@ async function flush() {
   }
 }
 
-export function useCoverPicture(car?: GiveCar, remembered?: string, path = "/api/cover/thumbnails") {
+export function useCoverPicture(car?: GiveCar, remembered?: string, path = COVER) {
   const [picture, setPicture] = useState<{ car: GiveCar; generation: number; uri: string } | null>(null);
   const generation = authGeneration();
   useEffect(() => {
