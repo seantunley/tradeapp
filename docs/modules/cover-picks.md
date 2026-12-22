@@ -8,6 +8,8 @@ If the inspection revision changes, the old detail is invalid. The dealer must r
 
 ## Opening Give cover (#1385)
 
+On a phone, selecting a vehicle starts the detail request while the page opens (#1454). A card with an opening revision and an explicit unseen flag can show the condition and pricing panel for a new offer. The dealer can start typing. Comparing the current revision, mileage, condition, recon and prices prevents carrying an amount onto a changed vehicle. Only a successful matching read can record a view. The Review button stays disabled until the fresh response confirms eligibility.
+
 Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
 
 ## Swiping through Waiting on a phone (#1413)

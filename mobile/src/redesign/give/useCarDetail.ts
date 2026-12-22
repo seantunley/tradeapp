@@ -1,6 +1,6 @@
 /** Give cover car detail (#6c / #6d): the car as a cover agent may see it, your cover, give or decline. */
 import { ownershipMessage, ownershipWake, scheduleOwnershipWake, type OwnershipSchedule } from "@/src/utils/ownershipSchedule";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useIsFocused } from "expo-router";
 
 import { apiFetch } from "@/src/api";
@@ -9,7 +9,9 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { carValues } from "@/src/features/vehicle/tuAnswer";
 
-import { coverHint } from "./view";
+import { coverHint, reconTotal } from "./view";
+import { conditionLabel } from "../vehicle/model";
+import type { GiveCar } from "./filters";
 import { useCoverSignal } from "../useCoverSignal";
 
 /**
@@ -30,7 +32,46 @@ function historyState(r: OwnershipSchedule & { history_arriving?: boolean }) {
   };
 }
 
-export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft) {
+function readDetail(id: string) {
+  const request = new AbortController();
+  const generation = authGeneration();
+  const response = apiFetch(`/api/cover/submissions/${id}`, { signal: request.signal, generation });
+  return { id, request, generation, response };
+}
+
+// Start on a committed tap, never on a swipe or preview. Browse is keyed by session and dealership.
+// The detail effect takes ownership once. Until then, leaving Browse must cancel an unclaimed read.
+export function useDetailLaunch(focused: boolean) {
+  const launch = useRef<ReturnType<typeof readDetail> | null>(null);
+  useLayoutEffect(() => () => {
+    launch.current?.request.abort();
+    launch.current = null;
+  }, [focused]);
+  const start = useCallback((id: string) => {
+    if (!focused || launch.current) return false;
+    launch.current = readDetail(id);
+    // A rejection can arrive before mount. Keep the original promise for the detail's error and Retry UI.
+    void launch.current.response.catch(() => {}); // silent-ok: an abandoned opening has no error screen
+    return launch.current.request.signal;
+  }, [focused]);
+  const take = useCallback(() => {
+    const started = launch.current;
+    launch.current = null;
+    return started;
+  }, []);
+  return { take, start };
+}
+
+export type DetailLaunch = ReturnType<typeof useDetailLaunch>["take"];
+
+// Only inherit a local draft when the facts the dealer typed against still agree.
+function draftBasis(car: GiveCar, revision?: number) {
+  return JSON.stringify([car.id, revision, car.mileage, car.unseen === true,
+    conditionLabel(car), reconTotal(car), carValues(car)]);
+}
+
+export function useCarDetail(id: string | null, session = "", recordView = false, draft?: CoverDraft, launch?: DetailLaunch,
+  card?: GiveCar) {
   const key = id ? `${session}#${id}` : null;
   const focused = useIsFocused();
   const acting = useActingDealership();
@@ -38,7 +79,9 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   const [loadedAmount, setLoadedAmount] = useState<number | null>(null);
   const val = draft?.amount === undefined ? loadedAmount : draft.amount;
   const edited = useRef(false);
+  const basis = useRef<string | null>(null);
   const setVal = (amount: number | null) => {
+    if (opening) basis.current = draftBasis(opening, opening.opening_revision);
     edited.current = true;
     if (draft) draft.edit(() => amount);
     else setLoadedAmount(amount);
@@ -56,19 +99,26 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   useEffect(() => {
     if (!id || !key) return;
     let live = true;
-    const generation = authGeneration();
-    const request = new AbortController();
-    apiFetch(`/api/cover/submissions/${id}`, { signal: request.signal })
+    const started = launch?.();
+    const match = started && started.id === id && started.generation === authGeneration() && !started.request.signal.aborted;
+    if (!match) started?.request.abort();
+    const { generation, request, response } = match ? started : readDetail(id);
+    response
       .then((r: any) => {
         if (!live || generation !== authGeneration()) return;
+        if (launch && r?.submission?.id !== id) throw new Error("Couldn't verify this vehicle. Please try again.");
         setData({ key, generation, coverRevision: r?.cover_revision, sub: r?.submission, reports: r?.report_orders ?? [], hasTrustReport: r?.has_trust_report === true, canDownloadCertificate: r?.can_download_certificate === true, ...historyState(r), mine: r?.my_cover ?? null,
           canPlace: r?.can_place_cover !== false, feedUntil: r?.feed_until ?? null }); // #454: false once it left the live feed or the deal concluded
-        edited.current = false;
-        setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
+        const keep = basis.current !== null && !r.my_cover && r.can_place_cover === true &&
+          basis.current === draftBasis(r.submission, r.cover_revision);
+        if (basis.current !== null && !keep) toast.error("Vehicle updated", "Review the vehicle before entering a new amount.");
+        basis.current = null;
+        edited.current = keep;
+        if (!keep) setLoadedAmount(r?.my_cover?.status === "cancelled" ? null : r?.my_cover?.price_zar ?? null);
       })
-      .catch((e: any) => { if (live) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
-    return () => { live = false; request.abort(); };
-  }, [id, key, attempt]);
+      .catch((e: any) => { if (live && generation === authGeneration()) setFailed({ key, message: e?.message || "Couldn't open this car", status: e?.status }); });
+    return () => { live = false; request.abort(); basis.current = null; };
+  }, [id, key, attempt, launch]);
 
   // Only read history status, preserving the draft cover. Scheduled orders wake once at reopening.
   const wakeAt = data?.wakeAt ?? null;
@@ -158,7 +208,10 @@ export function useCarDetail(id: string | null, session = "", recordView = false
       if (checking.current === request) checking.current = null;
     }
   });
-  const values = carValues(sub); // TransUnion's trade and retail, or the estimate, flagged (#704)
+  const opening = !current && !error && !attempt && card && card.id === id && card.can_place_cover === true &&
+    !card.my_cover && !card.needs_new_cover && typeof card.unseen === "boolean" &&
+    typeof card.opening_revision === "number" && Number.isSafeInteger(card.opening_revision) && card.opening_revision >= 0 ? card : null;
+  const values = carValues(sub ?? opening); // TransUnion's trade and retail, or the estimate, flagged (#704)
 
   /** Run one write for this session's car. False when refused, failed, or answered after the detail moved on. */
   const write = async (path: string, body: object | undefined, failText: string) => {
@@ -180,11 +233,12 @@ export function useCarDetail(id: string | null, session = "", recordView = false
   };
 
   return {
-    sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, canDownloadCertificate: current?.canDownloadCertificate ?? false, historyMessage: current?.historyMessage ?? null, historyArriving: current?.historyArriving ?? false, mine: current?.mine ?? null,
+    opening, sub, reports: current?.reports ?? [], hasTrustReport: current?.hasTrustReport ?? false, canDownloadCertificate: current?.canDownloadCertificate ?? false, historyMessage: current?.historyMessage ?? null, historyArriving: current?.historyArriving ?? false, mine: current?.mine ?? null,
     canPlace: current?.canPlace ?? false, feedUntil: current?.feedUntil ?? null, loading: !!id && !current && !error, error, errorStatus,
     retry: () => { setFailed(null); setAttempt((n) => n + 1); },
     // the steps start from the trade value: TransUnion's, or the estimate when it stands in (#704)
     val, setVal, adjust: (n: number) => {
+      if (opening) basis.current = draftBasis(opening, opening.opening_revision);
       edited.current = true;
       const step = (amount: number | null | undefined) => Math.max(0, ((amount === undefined ? loadedAmount : amount) ?? values.trade ?? 0) + n);
       if (draft) draft.edit(step);

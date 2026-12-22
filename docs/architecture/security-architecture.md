@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+[Authentication](../../backend/core/auth.py) reads current account and session state on every selection. A card revision can only start local input. The [route](../../backend/routes/cover.py) still checks the acting dealership, role, read budget, feed status and any prior offer. Signed photos and certificate eligibility depend on those checks. A confirmed price still goes through the locked revision check. [Tests](../../backend/tests_docstore/test_cover_opening.py) cover deactivation, a different sign-in, retraction and a stale write.
+
 ## Live change authorization (#1437)
 
 [Streaming fetch](../../mobile/src/api.ts) uses the same selected cookie reference or bearer header as ordinary reads. The URL holds only audience preferences. [The change route](../../backend/routes/changes.py) verifies expiry and session claims. Local mode checks the remembered family and profile. Shared mode checks the live session and dealership through the database. An audience change terminates the subscription. Clients receive opaque versions only, and the normal read still determines access to each record.

@@ -6,6 +6,9 @@ import { sortTableRows } from "../Table";
 import { conditionLabel } from "../vehicle/model";
 
 export type GiveCar = {
+  opening_revision?: number;
+  unseen?: boolean;
+  reconditioning_total_zar?: number | null;
   id: string; reference?: string; make_name?: string; model_name?: string; derivative_name?: string;
   year_registered?: number; year_of_production?: number; mileage?: number; colour?: string; fuel_type?: string;
   transmission?: string; created_at?: string; body_type?: string; dealership_province?: string; open_until?: string;

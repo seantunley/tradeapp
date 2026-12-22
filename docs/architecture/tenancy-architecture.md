@@ -5,6 +5,10 @@
 **Living reference — v3.0 | 2026-12-09**  
 **Inspected baseline:** [main @ 7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164). Code and repository evidence only; no live configuration or test certification. Proposed controls are explicitly identified. See [maintenance index](technical-reference.md).
 
+## Give Cover vehicle details (#1454)
+
+Opening a vehicle in [the phone feed](../../mobile/src/redesign/give/GiveMobile.tsx) belongs to one sign-in generation, acting dealership and preference scope. Changing the scope discards the editor and cancels the detail request. The [server](../../backend/routes/cover.py) rejects stock within the caller's dealership scope and selects only an offer bound to that caller and vehicle. A list revision grants no rights across dealerships.
+
 ## Dealer repair research (#1414, in review)
 
 The [recon handler](../../backend/routes/recon.py) requires one active dealership for estimates and status checks. The authenticated session determines the scope even when a request contains claim identifiers. Every status query filters by dealership, pending state and expiry. Missing, expired, completed and other dealerships' claims all return the same negative response. Reviewers can exercise this boundary in [the request tests](../../backend/tests_docstore/test_read_budget.py).

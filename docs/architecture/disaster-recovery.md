@@ -1,5 +1,9 @@
 # Disaster recovery and restoration runbook
 
+## Give Cover vehicle details (#1454)
+
+The Give Cover change uses existing tables and requires no data migration. After rollback, older cards omit the opening revision and the phone waits for live detail. During recovery compare [the combined read and ordinary cursors](../../backend/tests_docstore/test_cover_opening.py) with synthetic data. Confirm that a withdrawn vehicle is refused, certificate access follows the current offer and repeated view writes leave a single audited record.
+
 ## Recovering recon costs (#1414, in review)
 
 Restore submissions, suppliers and `recon_costs` to the same recovery point. Compare a completed vehicle’s line revisions and actual costs with workshop invoices before relying on summary totals. Verify the review queue separately. Let expired research claims lapse and require a fresh request for missing work to avoid replaying a charge. See [recon estimates](../modules/recon-estimates.md).

@@ -1065,14 +1065,22 @@ async def vehicle_links(sub_id, submitter_id, sign, *, agent, rows=None):
     return car or {}, linked, rows.get("submitter", {})
 
 
-async def cover_media(sub: dict, sign) -> tuple:
+def cover_projection() -> dict:
+    """Only the public display slots and recon descriptors needed by cover_media."""
+    return {"_id": 0, "id": 1, RECON: 1, **dict.fromkeys(_cover_fields(urls=True), 1)}
+
+
+async def cover_media(sub: dict, sign, *, manifests=None) -> tuple:
     """One fresh manifest for the authorised Give Cover detail. Apply the existing allowlist and line bindings."""
     inline = "photos" in sub
     recon = _needs_recon(sub.get(RECON))
     fields = (() if inline else _cover_fields(urls=True)) + ((RECON,) if recon else ())
     if not fields:
         return sub, None
-    doc = await _manifest(sub["id"], fields)
+    if manifests is None:
+        doc = await _manifest(sub["id"], fields)
+    else:
+        doc = manifests[0] if len(manifests) == 1 and manifests[0].get("id") == sub["id"] else None
     links = None if inline else _display_links(sub["id"], doc, sign, ("photos",), True)
     if recon and doc and isinstance(doc.get(RECON), dict):
         sub = {**sub, RECON: await _fold_recon(sub[RECON], doc[RECON], False)}
