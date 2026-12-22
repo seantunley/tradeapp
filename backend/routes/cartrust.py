@@ -325,8 +325,8 @@ async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None) -> 
                 {"$set": {"license_plate": recovered}},
             )
             logger.info(
-                "cartrust_order: recovered plate %r for %s via photo re-OCR",
-                recovered, sub["id"],
+                "cartrust_order: recovered the plate for %s from the disc photo",
+                sub["id"],
             )
 
     if not licence_no:
