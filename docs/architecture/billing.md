@@ -251,6 +251,10 @@ Certificates are rendered on demand, with no persisted PDF versions and no addit
 
 Each owner edition reads its media descriptors, submitter and dealership together during preparation and again at the final check. This read never captures a charge. The existing trust_report capture runs only after the PDF has passed the current access and fingerprint checks. The first eligible edition still bills once per car. A failed build, stale fingerprint or denied request produces no new capture.
 
+## Orders whose plate comes from the disc photo (#1459, in review)
+
+Reading the plate from the stored disc photo adds no charge for the dealer. The report is charged on delivery, as in the table above. An order that finds no plate is refused before the supplier is called, so neither side pays for a report. TradeAPP can pay for one text read of the photo. A photo that gave no plate is not read again while the same API process runs.
+
 ## Ownership service hours (#1449, in review)
 
 Reopening a queued check or reading a scheduled status creates no billable order. A missing ownership section can still trigger one automatic replacement on a vehicle submission, subject to the hourly limit. That cost stays with the platform. Standalone VIN purchases use a single wait and never generate a replacement purchase. See the [service calendar and checks](../modules/ownership-hours.md).

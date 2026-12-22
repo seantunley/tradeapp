@@ -3,3 +3,5 @@ docs/architecture/configuration-register.md	| 2026-12-22 | {version} | Image hos
 docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Every workflow action is pinned to a commit; the stored disc photo test (#1459). |
 docs/architecture/deployment-and-release.md	| 2026-12-22 | {version} | The API base image is pinned by digest (#1459). |
 docs/modules/development-recovery.md	| 2026-12-22 | {version} | The rehearsal checks out with a pinned action (#1459). |
+docs/architecture/api-architecture.md	| 2026-12-22 | {version} | An ownership order without a plate reads the stored disc photo (#1459). |
+docs/architecture/billing.md	| 2026-12-22 | #1459 | Reading the plate from the disc photo adds no charge. |

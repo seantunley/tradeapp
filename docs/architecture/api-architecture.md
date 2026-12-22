@@ -945,6 +945,10 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 `routes/cartrust_reorder.py` adds no endpoint. A car's ownership report delivered with no ownership section is re-ordered once by the system, from a check job (in the operations console) that reads the open holds that are due; the CarTrust callback only wakes it. POST `/api/kredo/cartrust/order` and the callback keep their contracts. The supplier call moved into `_kredo_order` in `routes/cartrust.py`, which the dealer's order route and the re-order share. A callback is matched to either of the car's two orders (the dealer's and the re-order), each with its own signing order, and an order's late part is no longer discarded when the other order's guid replaced the active one. Standalone VIN orders keep their 30-minute duplicate guard and open on delivery. Vehicle status, cover and PDF reads distinguish first delivery from background ownership enrichment; checks for the latter can resume in a later service window.
 
+## An ownership order without a plate (#1459, in review)
+
+`POST /api/kredo/cartrust/order` keeps its request, response and errors. When the car has no plate and no readable barcode text, the order reads its stored licence disc photo after claiming the order, so two requests cannot both read it. A plate found is saved on the car and sent. Without one the answer is still 400, asking for a new scan, and the supplier is not called. The log names the car and never the plate.
+
 ## Reading API latency (#1255)
 
 `GET /api/operations/snapshot?wall=true` adds `sign_in_timings` for security operators. Each phase carries only a fixed key, count and approximate p95 in milliseconds for this server over five minutes. A missing phase has no samples. For the last complete API minute `over_limit` estimates the affected count using the same histogram as p95. `isolated_slow` flags one or two over-limit samples among fewer than 20 calls. Older clients can ignore both fields. The sign-in request and response formats are unchanged.
