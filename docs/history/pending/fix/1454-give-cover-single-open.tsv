@@ -1,0 +1,5 @@
+docs/architecture/frontend-architecture.md	| 2026-12-22 | {version} | Explained the single transition from the phone feed to verified Give Cover details (#1454). |
+docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Added frame checks for the photo and the full Give Cover vehicle page (#1454). |
+docs/architecture/workflow-architecture.md	| 2026-12-22 | {version} | Separated verification on Details from local entry on Place cover (#1454). |
+docs/modules/cover-picks.md	| 2026-12-22 | {version} | Clarified which phone entry point supports drafting during verification (#1454). |
+docs/modules/cover-certificates.md	| 2026-12-22 | {version} | Documented when the certificate control appears on each phone path (#1454). |

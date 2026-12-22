@@ -54,6 +54,8 @@ type SheetProps = {
   headerControl?: React.ReactNode;
   /** Phone web detail supplies its own header and scroll view, but shares the stack with its nested dialogs. */
   fullScreen?: boolean;
+  /** A full-screen child can keep the list visible while it verifies a selection. */
+  transparent?: boolean;
   children?: React.ReactNode;
   /** Buttons: stacked full width on the phone (pass `block`), a row on the right on desktop, in the order given. */
   actions?: React.ReactNode;
@@ -64,7 +66,7 @@ type SheetProps = {
   testID?: string;
 };
 
-export function Sheet({ open, onClose, title, titleDetail, headerControl, fullScreen, children, actions, width = 600, accent = C.fog, icon, testID }: SheetProps) {
+export function Sheet({ open, onClose, title, titleDetail, headerControl, fullScreen, transparent, children, actions, width = 600, accent = C.fog, icon, testID }: SheetProps) {
   const desk = useDesk();
   const reduce = useReduceMotion();
   const win = useWindowDimensions();
@@ -137,7 +139,7 @@ export function Sheet({ open, onClose, title, titleDetail, headerControl, fullSc
   if (fullScreen) {
     return (
       <Layer onRequestClose={onClose}>
-        <View ref={attachBox as never} style={[StyleSheet.absoluteFill, { backgroundColor: C.void }]} role="dialog" accessibilityLabel={title}
+        <View ref={attachBox as never} style={[StyleSheet.absoluteFill, !transparent && { backgroundColor: C.void }]} role="dialog" accessibilityLabel={title}
           testID={testID} {...web({ "aria-modal": true })} {...(Platform.OS === "web" ? { onKeyDown, dataSet: { sheetFocusScope: "true" } } : {})}>
           <View ref={attachHead as never} style={{ flex: 1 }} {...web({ tabIndex: -1 })}>
             <SheetFocusContext.Provider value={yieldFocus}>{children}</SheetFocusContext.Provider>
