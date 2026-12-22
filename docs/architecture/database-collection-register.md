@@ -190,6 +190,8 @@ Every collection in this register is written only with the audit hook installed,
 
 `submissions.thumbnail`: the Front Quarter photo when there is one (#1275), then Front and the rest in the app's photo order. `migrations` gains the row `list-photo-front-quarter`, a checkpoint: `after` (the last car scanned), `failed` (car IDs to retry, normally empty), `cars` (cars changed so far) and `done_at` once none is left failing (#1277 review).
 
+`submissions.thumbnail_rev` (#1459, in review): 12 characters of the SHA-256 of a list photo that replaced an earlier one, written with it by `photo_store._new_list_photo` in the photo move and in the front-quarter run. Those leave `updated_at` alone, so this is how an app that kept the old photo learns of the new one. A car whose list photo is still its first has no such field. It is in the light copy, is no input of an AI result and gets no line in the deal log. No table, index or schema shape changes.
+
 ## Reading submissions and pending notices (#1302)
 
 The submissions list reads smaller sorted batches for views that include thumbnails. The notification worker applies cursor limits for due work and for the next pending time. Both changes preserve stored keys, retention and indexes. A filtered page can still need more than one batch.

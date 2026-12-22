@@ -1468,6 +1468,12 @@ def _remember(key: str, got: Optional[tuple]) -> Optional[tuple]:
 MOVE_BATCH = 20
 
 
+def _new_list_photo(value: str) -> dict:
+    """What replacing a car's list photo writes. The car itself didn't change, so its `updated_at` stays: this
+    revision tells an app that kept the old photo (redesign/ListPhoto) to ask again (#1459)."""
+    return {"thumbnail": value, "thumbnail_rev": hashlib.sha256(value.encode()).hexdigest()[:12]}
+
+
 async def _move_one(sub_id: str) -> bool:
     """Move one record's photos here: copy, verify, then remove them from the record, in one transaction on the
     locked row (a failure anywhere leaves the record as it was). Also gives the record a list thumbnail if it has
@@ -1496,7 +1502,7 @@ async def _move_one(sub_id: str) -> bool:
             raise RuntimeError(f"photo move: the copy of {sub_id} did not verify")  # rolled back; the record keeps them
         sets = await _restamped_ai(locked)
         if thumb is not None:
-            sets["thumbnail"] = thumb
+            sets.update(_new_list_photo(thumb))
         await db.submissions.update_one({"id": sub_id}, {"$unset": {f: "" for f in media},
                                                          **({"$set": sets} if sets else {})})
     return True
@@ -1645,7 +1651,7 @@ async def refresh_list_photos(batch: int = MOVE_BATCH) -> int:
                     raise LookupError("its Front Quarter display copy is missing")
                 small = await image_pool.run(storage_list_photo, got[0])
             res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
-                                                  {"$set": {"thumbnail": small}})
+                                                  {"$set": _new_list_photo(small)})
             changed += res.modified_count
         except Exception:
             failed.append(row["id"])

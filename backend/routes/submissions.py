@@ -28,6 +28,7 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
+from core.media_safety import listed_photo
 from core.vehicle_page import VehiclePage, vehicle_ids
 from core.regional import counted
 from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
@@ -513,7 +514,7 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
     "tu_values_retail", "reconditioning_total_zar",
     "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
-    "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail"), 1)}
+    "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail", "thumbnail_rev"), 1)}
 
 # The stored figures and freshness checks used by value_estimate. The guide is only used server-side.
 _LIST_VALUE_FIELDS = dict.fromkeys((
@@ -764,6 +765,8 @@ async def my_submission_photos(ids: Annotated[list[Annotated[str, Field(min_leng
         raise HTTPException(403, "Only dealers can view these lists")
     rows = await db.submissions.find({"$and": [await my_submissions_scope(current), {"id": {"$in": ids}}]},
                                      {"_id": 0, "id": 1, "thumbnail": 1}).to_list(len(ids))
+    for row in rows:
+        row["thumbnail"] = listed_photo(row.get("thumbnail"))
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows}
 

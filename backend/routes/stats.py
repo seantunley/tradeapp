@@ -231,7 +231,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
     }
     if not pictures:
         projection.pop("thumbnail")
-        projection["updated_at"] = 1  # tells the app when a photo it kept may have changed
+        projection.update(updated_at=1, thumbnail_rev=1)  # tell the app when a photo it kept may have changed
     pending_list, done_list, nod_list = [], [], []
     async for s in db.submissions.find(query, projection):
         deal = s.get("deal") or {}
@@ -262,7 +262,7 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
             "expired_at": deal.get("expired_at"),
         }
         if not pictures:
-            row.update(thumbnail_pending=True, updated_at=s.get("updated_at"))
+            row.update(thumbnail_pending=True, updated_at=s.get("updated_at"), thumbnail_rev=s.get("thumbnail_rev"))
         if done_val is True:
             done_list.append(row)
         elif done_val is False:

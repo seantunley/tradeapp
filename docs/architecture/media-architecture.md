@@ -219,7 +219,7 @@ Pending, done and no-deal cars share the same per-response budget of 96 referenc
 
 ## Photos after the rows (#1459, in review)
 
-The small list photo stays on the car's record and is still made and checked as before. What changed is when it is sent. My Valuations, History and Deal Outcomes send rows first, and `GET /api/submissions/photos` returns the small photos of the rows on screen. The light copy of a car holds no photo and no photo list, so finding a car no longer unpacks them. The [photo store](../../backend/core/photo_store.py) finds the car through the copy and reads its photo list from the full record.
+The small list photo stays on the car's record and is still made and checked as before. What changed is when it is sent. My Valuations, History and Deal Outcomes send rows first, and `GET /api/submissions/photos` returns the small photos of the rows on screen. An imported car's photo link passes `listed_photo` there too. When the photo move or the front-quarter run makes a list photo again, it writes `thumbnail_rev` with it, and the lists send that so an app drops the photo it kept. The light copy of a car holds no photo and no photo list, so finding a car no longer unpacks them. The [photo store](../../backend/core/photo_store.py) finds the car through the copy and reads its photo list from the full record.
 
 ## Revalidation after renewal (#1444)
 

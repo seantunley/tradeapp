@@ -7,7 +7,10 @@ import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "reac
 import { subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { useCoverPicture } from "./give/CoverPicture";
 
-type PhotoCar = { id: string; updated_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean };
+type PhotoCar = {
+  id: string; updated_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean;
+  thumbnail_rev?: string | null; // changes when the server makes the list photo again, which leaves updated_at alone
+};
 
 const KEEP = 200; // photos kept while the person scrolls back or the list refreshes, a few MB at most
 const kept = new Map<string, string>();
@@ -32,7 +35,7 @@ export function RowPhoto({ car, path, style, testID, children }: {
 }) {
   const ref = useRef<View>(null);
   const on = useOnScreen(ref);
-  const key = `${path}|${car.id}|${car.updated_at ?? ""}`;
+  const key = `${path}|${car.id}|${car.updated_at ?? ""}|${car.thumbnail_rev ?? ""}`;
   const known = car.front_photo ?? kept.get(key);
   const fetched = useCoverPicture(on ? car : undefined, known, path);
   const uri = known ?? fetched;

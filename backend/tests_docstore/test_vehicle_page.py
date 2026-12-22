@@ -146,3 +146,18 @@ def test_rows_come_first_and_the_photos_on_screen_after(monkeypatch):
         assert again.json()["submissions"] == [{"id": "sub-a", "thumbnail": None, "thumbnail_key": key}]
 
     with_group(monkeypatch, scenario)
+
+
+def test_an_imported_cars_photo_link_reaches_its_own_dealership(monkeypatch):
+    """PR 1463 review: only a link to an allowed image host, as in the admin queue."""
+    monkeypatch.setenv("IMAGE_URL_HOSTS", "photos.example")
+    ours = "https://photos.example/a.jpg"
+
+    async def scenario(api, tokens, db):
+        got = []
+        for photo in (ours, "https://other.example/a.jpg", "http://photos.example/a.jpg"):
+            await db.submissions.update_one({"id": "sub-b"}, {"$set": {"thumbnail": photo}})
+            got += (await api.get("/api/submissions/photos?ids=sub-b", headers=auth(tokens["b"]))).json()["submissions"]
+        return got
+
+    assert run(monkeypatch, scenario) == [{"id": "sub-b", "thumbnail": photo} for photo in (ours, None, None)]
