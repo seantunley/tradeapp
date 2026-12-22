@@ -1,6 +1,6 @@
 docs/architecture/database-architecture.md	| 2026-12-22 | {version} | Look-ups by a field with its own index, one test for lists of car IDs, and no clean-up query on ordinary checkouts (#1459). |
 docs/architecture/database-collection-register.md	| 2026-12-22 | {version} | Which index an equality or a list uses, and how the make counts are read (#1459). |
-docs/architecture/api-architecture.md	| 2026-12-22 | {version} | Whole-queue reads send no photos; added the admin queue photo read; photos on the first 40 cars of the whole Give Cover list (#1459). |
+docs/architecture/api-architecture.md	| 2026-12-22 | {version} | Whole-queue reads send no photos; added the admin queue photo read; photos on the first 40 cars of the whole Give Cover list; a network report that is ready early is always sent (#1459). |
 docs/architecture/frontend-architecture.md	| 2026-12-22 | {version} | Admin queue rows ask for their photo when they come on screen (#1459). |
 docs/architecture/workflow-architecture.md	| 2026-12-22 | {version} | An admin search reads its state without photos (#1459). |
 docs/architecture/security-architecture.md	| 2026-12-22 | {version} | No session state is carried between requests on a pooled connection; access to the queue photo read (#1459). |

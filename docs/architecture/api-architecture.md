@@ -662,7 +662,7 @@ The [regional manager API](../../backend/routes/regional_managers.py) accepts a 
 
 ## Regional network performance
 
-[Network performance](../../backend/routes/regional_managers.py) accepts a 30, 60 or 90 day period for administrators and regional managers. A private, uncached response contains the current and previous submission cohorts, active user and dealership counts, and up to 20 dealership summaries. The priced count requires a trade value. Conversion counts explicit decisions only and is null when there are none. Automatic expiries count as unanswered. The report omits turnaround and sold totals.
+[Network performance](../../backend/routes/regional_managers.py) accepts a 30, 60 or 90 day period for administrators and regional managers. A private, uncached response contains the current and previous submission cohorts, active user and dealership counts, and up to 20 dealership summaries. The priced count requires a trade value. Conversion counts explicit decisions only and is null when there are none. Automatic expiries count as unanswered. The report omits turnaround and sold totals. The report stops when the caller disconnects, and one that is ready as the request body arrives is still sent (#1459, in review).
 
 ## Opt-in recon photos (#609, in review)
 
