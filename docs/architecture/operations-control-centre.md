@@ -607,6 +607,16 @@ The [freshness clock](../../mobile/src/features/operations/useReadingClock.ts) t
 
 The Ownership view lists scheduled and processing volumes, overdue checks, accepted reorders today, average delivery minutes and settled reorder success. The day boundary is midnight in South Africa. A security operator with recent authentication can update hours and closed dates with a reason. Reload after a revision conflict to see intervening edits. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Rates from finished minutes (#1465)
+
+The wall divided the requests of the last five minute buckets by five, although the newest bucket is the minute still running. On average that bucket is half full, so the rate read about 10% low. The [rate](../../mobile/src/features/operations/noc/rate.ts) now uses the last five finished minutes. The endpoint list and the inbound sources use the same rule. After a restart the wall shows a dash until five full minutes exist.
+
+- The traffic chart stops at the last finished minute, because a half-counted minute looked like a drop. It shows 14 minutes.
+- Server errors still count the current minute, so a new failure shows at once. The two request counts can therefore differ slightly.
+- Cache hit and deadlocks are totals since PostgreSQL last reset its statistics. The wall and the database panel now say so. An old deadlock stays in the count.
+
+No server route changed, and there is no extra request or byte.
+
 ## Revision history
 
 | Date | Version | Change |
