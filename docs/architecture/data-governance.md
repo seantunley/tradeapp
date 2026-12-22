@@ -289,6 +289,10 @@ The [request pipeline](../../backend/server.py) keeps the existing governance an
 
 The existing [change hook](../../backend/governance.py) schedules local profile removal after a committed family revocation, deletion, reassignment or deadline reduction. Rollback leaves the profile intact. Rotation can retain the earlier, stricter deadline. The callback does not replace any audit entry or change its transaction.
 
+## Dependency advisory exceptions (#1453)
+
+[The exceptions file](../../.github/audit-exceptions.json) now holds one entry: Pillow's `ImageMath` advisory, held until 31 January 2027 because no fix is released and the server never uses `ImageMath`. The `zod` entry is removed. Each entry still names the advisory, package, reason, scope, owner and expiry, and the gates fail on any expired entry.
+
 ## Revision history
 
 | Date | Version | Change |

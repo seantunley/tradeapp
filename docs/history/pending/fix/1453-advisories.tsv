@@ -1,0 +1,3 @@
+docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Fix the plist and parse5 advisories through resolutions and hold the Pillow ImageMath advisory until 31 January 2027 (#1453). |
+docs/architecture/deployment-and-release.md	| 2026-12-22 | {version} | Note that plist 5 in the native build tools needs Node 22.12 or later on EAS (#1453). |
+docs/architecture/data-governance.md	| 2026-12-22 | {version} | Replace the zod exception with a dated Pillow ImageMath exception (#1453). |

@@ -1,15 +1,15 @@
 {
   "_about": "High/critical dependency advisories accepted for a limited time. The audit job fails on any high/critical advisory not listed here, and on any entry past its expiry. Each entry needs the advisory id, the package and severity it covers (mobile: all three must match; python: id or alias and package, since pip-audit reports no severity), a reason, the scope it affects, an owner and an expiry date. Remove an entry as soon as a fix is available. Expiry is a YYYY-MM-DD date.",
-  "mobile": [
+  "mobile": [],
+  "python": [
     {
-      "id": "GHSA-mrhx-c7xc-m3w5",
-      "package": "zod",
-      "severity": "high",
-      "reason": "Fixed in zod 4.6.6; eslint-plugin-react-hooks and @expo/cli use the zod 3 API. The app's own code does not use zod.",
-      "scope": "Lint plugin and Expo CLI configuration validation only. Not in the shipped app bundle.",
+      "id": "CVE-2026-137940",
+      "package": "pillow",
+      "severity": "unrated",
+      "reason": "GHSA-rr9w-vmjp-9cg9: ImageMath integer divide and modulo can crash on INT32_MIN / -1 from a crafted mode-I TIFF. No fixed Pillow release yet. The server never imports or calls ImageMath, so the crash path is not reachable (#1453).",
+      "scope": "Server image handling (uploaded photos, PDFs). Only ImageMath divide and modulo are affected, and TradeAPP does not use them.",
       "owner": "Repository owner",
-      "expires": "2027-02-28"
+      "expires": "2027-01-31"
     }
-  ],
-  "python": []
+  ]
 }
