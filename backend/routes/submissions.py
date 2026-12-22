@@ -1076,14 +1076,15 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
     gallery = photo_store.GalleryAccess(sub_id)
     tables = (*gallery.tables, "users", "dealerships", "report_orders", "cover_offers")
     async with docstore.read_connection(db, tables, overlap_reset=True) as reader:
-        where = db.submissions._where()
-        match = where.filter({"id": sub_id})
+        cars = db.submissions
+        where = cars._where()
+        match = cars._filter_sql(where, {"id": sub_id})
         home = where.filter({"id": did})
         related = where.filter({"submission_id": sub_id})
         if not match or not home or not related:
             return None
         fields = {"_id": 0, **_STORED_MEDIA}
-        record = docstore._read_col(fields, {"id": sub_id}, None, where.args, db.submissions._flags_tbl)
+        record = docstore._read_col(fields, {"id": sub_id}, None, where.args, cars._flags_tbl, left_out=cars._light)
         province = docstore._read_col({"_id": 0, "province": 1}, {"id": did}, None,
                                        where.args, db.dealerships._flags_tbl)
         columns = gallery.columns(where)
@@ -1098,7 +1099,7 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
                 {columns}
             FROM (SELECT {record}, 'dealer' AS role, to_jsonb(${len(where.args)}::text) AS did,
                          doc->'dealership_id' AS owner
-                  FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
+                  FROM {cars._light_tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
             WHERE u.owner = u.did""", *where.args)
     if not row:
         return None

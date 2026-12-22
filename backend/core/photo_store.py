@@ -984,8 +984,11 @@ class GalleryAccess:
         import docstore
 
         match = where.filter({"id": self.sub_id})
-        if not match:
+        cars = db.submissions
+        car_match = cars._filter_sql(where, {"id": self.sub_id})
+        if not match or not car_match:
             return ""
+        everything = "whole" if cars._light else "doc"  # the photo fields are not in the light copy (#1459)
         fields = ("id", "dealership_id", "dealer_id", "submitted_by_user_id")
         car = docstore._trim_sql("doc", docstore._proj_tree(fields), where.args)
         raw_car, raw_media, raw_pics, raw_user = (
@@ -1012,11 +1015,11 @@ class GalleryAccess:
                               'disc', CASE WHEN doc->>'license_disk_photo' IS NOT NULL
                                   THEN coalesce(doc #> '{{license_disk_photo,display}}', 'false'::jsonb) END) END
                           FROM {db[MEDIA]._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1))::text
-               FROM (SELECT CASE WHEN NOT ({raw_car}) AND NOT (doc ?| ARRAY['photos','license_disk_photo'])
+               FROM (SELECT CASE WHEN NOT ({raw_car}) AND NOT ({everything} ?| ARRAY['photos','license_disk_photo'])
                                  THEN {car} END AS vehicle,
                             CASE WHEN doc->>'submitted_by_user_id' <> '' THEN doc->'submitted_by_user_id'
                                  ELSE doc->'dealer_id' END AS uid
-                     FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) c
+                     FROM {cars._light_tbl} WHERE {car_match} ORDER BY seq + 0 LIMIT 1) c
                WHERE u.role = 'dealer' AND jsonb_typeof(u.did) = 'string' AND c.vehicle->'dealership_id' = u.did
                  AND jsonb_typeof(c.uid) = 'string') AS gallery"""
 
@@ -1335,7 +1338,9 @@ class PhotoAccess:
         from core.cover_view import PHOTO_SLOTS
 
         match = where.filter({"id": self.sub_id})
-        if not match:
+        cars = db.submissions
+        car_match = cars._filter_sql(where, {"id": self.sub_id})
+        if not match or not car_match:
             return ""
         car = docstore._trim_sql("doc", docstore._proj_tree(self.fields), where.args)
         raw_car = docstore._read_whole_sql(db.submissions._flags_tbl, where.args)
@@ -1346,7 +1351,7 @@ class PhotoAccess:
         # past a raw-only row or a replacement to an older copy that still has this key.
         return f"""
             , (SELECT CASE WHEN NOT ({raw_car}) THEN {car}::text END
-               FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) AS vehicle
+               FROM {cars._light_tbl} WHERE {car_match} ORDER BY seq + 0 LIMIT 1) AS vehicle
             , (SELECT CASE WHEN NOT ({raw_media}) AND jsonb_typeof(doc #> '{{photos,slots}}') = 'object'
                     THEN (SELECT jsonb_build_object('id', doc->'id', 'photos', jsonb_build_object('slots',
                               jsonb_build_object(slot.key, jsonb_build_object('display', jsonb_build_object(

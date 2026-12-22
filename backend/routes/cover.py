@@ -1056,12 +1056,13 @@ async def _detail_snapshot(sub_id: str, agent: str, meta: bool):
     where = docstore._Where()
     parts = []
     for name, match, projection, limit in reads:
-        predicate = where.filter(match)
+        table = db[name]
+        predicate = table._filter_sql(where, match)
         if not predicate:
             return None
-        table = db[name]
-        col = docstore._read_col(projection, match, None, where.args, table._flags_tbl, keep_id=False)
-        parts.append(f"ARRAY(SELECT {col} FROM {table._tbl} WHERE {predicate} ORDER BY seq + 0 LIMIT {limit})")
+        source, left_out = table._source(match)
+        col = docstore._read_col(projection, match, None, where.args, table._flags_tbl, keep_id=False, left_out=left_out)
+        parts.append(f"ARRAY(SELECT {col} FROM {source} WHERE {predicate} ORDER BY seq + 0 LIMIT {limit})")
     async with docstore.read_connection(db, [r[0] for r in reads], overlap_reset=True) as conn:
         row = await conn.fetchrow("SELECT " + ", ".join(parts), *where.args)
 
@@ -1467,12 +1468,12 @@ async def _history_offers(conn, agent: str, offset: int, count: int, fields: dic
 def _car_sql(fields, preview_id, args):
     """The first parameter holds the candidate IDs. Duplicate IDs authorize nothing."""
     cars = db.submissions
-    col = docstore._read_col(fields, {"id": None}, None, args, cars._flags_tbl)
+    col = docstore._read_col(fields, {"id": None}, None, args, cars._flags_tbl, left_out=cars._light)
     if preview_id is not None:
         # Use the requested ID, never the first surviving row. The two expressions
         # share the same lossless fallback. No other card requests image bytes.
         preview_fields = _WINDOW_PREVIEW if fields is _WINDOW_FIELDS else _LIST_FIELDS
-        preview = docstore._read_col(preview_fields, {"id": None}, None, args, cars._flags_tbl)
+        preview = docstore._read_col(preview_fields, {"id": None}, None, args, cars._flags_tbl, left_out=cars._light)
         args.append(preview_id)
         col = (f"CASE WHEN doc #>> '{{id}}' = ${len(args)}::text THEN (SELECT {preview}) "
                f"ELSE (SELECT {col}) END AS raw")
@@ -1480,7 +1481,7 @@ def _car_sql(fields, preview_id, args):
     # for older stores without that constraint. Array ids never qualify, even if one element matches.
     return (f"SELECT {col}, seq, doc->>'dealership_id' AS seller "
             f"FROM (SELECT *, count(*) OVER (PARTITION BY doc #>> '{{id}}') AS copies "
-            f"FROM {cars._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
+            f"FROM {cars._light_tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
             "WHERE copies = 1")
 
 

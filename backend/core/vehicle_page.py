@@ -152,7 +152,7 @@ async def vehicle_ids(db, query: dict, request: VehiclePage, value_fields: dict)
                  + interval '1 day' * CASE WHEN feed_days::text ~ '^[0-9]{{1,2}}$' THEN
                      CASE WHEN feed_days::int BETWEEN 1 AND {MAX_FEED_DAYS} THEN feed_days::int ELSE {COVER_FEED_DAYS} END
                      ELSE {COVER_FEED_DAYS} END AS feed_end
-        FROM {cars._tbl} CROSS JOIN LATERAL jsonb_to_record(doc) AS f(
+        FROM {cars._light_tbl} CROSS JOIN LATERAL jsonb_to_record(doc) AS f(
              id text, status text, retracted jsonb, deal jsonb, created_at text, submitted_at text, declined_at text,
              priced_at text, cover_relisted_at text, feed_days jsonb, resubmit_in_progress jsonb, year_registered text,
              year text, make_name text, model_name text, derivative_name text, reference text, vin text, license_number text,

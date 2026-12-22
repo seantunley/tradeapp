@@ -457,7 +457,7 @@ async def _month_totals(start_iso: str):
                                 '0000-00-00T00:00:00.000000Z', '0000-00-00T00:00:00Z')
                            OR substr(stamp, 12, 2) > '23' OR substr(stamp, 18, 2) > '59'
                            OR NOT pg_input_is_valid(stamp, 'timestamptz')) AS unusual
-              FROM {cars._tbl} CROSS JOIN LATERAL (SELECT doc->>'priced_at' AS stamp) t
+              FROM {cars._light_tbl} CROSS JOIN LATERAL (SELECT doc->>'priced_at' AS stamp) t
              WHERE (doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array') AND {since('priced_at')}
             UNION ALL
             SELECT 'covers', count(*), NULL, NULL,

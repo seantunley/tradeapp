@@ -21,7 +21,7 @@ async def measure(db) -> tuple[str, ...]:
         WITH cars AS (
           SELECT doc->>'id' AS sid, lower(trim(doc->>'make_name')) AS raw_make,
                  doc->>'dealership_id' AS dealer, doc->'deal'->'done' = 'true'::jsonb AS sold
-          FROM {db.submissions._tbl}
+          FROM {db.submissions._light_tbl}
           WHERE doc->>'created_at' >= $1 AND doc->>'status' IS DISTINCT FROM 'draft'
             AND doc->>'retracted' IS DISTINCT FROM 'true'
             AND nullif(doc->>'dealership_id','') IS NOT NULL AND doc->>'id' IS NOT NULL

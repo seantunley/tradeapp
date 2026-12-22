@@ -74,6 +74,7 @@ def shape() -> list[str]:
     items |= {f"unique:{c}:{_unique_name(f, options)}:{_h([f, options])}" for c, f, options in EXTRA_UNIQUE}
     items |= {f"unique:{coll}:{name}:{_h([keys, rule])}" for coll, keys, name, rule in UNIQUE_RULES}
     items |= {f"query:{name}:{_h(sql)}" for name, sql in _query_specs().items()}
+    items |= {f"column:{coll}.light:{_h(docstore.light_sql(coll))}" for coll in docstore.LIGHT}  # #1459
     return sorted(items)
 
 
