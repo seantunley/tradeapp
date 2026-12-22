@@ -88,7 +88,7 @@ from models.registration import (
 # ============ Auth routes ============
 # Route handlers extracted 2026-08-09 → /app/backend/routes/auth.py.
 # Includes: register, login, forgot-password, reset-password,
-# and /auth/me (GET + PATCH).
+# /auth/me (GET + PATCH), and /referral/lookup.
 
 
 # ---------------------------------------------------------------------------
