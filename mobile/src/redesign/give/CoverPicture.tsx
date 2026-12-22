@@ -28,7 +28,7 @@ async function flush() {
     ids.add(request.id);
     group.add(request);
   }
-  if (!group.size) return;
+  if (!path) return; // nobody was waiting
   running++;
   const controller = new AbortController();
   for (const request of group) request.cancel = () => {
