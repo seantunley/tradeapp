@@ -18,10 +18,11 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
     inviteError,
     inviteSubmitting,
     submitInvite,
+    inviteStepUp,
   } = view;
   // Not while it is being saved: the answer would close the next dealership's form.
   const close = () => { if (!inviteSubmitting) setInvitingDealership(null); };
-  return (
+  return (<>
     <PopupModal visible={!!invitingDealership} transparent onRequestClose={close}>
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
@@ -97,5 +98,6 @@ export function InviteUserModal({ view }: { view: DealersVM }) {
           </View>
         </KeyboardAvoidingView>
       </PopupModal>
-  );
+      {inviteStepUp}
+    </>);
 }

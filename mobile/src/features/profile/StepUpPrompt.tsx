@@ -12,9 +12,11 @@ import { CodeField, makeMfaStyles } from "@/src/features/auth/mfaUi";
 
 type Props = {
   totp: boolean; passkeys: number; userId?: string; colors: Palette; onDone: () => void; onCancel: () => void;
+  /** What the check is for, when it isn't the person's own sign-in settings. */
+  text?: string;
 };
 
-export default function StepUpPrompt({ totp, passkeys, userId, colors, onDone, onCancel }: Props) {
+export default function StepUpPrompt({ totp, passkeys, userId, colors, onDone, onCancel, text }: Props) {
   const s = useMemo(() => makeMfaStyles(colors), [colors]);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +54,7 @@ export default function StepUpPrompt({ totp, passkeys, userId, colors, onDone, o
 
   return (
     <View style={s.box} testID="step-up">
-      <Text style={s.text}>{"Confirm it's you to change your sign-in settings."}</Text>
+      <Text style={s.text}>{text ?? "Confirm it's you to change your sign-in settings."}</Text>
       {byPasskey && !passkeysAvailable() ? (
         <Text style={s.sub}>Use TradeAPP on the web to confirm with your passkey.</Text>
       ) : byPasskey ? null : totp ? (

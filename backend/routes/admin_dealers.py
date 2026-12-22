@@ -9,7 +9,7 @@ from typing import Optional
 
 import docstore
 import trash
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from models.registration import AdminInviteUserRequest, DealershipCreate, DealershipUpdate
 from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import DuplicateKeyError
@@ -25,6 +25,7 @@ from core.db import db
 from core.media_execution import images as image_pool
 from core.storage import store_image
 from core.util import now_utc
+from routes.security_operators import step_up
 
 router = APIRouter()
 
@@ -253,9 +254,12 @@ async def admin_update_dealership(
 async def admin_add_user_to_dealership(
     dealership_id: str,
     payload: AdminInviteUserRequest,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
-    """Admin adds a new user to an existing dealership."""
+    """Admin adds a new user to an existing dealership. Needs a fresh second factor (#1459)."""
+    if (ask := step_up(request)) is not None:
+        return ask
     d = await db.dealerships.find_one({"id": dealership_id})
     if not d:
         raise HTTPException(404, "Dealership not found")
@@ -439,6 +443,7 @@ async def admin_list_dealers(
 async def admin_edit_dealer(
     dealer_id: str,
     payload: DealerEditRequest,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
     user = await db.users.find_one({"id": dealer_id})
@@ -458,6 +463,10 @@ async def admin_edit_dealer(
     if payload.email is not None:
         new_email = payload.email.lower()
         if new_email != user["email"]:
+            # Whoever holds the sign-in address can reset the password, so changing it is held to the same check as
+            # an admin's password reset. The other details save without it.
+            if (ask := step_up(request)) is not None:
+                return ask
             existing = await db.users.find_one({"email": new_email, "id": {"$ne": dealer_id}})
             if existing:
                 raise HTTPException(409, "Email is already registered to another user")
@@ -482,10 +491,13 @@ async def admin_edit_dealer(
 async def admin_reset_dealer_password(
     dealer_id: str,
     payload: DealerPasswordReset,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
     if payload.expected_actor_id and payload.expected_actor_id != current["id"]:
         raise HTTPException(409, "This reset was asked for by another account, so nothing was changed.")
+    if (ask := step_up(request)) is not None:
+        return ask
     user = await db.users.find_one({"id": dealer_id})
     if not user or user.get("role") != "dealer":
         raise HTTPException(404, "Dealer not found")

@@ -3,6 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { PopupModal } from "@/src/components/PopupModal";
 import { toast } from "@/src/components/feedback/toast";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { colors, radius, spacing } from "@/src/theme";
 import type { DealershipStub } from "@/src/features/dealers/dealerTypes";
 import type { Dealer } from "@/src/features/dealers/model";
@@ -33,6 +35,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
 
   const [pending, setPending] = useState<{ group: Group; site?: string; affected: number; confirmation: string }>();
   const [busy, setBusy] = useState(false);
+  const stepUp = useStepUp();
   const [preview, setPreview] = useState<AbortController>();
   useEffect(() => () => preview?.abort(), [preview, visible]);
   const dismiss = () => {
@@ -61,10 +64,11 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
     };
   }, [visible]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: (generation: number) => Promise<unknown>) => {
     setBusy(true);
     try {
-      await fn();
+      const sent = await stepUp.send(authGeneration(), async (generation) => { await fn(generation); return true; });
+      if (!sent) return; // the sign-in check was cancelled: nothing was changed
       await load();
       toast.success("Dealer groups updated", "The change is saved.");
     } catch (e: any) {
@@ -104,7 +108,7 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
     </View>
   );
 
-  return (
+  return (<>
     <PopupModal visible={visible} transparent onRequestClose={dismiss}>
       <View style={s.backdrop}>
         <View style={s.card} testID="dealer-groups-modal">
@@ -151,8 +155,8 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
                   {g.managers.length ? g.managers.map((m) => (
                     <View key={m.id} style={s.head}>
                       <Text style={s.body}>{m.email}</Text>
-                      <Pressable testID={`remove-manager-${m.id}`} onPress={() => run(() => apiFetch(
-                        `/api/admin/users/${m.id}/dealer-group`, { method: "PUT", body: JSON.stringify({ group_id: null }) }))}>
+                      <Pressable testID={`remove-manager-${m.id}`} onPress={() => run((generation) => apiFetch(
+                        `/api/admin/users/${m.id}/dealer-group`, { method: "PUT", generation, body: JSON.stringify({ group_id: null }) }))}>
                         <Text style={s.danger}>Remove</Text>
                       </Pressable>
                     </View>
@@ -163,7 +167,8 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
                   {matches.map((d) => (
                     <Pressable key={d.id} testID={`add-manager-${d.id}`} onPress={() => {
                       setManagerQuery({ ...managerQuery, [g.id]: "" });
-                      run(() => apiFetch(`/api/admin/users/${d.id}/dealer-group`, { method: "PUT", body: JSON.stringify({ group_id: g.id }) }));
+                      run((generation) => apiFetch(`/api/admin/users/${d.id}/dealer-group`,
+                        { method: "PUT", generation, body: JSON.stringify({ group_id: g.id }) }));
                     }}>
                       <Text style={s.link}>+ {d.email}</Text>
                     </Pressable>
@@ -189,7 +194,8 @@ export function DealerGroupsModal({ visible, onClose, dealerships, dealers, choi
         </View>
       </View>
     </PopupModal>
-  );
+    {stepUp.prompt}
+  </>);
 }
 
 const s = StyleSheet.create({

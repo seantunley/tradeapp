@@ -61,6 +61,7 @@ from core.notifications import send_push_gated
 from core.stored_documents import TRUST_REPORT_KINDS, submissions_with_trust_report
 from core.util import now_utc
 from core.desk_cover_activity import cover_activity as desk_offer_activity
+from routes.security_operators import step_up
 from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
 
 
@@ -81,9 +82,12 @@ def _agent_report_orders(reports: list, agent_id: Optional[str]) -> list:
 async def admin_toggle_pricing_agent(
     user_id: str,
     payload: dict,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
     """Legacy single toggle: grants or removes BOTH manager and cover-agent permissions."""
+    if (ask := step_up(request)) is not None:
+        return ask
     enabled = bool(payload.get("enabled"))
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         result = await db.users.update_one(
@@ -104,8 +108,10 @@ _PERMISSION_FIELDS = {"_id": 0, "role": 1, "is_manager": 1, "is_cover_agent": 1,
 
 
 @router.patch("/admin/users/{user_id}/permissions")
-async def admin_set_permissions(user_id: str, payload: dict, current: dict = Depends(require_admin)):
+async def admin_set_permissions(user_id: str, payload: dict, request: Request, current: dict = Depends(require_admin)):
     """Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}."""
+    if (ask := step_up(request)) is not None:
+        return ask
     updates = {k: payload[k] for k in ("is_manager", "is_cover_agent") if k in payload}
     if any(not isinstance(v, bool) for v in updates.values()):  # "false", 0 or null must not grant anything (#1089)
         raise HTTPException(400, "is_manager and is_cover_agent must be true or false.")

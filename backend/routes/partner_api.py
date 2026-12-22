@@ -47,6 +47,7 @@ from core.config import logger
 from core.db import db
 from core.util import now_utc
 from core.vin import clean_vin
+from routes.security_operators import step_up
 
 
 router = APIRouter()
@@ -385,8 +386,11 @@ class PartnerClientCreate(BaseModel):
 @router.post("/admin/partner-clients")
 async def admin_create_partner_client(
     payload: PartnerClientCreate,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
+    if (ask := step_up(request)) is not None:
+        return ask
     raw_key = "fbp_" + secrets.token_urlsafe(32)
     client_id = str(uuid.uuid4())
     doc = {
@@ -431,8 +435,11 @@ async def admin_list_partner_clients(current: dict = Depends(require_admin)):
 @router.post("/admin/partner-clients/{client_id}/rotate-key")
 async def admin_rotate_partner_key(
     client_id: str,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
+    if (ask := step_up(request)) is not None:
+        return ask
     client = await db.partner_api_clients.find_one({"id": client_id})
     if not client:
         raise HTTPException(404, "Client not found")
