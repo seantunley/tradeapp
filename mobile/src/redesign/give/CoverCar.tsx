@@ -23,7 +23,7 @@ import { phoneMotion } from "../phoneMotion";
 import { body, TYPE } from "../fonts";
 import { Page } from "../Page";
 import { phone, PhoneHeader } from "../Phone";
-import { DETAIL_PHOTO_HEIGHT, DetailIdentity } from "./AppControls";
+import { DetailIdentity } from "./AppControls";
 import { Sheet } from "../Sheet";
 import { AppDetail, type FeedOpening } from "./AppDetail";
 import { C, HOME, LAYOUT, useDesk } from "../tokens";
@@ -39,36 +39,38 @@ import { useCarDetail, type CarDetail } from "./useCarDetail";
 
 const sand = [TYPE.textSm, { color: C.sand }];
 
-// Only the current feed card can stand in. The full response owns all prices, reports and actions.
-function PhoneOpening({ listing, back }: { listing?: FeedOpening["listing"]; back?: () => void }) {
-  const ahead = !back;
+// The prepared neighbour is never a visible detail page. Reuse only the decoded
+// thumbnail as a poster in the authorised gallery.
+function NextPreview({ listing }: { listing: NonNullable<FeedOpening["listing"]> }) {
+  return (
+    <View style={s.ahead} pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
+      testID="next-car-preview">
+      {listing.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
+        fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
+      <DetailIdentity car={listing} />
+    </View>
+  );
+}
+
+// Leave the list in place on the first tap. On a pager step the previous
+// vehicle has been discarded, so never expose the feed underneath the dialog.
+function OpeningProgress({ back, fromList }: { back: () => void; fromList?: boolean }) {
+  // Do not flash a progress dialog on a quick list opening. The enclosing
+  // sheet consumes taps and supports Escape or hardware Back immediately.
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (ahead) return;
-    const delay = setTimeout(() => setSlow(true), 900);
-    return () => clearTimeout(delay);
-  }, [ahead]);
+    if (!fromList) return;
+    const timer = setTimeout(() => setSlow(true), 450);
+    return () => clearTimeout(timer);
+  }, [fromList]);
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={[phone.frame, ahead && s.ahead]}
-      pointerEvents={ahead ? "none" : "auto"} aria-hidden={ahead} importantForAccessibility={ahead ? "no-hide-descendants" : "auto"}>
-      {back ? <PhoneHeader title="Give cover" back={back} /> : null}
-      <View testID={ahead ? "next-car-preview" : "cover-car-loading"} accessibilityState={{ busy: true }}>
-        <View style={{ height: DETAIL_PHOTO_HEIGHT, backgroundColor: HOME.panel }}>
-          {listing?.thumbnail ? <Image source={{ uri: listing.thumbnail }} resizeMode="contain"
-            fadeDuration={0} style={StyleSheet.absoluteFill} testID="opening-thumbnail" /> : null}
-        </View>
-        <View style={[phone.page, { gap: 10 }]}>
-          {listing ? <DetailIdentity car={listing} /> : <View style={[s.placeholder, { width: "70%", height: 108 }]} />}
-          {/* Only detail can say whether the vehicle is Subject to View. Never infer a rating from the card. */}
-          {slow ? <Text accessibilityLiveRegion="polite" style={phone.meta}>Checking the latest vehicle details…</Text>
-            : <View style={[s.placeholder, { width: "55%", height: phone.meta.lineHeight }]} />}
-          {!ahead ? <>
-            <View style={[s.placeholder, { height: 58 }]} />
-            <View style={[s.placeholder, { height: 106 }]} />
-            <View style={[s.placeholder, { height: 176 }]} />
-          </> : null}
-        </View>
-      </View>
+    <SafeAreaView edges={["top", "bottom"]} style={[s.loading, !fromList && phone.frame]}
+      testID="cover-car-loading" accessibilityState={{ busy: true }}>
+      {!fromList || slow ? <View style={[phone.row, s.progress]}>
+        <TradeAppLoading accessibilityLabel="Opening vehicle details" />
+        <Text style={phone.meta} accessibilityLiveRegion="polite">Opening details…</Text>
+        <Btn kind="link" small label="Cancel" accessibilityLabel="Cancel opening details" onPress={back} />
+      </View> : null}
     </SafeAreaView>
   );
 }
@@ -160,11 +162,11 @@ export function CoverCar(props: Opening & { prepare?: FeedOpening["listing"] }) 
   const { prepare, id, opening, feed } = props;
   // A prepared opening has no detail id, write lock, view, history check or report work.
   const d = useCarDetail(prepare ? null : id, `${opening}#car`, !prepare, undefined, feed?.launch,
-    !prepare && !props.openReportsOnLoad ? feed?.listing : undefined);
+    !prepare && feed?.price && !props.openReportsOnLoad ? feed.listing : undefined);
   React.useImperativeHandle(feed?.pending, () => d.pending, [d.pending]);
-  if (prepare) return <PhoneOpening listing={prepare} />;
+  if (prepare) return <NextPreview listing={prepare} />;
   if (feed && d.loading && !d.opening) {
-    return <PhoneOpening back={feed.back} listing={feed.listing?.id === id ? feed.listing : undefined} />;
+    return <OpeningProgress back={feed.back} fromList={feed.fromList} />;
   }
   return <ActiveCar {...props} d={d} />;
 }
@@ -248,7 +250,7 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
   );
   if (!sub) {
     if (!desk && d.loading) {
-      return <PhoneOpening back={back} />;
+      return <OpeningProgress back={back} />;
     }
     const body = d.error && !ownStock ? (
       <Callout lead="Couldn't open this car" testID="cover-car-error"><Text style={sand}>{d.error}</Text><Btn small label="Retry" onPress={d.retry} style={{ marginTop: 8, alignSelf: "flex-start" }} /></Callout>
@@ -302,7 +304,9 @@ function ActiveCar({ id, queue, openReportsOnLoad = false, fromDesk = false, fee
 
 const s = StyleSheet.create({
   ahead: { ...StyleSheet.absoluteFill, opacity: 0 },
-  placeholder: { backgroundColor: HOME.panel, borderRadius: phone.card.borderRadius },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+  progress: { backgroundColor: HOME.panel, borderColor: HOME.edge, borderWidth: 1, borderRadius: 16,
+    paddingLeft: 16, paddingRight: 8, gap: 10, minHeight: 52 },
   nav: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   line: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
   trustReportEntry: { gap: 8, paddingVertical: 6 },

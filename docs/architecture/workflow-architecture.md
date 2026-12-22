@@ -623,7 +623,7 @@ For the Home dashboard, `GET /api/cover/submissions?worklist=1&window=40&dashboa
 
 When a refresh is needed, [Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) requests Waiting, Given and Declined together. The API determines the visible cars, visit status and current offers before checking whether the client already holds each thumbnail. A replaced image arrives with its new key. A removed image has no key and stays empty. Changing dealerships clears the image map.
 
-The phone prepares the following car's identity and thumbnail when idle. Preparing it makes no request and records no view. Selection starts the fresh detail read. A revisioned new-offer card can display the condition, values and a local amount field immediately. Subject to View takes priority over ratings. The dealer must wait for the matching response to review or submit. A refusal removes the preview and a changed inspection discards the amount.
+Preparing the next car's identity and thumbnail when idle makes no request and records no view. On Details the list stays on screen until one fresh read resolves. The pager also waits for that vehicle before showing any new photo or controls. A refusal shows an error without a preview. Only the separate Place cover shortcut accepts a local draft on a revisioned card. A changed inspection discards that amount and a matching response is required before review or submission.
 
 ### Flat-file upload errors (#369)
 
