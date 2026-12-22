@@ -4,6 +4,7 @@ export type Money = (v: number | null | undefined) => string;
 export type Pane =
   | Key
   | "ai"
+  | "suppliers"
   | "settings"
   | "missing"
   | "history"
@@ -102,18 +103,20 @@ function Provider({ r, money, open }: { r: Row; money: Money; open: Context["ope
 }
 export default function Overview(ctx: Context) {
   const { b, money, prod, trial, open } = ctx;
-  const { total, tokens, fee, missingAI, missing, unpriced } = subtotal(b, prod, trial);
+  const { total, tokens, fee, missingAI, missing, unpriced, suppliers, missingSuppliers } = subtotal(b, prod, trial);
   const { budget, fx, extras } = b.preferences;
   const calls = sum(b.ai.groups, (g) => g.calls);
   const parts = [
     ...b.rows.map((r) => ({ label: names[r.key], amount: r.usd ?? 0, color: colors[r.key] })),
     { label: "AI", amount: (tokens ?? 0) + fee, color: "#f290cd" },
+    { label: "Supplier data", amount: suppliers, color: "#5fd3c4" },
     { label: "Other", amount: sum(extras, (x) => x.usd) + (trial ? (b.trial ?? 0) : 0), color: "#a4b1be" },
   ].sort((a, b) => b.amount - a.amount);
   const primary = parts[0];
   const missingLabels = [
     ...b.rows.filter((r) => r.usd == null).map((r) => names[r.key]),
     ...(missingAI ? ["AI"] : []),
+    ...(missingSuppliers ? ["supplier prices"] : []),
     ...(trial && b.trial == null ? ["trial"] : []),
   ];
   const gap = (budget ?? 0) - total * fx;
@@ -237,6 +240,28 @@ export default function Overview(ctx: Context) {
           <span className="num">{tokens == null && !fee ? "—" : money((tokens ?? 0) + fee)}</span>
           <span className="edit">Edit</span>
         </button>
+        {b.suppliers && (
+          <button className="row col" onClick={() => open("suppliers")}>
+            <span className="provider flex">
+              <span className="brand" style={{ color: "#5fd3c4" }}>
+                R/x
+              </span>
+              Paid supplier calls
+            </span>
+            <span className="plan">Per call</span>
+            <span className="evidence">
+              {fmt(sum(b.suppliers.rows, (r) => r.answered), 0)} answered calls
+              <small>{b.suppliers.from ? "Counted since " + b.suppliers.from : "None recorded this month"}</small>
+            </span>
+            <span className="tag">
+              <span className={"status " + (missingSuppliers ? "warn" : b.suppliers.from ? "ok" : "neutral")}>
+                {missingSuppliers ? "Add prices" : b.suppliers.from ? "Estimate" : "No calls"}
+              </span>
+            </span>
+            <span className="num">{!b.suppliers.from || (missingSuppliers && !suppliers) ? "—" : money(suppliers)}</span>
+            <span className="edit">Edit</span>
+          </button>
+        )}
         {b.rows.map((r) => (
           <Provider r={r} key={r.key} money={money} open={open} />
         ))}

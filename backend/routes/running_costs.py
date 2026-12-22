@@ -44,7 +44,11 @@ async def change(body: Change, response: Response, current: dict = Depends(ops_o
         book = await store.read()
         if book.get("revision", 0) != body.revision:
             raise HTTPException(409, "Refresh before editing a newer revision")
-        book.update(revision=body.revision + 1, preferences=effective(body.preferences).model_dump())
+        kept = {}
+        if "supplier_prices" not in body.preferences.model_fields_set:
+            # A page opened before supplier prices existed (#1465) sends every setting but these. Don't clear them.
+            kept["supplier_prices"] = effective(book.get("preferences", {})).supplier_prices
+        book.update(revision=body.revision + 1, preferences={**effective(body.preferences).model_dump(), **kept})
         meter = await store.read("-tokens")
         record_month(book, datetime.now(timezone.utc), meter)
         await store.write(book)

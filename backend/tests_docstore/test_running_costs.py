@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock
 import httpx
 import pytest
 
-from core.running_costs import sources, tokens
+from core.running_costs import sources, suppliers, tokens
 from core.running_costs.model import Preferences, effective, merge, record_month, snapshot
 from test_api_core import auth, pytestmark as database
 from test_threat import with_governance
@@ -128,6 +128,17 @@ def test_owner_only_revision_replay_and_encrypted_storage(monkeypatch):
         assert response["ai"]["groups"][0]["calls"] == 2
         assert response["ai"]["groups"][0]["output"] == 80
         assert response["revision"] == 1
+        # Supplier calls share the batch. A page that doesn't know the prices can't clear them (#1465).
+        tokens.enqueue({"supplier": "tu_value", "answered": True}, datetime.now(timezone.utc))
+        await tokens.flush()
+        for revision, prefs in enumerate(({"supplier_prices": {"tu_value": 12.5}}, {"fx": 18}), 1):
+            result = await api.put(PATH, headers=user, json={"revision": revision, "preferences": prefs})
+            assert result.status_code == 200, result.text
+            assert result.json()["preferences"]["supplier_prices"] == {"tu_value": 12.5}
+            assert result.json()["suppliers"]["rows"][0]["answered"] == 1
+        assert result.json()["suppliers"]["spent"] == 12.5 / 18
+        cleared = {"revision": 3, "preferences": {"supplier_prices": {}}}
+        assert (await api.put(PATH, headers=user, json=cleared)).json()["suppliers"]["unpriced"] == 1
         # First month starts at activation. The following one includes its quiet days.
         row = {"model": "gpt-5.2", "provider": "openai_api", "purpose": "ad_blurb",
                "counts": dict(input=1000000, output=0, cached=0, write5=0, write60=0)}
@@ -139,6 +150,10 @@ def test_owner_only_revision_replay_and_encrypted_storage(monkeypatch):
         closed = (await store.read())["history"]["2026-12"]
         assert closed["ai"] == 3 * 1.75 and closed["production"] == closed["ai"]
         assert (await store.read("-tokens"))["start"] == "2027-01-01"
+        # A new month counts suppliers from its first day once the month before did.
+        call = {"supplier": "sms", "answered": True}
+        await tokens.persist([(call, january), (row, january.replace(month=2))])
+        assert (await store.read("-tokens"))["suppliers_from"] == "2027-02-01"
         await db.users.update_one({"id":"adm"},{"$set":{"security_operator":False}})
         assert (await api.get(PATH, headers=user)).status_code == 403
         assert (await api.put(PATH, headers=user, json=payload)).status_code == 403
@@ -366,6 +381,69 @@ def test_ai_replies_release_before_meter_io_and_flush_in_one_batch(monkeypatch):
         assert len(calls) == 1 and len(calls[0]) == 50
 
     asyncio.run(asyncio.wait_for(run(), 3))
+
+def test_supplier_calls_are_counted_by_service_and_never_break_the_call(monkeypatch):
+    """The one place every outbound request passes. Only paid paths count; a refused sign-in is asked again (#1465)."""
+    from core import ops_telemetry
+    monkeypatch.setattr(httpx.AsyncClient, "send", httpx.AsyncClient.send)
+    monkeypatch.setattr(ops_telemetry, "outbound", ops_telemetry.Meter(client_errors_fail=True))
+    ops_telemetry.install_outbound()
+    rows = []
+    monkeypatch.setattr(tokens, "enqueue", lambda row, now: rows.append(row))
+    asks = [("POST", "https://api.kredo.co.za/public/tu_values", 200), ("POST", "https://api.kredo.co.za/public/tu_values", 401),
+            ("POST", "https://api.kredo.co.za/private/client/user/auth", 200), ("POST", "https://api.kredo.co.za/public/cartrust_pdf", 502),
+            ("POST", "https://api.kredo.co.za/vinhistory", 200), ("POST", "https://api.kredo.co.za/vehicle/outvin", 200),
+            ("GET", "https://www.outvin.com/api/v1/vehicle/PRIVATEVIN", 404), ("GET", "https://api.vinrequest.xyz/vehicle-order-json", 200),
+            ("GET", "https://api.bulksms.com/v1/profile", 200), ("POST", "https://api.bulksms.com/v1/messages", 201),
+            ("POST", "https://kredo.co.za.example/public/tu_values", 200)]
+
+    async def ask():
+        answers = iter(status for _, _, status in asks)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(next(answers)))) as client:
+            for method, url, status in asks:
+                assert (await client.request(method, url)).status_code == status
+    monkeypatch.delenv("COST_OWNER_USER_ID", raising=False)
+    asyncio.run(ask())
+    assert rows == []  # nobody to show it to: nothing is counted or written
+    monkeypatch.setenv("COST_OWNER_USER_ID", "test")
+    asyncio.run(ask())
+    assert [(r["supplier"], r["answered"]) for r in rows] == [
+        ("tu_value", True), ("ownership_report", False), ("accident_report", True), ("service_report", True),
+        ("vin_report", False), ("bmw_options", True), ("sms", True)]
+    assert "PRIVATEVIN" not in str(rows)
+
+
+def test_supplier_prices_forecast_and_history():
+    book = {"month": "2026-12", "start": "2026-12-01", "groups": {}, "last": NOW.isoformat()}
+
+    def count(kind, n, answered=True):
+        for _ in range(n):
+            tokens.accumulate(book, {"supplier": kind, "answered": answered}, NOW)
+    empty = snapshot({}, Preferences(), NOW, book)["suppliers"]
+    assert empty["from"] is None and empty["monthly"] is None and empty["unpriced"] == 0
+    count("tu_value", 20)
+    count("tu_value", 3, False)
+    count("sms", 4)
+    late = NOW + timedelta(days=5)  # counting began on the 10th, not on the 1st when the AI meter did
+    prefs = Preferences(fx=20, supplier_prices={"tu_value": 10})
+    view = snapshot({}, prefs, late, book)["suppliers"]
+    row = view["rows"][0]
+    assert (row["answered"], row["failed"], row["spent"]) == (20, 3, 10)  # R200 at R20 to the dollar; failures are free
+    assert view["monthly"] == pytest.approx(10 * 31 / 5) and view["from"] == "2026-12-10"
+    assert view["unpriced"] == 1  # the messages have no price yet: shown, and never counted as free
+    priced = snapshot({}, prefs.model_copy(update={"supplier_prices": {"tu_value": 10, "sms": 0}}), late, book)["suppliers"]
+    assert priced["unpriced"] == 0
+    assert tokens.summary(book, late, prefs, 31)["monthly"] is None
+    saved = {"preferences": prefs.model_dump()}
+    record_month(saved, late, book)
+    assert saved["history"]["2026-12"]["suppliers"] == pytest.approx(62) and saved["history"]["2026-12"]["supplier_gaps"] == 1
+    record_month(saved, datetime(2027, 1, 2, tzinfo=timezone.utc), book)  # the month closes at what 22 days add up to
+    assert saved["history"]["2026-12"]["suppliers"] == pytest.approx(10 * 31 / 22, rel=.01)
+    assert saved["history"]["2027-01"]["suppliers"] is None
+    with pytest.raises(ValueError):
+        Preferences.model_validate({"supplier_prices": {"unknown": 1}})
+    assert set(suppliers.KINDS) == set(Preferences.model_validate({"supplier_prices": dict.fromkeys(suppliers.KINDS, 1.)}).supplier_prices)
+
 
 def test_live_duration_is_not_text_usage():
     assert tokens.live_duration({"seconds": 60}) == {
