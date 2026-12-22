@@ -585,8 +585,10 @@ async def _connected_report(request, current, period, now):
 
     # Polling is_disconnected() misses disconnects through HTTP middleware.
     # This GET has no body consumer. Wait for the ASGI event even while queued.
+    # The first event is the empty body, and a cancel that lands while the middleware hands it over is lost there. So
+    # look whether the report is done before waiting again, or a quick report would never be sent (#1459).
     async def disconnected():
-        while (await request.receive())["type"] != "http.disconnect":
+        while not task.done() and (await request.receive())["type"] != "http.disconnect":
             continue
 
     task = asyncio.create_task(run())
