@@ -930,6 +930,15 @@ The [Give Cover controller](../../mobile/src/redesign/give/useGiveCover.ts) grou
 
 After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedesign.tsx) can load vehicle route code ahead of the tap. Save Data and slow 2G connections skip this work. The cost for leaving without opening a vehicle was about 79 kB compressed in the test build. Vehicle and gallery requests still follow a tap. Give Cover Next can carry the existing adjacent thumbnail within the same scoped list. A new session, dealership or list discards that association.
 
+## Confirming it's you in the cockpit (#1459, in review)
+
+[useStepUp](../../mobile/src/features/admin-shell/useStepUp.tsx) gives a cockpit screen the passkey or authenticator check that the server asks for before a powerful change. A change with a dialog of its own keeps using [ActionDialog](../../mobile/src/features/admin-shell/ActionDialog.tsx).
+
+- `send` sends the change first. The check opens only when the server asks, above any form already open. Once confirmed, the change goes out once more, under the session the check made and no other. Cancel changes nothing and keeps the form as typed.
+- `ready` asks before a form opens. Reset password and Accept application need it, because a new session closes those forms with what was typed in them.
+
+It is on the person page, Edit details (only when the sign-in email changes), Add person, Dealer groups, Applications, Partner API and Trash. Test: [adminStepUp.test.tsx](../../mobile/__tests__/adminStepUp.test.tsx).
+
 ## Ownership service hours (#1449, in review)
 
 Vehicle, Give Cover and standalone Reports screens use the server stage. Scheduled work shows the reopening in SAST. The first read runs five seconds after reopening with one retry 30 seconds later if the same opening is still scheduled. Cover and standalone Reports views keep a delivered report accessible while ownership is still pending. The notice gives a processing start time without predicting delivery. See the [service calendar and checks](../modules/ownership-hours.md).

@@ -643,6 +643,10 @@ Passkey admission and challenge creation share a transaction. Sign-in combines f
 
 [Paired reads](../../backend/core/read_pair.py) share a single extra concurrency slot per event loop across lists, Home, activity and owner report inputs. These independent reads can use different snapshots. Only start the second task with two idle connections and outside a transaction. Cancel and drain the sibling on failure. Decisions needing one consistent snapshot continue to use one SQL statement.
 
+## Partner VIN claims (#1459, in review)
+
+The partner VIN service uses two existing tables, with no new column, table or index. While it pays for a VIN, `partner_api_rate` holds one row `vin:<VIN>` with who holds the claim and when. A claim older than 90 seconds can be taken over, and the row goes with the other expired rate slots. A definite "no data" is a row in `outvin_vin_cache` with `no_data_at` and no specification; it counts for 7 days. An older build reads that row as a miss.
+
 ## Inventory query plans (#1444)
 
 [Give Cover](../../backend/core/cover_browse.py) computes offer and decline membership independently of the vehicle scan. A poor selectivity estimate on JSON filters previously let a nested loop aggregate the same account history for thousands of vehicles. Waiting uses membership sets and Given and Declined use arrays of candidate IDs. Null history keys cannot exclude unrelated cars. Check actual inner loop counts on a busy agent as well as one with no prior offers. The [live page index](../../backend/core/cover_pages.py) checks the statement snapshot and time boundaries before reuse.

@@ -530,6 +530,33 @@ For a signed or bearer vehicle photo, [the account read](../../backend/core/auth
 
 A repeat request hint is bound to the database handle and a digest of the path, query string, bearer credential and acting dealership. It retains a bounded SELECT, its parameters and display facts limited to province labels, standing counts and report presence IDs. These facts require a matching database snapshot at both capture and reuse. The server reads vehicles, offers, declines and applicable view markers again on each hit. Each use still verifies the token, account, family when present, current scope, request budget, poll version and full statement with arguments. A changed snapshot or expired visibility window forces fresh selection. The response still passes the live membership and field checks. No credential, rendered card, permission or signed link is retained in the hint.
 
+## Fresh sign-in for powerful admin changes (#1459, in review)
+
+An admin session can stay open for hours. A stolen or forgotten one could make itself a lasting way in. These changes therefore need a passkey or authenticator code used in the last 10 minutes, the same check staff and security changes already have ([step_up](../../backend/routes/security_operators.py)):
+
+| Change | Route |
+| --- | --- |
+| Reset a dealer's password | `POST /api/admin/dealers/{id}/password` |
+| Change the email a dealer signs in with (its other details save without the check) | `PATCH /api/admin/dealers/{id}` |
+| Add a person, or accept an application | `POST /api/admin/dealerships/{id}/users`, `POST /api/admin/onboarding/{id}/accept` |
+| Manager, Give Cover and group manager rights | `PATCH /api/admin/users/{id}/permissions`, `PATCH .../pricing-agent`, `PUT .../dealer-group` |
+| Create or replace a partner key | `POST /api/admin/partner-clients`, `POST .../{id}/rotate-key` |
+| Delete a record for good | `POST /api/admin/trash/{id}/purge` |
+
+Without it the answer is 403 `{"step_up": "mfa"}`, and nothing is changed. The role check comes first, so a dealer is refused as a dealer. The sign-in email is on the list because whoever holds that mailbox can reset the password. Suspending or archiving a person and revoking a partner key are not on it: they only take access away. Test: [test_fresh_sign_in.py](../../backend/tests_docstore/test_fresh_sign_in.py).
+
+## Limits that count networks on IPv6 (#1459, in review)
+
+A home, phone or server on IPv6 holds a whole /64 network, so a limit on the full address could be walked around by changing the last half. [governance.limit_ip](../../backend/governance.py) turns an IPv6 address into its /64 network. Sign-in, passkeys, password resets, access requests, applications, app error reports, guest codes, the signed-out activity watch and operator address blocks use it. IPv4 is unchanged. The audit trail, the partner allowlist and supplier callbacks still use the full address. The two Cloudflare Workers count the same way once each is next released by hand. Test: [test_ipv6_limits.py](../../backend/tests_docstore/test_ipv6_limits.py).
+
+## Guessing through account routes (#1459, in review)
+
+- Deleting your own account asks for the password. It now shares the five tries in 15 minutes that Change password has, and each wrong try is recorded as `account.delete_refused`. A wrong password answers 400, not 401, so the app no longer signs the person out.
+- Forgot password does all its account work after the answer has gone, so a known and an unknown address take the same time. One connection may ask five times in 15 minutes.
+- `GET /api/referral/lookup` is gone. It told anyone the name behind a referral code, and no screen used it.
+
+Test: [test_account_guesses.py](../../backend/tests_docstore/test_account_guesses.py).
+
 ## Ownership service hours (#1449, in review)
 
 Reading aggregate queue data requires an administrator. Calendar writes require a recently authenticated security operator whose permissions are confirmed again inside the transaction. The audit records both schedules, revision and reason. The dealer preference permits push alerts only. An alert route grants no additional report access. See the [service calendar and checks](../modules/ownership-hours.md).

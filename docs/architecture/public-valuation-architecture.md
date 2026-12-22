@@ -4,6 +4,20 @@
 
 **Living reference v1.0 | 2026-12-09 | source baseline [7f4dd8cc](https://github.com/seantunley/tradeapp/tree/7f4dd8cc5cb00583186e71567c43f6e9a03ce164).** Source review on PR #766; deployed module availability, actual values and runtime outcomes not verified. [Technical library](technical-reference.md). Source defaults are not deployment evidence.
 
+## Switched off by default (#1459, in review)
+
+No screen of the app uses this module, so it is off unless `PUBLIC_VALUATION_ENABLED` is true. While it is off, every route below answers a plain 404, the admin lead routes too, before anything is read or counted. Stored leads stay in the database.
+
+What changed for the day it is switched on:
+
+- A PDF link is checked before the lead's six photos are read. The first read takes only the reference, status, price date and deletion mark. A wrong token, an unpriced lead or an expired link never loads the photos.
+- The link of a deleted lead answers 404.
+- The daily limits count an IPv6 visitor by their /64 network ([governance.limit_ip](../../backend/governance.py)).
+
+Before switching it on, the licence disc reader needs the same bot check as the form and a total daily cap. It takes anonymous requests and does paid-for work.
+
+Tests: [test_public_valuation_module.py](../../backend/tests_docstore/test_public_valuation_module.py).
+
 ## 1. Isolation and trust boundaries
 
 [public_valuation.py](../../backend/routes/public_valuation.py) anonymous valuation intake uses separate public_submissions collection, not dealer submissions, cover/stock/deal analytics or rewards. Administrator processes leads; public user gets reference and a signed PDF link after pricing. Do not infer dealer login, seller portal account or automatic WhatsApp delivery. Historical module header mentions per-slot photo route; actual mounted decorators reviewed accept photos in submit body and do not include that upload route.

@@ -99,6 +99,7 @@ Generated here from the EVENTS dictionary at baseline; SAME_TRANSACTION column r
 | dealership.created | Users and dealers | A dealership was created | Yes |
 | dealership.changed | Users and dealers | A dealership's details changed | Yes |
 | account.deleted | Users and dealers | A user deleted their own account | Yes |
+| account.delete_refused | Users and dealers | A wrong password when deleting an account (#1459, in review) | Yes |
 | application.accepted | Users and dealers | An admin accepted a dealer application and created its accounts | Yes |
 | application.declined | Users and dealers | An admin declined a dealer application | Yes |
 | application.info_requested | Users and dealers | An admin asked a dealer applicant for more information (#724) | Yes |

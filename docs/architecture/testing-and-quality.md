@@ -560,6 +560,17 @@ ID page fixtures include dealership exclusions, repeated IDs, arrays, missing ID
 
 For sign-in, distinguish password verification from database waits and the time from API response to the first Home figures. Compare identical hash costs and database delays. For gallery checks use a cold vehicle link, then Next and Previous, recording image priorities, requests and the visible caption. Keep simulated browser timings separate from deployed telemetry.
 
+## Closing the audit's security gaps (#1459, in review)
+
+| Test | What it proves |
+| --- | --- |
+| `test_public_valuation_module` | Off means 404 everywhere; a bad or old PDF link never reads the photos |
+| `test_ipv6_limits`, the two Worker tests | One IPv6 network is one visitor in every limit; the audit trail and the API still get the full address |
+| `test_fresh_sign_in` | Each listed admin change is refused with an old sign-in, changes nothing, and passes with a fresh one |
+| `test_partner_vin` | Four requests for one VIN pay once; "no data" is remembered, an outage is not; no answer names the supplier |
+| `test_account_guesses` | Wrong passwords on account deletion are counted and limited; forgot password answers before it looks |
+| `adminStepUp.test.tsx` | The cockpit asks, sends once more under the new session, and cancelling changes nothing |
+
 ## List, dashboard and replay checks (#1444)
 
 Compare month totals to the document reader, including legacy values. Exercise thumbnail changes, dealer scope and a bucket move. Check that a 200-car phone report starts with a bounded set of cards, then scroll to the end in a browser. Compare replay seeks with filtering at each timestamp and verify only affected desktop rows rerender on focus changes.
