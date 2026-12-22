@@ -164,6 +164,10 @@ Bounded in-process caches keep aggregate history and the ranked ID window for up
 [cover.py](../../backend/routes/cover.py) marks each cover push with its alert kind (`cover` for a new cover, `up`, `down`, `lost` for a decline) and the decline push with the `cover_lost` switch. Picks and recommendations are unchanged. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
 
 
+## Who may give covers (#1459, in review)
+
+An administrator grants or removes the Give Cover right on the person's page. The change now needs the administrator's passkey or authenticator code from the last 10 minutes. The lists, picks and covers on this page are unchanged.
+
 ### Dealer filter presentation (#1381)
 Give Cover filters, sorting and saved searches use the shared mint selected and gunmetal unselected controls, including the mobile Trust Report filter. The learning preference switch follows the same palette. Selection values, saved-search matching, alert channels, scoring and feed order are unchanged. Desktop pricing retains VIN reports under the gallery and places valuation source and list price beside the trade/retail figures (#1374).
 

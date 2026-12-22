@@ -293,6 +293,10 @@ The offer adds no access and changes no dealership scope. A passkey belongs to t
 
 The session path still locks the home dealership and user before issuing a credential. It reads only the active flag from the locked dealership. The account response can reuse the already checked home details. Acting on behalf of another dealership still requires its own lookup. The administrator’s group chooser requests only current IDs and emails.
 
+## Granting wider access (#1459, in review)
+
+Making someone a manager, a cover agent or a group manager widens what they can see. An administrator now needs a passkey or authenticator code from the last 10 minutes for each of these, as regional access already did. Removing the right needs it too, because both go through the same route. What each right allows, and when a change takes effect, is unchanged.
+
 ## Dealer visibility across API instances (#1304)
 
 A version token conveys freshness only. Re-resolve the current user, acting branch and group predicate before serving scoped cards, a Home snapshot or a protected market result. Picture batches re-evaluate exclusions for the agent and their dealership group. Verify an account removed from a group cannot recover previous images by reusing IDs or old change tokens.

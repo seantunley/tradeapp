@@ -93,7 +93,7 @@ def _quoted(stack: str) -> str:
 
 @router.post("/client-errors", status_code=202)
 async def report_client_error(body: ClientError, request: Request, authorization: Optional[str] = Header(None)):
-    if not _admit(governance.request_ip(request) or "unknown"):
+    if not _admit(governance.request_limit_ip(request)):
         _note_dropped()
         raise HTTPException(429, "Too many error reports. Try again in a minute.")
     if authorization and authorization.startswith("Bearer "):

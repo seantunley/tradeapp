@@ -162,7 +162,7 @@ def test_admin_enrols_then_signs_in_with_code_and_recovery_code(monkeypatch):
     assert signed_in.json()["passkey_offer"] is True  # password and code: may be offered a passkey (#1308)
     assert ticket_again.status_code == 401
     assert with_recovery.status_code == 200 and recovery_again.status_code == 401  # single use
-    assert status == {"required": True, "totp": True, "recovery_codes_left": 9, "passkeys": 0}
+    assert status == {"required": True, "totp": True, "recovery_codes_left": 9, "passkeys": 0, "recent": True}
     for e in ("auth.totp_enrolled", "auth.mfa_code_failed", "auth.recovery_code_used", "auth.login"):
         assert e in events
 

@@ -168,6 +168,7 @@ def test_a_broken_check_is_a_plain_message_not_a_stack(monkeypatch):
 
 
 def test_the_public_valuation_uses_the_same_check_unchanged(monkeypatch):
+    monkeypatch.setenv("PUBLIC_VALUATION_ENABLED", "1")  # the module is off by default (#1459)
     configured(monkeypatch)
     monkeypatch.setenv("TURNSTILE_TEST_BYPASS_TOKEN", "bypass-for-tests")
 

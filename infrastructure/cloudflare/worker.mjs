@@ -171,6 +171,19 @@ function limiterFailure(event, category) {
   });
 }
 
+// A visitor on IPv6 holds a whole /64 network, so a limit on the full address is no limit (#1459). Count the network,
+// as the API does (governance.limit_ip). IPv4 counts as it is. The API still gets the full address.
+function limitKey(ip) {
+  if (!ip.includes(":")) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1];
+  const [head, tail] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const zeros = Array(Math.max(0, 8 - left.length - right.length)).fill("0");
+  return [...left, ...zeros, ...right].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::";
+}
+
 async function enforceRateLimits(request, env, url, visitorIp) {
   const method = request.method.toUpperCase();
 
@@ -204,7 +217,7 @@ async function enforceRateLimits(request, env, url, visitorIp) {
     if (name === "AUTH_RATE_LIMITER" && (method !== "POST" || !AUTH_PATHS.has(path))) continue;
     if (name === "SENSITIVE_RATE_LIMITER" && (method !== "POST" || !SENSITIVE_PATHS.has(path))) continue;
     try {
-      const result = await env[name].limit({ key: visitorIp });
+      const result = await env[name].limit({ key: limitKey(visitorIp) });
       if (typeof result?.success !== "boolean") {
         return limiterFailure("rate_limiter_invalid_response", category);
       }

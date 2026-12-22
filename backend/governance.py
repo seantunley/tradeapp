@@ -30,6 +30,7 @@ import collections
 
 from core import economy  # the shared wake-up in economy mode
 import contextvars
+import ipaddress
 import json
 import logging
 import os
@@ -69,6 +70,25 @@ def client_ip(headers, peer: str, *, scope=None) -> str:
 
 def request_ip(request) -> str:
     return client_ip(request.headers, request.client.host if request.client else "", scope=request.scope)
+
+
+def limit_ip(ip: str) -> str:
+    """The address as limits and blocks count it (#1459). An IPv6 address counts as its /64 network, written as that
+    network's first address: one home, phone or server holds a whole /64, so a limit on the full address is no limit.
+    IPv4, and anything that isn't an address, stays as it is. Never for the audit trail, the partner allowlist or a
+    supplier's callback addresses: those need the whole address."""
+    if ":" not in ip:
+        return ip
+    try:
+        addr = ipaddress.IPv6Address(ip)
+    except ValueError:
+        return ip
+    return str(addr.ipv4_mapped or ipaddress.IPv6Address(int(addr) >> 64 << 64))
+
+
+def request_limit_ip(request) -> str:
+    """The caller's address for a limit: `limit_ip` of request_ip, or "unknown"."""
+    return limit_ip(request_ip(request)) or "unknown"
 
 # Collections whose writes are not audited: the governance stores themselves, and high-churn housekeeping
 # (counters, rate-limit windows, lookup caches). The trash keeps full copies and records its own events.

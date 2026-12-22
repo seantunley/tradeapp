@@ -19,6 +19,7 @@ import { openResetPassword } from "@/src/features/dealers/ResetPasswordDialog";
 import type { Dealer } from "@/src/features/dealers/model";
 import { sastLocaleDateString } from "@/src/utils/sast";
 import { ActionDialog } from "../admin-shell/ActionDialog";
+import { useStepUp } from "../admin-shell/useStepUp";
 import { AdminPage, Badge, Button, Card, PageHeader, useAdminUi, type Tone } from "../admin-shell/ui";
 import { job, label, type Person, type Site } from "./access";
 
@@ -49,6 +50,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   const { c } = useAdminUi();
   const { user } = useAuth();
   const dlg = useDialog();
+  const stepUp = useStepUp();
   const wide = useWindowDimensions().width >= 1180;
   const [dealer, setDealer] = useState<Dealer | null>(null);
   const [error, setError] = useState("");
@@ -86,19 +88,25 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
   // writes could undo each other. `flight` blocks a second start at once; `busy` greys every action while one runs.
   const flight = useRef(false);
   /** Runs one change decided under session `asked` (taken before any confirmation): the request is refused if the
-   *  session changed meanwhile, and a late answer under another session shows nothing and reloads nothing. */
+   *  session changed meanwhile, and a late answer under another session shows nothing and reloads nothing. The one
+   *  change of session it follows is its own: a fresh sign-in check the server asked for (useStepUp). */
   const run = async (key: string, asked: number, work: (generation: number) => Promise<unknown>, done: string, after?: () => void) => {
     if (flight.current || asked !== authGeneration()) return;
     flight.current = true;
     setBusy(key);
+    let session = asked;
     try {
-      await work(asked);
-      if (asked !== authGeneration()) return;
+      const sent = await stepUp.send(asked, async (generation) => {
+        session = generation;
+        await work(generation);
+        return true;
+      });
+      if (!sent || session !== authGeneration()) return;
       toast.success(done);
       onChanged();
-      if (after) after(); else await load(asked);
+      if (after) after(); else await load(session);
     } catch (e: any) {
-      if (asked === authGeneration()) toast.error("Couldn't make that change", e?.message || "Please try again.");
+      if (session === authGeneration()) toast.error("Couldn't make that change", e?.message || "Please try again.");
     } finally {
       flight.current = false;
       setBusy(null);
@@ -125,6 +133,17 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
     await run("active", asked, (generation) => apiFetch(`/api/admin/dealers/${person.id}/active`,
       { method: "POST", body: JSON.stringify({ active: next }), generation }),
       next ? name + " can sign in again" : name + " is suspended");
+  };
+
+  /** Asked before the form opens: the check makes a new session, and that would close the form. */
+  const resetPassword = async () => {
+    if (!dealer || flight.current) return;
+    flight.current = true;
+    setBusy("password");
+    const ready = await stepUp.ready();
+    flight.current = false;
+    setBusy(null);
+    if (ready) void openResetPassword(dealer, user?.id, (id) => setBusy(id ? "password" : null), dlg);
   };
 
   const archive = async () => {
@@ -197,7 +216,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
       <Card title="Sign-in" description="Each of these signs them out everywhere.">
         <View style={{ gap: 10, alignItems: "flex-start" }}>
           <Button label="Reset password" testID="person-reset-password" disabled={!dealer || archived || busy !== null}
-            onPress={() => dealer && void openResetPassword(dealer, user?.id, (id) => setBusy(id ? "password" : null), dlg)} />
+            onPress={() => void resetPassword()} />
           <Text style={muted}>Set a new password or have one made, to give them privately.</Text>
           <Button label="Reset two-factor" testID="person-reset-factors" disabled={!dealer || archived || busy !== null} onPress={() => setFactors(authGeneration())} />
           <Text style={muted}>For a lost phone or passkey. They set it up again at their next sign-in.</Text>
@@ -236,6 +255,7 @@ export function PersonPage({ person, site, back, onReporting, onChanged }: {
           if (generation === authGeneration()) { toast.success("Two-factor reset for " + name); onChanged(); }
         }}
         onClose={() => setFactors(null)} />
+      {stepUp.prompt}
     </AdminPage>
   );
 }

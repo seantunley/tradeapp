@@ -23,7 +23,7 @@ document is #897 (part D) and #898 (part E). Nothing here is switched on by merg
 
 The [suspicious-activity watch](../../backend/core/threat.py) has a reporting-only observe mode and blocking modes.
 The setting and the live provider controls need separate inspection before claiming that blocking is active.
-Each signed-in account is watched on its own. Signed-out requests are watched by address.
+Each signed-in account is watched on its own. Signed-out requests are watched by address, and an IPv6 visitor by their /64 network (#1459, in review).
 
 The application contracts were checked at [`6256543a`](https://github.com/seantunley/tradeapp/commit/6256543a)
 on 16 December 2026. The [auth routes](../../backend/routes/auth.py) own the sign-in and challenge hand-off.
@@ -201,6 +201,10 @@ The reset email goes through the email provider chosen in the cockpit ([#1297](h
 ## Vercel removed (#1265)
 
 The Cloudflare gateway source sends a web request only to the bound static web Worker (`WEB_DEV`), or answers 503 when none is bound; it no longer has a Vercel route or keeps a web copy in the shared cache. The live gateway changes at its next approved release. `mobile/vercel.json`, the ignored-build script and the uptime check's retired-address guard are gone. Screening, rate limits and decision labels are unchanged; a web request with no web origin bound records `proxy_missing`.
+
+## Password reset requests (#1459, in review)
+
+`POST /api/auth/forgot-password` checks the bot token and the connection's limit (five in 15 minutes), then answers. Looking up the account, the per-account limit, the link and the email all happen after the answer, in the background, so its timing says nothing about whether the address has an account.
 
 ## Reset email presentation
 

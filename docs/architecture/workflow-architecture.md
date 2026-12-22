@@ -715,6 +715,10 @@ My Valuations and History keep their search and page controls inside the scrolli
 
 Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
 
+## Admin steps that ask who you are (#1459, in review)
+
+In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed.
+
 ## Ownership service hours (#1449, in review)
 
 Vehicle reports can arrive before their ownership section. The initial delivery unlocks the available report. Ownership can appear later from either request. For VIN purchases the same stored service start drives list status, detail, PDF access and duplicate checks. A populated result can release either wait early. See the [service calendar and checks](../modules/ownership-hours.md).

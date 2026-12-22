@@ -1,0 +1,194 @@
+"""#1459: the partner VIN service. An error never names our supplier or carries its text, one VIN is paid for once
+however many ask at the same moment, a definite "no data" is remembered, and an outage is not taken for one."""
+import asyncio
+import json
+
+import pytest
+from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
+
+VIN = "WVGZZZ5NZJW402485"
+SPEC = {"status": "ok", "provider": "outvin", "vin": VIN, "model": "Touareg III", "available_requests": 14,
+        "options": [{"code": "0YR", "description": "Panoramic sunroof", "source": "outvin"}],
+        "raw": {"available_requests": 14, "data": {"vehicle": {"vin": VIN}}}}
+
+
+def with_partner(monkeypatch, answers, scenario):
+    """`answers`: what the supplier says, one per call (an exception is raised). Returns (scenario's result, calls)."""
+    calls = []
+
+    async def supplier(vin):
+        calls.append(vin)
+        await asyncio.sleep(0.3)  # long enough for every simultaneous request to arrive
+        answer = answers[min(len(calls), len(answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def go(api, tokens, db):
+        from routes import partner_api
+        monkeypatch.setattr(partner_api, "fetch_outvin_spec", supplier)
+        made = (await api.post("/api/admin/partner-clients", headers=auth(tokens["admin"]),
+                               json={"name": "Valuer Co", "cost_zar_per_lookup": 10})).json()
+
+        def look(vin=VIN):
+            return api.get(f"/api/partner/v1/vin-lookup/{vin}", headers=auth(made["api_key"]))
+        return await scenario(look, db)
+    return run(monkeypatch, go), calls
+
+
+def test_simultaneous_requests_for_one_vin_pay_once_and_hide_the_supplier(monkeypatch):
+    async def scenario(look, db):
+        answers = await asyncio.gather(*(look() for _ in range(4)))
+        later = await look()
+        rows = await db.partner_api_calls.find({}, {"_id": 0}).to_list(None)
+        claims = await db.partner_api_rate.count_documents({"id": "vin:" + VIN})
+        return answers, later, rows, claims
+
+    (answers, later, rows, claims), calls = with_partner(monkeypatch, [SPEC], scenario)
+    assert calls == [VIN] and [a.status_code for a in answers] == [200] * 4 and claims == 0
+    assert sorted(a.json()["cached"] for a in answers) == [False, True, True, True] and later.json()["cached"] is True
+    for answer in (*answers, later):
+        assert "outvin" not in answer.text.lower() and "available_requests" not in answer.text
+        assert answer.json()["data"] == {"status": "ok", "vin": VIN, "model": "Touareg III",
+                                         "options": [{"code": "0YR", "description": "Panoramic sunroof"}]}
+    assert sum(r["outvin_hit"] for r in rows) == 1 and [r["cost_billed_zar"] for r in rows] == [10] * 5
+
+
+def test_no_data_is_remembered_and_asked_again_after_a_while(monkeypatch):
+    async def scenario(look, db):
+        first, again = await look(), await look()
+        await db.outvin_vin_cache.update_one({"vin": VIN}, {"$set": {"no_data_at": "2026-01-01T00:00:00+00:00"}})
+        later = await look()
+        row = await db.outvin_vin_cache.find_one({"vin": VIN}, {"_id": 0})
+        billed = [r["cost_billed_zar"] for r in await db.partner_api_calls.find({}, {"_id": 0}).sort("started_at", 1).to_list(None)]
+        return first, again, later, row, billed, await db.outvin_vin_cache.count_documents({})
+
+    out, calls = with_partner(monkeypatch, [{"status": "not_found", "error": "none on file"}, SPEC], scenario)
+    first, again, later, row, billed, kept = out
+    assert [first.status_code, again.status_code, later.status_code] == [404, 404, 200] and len(calls) == 2
+    assert first.json() == again.json() == {"detail": "No factory data available for this VIN."}
+    assert billed == [0, 0, 10] and "no_data_at" not in row and row["payload"]["model"] == "Touareg III" and kept == 1
+
+
+def test_an_outage_is_a_plain_502_and_is_not_remembered(monkeypatch):
+    secret = "outvin: 401 for user tradeapp at https://supplier.example"
+
+    async def scenario(look, db):
+        answers = [await look() for _ in range(4)]
+        errors = [r["error"] for r in await db.partner_api_calls.find({}, {"_id": 0}).to_list(None)]
+        return answers, errors, await db.outvin_vin_cache.count_documents({})
+
+    out, calls = with_partner(monkeypatch, [RuntimeError(secret), {"status": "error", "error": secret},
+                                            {"status": "not_found", "transient": True, "error": secret}, SPEC], scenario)
+    answers, errors, kept = out
+    assert [a.status_code for a in answers] == [502, 502, 502, 200] and len(calls) == 4 and kept == 1
+    said = {json.dumps(a.json()) for a in answers[:3]}
+    assert said == {json.dumps({"detail": "The VIN data service couldn't answer just now. Nothing was billed. "
+                                          "Try again in a few minutes."})}
+    assert "outvin" not in str(errors).lower() and "https" not in str(errors)
+
+
+def test_a_request_waiting_on_one_that_stopped_takes_over_when_its_claim_runs_out(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario(look, db):
+        from routes import partner_api
+        monkeypatch.setattr(partner_api, "WAIT_S", 2)
+        now = datetime.now(timezone.utc)
+        await db.partner_api_rate.insert_one({"id": "vin:" + VIN, "holder": "gone", "at": now})
+        waiting = await look()  # still within the other request's time
+        await db.partner_api_rate.update_one({"id": "vin:" + VIN},
+                                             {"$set": {"at": now - timedelta(seconds=partner_api.CLAIM_S + 1)}})
+        return waiting, await look()
+
+    (waiting, after), calls = with_partner(monkeypatch, [SPEC], scenario)
+    assert waiting.status_code == 503 and "still being looked up" in waiting.json()["detail"]
+    assert after.status_code == 200 and calls == [VIN]
+
+
+def _held_supplier(monkeypatch):
+    """A supplier whose first answer waits for `answer`. Returns (its calls, `answer`, set once a second request waits)."""
+    from routes import partner_api
+    calls, answer, waiting, asked = [], asyncio.Event(), asyncio.Event(), []
+    real = partner_api._stored_or_claimed
+
+    async def supplier(vin):
+        calls.append(vin)
+        if len(calls) == 1:
+            await answer.wait()
+        return SPEC
+
+    async def seen(vin, holder):
+        asked.append(holder)
+        if len(asked) == 2:
+            waiting.set()
+        return await real(vin, holder)
+    monkeypatch.setattr(partner_api, "fetch_outvin_spec", supplier)
+    monkeypatch.setattr(partner_api, "_stored_or_claimed", seen)
+    return calls, answer, waiting
+
+
+async def _until(ready):
+    for _ in range(100):
+        if found := await ready():
+            return found
+        await asyncio.sleep(0.05)
+    raise AssertionError("it never happened")
+
+
+async def _cancelled(task):
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        return True
+    return False
+
+
+async def _handler_alone(db):
+    from routes import partner_api
+    from starlette.requests import Request
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "client": ("127.0.0.1", 1)})
+    return await partner_api.partner_vin_lookup(VIN, request, await db.partner_api_clients.find_one({}, {"_id": 0}))
+
+
+@pytest.mark.parametrize("through_the_app", [False, True])  # its middleware cancels again at every await
+def test_a_cancelled_waiter_is_never_charged_and_the_owner_is_charged_once(monkeypatch, through_the_app):
+    """PR 1462 review: a request cancelled while it waited for another one's answer was recorded as a paid success."""
+    async def scenario(look, db):
+        calls, answer, waiting = _held_supplier(monkeypatch)
+        owner = asyncio.create_task(look())
+        await _until(lambda: db.partner_api_rate.count_documents({"id": "vin:" + VIN}))
+        waiter = asyncio.create_task(look() if through_the_app else _handler_alone(db))
+        await waiting.wait()
+        await asyncio.sleep(0.2)  # inside its wait
+        dropped = await _cancelled(waiter)
+        await _until(lambda: db.partner_api_calls.count_documents({}))
+        still_held = await db.partner_api_rate.count_documents({"id": "vin:" + VIN})
+        answer.set()
+        first = await owner
+        rows = await db.partner_api_calls.find({}, {"_id": 0}).sort("completed_at", 1).to_list(None)
+        return dropped, still_held, first, rows, await db.partner_api_rate.count_documents({"id": "vin:" + VIN}), calls
+
+    (dropped, still_held, first, rows, claims, calls), _ = with_partner(monkeypatch, [SPEC], scenario)
+    assert dropped and first.status_code == 200 and calls == [VIN]
+    assert still_held == 1 and claims == 0  # the waiter leaves the owner's claim alone; the owner releases it
+    assert [(r["status_code"], r["cost_billed_zar"], r["outvin_hit"]) for r in rows] == [(499, 0, False), (200, 10, True)]
+
+
+def test_a_cancelled_owner_is_not_charged_and_hands_its_claim_on(monkeypatch):
+    async def scenario(look, db):
+        calls, _answer, _waiting = _held_supplier(monkeypatch)
+        owner = asyncio.create_task(look())
+        await _until(lambda: db.partner_api_rate.count_documents({"id": "vin:" + VIN}))
+        await _until(lambda: asyncio.sleep(0, bool(calls)))
+        dropped = await _cancelled(owner)
+        await _until(lambda: db.partner_api_calls.count_documents({}))
+        claims = await db.partner_api_rate.count_documents({"id": "vin:" + VIN})
+        after = await look()
+        rows = await db.partner_api_calls.find({}, {"_id": 0}).sort("completed_at", 1).to_list(None)
+        return dropped, claims, after, rows, calls
+
+    (dropped, claims, after, rows, calls), _ = with_partner(monkeypatch, [SPEC], scenario)
+    assert dropped and claims == 0 and after.status_code == 200 and len(calls) == 2
+    assert [(r["status_code"], r["cost_billed_zar"]) for r in rows] == [(499, 0), (200, 10)]

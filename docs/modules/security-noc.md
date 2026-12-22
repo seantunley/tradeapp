@@ -217,6 +217,10 @@ The timeline distinguishes the first signal, latest scan pass and last confirmed
 
 Day labels reuse one UTC formatter after applying the SAST offset. The restricted-user list now limits its ID-ordered database read to the display cap. Full counts remain independent of the visible page.
 
+## IPv6 visitors in the readings (#1459, in review)
+
+Signed-out activity from one IPv6 /64 network counts as one visitor, in the activity watch and in the Worker's rate limits (after its next release by hand). Expect fewer separate addresses and more **Rate limited** readings from a visitor who changes addresses. The wall still shows aliases, never an address.
+
 ## Replay navigation (#1444)
 
 Replay uses time-ordered indexes for cases, accounts, overlapping events and event kinds. At each seek, only records up to that timestamp contribute to the summary. The visible history is bounded to the latest 80 qualifying entries.

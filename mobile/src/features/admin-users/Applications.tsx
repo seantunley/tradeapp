@@ -8,6 +8,7 @@ import { useDialog, type Dialog } from "@/src/components/feedback/dialog";
 import { sastLocaleString } from "@/src/utils/sast";
 import { LABELS } from "@/src/redesign/onboarding/model";
 import { Badge, Button, PageHeader, Tabs, useAdminUi } from "../admin-shell/ui";
+import { useStepUp } from "../admin-shell/useStepUp";
 import { useRead, useSearch } from "./access";
 import { openAcceptApplication, openDeclineApplication, openRequestInfo, type Applicant } from "./ApplicationDecision";
 import { SearchBox } from "./SearchBox";
@@ -29,11 +30,21 @@ function shown(value: unknown) {
 /** Accept and Decline, for a row or an open application. The dialogs belong to the Applications page, which stays
  * mounted while a row leaves the list or the open application closes, so the one-time password stays on screen. */
 function Decide({ dlg, applicant, decided, size }: { dlg: Dialog; applicant: Applicant; decided: () => void; size?: "small" }) {
+  const stepUp = useStepUp();
+  const [checking, setChecking] = useState(false);
+  /** Asked before the form opens: the check makes a new session, and that would close the form. */
+  const accept = async () => {
+    setChecking(true);
+    const ready = await stepUp.ready();
+    setChecking(false);
+    if (ready) void openAcceptApplication(dlg, applicant, decided);
+  };
   return <>
     <Button size={size} label="Decline" variant="danger" testID={"application-decline-" + applicant.id}
       onPress={() => void openDeclineApplication(dlg, applicant, decided)} />
     <Button size={size} label="Accept" variant="primary" testID={"application-accept-" + applicant.id}
-      onPress={() => void openAcceptApplication(dlg, applicant, decided)} />
+      disabled={checking} onPress={() => void accept()} />
+    {stepUp.prompt}
   </>;
 }
 

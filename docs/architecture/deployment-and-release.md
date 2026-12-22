@@ -720,6 +720,14 @@ In development that host is its own Cloudflare Worker, [`tradeapp-outside-dev`](
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
+## Releasing the audit's security changes (#1459, in review)
+
+- No table, index or stored data changes, so there is no owner job.
+- `PUBLIC_VALUATION_ENABLED` is new and stays unset. The public valuation routes then answer 404. Set it to true only if that module is wanted again.
+- Release the API and the web app in either order. An older web app shows "Confirm with your passkey or authenticator code" when an admin's last check is over 10 minutes old; signing in again gets past it. A newer web app on an older API asks for the check a little more often than it must.
+- Both Cloudflare Workers changed. They take effect only when each is next released by hand, and the API's own limits do not wait for them.
+- Rollback: redeploy the previous build. An older API ignores the short-lived VIN claims and reads a remembered "no data" as unknown.
+
 ## Development NOC review and rollout (#1287)
 
 The example configuration leaves BACKUP_COPY_FUNCTION empty and BACKUP_REPAIR_REQUESTS off. Before enabling manual capture, drain outstanding manual tasks. The completion rule matches the deployed task revision. Update the development [recovery stack](../../infrastructure/recovery/stack.yaml) with the matching worker digest and preserve schedule and retention settings. Verify the copy-only and verify-only roles, the scoped stop rule and the recovery log group before granting optional invoke permission. An authorised rehearsal should show both launch records and both worker outcomes for the same request. Remove the optional permission and unset the settings to roll back. Leave the completion rule in place until the last active copy and verification finish.

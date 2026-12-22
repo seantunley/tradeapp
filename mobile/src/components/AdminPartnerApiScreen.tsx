@@ -25,6 +25,7 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { PopupModal } from "@/src/components/PopupModal";
 import { useDialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { toast } from "@/src/components/feedback/toast";
 import { router } from "expo-router";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
@@ -101,6 +102,7 @@ export default function AdminPartnerApiScreen() {
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
   const dlg = useDialog(); // closed with the screen and on a session change
+  const { prompt: stepUpPrompt, send } = useStepUp();
   const [clients, setClients] = useState<PartnerClient[]>([]);
   const [refreshing, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -149,14 +151,16 @@ export default function AdminPartnerApiScreen() {
       message: `${client.name}'s old key will stop working immediately. Continue?`, confirmLabel: "Rotate", destructive: true });
     if (!confirmed) return;
     try {
-      const r = await apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", generation });
+      const r = await send(generation, (session) =>
+        apiFetch(`/api/admin/partner-clients/${client.id}/rotate-key`, { method: "POST", generation: session }));
+      if (!r) return; // the sign-in check was cancelled: the old key still works
       if (r?.api_key) setNewKeyOverlay({ key: r.api_key, name: client.name });
       toast.success("API key rotated", `${client.name}'s old key stopped working. Give them the new one.`);
       await load();
     } catch (e) {
       toast.error("Couldn't rotate the API key", e);
     }
-  }, [load, dlg]);
+  }, [load, dlg, send]);
 
   const revoke = useCallback(async (client: PartnerClient) => {
     const generation = authGeneration();
@@ -464,6 +468,7 @@ export default function AdminPartnerApiScreen() {
           </View>
         </PopupModal>
       ) : null}
+      {stepUpPrompt}
     </AdminPage>
   );
 }
@@ -488,6 +493,7 @@ function CreatePartnerModal({
   const [ips, setIps] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
+  const stepUp = useStepUp();
 
   const reset = () => { setName(""); setRate("10"); setRateLimit("30"); setContact(""); setIps(""); setNotes(""); };
 
@@ -495,8 +501,8 @@ function CreatePartnerModal({
     if (!name.trim()) { toast.warning("Name required", "Give the API client a name."); return; }
     setBusy(true);
     try {
-      const r = await apiFetch("/api/admin/partner-clients", {
-        method: "POST",
+      const r = await stepUp.send(authGeneration(), (generation) => apiFetch("/api/admin/partner-clients", {
+        method: "POST", generation,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
@@ -506,7 +512,7 @@ function CreatePartnerModal({
           contact_email: contact.trim() || undefined,
           notes: notes.trim() || undefined,
         }),
-      });
+      }));
       if (r?.api_key) {
         onCreated(r.api_key, name.trim());
         reset();
@@ -518,7 +524,7 @@ function CreatePartnerModal({
     }
   };
 
-  return (
+  return (<>
     <PopupModal transparent visible={visible} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View
@@ -554,7 +560,8 @@ function CreatePartnerModal({
         </View>
       </View>
     </PopupModal>
-  );
+    {stepUp.prompt}
+  </>);
 }
 
 function StatTile({ label, value, tint, big }: { label: string; value: string; tint: string; big?: boolean }) {
