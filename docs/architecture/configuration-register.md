@@ -492,6 +492,10 @@ Update the API and market worker together. No switch, migration or cache flush i
 
 The `ownership-service-calendar` setting in `operations_settings` defaults to Monday through Friday 08:00–17:00 and Saturday 08:00–13:00 SAST. Sunday starts closed. Operators can close individual dates and set each weekly window to closed or at least 30 minutes. Keep at least one weekly window open. Changes are revisioned and audited. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Node version for native builds (#1453)
+
+The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package.json), and the development, preview and production EAS profiles pin Node 22.22.1 in [the build settings](../../mobile/eas.json). Native builds need it because `plist` 5 and `parse5` 8 are ES modules that older Node 22 releases can't load through `require`. Raise the pin together with the CI Node version.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -10,6 +10,8 @@
 
 Before writing any receipt or release, the archive job resolves the current main ref from GitHub. An inaccessible ref or a different commit stops the attempt without touching S3. Retry the archive only for the current tip while its one-day candidate exists. For a superseded commit, missing artifact or uncertain result, dispatch CI on current main to force publication and capture a fresh export. Confirm its commit and digest in the new receipt. A newer push can replace a pending run while a main run is active. Finish each merge run before starting the next.
 
+Both the archive job and the recovery workflow sign in to AWS with `configure-aws-credentials` 6.3.3 and install Python with `setup-python` 7.1.0 (#1442). The archive job fetches its candidate with `download-artifact` 8.0.2, which fails on a digest mismatch before the packer runs. Pull request CI can't run either job. After changing one of these actions, read the archive job's own result on `main` and run the recovery workflow in `verify` mode.
+
 [The packer](../../infrastructure/web-recovery/bundle.py) preserves `primary/` and derives a portable `recovery/` tree from the same files. It substitutes the development API origin with `https://tradeapp-api-development.up.railway.app`, rekeys affected Expo JS files and updates references. Unknown paths and file types (the allowlist is `EXT`), links, cycles, missing PWA assets, residual gateway references and oversized exports fail closed. Each tree is bounded to 3,000 files and 120 MiB with a 25 MiB file ceiling.
 
 [The release job](../../infrastructure/web-recovery/release.py) uploads one ZIP to `releases/<commit>-<sha256>.zip`. The version 1 manifest includes the commit, alternate endpoint and SHA-256 per file. Readback checks the archive digest, every entry, both trees and the derivation before retirement. Retries reuse the same object. Keep the 30 most recent distinct current releases by S3 write time, with a seven-day lifecycle grace for noncurrent versions. Failed operations may temporarily leave extra objects. Preserve the known-good digest separately in the incident record. A checksum alone cannot establish authenticity if the writer is compromised.
@@ -71,6 +73,8 @@ The jobs replace `reports/archive.json`, `reports/verify.json` or `reports/deplo
 Run `python -m unittest discover -s infrastructure/web-recovery -v` for offline test coverage. Tests use fake AWS clients. A real S3 round trip and offline extraction are separate acceptance checks. The system incurs storage, request, build, transfer and edge usage charges without an always-running recovery server.
 
 ## Revision history
+
+21 December 2026. Recorded the new action versions and the checks to run after merging them (#1442, #1452).
 
 20 December 2026. Added split route recovery, startup script probes and regression tests for missing chunks, unsafe paths and incorrect origins (#1401).
 

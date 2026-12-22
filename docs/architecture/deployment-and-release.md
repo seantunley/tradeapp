@@ -142,6 +142,17 @@ Run by hand, not in CI: [check_vehicle_detail_mockup.py](../../scripts/check_veh
 
 [Container workflow](../../.github/workflows/container.yml) builds repository-root Dockerfile, validates non-root/read-only files/no pip and Chromium, provisions disposable PG18 with temporary CI CA and DNS SAN certificate, boots both development and production with synthetic secrets and generated PDF seal; production verify-full; polls readiness and live; checks verified client TLS, catalogue read/write/backups, shipped logos/hash manifest, invalid make fallback and PDF generation (the Trust Report; the profit analysis PDF and its logo check were removed in #833). Container job 30min; inspect full workflow for scanner/artifact gate details. Test success is distinct from actual Railway image build evidence.
 
+### Actions used by the deployment jobs (#1442)
+
+The web build moves from the `mobile` job to the publish and archive jobs through `upload-artifact` 7.0.2 and `download-artifact` 8.0.2. The upload is still a zip. The download now stops the job when the file's digest doesn't match, where version 7 only warned, so a damaged build can't be published. The archive job installs Python with `setup-python` 7.1.0 and signs in to AWS with `configure-aws-credentials` 6.3.3. All four run on Node 24, which GitHub's runners support.
+
+These jobs run only on `main`, so a pull request can't test them. After merging a change to these actions:
+
+1. Check that `cloudflare-web-dev` and `archive-web-dev` both passed on the merge commit. The archive job can fail without blocking the deployment, so read its own result.
+2. Run [Development frontend recovery](../../.github/workflows/web-recovery.yml) on `main` in `verify` mode.
+
+To roll back, restore the previous commit pins together.
+
 ### Desktop browser check (run by hand)
 
 [check_dealer_desktop.py](../../scripts/check_dealer_desktop.py) drives the dealer screens in a real browser against a local web build. API replies are intercepted fixtures, so it sends no SMS and writes nothing to a live server. No CI workflow runs it. It covers the sidebar order and links (VIN reports through Settings, and Sign out beside it), the Get cover and Give cover tables (row and photo size, sorting, the grid view), saved drafts, My Valuations, and giving a cover. At phone widths it tabs through the filter strips and to the privacy link on Request access, and fails when a focused chip or its ring is cut off. It sets the window to 1600 px for the full-size My Valuations photo, which is smaller below 1536 px, and to 1920 by 940 px for the full vehicle detail. Run it when a change alters those screens.
@@ -159,6 +170,10 @@ scope and returning to Worklist still exposes filters. Do not submit a paid look
 This frontend depends on the today-only ticker contract from #812. Integrate that change
 first and recheck the combined revision. The dashboard adds no schema or environment
 change. A frontend rollback to the ticker revision restores the worklist as the default.
+
+### Advisory fixes in the native build tools (#1453)
+
+`plist` 5.2.2, which `simple-plist` uses to write the iOS build settings, is an ES module. Expo's build tools load it through `require`, which needs Node 22.12 or later (or 20.19 or later). The app declares `>=22.12.0 <23`, CI uses the latest Node 22, and every EAS build profile pins Node 22.22.1 in [the build settings](../../mobile/eas.json). Web releases are unaffected.
 
 ## 6. Deployment verification, rollback, monitoring
 
