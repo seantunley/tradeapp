@@ -324,3 +324,37 @@ def test_earlier_valuations_carry_the_highest_standing_cover_in_one_bounded_read
     assert len(matches) == 50                                              # the route's own cap
     assert all(m["highest_cover_zar"] == 118000 for m in matches)          # 119 000 was declined
     assert user_reads == 0
+
+def test_the_whole_queue_never_carries_photos_and_a_row_can_ask_for_its_own(monkeypatch):
+    """Up to 4,000 photos came in one answer, for the phone list and every cockpit search (#1459)."""
+    import docstore
+    photo = "data:image/jpeg;base64,QQ=="
+
+    async def scenario(api, tokens, db):
+        await db.submissions.delete_many({})
+        await db.submissions.insert_many([
+            {"id": f"p{i}", "dealership_id": "DA", "dealer_id": "ua", "status": "priced", "created_at": RECENT,
+             "tu_values_trade": 1, "thumbnail": photo} for i in range(3)])
+        headers, reads, find = auth(tokens["admin"]), [], docstore.Collection.find
+
+        def spy(self, flt=None, projection=None, *a, **k):
+            if self.name == "submissions":
+                reads.append("thumbnail" in (projection or {"thumbnail": 1}))
+            return find(self, flt, projection, *a, **k)
+        monkeypatch.setattr(docstore.Collection, "find", spy)
+        for query in ("", "?state=live", "?bucket=priced", "?omit_images=1", "?state=live&omit_images=1"):
+            reads.clear()
+            rows = (await api.get("/api/admin/submissions" + query, headers=headers)).json()["submissions"]
+            assert len(rows) == 3 and all(r["front_photo"] is None and r["thumbnail_pending"] for r in rows), query
+            assert reads == [False], query  # one read of the queue, no photo in it
+        page = (await api.get("/api/admin/submissions?state=live&limit=2", headers=headers)).json()["submissions"]
+        assert [r["front_photo"] for r in page] == [photo, photo] and "thumbnail_pending" not in page[0]
+
+        url = "/api/admin/submissions/photos?ids=p0&ids=p2&ids=gone"
+        got = await api.get(url, headers=headers)
+        assert sorted((r["id"], r["thumbnail"]) for r in got.json()["submissions"]) == [("p0", photo), ("p2", photo)]
+        many = "/api/admin/submissions/photos?" + "&".join(["ids=x"] * 13)
+        return [(await api.get(u, headers=h)).status_code for u, h in (
+            (url, auth(tokens["a"])), (url, None), (many, headers), ("/api/admin/submissions/photos", headers))]
+
+    assert run(monkeypatch, scenario) == [403, 401, 422, 422]
