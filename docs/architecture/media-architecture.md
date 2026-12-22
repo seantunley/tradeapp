@@ -181,7 +181,7 @@ After individual access checks, [photo_store](../../backend/core/photo_store.py)
 
 ## Cloudinary removed (#148, in review)
 
-The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
+The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The admin queue shows an imported car's list photo when it is an https link to one of those hosts, with a page and on its own (`listed_photo`), and leaves out any other link (#1459, in review). The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
 
 ## Photo upload retry (#1023)
 

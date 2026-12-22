@@ -8,3 +8,4 @@ docs/architecture/tenancy-architecture.md	| 2026-12-22 | {version} | Give Cover 
 docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Added the session state and look-up checks (#1459). |
 docs/modules/capacity.md	| 2026-12-22 | {version} | Measured round trips, times and bytes before and after (#1459). |
 docs/modules/cover-picks.md	| 2026-12-22 | {version} | Which cars of the whole list carry a photo (#1459). |
+docs/architecture/media-architecture.md	| 2026-12-22 | {version} | Which photo links the admin queue shows. Only that sentence was checked (#1459). |
