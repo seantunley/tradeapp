@@ -15,6 +15,7 @@ import type { Dialog } from "@/src/components/feedback/dialog";
 import { DialogButton, DialogField, DialogFrame } from "@/src/components/feedback/DialogHost";
 import { toast } from "@/src/components/feedback/toast";
 import { authGeneration } from "@/src/context/authGeneration";
+import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
 export type Applicant = { id: string; dealership: string; first_name: string; surname: string; email: string; role?: string };
@@ -105,7 +106,9 @@ function AcceptForm({ applicant, close, hold, onDone }:
       if (taken && !existing) setExisting({ id: e.data.dealership_id, name: e.data.dealership_name });
       setError(taken && !existing
         ? `A dealership named ${e.data.dealership_name} already exists. Accept again to add ${name} to it, or cancel and rename one first.`
-        : e?.message || "Couldn't accept the application. Try again.");
+        // Opened after a fresh sign-in check that has since run out. Checking again here would close this form.
+        : needsStepUp(e) ? "Your sign-in check has run out. Close this and choose Accept again."
+          : e?.message || "Couldn't accept the application. Try again.");
     } finally {
       flight.current = false;
       setBusy(false);

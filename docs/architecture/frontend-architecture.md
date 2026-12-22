@@ -766,6 +766,16 @@ flowchart TD
   E -->|Allowed| G[Render current detail and eligible actions]
 ```
 
+## Rows first, photos after (#1459, in review)
+
+My Valuations, History's My cars and Deal Outcomes ask for their rows without photos. Each row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
+
+- On the web, `IntersectionObserver` says when a row is on screen. On a phone build the list mounts only nearby rows, so a mounted row counts.
+- The last 200 photos stay in memory, by car, by when it last changed and by `thumbnail_rev`, which the server changes when it makes a list photo again. They are dropped when the sign-in changes. Scrolling back or refreshing the list asks for nothing new.
+- An imported car's https photo link is drawn here as in the admin queue. Give Cover draws image data only.
+- A row that came with its photo is drawn as it is, so the app works with a server from before this change.
+- The photos are not links the browser can cache. A photo is private: every view is checked against the current sign-in, and a cached link would need that check once per photo.
+
 ## Preparing the next Give cover car (#1237)
 
 The [thumbnail reader](../../mobile/src/redesign/submissions/listThumbnails.ts) shares a total of 96 entries and 4 MiB of encoded images. Waiting reserves half of each limit. Given, Declined and the shared paged lists each reserve a sixth. Waiting has first use of spare space. Each Give Cover response replaces its own group in feed order. Each request offers only its group's keys and keeps that snapshot until the response arrives. A late Declined response therefore cannot evict the reserved Waiting images. Larger images can exhaust the byte allowance before the entry limit.
@@ -931,6 +941,15 @@ Dealer Home can show the exact owner or available count when that particular req
 The [Give Cover controller](../../mobile/src/redesign/give/useGiveCover.ts) groups typed search changes for 280 ms from the last keystroke. Applying a filter sheet or saved search clears that delay. A later tab change, sort or refresh can start immediately once typing has settled. Requests still belong to the active session, visit and query.
 
 After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedesign.tsx) can load vehicle route code ahead of the tap. Save Data and slow 2G connections skip this work. The cost for leaving without opening a vehicle was about 79 kB compressed in the test build. Vehicle and gallery requests still follow a tap. Give Cover Next can carry the existing adjacent thumbnail within the same scoped list. A new session, dealership or list discards that association.
+
+## Confirming it's you in the cockpit (#1459, in review)
+
+[useStepUp](../../mobile/src/features/admin-shell/useStepUp.tsx) gives a cockpit screen the passkey or authenticator check that the server asks for before a powerful change. A change with a dialog of its own keeps using [ActionDialog](../../mobile/src/features/admin-shell/ActionDialog.tsx).
+
+- `send` sends the change first. The check opens only when the server asks, above any form already open. Once confirmed, the change goes out once more, under the session the check made and no other. Cancel changes nothing and keeps the form as typed.
+- `ready` asks before a form opens. Reset password and Accept application need it, because a new session closes those forms with what was typed in them.
+
+It is on the person page, Edit details (only when the sign-in email changes), Add person, Dealer groups, Applications, Partner API and Trash. Test: [adminStepUp.test.tsx](../../mobile/__tests__/adminStepUp.test.tsx).
 
 ## Ownership service hours (#1449, in review)
 

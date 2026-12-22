@@ -12,6 +12,19 @@ const plain = (status, text) => new Response(text, {
   status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
 });
 
+// A visitor on IPv6 holds a whole /64 network, so a limit on the full address is no limit (#1459). Count the network,
+// as the API does (governance.limit_ip). IPv4 counts as it is. The API still gets the full address.
+function limitKey(ip) {
+  if (!ip.includes(":")) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1];
+  const [head, tail] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const zeros = Array(Math.max(0, 8 - left.length - right.length)).fill("0");
+  return [...left, ...zeros, ...right].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::";
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -23,7 +36,7 @@ export default {
     if (!env.TRADEAPP_ORIGIN_SECRET || !ip || !env.GUEST_LIMITER) return plain(503, "Unavailable");
     let allowed = false;
     try {
-      allowed = (await env.GUEST_LIMITER.limit({ key: ip })).success;
+      allowed = (await env.GUEST_LIMITER.limit({ key: limitKey(ip) })).success;
     } catch {
       return plain(503, "Unavailable");
     }

@@ -38,6 +38,7 @@ flowchart TD
 | raw text | Extended JSON preserving representation and key order |
 | doc jsonb | Searchable document representation |
 | raw_only boolean | Marks rows requiring whole raw representation |
+| light jsonb, on `submissions` only | `doc` without its large fields, worked out by PostgreSQL (#1459, in review) |
 
 SQL pushdown narrows candidate rows; the compatibility layer preserves Mongo-style semantics and raises on unsupported operators. Keep both representations consistent and do not bypass audit hooks with ad hoc SQL updates.
 
@@ -135,6 +136,7 @@ CREATE INDEX IF NOT EXISTS submissions__seq
 | raw | BSON Extended JSON preserving types and representation/key order |
 | doc | Searchable JSONB mirror generated from the same serialization |
 | raw_only | Trigger-maintained flag for exceptional values (escaped NUL, or a number in exponent form outside any JSON string) requiring raw reads; see below |
+| light | On `submissions` only: a stored generated column, `doc` minus the fields in `docstore.LIGHT`; see [the light copy](#the-light-copy-of-a-car-1459-in-review) |
 | txid | Extra metadata on audit_events and system_logs; index on (coalesce(txid,0),seq); not a universal commit timestamp |
 
 Never manually update only doc or raw. Collection._write serializes through _dump, derives JSONB via _jsonb_text and writes both. Direct SQL can bypass business validation and audit hooks. The compatible query layer pushes supported predicates down to SQL as a candidate superset and rechecks matching semantics in Python. Sorting, limit, projection and aggregation pushdown depend on correctness; unsupported Mongo operators raise rather than silently changing behavior.
@@ -295,6 +297,8 @@ Source: [unique_indexes.py](../../backend/unique_indexes.py). Missing/non-string
 | audit_events, system_logs, scan_events | at |
 | market_listings | first_seen_at, last_seen_at |
 | market_searches | checked_at |
+
+`submissions` carries every index and statistic in this table a second time on its light copy (`submissions__l_...`), plus an index on the car ID and a GIN index there (#1459, in review).
 
 Each listed field receives a string-expression B-tree ASC NULLS FIRST, partial seq index for non-string rows and expression statistics. Each table receives NUL-row partial index/statistics. ensure_query_indexes serializes per schema, builds CONCURRENTLY, replaces invalid interrupted builds, ANALYZEs changed tables. Nonunique create_index calls in docstore may register TTL or return without creating a SQL index. TTL cleanup is opportunistic outside transactions, at most once per 60 s per collection check. Source: [query indexes](../../backend/query_indexes.py).
 
@@ -632,13 +636,39 @@ For required string IDs, sorting the matches by sequence plus zero avoids encour
 PostgreSQL unpacks a whole document, photos included, for every containment test (`doc @>`), and its planner treats that as free. On a small table of wide rows it therefore reads every row instead of using the JSONB index. The page of 11 to 64 car IDs added in #1444 tested each car twice per ID, which took 1.5 seconds on 1,000 synthetic cars. [`Collection._filter_sql`](../../backend/docstore/__init__.py) now applies these rules:
 
 - A string compared with a field listed in [query_indexes.py](../../backend/query_indexes.py) is a text comparison. It uses the index on that field, or costs one test per row.
-- A list of car IDs is one array test, however short. On 2,000 cars this is slower than a successful index probe (about 60 ms against 3 ms) and it grows with the table, but it never jumps to seconds. An index on the car ID is planned with the lighter car records in the same issue, because it is a schema change.
+- A list of car IDs is one array test, however short. Read from `doc`, that test grows with the table (about 60 ms on 2,000 cars). Car reads now use the light copy below, where the car ID has an index of its own.
 - Every other equality keeps the containment test, which the JSONB index serves. The builder no longer sends the same shape twice.
 - A statement over several tables shares one builder. Each table passes its own filter through `_filter_sql`, so one table never relies on the indexes of another.
 
 The Python recheck and the results are unchanged. An empty `$in` list matches nothing and reads no table. A count the SQL can judge exactly runs as one statement without a transaction. Other counts read only the fields their filter names.
 
 When a connection returns to the pool, asyncpg normally runs a clean-up query, which is one more round trip on every checkout. Checkouts through `_checkout` skip it, because code on that path uses only `SET LOCAL` and transaction-level locks, and those end with the transaction. The driver still rolls back an open transaction first. Code that needs a session setting, a session lock or a listener takes its connection with `pool.acquire()`, which is always cleaned: start-up, the index builder, the owner job and the importer. [test_session_reset.py](../../backend/tests_docstore/test_session_reset.py) searches the source for session-changing SQL and fails on a new use that is not listed.
+
+## The light copy of a car (#1459, in review)
+
+A car's list photo, stored reports and repair lines are about nine tenths of its record. PostgreSQL stores a wide document compressed and in pieces, and unpacks all of it to read one field. So a list that needs 20 small fields of 1,000 cars read and unpacked every photo.
+
+`submissions` therefore has a second document column, `light`: `doc` without the 16 large top-level fields named in `LIGHT` in [docstore](../../backend/docstore/__init__.py). They are the photos, the list photo, the licence disc photo, the submitter's pictures, the repair lines, the supplier reports and specifications, and the stored market, tyre and advert text.
+
+```mermaid
+flowchart LR
+  W[Any insert or update] --> D[raw and doc]
+  D -->|PostgreSQL works it out| L[light]
+  R[Read] --> Q{Filter or sort needs a large field?}
+  Q -->|No| L
+  Q -->|Yes| D
+  L -->|A large field is wanted for the rows found| D
+```
+
+- It is a stored generated column. PostgreSQL works it out in the same insert or update, whoever writes: this code, an older release or plain SQL. No code maintains it and it cannot be out of date. Nothing was moved out of `doc`.
+- `Collection._source` chooses it when neither the filter nor the sort reads a large field. The projection does not decide. A large field that is asked for comes from `doc`, for the matching rows only. A read of the whole record still returns `raw`.
+- Handwritten queries read `FROM {collection._light_tbl}`. There `doc` is the light copy and `whole` is the full document. A query that needs a large field in its condition reads the table itself.
+- A row being changed is found through the light copy, then locked and read in the table.
+- Reads use the copy only when its definition matches the code exactly. A server that manages its own schema adds the column at first use and waits at most five seconds for the lock. If it cannot, it reads `doc` as before and tries again at the next start. A restricted server refuses to start until the owner job has added it.
+
+What it costs: `raw` and `doc` still hold everything, so storage does not shrink. The copy averages 0.8 KB a car on synthetic records of 63 KB. Its indexes add about 1.9 KB a car until the old ones on `doc` are dropped. Adding the column rewrites the table while it is locked. See [capacity](../modules/capacity.md#lighter-car-records-1459-in-review) and [the release steps](deployment-and-release.md#adding-the-light-copy-1459-in-review).
+
+To change the list of fields, use a new column name. The owner job never rewrites an existing column. [test_light_copy.py](../../backend/tests_docstore/test_light_copy.py) checks the copy against the record after every kind of write, and compares each filter, sort and projection with and without it.
 
 ## Month totals (#1444)
 
@@ -655,6 +685,10 @@ Passkey admission and challenge creation share a transaction. Sign-in combines f
 ## Loading and response times (#1444)
 
 [Paired reads](../../backend/core/read_pair.py) share a single extra concurrency slot per event loop across lists, Home, activity and owner report inputs. These independent reads can use different snapshots. Only start the second task with two idle connections and outside a transaction. Cancel and drain the sibling on failure. Decisions needing one consistent snapshot continue to use one SQL statement.
+
+## Partner VIN claims (#1459, in review)
+
+The partner VIN service uses two existing tables, with no new column, table or index. While it pays for a VIN, `partner_api_rate` holds one row `vin:<VIN>` with who holds the claim and when. A claim older than 90 seconds can be taken over, and the row goes with the other expired rate slots. A definite "no data" is a row in `outvin_vin_cache` with `no_data_at` and no specification; it counts for 7 days. An older build reads that row as a miss.
 
 ## Inventory query plans (#1444)
 

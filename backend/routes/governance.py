@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -25,6 +25,7 @@ import governance
 import trash
 from core.auth import require_admin
 from core.db import db
+from routes.security_operators import step_up
 
 router = APIRouter(prefix="/api", tags=["governance"])
 
@@ -339,7 +340,10 @@ class PurgeBody(BaseModel):
 
 
 @router.post("/admin/trash/{trash_id}/purge")
-async def admin_trash_purge(trash_id: str, body: PurgeBody, current: dict = Depends(require_admin)):
+async def admin_trash_purge(trash_id: str, body: PurgeBody, request: Request, current: dict = Depends(require_admin)):
+    """Delete for good. Needs a fresh second factor (#1459): nothing can bring the record back."""
+    if (ask := step_up(request)) is not None:
+        return ask
     purged = await trash.purge(db, trash_id, body.reason.strip())
     if not purged:
         raise HTTPException(404, "Not in the trash (already restored or permanently deleted)")

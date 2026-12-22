@@ -94,7 +94,7 @@ _AI_FIELDS = ("market_analysis", "market_analysis_at", "tyre_estimate", "tyre_es
 # Bookkeeping that changes without any AI input changing (the PDF cache, the list bucket, view counters, the
 # report list attached for display): left out, so downloading a PDF never makes a result look stale. The photos and
 # the disc photo live off the record (core/photo_store); results stored before that are re-stamped when they move.
-_NOT_INPUTS = {"photos", "license_disk_photo", "thumbnail", "_id", "report_orders_snapshot", "report_orders", "bucket",
+_NOT_INPUTS = {"photos", "license_disk_photo", "thumbnail", "thumbnail_rev", "_id", "report_orders_snapshot", "report_orders", "bucket",
                "updated_at", "last_viewed_at", "view_count"}
 AI_RESULTS = ("market_analysis", "tyre_estimate", "vehicle_insights", "ad_blurb")
 

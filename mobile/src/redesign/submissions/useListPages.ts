@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { useScopedLoad } from "../useScopedLoad";
 import type { TableSort } from "../Table";
-import { readDealerList } from "./listThumbnails";
 import type { Filter, Row } from "./board";
 
 type Options = { outcome: Filter; sort?: TableSort; history?: boolean; start?: string; end?: string };
@@ -29,9 +30,10 @@ export function useListPages({ outcome, sort, history = false, start, end }: Opt
   if (position.key !== key) setPosition({ ...position, key, offset });
   // A page button starts at the top. Resetting offset on a search must keep the focused phone input mounted.
   const move = (to: number) => setPosition({ key, offset: to, revision: position.revision + 1 });
-  const body = JSON.stringify({ ...query, offset });
+  // The rows come without photos, and each asks for its own once it is on screen (ListPhoto, #1459).
+  const body = JSON.stringify({ ...query, offset, pictures: false });
   const load = useScopedLoad(async signal => {
-    const page = await readDealerList(VEHICLE_PAGE, "front_photo", signal, "shared", body);
+    const page = await apiFetch(VEHICLE_PAGE, { method: "POST", body, signal, generation: authGeneration() });
     return { body, rows: page.submissions as Row[], total: page.total as number, limit: page.limit as number,
       facets: page.facets as Record<Filter, number>, next: page.next_offset as number | null,
       version: page.change_version as string | null };

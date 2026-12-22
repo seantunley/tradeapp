@@ -18,14 +18,15 @@ TX_COLLECTIONS = [
     "alerts",  # #449: kept with the push notice it records, in the same transaction
     "notification_deliveries", "notification_settings",  # #866: written with their outbox row and their audit event
     "stock_items",  # #1117: a stock sale, transfer or untransfer and an edit that trashes the row hold the car's lock
+    "outvin_vin_cache", "partner_api_rate",  # #1459: a partner lookup claims its VIN under a lock
 ]
 
 # Non-transactional and dynamically selected collections also need to exist before a restricted server starts.
 # This is an allowlist. Unrelated tables in the same schema must never be included in a blanket GRANT.
 COLLECTIONS = frozenset(TX_COLLECTIONS) | {
     "ai_settings", "audit_findings", "audit_seals", "auth_challenges", "catalogue_settings", "counters",
-    "log_scan_known_errors", "log_scan_state", "market_searches", "outvin_vin_cache", "partner_api_calls",
-    "partner_api_rate", "public_submissions", "public_valuation_ocr_ratelimit", "share_links",
+    "log_scan_known_errors", "log_scan_state", "market_searches", "partner_api_calls",
+    "public_submissions", "public_valuation_ocr_ratelimit", "share_links",
     "public_valuation_ratelimit", "push_events", "tu_lookup_log",
     "billing_charges", "billing_clients", "billing_holds", "billing_invoices", "billing_items",
     "billing_payments", "billing_settings", "billing_state",
@@ -84,6 +85,9 @@ async def inspect_schema(db, conn) -> None:
              and (r["relname"] not in docstore.COMMIT_ORDERED or "txid" in r["cols"])}
     if missing := COLLECTIONS - ready:
         raise MigrationNeeded("Run the owner migration for missing tables or grants: " + ", ".join(sorted(missing)))
+    for name in docstore.LIGHT:  # reads name this column without looking again (#1459)
+        if not await docstore._light_ready(conn, name, db[name]._tbl):
+            raise MigrationNeeded("The light copy is missing or built differently on " + name + ". Run the owner migration.")
     for name in docstore.COMMIT_ORDERED:
         if not await docstore._txid_stamped(conn, db[name]._tbl):
             raise MigrationNeeded("Transaction stamp is missing on " + name + ". Run the owner migration.")

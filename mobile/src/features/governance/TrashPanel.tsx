@@ -4,8 +4,10 @@ import { Alert, Text, TextInput, View } from "react-native";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { usePaged, when } from "./data";
 import { Field, Json, Problem } from "./parts";
 
@@ -17,6 +19,7 @@ export function TrashPanel() {
   const [open, setOpen] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const stepUp = useStepUp();
 
   const restore = async (id: string) => {
     setBusy(true);
@@ -40,7 +43,9 @@ export function TrashPanel() {
       { text: "Delete permanently", style: "destructive", onPress: async () => {
         setBusy(true);
         try {
-          await apiFetch(`/api/admin/trash/${id}/purge`, { method: "POST", body: JSON.stringify({ reason: reason.trim() }) });
+          const gone = await stepUp.send(authGeneration(), (generation) => apiFetch(`/api/admin/trash/${id}/purge`,
+            { method: "POST", generation, body: JSON.stringify({ reason: reason.trim() }) }));
+          if (!gone) return; // the sign-in check was cancelled: the record is still in the trash
           list.setItems((prev) => prev.filter((i) => i.id !== id));
           setReason("");
         } catch (e: any) {
@@ -93,6 +98,7 @@ export function TrashPanel() {
         })}
       </View>
       {list.next ? <View style={{ alignItems: "center", marginTop: 16 }}><Button label="Load more" onPress={() => list.more()} loading={list.loading} /></View> : null}
+      {stepUp.prompt}
     </View>
   );
 }

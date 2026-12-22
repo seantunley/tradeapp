@@ -1,0 +1,18 @@
+docs/architecture/database-architecture.md	| 2026-12-22 | {version} | Added the light copy of a car, how reads choose it and what it costs (#1459). |
+docs/architecture/database-collection-register.md	| 2026-12-22 | {version} | Added the generated column `submissions.light` and its indexes (#1459). |
+docs/architecture/api-architecture.md	| 2026-12-22 | {version} | Rows without photos on the dealer lists, and the photo read for a dealer's own rows (#1459). |
+docs/architecture/frontend-architecture.md	| 2026-12-22 | {version} | Dealer list rows ask for their photo when they come on screen (#1459). |
+docs/architecture/tenancy-architecture.md	| 2026-12-22 | {version} | Scope of the photo read for a dealer's own rows (#1459). |
+docs/architecture/security-architecture.md	| 2026-12-22 | {version} | Access to the photo read, and what the light copy holds (#1459). |
+docs/architecture/media-architecture.md	| 2026-12-22 | {version} | List photos are sent after the rows (#1459). |
+docs/architecture/workflow-architecture.md	| 2026-12-22 | {version} | Lists show before their photos (#1459). |
+docs/architecture/disaster-recovery.md	| 2026-12-22 | {version} | Restoring the light copy of a car (#1459). |
+docs/architecture/integrations-architecture.md	| 2026-12-22 | {version} | Which stored supplier answers the light copy leaves out (#1459). |
+docs/architecture/reporting-architecture.md	| 2026-12-22 | {version} | Report inputs and the light copy (#1459). |
+docs/architecture/configuration-register.md	| 2026-12-22 | {version} | The light copy has no setting (#1459). |
+docs/architecture/deployment-and-release.md	| 2026-12-22 | {version} | Steps for adding the light copy (#1459). |
+docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Added the light copy checks (#1459). |
+docs/modules/capacity.md	| 2026-12-22 | {version} | Measured lists, look-ups and writes with the light copy (#1459). |
+docs/modules/cover-picks.md	| 2026-12-22 | {version} | Candidates are read from the light copy (#1459). |
+docs/architecture/bot-protection.md	| 2026-12-22 | The photo read for a dealer's own rows counts as a photo request (#1459). |
+docs/architecture/ai-processing-architecture.md	| 2026-12-22 | {version} | The list photo's revision is no input. Only that sentence was checked (#1459). |

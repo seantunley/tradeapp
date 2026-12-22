@@ -304,7 +304,8 @@ class ThreatMiddleware:
         sweep(now)
         await roll_minute(self.db(), now)  # a flood that stops still gets its "dropped" record (never raises)
         sub = _token_sub(scope)
-        key = sub or f"ip:{ctx['ip']}"  # signed in: never the address, which others may share
+        # Signed in: never the address, which others may share. Not signed in: the address, IPv6 by its network.
+        key = sub or f"ip:{governance.limit_ip(ctx['ip'])}"
         shared = scale_store.enabled()
         try:
             denied = blocked(key, now) or (shared and await shared_limits.blocked(key))

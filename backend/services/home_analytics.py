@@ -95,7 +95,7 @@ async def _make_rows(db, window):
                          OR jsonb_typeof(doc->'seeking_cover') = 'array'
                          OR jsonb_typeof(doc->'retracted') = 'array'
                          OR jsonb_typeof(doc->'status') = 'array') AS unusual
-                  FROM {cars._tbl}
+                  FROM {cars._light_tbl}
                  WHERE (doc->'seeking_cover' = 'true'::jsonb OR jsonb_typeof(doc->'seeking_cover') = 'array')
                    AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
                    AND ((doc->'status') IS DISTINCT FROM '"draft"'::jsonb OR {docstore.NUL_ROWS})
@@ -257,7 +257,7 @@ async def _metric_cars(db, match, limit, *, owner=False):
     cols.append(f"CASE WHEN doc ? 'deal' THEN json_strip_nulls(json_build_object({','.join(nested)})) END")
     sql = f"""SELECT CASE WHEN {whole} THEN NULL ELSE
                      json_build_array({','.join(cols)})::text END AS item
-                FROM {cars._tbl} WHERE {where or 'true'} LIMIT {w.arg(limit)}"""
+                FROM {cars._light_tbl} WHERE {where or 'true'} LIMIT {w.arg(limit)}"""
     async with docstore._acquire(pool) as conn:
         rows = await conn.fetch(sql, *w.args)
     exact = docstore._for_recheck(match)

@@ -11,6 +11,7 @@ Storage: one schema per database name, one table per collection:
     _id   text PK    -- the document's _id, type-tagged (o:<objectid> / s:<string> / i:<int> / j:<json>)
     raw   text       -- the document as MongoDB Extended JSON, key order preserved exactly
     doc   jsonb      -- the same document, indexed (GIN) so filters are pushed down to SQL
+    light jsonb      -- only on wide tables (LIGHT): `doc` without its large fields, kept by Postgres itself
 
 Semantics follow MongoDB for the subset used by this codebase: query operators ($eq $ne $gt $gte
 $lt $lte $in $nin $exists $regex $type $size $all $elemMatch $not $or $and $nor), update operators
@@ -488,9 +489,11 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
     w = _Where()  # one builder for every part, so the $n placeholders stay distinct
     parts = []
     for i, (c, (_, flt)) in enumerate(zip(colls, reads)):
-        where = w.filter(flt)
-        col = _read_col(projections[i], flt, None, w.args, c._flags_tbl) if projections[i] is not None else "raw"
-        parts.append(f"SELECT {i} AS part, seq, {col} FROM {c._tbl}" + (f" WHERE {where}" if where else ""))
+        where = c._filter_sql(w, flt)
+        source, left_out = c._source(flt)
+        col = (_read_col(projections[i], flt, None, w.args, c._flags_tbl, left_out=left_out)
+               if projections[i] is not None else "raw")
+        parts.append(f"SELECT {i} AS part, seq, {col} FROM {source}" + (f" WHERE {where}" if where else ""))
     async with _acquire(pool) as conn:
         rows = await conn.fetch(" UNION ALL ".join(parts) + " ORDER BY part, seq", *w.args)
     filters = [_for_recheck(flt) for _, flt in reads]
@@ -501,6 +504,33 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
         if _match(d, filters[part]):
             out[part].append(_project(d, projections[part]))
     return out
+
+
+# ----------------------------------------------------------------------------- light copies (#1459)
+
+# Postgres unpacks the whole of `doc` to read one field of it, and a car's list photo and supplier reports are nine
+# tenths of its record. So a wide table has a second copy, `light`: `doc` without the top-level fields named here. It is
+# a generated column: Postgres works it out from `doc` in every insert and update, whoever writes (this code, an older
+# release during a deploy or after a rollback, plain SQL), so it can't be stale, and an older release simply ignores
+# it. A read that needs none of these fields uses it (Collection._source); any other read uses `doc`, as before.
+# A new list needs a new column name: the owner job never rewrites an existing one (as for an index, #1103).
+LIGHT = {"submissions": (
+    "ad_blurb", "bimmer_spec", "landrover_osh", "license_disk_photo", "market_analysis", "mb_spec", "outvin_spec", "photos",
+    "reconditioning_items", "reports", "submitter_cover_photo", "submitter_profile_pic", "thumbnail", "tu_values_raw",
+    "tyre_estimate", "vehicle_insights")}
+
+
+def light_sql(name: str) -> str:
+    """The light copy's definition, written as Postgres prints it back (_light_ready compares the two)."""
+    return "(doc - '{" + ",".join(LIGHT[name]) + "}'::text[])"
+
+
+async def _light_ready(conn, name: str, tbl: str) -> bool:
+    """Does this table have its light copy, worked out by Postgres exactly as this code expects?"""
+    return name in LIGHT and light_sql(name) == await conn.fetchval(
+        "SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid "
+        "AND d.adnum = a.attnum WHERE a.attrelid = to_regclass($1) AND a.attname = 'light' AND a.attgenerated = 's' "
+        "AND NOT a.attisdropped", tbl)
 
 
 # ----------------------------------------------------------------------------- projection push-down
@@ -700,6 +730,11 @@ def _filter_paths(flt) -> set:
     return out
 
 
+def _reads(paths, fields) -> bool:
+    """Is one of these top-level `fields` read by any of these paths?"""
+    return bool(fields) and not {p.split(".", 1)[0] for p in paths}.isdisjoint(fields)
+
+
 def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
     """`val`, a jsonb object, with only the keys in `tree` (_proj_tree). A key with a subtree is trimmed the same way
     when its value is an object; an array or anything else is kept whole and _project finishes it (#550)."""
@@ -718,14 +753,17 @@ def _trim_sql(val: str, tree: dict, args: list, depth: int = 0) -> str:
             f"WHERE {e}.key = ANY({keys}))")
 
 
-def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None, *, keep_id: bool = True) -> str:
+def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None, *, keep_id: bool = True,
+              left_out: tuple = ()) -> str:
     """The SQL column a find() reads (#160): `raw`, or under a projection the document already trimmed in Postgres,
     so excluded fields (photos, stored PDFs, nested ones such as reports.kredo_cartrust.pdf_b64, #549) never leave
     the database; an inclusion of a nested path ("reports.x.y") keeps only that path (#550). Paths the filter or sort
     read are always kept, and _project still runs on the result, so callers get the same values (key order follows
     jsonb). Rows flagged raw_only (or not yet flagged and matching _RAW_ONLY) are read whole when table `tbl`'s flags
     can be used, which the statement checks itself (_trusted_sql, #596); otherwise, or with no `tbl` (its raw_only
-    column couldn't be added yet, #594), the check is worked out from `raw` alone, as before #549."""
+    column couldn't be added yet, #594), the check is worked out from `raw` alone, as before #549.
+    `left_out`: the fields missing from `doc` when the read is from a light copy (Collection._source). A projection
+    that keeps one of them is trimmed from `whole`, the full document, instead (#1459)."""
     if not isinstance(proj, dict) or any(isinstance(v, dict) for v in proj.values()):
         return "raw"
     fields = {k: bool(v) for k, v in proj.items() if k != "_id"}
@@ -735,7 +773,9 @@ def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None, *, keep_id
     if keep_id or proj.get("_id", 1):
         read.add("_id")
     if any(fields.values()):
-        trimmed = _trim_sql("doc", _proj_tree(sorted({k for k, v in fields.items() if v} | read)), args)
+        kept = {k for k, v in fields.items() if v} | read
+        source = "whole" if _reads(kept, left_out) else "doc"
+        trimmed = _trim_sql(source, _proj_tree(sorted(kept)), args)
     else:
         # an excluded path stays when a path the filter or sort reads is it, inside it or above it
         drop = sorted(k for k in fields if not any(r == k or r.startswith(k + ".") or k.startswith(r + ".")
@@ -747,14 +787,14 @@ def _read_col(proj, flt, sort, args: list, tbl: Optional[str] = None, *, keep_id
         drop = [k for k in drop if "." not in k]
         if not drop and not paths:
             return "raw"
-        trimmed = "doc"
+        source = trimmed = "whole" if set(left_out) - set(drop) else "doc"
         if drop:
             args.append(drop)
             trimmed = f"({trimmed} - ${len(args)}::text[])"
         for p in paths:
             args.append(p)
             n = f"${len(args)}::text[]"
-            objects = " AND ".join(f"jsonb_typeof(doc #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
+            objects = " AND ".join(f"jsonb_typeof({source} #> ({n})[1:{i}]) = 'object'" for i in range(1, len(p)))
             trimmed = f"({trimmed} #- CASE WHEN {objects} THEN {n} ELSE '{{}}'::text[] END)"  # {}: deletes nothing
     return f"CASE WHEN {_read_whole_sql(tbl, args)} THEN raw ELSE {trimmed}::text END AS raw"
 
@@ -815,26 +855,26 @@ class Cursor:
         return not self._skip and 0 < self._limit <= 500 and self._indexed_sort()
 
     def _indexed_sort(self):
-        from query_indexes import QUERY_INDEXES
-        fields = QUERY_INDEXES.get(self._c.name, ())
+        fields = self._c._indexed_fields(self._flt, self._sort)
         return all(key in fields and plain_field(key) for key, _ in self._sort)
 
     async def _text_rows(self):
         pool = await self._c._conn_pool()
         w = self._c._where()
         where = self._c._filter_sql(w, self._flt) or "true"
-        col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl)
+        source, left_out = self._c._source(self._flt, self._sort)
+        col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl, left_out=left_out)
         odd = " OR ".join([NUL_ROWS, *(not_string(key) for key, _ in self._sort)])
         order = ", ".join(string_key(key) + (" DESC NULLS LAST" if direction < 0 else " ASC NULLS FIRST")
                           for key, direction in self._sort)
         if self._indexed_sort() and not _required_ids(self._flt):
             # The partial indexes can prove the absence of legacy values independently.
             # Keep this check in the same snapshot without sorting the entire table by it.
-            check = f"EXISTS (SELECT 1 FROM {self._c._tbl} WHERE ({where}) AND ({odd}))"
+            check = f"EXISTS (SELECT 1 FROM {source} WHERE ({where}) AND ({odd}))"
         else:
             check = f"({odd}) IS TRUE"
             order = "unusual DESC, " + order
-        sql = (f"SELECT {check} AS unusual, {col} FROM {self._c._tbl} "
+        sql = (f"SELECT {check} AS unusual, {col} FROM {source} "
                f"WHERE {where} ORDER BY {order}, seq LIMIT {w.arg(self._limit)}")
         async with _acquire(pool) as conn:
             rows = await conn.fetch(sql, *w.args)
@@ -1016,6 +1056,7 @@ class Collection:
         self._tbl = f"{_ident(database._schema)}.{_ident(_table_name(name))}"
         self._ready = False
         self._has_raw_only = False  # until first use finds the raw_only column (#594); reads check the flags (#596)
+        self._light: tuple = ()  # the fields its light copy leaves out, once first use finds the copy (#1459)
         self._ttl: list[tuple[str, int]] = database._ttl.setdefault(name, [])
         self._last_purge = float("-inf")  # monotonic() counts from boot: 0 would skip purges on a fresh machine
 
@@ -1023,6 +1064,23 @@ class Collection:
     def _flags_tbl(self) -> Optional[str]:
         """The table, for _read_col, once it has its raw_only column; None while it hasn't (#594)."""
         return self._tbl if self._has_raw_only else None
+
+    @property
+    def _light_tbl(self) -> str:
+        """What a handwritten query over many cars reads FROM (#1459): the light copy, under the name `doc`, with the
+        full document as `whole`; the table itself while there is no copy. Postgres reads through it as if it were the
+        table, so the copy's own indexes (query_indexes.py) apply. `doc` lacks the fields of LIGHT: a query that needs
+        one of them reads the table."""
+        if not self._light:
+            return self._tbl
+        return f"(SELECT seq, _id, raw, raw_only, light AS doc, doc AS whole FROM {self._tbl})"
+
+    def _source(self, flt=None, sort=None) -> tuple[str, tuple]:
+        """(what to read FROM, the fields its `doc` leaves out) for a read with this filter and sort: the light copy
+        unless they read a field it lacks. The projection doesn't decide it (_read_col takes that from `whole`)."""
+        if not self._light or _reads(_filter_paths(flt) | {p for p, _ in sort or ()}, self._light):
+            return self._tbl, ()
+        return self._light_tbl, self._light
 
     @property
     def full_name(self) -> str:
@@ -1038,14 +1096,19 @@ class Collection:
         decided exactly as _read_col decides it (_read_whole_sql), in the same statement."""
         return _Where(self._flags_tbl)
 
+    def _indexed_fields(self, flt=None, sort=None) -> frozenset:
+        """The fields with an index of their own (query_indexes.py) on what a read with this filter and sort reads."""
+        from query_indexes import LIGHT_INDEXES, QUERY_INDEXES
+        extra = LIGHT_INDEXES.get(self.name, ()) if self._source(flt, sort)[1] else ()
+        return frozenset((*QUERY_INDEXES.get(self.name, ()), *extra))
+
     def _filter_sql(self, w: _Where, flt) -> str | None:
         """`flt` as SQL for this table; `w` may be another table's builder. PostgreSQL unpacks the whole document, photos
         included, for every containment test, and plans as if that were free: on a small table one look-up by id read
         every row four times. So a field with an index of its own (query_indexes.py) is compared as text, which is one
         look-up in that index, or one test per row. A list of car ids is one test too: cars are the widest rows (#1459)."""
-        from query_indexes import QUERY_INDEXES
         before = w.indexed, w.one_pass
-        w.indexed = frozenset(QUERY_INDEXES.get(self.name, ()))
+        w.indexed = self._indexed_fields(flt)
         w.one_pass = w.indexed | {"id"} if self.name == "submissions" else w.indexed
         try:
             return w.filter(flt)
@@ -1060,6 +1123,7 @@ class Collection:
             if self.name not in COLLECTIONS:
                 raise RuntimeError("Unknown runtime collection. Update the owner migration first.")
             self._has_raw_only = self._ready = True
+            self._light = LIGHT.get(self.name, ())  # checked with the rest of the schema (runtime.inspect_schema)
         if not self._ready:
             await self.database._ensure_schema(pool)
             # Inside a transaction this needs a second connection; if the pool is held (by transactions queued behind
@@ -1078,9 +1142,12 @@ class Collection:
                     existed = await conn.fetchval("SELECT to_regclass($1)", self._tbl) is not None
                     await conn.execute(
                         f"CREATE TABLE IF NOT EXISTS {self._tbl} ("
-                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean)"
+                        "seq bigserial, _id text PRIMARY KEY, raw text NOT NULL, doc jsonb NOT NULL, raw_only boolean"
+                        + (f", light jsonb GENERATED ALWAYS AS {light_sql(self.name)} STORED" if self.name in LIGHT else "") + ")"
                     )
                     await self._add_raw_only_bounded(conn)
+                    if self.name in LIGHT:
+                        await self._add_light_bounded(conn)
                     mark, self._has_raw_only = await _raw_only_mark(conn, self._tbl)
                     if mark is not None and not existed:  # a new, empty table: every flag will come from its trigger
                         await conn.execute(f"COMMENT ON COLUMN {self._tbl}.raw_only IS '{mark}'")
@@ -1122,8 +1189,12 @@ class Collection:
     async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
         w = self._where()
         where = self._filter_sql(w, flt)
-        col = _read_col(proj, flt, sort, w.args, self._flags_tbl)
-        sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        source, left_out = self._source(flt, sort)
+        if for_update and left_out:  # found through the light copy, locked and read in the table
+            where = where and f"seq IN (SELECT seq FROM {source} WHERE {where})"
+            source, left_out = self._tbl, ()
+        col = _read_col(proj, flt, sort, w.args, self._flags_tbl, left_out=left_out)
+        sql = f"SELECT _id, {col} FROM {source}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -1144,7 +1215,8 @@ class Collection:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
         w = self._where()
         where = self._filter_sql(w, flt)
-        col = _read_col(proj, flt, None, w.args, self._flags_tbl)
+        source, left_out = self._source(flt)
+        col = _read_col(proj, flt, None, w.args, self._flags_tbl, left_out=left_out)
         ids = _required_ids(flt)
         # For point lookups, prefer sorting the matching rows over walking the insertion
         # index from the oldest row until LIMIT is reached (often the entire table).
@@ -1155,7 +1227,7 @@ class Collection:
         # candidate, or immediately if SQL could not narrow a nonempty filter.
         refill = max(need * 2, 200)
         batch = refill if flt and not where else need
-        sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
+        sql = (f"SELECT seq, {col} FROM {source} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
                + f" ORDER BY {order} LIMIT ${n + 2}")
         out: list[dict] = []
         last = 0
@@ -1184,7 +1256,8 @@ class Collection:
             return None
         w = self._where()
         where = self._filter_sql(w, flt)
-        base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
+        source, left_out = self._source(flt, spec)
+        base = f"FROM {source} WHERE " + (f"({where})" if where else "true")
         n_filter = len(w.args)
         fast = None
         if len(spec) == 1 and plain_field(spec[0][0]):
@@ -1209,21 +1282,22 @@ class Collection:
                                                   else c.transaction(isolation="repeatable_read", readonly=True)):
             if fast and not await c.fetchval(f"SELECT 1 {base} AND {fast[0]} LIMIT 1", *w.args[:n_filter]):
                 return await self._read_sorted(c, flt, base, w.args[:n_filter], fast[1], need, proj, spec,
-                                             self._flags_tbl)
+                                             self._flags_tbl, left_out)
             if await c.fetchval(f"SELECT 1 {base} AND ({' OR '.join(odd)}) LIMIT 1", *w.args):
                 return None
-            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need, proj, spec, self._flags_tbl)
+            return await self._read_sorted(c, flt, base, w.args, ", ".join(order), need, proj, spec, self._flags_tbl,
+                                           left_out)
 
     @staticmethod
     async def _read_sorted(c, flt, base: str, args: list, order: str, need: int, proj=None, spec=None,
-                           tbl: Optional[str] = None) -> list[dict]:
+                           tbl: Optional[str] = None, left_out: tuple = ()) -> list[dict]:
         """The first `need` matches in `order` (ties in insertion order), read in batches and re-checked."""
         # Fetch one page first. Keep the existing larger refill for sparse
         # matches, and the smaller media refill to bound thumbnail transfer.
         media = isinstance(proj, dict) and proj.get("thumbnail") == 1
         batch = int(need)
         args = list(args)
-        col = _read_col(proj, flt, spec, args, tbl)
+        col = _read_col(proj, flt, spec, args, tbl, left_out=left_out)
         flt = _for_recheck(flt)
         out: list[dict] = []
         offset = 0
@@ -1268,6 +1342,26 @@ class Collection:
                 "docstore: could not add the raw_only column to %s (it needs a moment with no long transaction on the "
                 "table). Reads work it out from each row's text until it is added; the next start tries again.",
                 self.name)
+
+    async def _add_light_bounded(self, conn) -> None:
+        """The light copy (LIGHT, #1459) of a table that existed before it. Adding a generated column rewrites the table
+        with it locked, so on a hosted database the owner job does this once (its check requires it, runtime.py); here
+        it waits COMMIT_ORDER_LOCK_TIMEOUT_MS at most for the lock. Without it reads use `doc`, as before; the next start
+        tries again. A `light` column built any other way is left alone and never used (_light_ready)."""
+        if await _light_ready(conn, self.name, self._tbl):  # looked up first: ALTER TABLE locks even with nothing to do
+            self._light = LIGHT[self.name]
+            return
+        try:
+            async with conn.transaction():  # a savepoint
+                await conn.execute(f"SET LOCAL lock_timeout = {int(COMMIT_ORDER_LOCK_TIMEOUT_MS)}")
+                await conn.execute(f"ALTER TABLE {self._tbl} ADD COLUMN IF NOT EXISTS light jsonb "
+                                   f"GENERATED ALWAYS AS {light_sql(self.name)} STORED")
+            await conn.execute(UNBOUNDED)  # the rest of first use as before
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "docstore: could not add the light copy to %s (it needs the table to itself). Reads use the whole "
+                "record until it is added; the next start tries again.", self.name)
+        self._light = LIGHT[self.name] if await _light_ready(conn, self.name, self._tbl) else ()
 
     async def _add_commit_order(self, conn, base: str) -> None:
         """Give the table a `txid` column the database fills on every insert (txid_current(): the inserting
@@ -1396,7 +1490,7 @@ class Collection:
         where = self._filter_sql(w, filter or {})
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
-            base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
+            base = f"FROM {self._source(filter)[0]} WHERE " + (f"({where})" if where else "true")
             if not w.odd:  # one statement is one snapshot: no transaction around it, which is two more trips
                 async with _acquire(pool) as c:
                     n = await c.fetchval(f"SELECT count(*) {base}", *w.args)
@@ -1463,10 +1557,11 @@ class Collection:
         combination. Same filter rule and `doc` caveat as content_checksum."""
         w = _Where()
         where = w.filter(filter or {})
+        source = self._tbl if _reads(fields, self._light) else self._source(filter)[0]
         if not w.exact or w.odd:
             raise _Unsupported(f"docstore: distinct_rows can't judge {filter!r} exactly in SQL")
         cols = ", ".join(f"(doc -> {w.arg(f)}::text)::text" for f in fields)  # as text: grouped by hash, not by sort
-        sql = (f"SELECT {cols}, count(*) FROM {self._tbl}" + (f" WHERE {where}" if where else "")
+        sql = (f"SELECT {cols}, count(*) FROM {source}" + (f" WHERE {where}" if where else "")
                + f" GROUP BY {', '.join(str(i + 1) for i in range(len(fields)))} ORDER BY min(seq)")
         pool = await self._conn_pool()
         async with _acquire(pool) as c:

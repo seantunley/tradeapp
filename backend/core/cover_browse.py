@@ -308,7 +308,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     saved_ids = "ARRAY(SELECT sid FROM eligible)" if tab == "saved" else "ARRAY[]::text[]"
     # Waiting examines the full pool. Strip heavy fields once before using the scalar
     # columns repeatedly. Keep sparse tabs on their ID index.
-    source = _waiting_stock(cars._tbl) if tab == "waiting" else cars._tbl
+    source = _waiting_stock(cars._light_tbl) if tab == "waiting" else cars._light_tbl
     # _waiting_stock has already applied these checks before its projection.
     state = "true" if tab == "waiting" else """
         coalesce(doc->>'status','pending') IN ('pending','priced','')

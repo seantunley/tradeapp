@@ -106,7 +106,10 @@ async def reserve(key: str, ip: str) -> str:
 @contextlib.asynccontextmanager
 async def reservation(key: str, ip: str, *, passkey: bool = False):
     """Admit this attempt as a pending row and return its id; over a limit, refused (429) and nothing is kept.
-    Key lock before address lock, always, so two attempts can't wait on each other."""
+    Key lock before address lock, always, so two attempts can't wait on each other. An IPv6 address counts as its
+    network (governance.limit_ip), whoever calls."""
+    from governance import limit_ip
+    ip = limit_ip(ip)
     if scale_store.enabled():
         if not await shared_limits.login(MAX_ADMISSIONS):
             raise HTTPException(429, BUSY)

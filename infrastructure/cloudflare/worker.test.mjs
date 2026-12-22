@@ -257,18 +257,20 @@ for (const [name, method, path] of [
   });
 }
 
-test('coarse keys use the edge address across shared office sessions and distinct IPv6 clients', async t => {
+test('coarse keys use the edge address, IPv6 by its network, and the API still gets the full address', async t => {
   const { env, request, calls } = setup(t);
   const keys = [];
   env.API_RATE_LIMITER = { limit: async ({ key }) => { keys.push(key); return { success: true }; } };
-  const addresses = ['192.0.2.1', '192.0.2.1', '2001:db8::1', '2001:db8::2'];
+  const addresses = ['192.0.2.1', '192.0.2.1', '2001:db8:1:2::1', '2001:DB8:1:2:ffff:1:2:3', '2001:db8:1:3::1', '2001:db8::1',
+    '::ffff:192.0.2.1'];
   for (const [i, address] of addresses.entries()) {
     await request('/api/stock', { headers: {
       'CF-Connecting-IP': address, 'X-Forwarded-For': '192.0.2.50', 'X-Dealership-Id': String(i),
       'X-TradeApp-Client-IP': '192.0.2.40', Authorization: 'Bearer fake-' + i,
     } });
   }
-  assert.deepEqual(keys, addresses);
+  assert.deepEqual(keys, ['192.0.2.1', '192.0.2.1', '2001:db8:1:2::', '2001:db8:1:2::', '2001:db8:1:3::', '2001:db8:0:0::',
+    '192.0.2.1']);
   assert.deepEqual(calls.fetch.map(req => req.headers.get('X-TradeApp-Client-IP')), addresses);
 });
 

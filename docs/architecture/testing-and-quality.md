@@ -558,9 +558,22 @@ The shared reader test checks checkout count, projections, filters and a subsequ
 
 `test_session_reset` fails when code outside its list changes a session setting, takes a session lock or listens on a connection (#1459, in review). Use `SET LOCAL` and transaction locks, or take the connection with `pool.acquire()` and add the reason to the list. `test_query_indexes` checks that a look-up on an indexed field sends no containment test. `test_pushdown` compares every filter shape with a full scan, with and without indexes. Measure look-ups on wide rows and on a table of about 1,000 cars, because the planner changes its choice with table size.
 
+`test_light_copy` compares the light copy with the record after every kind of write, plain SQL included. It runs the same filters, sorts and projections with and without the copy and expects identical results, and checks that a restricted server refuses a database without it (#1459, in review). When a new large field joins the car record, add it to `docstore.LIGHT` under a new column name.
+
 ID page fixtures include dealership exclusions, repeated IDs, arrays, missing IDs and a NUL-bearing string. The date test places an array beyond the normal page boundary. The phone test checks a partial release at 100 ms and the separate one-second deadline after switching dealership.
 
 For sign-in, distinguish password verification from database waits and the time from API response to the first Home figures. Compare identical hash costs and database delays. For gallery checks use a cold vehicle link, then Next and Previous, recording image priorities, requests and the visible caption. Keep simulated browser timings separate from deployed telemetry.
+
+## Closing the audit's security gaps (#1459, in review)
+
+| Test | What it proves |
+| --- | --- |
+| `test_public_valuation_module` | Off means 404 everywhere; a bad or old PDF link never reads the photos |
+| `test_ipv6_limits`, the two Worker tests | One IPv6 network is one visitor in every limit; the audit trail and the API still get the full address |
+| `test_fresh_sign_in` | Each listed admin change is refused with an old sign-in, changes nothing, and passes with a fresh one |
+| `test_partner_vin` | Four requests for one VIN pay once; "no data" is remembered, an outage is not; no answer names the supplier |
+| `test_account_guesses` | Wrong passwords on account deletion are counted and limited; forgot password answers before it looks |
+| `adminStepUp.test.tsx` | The cockpit asks, sends once more under the new session, and cancelling changes nothing |
 
 ## List, dashboard and replay checks (#1444)
 
