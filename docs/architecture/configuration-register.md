@@ -501,6 +501,10 @@ The `ownership-service-calendar` setting in `operations_settings` defaults to Mo
 
 The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package.json), and the development, preview and production EAS profiles pin Node 22.22.1 in [the build settings](../../mobile/eas.json). Native builds need it because `plist` 5 and `parse5` 8 are ES modules that older Node 22 releases can't load through `require`. Raise the pin together with the CI Node version.
 
+## Support issue integration (#1472, in review)
+
+HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write solely for seantunley/tradeapp. A manager can submit a reviewed summary, link an existing issue or read the linked status. Without the variable these actions are unavailable and ticket handling continues. Replace it in the service secret store, deploy, check a known issue and then revoke the former credential. No value belongs in the client or support history. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Version | Change |

@@ -222,6 +222,10 @@ Equality and lists on a field in the query index register use that field's own i
 
 New push registrations carry a session_handle for scoped cleanup. Older rows gain the binding on registration. Device listings derive from active session families. No separate device inventory is required.
 
+## Helpdesk collections (#1472, in review)
+
+helpdesk_tickets holds the requester and dealership scope, queue state, separate public and staff revisions, protected contact snapshot and issue reference. helpdesk_events holds one action per revision. helpdesk_images stores each re-encoded screenshot separately under the event identifier. Both child rows carry the parent and visibility boundary. All three register content_enc for field key rotation. Ticket closure leaves history intact. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Version | Change |

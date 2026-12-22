@@ -959,6 +959,10 @@ Vehicle, Give Cover and standalone Reports screens use the server stage. Schedul
 
 On foreground, visible or focus events, a confirmed session outside the idle warning can prepare a short access credential. A simultaneous tap shares the exchange. The keeper checks the selected session before exchanging and leaves idle renewal to activity. Passkey sign-in with a synthetic returning browser is shown on [phone](../evidence/1445/passkey-phone.png) and [desktop](../evidence/1445/passkey-desktop.png).
 
+## Support navigation (#1472, in review)
+
+The Support page offers signed-in dealers their own threads and entry points for a ticket, bug or feature. Signed-out visitors can request help signing in. A support role lands on the dedicated helpdesk with a split queue and detail panel on desktop and a single pane at phone widths. Switching accounts drops the draft and image state. Security operators manage staff separately under platform users. Manager issue drafts start empty and require a separate review. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Version | Change |

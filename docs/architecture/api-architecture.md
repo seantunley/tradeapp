@@ -1088,6 +1088,18 @@ GET /api/operations/ownership returns the current calendar, revision and queue m
 
 A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
 
+## Helpdesk staff accounts (#1472, in review)
+
+[Staff routes](../../backend/routes/helpdesk_staff.py) require an administrator with security operator permission. The helpdesk manager role alone cannot provision users. Every write requires an authenticator or passkey confirmation within ten minutes.
+
+| Request | Input and result |
+| --- | --- |
+| `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, role, active, created_at and version. |
+| `POST /api/helpdesk/staff` | Requires first_name, last_name, email, password, role and reason. Creates one active support identity with version zero. An existing email yields 409. |
+| `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. A stale version yields 409. An unknown or non-support target yields 404. |
+
+Writes return `ok` and `id`. Only `helpdesk_agent` and `helpdesk_manager` are valid roles. Unrecognised fields and blank reasons fail validation. Reload the list before resubmitting after a conflict. [API tests](../../backend/tests_docstore/test_helpdesk_staff.py) use synthetic identities and disposable database schemas.
+
 ## Revision history
 
 | Date | Version | Change |

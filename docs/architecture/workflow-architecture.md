@@ -723,6 +723,10 @@ In the cockpit, adding a person, accepting an application, changing permissions 
 
 Vehicle reports can arrive before their ownership section. The initial delivery unlocks the available report. Ownership can appear later from either request. For VIN purchases the same stored service start drives list status, detail, PDF access and duplicate checks. A populated result can release either wait early. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Helpdesk and trading updates (#1472, in review)
+
+Support agents and managers work from the ticket queue. [Session validation](../../backend/core/auth.py) skips the trading audience cache for these roles. The [change feed](../../backend/routes/changes.py) returns a null version for helpdesk credentials before opening a stream or calculating activity counters. The shared-store branch also checks the live role. This prevents a support session from observing dealership activity through the trading watcher. [Access tests](../../backend/tests_docstore/test_helpdesk_staff.py) check the poll response for both roles.
+
 ## Revision history
 
 | Date | Version | Change |

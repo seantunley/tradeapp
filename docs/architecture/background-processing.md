@@ -200,6 +200,10 @@ The [registration path](../../backend/push_direct.py) records the session handle
 
 The worker keeps the phase and next due time on each open hold. When hours change it revisits future work as well as due checks. A late callback can complete the request while the service is closed. The push outbox rechecks whether a cover remains open before attempting delivery again. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Helpdesk notices (#1472, in review)
+
+The ticket transaction queues a helpdesk_email row per recipient alongside the dealer push. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Version | Change |

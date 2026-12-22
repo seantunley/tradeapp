@@ -1,0 +1,113 @@
+# TradeAPP Helpdesk
+
+## Identity and scope
+
+Issue #1472, proposed release. Source baseline `68de03873c40303bd7e9ca97561c0d8fc99c305c`. This describes the draft workflow. Hosted permissions, email delivery and activation remain unverified.
+
+Dealers use Support for conversations, bug reports and feature requests. A signed-out visitor can ask for access assistance. Dedicated staff work in the helpdesk after the normal sign-in challenge. Existing feedback, support contact details and account recovery remain available separately.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  Dealer[Signed-in dealer] --> Scope[User and dealership check]
+  Visitor[Locked out] --> Limits[Form check and quotas]
+  Staff[Support sign-in] --> Gate[Role and MFA]
+  Gate --> Scope
+  Limits --> Write[Ticket transaction]
+  Scope --> Write
+  Write --> Store[Queue and private history]
+  Write --> Audit[Audit trail]
+  Write --> Outbox[Notification outbox]
+  Outbox --> Delivery[Recipient check and delivery]
+  Gate --> Review[Manager review]
+  Review --> Issues[Private engineering issues]
+```
+
+[Support](../../mobile/src/redesign/support/HelpCentre.tsx) and [the staff queue](../../mobile/src/features/helpdesk/DeskWorkspace.tsx) use one [ticket API](../../backend/routes/helpdesk.py). [Authentication](../../backend/core/helpdesk_access.py) restricts support accounts to this workspace and their own sign-in settings. Security operators provision separate accounts in [platform users](../../mobile/src/features/admin-users/DeskStaff.tsx).
+
+## Implementation
+
+New requests enter the unassigned queue. Agents can claim unassigned tickets and work on them or on their own assignments. A manager can assign, unassign and intervene across the queue. A reply normally sets Awaiting dealer. A dealer response returns the ticket to Open. Resolving and closing need a written outcome. The dealer can reopen either state. Priorities are low, normal, high and urgent. New and open tickets become overdue after 24 hours without a visible change. The clock is elapsed time, independent of office hours.
+
+```mermaid
+sequenceDiagram
+  participant Staff
+  participant API
+  participant DB
+  participant Worker
+  Staff->>API: Send reply with ticket version
+  API->>DB: Lock account and ticket
+  alt Stale version
+    API-->>Staff: Reload and review
+  else Current and authorised
+    API->>DB: Save event, ticket, audit and notices
+    DB-->>API: Commit together
+    API-->>Staff: Updated thread
+    Worker->>DB: Claim notice and check recipient
+    Worker-->>Worker: Deliver or retain for retry
+  end
+```
+
+## Data model
+
+[Storage](../../backend/core/helpdesk.py) uses three owner-prepared collections. `helpdesk_tickets` carries queue state, ownership and a protected subject and contact snapshot. `helpdesk_events` stores each version, action, protected author and message. `helpdesk_images` stores a protected screenshot under the event ID. The key rotation job can rewrap all three. Visibility and parent references are checked against the protected content. The initial ciphertext fingerprint identifies the version captured at creation.
+
+Internal events advance only the staff revision and timestamp. They never appear in dealer history or notices. Ticket headers, alert references and audit metadata remain after closure. No automatic deletion interval is introduced. Confirm retention, erasure handling and privacy notice coverage before hosted use. The public abuse limits count address and source digests, which are still sensitive metadata.
+
+## API and events
+
+All paths below are relative to `/api/helpdesk`. The [request models](../../backend/routes/helpdesk.py) reject extra fields. For example, a signed-in dealer sends `{"category":"bug","subject":"Photo preview","message":"Rotating the phone closes the photo."}` to POST `/tickets`.
+
+| Operation | Caller and result |
+| --- | --- |
+| POST /public | Anonymous access, password or MFA assistance only. Generic confirmation, no account lookup or ticket read permission. |
+| GET /tickets | Own branch and requester, or staff queue. View filter, offset and 30 rows per page with counts. |
+| GET /updates and /agents | Staff receive a last-change timestamp or available assignees. |
+| GET or POST /tickets/{id} | Authorised thread read or versioned change. A conflict returns 409. A different dealer sees 404. |
+| GET /tickets/{id}/attachments/{event} | Private JPEG with a fresh scope check and an audit entry. |
+| POST /tickets/{id}/issue, /link or /sync | Managers create, associate or check an engineering issue. |
+| GET or POST /staff and PUT /staff/{id} | Security operators list, create or change dedicated users. Writes require recent strong authentication and a reason. |
+
+`helpdesk.changed` records the version, event ID and resulting state. `helpdesk.viewed` records a staff detail view and `helpdesk.screenshot` records an image read. `security.helpdesk_created` and `security.helpdesk_changed` cover staff access. Dealers receive an alert and a push on visible activity, and email on creation and staff changes. All active agents get new-ticket email. Replies notify the assignee and managers, or the team if unassigned. The configured support mailbox is the fallback when no agents are active at creation.
+
+## Configuration
+
+Use the existing field encryption keys, audited database, notification worker, sign-in and web form check. [Engineering issues](../../backend/routes/helpdesk_issues.py) require a server-only `HELPDESK_GITHUB_TOKEN` scoped to Issues read and write on the single private repository. No code or workflow write access is needed. Replace through the deployment secret store and revoke the old credential after verification. Without this setting the helpdesk works and issue requests return 503.
+
+## Security and privacy
+
+[Account creation and changes](../../backend/routes/helpdesk_staff.py) enforce the operator role under lock and revoke sessions after changes. Helpdesk users require a second factor even on development. A ticket never resets credentials or MFA. Use the established identity verification and recovery procedures. Anonymous requests remain unverified even if the address belongs to a dealer. Only generic status mail goes to that address. Browser submissions use the support form challenge. Native callers rely on quotas, as browser headers cannot prove client identity.
+
+A dealer needs both the original user and dealership scope. Private notes stay out of dealer results, screenshots and delivery. A fresh manager-authored issue title and description go through [review](../../mobile/src/features/helpdesk/IssueActions.tsx). The app supplies only the category label alongside those fields. The filter rejects common identifiers, links and credentials. People and dealership names still require human review. Keep screenshots, dealer correspondence, internal notes and account data out of the repository.
+
+## Performance and scale
+
+Only the foreground staff workspace checks the latest timestamp once per minute. The queue uses indexed time fields, grouped counts and bounded result pages. A single thread reads its event history on demand. Images are fetched separately. The server accepts one single-frame JPEG or PNG per message up to 2 MiB and 12 megapixels, then re-encodes it. This adds CPU and protected database storage to avoid serving arbitrary files. Watch the size of long conversations and image storage before increasing limits. Public intake allows five per address, two per email and 200 overall per rolling day. Dealers may create ten tickets per rolling day. Replies and reopening stop at sixty dealer events in that period, including initial messages.
+
+## Reliability and failure
+
+A failed audit write rolls back the action. The notification outbox uses its existing leases and retry limits. A worker checks the recipient again before sending. A missed device notification leaves the in-app alert available. An inactive assignee can be replaced by a manager.
+
+A manager request commits an internal issue claim before sending. A definitive refusal releases it. An uncertain outcome blocks automatic resubmission. Check the private repository and use Link existing to reconcile the number. If no issue exists, create one manually after confirming the first attempt has ended and link that number. The API refuses redirects and pull requests. Check issue refreshes open or closed state on demand. A manager verifies the fix and resolves the dealer ticket separately, so an engineering closure cannot silently close support.
+
+## Monitoring and operations
+
+Monitor new, overdue, unassigned and waiting counts. Investigate a failed email through the notification outbox by event reference, without copying private text. Check ticket and staff audit events separately. Staff on the wrong queue should verify their role, selected filter and current session before changing assignments.
+
+## Deployment and recovery
+
+Apply the database owner job and restricted startup check for the reviewed shape before release. Deploy compatible API and notification worker code together, then the client. Provision dedicated staff through a security operator, enrol MFA and verify a synthetic case. On rollback disable helpdesk accounts and stop new intake first. Drain pending helpdesk notices with a compatible worker. Keep the tables, key history and audit evidence. Restore them together from the same backup point and reconcile external issue numbers before resuming.
+
+## Testing
+
+[Ticket tests](../../backend/tests_docstore/test_helpdesk.py) cover isolation, concurrent claims, images, failure rollback, delivery checks, uncertain issue creation and private linking. [Identity tests](../../backend/tests_docstore/test_helpdesk_staff.py) exercise enrolment, revocation and privilege boundaries. [Dealer](../../mobile/__tests__/supportTickets.test.tsx) and [staff](../../mobile/__tests__/helpdeskStaff.test.tsx) tests exercise the user flows. Use synthetic accounts and simulated provider responses locally.
+
+## Known limitations and decisions
+
+Issue status checks are manager-initiated. A dealer sees the support resolution, never a private issue link. Public help is a one-way intake channel. Staff verify identity before discussing account details through an approved channel. There is no inbound email parser or automated account action.
+
+## Revision history
+
+| Date | Change |
+| --- | --- |

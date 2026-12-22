@@ -1,0 +1,5 @@
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Document helpdesk staff management requests and conflicts (#1472). |
+docs/architecture/security-architecture.md	| 2026-12-23 | {version} | Add support MFA requirements and transactional access auditing (#1472). |
+docs/architecture/tenancy-architecture.md	| 2026-12-23 | {version} | Define the boundaries of dedicated helpdesk accounts (#1472). |
+docs/architecture/bot-protection.md	| 2026-12-23 | Explain sign-in and provisioning admission for support staff (#1472). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Exclude helpdesk staff from trading activity updates (#1472). |
