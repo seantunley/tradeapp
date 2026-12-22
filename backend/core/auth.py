@@ -387,7 +387,7 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
         where = db.users._where()
         window = isinstance(photo, cover_pages.WindowRead)
         window_sql = photo.columns(where) if window else ""
-        match = where.filter(flt)
+        match = db.users._filter_sql(where, flt)
         if match:
             account = docstore._read_col(WITHOUT_PHOTOS, flt, None, where.args, db.users._flags_tbl)
             fields = SESSION_DEALER if profile else {"_id": 0, "active": 1}
@@ -399,7 +399,7 @@ async def _account_snapshot(flt: dict, *, profile: bool, fid: Optional[str] = No
                     family_fields = {**family_fields, "id": 1, "current_sid": 1, "prev_sid": 1,
                                      "prev_renewable": 1, "rotated_at": 1}
                 family_filter = {"id": fid}
-                family_match = where.filter(family_filter)
+                family_match = db.session_families._filter_sql(where, family_filter)
                 if family_match:
                     family_col = docstore._read_col(family_fields, family_filter, None,
                                                     where.args, db.session_families._flags_tbl)
