@@ -228,7 +228,7 @@ async def cohort_ids(db, dealership_id: str, start, now, outcome: str, offset: i
     WITH candidates AS (
         SELECT f.id, {stamp_sql('s.doc')} AS stamp, f.deal->'done' AS done,
                f.deal->'auto_expired' IS NOT DISTINCT FROM 'true'::jsonb AS expired
-        FROM {db.submissions._tbl} s CROSS JOIN LATERAL jsonb_to_record(s.doc) AS f(
+        FROM {db.submissions._light_tbl} s CROSS JOIN LATERAL jsonb_to_record(s.doc) AS f(
              id text, dealership_id text, status text, retracted jsonb, deleted_at text, deal jsonb)
         WHERE (s.doc->>'dealership_id') COLLATE "C" = $1
           AND {date_key} >= $2 AND {date_key} < $3
@@ -273,12 +273,12 @@ async def performance_report(db, user, previous, start, now):
           AND u.doc->>'role' = 'dealer' AND u.doc->'active' IS DISTINCT FROM 'false'::jsonb
           AND coalesce(u.doc->>'deleted_at','') = '' AND coalesce(u.doc->>'archived_at','') = ''
     ), scoped AS (
-        SELECT doc FROM {db.submissions._tbl}
+        SELECT doc FROM {db.submissions._light_tbl}
         WHERE (SELECT live_count FROM stats) BETWEEN 1 AND $12
           AND (doc->>'dealership_id') COLLATE "C" = ANY(ARRAY(SELECT id FROM visible))
           AND {date_key} >= $6 AND {date_key} < $7
         UNION ALL
-        SELECT doc FROM {db.submissions._tbl}
+        SELECT doc FROM {db.submissions._light_tbl}
         WHERE (SELECT live_count FROM stats) BETWEEN ($12 + 1) AND $11
           AND {date_key} >= $6 AND {date_key} < $7
     ), candidates AS (

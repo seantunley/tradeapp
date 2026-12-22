@@ -488,6 +488,10 @@ Update the API and market worker together. No switch, migration or cache flush i
 
 [Vehicle tiles](../../backend/pdf_valuation/vehicle.py) use at most two concurrent tasks per report, capped by the existing report pool size from STORED_DOCUMENTS_MAX_BUILDS. The existing pending limit still applies. A single worker processes one tile at a time. No new setting is required.
 
+## The light copy has no setting (#1459, in review)
+
+No setting turns the light copy of a car on or off. Code uses it when the column is there and matches its definition. `DB_SCHEMA_MODE` decides what happens otherwise: `manage` adds the column at first use, and `runtime` refuses to start until the owner job has. The wait for the table lock is fixed in code at five seconds.
+
 ## Ownership service hours (#1449, in review)
 
 The `ownership-service-calendar` setting in `operations_settings` defaults to Monday through Friday 08:00–17:00 and Saturday 08:00–13:00 SAST. Sunday starts closed. Operators can close individual dates and set each weekly window to closed or at least 30 minutes. Keep at least one weekly window open. Changes are revisioned and audited. See the [service calendar and checks](../modules/ownership-hours.md).

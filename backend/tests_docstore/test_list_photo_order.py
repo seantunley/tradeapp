@@ -128,3 +128,49 @@ def test_a_car_moved_after_the_run_is_recorded_gets_the_front_quarter(monkeypatc
     assert "photos" in held and recorded  # still on the record when the run was recorded
     assert "photos" not in after  # moved on the next start
     assert _colour(after["thumbnail"]) == "green"
+
+
+def test_every_list_says_when_a_cars_photo_was_made_again(monkeypatch):
+    """PR 1463 review: both replacements leave `updated_at` alone, so an app that kept the old photo never asked again."""
+    from datetime import datetime, timezone
+
+    from test_api_core import auth
+    now = datetime.now(timezone.utc).isoformat()
+    front, quarter = RED, GREEN
+
+    async def scenario(api, tokens, db):
+        from core import photo_store
+        from routes.submission_ai import _fingerprint
+        car = {"dealership_id": "DB", "dealer_id": "ub", "status": "priced", "price": 5, "priced_at": now,
+               "created_at": now, "updated_at": now}
+        await db.submissions.delete_many({})
+        await db.submissions.insert_many([
+            {**car, "id": "moved", "thumbnail": "old", "photos": {"front": front, "front_quarter": quarter}},
+            {**car, "id": "kept", "thumbnail": "old", "photos": {"front": front}}])
+
+        async def revisions():
+            mine, admin = auth(tokens["b"]), auth(tokens["admin"])
+            lists = [(await api.post("/api/vehicle-page", headers=mine, json={"history": h, "pictures": False})).json()
+                     ["submissions"] for h in (False, True)]
+            lists.append((await api.get("/api/stats/deal-outcomes/list?snapshot=1&pictures=0", headers=mine)).json()["pending"])
+            lists.append((await api.get("/api/admin/submissions", headers=admin)).json()["submissions"])
+            seen = [{r["id"]: (r["updated_at"], r.get("thumbnail_rev")) for r in rows} for rows in lists]
+            assert len(seen[0]) == 2 and all(rows == seen[0] for rows in seen), seen
+            return seen[0]
+
+        steps = [await revisions()]
+        await photo_store.move_existing()  # the photo move makes one list photo again
+        steps.append(await revisions())
+        await db.submissions.update_one({"id": "moved"}, {"$set": {"thumbnail": "old"}, "$unset": {"thumbnail_rev": ""}})
+        await photo_store.refresh_list_photos()  # and so does the front-quarter run
+        steps.append(await revisions())
+        stored = await db.submissions.find_one({"id": "moved"}, {"_id": 0})
+        without = {k: v for k, v in stored.items() if k != "thumbnail_rev"}
+        return steps, _colour(stored["thumbnail"]), _fingerprint(stored) == _fingerprint(without)
+
+    (before, moved, refreshed), colour, same_inputs = run(monkeypatch, scenario)
+    assert before == {"moved": (now, None), "kept": (now, None)}
+    assert moved["moved"][0] == now and len(moved["moved"][1]) == 12 and moved["kept"] == (now, None)
+    assert refreshed["moved"][0] == now and refreshed["moved"][1] not in (None, moved["moved"][1])  # from the display copy
+    assert refreshed["kept"] == (now, None) and colour == "green"
+    assert same_inputs  # AI results don't look stale for it

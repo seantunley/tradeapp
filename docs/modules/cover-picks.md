@@ -179,6 +179,10 @@ The ordinary Waiting list, redo candidates, declined covers and given covers use
 
 The older read of the whole list sends a photo with the first 40 cars and marks the rest `thumbnail_pending`. The selection reads up to 500 candidates without their photos. The trading desk adds photos for the page it shows. The paged list and its first picture are unchanged.
 
+## Reading candidates (#1459, in review)
+
+Ranking, filtering and the membership check read the light copy of each car, which holds every field they use: make, body type, mileage, dates, status and dealership. The photo of a chosen car comes from its full record. The order, the rules and the page contents are unchanged.
+
 ## Ownership service hours (#1449, in review)
 
 The detail and lightweight status routes apply existing cover access checks before returning the ownership stage and service times. The feed can keep its ranking and saved filters while an open detail waits for the scheduled restart. Opening a vehicle alone does not subscribe a dealer to ownership alerts. See the [service calendar and checks](../modules/ownership-hours.md).

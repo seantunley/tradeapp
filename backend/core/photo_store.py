@@ -984,8 +984,11 @@ class GalleryAccess:
         import docstore
 
         match = where.filter({"id": self.sub_id})
-        if not match:
+        cars = db.submissions
+        car_match = cars._filter_sql(where, {"id": self.sub_id})
+        if not match or not car_match:
             return ""
+        everything = "whole" if cars._light else "doc"  # the photo fields are not in the light copy (#1459)
         fields = ("id", "dealership_id", "dealer_id", "submitted_by_user_id")
         car = docstore._trim_sql("doc", docstore._proj_tree(fields), where.args)
         raw_car, raw_media, raw_pics, raw_user = (
@@ -1012,11 +1015,11 @@ class GalleryAccess:
                               'disc', CASE WHEN doc->>'license_disk_photo' IS NOT NULL
                                   THEN coalesce(doc #> '{{license_disk_photo,display}}', 'false'::jsonb) END) END
                           FROM {db[MEDIA]._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1))::text
-               FROM (SELECT CASE WHEN NOT ({raw_car}) AND NOT (doc ?| ARRAY['photos','license_disk_photo'])
+               FROM (SELECT CASE WHEN NOT ({raw_car}) AND NOT ({everything} ?| ARRAY['photos','license_disk_photo'])
                                  THEN {car} END AS vehicle,
                             CASE WHEN doc->>'submitted_by_user_id' <> '' THEN doc->'submitted_by_user_id'
                                  ELSE doc->'dealer_id' END AS uid
-                     FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) c
+                     FROM {cars._light_tbl} WHERE {car_match} ORDER BY seq + 0 LIMIT 1) c
                WHERE u.role = 'dealer' AND jsonb_typeof(u.did) = 'string' AND c.vehicle->'dealership_id' = u.did
                  AND jsonb_typeof(c.uid) = 'string') AS gallery"""
 
@@ -1335,7 +1338,9 @@ class PhotoAccess:
         from core.cover_view import PHOTO_SLOTS
 
         match = where.filter({"id": self.sub_id})
-        if not match:
+        cars = db.submissions
+        car_match = cars._filter_sql(where, {"id": self.sub_id})
+        if not match or not car_match:
             return ""
         car = docstore._trim_sql("doc", docstore._proj_tree(self.fields), where.args)
         raw_car = docstore._read_whole_sql(db.submissions._flags_tbl, where.args)
@@ -1346,7 +1351,7 @@ class PhotoAccess:
         # past a raw-only row or a replacement to an older copy that still has this key.
         return f"""
             , (SELECT CASE WHEN NOT ({raw_car}) THEN {car}::text END
-               FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) AS vehicle
+               FROM {cars._light_tbl} WHERE {car_match} ORDER BY seq + 0 LIMIT 1) AS vehicle
             , (SELECT CASE WHEN NOT ({raw_media}) AND jsonb_typeof(doc #> '{{photos,slots}}') = 'object'
                     THEN (SELECT jsonb_build_object('id', doc->'id', 'photos', jsonb_build_object('slots',
                               jsonb_build_object(slot.key, jsonb_build_object('display', jsonb_build_object(
@@ -1463,6 +1468,12 @@ def _remember(key: str, got: Optional[tuple]) -> Optional[tuple]:
 MOVE_BATCH = 20
 
 
+def _new_list_photo(value: str) -> dict:
+    """What replacing a car's list photo writes. The car itself didn't change, so its `updated_at` stays: this
+    revision tells an app that kept the old photo (redesign/ListPhoto) to ask again (#1459)."""
+    return {"thumbnail": value, "thumbnail_rev": hashlib.sha256(value.encode()).hexdigest()[:12]}
+
+
 async def _move_one(sub_id: str) -> bool:
     """Move one record's photos here: copy, verify, then remove them from the record, in one transaction on the
     locked row (a failure anywhere leaves the record as it was). Also gives the record a list thumbnail if it has
@@ -1491,7 +1502,7 @@ async def _move_one(sub_id: str) -> bool:
             raise RuntimeError(f"photo move: the copy of {sub_id} did not verify")  # rolled back; the record keeps them
         sets = await _restamped_ai(locked)
         if thumb is not None:
-            sets["thumbnail"] = thumb
+            sets.update(_new_list_photo(thumb))
         await db.submissions.update_one({"id": sub_id}, {"$unset": {f: "" for f in media},
                                                          **({"$set": sets} if sets else {})})
     return True
@@ -1640,7 +1651,7 @@ async def refresh_list_photos(batch: int = MOVE_BATCH) -> int:
                     raise LookupError("its Front Quarter display copy is missing")
                 small = await image_pool.run(storage_list_photo, got[0])
             res = await db.submissions.update_one({"id": row["id"], "thumbnail": {"$exists": True}},
-                                                  {"$set": {"thumbnail": small}})
+                                                  {"$set": _new_list_photo(small)})
             changed += res.modified_count
         except Exception:
             failed.append(row["id"])

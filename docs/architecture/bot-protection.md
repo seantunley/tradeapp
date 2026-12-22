@@ -214,6 +214,10 @@ Only allowlisted dealer GETs returning 200 expose gateway timings. Origin timing
 
 Shared mode applies minute counters and hourly read budgets atomically by authenticated identity. A thumbnail batch is classified as a photo request. Missing store access yields temporary unavailability on protected paths instead of allocating another allowance. The blocked-address screen remains process-local. Use persisted security events to correlate activity across replicas.
 
+## Photos of a dealer's own rows (#1459, in review)
+
+`GET /api/submissions/photos` counts as a photo request, the same as `GET /api/cover/thumbnails`. A dealer scrolling through 40 cars makes about five of them. The rows themselves still count as one list read. See [classification tests](../../backend/tests_docstore/test_read_budget.py).
+
 ## Sign-in answer: passkey offer flag (#1308)
 
 A successful sign-in answer now also carries `passkey_offer` (true after the account's full sign-in, false after a test account skipped its code or after a passkey sign-in). It is computed after every check on this page has passed and changes none of them: the security check, the attempt limits and the lock still run before a session is issued, and a refused or limited sign-in carries no flag. See [security](security-architecture.md#passkey-offer-after-sign-in-1308).

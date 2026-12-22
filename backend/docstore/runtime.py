@@ -84,6 +84,9 @@ async def inspect_schema(db, conn) -> None:
              and (r["relname"] not in docstore.COMMIT_ORDERED or "txid" in r["cols"])}
     if missing := COLLECTIONS - ready:
         raise MigrationNeeded("Run the owner migration for missing tables or grants: " + ", ".join(sorted(missing)))
+    for name in docstore.LIGHT:  # reads name this column without looking again (#1459)
+        if not await docstore._light_ready(conn, name, db[name]._tbl):
+            raise MigrationNeeded("The light copy is missing or built differently on " + name + ". Run the owner migration.")
     for name in docstore.COMMIT_ORDERED:
         if not await docstore._txid_stamped(conn, db[name]._tbl):
             raise MigrationNeeded("Transaction stamp is missing on " + name + ". Run the owner migration.")

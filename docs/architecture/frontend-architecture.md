@@ -766,6 +766,16 @@ flowchart TD
   E -->|Allowed| G[Render current detail and eligible actions]
 ```
 
+## Rows first, photos after (#1459, in review)
+
+My Valuations, History's My cars and Deal Outcomes ask for their rows without photos. Each row then asks for its own photo once it is on screen, up to 12 to a request. [ListPhoto](../../mobile/src/redesign/ListPhoto.tsx) does this for the desktop table, the blocks and the phone cards, and [the admin queue](../../mobile/src/features/admin-shell/QueuePhoto.tsx) uses the same reader with its own route. Until the photo arrives the row shows the frame it shows for a car without one.
+
+- On the web, `IntersectionObserver` says when a row is on screen. On a phone build the list mounts only nearby rows, so a mounted row counts.
+- The last 200 photos stay in memory, by car, by when it last changed and by `thumbnail_rev`, which the server changes when it makes a list photo again. They are dropped when the sign-in changes. Scrolling back or refreshing the list asks for nothing new.
+- An imported car's https photo link is drawn here as in the admin queue. Give Cover draws image data only.
+- A row that came with its photo is drawn as it is, so the app works with a server from before this change.
+- The photos are not links the browser can cache. A photo is private: every view is checked against the current sign-in, and a cached link would need that check once per photo.
+
 ## Preparing the next Give cover car (#1237)
 
 The [thumbnail reader](../../mobile/src/redesign/submissions/listThumbnails.ts) shares a total of 96 entries and 4 MiB of encoded images. Waiting reserves half of each limit. Given, Declined and the shared paged lists each reserve a sixth. Waiting has first use of spare space. Each Give Cover response replaces its own group in feed order. Each request offers only its group's keys and keeps that snapshot until the response arrives. A late Declined response therefore cannot evict the reserved Waiting images. Larger images can exhaust the byte allowance before the entry limit.
