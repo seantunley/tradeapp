@@ -213,6 +213,10 @@ A standard photo lookup projects the submission access fields and the six sharea
 
 Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs is one text test, because `submissions` has no index on its ID yet. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
 
+## Supplier counts and the threat index (#1465)
+
+The owner's encrypted monthly book in `operations_settings` also holds a count of answered and unanswered calls per paid supplier service. It holds no vehicle, dealer, phone number or reply, and adds no row or collection. `security_events` gains one index on the second of its event time, `security_events__at_second`. Its fields, grants and 90-day retention stay as they were.
+
 ## Sign-in and session restore (#1444)
 
 New push registrations carry a session_handle for scoped cleanup. Older rows gain the binding on registration. Device listings derive from active session families. No separate device inventory is required.
