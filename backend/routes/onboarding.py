@@ -53,7 +53,7 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
             raise HTTPException(503, "We can't send email right now. Please try again later.")
         await docstore.prepare(db, ("access_requests", *notifications.TABLES))  # tables before the transaction
     now = datetime.now(timezone.utc)
-    ip = governance.request_ip(request) or "unknown"
+    ip = governance.request_limit_ip(request)
     problem = None
     async with docstore.transaction(db):
         # Shared ordering with final submission and all other draft mutations.

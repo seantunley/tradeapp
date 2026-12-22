@@ -185,6 +185,8 @@ def _client_ip(request: Request) -> str:
 
 
 async def _rate_limit(db, ip: str, phone: str) -> None:
+    import governance
+    ip = governance.limit_ip(ip)
     now = datetime.now(timezone.utc)
     # Per-IP: last 24 hours (3/day cap per client request).
     day_ago = now - timedelta(days=1)
@@ -256,11 +258,12 @@ async def public_decode_disk(payload: dict, request: Request):
     and a light per-IP rate limit (20/day) so bots can't burn through the
     LLM OCR budget.
     """
+    import governance
     from core.db import db
     from core.licence_disc_parser import LicenseDiskDecodeRequest
     from routes.licence_disc import decode_license_disk
 
-    ip = _client_ip(request)
+    ip = governance.request_limit_ip(request)
     # Standalone rate-limit bucket for OCR calls (separate from submissions).
     now = datetime.now(timezone.utc)
     day_ago = now - timedelta(days=1)

@@ -168,7 +168,7 @@ async def release_address(ip: str, body: ReasonBody, request: Request, current: 
     async with operator_transaction(request, current):
         await governance.record("security.address_released", f"Security: released {ip}", entity_type="addresses",
                                 details={"reason": body.reason})
-    threat._blocked.pop(f"ip:{ip}", None)  # after the audit record commits
+    threat._blocked.pop(f"ip:{governance.limit_ip(ip)}", None)  # after the audit record commits
     return {"ok": True}
 
 
@@ -180,7 +180,8 @@ class BlockBody(ReasonBody):
 async def block_address(ip: str, body: BlockBody, request: Request, current: dict = Depends(require_admin)):
     """Refuse requests from an address that is not signed in, for 1 to 24 hours (#96). Signed-in people are never
     refused by address (lock the account instead). Private, loopback and your own address are refused: behind a
-    misconfigured proxy every visitor arrives from one private address, and blocking it would shut everyone out."""
+    misconfigured proxy every visitor arrives from one private address, and blocking it would shut everyone out.
+    An IPv6 address blocks its whole /64 network, as every limit counts it (governance.limit_ip)."""
     try:
         addr = ipaddress.ip_address(ip.strip())
     except ValueError:
@@ -189,12 +190,14 @@ async def block_address(ip: str, body: BlockBody, request: Request, current: dic
     if not addr.is_global:
         raise HTTPException(422, "Private, loopback and reserved addresses can't be blocked: check the proxy settings "
                                  "(TRUSTED_PROXY_HOPS) instead.")
-    if str(addr) == ctx.get("ip"):
+    key = governance.limit_ip(str(addr))
+    shown = f"{key}/64" if ":" in key else key
+    if key == governance.limit_ip(ctx.get("ip") or ""):
         raise HTTPException(400, "That is the address you are using now.")
     if (ask := step_up(request)) is not None:
         return ask
     async with operator_transaction(request, current):
-        await governance.record("security.address_blocked", f"Security: blocked {addr} for {body.hours} h",
+        await governance.record("security.address_blocked", f"Security: blocked {shown} for {body.hours} h",
                                 entity_type="addresses", details={"reason": body.reason, "hours": body.hours})
-    threat.block(f"ip:{addr}", body.hours * 3600, time.time())  # after the audit record commits
-    return {"ok": True, "ip": str(addr), "hours": body.hours}
+    threat.block(f"ip:{key}", body.hours * 3600, time.time())  # after the audit record commits
+    return {"ok": True, "ip": key, "hours": body.hours}

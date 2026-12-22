@@ -29,7 +29,7 @@ class NewPasskey(PasskeyResponse):
 
 
 def _key(request: Request) -> tuple[str, str]:
-    ip = governance.request_ip(request) or "unknown"
+    ip = governance.request_limit_ip(request)
     return f"passkey:{ip}", ip
 
 

@@ -564,8 +564,9 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
       • the password rules (validate_new_password), then single use (jti consumed atomically)
     """
     import governance
-    attempt_key = "reset:" + (governance.request_ip(request) or "unknown")
-    attempt = await login_guard.reserve(attempt_key, governance.request_ip(request) or "unknown")
+    ip = governance.request_limit_ip(request)
+    attempt_key = "reset:" + ip
+    attempt = await login_guard.reserve(attempt_key, ip)
     new_password = (payload.new_password or "").strip()
     try:
         decoded = jwt_keys.decode(payload.token)
