@@ -11,14 +11,16 @@ Design:
 * **Caching** — every successful Outvin response is stored perpetually
   in ``outvin_vin_cache`` keyed by VIN. Repeat lookups don't burn Outvin
   credits but still get billed at the client's per-lookup rate (that's
-  the whole point of the reseller model).
+  the whole point of the reseller model). A definite "no data" is
+  remembered for NO_DATA_DAYS, and two requests for one VIN at the same
+  moment share one paid call (#1459).
 * **Billing** — post-paid. Every call (successful or cache-served) that
   actually returns data is written into ``partner_api_calls`` with the
   client's contracted ``cost_billed_zar``. Failures are logged as
   ``status=failed`` and NOT billed. Admin can generate a monthly
   invoice-ready summary via ``GET /api/admin/partner-clients/{id}/usage``.
-* **Whitelabel** — the response never mentions Outvin. Only TradeAPP-
-  branded fields are exposed to the partner.
+* **Whitelabel** — the response never mentions Outvin, an error's own
+  text included. Only TradeAPP-branded fields are exposed to the partner.
 """
 
 from __future__ import annotations
@@ -48,6 +50,12 @@ from core.vin import clean_vin
 
 
 router = APIRouter()
+
+NO_DATA_DAYS = 7  # a definite "no data for this VIN" is not asked (and paid) for again until then
+CLAIM_S = 90  # one request holds a VIN's paid call at most this long: two tries of 25 s, a pause and the writes
+WAIT_S = 60  # how long another request for the same VIN waits for that answer
+SUPPLIER_DOWN = "The VIN data service couldn't answer just now. Nothing was billed. Try again in a few minutes."
+NO_DATA = "No factory data available for this VIN."
 
 
 # =============================================================================
@@ -98,28 +106,43 @@ async def _resolve_partner_client(
 # =============================================================================
 # Whitelabel response mapping
 # =============================================================================
-def _whitelabel_outvin(payload: dict) -> dict:
-    """Strip Outvin-specific field names / branding out of a raw response
-    before returning to the partner. TradeAPP is the vendor as far as the
-    caller is concerned.
+# Vendor-identifying keys, our own account's balance with it, and its untouched answer (`raw`, kept for admins).
+_PRIVATE_KEYS = {
+    "__outvin_status__", "vendor", "provider", "source", "outvin", "raw",
+    "credits_used", "credits_remaining", "available_requests",
+}
+
+
+def _whitelabel_outvin(value: Any) -> Any:
+    """Strip Outvin-specific field names / branding out of a response before returning it to the partner, at any
+    depth, lists included. TradeAPP is the vendor as far as the caller is concerned.
     """
-    if not isinstance(payload, dict):
-        return {}
-    # Drop private / vendor-identifying keys.
-    drop = {
-        "__outvin_status__", "vendor", "provider", "source", "outvin",
-        "credits_used", "credits_remaining",
-    }
-    out: dict[str, Any] = {}
-    for k, v in payload.items():
-        if k in drop:
-            continue
-        # Recursively whitelabel nested dicts (rare but possible).
-        if isinstance(v, dict):
-            out[k] = _whitelabel_outvin(v)
-        else:
-            out[k] = v
-    return out
+    if isinstance(value, dict):
+        return {k: _whitelabel_outvin(v) for k, v in value.items() if k not in _PRIVATE_KEYS}
+    if isinstance(value, list):
+        return [_whitelabel_outvin(v) for v in value]
+    return value
+
+
+async def _stored_or_claimed(vin: str, holder: str) -> Optional[dict]:
+    """What is already known about this VIN: its stored row (`payload`, or a recent `no_data_at`), or None once this
+    request holds the one paid call for it. While another request holds it, wait for its answer instead of paying
+    again. The claim is a short-lived row of partner_api_rate, which expires by itself if the server stops."""
+    claim = {"id": "vin:" + vin}
+    await docstore.prepare(db, ("outvin_vin_cache", "partner_api_rate"))
+    for _ in range(WAIT_S):
+        async with docstore.transaction(db, lock="partner-vin:" + vin):
+            row = await db.outvin_vin_cache.find_one({"vin": vin}, {"_id": 0, "payload": 1, "no_data_at": 1}) or {}
+            fresh = (datetime.now(timezone.utc) - timedelta(days=NO_DATA_DAYS)).isoformat()
+            if row.get("payload") or (row.get("no_data_at") or "") > fresh:
+                return row
+            now = datetime.now(timezone.utc)
+            if not await db.partner_api_rate.find_one({**claim, "at": {"$gte": now - timedelta(seconds=CLAIM_S)}}, {"_id": 0, "id": 1}):
+                await db.partner_api_rate.delete_many(claim)
+                await db.partner_api_rate.insert_one({**claim, "holder": holder, "at": now})
+                return None
+        await asyncio.sleep(1)
+    raise HTTPException(503, "This VIN is still being looked up. Nothing was billed. Try again in a minute.")
 
 
 # =============================================================================
@@ -145,9 +168,10 @@ async def partner_vin_lookup(
       200 — data returned, call was billed
       400 — malformed VIN
       404 — no data available for this VIN (NOT billed)
-      429 — upstream rate-limit
+      429 — over this client's requests per minute (NOT billed)
       500 — internal error (NOT billed)
-      502 — upstream vendor error (NOT billed)
+      502 — the data couldn't be fetched just now (NOT billed)
+      503 — not available on this server, or this VIN is still being looked up (NOT billed)
     """
     vin = clean_vin(vin)
     if len(vin) < 11 or len(vin) > 25:
@@ -208,6 +232,7 @@ async def partner_vin_lookup(
     payload: Optional[dict] = None
     error: Optional[str] = None
     outvin_hit = False       # true when we called Outvin (regardless of outcome)
+    claimed = False          # true while this request holds the VIN's one paid call
     status_code = 200
 
     try:
@@ -215,10 +240,15 @@ async def partner_vin_lookup(
         # 1) Cache-first — perpetual cache; factory data never changes for
         #    a given VIN so we can serve forever from the first fetch.
         # -----------------------------------------------------------------
-        cached = await db.outvin_vin_cache.find_one({"vin": vin}, {"_id": 0})
-        if cached and cached.get("payload"):
-            payload = cached["payload"]
+        cached = await db.outvin_vin_cache.find_one({"vin": vin}, {"_id": 0, "payload": 1})
+        if not (cached and cached.get("payload")):
+            cached = await _stored_or_claimed(vin, call_id)
+            claimed = cached is None
+        if cached:
             served_from_cache = True
+            payload = cached.get("payload")
+            if not payload:  # asked not long ago: the answer was "no data"
+                raise HTTPException(404, NO_DATA)
         else:
             # -----------------------------------------------------------
             # 2) Cache miss — call Outvin. This burns 1 credit on their side.
@@ -227,40 +257,34 @@ async def partner_vin_lookup(
             try:
                 raw = await fetch_outvin_spec(vin)
             except Exception as e:
-                # Payment-required / rate-limit / network — treat as 502
-                # so Kredo knows we couldn't deliver. NOT billed.
-                error = f"Upstream vendor error: {type(e).__name__}: {e}"
-                status_code = 429 if "429" in str(e) else 502
-                raise HTTPException(status_code, error)
+                # The partner gets plain words; the detail stays in our log and the admin's call list (#1459).
+                logger.exception("partner_api: supplier call failed for VIN %s", vin)
+                error = f"Supplier call failed: {type(e).__name__}"
+                raise HTTPException(502, SUPPLIER_DOWN) from None
 
-            if isinstance(raw, dict) and raw.get("not_set_up"):  # no OutVIN account on this server (#368)
+            raw = raw if isinstance(raw, dict) else {}
+            if raw.get("not_set_up"):  # no OutVIN account on this server (#368)
+                outvin_hit = False
                 raise HTTPException(503, "Factory options aren't available on this server.")
-            if (not raw) or (
-                isinstance(raw, dict) and str(raw.get("status") or "").lower() in ("error", "not_found")
-            ) or (
-                isinstance(raw, dict) and raw.get("__outvin_status__") == "not_found"
-            ):
-                # Vendor has no data for this VIN — NOT billed.
-                status_code = 404
-                error = "No factory data available for this VIN."
-                raise HTTPException(404, error)
+            status = str(raw.get("status") or "").lower()
+            if status == "error" or raw.get("transient"):  # it couldn't answer, which says nothing about the VIN
+                error = "Supplier couldn't answer"
+                raise HTTPException(502, SUPPLIER_DOWN)
+            if not raw or status == "not_found" or raw.get("__outvin_status__") == "not_found":
+                # Vendor has no data for this VIN — NOT billed, and remembered for a while.
+                await db.outvin_vin_cache.update_one({"vin": vin}, {"$set": {"vin": vin, "no_data_at": now_utc()}}, upsert=True)
+                raise HTTPException(404, NO_DATA)
 
             # Persist to the cache — first_billed_at is set to the time
             # the cache is populated so we always know when the underlying
-            # Outvin credit was spent. Only successful decodes are cached
-            # so a "not_found" doesn't poison the cache for that VIN.
-            is_error_payload = isinstance(raw, dict) and str(raw.get("status") or "").lower() in ("error", "not_found")
-            if not is_error_payload:
-                await db.outvin_vin_cache.update_one(
-                    {"vin": vin},
-                    {"$setOnInsert": {
-                        "vin": vin,
-                        "payload": raw,
-                        "fetched_at": now_utc(),
-                        "first_billed_at": now_utc(),
-                    }},
-                    upsert=True,
-                )
+            # Outvin credit was spent.
+            now = now_utc()
+            await db.outvin_vin_cache.update_one(
+                {"vin": vin},
+                {"$set": {"vin": vin, "payload": raw, "fetched_at": now, "first_billed_at": now},
+                 "$unset": {"no_data_at": ""}},
+                upsert=True,
+            )
             payload = raw
 
         # Whitelabel + wrap.
@@ -281,10 +305,15 @@ async def partner_vin_lookup(
         raise
     except Exception as e:  # pragma: no cover
         status_code = 500
-        error = f"{type(e).__name__}: {e}"
+        error = f"Unexpected error: {type(e).__name__}"
         logger.exception("partner_api: unexpected error on VIN %s", vin)
-        raise HTTPException(500, error)
+        raise HTTPException(500, "Something went wrong on our side. Nothing was billed.") from None
     finally:
+        if claimed:  # after the answer is stored, so whoever waited finds it
+            try:
+                await db.partner_api_rate.delete_many({"id": "vin:" + vin, "holder": call_id})
+            except Exception:  # the claim runs out by itself
+                logger.warning("partner_api: claim not released for VIN %s", vin, exc_info=True)
         # -----------------------------------------------------------------
         # Audit log — ALWAYS written (success OR failure) so the admin can
         # see every attempt. `cost_billed_zar` is 0 on failure so failures
@@ -629,7 +658,7 @@ def _build_partner_api_docs_pdf() -> bytes:
     story.append(Paragraph(
         "Returns factory-options data (OEM datacard) for the supplied VIN. "
         "Successful calls are billed to your account at your contracted per-lookup rate. "
-        "Failed calls (404 / 502 / 500) are NOT billed.",
+        "Failed calls (404 / 500 / 502 / 503) are NOT billed.",
         body,
     ))
 
@@ -668,9 +697,10 @@ def _build_partner_api_docs_pdf() -> bytes:
         ["401 Unauthorized",      "Missing / invalid / revoked API key."],
         ["403 Forbidden",         "IP address not on the client's allowlist."],
         ["404 Not Found",         "No factory data available for this VIN. Not billed."],
-        ["429 Too Many Requests", "Upstream rate limit. Not billed."],
+        ["429 Too Many Requests", "Over your requests per minute. Not billed."],
         ["500 Internal Error",    "TradeAPP-side error. Not billed."],
-        ["502 Bad Gateway",       "Upstream vendor error. Not billed."],
+        ["502 Bad Gateway",       "The data couldn't be fetched just now. Not billed. Try again in a few minutes."],
+        ["503 Unavailable",       "The service is not available, or this VIN is still being looked up. Not billed."],
     ]
     tbl = Table(
         [[Paragraph(f"<b>{c}</b>", body), Paragraph(d, body)] for c, d in codes],
@@ -711,7 +741,8 @@ def _build_partner_api_docs_pdf() -> bytes:
     story.append(Paragraph(
         "Every VIN lookup is cached forever on our side (factory build data does not change for a given VIN). "
         "Repeat lookups for the same VIN return the same payload with <b>\"cached\": true</b> and are still billed — "
-        "this is the value of the reseller service.",
+        "this is the value of the reseller service. When there is no data for a VIN (404), we ask again only after "
+        f"{NO_DATA_DAYS} days.",
         body,
     ))
 
@@ -756,7 +787,7 @@ async def partner_api_docs_pdf():
     """Public — anyone with the URL can download the integration guide."""
     try:
         pdf_bytes = await asyncio.to_thread(_build_partner_api_docs_pdf)
-    except Exception as e:  # pragma: no cover
+    except Exception:  # pragma: no cover
         logger.exception("partner_api docs PDF build failed")
         raise HTTPException(500, "Failed to build PDF. Please try again; if it keeps failing, contact TradeAPP.") from None
     return Response(
