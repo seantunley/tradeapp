@@ -325,6 +325,7 @@ def test_earlier_valuations_carry_the_highest_standing_cover_in_one_bounded_read
     assert all(m["highest_cover_zar"] == 118000 for m in matches)          # 119 000 was declined
     assert user_reads == 0
 
+
 def test_the_whole_queue_never_carries_photos_and_a_row_can_ask_for_its_own(monkeypatch):
     """Up to 4,000 photos came in one answer, for the phone list and every cockpit search (#1459)."""
     import docstore
@@ -358,3 +359,26 @@ def test_the_whole_queue_never_carries_photos_and_a_row_can_ask_for_its_own(monk
             (url, auth(tokens["a"])), (url, None), (many, headers), ("/api/admin/submissions/photos", headers))]
 
     assert run(monkeypatch, scenario) == [403, 401, 422, 422]
+
+
+def test_an_imported_cars_photo_link_shows_the_same_with_a_page_and_on_its_own(monkeypatch):
+    """PR 1461 review: imported cars keep an https link as their list photo. Only a link to an allowed host is sent."""
+    monkeypatch.setenv("IMAGE_URL_HOSTS", "photos.example")
+    photos = {"ours": "https://photos.example/a.jpg", "other": "https://other.example/a.jpg",
+              "plain": "http://photos.example/a.jpg", "none": None, "data": "data:image/jpeg;base64,QQ=="}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.delete_many({})
+        await db.submissions.insert_many([
+            {"id": name, "dealership_id": "DA", "dealer_id": "ua", "status": "priced", "created_at": RECENT,
+             "tu_values_trade": 1, "thumbnail": photo} for name, photo in photos.items()])
+        headers = auth(tokens["admin"])
+        page = (await api.get("/api/admin/submissions?limit=10", headers=headers)).json()["submissions"]
+        whole = (await api.get("/api/admin/submissions", headers=headers)).json()["submissions"]
+        asked = (await api.get("/api/admin/submissions/photos?" + "&".join("ids=" + name for name in photos),
+                               headers=headers)).json()["submissions"]
+        return ({r["id"]: r["front_photo"] for r in page}, [r["thumbnail_pending"] for r in whole],
+                {r["id"]: r["thumbnail"] for r in asked})
+
+    page, whole, asked = run(monkeypatch, scenario)
+    assert page == asked == {**photos, "other": None, "plain": None} and whole == [True] * 5

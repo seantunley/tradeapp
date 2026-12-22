@@ -17,6 +17,7 @@ from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
+from core.media_safety import listed_photo
 from core.notifications import send_push_gated
 from core.rewards import points_already_spent
 from core.util import now_utc, parse_iso
@@ -311,7 +312,7 @@ async def admin_list_submissions(
     for sub in subs:
         without_vendor_report(sub)
         _classify(sub)
-        sub["front_photo"] = sub.pop("thumbnail", None)
+        sub["front_photo"] = listed_photo(sub.pop("thumbnail", None))
         if omit_images:
             sub["thumbnail_pending"] = True
         sub["dealership_name"] = sub.get("company_name")
@@ -347,6 +348,8 @@ async def admin_submission_photos(ids: Annotated[list[Annotated[str, Field(min_l
                                   current: dict = Depends(require_admin), accept: Optional[str] = Header(None)):
     """The small photos of the cars on screen, for queue rows sent without them (#1459)."""
     rows = await db.submissions.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "thumbnail": 1}).to_list(len(ids))
+    for row in rows:
+        row["thumbnail"] = listed_photo(row.get("thumbnail"))
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows}
 
