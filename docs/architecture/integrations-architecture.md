@@ -323,6 +323,10 @@ Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim 
 
 A signed [display request](../../backend/routes/submissions.py) can resolve the vehicle access fields and matching public WebP entry alongside the session. Permission checks still precede any object read or conditional response. Private positions and legacy media use the dedicated lookup. Blob storage and object names stay unchanged.
 
+## Supplier answers and the light copy (#1459, in review)
+
+Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition.
+
 ## Ownership service hours (#1449, in review)
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).

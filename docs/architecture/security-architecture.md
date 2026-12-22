@@ -540,6 +540,12 @@ A pooled connection carries no session state from one request to the next. Reque
 
 `GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. The app clears its photo memory when the sign-in changes.
 
+## List photos and the light copy (#1459, in review)
+
+`GET /api/submissions/photos` needs a dealer account and returns only the ID and small photo of cars in the dealership in view. It counts against the hourly photo budget, takes at most 12 IDs and answers `private, no-store` like the lists. Photos kept in the app's memory go when the sign-in changes.
+
+The light copy adds no new place for personal data outside the car's own row. Sealed fields stay sealed in it, and deleting the car deletes it. It leaves out the supplier reports and the licence disc photo, so a list query no longer touches them.
+
 ## Work in progress (#1444)
 
 New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.

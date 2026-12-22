@@ -493,6 +493,8 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 
 `POST /api/vehicle-page` is a dealer-only read. Deploy the [route](../../backend/routes/submissions.py) before the new app. Keep the existing GET contracts below for older clients. The [body](../../backend/core/vehicle_page.py) takes `history` (default false), literal `q` (up to 160 characters), inclusive `start`, exclusive `end`, `outcome`, `sort`, `direction` (1 or −1), a nonnegative `offset` and `export`. Normal pages return up to 40 submissions, `limit`, `offset`, `next_offset`, `facets`, `total` and `change_version`. History export pages return up to 500 rows with only CSV inputs and IDs. Invalid sort, outcome, length or offset returns 422. The optional thumbnail header applies only to display rows.
 
+`pictures: false` leaves the photo out of each row (#1459, in review). The row then says `thumbnail_pending: true` with `front_photo` null. `GET /api/submissions/photos?ids=...` takes 1 to 12 repeated `ids` and answers `submissions`, each with `id` and `thumbnail`. It is for dealer accounts and uses the same dealership scope as the lists. An ID outside that scope is left out of the answer, the same as one that does not exist. It accepts the `thumbs=v1` image keys. `pictures` defaults to true, so an installed app from before this change still receives photos in the rows. A new app that reaches an older server draws the photos that server sends.
+
 ### Paged worklists (#586)
 
 | Read | Worklist contract |
@@ -1050,6 +1052,8 @@ Sign-in keeps the final dealership read and successful attempt clearance on the 
 ## Outcome report compatibility (#1444)
 
 GET /api/stats/deal-outcomes/list accepts the dealer list thumbs=v1 extension on Accept. The server checks current access before matching fingerprints and returning a null front_photo with a known thumbnail_key. A legacy or malformed offer receives inline images.
+
+With `pictures=0` the rows carry `thumbnail_pending` and `updated_at` instead of a photo, and `GET /api/submissions/photos` supplies them (#1459, in review). The list also holds cars a person loaded at an earlier dealership. The photo read covers only the dealership in view, so those rows keep the empty photo frame, as the car itself cannot be opened from there either.
 
 ## Opening vehicle images (#1444)
 

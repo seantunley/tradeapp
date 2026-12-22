@@ -45,6 +45,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
 | Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933). The owner job compares each with the code before recording it as prepared (#1103): `_e_<name>` objects on `_expected_<n>` table copies exist only inside its rolled-back transaction |
 | `cover_offers__agent_history` and `cover_offers__agent_legacy` (#856, 14 December 2026) | Agent page order and a partial index of unusual sort values. Car lookup uses the existing unique string ID expression on `submissions`. No new collection or retention rule. |
+| Column `submissions.light` and its indexes `submissions__l_...` and `submissions__light` (#1459, in review) | A generated copy of `doc` without its 16 large fields, for lists, counts and look-ups. Nothing writes to it. The indexes on `doc` stay for older builds until a later release removes them |
 | Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
 
 The rule itself is in [database architecture](database-architecture.md).
@@ -211,7 +212,7 @@ The submissions, users and cover_offers collections share page-scoped projection
 
 A standard photo lookup projects the submission access fields and the six shareable positions of its media manifest together by submission ID. The lookup leaves the original objects and manifest format unchanged.
 
-Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs is one text test, because `submissions` has no index on its ID yet. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
+Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs uses the ID index on the light copy of `submissions`. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. The light copy and its indexes need the owner job first. No collection, retention rule or stored field changed.
 
 ## Sign-in and session restore (#1444)
 
