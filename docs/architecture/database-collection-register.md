@@ -220,7 +220,7 @@ Equality and lists on a field in the query index register use that field's own i
 
 ## Supplier counts and the threat index (#1465)
 
-The owner's encrypted monthly book in `operations_settings` also holds a count of answered and unanswered calls per paid supplier service. It holds no vehicle, dealer, phone number or reply, and adds no row or collection. `security_events` gains one index on the second of its event time, `security_events__at_second`. Its fields, grants and 90-day retention stay as they were.
+The owner's encrypted monthly book in `operations_settings` also holds a count of answered and unanswered calls per paid supplier service. It holds no vehicle, dealer, phone number or reply, and adds no row or collection. Its `noc-alerts` row keeps which red NOC problems administrators were told about, as counts and a sequence number for each panel (#1468). `security_events` gains one index on the second of its event time, `security_events__at_second`. Its fields, grants and 90-day retention stay as they were.
 
 ## Sign-in and session restore (#1444)
 

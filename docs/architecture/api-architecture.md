@@ -1088,6 +1088,12 @@ GET /api/operations/ownership returns the current calendar, revision and queue m
 
 A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
 
+## NOC status and test alert (#1468)
+
+`GET /api/operations/panels` returns one entry for each NOC panel the caller may open: a tone (red, amber, green, unknown or off), a headline, the problems behind it and a few display figures. It requires an administrator, answers with `Cache-Control: private, no-store` and leaves Running costs out for anyone but its owner. A panel that can't be read is an `unknown` entry in a 200 response, so one failure never hides the others. The first read took about 110 ms on a local copy. Answers are shared for 15 seconds, and 591 bytes are sent.
+
+`POST /api/operations/panels/test-alert` sends one push and queues one email to the caller only. A second call within a minute returns 429. The limit is held per API process. The existing `GET /api/operations/status`, for on-call use during an outage, is unchanged. See [the module](../modules/noc-status.md).
+
 ## Revision history
 
 | Date | Version | Change |

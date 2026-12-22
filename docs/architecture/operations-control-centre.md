@@ -627,6 +627,12 @@ The [outbound meter](../../backend/core/ops_telemetry.py) counts each finished `
 
 The Security NOC's threat reads use their own time index. See [its measurements](../modules/security-noc.md).
 
+## NOC overview and alerts (#1468)
+
+**NOC overview** in the cockpit shows Operations, Security, Billing, Running costs and Backups on one page, worst first. Select a card to open that panel, and **Back** to return. An open P0 to P2 incident makes Operations red. A P3 incident or an undelivered technical alert makes it amber. Backup incidents count on the Backups card only.
+
+A panel that turns red sends administrators a push and an email, and one message when it has cleared. Operations and Backups must stay clear for ten minutes first. These messages add to the technical webhook, which is unchanged. The watch reads open incidents from the operations store every 30 seconds, so it works while the business database is down. In that case it rings the known devices with a fixed label. See [the module](../modules/noc-status.md).
+
 ## Revision history
 
 | Date | Version | Change |
