@@ -2,6 +2,7 @@
 import { carValues, valueSource } from "@/src/features/vehicle/tuAnswer";
 import { feedUntil, needsSubmissionCheck, statusOf, submissionStatusOf, SUBMISSION_STATUS, type SubmissionStatus } from "../carStatus";
 import { dayMonthYear, km, rand, vehicleMatchesSearch } from "../format";
+import { listPicture } from "../ListPhoto";
 import { feedCountdown } from "../vehicle/desktopModel";
 import { titleOf } from "../vehicle/model";
 
@@ -43,7 +44,7 @@ export function card(s: Row) {
     /** The phone row's figure: what it sold for, else the top cover. */
     amountLabel: sold ? "Sold for" : "Highest cover",
     amount: sold ? rand(sold) : top ? rand(top) : "—",
-    thumbnail: (s.front_photo ?? s.thumbnail ?? null) as string | null, // the list sends the thumbnail as front_photo
+    photo: listPicture(s),
   };
 }
 

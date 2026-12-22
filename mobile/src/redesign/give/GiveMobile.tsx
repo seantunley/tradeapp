@@ -71,6 +71,15 @@ function nextPreview(car: GiveCar, recent?: string): GiveCar {
 // The overlay only changes which images to keep warm. Leave the controls
 // and the current picture mounted when the dealer opens their draft.
 const WarmNeighbours = React.createContext(false);
+const OpeningDetails = React.createContext<string | undefined>(undefined);
+
+function DetailsButton({ car, open }: { car: GiveCar; open: OpenCar }) {
+  const opening = React.useContext(OpeningDetails) === car.id;
+  return (
+    <Btn kind="graphite" small icon="info" label={opening ? "Opening…" : "Details"}
+      onPress={() => open(car, "details")} style={[p.btn, p.grow]} testID={`details-${car.id}`} />
+  );
+}
 
 function WaitingPhotos({ g, index, lookAhead, previews, recent }: Pick<WaitingProps, "g" | "index" | "lookAhead" | "previews" | "recent">) {
   const warm = React.useContext(WarmNeighbours);
@@ -197,15 +206,7 @@ const Waiting = React.memo(function Waiting({
           />
           <View style={{ minHeight: FIGURES_HEIGHT }}><TradeFigures car={car} count /></View>
           <View key={"buttons-" + car.id} style={p.row}>
-            <Btn
-              kind="graphite"
-              small
-              icon="info"
-              label="Details"
-              onPress={() => open(car, "details")}
-              style={[p.btn, p.grow]}
-              testID={`details-${car.id}`}
-            />
+            <DetailsButton car={car} open={open} />
             {takesCovers(car) ? (
               <Btn
                 kind="primary"
@@ -230,10 +231,10 @@ const Waiting = React.memo(function Waiting({
 // the detail and those dialogs on the same focus stack in the browser.
 function DetailLayer({ close, children }: { close: () => void; children: React.ReactNode }) {
   if (Platform.OS === "web") {
-    return <Sheet open fullScreen title="Give cover" onClose={close} testID="feed-detail">{children}</Sheet>;
+    return <Sheet open fullScreen transparent title="Give cover" onClose={close} testID="feed-detail">{children}</Sheet>;
   }
   return (
-    <Modal visible animationType="slide" onRequestClose={close}>
+    <Modal visible transparent animationType="none" onRequestClose={close}>
       {children}
       <ToastHost />
     </Modal>
@@ -318,7 +319,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
       if (selected?.id !== c.id) pick({ id: c.id, index: ids.indexOf(c.id) });
       setDetail({ id: c.id, target, queue: ids, step: 0, preview: uri ? { row: c, uri } : undefined });
     };
-    if (c.opening_revision != null && target !== "reports") scheduleDraft(show, signal);
+    if (target === "price" && c.opening_revision != null) scheduleDraft(show, signal);
     else React.startTransition(show);
   }, [ids, previews, selected?.id, start]);
   const close = () => setDetail(null);
@@ -428,8 +429,10 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
             {notice}
           </View>
           <WarmNeighbours.Provider value={focused && !detail && !filters && !g.error}>
-            {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} recent={recent} g={g} index={index} go={go} open={open}
-              lookAhead={selected?.lookAhead ?? 0} /> : empty}
+            <OpeningDetails.Provider value={detail?.target === "details" ? detail.id : undefined}>
+              {current ? <Waiting car={current} availableHeight={availableHeight} noticeHeight={noticeHeight} previews={previews} recent={recent} g={g} index={index} go={go} open={open}
+                lookAhead={selected?.lookAhead ?? 0} /> : empty}
+            </OpeningDetails.Provider>
           </WarmNeighbours.Provider>
           {!g.remote && g.more && current && index === ids.length - 1 ?
             <Btn label="Load more cars" disabled={g.fetching} onPress={g.loadMore} /> : null}
@@ -482,6 +485,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
               back: close,
               declined: !!listed?.declined_at || (!g.savedOnly && g.tab === "declined"),
               price: detail.target === "price",
+              fromList: detail.step === 0,
               saved: g.savedCars,
               reload: g.reload,
               go: (id) => {

@@ -6,7 +6,7 @@ Issue #1379; implementation in PR #1380. Give Cover only. Owner Trust Reports an
 
 ## Architecture and implementation
 
-On phones, [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) uses the certificate space for a verification message while a dealer types a local amount (#1454). The listing, draft and prepared neighbour cannot unlock a certificate. The current detail or metadata response controls the button, and the download endpoint independently checks eligibility.
+On phones, [CoverCar](../../mobile/src/redesign/give/CoverCar.tsx) presents the certificate control alongside the authorised vehicle when Details opens (#1454). The separate Place cover draft shows a verification message in that space. Neither the listing nor a draft or prepared thumbnail can unlock a certificate. The current detail or metadata response controls the button, and the download endpoint independently checks eligibility.
 
 ```mermaid
 flowchart TD

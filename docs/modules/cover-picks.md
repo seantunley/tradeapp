@@ -8,7 +8,7 @@ If the inspection revision changes, the old detail is invalid. The dealer must r
 
 ## Opening Give cover (#1385)
 
-On a phone, selecting a vehicle starts the detail request while the page opens (#1454). A card with an opening revision and an explicit unseen flag can show the condition and pricing panel for a new offer. The dealer can start typing. Comparing the current revision, mileage, condition, recon and prices prevents carrying an amount onto a changed vehicle. Only a successful matching read can record a view. The Review button stays disabled until the fresh response confirms eligibility.
+On a phone, tapping Details or a photo starts verification without showing a partial vehicle page (#1454). The selected card stays visible during the read. Only Place cover can start a draft from a revisioned card with an explicit unseen flag. A change in revision, mileage, condition, recon or prices discards that amount. Only a successful matching read can record a view. Review stays disabled until the fresh response confirms eligibility.
 
 Waiting supplies the personal picks, saved IDs and visit baseline. Given and Declined can arrive before or after it. A slow or unavailable secondary page no longer postpones the Waiting cards or setup. Only an explicit null picks response opens setup automatically. [PreferenceSetup](../../mobile/src/redesign/give/PreferenceSetup.tsx) bounds the phone photograph by both screen width and height to keep the vehicle in frame. The dealer can still skip, save or reopen My picks.
 
@@ -178,6 +178,14 @@ The Give Cover detail returns `can_download_certificate` from the server using t
 ## Read and display performance (#1444)
 
 The ordinary Waiting list, redo candidates, declined covers and given covers use bounded text pages on string timestamps. The custom ranked path retains its existing ordering. Eligibility and previously declined vehicles are still checked after loading.
+
+## Photos on the whole list (#1459, in review)
+
+The older read of the whole list sends a photo with the first 40 cars and marks the rest `thumbnail_pending`. The selection reads up to 500 candidates without their photos. The trading desk adds photos for the page it shows. The paged list and its first picture are unchanged.
+
+## Reading candidates (#1459, in review)
+
+Ranking, filtering and the membership check read the light copy of each car, which holds every field they use: make, body type, mileage, dates, status and dealership. The photo of a chosen car comes from its full record. The order, the rules and the page contents are unchanged.
 
 ## Ownership service hours (#1449, in review)
 

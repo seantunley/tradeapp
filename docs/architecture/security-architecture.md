@@ -561,6 +561,18 @@ Test: [test_account_guesses.py](../../backend/tests_docstore/test_account_guesse
 
 Reading aggregate queue data requires an administrator. Calendar writes require a recently authenticated security operator whose permissions are confirmed again inside the transaction. The audit records both schedules, revision and reason. The dealer preference permits push alerts only. An alert route grants no additional report access. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Pooled connections and queue photos (#1459, in review)
+
+A pooled connection carries no session state from one request to the next. Request code uses only transaction-scoped settings and locks, so skipping the clean-up query on release leaves nothing behind. An abandoned transaction is rolled back before the connection is reused, and any checkout that can change the session still runs the full clean-up. Tests cover an abandoned transaction and a cancelled query, and search the source for new session-level SQL.
+
+`GET /api/admin/submissions/photos` needs an administrator, takes at most 12 ids and returns only the id and small photo. An imported car's photo link passes [listed_photo](../../backend/core/media_safety.py), the same host list the upload check and the PDFs use, in the queue as well. Give Cover still passes on no link, on the server or in the app. The app clears its photo memory when the sign-in changes.
+
+## List photos and the light copy (#1459, in review)
+
+`GET /api/submissions/photos` needs a dealer account and returns only the ID and small photo of cars in the dealership in view. It counts against the hourly photo budget, takes at most 12 IDs and answers `private, no-store` like the lists. Photos kept in the app's memory go when the sign-in changes.
+
+The light copy adds no new place for personal data outside the car's own row. Sealed fields stay sealed in it, and deleting the car deletes it. It leaves out the supplier reports and the licence disc photo, so a list query no longer touches them.
+
 ## Work in progress (#1444)
 
 New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.

@@ -4,6 +4,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TRADEAPP_OFFER_ACCENT, COVER_OFFER_ACCENT, MY_OFFER_ACCENT, type Submission, resolveSubMmCode, type DealBucket, computeDealBucket } from "@/src/features/submissions/model";
+import { QueuePhoto } from "@/src/features/admin-shell/QueuePhoto";
 import type { useSubmissionsData } from "@/src/features/submissions/hooks/useSubmissionsData";
 import type { useSubmissionRow } from "@/src/features/submissions/hooks/useSubmissionRow";
 
@@ -50,23 +51,23 @@ export function useSubmissionsGridAndDesk(prev: ReturnType<typeof useSubmissions
           ]}
         >
           {/* Front image — 4:3 aspect matches the Give Cover grid. */}
-          <View style={styles.gridImgWrap}>
-            {item.front_photo ? (
-              <Image
-                source={{ uri: item.front_photo }}
-                style={styles.gridImg}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={[styles.gridImg, styles.gridImgEmpty, { backgroundColor: colors.bg }]}>
-                <Ionicons name="car-outline" size={44} color={colors.textDisabled} />
-              </View>
+          <QueuePhoto car={item} style={styles.gridImgWrap}>
+            {(uri) => (
+              <>
+                {uri ? (
+                  <Image source={{ uri }} style={styles.gridImg} resizeMode="cover" />
+                ) : (
+                  <View style={[styles.gridImg, styles.gridImgEmpty, { backgroundColor: colors.bg }]}>
+                    <Ionicons name="car-outline" size={44} color={colors.textDisabled} />
+                  </View>
+                )}
+                {item.reference ? (
+                  <View style={styles.gridRefBadge}>
+                    <Text style={styles.gridRefBadgeText}>{item.reference}</Text>
+                  </View>
+                ) : null}
+              </>
             )}
-            {item.reference ? (
-              <View style={styles.gridRefBadge}>
-                <Text style={styles.gridRefBadgeText}>{item.reference}</Text>
-              </View>
-            ) : null}
             {/* Workflow status badge (PRICED / PENDING / NO OFFER) was
                 already removed Nov 2026. The deal-outcome pill, the
                 SUBJECT TO VIEW ribbon, and the condition rating were
@@ -74,7 +75,7 @@ export function useSubmissionsGridAndDesk(prev: ReturnType<typeof useSubmissions
                 redesign — the filter tile silo above tells the dealer
                 where each submission sits, so these chips on the
                 image overlay were redundant and visually noisy. */}
-          </View>
+          </QueuePhoto>
 
           {/* Text stack — title, meta chips. Vehicle title is split
               into TWO lines everywhere in the app:
@@ -121,7 +122,7 @@ export function useSubmissionsGridAndDesk(prev: ReturnType<typeof useSubmissions
                 list card so dealers see the same grouped TradeAPP / Cover
                 Offer / My Offer panel across both views. */}
             <View style={styles.offersPanel}>
-              {item.status === "priced" && item.price !== null ? (
+              {item.status === "priced" && item.price != null ? (
                 <View style={styles.offersRow}>
                   <View style={[styles.offersDot, { backgroundColor: TRADEAPP_OFFER_ACCENT }]} />
                   <Text style={styles.offersRowLabel}>TradeAPP Offer</Text>

@@ -16,6 +16,7 @@ import { dayMonthYear, km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { Page, PageControls, PageHead, PhoneListPage } from "../Page";
 import { SubmissionAttention } from "../SubmissionAttention";
 import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { listPicture } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { VALUATION_TIP } from "../keyTerms";
 import { phone as p } from "../Phone";
@@ -184,7 +185,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
   const open = (car: Mine) => router.push(`/vehicle/${car.raw.id}` as never);
   const columns: Col<Mine>[] = [
     { key: "car", label: "Vehicle", flex: 3, minWidth: compact ? 252 : 320, sortValue: ({ raw }) => titleOf(raw) || raw.reference, render: ({ raw, needsCheck }) => (
-      <CoverVehicle target="history" photo={photo(raw)} car={raw} plate={raw.license_number} compact={compact}>
+      <CoverVehicle target="history" photo={listPicture(raw)} car={raw} plate={raw.license_number} compact={compact}>
         {needsCheck ? <SubmissionAttention /> : null}
       </CoverVehicle>
     ) },
@@ -208,7 +209,7 @@ function Desktop({ h, g }: { h: History; g: GivenPages | null }) {
           </HistoryControls>
           {layout.layout === "grid" ? (
             <VehicleBlocks key={h.offset} label="My cars" rows={rows} rowKey={r => r.raw.id} empty={empty} testID="history-blocks" renderBlock={r => (
-              <VehicleBlock photo={photo(r.raw)} vehicle={r.raw} fallback={r.raw.reference} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
+              <VehicleBlock photo={listPicture(r.raw)} vehicle={r.raw} fallback={r.raw.reference} description={description(r.raw)} plate={r.raw.license_number} action="Open valuation"
                 titleBadge={<Tag label={r.status} tone={TONE[r.status]} />} onPress={() => open(r)} testID={`history-block-${r.raw.id}`}>
                 <VehicleBlockStats items={[
                   { label: "Top cover", value: rand(r.raw.highest_cover_zar || null) },
@@ -363,7 +364,7 @@ function Phone({ h, g }: { h: History; g: GivenPages | null }) {
     <PhoneListPage key={h.revision} testID="history-page" data={h.shown} rowKey={item => item.raw.id} gap={10}
       header={<>{heading}<MineSearch h={h} /><MineFilters h={h} phone /></>}
       renderRow={({ raw: r, status, needsCheck }) => (
-        <VehicleListCard target="history" photo={photo(r)} car={r} status={{ label: status, tone: TONE[status] }}
+        <VehicleListCard target="history" photo={listPicture(r)} car={r} status={{ label: status, tone: TONE[status] }}
           amount={{ label: "Highest cover", value: rand(r.highest_cover_zar || null) }}
           footer={[submittedTime(r.created_at), valueSource(carValues(r))].filter(Boolean).join(" · ")}
           onPress={() => router.push(`/vehicle/${r.id}` as never)} testID={`history-row-${r.id}`}>

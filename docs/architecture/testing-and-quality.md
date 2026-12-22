@@ -489,9 +489,9 @@ The CI web export (the build that is published to the Cloudflare development web
 
 ## Give Cover on phones (#1454)
 
-[Phone tests](../../mobile/__tests__/nativeDealer.test.tsx) delay the response to verify the identity-only fallback and the new local editor. Check Subject to View against a stored Excellent rating, changed values, lost eligibility, denial and a new revision. No preview may record a view or offer a download. The [database tests](../../backend/tests_docstore/test_cover_opening.py) compare the combined read with ordinary cursors, check account and vehicle access, reject a stale price and verify one audited view across two explicit requests.
+[Phone tests](../../mobile/__tests__/nativeDealer.test.tsx) delay Details on current cards, older cards and existing offers. The list image stays mounted and there is no visible detail preview, draft or certificate control until the matching response. Test Cancel, Escape, refusal, an account switch and the pager. Check that the separate Place cover shortcut still preserves an amount only on matching data. [Database tests](../../backend/tests_docstore/test_cover_opening.py) cover access, a stale price and idempotent view recording.
 
-For a browser comparison, export both builds and use the same synthetic vehicles, 390 by 844 viewport and 320 ms delay in the detail handler. Measure pointer release to request start, editable amount field and verified panel separately. Check title movement without focus, then type during the delay and confirm that the same input keeps its value. Count detail requests and explicit views. Benchmark the API separately with and without injected database latency.
+Compare web exports with the same synthetic cars, a 390 by 844 viewport and a 320 ms delay in the detail handler. Sample every animation frame from pointer release. Count frames with a visible detail photo before the gallery page, certificate, cover panel and action bar are all mounted. Exclude the list image and hidden neighbour. Record full-page latency, compressed bytes, detail reads and explicit views separately. Repeat with a slow response and cancel before it arrives.
 
 ## Give cover picker (#1159, in review)
 
@@ -555,6 +555,10 @@ Inspection startup regression checks (#1352): `origin.test.mjs` asserts the same
 ## Startup and request performance (#1444)
 
 The shared reader test checks checkout count, projections, filters and a subsequent deactivation. The web startup test runs the export step twice to detect duplicate links. Compare cold browser timings separately from warm API timings and use identical logo assets for PDF comparisons.
+
+`test_session_reset` fails when code outside its list changes a session setting, takes a session lock or listens on a connection (#1459, in review). Use `SET LOCAL` and transaction locks, or take the connection with `pool.acquire()` and add the reason to the list. `test_query_indexes` checks that a look-up on an indexed field sends no containment test. `test_pushdown` compares every filter shape with a full scan, with and without indexes. Measure look-ups on wide rows and on a table of about 1,000 cars, because the planner changes its choice with table size.
+
+`test_light_copy` compares the light copy with the record after every kind of write, plain SQL included. It runs the same filters, sorts and projections with and without the copy and expects identical results, and checks that a restricted server refuses a database without it (#1459, in review). When a new large field joins the car record, add it to `docstore.LIGHT` under a new column name.
 
 ID page fixtures include dealership exclusions, repeated IDs, arrays, missing IDs and a NUL-bearing string. The date test places an array beyond the normal page boundary. The phone test checks a partial release at 100 ms and the separate one-second deadline after switching dealership.
 

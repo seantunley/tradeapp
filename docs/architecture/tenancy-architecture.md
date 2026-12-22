@@ -307,6 +307,16 @@ The admin dealer and staff lists apply the 200 and 500 row bounds to the ordered
 
 The shared reader derives the home dealership ID from the current user row on each request. It retains no cross-request tenant state. Existing acting-dealer checks still apply.
 
+## Photos read after the access check (#1459, in review)
+
+The whole Give Cover list chooses its cars first, with the same visibility, decline and feed rules as before, and reads photos afterwards for the first 40 rows it is about to send. The photo read takes its ids from those rows only, never from the request. Look-ups that use a field index change how PostgreSQL finds a row, not which rows match: the dealership and role conditions stay in the same statement, and Python checks each row again.
+
+## Photos for a dealer's own list (#1459, in review)
+
+`GET /api/submissions/photos` takes car IDs from the request, so it applies the dealership scope itself. The scope and the IDs are one condition in one statement. Another dealership's car, a car that does not exist and a car from the caller's previous dealership all give the same answer: nothing. Administrators and regional managers are refused, because they have their own reads.
+
+The light copy of a car holds the same dealership, dealer and status fields as the full record, in the same row, and changes in the same write. A visibility rule therefore gives the same answer on either.
+
 ## Sign-in and session restore (#1444)
 
 Regional users may exchange a refresh proof and manage their own devices. The selected dealership confers no authority over a colleague’s sessions. Ownership is rechecked under lock before revocation.

@@ -174,3 +174,32 @@ def test_report_disconnect_stops_database_work(monkeypatch):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
     run(monkeypatch, scenario)
+
+
+def test_a_report_that_finishes_as_the_request_body_arrives_is_sent(monkeypatch):
+    """The HTTP middleware can absorb a cancel while it hands over the request's empty body. The report was then ready,
+    but its answer waited for the client to hang up (#1459)."""
+    import asyncio
+    from types import SimpleNamespace
+    from routes import regional_managers as routes
+
+    async def scenario():
+        async def receive():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                if receive.calls:
+                    raise
+                receive.calls = 1
+            return {"type": "http.request", "body": b"", "more_body": False}
+        receive.calls = 0
+
+        async def report(*args):
+            await asyncio.sleep(0)
+            return {"active_users": 1}
+
+        monkeypatch.setattr(routes, "performance_report", report)
+        now = datetime.now(timezone.utc)
+        waiting = routes._connected_report(SimpleNamespace(receive=receive), {}, timedelta(days=30), now)
+        assert await asyncio.wait_for(waiting, 2) == {"active_users": 1}
+    asyncio.run(scenario())
