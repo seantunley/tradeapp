@@ -1088,6 +1088,12 @@ GET /api/operations/ownership returns the current calendar, revision and queue m
 
 A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
 
+## Verification recovery and monitoring (#1470)
+
+The existing `POST /api/client-errors` endpoint accepts a strict second payload. It requires exactly `kind` set to `verification`, a `surface` of `login`, `forgot_password`, `access_request` or `onboarding`, and an `event` of `load`, `widget`, `timeout`, `retry`, `manual`, `exhausted` or `recovered`. Unknown fields or values return 422. Admission limits return 429. A 202 response acknowledges a diagnostic counter only. A report cannot authorise a form, create a session or increment a server verification outcome.
+
+The administrator's `GET /api/operations/security/wall` includes `current.verification` on live local and full snapshots. It carries a start time and per-form counts. Replay and analytics-only responses omit this live reading.
+
 ## Revision history
 
 | Date | Version | Change |

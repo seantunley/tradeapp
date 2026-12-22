@@ -233,6 +233,14 @@ Replay uses time-ordered indexes for cases, accounts, overlapping events and eve
 
 The [security wall](../../mobile/src/features/operations/securityWall/SecuritySurface.tsx) updates stale status at the automatic or manual freshness deadline and checks again when a background tab returns. Incident evidence, replay and acknowledgement keep their existing inputs. Validate both a suspended tab and a newly received reading.
 
+## Verification recovery and monitoring (#1470)
+
+Select Turnstile on the live desktop wall. Amber indicates recorded browser failures or server refusals. Red indicates a server verification outage or missing configuration on a required check. Zero activity is distinct from a missing reading. A failure count represents attempts, so several failures may belong to one visitor. The last failure time helps correlate reports with service incidents.
+
+Browser rows separate script loads, challenge errors, timeouts, automatic retries, manual retries, exhausted retries and successful recovery. Server rows separate passes, missing or invalid responses, provider rejection, action or hostname mismatch and service unavailability. Public valuation has a server integration only in this repository. The browser reports are untrusted and can be lost offline or under rate limits.
+
+The window covers at most fifteen minutes since the responding API process started. It is neither a cross-replica total nor historical evidence for the 24-hour replay. Use the same local refresh as the other controls. Do not treat an absent signal as proof a dealer did not encounter a problem.
+
 ## Revision history
 
 | Date | Version | Change |

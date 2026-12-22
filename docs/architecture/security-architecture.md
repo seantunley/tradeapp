@@ -577,6 +577,12 @@ The light copy adds no new place for personal data outside the car's own row. Se
 
 New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.
 
+## Verification recovery and monitoring (#1470)
+
+Browser reports are optional and unauthenticated. The receiver validates an allowlisted form and event under the client error rate limits. These counters never feed a block, threat score, authentication decision or automated response. Server outcomes originate only inside the existing verification path. The wall shows counts without addresses, identifiers, provider payloads, tokens or entered values.
+
+The diagnostic store uses a fixed ring of 900 one-second slots per process. Each slot contains counts keyed by a closed set of form names and outcomes. The wall filters expired slots at read time. Restarting the process clears this information. Existing audit and form submission paths remain unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -206,11 +206,71 @@ describe("sign-in security check", () => {
     }
   });
 
-  test("a check that can't load says so in plain words", async () => {
-    await fill();
-    await act(async () => { widgetProps().onError("boom"); });
-    expect(screen.getByTestId("security-check-error").props.children).toMatch(/security check didn't load/);
-    expect(disabled()).toBe(true);
+  test("two bounded retries, then a fresh manual challenge without losing input or replaying sign-in", async () => {
+    jest.useFakeTimers();
+    try {
+      await fill();
+      const first = widgetProps();
+      await act(async () => { first.onError("load"); first.onError("load"); });
+      expect(screen.getByText("Verifying your connection…")).toBeTruthy();
+      expect(disabled()).toBe(true);
+      await act(async () => { jest.advanceTimersByTime(1500); });
+      await act(async () => { first.onVerify("stale"); });
+      expect(disabled()).toBe(true);
+      await act(async () => { widgetProps().onError("widget"); });
+      await act(async () => { jest.advanceTimersByTime(4000); });
+      await act(async () => { widgetProps().onError("timeout"); });
+      expect(screen.getByTestId("security-check-error")).toBeTruthy();
+      const count = mockWidget.mock.calls.length;
+      await act(async () => { jest.advanceTimersByTime(30000); });
+      expect(mockWidget.mock.calls.length).toBe(count);
+      await fireEvent.press(screen.getByText("Retry"));
+      expect(screen.getByTestId("login-email-input").props.value).toBe("dealer@example.com");
+      expect(disabled()).toBe(true);
+      await act(async () => { widgetProps().onVerify("fresh"); });
+      expect(disabled()).toBe(false);
+      expect(mockAuth.login).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); }
+  });
+
+  test("recovery reports only fixed signals without credentials, form data or tokens", async () => {
+    const original = globalThis.fetch;
+    const prior = process.env.EXPO_PUBLIC_BACKEND_URL;
+    const report = jest.fn<any>().mockResolvedValue({ ok: true });
+    globalThis.fetch = report;
+    process.env.EXPO_PUBLIC_BACKEND_URL = "https://example.test";
+    try {
+      await fill();
+      await act(async () => { widgetProps().onError("private"); });
+      await fireEvent.press(screen.getByText("Retry"));
+      await act(async () => { widgetProps().onVerify("sensitive-token"); });
+      const events = report.mock.calls.filter(([url]) => String(url).endsWith("/api/client-errors")).map(([, options]) => {
+        const init = options as RequestInit;
+        expect(init.credentials).toBe("omit");
+        expect(init.referrerPolicy).toBe("no-referrer");
+        return JSON.parse(String(init.body));
+      });
+      expect(events).toEqual(["widget", "manual", "recovered"].map(event => ({ kind: "verification", surface: "login", event })));
+    } finally {
+      globalThis.fetch = original;
+      if (prior === undefined) delete process.env.EXPO_PUBLIC_BACKEND_URL;
+      else process.env.EXPO_PUBLIC_BACKEND_URL = prior;
+    }
+  });
+
+  test("a silent challenge times out but an interactive one can wait for the visitor", async () => {
+    jest.useFakeTimers();
+    try {
+      await fill();
+      await act(async () => { jest.advanceTimersByTime(20000); });
+      expect(screen.getByText("Retry")).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(1500); });
+      await act(async () => { widgetProps().onInteractive(); });
+      await act(async () => { jest.advanceTimersByTime(30000); });
+      expect(screen.queryByText("Retry")).toBeNull();
+      await act(async () => { widgetProps().onVerify("valid"); });
+      expect(disabled()).toBe(false);
+    } finally { jest.useRealTimers(); }
   });
 
   test("the phone app has no check: no widget, and it signs in as before", async () => {

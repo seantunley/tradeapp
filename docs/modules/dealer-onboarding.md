@@ -167,6 +167,12 @@ Accept makes a dealer account, so it needs the administrator's passkey or authen
 
 An optional purchase fragment opens the ordinary application. [DealerOnboarding](../../mobile/src/redesign/onboarding/DealerOnboarding.tsx) clears the fragment and offers to prefill a new draft or enter details manually. The buyer must choose to start. Existing drafts keep their original data. The [draft handler](../../backend/routes/onboarding.py) accepts a one-use grant with start after the usual checks. Only dealership, email and mobile transfer. The email remains unverified and every normal submission and acceptance check still applies. The same application ID and email must reach acceptance for [outside sales](outside-sales.md) to count an approved buyer.
 
+## Verification recovery and monitoring (#1470)
+
+The start screen waits for the saved-draft lookup and a fresh verification response before enabling Start application. Recovery reloads only verification. It preserves purchase prefill, referral details and the current form. No draft request occurs during a retry. Resuming a saved draft and completing intermediate steps requires no background challenge.
+
+The review step mounts a new check before Submit application. Its response is consumed once. If verification fails, the dealer can retry in place without losing uploaded documents or entering information again. In Security NOC, Start application identifies the initial draft check. Access requests includes final submission.
+
 ## Revision history
 
 16 December 2026 — #991. Added optional purchase prefill and attribution after admin acceptance.

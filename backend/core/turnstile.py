@@ -13,6 +13,8 @@ those off and pass as the phone app: this stops browsers and lazy bots, not a de
 from __future__ import annotations
 
 import asyncio
+import time
+from collections import Counter
 import hmac
 import logging
 import os
@@ -39,6 +41,40 @@ ACTION_PUBLIC_VALUATION = "public_valuation"
 ACTION_LOGIN = "login"
 ACTION_ACCESS_REQUEST = "access_request"
 ACTION_FORGOT_PASSWORD = "forgot_password"
+
+# Live wall, scoped to this API process like the other local security controls.
+# Fixed form names and outcomes only. An anonymous signal cannot set a server outcome.
+_FORMS = (ACTION_LOGIN, ACTION_ACCESS_REQUEST, ACTION_FORGOT_PASSWORD, "onboarding", ACTION_PUBLIC_VALUATION)
+_WINDOW = 900
+_buckets: dict[int, Counter] = {}
+_started = int(time.time())
+
+
+def record(surface: str, outcome: str) -> None:
+    if surface not in _FORMS:
+        return
+    now = int(time.time())
+    slot = now % _WINDOW
+    bucket = _buckets.get(slot)
+    if bucket is None or bucket["at"] != now:
+        bucket = _buckets[slot] = Counter(at=now)
+    bucket[surface, outcome] += 1
+
+
+def reading(end: int) -> dict:
+    forms = {form: {} for form in _FORMS}
+    for bucket in _buckets.values():
+        if end - _WINDOW < bucket["at"] <= end:
+            for key, value in bucket.items():
+                if key == "at":
+                    continue
+                form, event = key
+                counts = forms[form]
+                counts[event] = counts.get(event, 0) + value
+                if event in ("load", "timeout", "widget", "rejected", "invalid", "unavailable", "mismatch"):
+                    counts["last"] = max(counts.get("last", 0), bucket["at"])
+    return {"since": max(end - _WINDOW, _started), "forms": forms}
+
 
 TOKEN_HEADER = "x-turnstile-token"
 # Headers only a browser sends on a request it makes: the web app is a browser, the phone app is not.
@@ -68,7 +104,8 @@ async def close() -> None:
         await client.aclose()
 
 
-async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PUBLIC_VALUATION) -> None:
+async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PUBLIC_VALUATION,
+                 *, surface: Optional[str] = None) -> None:
     """Canonical Cloudflare siteverify.
 
     - Fail closed in production (secret set): requires success, matching
@@ -79,6 +116,7 @@ async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PU
     if not TURNSTILE_SECRET:
         if IS_PRODUCTION:  # fail closed: an unconfigured check must not wave everyone through
             logger.error("TURNSTILE_SECRET is not set in production: public form refused")
+            record(surface or expected_action, "unavailable")
             raise HTTPException(503, "This form is temporarily unavailable. Please try again later.")
         logger.warning("Turnstile secret is not set — allowing (development only)")
         return
@@ -90,11 +128,13 @@ async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PU
         logger.info("Turnstile bypass token accepted (CI/test only)")
         return
     if not token or not isinstance(token, str) or len(token) == 0 or len(token) > 2048:
+        record(surface or expected_action, "invalid")
         raise HTTPException(400, "Turnstile challenge missing or invalid")
     if not TURNSTILE_EXPECTED_HOSTNAMES:
         # Refuse to run without an allowlist in production — prevents
         # tokens from arbitrary domains from being accepted.
         logger.error("TURNSTILE_HOSTNAMES is empty — refusing to verify")
+        record(surface or expected_action, "unavailable")
         raise HTTPException(500, "Anti-abuse configuration missing")
     # Outside the API lifespan the caller owns a single short-lived connection.
     shared = _clients.get(asyncio.get_running_loop())
@@ -113,21 +153,26 @@ async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PU
                 raise RuntimeError(f"siteverify http {r.status_code}")
             data = r.json()
         except Exception as e:
-            logger.warning("Turnstile verify network error: %s", e)
+            logger.warning("Turnstile verification unavailable (%s)", type(e).__name__)
+            record(surface or expected_action, "unavailable")
             raise HTTPException(502, "Anti-abuse verification unavailable")
     if not data.get("success"):
-        logger.info("Turnstile rejected: %s", data)
+        logger.info("Turnstile rejected the challenge")
+        record(surface or expected_action, "rejected")
         raise HTTPException(403, "Anti-abuse check failed. Please refresh and retry.")
     # Enforce action — a token minted for a different surface must not be
     # accepted here.
     if data.get("action") and data.get("action") != expected_action:
         logger.info("Turnstile action mismatch: got=%s want=%s", data.get("action"), expected_action)
+        record(surface or expected_action, "mismatch")
         raise HTTPException(403, "Anti-abuse token action mismatch")
     # Enforce hostname allowlist.
     host = (data.get("hostname") or "").lower()
     if host and host not in TURNSTILE_EXPECTED_HOSTNAMES:
         logger.info("Turnstile hostname mismatch: %s not in allowlist", host)
+        record(surface or expected_action, "mismatch")
         raise HTTPException(403, "Anti-abuse token from unexpected host")
+    record(surface or expected_action, "verified")
 
 
 def is_web_request(request: Request) -> bool:
@@ -156,6 +201,7 @@ async def require_for_web(request: Request, action: str) -> None:
         return
     import governance
     try:
-        await verify(request.headers.get(TOKEN_HEADER), governance.request_ip(request) or "unknown", action)
+        surface = "onboarding" if request.url.path == "/api/access-requests/draft" else action
+        await verify(request.headers.get(TOKEN_HEADER), governance.request_ip(request) or "unknown", action, surface=surface)
     except HTTPException as e:
         raise HTTPException(e.status_code, _FRIENDLY.get(e.status_code, _CHECK_FAILED)) from None
