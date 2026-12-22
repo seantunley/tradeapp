@@ -1,0 +1,5 @@
+docs/architecture/integrations-architecture.md	| 2026-12-22 | {version} | The plate is read from the stored licence disc photo itself, and paid for once (#1459). |
+docs/architecture/configuration-register.md	| 2026-12-22 | {version} | Image hosts for disc links, and the https header on the web host (#1459). |
+docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Every workflow action is pinned to a commit; the stored disc photo test (#1459). |
+docs/architecture/deployment-and-release.md	| 2026-12-22 | {version} | The API base image is pinned by digest (#1459). |
+docs/modules/development-recovery.md	| 2026-12-22 | {version} | The rehearsal checks out with a pinned action (#1459). |

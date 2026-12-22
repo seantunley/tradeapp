@@ -405,6 +405,10 @@ Dependabot moves four actions to new major versions: `upload-artifact` 7.0.2, `d
 
 A pull request exercises only part of this. The [documentation workflow](../../.github/workflows/documentation.yml) runs the new `setup-python` and `upload-artifact`. The web build upload, its download by the publish and archive jobs, and the AWS sign-in run only on `main`. After merging a change to these actions, check the jobs listed in [deployment](deployment-and-release.md#actions-used-by-the-deployment-jobs-1442).
 
+Every action in every workflow is now pinned to a commit (#1459, in review). `checkout` 7.0.1, `setup-node` 7.2.0, `setup-uv` 7.6.0, `gitleaks-action` 3.0.0 and `release-please-action` 5.0.4 followed a moving tag before. The pins are the commits those tags pointed to on 22 December 2026, so nothing changed version. A new workflow step should name a commit, with the version in a comment. Release Please runs only on `main`, so check its next run after the merge.
+
+`test_order_plate` reads a real disc barcode from a stored photo, and refuses to let the test download anything. The earlier test replaced the download, which hid that a stored photo is not an address.
+
 ## Advisory fixes for plist and parse5, Pillow held (#1453)
 
 Three advisories published on 22 December 2026 failed both audit gates. Two are fixed by forcing the patched versions through the app's resolutions: `plist` 5.2.2 (from 3.1.1, read and written by `simple-plist` for the native build settings) and `parse5` 8.1.1 (from 7.3.0, used by `jsdom` in the app tests). Both are now ES modules. Node 22.12 and later load them through `require`, so the app now declares `>=22.12.0 <23` as its Node range. A load check, a `simple-plist` write-and-read round trip and the jsdom app tests passed on the new versions.
