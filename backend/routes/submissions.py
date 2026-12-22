@@ -9,11 +9,12 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 import trash
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
+from pydantic import Field
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
@@ -724,6 +725,8 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
         fields = {**_LIST_FIELDS, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}
         if not payload.history:
             fields.update(_LIST_VALUE_FIELDS)
+        if not payload.pictures:
+            fields.pop("thumbnail")
     # Check membership again. Sorting the returned page in memory avoids a second database sort.
     flt = {"$and": [query, {"id": {"$in": ids}}, {"retracted": {"$ne": True}}]}
     rows = await db.submissions.find(flt, {**fields, "_id": 0}).to_list(len(ids)) if ids else []
@@ -746,7 +749,23 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
                         for row in selected]
         else:
             reuse_thumbnails(selected, "front_photo", accept, current["id"])
+    if not (payload.pictures or payload.export):
+        for row in selected:
+            row["thumbnail_pending"] = True
     return {"submissions": selected, "change_version": version, **page}
+
+
+@router.get("/submissions/photos")
+async def my_submission_photos(ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
+                                              Query(min_length=1, max_length=12)],
+                               current: dict = Depends(get_current_user), accept: Optional[str] = Header(None)):
+    """The small photos of a dealership's own cars on screen, for list rows sent without them (#1459)."""
+    if current["role"] != "dealer":
+        raise HTTPException(403, "Only dealers can view these lists")
+    rows = await db.submissions.find({"$and": [await my_submissions_scope(current), {"id": {"$in": ids}}]},
+                                     {"_id": 0, "id": 1, "thumbnail": 1}).to_list(len(ids))
+    reuse_thumbnails(rows, "thumbnail", accept, current["id"])
+    return {"submissions": rows}
 
 
 def _match_search(sub: dict, q: str) -> bool:

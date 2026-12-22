@@ -53,7 +53,7 @@ if MODE not in ("enforce", "observe", "off"):
 
 # Every kind's GET paths, first match wins (a list before a record: /submissions/my is not a car).
 _RULES = tuple((kind, re.compile(rx)) for kind, rx in (
-    ("photos", r"^/api/cover/thumbnails$"),
+    ("photos", r"^/api/(cover/thumbnails|submissions/photos)$"),
     ("photos", r"^/api/submissions/[^/]+/(photos/[^/]+|panel-photos|people/[^/]+/photos/[^/]+)$"),
     ("reports", r"^/api/(submissions/[^/]+/(reports(/[^/]+)?|[a-z-]+\.pdf)|cover/submissions/[^/]+/trust-report\.pdf"
                 r"|kredo/cartrust/pdf/[^/]+|vin-reports/(?!makes$|available$|mine$|request/)[^/]+(/pdf)?)$"),

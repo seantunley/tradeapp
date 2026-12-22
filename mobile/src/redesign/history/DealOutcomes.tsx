@@ -10,7 +10,8 @@ import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
-import { readDealerList } from "../submissions/listThumbnails";
+import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
 import { SUBMISSION_STATUS } from "../carStatus";
 import { heading, TYPE } from "../fonts";
 import { dayMonthYear, km, plateMatches, rand } from "../format";
@@ -24,6 +25,7 @@ import { C, HOME, radius, useDesk } from "../tokens";
 import { Back, Btn, Chip, Chips, Empty, Tag, TextLink } from "../ui";
 import { useScopedLoad } from "../useScopedLoad";
 import { useScopeKey } from "../useScopeKey";
+import { ListPhoto, listPicture, type ListPicture } from "../ListPhoto";
 import { ListSearch, ListToolbar } from "../ListToolbar";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
@@ -33,7 +35,7 @@ import { VehicleListName } from "../VehicleListName";
 
 export type OutcomeRow = {
   id: string; reference?: string; license_number?: string | null; make_name?: string; model_name?: string; derivative_name?: string; year?: number; mileage?: number;
-  price?: number | null; priced_at?: string | null; front_photo?: string | null; sold?: boolean; auto_expired?: boolean;
+  price?: number | null; priced_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean; updated_at?: string | null; sold?: boolean; auto_expired?: boolean;
 };
 export type Bucket = "pending" | "deal_done" | "no_deal";
 type Report = {
@@ -56,10 +58,12 @@ export const outcomeFigure = (row: OutcomeRow) => (row.price != null ? rand(row.
 
 const EXPIRED_NOTE = "Auto-expired: closed with no outcome recorded. Open the car to record what happened.";
 
-function Thumb({ uri, w, h, r }: { uri?: string | null; w: number; h: number; r: number }) {
+function Thumb({ photo, w, h, r }: { photo: ListPicture; w: number; h: number; r: number }) {
   return (
     <View style={{ width: w, height: h, borderRadius: r, backgroundColor: HOME.base, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <NavIcon name="gallery" size={21} color={HOME.hint} />}
+      <ListPhoto photo={photo}>
+        {uri => uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors /> : <NavIcon name="gallery" size={21} color={HOME.hint} />}
+      </ListPhoto>
     </View>
   );
 }
@@ -82,7 +86,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
   const [query, setQuery] = useState("");
   const columns: Col<OutcomeRow>[] = [
     { key: "car", label: "Vehicle", flex: 2.3, minWidth: compact ? 136 : 265, sortValue: titleOf, render: row => (
-      <VehicleRowPreview photo={row.front_photo} vehicle={row} compact={compact} />
+      <VehicleRowPreview photo={listPicture(row)} vehicle={row} compact={compact} />
     ) },
     ...vehicleIdentityColumns<OutcomeRow>(row => row),
     { key: "priced", label: "Recorded", width: 104, sortValue: row => sortDate(row.priced_at), render: row => dayMonthYear(row.priced_at) },
@@ -105,7 +109,7 @@ function DesktopVehicles({ rows, bucket, open, empty, filters }: {
       </ListToolbar>
       {layout.layout === "grid" ? (
         <VehicleBlocks label="Deal outcomes" rows={shown} rowKey={row => row.id} empty={noRows} testID="outcomes-blocks" renderBlock={row => (
-          <VehicleBlock photo={row.front_photo} vehicle={row} fallback={row.reference ?? undefined} description={row.reference ?? ""} plate={row.license_number} action="Open valuation"
+          <VehicleBlock photo={listPicture(row)} vehicle={row} fallback={row.reference ?? undefined} description={row.reference ?? ""} plate={row.license_number} action="Open valuation"
             titleBadge={<OutcomeTag row={row} bucket={bucket} />} onPress={() => open(row)} testID={`outcomes-block-${row.id}`}>
             <VehicleBlockStats items={[
               { label: "Recorded value", value: outcomeFigure(row) },
@@ -164,7 +168,7 @@ function Screen() {
   const [seen, setSeen] = useState(asked);
   if (asked !== seen) { setSeen(asked); if (isBucket(asked)) setBucket(asked); }
   const { data: r, error, reload } = useScopedLoad<Report>((signal, visit) =>
-    readDealerList("/api/stats/deal-outcomes/list" + (visit ? "" : "?snapshot=1"), "front_photo", signal),
+    apiFetch("/api/stats/deal-outcomes/list?pictures=0" + (visit ? "" : "&snapshot=1"), { signal, generation: authGeneration() }),
   { watch: true, channel: "dealer_version", clearOnDenied: true, versionOf: report => report.change_version });
 
   const rows = r?.[bucket] ?? [];
@@ -233,7 +237,7 @@ function Screen() {
           style={({ pressed }) => pressed && { opacity: 0.85 }}>
           <PhoneCard>
             <View style={p.row}>
-              <Thumb uri={x.front_photo} w={80} h={62} r={radius.thumbLg} />
+              <Thumb photo={listPicture(x)} w={80} h={62} r={radius.thumbLg} />
               <View style={p.grow}>
                 <VehicleListName vehicle={x} small />
                 <Text style={p.meta}>{[x.reference, x.mileage != null ? km(x.mileage) : null].filter(Boolean).join(" · ")}</Text>

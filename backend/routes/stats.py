@@ -162,7 +162,7 @@ async def deal_outcomes_stats(current: dict = Depends(get_current_user)):
 
 @router.get("/stats/deal-outcomes/list")
 async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot: bool = False,
-                             accept: str | None = Header(None)):
+                             pictures: bool = True, accept: str | None = Header(None)):
     """Full deal-outcomes report — the list of dealership submissions
     (last 90 days) that have a TradeAPP offer recorded, grouped by
     outcome bucket. Powers the "Deal Outcomes" report screen.
@@ -172,6 +172,9 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
       • Only submissions with `status != 'pending'` (dealer must have
         seen an offer before we can ask if they did the deal).
       • Only submissions priced within the last 90 days.
+
+    `pictures=0`: rows come without their photo and say `thumbnail_pending`; the app asks for the ones on
+    screen (/submissions/photos, #1459).
 
     Returns three lists + counts + percentages. Pending submissions do
     NOT count toward the deal-done / no-deal percentage split.
@@ -226,6 +229,9 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
         "dealer_offer_zar": 1,
         "submitted_by_name": 1,
     }
+    if not pictures:
+        projection.pop("thumbnail")
+        projection["updated_at"] = 1  # tells the app when a photo it kept may have changed
     pending_list, done_list, nod_list = [], [], []
     async for s in db.submissions.find(query, projection):
         deal = s.get("deal") or {}
@@ -255,6 +261,8 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
             "auto_expired": deal.get("auto_expired") is True,
             "expired_at": deal.get("expired_at"),
         }
+        if not pictures:
+            row.update(thumbnail_pending=True, updated_at=s.get("updated_at"))
         if done_val is True:
             done_list.append(row)
         elif done_val is False:

@@ -22,6 +22,7 @@ class VehiclePage(BaseModel):
     sort: Literal["submitted", "car", "ref", "plate", "km", "status", "top", "val", "covers", "source", "feed"] = "submitted"
     direction: Literal[1, -1] = -1
     export: bool = False
+    pictures: bool = True  # False: rows say `thumbnail_pending`; the app asks for the photos on screen (#1459)
 
     @field_validator("q")
     @classmethod

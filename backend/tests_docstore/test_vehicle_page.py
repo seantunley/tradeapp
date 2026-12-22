@@ -84,3 +84,65 @@ def test_manager_scope_and_export(monkeypatch):
         assert outside.status_code == 403
 
     with_group(monkeypatch, scenario)
+
+
+def test_rows_come_first_and_the_photos_on_screen_after(monkeypatch):
+    """My Valuations, History and Deal outcomes ask for rows without photos, then for the photos on screen (#1459).
+    An app from before this gets them in the list as it always did."""
+    import docstore
+    from test_dealer_groups import acting, with_group
+
+    async def scenario(api, tokens, db, group):
+        photo = "data:image/jpeg;base64," + "QUJD" * 5000
+        await db.submissions.update_many({}, {"$set": {"thumbnail": photo, "status": "priced", "price": 5, "priced_at": RECENT,
+                                                       "updated_at": RECENT}})
+        reads, find = [], docstore.Collection.find
+
+        def spy(self, flt=None, projection=None, *a, **k):
+            if self.name == "submissions":
+                reads.append("thumbnail" in (projection or {"thumbnail": 1}))
+            return find(self, flt, projection, *a, **k)
+        monkeypatch.setattr(docstore.Collection, "find", spy)
+        outcomes = "/api/stats/deal-outcomes/list?snapshot=1"
+        mine = acting(tokens["a"], "DA")
+
+        async def lists(**extra):
+            for history in (False, True):
+                r = await api.post("/api/vehicle-page", headers=mine, json={"history": history, **extra})
+                assert r.status_code == 200, r.text[:300]
+                yield r.json()["submissions"]
+            query = "" if extra.get("pictures", True) else "&pictures=0"
+            yield (await api.get(outcomes + query, headers=mine)).json()["pending"]
+
+        async for rows in lists():
+            assert [(r["id"], r["front_photo"]) for r in rows] == [("sub-a", photo)] and "thumbnail_pending" not in rows[0]
+        reads.clear()
+        async for rows in lists(pictures=False):
+            assert [(r["id"], r["front_photo"], r["thumbnail_pending"], r["updated_at"]) for r in rows] == [
+                ("sub-a", None, True, RECENT)]
+        assert reads and not any(reads)  # the photos never left the database
+
+        url = "/api/submissions/photos?ids=sub-a&ids=sub-b&ids=sub-c&ids=gone"
+
+        async def photos(headers):
+            r = await api.get(url, headers=headers)
+            assert r.status_code == 200, r.text[:300]
+            assert all(set(row) == {"id", "thumbnail"} and row["thumbnail"] == photo for row in r.json()["submissions"])
+            return sorted(row["id"] for row in r.json()["submissions"])
+
+        assert await photos(mine) == ["sub-a"]                          # the dealership in view, never the whole group
+        assert await photos(acting(tokens["a"], "all")) == ["sub-a", "sub-b"]
+        assert await photos(auth(tokens["b"])) == ["sub-b"]
+        assert (await api.get(url, headers=acting(tokens["a"], "DC"))).status_code == 403
+        too_many = "/api/submissions/photos?" + "&".join(["ids=x"] * 13)
+        refused = [(await api.get(u, headers=h)).status_code for u, h in (
+            (url, None), (url, auth(tokens["admin"])), (too_many, mine), ("/api/submissions/photos", mine))]
+        assert refused == [401, 403, 422, 422]
+
+        # The same key as in a list: a photo the app still has is not sent again.
+        first = await api.get(url, headers={**mine, "Accept": "application/json; thumbs=v1"})
+        key = first.json()["submissions"][0]["thumbnail_key"]
+        again = await api.get(url, headers={**mine, "Accept": "application/json; thumbs=v1." + key})
+        assert again.json()["submissions"] == [{"id": "sub-a", "thumbnail": None, "thumbnail_key": key}]
+
+    with_group(monkeypatch, scenario)
