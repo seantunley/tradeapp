@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from services.kredo_client import KredoAPIError
 
 from core.config import logger
+from core.vin import VIN_RE, typed_vin
 
 
 VENDOR_DOWN = "This vehicle information couldn't be fetched just now. Try again in a moment."
@@ -104,19 +105,35 @@ def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
     return None
 
 
-_NO_PLATE: dict[str, None] = {}  # digests of photos read without finding a plate, newest last: never paid for twice
+class OtherCarsDisc(Exception):
+    """The licence disc on the stored photo is another car's, so its plate is too."""
+
+
+def _other_cars(disc_vin, vin: str) -> bool:
+    """Whether a disc is certainly not this car's: it gives a whole VIN, and another one. A disc whose VIN couldn't be
+    read says nothing. One differing character counts: the next car in a fleet differs by no more than a misread does."""
+    disc = typed_vin(disc_vin)
+    return bool(VIN_RE.match(disc)) and disc != typed_vin(vin)
+
+
+# Digests of photos that gave no plate, newest last, so they are never paid for twice: None when none was found, or
+# the VIN on the disc when it is another car's.
+_NO_PLATE: dict[str, Optional[str]] = {}
 _NO_PLATE_MAX = 500
 
 
-def _no_plate(digest: str) -> None:
-    _NO_PLATE[digest] = None
+def _no_plate(digest: str, disc_vin: Optional[str] = None) -> None:
+    _NO_PLATE[digest] = disc_vin
     if len(_NO_PLATE) > _NO_PLATE_MAX:
         del _NO_PLATE[next(iter(_NO_PLATE))]
 
 
-async def _ocr_plate_from_disk_photo(photo: str) -> Optional[str]:
+async def _ocr_plate_from_disk_photo(photo: str, vin: str) -> Optional[str]:
     """The number plate read off a stored licence disc photo, or None. The ownership order's last resort, when the car
-    has a photo but no barcode text and no plate field. Never raises: the caller decides what to do without a plate.
+    has a photo but no barcode text and no plate field. The caller decides what to do without a plate.
+
+    Raises only OtherCarsDisc: the disc was read and its VIN is not `vin`, the car's own. The plate would then pair two
+    cars on one paid order (#1459).
 
     `photo` is the value as stored: the image itself (a data URL, or bare base64 from older clients). A link is fetched
     only from our own image hosts (core.media_safety). The scanner's decoder does the reading: the barcode first, then
@@ -139,7 +156,12 @@ async def _ocr_plate_from_disk_photo(photo: str) -> Optional[str]:
 
     digest = hashlib.sha256(photo.encode()).hexdigest()
     if digest in _NO_PLATE:
-        return None
+        disc_vin = _NO_PLATE[digest]
+        if disc_vin is None:
+            return None
+        if _other_cars(disc_vin, vin):
+            raise OtherCarsDisc
+        # The car's VIN was corrected to the disc's since: its plate counts now, so the photo is read again.
     from core.licence_disc_parser import LicenseDiskDecodeRequest
     from routes import licence_disc
     try:
@@ -158,6 +180,9 @@ async def _ocr_plate_from_disk_photo(photo: str) -> Optional[str]:
     # The plate only (#656): `licenseNumber` ("Licence no.") on both the barcode and the photo path. Never
     # `registration` / `registerNumber`: that is the vehicle register number, printed on the disc beside the plate.
     parsed = (result or {}).get("parsed") or {}
+    if _other_cars(parsed.get("vin"), vin):
+        _no_plate(digest, typed_vin(parsed.get("vin")))
+        raise OtherCarsDisc
     plate = _read_plate(
         parsed.get("licenseNumber") or parsed.get("licenceNo") or parsed.get("license_no") or parsed.get("plate"),
         parsed.get("registerNumber") or parsed.get("registration"),

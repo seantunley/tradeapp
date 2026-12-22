@@ -69,8 +69,8 @@ def _no_fetch(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
 
 
-def _reread(photo):
-    return asyncio.run(ks._ocr_plate_from_disk_photo(photo))
+def _reread(photo, vin=VIN):
+    return asyncio.run(ks._ocr_plate_from_disk_photo(photo, vin))
 
 
 PLATE = {"parsed": {"licenseNumber": "DWAGAGP", "registerNumber": "HNL275K", "registration": "HNL275K"}}
@@ -166,7 +166,7 @@ def test_the_order_sends_the_plate_and_refuses_without_one(monkeypatch):
             sent.append(kw["registration_number"])
             return {"client_guid": f"g-{len(sent)}"}
 
-    async def no_plate(_photo):
+    async def no_plate(_photo, _vin):
         return None
     monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
     monkeypatch.setattr(cartrust, "_ocr_plate_from_disk_photo", no_plate)
@@ -184,3 +184,54 @@ def test_the_order_sends_the_plate_and_refuses_without_one(monkeypatch):
     codes = run(monkeypatch, scenario)
     assert codes == [200, 200, 400]
     assert sent == ["DWAGAGP", "DWAGAGP"]  # the register-only car never reached the supplier
+
+
+OTHER_VIN = "WVWZZZ1KZAW000001"
+
+
+def test_a_disc_of_another_car_gives_no_plate_and_is_paid_for_once(monkeypatch):
+    """PR 1464 review: the VIN the decoder read beside the plate was thrown away."""
+    import pytest
+    _no_fetch(monkeypatch)
+    other = {"parsed": {**PLATE["parsed"], "vin": OTHER_VIN}}
+    given = _decoder(monkeypatch, [other, other, {"parsed": {**PLATE["parsed"], "vin": " aavzzz awzku063361 "}},
+                                   {"parsed": {**PLATE["parsed"], "vin": "AAVZZZAW"}}])
+    for _ in range(2):
+        with pytest.raises(ks.OtherCarsDisc):
+            _reread(_photo(b"other"))
+    assert len(given) == 1
+    assert _reread(_photo(b"other"), OTHER_VIN) == "DWAGAGP"  # the car's VIN was corrected to the disc's
+    assert _reread(_photo(b"own")) == "DWAGAGP"               # the same VIN, however it is written
+    assert _reread(_photo(b"part of a VIN")) == "DWAGAGP"     # no verdict
+
+
+def test_the_order_checks_the_discs_vin_before_it_saves_a_plate_or_calls_the_supplier(monkeypatch):
+    """PR 1464 review, through the order endpoint: the disc's VIN is this car's, another car's, or not read."""
+    from test_api_core import auth, run
+
+    from routes import cartrust
+    sent = []
+
+    class Kredo:
+        async def order_cartrust_pdf(self, **kw):
+            sent.append((kw["vin"], kw["registration_number"]))
+            return {"client_guid": f"g-{len(sent)}"}
+    monkeypatch.setattr(cartrust, "get_kredo_client", lambda: Kredo())
+    discs = {"own": VIN, "other": OTHER_VIN, "unread": None}
+    given = _decoder(monkeypatch, [{"parsed": {"licenseNumber": f"CA{n}", "vin": v}} for n, v in enumerate(discs.values())])
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_many([
+            {"id": name, "dealership_id": "DB", "dealer_id": "ub", "status": "priced", "vin": VIN, "license_plate": "HNL275K",
+             "license_disk_photo": _photo(name.encode())} for name in discs])
+        answers = [await api.post("/api/kredo/cartrust/order", headers=auth(tokens["b"]), json={"submission_id": name})
+                   for name in (*discs, "other")]
+        rows = {r["id"]: r for r in await db.submissions.find({}, {"_id": 0}).to_list(None)}
+        return answers, rows
+
+    answers, rows = run(monkeypatch, scenario)
+    assert [a.status_code for a in answers] == [200, 400, 200, 400] and len(given) == 3  # the second try costs nothing
+    assert answers[1].json()["detail"] == answers[3].json()["detail"] == cartrust.OTHER_CARS_DISC
+    assert sent == [(VIN, "CA0"), (VIN, "CA2")]
+    assert {name: rows[name]["license_plate"] for name in discs} == {"own": "CA0", "other": "HNL275K", "unread": "CA2"}
+    assert not (rows["other"].get("reports") or {}).get("kredo_cartrust")  # nothing pending: it can be ordered later

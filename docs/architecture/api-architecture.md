@@ -947,7 +947,7 @@ The check is made for the dealership the car is for: the app sends `X-Dealership
 
 ## An ownership order without a plate (#1459, in review)
 
-`POST /api/kredo/cartrust/order` keeps its request, response and errors. When the car has no plate and no readable barcode text, the order reads its stored licence disc photo after claiming the order, so two requests cannot both read it. A plate found is saved on the car and sent. Without one the answer is still 400, asking for a new scan, and the supplier is not called. The log names the car and never the plate.
+`POST /api/kredo/cartrust/order` keeps its request, response and errors. When the car has no plate and no readable barcode text, the order reads its stored licence disc photo after claiming the order, so two requests cannot both read it. A plate found is saved on the car and sent, unless the disc carries another whole VIN than the car's. Then the answer is 400 asking for the car's own disc, the saved plate stays as it was and the supplier is not called. The automatic re-order takes the same path and ends as failed, for staff. A disc whose VIN could not be read in full gives no verdict, so its plate is used. Without a plate the answer is still 400, asking for a new scan, and the supplier is not called. The log names the car and never the plate.
 
 ## Reading API latency (#1255)
 

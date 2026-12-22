@@ -253,7 +253,7 @@ Each owner edition reads its media descriptors, submitter and dealership togethe
 
 ## Orders whose plate comes from the disc photo (#1459, in review)
 
-Reading the plate from the stored disc photo adds no charge for the dealer. The report is charged on delivery, as in the table above. An order that finds no plate is refused before the supplier is called, so neither side pays for a report. TradeAPP can pay for one text read of the photo. A photo that gave no plate is not read again while the same API process runs.
+Reading the plate from the stored disc photo adds no charge for the dealer. The report is charged on delivery, as in the table above. An order that finds no plate, or a disc with another car's VIN, is refused before the supplier is called, so neither side pays for a report. TradeAPP can pay for one text read of the photo. A photo that gave no plate is not read again while the same API process runs.
 
 ## Ownership service hours (#1449, in review)
 

@@ -407,7 +407,7 @@ A pull request exercises only part of this. The [documentation workflow](../../.
 
 Every action in every workflow is now pinned to a commit (#1459, in review). `checkout` 7.0.1, `setup-node` 7.2.0, `setup-uv` 7.6.0, `gitleaks-action` 3.0.0 and `release-please-action` 5.0.4 followed a moving tag before. The pins are the commits those tags pointed to on 22 December 2026, so nothing changed version. A new workflow step should name a commit, with the version in a comment. Release Please runs only on `main`, so check its next run after the merge.
 
-`test_order_plate` reads a real disc barcode from a stored photo, and refuses to let the test download anything. The earlier test replaced the download, which hid that a stored photo is not an address.
+`test_order_plate` reads a real disc barcode from a stored photo, and refuses to let the test download anything. The earlier test replaced the download, which hid that a stored photo is not an address. It also orders through the endpoint with the disc's VIN matching, differing and unread.
 
 ## Advisory fixes for plist and parse5, Pillow held (#1453)
 
