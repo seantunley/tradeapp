@@ -262,7 +262,7 @@ def test_a_pdf_is_built_from_the_same_inputs_after_the_move(monkeypatch):
 
     before, after, rebuilt, shown = run(monkeypatch, scenario)
     assert "photos" not in after
-    skip = ("tyre_estimate", "thumbnail")  # re-stamped; and the move gave the record its missing list thumbnail
+    skip = ("tyre_estimate", "thumbnail", "thumbnail_rev")  # re-stamped; and the move made the missing list thumbnail
     assert {k: v for k, v in rebuilt.items() if k not in skip} == {k: v for k, v in before.items() if k not in skip}
     assert after["thumbnail"].startswith("data:image/jpeg")
     assert "tyre_estimate" in shown and "ad_blurb" not in shown  # current stays current; stale stays hidden

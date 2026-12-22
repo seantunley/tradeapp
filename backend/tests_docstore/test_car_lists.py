@@ -37,7 +37,7 @@ def test_list_rows_carry_what_the_screens_show_and_nothing_heavy(monkeypatch):
             "detail": (await api.get("/api/submissions/sub-b?light=1", headers=b)).json()["submission"],
             "history": (await api.get("/api/history", headers=b)).json()["submissions"],
             "admin history": (await api.get("/api/history", headers=admin)).json()["submissions"],
-            "admin": (await api.get("/api/admin/submissions", headers=admin)).json()["submissions"],
+            "admin": (await api.get("/api/admin/submissions?limit=40", headers=admin)).json()["submissions"],
         }
 
     out = run(monkeypatch, scenario)

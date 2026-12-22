@@ -140,7 +140,7 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
                 raise HTTPException(429, SMS_EXHAUSTED)
             if access.get("next", "") > stamp.isoformat():
                 raise HTTPException(429, "Please wait a minute before requesting another code.")
-            await sales.quota([("sms/" + person["mobile"], 9), ("sms-ip/" + governance.request_ip(request), 40),
+            await sales.quota([("sms/" + person["mobile"], 9), ("sms-ip/" + governance.request_limit_ip(request), 40),
                                ("sms-seller/" + row["tenant"], 100), ("sms-global", 1000)])
             code = f"{secrets.randbelow(1_000_000):06d}"
             access.update(count=access.get("count", 0) + 1, flow=flow,

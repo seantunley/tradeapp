@@ -72,6 +72,13 @@ def test_each_dropdown_step_and_what_an_admin_hides(monkeypatch):
         shown = (await api.get("/api/admin/makes-catalogue", headers=admin)).json()
         assert [(m["name"], [x["name"] for x in m["models"]]) for m in shown["makes"]] == [
             ("Saab", ["9-3"]), ("Volkswagen", ["GOLF", "POLO"])]
+        # How many cars dealers loaded of each: the counts were always 0, and read every car's whole record (#1459).
+        car = {"dealership_id": "DA", "make_name": "Volkswagen"}
+        await db.submissions.insert_many([{**car, "id": f"m{i}", **more} for i, more in enumerate(
+            [{"model_name": "GOLF"}, {"model_name": "GOLF"}, {"model_name": "POLO"}, {}, {"make_name": None}])])
+        shown = (await api.get("/api/admin/makes-catalogue", headers=admin)).json()
+        assert [(m["name"], m["submission_count"], [x["submission_count"] for x in m["models"]]) for m in shown["makes"]] == [
+            ("Saab", 0, [0]), ("Volkswagen", 4, [2, 1])]
         hidden = (await api.patch("/api/admin/makes-catalogue", headers=admin, json={
             "disabled_makes": ["Saab", "Gone"], "disabled_models": {"Volkswagen": ["POLO", "Gone"], "Gone": ["X"]}})).json()
         assert hidden["disabled_makes"] == ["Saab"] and hidden["disabled_models"] == {"Volkswagen": ["POLO"]}

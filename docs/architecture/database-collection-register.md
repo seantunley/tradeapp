@@ -45,6 +45,7 @@ Additional names observed in index/writer code: stock_items, cover_declines, cou
 | Trigger `docstore_raw_only` | One on each collection table, enabled ALWAYS; calls the function above |
 | Query indexes, named `<table>__s_<field>` and `<table>__o_<field>` | Two on each field listed in [query_indexes.py](../../backend/query_indexes.py), built in the background after start-up, for sorting, date ranges and long lists of values. The newest is `submission_id` on `cover_offers`, which every car list uses to read its cars' covers (#933). The owner job compares each with the code before recording it as prepared (#1103): `_e_<name>` objects on `_expected_<n>` table copies exist only inside its rolled-back transaction |
 | `cover_offers__agent_history` and `cover_offers__agent_legacy` (#856, 14 December 2026) | Agent page order and a partial index of unusual sort values. Car lookup uses the existing unique string ID expression on `submissions`. No new collection or retention rule. |
+| Column `submissions.light` and its indexes `submissions__l_...` and `submissions__light` (#1459, in review) | A generated copy of `doc` without its 16 large fields, for lists, counts and look-ups. Nothing writes to it. The indexes on `doc` stay for older builds until a later release removes them |
 | Comment on each `raw_only` column, `backfilled <trigger> <function>` | Says the table's flags are complete, so reads may use them. Missing on a table that refuses the start-up job, such as `audit_events` with old rows; reads of it check the full text (#937) |
 
 The rule itself is in [database architecture](database-architecture.md).
@@ -108,6 +109,8 @@ The [query index builder](../../backend/query_indexes.py) adds a valuation date 
 ## Notification records (#866, stage 1)
 
 `stock_items` is prepared at start-up in TX_COLLECTIONS since #1117's review: the stock routes and the vehicle edit write it inside transactions that hold the car's lock. It was already in the start-up allowlist, so the set of tables did not change.
+
+`outvin_vin_cache` and `partner_api_rate` are prepared at start-up in TX_COLLECTIONS too (#1459, in review): a partner lookup reads the first and writes its claim to the second inside one short transaction that holds the VIN's lock. Both were already in the start-up allowlist, so the set of tables did not change.
 
 `notification_settings` and `notification_deliveries` are prepared at start-up (TX_COLLECTIONS) and belong with "Notifications and scan". Besides its one settings row, `notification_settings` keeps one small row per notification template an admin has edited (`template:<event>:<channel>`, #1130), read by id only. Their contracts are in [database architecture](database-architecture.md) and [notifications](notifications-architecture.md).
 
@@ -189,6 +192,8 @@ Every collection in this register is written only with the audit hook installed,
 
 `submissions.thumbnail`: the Front Quarter photo when there is one (#1275), then Front and the rest in the app's photo order. `migrations` gains the row `list-photo-front-quarter`, a checkpoint: `after` (the last car scanned), `failed` (car IDs to retry, normally empty), `cars` (cars changed so far) and `done_at` once none is left failing (#1277 review).
 
+`submissions.thumbnail_rev` (#1459, in review): 12 characters of the SHA-256 of a list photo that replaced an earlier one, written with it by `photo_store._new_list_photo` in the photo move and in the front-quarter run. Those leave `updated_at` alone, so this is how an app that kept the old photo learns of the new one. A car whose list photo is still its first has no such field. It is in the light copy, is no input of an AI result and gets no line in the deal log. No table, index or schema shape changes.
+
 ## Reading submissions and pending notices (#1302)
 
 The submissions list reads smaller sorted batches for views that include thumbnails. The notification worker applies cursor limits for due work and for the next pending time. Both changes preserve stored keys, retention and indexes. A filtered page can still need more than one batch.
@@ -211,7 +216,7 @@ The submissions, users and cover_offers collections share page-scoped projection
 
 A standard photo lookup projects the submission access fields and the six shareable positions of its media manifest together by submission ID. The lookup leaves the original objects and manifest format unchanged.
 
-Submission ID pages reuse the existing document GIN and primary key indexes. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
+Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs uses the ID index on the light copy of `submissions`. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. The light copy and its indexes need the owner job first. No collection, retention rule or stored field changed.
 
 ## Sign-in and session restore (#1444)
 

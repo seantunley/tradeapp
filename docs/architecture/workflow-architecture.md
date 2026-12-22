@@ -312,7 +312,7 @@ retains the existing sign-in and acting dealership boundaries during refresh.
 
 My Valuations initially requests 1,001 small candidate rows to detect the 1,000-car cap. When legacy rows fail the date or retraction checks, the read widens until the cap can be decided. History uses the indexed creation time order and preserves insertion order on ties. [Regression coverage](../../backend/tests_docstore/test_my_submissions_cap.py) exercises both cases.
 
-The [admin cockpit](../../backend/routes/admin_submissions.py) reads only the counts on the Overview and every other view, and the selected queue state, 40 rows at a time, on the submissions screen (#1126). Its CSV export reads the matching state without photos. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
+The [admin cockpit](../../backend/routes/admin_submissions.py) reads only the counts on the Overview and every other view, and the selected queue state, 40 rows at a time, on the submissions screen (#1126). A search reads its state whole, without photos, and each row asks for its photo when it comes on screen (#1459, in review). Its CSV export reads the matching state without photos. The [dealer History export](../../mobile/src/redesign/history/useHistory.ts) keeps the cap warning and includes matches beyond loaded pages. [Synthetic tests](../../backend/tests_docstore/test_dealer_worklist.py) measure list packing and compression separately from database and network time.
 
 ```mermaid
 flowchart TD
@@ -623,7 +623,7 @@ For the Home dashboard, `GET /api/cover/submissions?worklist=1&window=40&dashboa
 
 When a refresh is needed, [Give Cover](../../mobile/src/redesign/give/useGiveCover.ts) requests Waiting, Given and Declined together. The API determines the visible cars, visit status and current offers before checking whether the client already holds each thumbnail. A replaced image arrives with its new key. A removed image has no key and stays empty. Changing dealerships clears the image map.
 
-The phone prepares the following car's identity and thumbnail when idle. Preparing it makes no request and records no view. Selection starts the fresh detail read. A revisioned new-offer card can display the condition, values and a local amount field immediately. Subject to View takes priority over ratings. The dealer must wait for the matching response to review or submit. A refusal removes the preview and a changed inspection discards the amount.
+Preparing the next car's identity and thumbnail when idle makes no request and records no view. On Details the list stays on screen until one fresh read resolves. The pager also waits for that vehicle before showing any new photo or controls. A refusal shows an error without a preview. Only the separate Place cover shortcut accepts a local draft on a revisioned card. A changed inspection discards that amount and a matching response is required before review or submission.
 
 ### Flat-file upload errors (#369)
 
@@ -691,6 +691,10 @@ First visits mark the Waiting baseline once. Following pages preserve it. New wo
 
 The [dealer selector](../../backend/core/vehicle_page.py) counts records matching the dealership scope, search and timeframe before applying the selected outcome. A declined valuation with no decision still belongs to In Progress and Check valuation. Retracted originals stay out of both lists. A pending vehicle remains in My Valuations regardless of age. Priced and declined vehicles leave that list after their archive deadline, including any relist extension. History retains archived cars. The [route](../../backend/routes/submissions.py) rechecks scope for the selected IDs and resolves legacy registrations using the same rules as My Valuations.
 
+## Lists before their photos (#1459, in review)
+
+A dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
+
 ## Read and display performance (#1444)
 
 My Evaluations retains dealer scope on both reads. The first detail page and admin queue snapshot can now each use one statement for string dates and IDs. Later pages still honour offsets. Classification and the lookahead row determine counts and truncation as before.
@@ -710,6 +714,10 @@ My Valuations and History keep their search and page controls inside the scrolli
 [Card assembly](../../backend/routes/cover.py) reads the selected vehicles, own offers and declines, applicable views, seller provinces, report presence and standing counts in one statement for ordinary rows. It rechecks deal state and scope. A saved vehicle can be Waiting, Given or Declined. Each returned vehicle must still qualify for one of these groups. The same visit lock and audited update handle simultaneous opens.
 
 Declined shares Waiting’s live-feed expiry checks. A repeat opening still reads the current agent’s offers and declines before a card is shown. An applicable offer, closed deal, changed scope or expired feed removes the vehicle. A Next preview does not count as a view or authorise a price change.
+
+## Admin steps that ask who you are (#1459, in review)
+
+In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed.
 
 ## Ownership service hours (#1449, in review)
 

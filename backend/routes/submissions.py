@@ -9,11 +9,12 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 import trash
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
+from pydantic import Field
 from pymongo.errors import DuplicateKeyError
 from routes.cover import _sanitise_sub_for_pricing_agent
 from routes.kredo import _ensure_market_values
@@ -27,6 +28,7 @@ from core.db import db
 from core.dealerships import _can_access_submission, _get_user_dealership_id, next_reference_number
 from core.dealer_worklist import WORKLIST_SIZE, Outcome, worklist_page
 from core.list_thumbnails import reuse_thumbnails
+from core.media_safety import listed_photo
 from core.vehicle_page import VehiclePage, vehicle_ids
 from core.regional import counted
 from core.tenancy import dealership_scope, is_regional, owns, visible_dealerships, write_guard
@@ -512,7 +514,7 @@ _LIST_FIELDS = {"_id": 0, **dict.fromkeys((
     "price", "price_source", "price_notes", "dealer_offer_zar", "dealer_offer_at", "tu_values_trade",
     "tu_values_retail", "reconditioning_total_zar",
     "dealer_id", "dealership_id", "dealer_name", "dealer_email", "dealer_phone", "dealer_first_name", "company_name",
-    "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail"), 1)}
+    "submitted_by_user_id", "submitted_by_name", "submitted_by_job_title", "thumbnail", "thumbnail_rev"), 1)}
 
 # The stored figures and freshness checks used by value_estimate. The guide is only used server-side.
 _LIST_VALUE_FIELDS = dict.fromkeys((
@@ -724,6 +726,8 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
         fields = {**_LIST_FIELDS, **dict.fromkeys(PLATE_INPUT_FIELDS, 1)}
         if not payload.history:
             fields.update(_LIST_VALUE_FIELDS)
+        if not payload.pictures:
+            fields.pop("thumbnail")
     # Check membership again. Sorting the returned page in memory avoids a second database sort.
     flt = {"$and": [query, {"id": {"$in": ids}}, {"retracted": {"$ne": True}}]}
     rows = await db.submissions.find(flt, {**fields, "_id": 0}).to_list(len(ids)) if ids else []
@@ -746,7 +750,25 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
                         for row in selected]
         else:
             reuse_thumbnails(selected, "front_photo", accept, current["id"])
+    if not (payload.pictures or payload.export):
+        for row in selected:
+            row["thumbnail_pending"] = True
     return {"submissions": selected, "change_version": version, **page}
+
+
+@router.get("/submissions/photos")
+async def my_submission_photos(ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
+                                              Query(min_length=1, max_length=12)],
+                               current: dict = Depends(get_current_user), accept: Optional[str] = Header(None)):
+    """The small photos of a dealership's own cars on screen, for list rows sent without them (#1459)."""
+    if current["role"] != "dealer":
+        raise HTTPException(403, "Only dealers can view these lists")
+    rows = await db.submissions.find({"$and": [await my_submissions_scope(current), {"id": {"$in": ids}}]},
+                                     {"_id": 0, "id": 1, "thumbnail": 1}).to_list(len(ids))
+    for row in rows:
+        row["thumbnail"] = listed_photo(row.get("thumbnail"))
+    reuse_thumbnails(rows, "thumbnail", accept, current["id"])
+    return {"submissions": rows}
 
 
 def _match_search(sub: dict, q: str) -> bool:
@@ -1076,14 +1098,15 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
     gallery = photo_store.GalleryAccess(sub_id)
     tables = (*gallery.tables, "users", "dealerships", "report_orders", "cover_offers")
     async with docstore.read_connection(db, tables, overlap_reset=True) as reader:
-        where = db.submissions._where()
-        match = where.filter({"id": sub_id})
+        cars = db.submissions
+        where = cars._where()
+        match = cars._filter_sql(where, {"id": sub_id})
         home = where.filter({"id": did})
         related = where.filter({"submission_id": sub_id})
         if not match or not home or not related:
             return None
         fields = {"_id": 0, **_STORED_MEDIA}
-        record = docstore._read_col(fields, {"id": sub_id}, None, where.args, db.submissions._flags_tbl)
+        record = docstore._read_col(fields, {"id": sub_id}, None, where.args, cars._flags_tbl, left_out=cars._light)
         province = docstore._read_col({"_id": 0, "province": 1}, {"id": did}, None,
                                        where.args, db.dealerships._flags_tbl)
         columns = gallery.columns(where)
@@ -1098,7 +1121,7 @@ async def _dealer_detail(sub_id: str, current: dict) -> Optional[_Detail]:
                 {columns}
             FROM (SELECT {record}, 'dealer' AS role, to_jsonb(${len(where.args)}::text) AS did,
                          doc->'dealership_id' AS owner
-                  FROM {db.submissions._tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
+                  FROM {cars._light_tbl} WHERE {match} ORDER BY seq + 0 LIMIT 1) u
             WHERE u.owner = u.did""", *where.args)
     if not row:
         return None

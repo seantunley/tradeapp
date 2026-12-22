@@ -85,6 +85,7 @@ Location: backend runtime environment or isolated local environment; confirm sou
 | `KREDO_BASE_URL` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `LIVE_LISTINGS_ENABLED` | Review classification | Private | Blank | Live listings (AutoTrader, WeBuyCars, Cars.co.za read in the app): true or false. Unset means on in development and OFF in production until the client confirms reading these sites is permitted (each site then offers its link). |
 | `REWARDS_ENABLED` | Review classification | Private | Blank | TradeAPP Rewards (points, referrals and vouchers; #440): a module switched on later. Unset or false (the default): the app shows no rewards, the rewards routes answer 404 and no points are earned; points already recorded are kept. true: everything works as before, with no new app build (the app reads it from GET /api/app-config). |
+| `PUBLIC_VALUATION_ENABLED` | Review classification | Private | Blank | The public valuation module (#1459, in review): the anonymous valuation form, its admin leads and its PDF links. No screen uses it. Unset or false (the default): every route of the module answers 404; stored leads are kept. See [public valuation](public-valuation-architecture.md). |
 | `STORED_DOCUMENTS_ENABLED` | Review classification | Private | Blank | Stored PDFs (core/stored_documents, #383): keep every generated PDF on the car's record, versioned. Unset or false (the default): built fresh on every download and nothing stored. On in development for the owner's testing; leave off elsewhere until private storage (#148) and retention (#364) are in place. Limits: largest PDF stored (bytes, default 10 MB; larger ones are served unstored), versions kept per car, kind and audience (default 5), copies kept per car in all (default 80), bytes kept per car (default 50 MB; the newest copy is always kept) and in all (default 2 GB, or 20 GB with MEDIA_STORE=r2 and R2 configured; past it PDFs are served unstored), builds at once per server (default 4) and downloads queued for one (default 4 x builds; a queued download waits 30 s, then 503). |
 | `STORED_DOCUMENTS_MAX_BYTES` | Review classification | Private | Blank | See source and feature-specific reference. |
 | `STORED_DOCUMENTS_MAX_VERSIONS` | Review classification | Private | Blank | See source and feature-specific reference. |
@@ -493,6 +494,10 @@ Update the API and market worker together. No switch, migration or cache flush i
 `IMAGE_URL_HOSTS` now also decides which stored licence disc links the ownership order may fetch. It is empty by default, so no link is fetched. There is no new setting.
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) sends `Strict-Transport-Security: max-age=31536000` on every answer from the static web Worker. Browsers that have seen it use https for that host for a year. It names this host only. `includeSubDomains` and `preload` would speak for every other host under the domain, so adding either is a separate decision. To withdraw it, publish `max-age=0` and keep https working until browsers have seen that. The API sends its own header from `backend/server.py`.
+
+## The light copy has no setting (#1459, in review)
+
+No setting turns the light copy of a car on or off. Code uses it when the column is there and matches its definition. `DB_SCHEMA_MODE` decides what happens otherwise: `manage` adds the column at first use, and `runtime` refuses to start until the owner job has. The wait for the table lock is fixed in code at five seconds.
 
 ## Ownership service hours (#1449, in review)
 

@@ -42,8 +42,11 @@ describe("submissions rows", () => {
     expect(pick([none], "nodeal", "")).toEqual([]);
   });
 
-  it("uses the list's thumbnail", () => {
-    expect(card({ ...car, front_photo: "data:image/jpeg;base64,x" }).thumbnail).toBe("data:image/jpeg;base64,x");
+  it("uses the photo in the row, or the car itself while its photo is still to come (#1459)", () => {
+    expect(card({ ...car, front_photo: "data:image/jpeg;base64,x" }).photo).toBe("data:image/jpeg;base64,x");
+    const waiting = { ...car, front_photo: null, thumbnail_pending: true };
+    expect(card(waiting).photo).toBe(waiting);
+    expect(card({ ...car, front_photo: null }).photo).toBeNull();
   });
 
   it("counts each chip and filters by chip and search", () => {

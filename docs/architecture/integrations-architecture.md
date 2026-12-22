@@ -110,7 +110,7 @@ Advert matching checks the entire model segment and allows a numeric generation 
 | TU | [tu_valuation.py](../../backend/services/tu_valuation.py) | Quote canonical identity, freshness, reward |
 | CarTrust | [cartrust_store.py](../../backend/services/cartrust_store.py), [cartrust_files.py](../../backend/services/cartrust_files.py) | Sealed callback and supplier PDFs, migration and file refs |
 | Ownership derivation | [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) | Derive permitted ownership history; no raw supplier output to blind agent |
-| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting |
+| OutVIN | [outvin_client.py](../../backend/services/outvin_client.py) | Factory data adapter; separate partner accounting. For partners, one paid call per VIN at a time, a definite "no data" kept 7 days and an outage never kept (#1459, in review) |
 | BMW | [bimmervin_client.py](../../backend/services/bimmervin_client.py) | Manufacturer equipment/vehicle data |
 | Ferrari / Porsche | [ferrari_vin.py](../../backend/services/ferrari_vin.py), [porsche_vin.py](../../backend/services/porsche_vin.py) | Manufacturer VIN-specific data |
 | Mercedes | [mbtools_client.py](../../backend/services/mbtools_client.py) | Manufacturer data |
@@ -323,6 +323,10 @@ Mercedes-Benz and BMW name a trim by its number: "E 220d", "320i". Read as trim 
 ## Protected image delivery (#1444)
 
 A signed [display request](../../backend/routes/submissions.py) can resolve the vehicle access fields and matching public WebP entry alongside the session. Permission checks still precede any object read or conditional response. Private positions and legacy media use the dedicated lookup. Blob storage and object names stay unchanged.
+
+## Supplier answers and the light copy (#1459, in review)
+
+Stored supplier answers stay where they were on the car's record: `reports`, the factory specification fields, `tu_values_raw`, `market_analysis`, `tyre_estimate` and `vehicle_insights`. They are left out of the light copy that lists and look-ups read. The trade and retail values a list shows are separate small fields and are in it. An adapter that starts to store a large answer on the car should use one of these fields. A new large field would travel with every list read until the copy is given a new definition.
 
 ## Ownership service hours (#1449, in review)
 

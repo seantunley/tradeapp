@@ -159,6 +159,10 @@ Navigation saves the target step and current values before moving. Save and exit
 
 No infrastructure changes. Admin workflow enhancements came in #724; cross-device email resume, verified email and the applicant receipt in #727 (above), secure upload in #728. Live-device accessibility and performance tests remain a separate launch gate. The marketing website link is outside this PR.
 
+## Accepting an application and the send limits (#1459, in review)
+
+Accept makes a dealer account, so it needs the administrator's passkey or authenticator code from the last 10 minutes. The cockpit asks before the Accept form opens, because the check makes a new session and that would close the form. Declining and asking for more information do not need it. The limits on starting and sending applications count an IPv6 visitor by their /64 network.
+
 ## Purchase confirmation handoff (#991)
 
 An optional purchase fragment opens the ordinary application. [DealerOnboarding](../../mobile/src/redesign/onboarding/DealerOnboarding.tsx) clears the fragment and offers to prefill a new draft or enter details manually. The buyer must choose to start. Existing drafts keep their original data. The [draft handler](../../backend/routes/onboarding.py) accepts a one-use grant with start after the usual checks. Only dealership, email and mobile transfer. The email remains unverified and every normal submission and acceptance check still applies. The same application ID and email must reach acceptance for [outside sales](outside-sales.md) to count an approved buyer.

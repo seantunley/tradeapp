@@ -372,6 +372,16 @@ Increment `BACKUP_SCHEMA_VERSION` in `scripts/database_roles.py` whenever `backu
 
 **A declaration, not evidence.** CI holds no database credentials, so the `schema-migration` check can only confirm that the author declared the owner job for this exact shape. It cannot prove the job ran. The reviewer reads the restricted output for each affected store before merge. Railway repeats the business check before deployment. The separate Operations check requires the explicit `--backup` step above. Trusted, machine-checked evidence, such as a protected verification job with read-only access, is a later step. Until then this check is declaration-only. The owner adds `schema-migration` to the "Protect main" required checks after this change merges, and confirms that a PR cannot merge while it fails.
 
+### Adding the light copy (#1459, in review)
+
+This change adds one generated column, `submissions.light`, with 19 indexes and statistics. Nothing is renamed, moved or removed.
+
+1. Choose a quiet moment. Adding the column rewrites the cars table, and nobody can read or save a car while it runs. It took 5 seconds for 2,000 synthetic cars of 63 KB. The indexes are built afterwards without blocking anyone.
+2. Run the owner job. If it stops with "The light copy could not be added", another session held the table. Nothing was recorded. Run it again.
+3. Run the restricted check, then merge.
+
+The running release ignores the new column and PostgreSQL keeps it filled, so the owner job can run before the release. Rolling the code back needs no database step. The indexes on `doc` stay for that older code. A later pull request removes them.
+
 **Owner job results.**
 
 For the development business schema, set `APP_STAGE=development` on both steps. The stage takes precedence over `APP_ENV`, which some hosted services set to production for safety checks. When stage is unset the jobs use `APP_ENV`. Confirm that the restricted result contains `backup_objects_checked` alongside the matching shape. This count covers tables and sequences, including retained objects. Missing access stops verification before it can mark the build checked. See [development recovery](../modules/development-recovery.md) for provisioning and recovery checks. The independent Operations job uses its existing checks.
@@ -715,6 +725,14 @@ The API container includes routes/outside_guest.html alongside its Python router
 In development that host is its own Cloudflare Worker, [`tradeapp-outside-dev`](../../infrastructure/cloudflare/outside-guest/wrangler.toml). It serves only the guest page, its two fonts and its five steps, adds the shared origin secret (set with `wrangler secret put`, never committed), and caches nothing. It is deployed by hand with Wrangler; no CI job publishes it. CI runs its tests with the other Worker tests. Sending needs both email and SMS ready in Cockpit > Notifications, so it stays off until BulkSMS is set up.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
+
+## Releasing the audit's security changes (#1459, in review)
+
+- No table, index or stored data changes, so there is no owner job.
+- `PUBLIC_VALUATION_ENABLED` is new and stays unset. The public valuation routes then answer 404. Set it to true only if that module is wanted again.
+- Release the API and the web app in either order. An older web app shows "Confirm with your passkey or authenticator code" when an admin's last check is over 10 minutes old; signing in again gets past it. A newer web app on an older API asks for the check a little more often than it must.
+- Both Cloudflare Workers changed. They take effect only when each is next released by hand, and the API's own limits do not wait for them.
+- Rollback: redeploy the previous build. An older API ignores the short-lived VIN claims and reads a remembered "no data" as unknown.
 
 ## Development NOC review and rollout (#1287)
 

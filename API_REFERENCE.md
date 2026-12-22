@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-403 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+404 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -114,7 +114,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/admin/dealerships` | admin | Create a brand-new empty dealership. The admin can then attach users to it via POST /api/admin/dealerships/{id}/users. Name must be unique (case-insensitive) to |
 | GET | `/api/admin/dealerships/{dealership_id}` | admin |  |
 | PATCH | `/api/admin/dealerships/{dealership_id}` | admin |  |
-| POST | `/api/admin/dealerships/{dealership_id}/users` | admin | Admin adds a new user to an existing dealership. |
+| POST | `/api/admin/dealerships/{dealership_id}/users` | admin | Admin adds a new user to an existing dealership. Needs a fresh second factor (#1459). |
 | GET | `/api/admin/dealerships/{dealership_id}/verification-documents` | admin |  |
 | GET | `/api/admin/dealerships/{dealership_id}/verification-documents/{document_id}` | admin |  |
 | POST | `/api/admin/dealerships/{dealership_id}/verification-documents/{document_id}/delete` | admin | An admin removes one document from a dealership's file: the record now, the file once that has committed. |
@@ -196,13 +196,13 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/public-submissions` | admin |  |
-| DELETE | `/api/admin/public-submissions/{sub_id}` | admin | Soft-delete a Pending or Priced public lead into the Deleted silo. |
-| GET | `/api/admin/public-submissions/{sub_id}` | admin |  |
-| POST | `/api/admin/public-submissions/{sub_id}/deliver` | admin |  |
-| POST | `/api/admin/public-submissions/{sub_id}/market-values` | admin | Fetch Kredo Trade + Retail values for a public submission. |
-| POST | `/api/admin/public-submissions/{sub_id}/price` | admin |  |
-| POST | `/api/admin/public-submissions/{sub_id}/restore` | admin | Restore a soft-deleted lead back to its previous silo (Pending or Priced). Clears the `deleted_*` markers. If the lead was priced before deletion its price + pr |
+| GET | `/api/admin/public-submissions` | admin (public valuation switched on) |  |
+| DELETE | `/api/admin/public-submissions/{sub_id}` | admin (public valuation switched on) | Soft-delete a Pending or Priced public lead into the Deleted silo. |
+| GET | `/api/admin/public-submissions/{sub_id}` | admin (public valuation switched on) |  |
+| POST | `/api/admin/public-submissions/{sub_id}/deliver` | admin (public valuation switched on) |  |
+| POST | `/api/admin/public-submissions/{sub_id}/market-values` | admin (public valuation switched on) | Fetch Kredo Trade + Retail values for a public submission. |
+| POST | `/api/admin/public-submissions/{sub_id}/price` | admin (public valuation switched on) |  |
+| POST | `/api/admin/public-submissions/{sub_id}/restore` | admin (public valuation switched on) | Restore a soft-deleted lead back to its previous silo (Pending or Priced). Clears the `deleted_*` markers. If the lead was priced before deletion its price + pr |
 
 ## admin/recon-research
 
@@ -281,6 +281,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters by the car's real state (queue_state) beside ` |
 | GET | `/api/admin/submissions/counts` | admin | Count the admin queue using the same bounded window as the list. |
+| GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
 | POST | `/api/admin/submissions/{sub_id}/decline` | admin | Mark a submission as DECLINED — TradeAPP will not make an offer. |
@@ -301,7 +302,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/admin/trash` | admin |  |
 | GET | `/api/admin/trash/{trash_id}` | admin |  |
-| POST | `/api/admin/trash/{trash_id}/purge` | admin |  |
+| POST | `/api/admin/trash/{trash_id}/purge` | admin | Delete for good. Needs a fresh second factor (#1459): nothing can bring the record back. |
 | POST | `/api/admin/trash/{trash_id}/restore` | admin |  |
 
 ## admin/users
@@ -592,9 +593,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| POST | `/api/public/license-disk/decode` | no session | Public shim around the private license-disc decoder. |
-| POST | `/api/public/valuation` | no session |  |
-| GET | `/api/public/valuation/{reference}/pdf` | no session | Tokenised, expiring PDF download used inside WhatsApp messages. |
+| POST | `/api/public/license-disk/decode` | no session (public valuation switched on) | Public shim around the private license-disc decoder. |
+| POST | `/api/public/valuation` | no session (public valuation switched on) |  |
+| GET | `/api/public/valuation/{reference}/pdf` | no session (public valuation switched on) | Tokenised, expiring PDF download used inside WhatsApp messages. |
 
 ## push
 
@@ -621,12 +622,6 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/recon/research` | signed in |  |
 | POST | `/api/recon/status` | signed in | Only report whether this dealership still has a live claim in this set. |
 | GET | `/api/recon/summary` | signed in |  |
-
-## referral
-
-| Method | Path | Access | Summary |
-|---|---|---|---|
-| GET | `/api/referral/lookup` | no session | PUBLIC endpoint — no auth required. Given a referral code, return a minimal safe payload the register/invitation screen can use to render "Referred by <name>" f |
 
 ## register-push
 
@@ -700,6 +695,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | POST | `/api/submissions` | signed in |  |
 | GET | `/api/submissions/my` | signed in |  |
+| GET | `/api/submissions/photos` | signed in | The small photos of a dealership's own cars on screen, for list rows sent without them (#1459). |
 | POST | `/api/submissions/{sid}/transfer-to-stock` | signed in | Create a new stock item from a fully-valued submission. |
 | POST | `/api/submissions/{sid}/untransfer-from-stock` | signed in | Reverse a transfer — deletes the stock item and unlocks the submission's My Offer price.  Sold items cannot be un-transferred. |
 | GET | `/api/submissions/{sub_id}` | signed in |  |

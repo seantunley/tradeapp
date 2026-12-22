@@ -243,15 +243,9 @@ export function useHomeScreen() {
       return;
     }
     try {
-      const r = await apiFetch("/api/cover/submissions");
-      const arr = (r as any)?.submissions;
-      if (Array.isArray(arr)) {
-        // "Available" == subs the agent has NOT covered yet. Cover-
-        // given rows come back in the same payload but with a truthy
-        // `my_cover` field.
-        const n = arr.filter((s: any) => !s.my_cover).length;
-        setCoversAvailable(n);
-      }
+      // Ids only: the count needs no rows or photos (#1459). Cars this agent already covered are not among them.
+      const r = await apiFetch("/api/cover/submissions?queue_only=1");
+      if (Array.isArray(r?.ids)) setCoversAvailable(r.ids.length);
     } catch { /* silent-ok: apiFetch reports a failed request; the tile shows its base hint */ }
   }, [user?.is_cover_agent, user?.is_pricing_agent]);
   useFocusEffect(useCallback(() => { loadCoversAvailable(); }, [loadCoversAvailable]));

@@ -9,6 +9,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { spacing } from "@/src/theme";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { authGeneration } from "@/src/context/authGeneration";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { type Dealer } from "@/src/features/dealers/model";
 import { makeStyles } from "@/src/features/dealers/styles";
 import { useCockpitColors } from "@/src/theme/cockpit";
@@ -37,6 +39,7 @@ export function EditDealerModal({
   const [companyAddress, setCompanyAddress] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const stepUp = useStepUp(); // the server asks only when the email they sign in with changes
 
   // Reset fields whenever a new dealer is opened.
   useFocusEffect(
@@ -58,8 +61,8 @@ export function EditDealerModal({
     setSaving(true);
     setError(null);
     try {
-      const res = await apiFetch(`/api/admin/dealers/${dealer.id}`, {
-        method: "PATCH",
+      const res = await stepUp.send(authGeneration(), (generation) => apiFetch(`/api/admin/dealers/${dealer.id}`, {
+        method: "PATCH", generation,
         body: JSON.stringify({
           first_name: firstName.trim(),
           last_name: lastName.trim(),
@@ -69,7 +72,8 @@ export function EditDealerModal({
           company_name: companyName.trim(),
           company_address: companyAddress.trim(),
         }),
-      });
+      }));
+      if (!res) return; // cancelled: nothing was saved, and the form stays as it was typed
       onSaved(res.dealer);
       toast.success("Dealer saved", `${firstName.trim()} ${lastName.trim()}'s details are updated.`);
     } catch (e: any) {
@@ -79,7 +83,7 @@ export function EditDealerModal({
     }
   };
 
-  return (
+  return (<>
     <PopupModal visible={!!dealer} transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.modalBackdrop}
@@ -128,7 +132,8 @@ export function EditDealerModal({
         </View>
       </KeyboardAvoidingView>
     </PopupModal>
-  );
+    {stepUp.prompt}
+  </>);
 }
 
 export function Field({

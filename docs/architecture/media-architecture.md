@@ -181,7 +181,7 @@ After individual access checks, [photo_store](../../backend/core/photo_store.py)
 
 ## Cloudinary removed (#148, in review)
 
-The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
+The owner confirmed on 16 December 2026 that Cloudinary holds no files, and asked for it to be removed. The [cover view](../../backend/core/cover_view.py) no longer passes on any photo link: other dealers see only photos served from the store. [media_safety](../../backend/core/media_safety.py) accepts and fetches links only for hosts named in `IMAGE_URL_HOSTS`, which is empty by default, so by default a photo field must be image data. The owner's own pages still show an existing manifest `{"url": …}` entry as stored. The admin queue shows an imported car's list photo when it is an https link to one of those hosts, with a page and on its own (`listed_photo`), and leaves out any other link (#1459, in review). The privacy policy no longer lists Cloudinary as a processor. Every other kind of file was already in the photo store, in private R2 when `MEDIA_STORE=r2`.
 
 ## Photo upload retry (#1023)
 
@@ -216,6 +216,10 @@ The browser gallery uses the same image element for display and measurement. It 
 ## Deal Outcomes thumbnails (#1444)
 
 Pending, done and no-deal cars share the same per-response budget of 96 references and 4 MiB of inline image strings. The key binds the current user, vehicle and picture. Reusing a thumbnail after a bucket change requires a new authorised row. The gallery still uses its normal signed image requests.
+
+## Photos after the rows (#1459, in review)
+
+The small list photo stays on the car's record and is still made and checked as before. What changed is when it is sent. My Valuations, History and Deal Outcomes send rows first, and `GET /api/submissions/photos` returns the small photos of the rows on screen. An imported car's photo link passes `listed_photo` there too. When the photo move or the front-quarter run makes a list photo again, it writes `thumbnail_rev` with it, and the lists send that so an app drops the photo it kept. The light copy of a car holds no photo and no photo list, so finding a car no longer unpacks them. The [photo store](../../backend/core/photo_store.py) finds the car through the copy and reads its photo list from the full record.
 
 ## Revalidation after renewal (#1444)
 

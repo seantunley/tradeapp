@@ -9,6 +9,7 @@ import { parseTime, sastDay, sastParts } from "@/src/utils/sast";
 import { body, tabular } from "./fonts";
 import { dayMonthTime, dayMonthYear, km } from "./format";
 import { Hatch } from "./Hatch";
+import { ListPhoto, type ListPicture } from "./ListPhoto";
 import { NavIcon } from "./NavIcon";
 import { C, radius, vehicleColors } from "./tokens";
 import type { VehicleListIdentity } from "./VehicleListName";
@@ -16,7 +17,7 @@ import type { VehicleListIdentity } from "./VehicleListName";
 type Vehicle = VehicleListIdentity & { mileage?: number | null; reference?: string | null };
 
 type VehicleProps = {
-  car: Vehicle; photo?: string | null; plate?: string | null; target: Target; children?: React.ReactNode;
+  car: Vehicle; photo?: ListPicture; plate?: string | null; target: Target; children?: React.ReactNode;
 };
 
 export function CoverVehicle({ car, photo, plate, target, compact, children }: VehicleProps & { compact: boolean }) {
@@ -30,7 +31,9 @@ export function CoverVehicle({ car, photo, plate, target, compact, children }: V
   return (
     <View style={[s.identity, compact && s.tight]}>
       <View style={[s.photo, compact && s.small]} testID="vehicle-row-photo">
-        {photo ? <MeasuredImage target={target} source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" aria-hidden /> : <Hatch />}
+        <ListPhoto photo={photo}>
+          {uri => uri ? <MeasuredImage target={target} source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" aria-hidden /> : <Hatch />}
+        </ListPhoto>
       </View>
       <View style={s.name} testID="vehicle-list-name">
         <Text style={s.title} numberOfLines={2}>{title || car.reference || "Vehicle"}</Text>

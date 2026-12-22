@@ -75,7 +75,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
   // Bound the vehicle preview and share spare width across the six data columns.
   const columns: Col<Card>[] = [
     { key: "car", label: "Vehicle", width: compact ? 276 : 360, sortValue: c => c.title, render: c => (
-      <CoverVehicle target="submissions" photo={c.thumbnail} car={c.raw} plate={compact && sort.key !== "plate" ? null : c.raw.license_number} compact={compact}>
+      <CoverVehicle target="submissions" photo={c.photo} car={c.raw} plate={compact && sort.key !== "plate" ? null : c.raw.license_number} compact={compact}>
         {c.needsCheck ? <SubmissionAttention /> : null}
       </CoverVehicle>
     ) },
@@ -130,7 +130,7 @@ function Desktop({ board, f, setF, sort, setSort }: BoardView & { sort: TableSor
           const feed = feedStatus(c, now);
           const description = [c.sub, c.submitted !== "—" ? `Submitted ${c.submitted}` : null].filter(Boolean).join(" · ");
           return (
-            <VehicleBlock photo={c.thumbnail} vehicle={c.raw} fallback={c.raw.reference ?? undefined} description={description} plate={c.raw.license_number} action="Open valuation"
+            <VehicleBlock photo={c.photo} vehicle={c.raw} fallback={c.raw.reference ?? undefined} description={description} plate={c.raw.license_number} action="Open valuation"
               titleBadge={<Tag {...SUBMISSION_STATUS[c.status]} />}
               plateAside={c.source ? <ValueSourceBadge values={c.values} testID="subs-source" /> : null}
               onPress={() => open(c)} testID={`subs-block-${c.id}`}>
@@ -200,7 +200,7 @@ function Phone({ board, f, setF }: BoardView) {
         {board.error ? <LoadError board={board} /> : null}
       </>}
       renderRow={c => (
-        <VehicleListCard target="submissions" car={c.raw} photo={c.thumbnail} status={SUBMISSION_STATUS[c.status]}
+        <VehicleListCard target="submissions" car={c.raw} photo={c.photo} status={SUBMISSION_STATUS[c.status]}
           feed={<FeedStatus showFeedLabel car={c} now={now} />} amount={{ label: c.amountLabel, value: c.amount }}
           footer={[c.source, `${c.covers} cover${c.covers === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
           onPress={() => router.push(`/vehicle/${c.id}` as never)} testID={`subs-row-${c.id}`}>

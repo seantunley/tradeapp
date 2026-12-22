@@ -61,6 +61,7 @@ from core.notifications import send_push_gated
 from core.stored_documents import TRUST_REPORT_KINDS, submissions_with_trust_report
 from core.util import now_utc
 from core.desk_cover_activity import cover_activity as desk_offer_activity
+from routes.security_operators import step_up
 from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
 
 
@@ -81,9 +82,12 @@ def _agent_report_orders(reports: list, agent_id: Optional[str]) -> list:
 async def admin_toggle_pricing_agent(
     user_id: str,
     payload: dict,
+    request: Request,
     current: dict = Depends(require_admin),
 ):
     """Legacy single toggle: grants or removes BOTH manager and cover-agent permissions."""
+    if (ask := step_up(request)) is not None:
+        return ask
     enabled = bool(payload.get("enabled"))
     async with business_events.change():  # the change and its named event are recorded together, or neither is (#282)
         result = await db.users.update_one(
@@ -104,8 +108,10 @@ _PERMISSION_FIELDS = {"_id": 0, "role": 1, "is_manager": 1, "is_cover_agent": 1,
 
 
 @router.patch("/admin/users/{user_id}/permissions")
-async def admin_set_permissions(user_id: str, payload: dict, current: dict = Depends(require_admin)):
+async def admin_set_permissions(user_id: str, payload: dict, request: Request, current: dict = Depends(require_admin)):
     """Set a dealer's permissions separately (DEAL-12): {"is_manager": bool, "is_cover_agent": bool}."""
+    if (ask := step_up(request)) is not None:
+        return ask
     updates = {k: payload[k] for k in ("is_manager", "is_cover_agent") if k in payload}
     if any(not isinstance(v, bool) for v in updates.values()):  # "false", 0 or null must not grant anything (#1089)
         raise HTTPException(400, "is_manager and is_cover_agent must be true or false.")
@@ -843,6 +849,21 @@ async def _available_cover_submissions(visit: bool, current: dict):
     return await cover_queue(current, visit=visit)
 
 
+QUEUE_PICTURES = 40  # cars of the whole-queue list sent with their photo
+
+
+async def add_pictures(rows: list[dict]) -> None:
+    """Put the small photo on rows this reader was already given, cleaned as in every cover list. The queue reads up to
+    WAITING_CAP cars to choose from, so their photos are read afterwards, for the rows that are sent with one (#1459)."""
+    if not rows:
+        return
+    cars = await db.submissions.find({"id": {"$in": [row["id"] for row in rows]}},
+                                     {"_id": 0, "id": 1, "thumbnail": 1}).to_list(len(rows))
+    pictures = {card["id"]: card["thumbnail"] for card in await cover_view.list_cards(cars)}
+    for row in rows:
+        row["thumbnail"] = pictures.get(row["id"])
+
+
 async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
                       picks: Optional[dict] = None, learned: Optional[dict] = None, mark_redo: bool = False,
                       version: str | None = None, queue_only: bool = False):
@@ -852,9 +873,9 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     # Previous / Next needs just the key and the fields for the final open_for_cover check.
     fields = {"_id": 0, "id": 1, "created_at": 1, "submitted_at": 1, "priced_at": 1, "status": 1,
               "retracted": 1, "resubmit_in_progress": 1, "deal.done": 1, "cover_relisted_at": 1,
-              "feed_days": 1} if queue_only else _LIST_FIELDS
+              "feed_days": 1} if queue_only else _WINDOW_FIELDS
     if picks is not None:
-        subs = await cover_picks.ranked_window(db, query, _LIST_FIELDS, picks, learned, WAITING_CAP + 1, current["id"],
+        subs = await cover_picks.ranked_window(db, query, fields, picks, learned, WAITING_CAP + 1, current["id"],
                                                scope=my_dealerships, version=version)
     else:
         cursor = db.submissions.find(query, fields).sort(order)
@@ -945,8 +966,11 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
         for row, car in zip(rows, visible):
             if bonus := cover_picks.affinity(car, learned):
                 row["preference_bonus"] = bonus
-    if desk:  # feed preview never updates visits or decline records
+    if desk:  # feed preview never updates visits or decline records, and adds the photos of the page it sends
         return {"submissions": rows, "truncated": truncated}
+    await add_pictures(rows[:QUEUE_PICTURES])
+    for row in rows[QUEUE_PICTURES:]:
+        row["thumbnail_pending"] = True  # asked for on its own (/cover/thumbnails), as in the windowed list
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = await _saved_ids(current["id"])
     return {"submissions": rows, "truncated": truncated, "limit": WAITING_CAP,
@@ -1038,12 +1062,13 @@ async def _detail_snapshot(sub_id: str, agent: str, meta: bool):
     where = docstore._Where()
     parts = []
     for name, match, projection, limit in reads:
-        predicate = where.filter(match)
+        table = db[name]
+        predicate = table._filter_sql(where, match)
         if not predicate:
             return None
-        table = db[name]
-        col = docstore._read_col(projection, match, None, where.args, table._flags_tbl, keep_id=False)
-        parts.append(f"ARRAY(SELECT {col} FROM {table._tbl} WHERE {predicate} ORDER BY seq + 0 LIMIT {limit})")
+        source, left_out = table._source(match)
+        col = docstore._read_col(projection, match, None, where.args, table._flags_tbl, keep_id=False, left_out=left_out)
+        parts.append(f"ARRAY(SELECT {col} FROM {source} WHERE {predicate} ORDER BY seq + 0 LIMIT {limit})")
     async with docstore.read_connection(db, [r[0] for r in reads], overlap_reset=True) as conn:
         row = await conn.fetchrow("SELECT " + ", ".join(parts), *where.args)
 
@@ -1449,12 +1474,12 @@ async def _history_offers(conn, agent: str, offset: int, count: int, fields: dic
 def _car_sql(fields, preview_id, args):
     """The first parameter holds the candidate IDs. Duplicate IDs authorize nothing."""
     cars = db.submissions
-    col = docstore._read_col(fields, {"id": None}, None, args, cars._flags_tbl)
+    col = docstore._read_col(fields, {"id": None}, None, args, cars._flags_tbl, left_out=cars._light)
     if preview_id is not None:
         # Use the requested ID, never the first surviving row. The two expressions
         # share the same lossless fallback. No other card requests image bytes.
         preview_fields = _WINDOW_PREVIEW if fields is _WINDOW_FIELDS else _LIST_FIELDS
-        preview = docstore._read_col(preview_fields, {"id": None}, None, args, cars._flags_tbl)
+        preview = docstore._read_col(preview_fields, {"id": None}, None, args, cars._flags_tbl, left_out=cars._light)
         args.append(preview_id)
         col = (f"CASE WHEN doc #>> '{{id}}' = ${len(args)}::text THEN (SELECT {preview}) "
                f"ELSE (SELECT {col}) END AS raw")
@@ -1462,7 +1487,7 @@ def _car_sql(fields, preview_id, args):
     # for older stores without that constraint. Array ids never qualify, even if one element matches.
     return (f"SELECT {col}, seq, doc->>'dealership_id' AS seller "
             f"FROM (SELECT *, count(*) OVER (PARTITION BY doc #>> '{{id}}') AS copies "
-            f"FROM {cars._tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
+            f"FROM {cars._light_tbl} WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY($1::text[])) s "
             "WHERE copies = 1")
 
 
