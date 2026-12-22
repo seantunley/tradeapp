@@ -598,7 +598,8 @@ it("defers preparation and cancels it if Next is tapped before idle", async () =
     mockFetch.mockImplementation(() => new Promise(() => {}));
     await fireEvent.press(detail.getByTestId("cover-next"));
     expect(cancelled).toHaveBeenCalledWith(123);
-    expect(within(screen.getByTestId("cover-car-loading")).getByText("TA-two")).toBeTruthy();
+    expect(screen.getByTestId("cover-car-loading")).toBeTruthy();
+    expect(screen.queryByTestId("opening-thumbnail")).toBeNull();
   } finally {
     globalThis.requestIdleCallback = request;
     globalThis.cancelIdleCallback = cancel;
@@ -631,28 +632,40 @@ it("keeps just one inactive car from the frozen order and evicts removed listing
   expect(mockFetch.mock.calls.some(([path]) => /two|three/.test(path))).toBe(false);
 });
 
-it("keeps the identity still and waits for Subject to View before displaying any condition", async () => {
-  const card = { ...demo("one"), overall_condition: "Excellent", colour: "Lime", mechanical_condition: 10 };
+it.each(["revisioned", "legacy", "existing"])("opens %s Details without a photo-first intermediate page", async mode => {
+  const thumbnail = "data:image/jpeg;base64,AAAA";
+  const card = { ...demo("one"), thumbnail, overall_condition: "Excellent",
+    ...(mode === "legacy" ? {} : { opening_revision: 7, unseen: false }),
+    ...(mode === "existing" ? { my_cover: { price_zar: 250000, status: "active" } } : {}) };
   mockCars.lists.waiting = [card];
   let finish!: () => void;
   mockFetch.mockImplementation(async path => path === "/api/cover/submissions/one"
-    ? new Promise(resolve => { finish = () => resolve({ submission: { ...card, unseen: true }, can_place_cover: true }); })
+    ? new Promise(resolve => { finish = () => resolve({
+        submission: { ...card, unseen: true, photos: { front_quarter: "https://example.test/first.jpg" } },
+        my_cover: card.my_cover, can_place_cover: true, cover_revision: 7,
+      }); })
     : {});
   const paths = () => mockFetch.mock.calls.map(([path]) => path).filter(path => path.endsWith("/one"));
   await render(<Feed />);
+  const photo = screen.getByTestId("feed-photo");
   expect(paths()).toEqual([]);
   await press("details-one");
   const pending = within(screen.getByTestId("cover-car-loading"));
-  expect(pending.getByText("TA-one")).toBeTruthy();
-  expect(pending.getByText(/Hilux/i)).toBeTruthy();
-  expect(pending.queryByText(/Lime|Excellent|Condition|220 000|260 000/)).toBeNull();
-  expect(screen.queryByTestId("cover-panel")).toBeNull();
-  expect(screen.queryByTestId("open-trust-report")).toBeNull();
+  expect(screen.getByTestId("feed-photo")).toBe(photo);
+  expect(screen.getByText("Opening…")).toBeTruthy();
+  expect(pending.queryByText("Opening details…")).toBeNull();
+  expect(pending.queryByText(/TA-one|Hilux|Excellent|Condition|220 000|260 000/)).toBeNull();
+  for (const testID of ["opening-thumbnail", "gallery-opening-thumbnail", "cover-card-draft", "cover-car",
+    "cover-panel", "open-trust-report", "cover-value"]) expect(screen.queryByTestId(testID)).toBeNull();
   expect(paths()).toEqual(["/api/cover/submissions/one"]);
   await act(async () => { finish(); });
+  expect(screen.queryByTestId("cover-car-loading")).toBeNull();
   const detail = within(screen.getByTestId("cover-car"));
   expect(detail.getByText("Condition & recon · Subject to View")).toBeTruthy();
   expect(detail.queryByText(/Excellent/)).toBeNull();
+  expect(detail.getByTestId("gallery-opening-thumbnail").props.source.uri).toBe(thumbnail);
+  expect(detail.getByTestId("cover-panel")).toBeTruthy();
+  expect(detail.getByTestId("open-trust-report")).toBeTruthy();
   expect(paths()).toEqual(["/api/cover/submissions/one", "/api/cover/views/one"]);
 });
 
@@ -668,7 +681,7 @@ it.each(["same", "revision", "price", "closed", "refused", "condition"])("drafts
       });
     }) : {});
   await render(<Feed />);
-  await press("details-one");
+  await press("place-one");
   const opening = within(screen.getByTestId("cover-card-draft"));
   expect(opening.getByText("Condition & recon · Subject to View")).toBeTruthy();
   expect(opening.queryByText(/Excellent/)).toBeNull();
@@ -704,7 +717,7 @@ it("aborts a dismissed opening and ignores its late answer on a fresh tap", asyn
     ? new Promise(resolve => { pending.push({ signal: init.signal, finish: resolve }); }) : {});
   await render(<Feed />);
   await press("details-one");
-  await fireEvent.press(screen.getByLabelText("Back"));
+  await fireEvent.press(await screen.findByLabelText("Cancel opening details"));
   expect(pending[0].signal.aborted).toBe(true);
   await press("details-one");
   expect(pending).toHaveLength(2);
@@ -756,7 +769,7 @@ it("opens each detail afresh on phone web and never records a prepared car as vi
   }
 });
 
-it.each(["inline", "lazy"])("Next uses only the selected %s thumbnail until a fresh detail arrives and drops it on denial", async mode => {
+it.each(["inline", "lazy"])("Next keeps the %s preview off screen during verification and drops it on denial", async mode => {
   const thumbnail = "data:image/jpeg;base64,AAAA";
   const second = { ...demo("two"), model_name: "Corolla", ...(mode === "inline" ? { thumbnail } : { thumbnail_pending: true }) };
   mockCars.lists.waiting = [demo("one"), second];
@@ -777,11 +790,10 @@ it.each(["inline", "lazy"])("Next uses only the selected %s thumbnail until a fr
   await fireEvent(warmed, "load");
   await fireEvent.press(first.getByTestId("cover-next"));
   const pending = within(screen.getByTestId("cover-car-loading"));
-  expect(pending.getByText("TA-two")).toBeTruthy();
-  expect(pending.getByText(/Corolla/)).toBeTruthy();
-  expect(pending.getByTestId("opening-thumbnail").props.source.uri).toBe(thumbnail);
+  expect(pending.queryByText(/TA-two|Corolla/)).toBeNull();
+  expect(screen.queryByTestId("opening-thumbnail")).toBeNull();
+  expect(screen.queryByTestId("gallery-opening-thumbnail")).toBeNull();
   expect(mockFetch.mock.calls.filter(([path]) => path.startsWith("/api/cover/thumbnails?"))).toHaveLength(mode === "inline" ? 0 : 1);
-  expect(pending.getByTestId("opening-thumbnail") === warmed).toBe(true);
   expect(screen.queryByText("Loading the car…")).toBeNull();
   expect(screen.queryByTestId("cover-car")).toBeNull();
   expect(screen.queryByTestId("open-reports")).toBeNull();
@@ -792,11 +804,11 @@ it.each(["inline", "lazy"])("Next uses only the selected %s thumbnail until a fr
   expect(screen.queryByTestId("opening-thumbnail")).toBeNull();
 });
 
-it("drops the summary when the listing leaves and closes on a dealership change", async () => {
+it("keeps the vehicle hidden when the listing leaves and closes on a dealership change", async () => {
   mockFetch.mockImplementation(() => new Promise(() => {}));
   const view = await render(<Feed />);
   await press("details-one");
-  expect(within(screen.getByTestId("cover-car-loading")).getByText("TA-one")).toBeTruthy();
+  expect(within(screen.getByTestId("cover-car-loading")).queryByText(/TA-/)).toBeNull();
   mockCars = { ...mockCars, lists: { ...mockCars.lists, waiting: [demo("two")] } };
   await view.rerender(<Feed />);
   expect(within(screen.getByTestId("cover-car-loading")).queryByText(/TA-/)).toBeNull();
@@ -900,7 +912,7 @@ it("removes the thumbnail even if the first photo loads after Next", async () =>
   expect(screen.getByLabelText("Car, Front")).toBeTruthy();
 });
 
-it("offers Back while the car loads and after a failed read", async () => {
+it("offers Cancel on a slow opening and Back after a failed read", async () => {
   let fail!: () => void;
   mockFetch.mockImplementation(async path => path === "/api/cover/submissions/one"
     ? new Promise((_, reject) => { fail = () => reject(new Error("Unavailable")); })
@@ -908,7 +920,7 @@ it("offers Back while the car loads and after a failed read", async () => {
   await render(<Feed />);
   await press("details-one");
   expect(screen.getByTestId("cover-car-loading")).toBeTruthy();
-  expect(screen.getByLabelText("Back")).toBeTruthy();
+  expect(await screen.findByLabelText("Cancel opening details")).toBeTruthy();
   fail();
   await screen.findByTestId("cover-car-error");
   await fireEvent.press(screen.getByLabelText("Back"));

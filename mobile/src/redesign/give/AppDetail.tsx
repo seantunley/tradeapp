@@ -28,6 +28,7 @@ export type FeedOpening = {
   back: () => void;
   go: (id: string) => void;
   price: boolean;
+  fromList?: boolean;
   pending: React.RefObject<(() => boolean) | null>;
   dismissMore?: React.RefObject<(() => boolean) | null>;
   declined: boolean;
