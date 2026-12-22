@@ -17,3 +17,4 @@ docs/architecture/workflow-architecture.md	| 2026-12-22 | {version} | Admin step
 docs/modules/cover-picks.md	| 2026-12-22 | Granting the Give Cover right needs a fresh sign-in. Only this section was checked (#1459). |
 docs/modules/development-recovery.md	| 2026-12-22 | {version} | Visitor limits on the recovery route. Only this section was checked (#1459). |
 docs/modules/security-noc.md	| 2026-12-22 | {version} | How IPv6 visitors are counted in the readings. Only this section was checked (#1459). |
+docs/architecture/database-collection-register.md	| 2026-12-22 | {version} | The two partner lookup tables are made ready at start-up. Only that paragraph was checked (#1459). |
