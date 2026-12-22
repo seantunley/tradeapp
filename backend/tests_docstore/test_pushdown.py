@@ -33,6 +33,10 @@ FILTERS = [
     {"at": {"$not": {"$type": "string"}}},  # missing, null, array (#37 RR-36)
     {"s": {"$not": {"$type": "string"}}},
     {"at": {"$gt": "Z"}},
+    {"at": "2026-12-01"},                        # equality, on a field with an index of its own in one of the runs
+    {"at": "2025-01-01"},                        # held in an array
+    {"at": {"$eq": "not there"}},
+    {"s": "a", "at": None},
     {"n": {"$gt": 4}},
     {"n": {"$gte": 5, "$lte": 9}},
     {"n": {"$lt": 0}},
@@ -49,6 +53,7 @@ FILTERS = [
     # Long lists (#933, over query.IN_LIST_MAX strings): strings, arrays, numbers that read like a listed string, NUL text.
     {"id": {"$in": LONG}},
     {"id": {"$in": LONG[:10]}},                  # the longest short list: one test per value, as before
+    {"at": {"$in": ["2026-12-01", "2025-01-01"]}},  # a short list on a field with an index: one test
     {"at": {"$in": LONG + ["2026-12-01", "2025-01-01", "ä-unicode"]}},
     {"tags": {"$in": LONG + ["y"]}},
     {"n": {"$in": LONG + ["7", "5", "9"]}},      # the string "7" only, never the numbers 5 and 9

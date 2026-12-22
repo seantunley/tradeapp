@@ -140,7 +140,7 @@ async def prepare(db) -> None:
     if db._runtime_only:
         raise RuntimeError("prepare requires DB_SCHEMA_MODE=manage")
     pool = await db.client._pool.get()
-    async with docstore._pooled(pool) as lock:
+    async with pool.acquire(timeout=docstore.ACQUIRE_TIMEOUT) as lock:  # a session lock: cleaned on release (#1459)
         key = f"owner_job:{db._schema}"
         if not await lock.fetchval("SELECT pg_try_advisory_lock(hashtext($1))", key):
             raise runtime.MigrationNeeded("Another owner job is running on this schema. Nothing was changed; "

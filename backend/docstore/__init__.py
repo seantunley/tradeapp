@@ -107,7 +107,16 @@ def _timed_query(method):
 
 class _MeasuredConnection(asyncpg.Connection):
     """Time public driver calls inline, without creating a query log or scheduling callbacks with SQL and values."""
-    __slots__ = ()
+    __slots__ = ("_plain",)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._plain = False
+
+    def keep_session(self) -> None:
+        """This checkout promises to leave the session as it found it, so its release needs no clean-up query (#1459)."""
+        self._plain = True
+
     execute = _timed_query(asyncpg.Connection.execute)
     executemany = _timed_query(asyncpg.Connection.executemany)
     fetch = _timed_query(asyncpg.Connection.fetch)
@@ -118,6 +127,18 @@ class _MeasuredConnection(asyncpg.Connection):
 
 async def _connect(*args, **kwargs):
     return await ops_telemetry.database.wait("connect", asyncpg.connect(*args, **kwargs))
+
+
+async def _clean_session(conn: _MeasuredConnection) -> None:
+    """Run by the pool on every release, after the driver has rolled back any open transaction. The driver's clean-up
+    query (settings, session locks, listeners, open cursors) is a database trip of its own, on every request (#1459).
+    A checkout through _checkout changes none of those, so it skips the query: it uses SET LOCAL and transaction locks
+    only, which end with the transaction (test_session_reset.py checks the source for it). Code that needs a session
+    setting or a session lock takes its connection with pool.acquire(), which is always cleaned."""
+    if conn._plain:
+        conn._plain = False
+    elif query := conn.get_reset_query():
+        await conn.execute(query)
 
 
 async def close_loop_pools() -> None:
@@ -154,6 +175,7 @@ class _Pool:
                 from core.economy import pool_options
                 pool = await asyncpg.create_pool(self.url, max_size=int(os.environ.get("DB_POOL_SIZE", "10")),
                                                  connect=_connect, connection_class=_MeasuredConnection,
+                                                 reset=_clean_session,
                                                  **pool_options(), **_tls_options(self.url), **_limits())
                 self._pools[loop] = pool
         return pool
@@ -266,13 +288,18 @@ async def _acquire(pool):
 
 
 async def _checkout(pool, *, table=False, in_tx=False):
+    """A connection for reads and transactions. Never change a session setting or take a session lock on it: its release
+    doesn't clean those up (_clean_session). Take such a connection with pool.acquire()."""
     timeout = TABLE_WAIT if in_tx else ACQUIRE_TIMEOUT
     try:
-        return await ops_telemetry.database.wait("table_acquire" if table else "acquire", pool.acquire(timeout=timeout))
+        conn = await ops_telemetry.database.wait("table_acquire" if table else "acquire", pool.acquire(timeout=timeout))
     except asyncio.TimeoutError:
         if in_tx:
             raise  # a first-use table needs its own connection here, with a specific diagnostic below
         raise PoolTimeout(f"no database connection free within {ACQUIRE_TIMEOUT:g} s") from None
+    if keep := getattr(conn, "keep_session", None):  # a pool made elsewhere keeps its own clean-up
+        keep()
+    return conn
 
 
 @contextlib.asynccontextmanager
@@ -795,20 +822,19 @@ class Cursor:
     async def _text_rows(self):
         pool = await self._c._conn_pool()
         w = self._c._where()
-        where = w.filter(self._flt) or "true"
+        where = self._c._filter_sql(w, self._flt) or "true"
         col = _read_col(self._proj, self._flt, self._sort, w.args, self._c._flags_tbl)
-        source = self._c._read_source(_required_ids(self._flt), w.args)
         odd = " OR ".join([NUL_ROWS, *(not_string(key) for key, _ in self._sort)])
         order = ", ".join(string_key(key) + (" DESC NULLS LAST" if direction < 0 else " ASC NULLS FIRST")
                           for key, direction in self._sort)
-        if source == self._c._tbl and self._indexed_sort():
+        if self._indexed_sort() and not _required_ids(self._flt):
             # The partial indexes can prove the absence of legacy values independently.
             # Keep this check in the same snapshot without sorting the entire table by it.
-            check = f"EXISTS (SELECT 1 FROM {source} WHERE ({where}) AND ({odd}))"
+            check = f"EXISTS (SELECT 1 FROM {self._c._tbl} WHERE ({where}) AND ({odd}))"
         else:
             check = f"({odd}) IS TRUE"
             order = "unusual DESC, " + order
-        sql = (f"SELECT {check} AS unusual, {col} FROM {source} "
+        sql = (f"SELECT {check} AS unusual, {col} FROM {self._c._tbl} "
                f"WHERE {where} ORDER BY {order}, seq LIMIT {w.arg(self._limit)}")
         async with _acquire(pool) as conn:
             rows = await conn.fetch(sql, *w.args)
@@ -1012,6 +1038,20 @@ class Collection:
         decided exactly as _read_col decides it (_read_whole_sql), in the same statement."""
         return _Where(self._flags_tbl)
 
+    def _filter_sql(self, w: _Where, flt) -> str | None:
+        """`flt` as SQL for this table; `w` may be another table's builder. PostgreSQL unpacks the whole document, photos
+        included, for every containment test, and plans as if that were free: on a small table one look-up by id read
+        every row four times. So a field with an index of its own (query_indexes.py) is compared as text, which is one
+        look-up in that index, or one test per row. A list of car ids is one test too: cars are the widest rows (#1459)."""
+        from query_indexes import QUERY_INDEXES
+        before = w.indexed, w.one_pass
+        w.indexed = frozenset(QUERY_INDEXES.get(self.name, ()))
+        w.one_pass = w.indexed | {"id"} if self.name == "submissions" else w.indexed
+        try:
+            return w.filter(flt)
+        finally:
+            w.indexed, w.one_pass = before
+
     async def _conn_pool(self):
         pool = await self._pool.get()
         if not self._ready and self.database._runtime_only:
@@ -1079,24 +1119,11 @@ class Collection:
                     )
         return pool
 
-    def _read_source(self, ids, args):
-        """A bounded submission page can probe the existing JSONB index once per ID shape.
-        OFFSET 0 keeps each lookup parameterised. Deduplicate by primary key before retrieving
-        the wider row, including when its id is an array. The original filter still runs in full.
-        """
-        if not ids or len(ids) <= 10 or self.name != "submissions":
-            return self._tbl
-        args.append([json.dumps({"id": form}) for v in sorted(set(ids)) for form in (v, [v])])
-        return (f"(SELECT DISTINCT hit._id AS candidate FROM unnest(${len(args)}::jsonb[]) AS wanted(shape) "
-                f"CROSS JOIN LATERAL (SELECT _id FROM {self._tbl} WHERE doc @> wanted.shape OFFSET 0) hit) keys "
-                f"CROSS JOIN LATERAL (SELECT * FROM {self._tbl} WHERE _id = keys.candidate OFFSET 0) matched")
-
     async def _select(self, flt, conn=None, for_update=False, ordered=True, proj=None, sort=None) -> list[tuple[str, dict]]:
         w = self._where()
-        where = w.filter(flt)
+        where = self._filter_sql(w, flt)
         col = _read_col(proj, flt, sort, w.args, self._flags_tbl)
-        source = self._tbl if for_update else self._read_source(_required_ids(flt), w.args)
-        sql = f"SELECT _id, {col} FROM {source}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
+        sql = f"SELECT _id, {col} FROM {self._tbl}" + (f" WHERE {where}" if where else "") + (" ORDER BY seq" if ordered else "")
         if for_update:
             sql += " FOR UPDATE"
         if conn is None:
@@ -1116,10 +1143,9 @@ class Collection:
     async def _first_matches(self, flt, need: int, proj=None, *, conn=None) -> list[dict]:
         """The first `need` documents matching `flt` in insertion order, fetched in batches."""
         w = self._where()
-        where = w.filter(flt)
+        where = self._filter_sql(w, flt)
         col = _read_col(proj, flt, None, w.args, self._flags_tbl)
         ids = _required_ids(flt)
-        source = self._read_source(ids, w.args)
         # For point lookups, prefer sorting the matching rows over walking the insertion
         # index from the oldest row until LIMIT is reached (often the entire table).
         order = "seq + 0" if ids else "seq"
@@ -1129,7 +1155,7 @@ class Collection:
         # candidate, or immediately if SQL could not narrow a nonempty filter.
         refill = max(need * 2, 200)
         batch = refill if flt and not where else need
-        sql = (f"SELECT seq, {col} FROM {source} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
+        sql = (f"SELECT seq, {col} FROM {self._tbl} WHERE seq > ${n + 1}" + (f" AND ({where})" if where else "")
                + f" ORDER BY {order} LIMIT ${n + 2}")
         out: list[dict] = []
         last = 0
@@ -1157,7 +1183,7 @@ class Collection:
         if any(p.isdigit() or p.startswith("$") for path, _ in spec for p in path.split(".")):
             return None
         w = self._where()
-        where = w.filter(flt)
+        where = self._filter_sql(w, flt)
         base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
         n_filter = len(w.args)
         fast = None
@@ -1289,7 +1315,7 @@ class Collection:
         next start (the reader works without the index, more slowly)."""
         name = _ident(_table_name(self.name)[:40] + "__commit")
         try:
-            async with _pooled(pool) as conn:
+            async with pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:  # changes a session setting: cleaned on release
                 state = await conn.fetchval(
                     "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n "
                     "ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2",
@@ -1337,7 +1363,7 @@ class Collection:
                                    "rows written meanwhile are read once it is back.")
             seq_high = int(await c.fetchval(f"SELECT coalesce(max(seq), 0) FROM {self._tbl}"))
             w = self._where()
-            where = w.filter(flt or {})
+            where = self._filter_sql(w, flt or {})
             low = seq_high if unstamped_after is None else int(unstamped_after)
             conds = [f"({where})" if where else "true",
                      f"((coalesce(txid, 0) = 0 AND seq > {w.arg(low)}::bigint AND seq <= {w.arg(seq_high)}::bigint) OR "
@@ -1367,21 +1393,22 @@ class Collection:
 
     async def count_documents(self, filter=None, *, skip=0, limit=0, **_ignored):
         w = self._where()
-        where = w.filter(filter or {})
+        where = self._filter_sql(w, filter or {})
         if w.exact:  # the SQL is the exact filter: let Postgres count instead of loading every row
             pool = await self._conn_pool()
             base = f"FROM {self._tbl} WHERE " + (f"({where})" if where else "true")
-            async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
-                                                      else c.transaction(isolation="repeatable_read", readonly=True)):
-                if not w.odd:
+            if not w.odd:  # one statement is one snapshot: no transaction around it, which is two more trips
+                async with _acquire(pool) as c:
                     n = await c.fetchval(f"SELECT count(*) {base}", *w.args)
-                else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
+            else:  # Postgres counts the rows it can judge; the rare odd ones (arrays, NUL strings) are checked here
+                async with _acquire(pool) as c, (c.transaction() if _TX_CONN.get() is not None
+                                                 else c.transaction(isolation="repeatable_read", readonly=True)):
                     odd = "COALESCE(" + " OR ".join(f"({o})" for o in w.odd) + ", false)"
                     n = await c.fetchval(f"SELECT count(*) {base} AND NOT {odd}", *w.args)
                     n += sum(1 for r in await c.fetch(f"SELECT raw {base} AND {odd}", *w.args)
                              if _match(_load(r["raw"]), filter or {}))
-        else:
-            n = len(await self._select(filter or {}, ordered=False))  # a count needs no order
+        else:  # a count needs no order, and only the fields its filter reads (#1459)
+            n = len(await self._select(filter or {}, ordered=False, proj=dict.fromkeys(_filter_paths(filter), 1)))
         n = max(0, n - (skip or 0))
         return min(n, limit) if limit else n
 

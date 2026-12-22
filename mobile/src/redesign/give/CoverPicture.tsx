@@ -4,8 +4,14 @@ import { authGeneration } from "@/src/context/authGeneration";
 import { readDealerList } from "../submissions/listThumbnails";
 type GiveCar = Record<string, any>;
 
-type Request = { id: string; generation: number; deliver: (image: string) => void; cancel?: () => void };
+type Request = { id: string; path: string; generation: number; deliver: (image: string) => void; cancel?: () => void };
 const pending = new Set<Request>();
+const COVER = "/api/cover/thumbnails";
+
+/** Other dealers' cars show image data only. The lists of cars a person may open (their own, or an admin's) also show
+ *  an imported car's photo link: the server sends one only for an image host it trusts. */
+const usable = (image: unknown, path: string): image is string => typeof image === "string" &&
+  (image.startsWith("data:image/") || (path !== COVER && image.startsWith("https://")));
 let running = 0;
 
 async function flush() {
@@ -13,14 +19,16 @@ async function flush() {
   const generation = authGeneration();
   const ids = new Set<string>();
   const group = new Set<Request>();
+  let path: string | undefined;
   for (const request of pending) {
     if (request.generation !== generation) { pending.delete(request); continue; }
-    if (ids.size === 12 && !ids.has(request.id)) continue;
+    path ??= request.path;
+    if (request.path !== path || (ids.size === 12 && !ids.has(request.id))) continue;
     pending.delete(request);
     ids.add(request.id);
     group.add(request);
   }
-  if (!group.size) return;
+  if (!path) return; // nobody was waiting
   running++;
   const controller = new AbortController();
   for (const request of group) request.cancel = () => {
@@ -29,10 +37,10 @@ async function flush() {
   };
   try {
     const query = [...ids].map(id => "ids=" + encodeURIComponent(id)).join("&");
-    const result = await readDealerList("/api/cover/thumbnails?" + query, "thumbnail", controller.signal);
+    const result = await readDealerList(path + "?" + query, "thumbnail", controller.signal);
     if (generation !== authGeneration()) return;
     for (const row of result?.submissions ?? []) {
-      if (typeof row.thumbnail !== "string" || !row.thumbnail.startsWith("data:image/")) continue;
+      if (!usable(row.thumbnail, path)) continue;
       for (const request of group) if (request.id === row.id) request.deliver(row.thumbnail);
     }
   } catch {
@@ -44,16 +52,16 @@ async function flush() {
   }
 }
 
-export function useCoverPicture(car?: GiveCar, remembered?: string) {
+export function useCoverPicture(car?: GiveCar, remembered?: string, path = COVER) {
   const [picture, setPicture] = useState<{ car: GiveCar; generation: number; uri: string } | null>(null);
   const generation = authGeneration();
   useEffect(() => {
     if (remembered || !car?.thumbnail_pending || car.thumbnail || typeof car.id !== "string") return;
-    const request: Request = { id: car.id, generation, deliver: (uri: string) => setPicture({ car, generation, uri }) };
+    const request: Request = { id: car.id, path, generation, deliver: (uri: string) => setPicture({ car, generation, uri }) };
     pending.add(request);
     void Promise.resolve().then(flush);
     return () => { pending.delete(request); request.cancel?.(); };
-  }, [car, generation, remembered]);
+  }, [car, generation, path, remembered]);
   return car?.front_photo ?? car?.thumbnail ?? remembered ?? (picture && picture.car === car && picture.generation === generation ? picture.uri : null);
 }
 

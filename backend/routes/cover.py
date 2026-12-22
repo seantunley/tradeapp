@@ -843,6 +843,21 @@ async def _available_cover_submissions(visit: bool, current: dict):
     return await cover_queue(current, visit=visit)
 
 
+QUEUE_PICTURES = 40  # cars of the whole-queue list sent with their photo
+
+
+async def add_pictures(rows: list[dict]) -> None:
+    """Put the small photo on rows this reader was already given, cleaned as in every cover list. The queue reads up to
+    WAITING_CAP cars to choose from, so their photos are read afterwards, for the rows that are sent with one (#1459)."""
+    if not rows:
+        return
+    cars = await db.submissions.find({"id": {"$in": [row["id"] for row in rows]}},
+                                     {"_id": 0, "id": 1, "thumbnail": 1}).to_list(len(rows))
+    pictures = {card["id"]: card["thumbnail"] for card in await cover_view.list_cards(cars)}
+    for row in rows:
+        row["thumbnail"] = pictures.get(row["id"])
+
+
 async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
                       picks: Optional[dict] = None, learned: Optional[dict] = None, mark_redo: bool = False,
                       version: str | None = None, queue_only: bool = False):
@@ -852,9 +867,9 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     # Previous / Next needs just the key and the fields for the final open_for_cover check.
     fields = {"_id": 0, "id": 1, "created_at": 1, "submitted_at": 1, "priced_at": 1, "status": 1,
               "retracted": 1, "resubmit_in_progress": 1, "deal.done": 1, "cover_relisted_at": 1,
-              "feed_days": 1} if queue_only else _LIST_FIELDS
+              "feed_days": 1} if queue_only else _WINDOW_FIELDS
     if picks is not None:
-        subs = await cover_picks.ranked_window(db, query, _LIST_FIELDS, picks, learned, WAITING_CAP + 1, current["id"],
+        subs = await cover_picks.ranked_window(db, query, fields, picks, learned, WAITING_CAP + 1, current["id"],
                                                scope=my_dealerships, version=version)
     else:
         cursor = db.submissions.find(query, fields).sort(order)
@@ -945,8 +960,11 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
         for row, car in zip(rows, visible):
             if bonus := cover_picks.affinity(car, learned):
                 row["preference_bonus"] = bonus
-    if desk:  # feed preview never updates visits or decline records
+    if desk:  # feed preview never updates visits or decline records, and adds the photos of the page it sends
         return {"submissions": rows, "truncated": truncated}
+    await add_pictures(rows[:QUEUE_PICTURES])
+    for row in rows[QUEUE_PICTURES:]:
+        row["thumbnail_pending"] = True  # asked for on its own (/cover/thumbnails), as in the windowed list
     # The cars this agent saved for later (#687), newest first: ids only, with the cars, so Give cover loads once.
     saved_ids = await _saved_ids(current["id"])
     return {"submissions": rows, "truncated": truncated, "limit": WAITING_CAP,

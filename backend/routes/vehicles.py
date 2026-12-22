@@ -397,25 +397,18 @@ async def admin_get_makes_catalogue(current: dict = Depends(require_admin)):
         if md and md not in make_to_models[mk]:
             make_to_models[mk].append(md)
 
-    # 2) Live submission counts (grouped by make → model). Useful UX
+    # 2) Submission counts by make and model, also worked out inside Postgres. Useful UX
     # signal: "hiding this make will remove 34 submissions from dealer
     # dropdowns, though existing ones still open fine".
-    sub_pipe = [
-        {"$group": {"_id": {"make": "$make", "model": "$model"}, "n": {"$sum": 1}}},
-    ]
-    sub_counts = await db.submissions.aggregate(sub_pipe).to_list(50000)
     make_counts: dict[str, int] = {}
     model_counts: dict[tuple, int] = {}
-    for row in sub_counts:
-        _id = row.get("_id") or {}
-        mk = _id.get("make")
-        md = _id.get("model")
-        n = int(row.get("n") or 0)
-        if not mk:
+    for car, n in await db.submissions.distinct_rows(["make_name", "model_name"]):
+        mk, md = car.get("make_name"), car.get("model_name")
+        if not isinstance(mk, str):
             continue
         make_counts[mk] = make_counts.get(mk, 0) + n
-        if md:
-            model_counts[(mk, md)] = model_counts.get((mk, md), 0) + n
+        if isinstance(md, str):
+            model_counts[(mk, md)] = n
 
     # 3) Merge with current enabled/disabled state.
     settings = await _load_catalogue_settings()

@@ -18,7 +18,7 @@ from core.deals import deal_open, listed_now
 from core.list_thumbnails import reuse_thumbnails
 from core.tenancy import dealership_scope
 from core.util import parse_iso
-from routes.cover import GIVEN_CAP, _given_rows, cover_queue
+from routes.cover import GIVEN_CAP, _given_rows, add_pictures, cover_queue
 from routes.submissions import MY_CAP, _BUCKET_FIELDS, my_submissions_scope
 
 router = APIRouter(prefix="/trading-desk")
@@ -235,6 +235,7 @@ async def giving(
              for car in waiting["submissions"] if not car.get("my_cover") or car["id"] in declined_by_car]
     rows = {car["id"]: car for car in ready}
     rows.update((car["id"], car) for car in given)
+    standing_ids = {car["id"] for car in given}
 
     def order(car):
         end = parse_iso(car.get("open_until"))
@@ -242,7 +243,9 @@ async def giving(
         return group, end or EARLIEST, car["id"]
 
     selected = sorted(rows.values(), key=order)[offset:offset + limit + 1]
-    page = [_giving_card(car) for car in selected[:limit]]
+    chosen = selected[:limit]
+    await add_pictures([car for car in chosen if car["id"] not in standing_ids])  # the given rows carry theirs
+    page = [_giving_card(car) for car in chosen]
     reuse_thumbnails(page, "thumbnail", accept, current["id"])
     return {"submissions": page,
             "next": {"offset": offset + limit} if len(selected) > limit else None,

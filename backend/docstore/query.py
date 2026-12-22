@@ -232,6 +232,7 @@ _RANGE_SQL = {"$gt": ">", "$gte": ">=", "$lt": "<", "$lte": "<="}
 # not change without changing the indexes.
 _PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}\Z")
 IN_LIST_MAX = 10  # a longer list of strings is one array test, not a test per value (string_in, #933)
+                  # (any list, for the fields in _Where.one_pass)
 NUL_ROWS = "position(chr(92) || 'u0000' in raw) > 0"  # a string holding NUL: jsonb dropped it, raw has it
 
 
@@ -260,6 +261,8 @@ class _Where:
         self.exact = True
         self.odd: list[str] = []
         self.tbl = tbl  # the table whose raw_only flags derived() may use, when trustworthy (_read_whole_sql)
+        self.indexed: frozenset = frozenset()  # fields with an index of their own (Collection._filter_sql)
+        self.one_pass: frozenset = frozenset()  # fields whose lists are always one test, however short
 
     def arg(self, v: Any) -> str:
         self.args.append(v)
@@ -279,8 +282,10 @@ class _Where:
             return None
         if len(parts) > 1:
             self.exact = False  # dotted paths through arrays: trust the Python re-check, not the SQL
-        forms = _containment_forms(parts, value)
-        return "(" + " OR ".join(f"doc @> {self.arg(json.dumps(f))}::jsonb" for f in forms) + ")"
+        if isinstance(value, str) and key in self.indexed:
+            return self.string_is(key, [value])
+        forms = dict.fromkeys(json.dumps(f) for f in _containment_forms(parts, value))
+        return "(" + " OR ".join(f"doc @> {self.arg(f)}::jsonb" for f in forms) + ")"
 
     def field_range(self, key: str, op: str, value: Any) -> str | None:
         """$gt/$gte/$lt/$lte on a string (ISO dates) or number. Mongo only compares like with like, so the
@@ -315,6 +320,10 @@ class _Where:
         count checks in Python. Both halves are the expressions query_indexes.py indexes, so a field listed there is
         looked up in an index; any other field costs one pass over the rows the rest of the filter leaves."""
         self.odd.append(NUL_ROWS)
+        return self.string_is(field, values)
+
+    def string_is(self, field: str, values) -> str:
+        """The field is one of these strings, or an array holding one."""
         value, wanted = f"doc -> '{field}'", f"{self.arg(sorted(set(values)))}::text[]"
         return (f"(({string_key(field)} = ANY({wanted}) AND jsonb_typeof({value}) = 'string') OR "
                 f"({not_string(field)} AND jsonb_typeof({value}) = 'array' AND ({value}) ?| {wanted}))")
@@ -331,10 +340,13 @@ class _Where:
             mark = len(self.args)
             if op == "$eq":
                 c = self.field_eq(key, arg)
-            elif op == "$in" and isinstance(arg, (list, tuple)) and arg and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
+            elif op == "$in" and isinstance(arg, (list, tuple)) and not arg:
+                c = "FALSE"  # one of nothing: no document matches, so no table is read (#1459)
+            elif op == "$in" and isinstance(arg, (list, tuple)) and all(_pushable_scalar(a) or isinstance(a, ObjectId) for a in arg):
                 if key == "_id":
                     c = f"_id = ANY({self.arg([_key(a) for a in arg])}::text[])"
-                elif len(arg) > IN_LIST_MAX and plain_field(key) and all(isinstance(a, str) for a in arg):
+                elif (len(arg) > (1 if key in self.one_pass else IN_LIST_MAX) and plain_field(key)
+                      and all(isinstance(a, str) for a in arg)):
                     c = self.string_in(key, arg)
                 else:
                     subs = [self.field_eq(key, a) for a in arg]

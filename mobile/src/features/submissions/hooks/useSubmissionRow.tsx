@@ -4,6 +4,7 @@ import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { View, Text, Image, Platform } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { type Submission, resolveSubMmCode, fmtKm, fmtMoneyZar } from "@/src/features/submissions/model";
+import { QueuePhoto } from "@/src/features/admin-shell/QueuePhoto";
 import { v2Styles } from "@/src/features/submissions/styles";
 import type { useSubmissionsData } from "@/src/features/submissions/hooks/useSubmissionsData";
 
@@ -45,15 +46,15 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
           onPress={() => router.push({ pathname: "/(app)/vehicle/[id]", params: { id: item.id, from: "/(app)/submissions" } } as any)}
           activeOpacity={0.92}
         >
-          <View style={styles.rowThumbWrap}>
-            {item.front_photo ? (
-              <Image source={{ uri: item.front_photo }} style={styles.rowThumb} resizeMode="cover" />
+          <QueuePhoto car={item} style={styles.rowThumbWrap}>
+            {(uri) => uri ? (
+              <Image source={{ uri }} style={styles.rowThumb} resizeMode="cover" />
             ) : (
               <View style={[styles.rowThumb, styles.rowThumbEmpty]}>
                 <Ionicons name="car-outline" size={28} color={colors.textDisabled} />
               </View>
             )}
-          </View>
+          </QueuePhoto>
           <View style={styles.rowInfo}>
             <Text style={styles.rowTitle} numberOfLines={1}>
               {titleTop}
@@ -132,15 +133,15 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
               <Text style={v2Styles.refTop} testID="submission-ref-badge">{item.reference}</Text>
             ) : null}
             <View style={v2Styles.topRow}>
-              <View style={v2Styles.thumbWrap}>
-                {item.front_photo ? (
-                  <Image source={{ uri: item.front_photo }} style={v2Styles.thumb} resizeMode="cover" />
+              <QueuePhoto car={item} style={v2Styles.thumbWrap}>
+                {(uri) => uri ? (
+                  <Image source={{ uri }} style={v2Styles.thumb} resizeMode="cover" />
                 ) : (
                   <View style={[v2Styles.thumb, v2Styles.thumbEmpty]}>
                     <Ionicons name="car-outline" size={28} color="#B9B9B9" />
                   </View>
                 )}
-              </View>
+              </QueuePhoto>
               <View style={v2Styles.topInfo}>
                 <Text style={v2Styles.titleYm} testID="submission-title">
                   {titleTop}
@@ -202,20 +203,24 @@ export function useSubmissionRow(prev: ReturnType<typeof useSubmissionsData>) {
       >
         {/* Hero photo — full card width, 16:9ish. Rounded top matches
             the card radius via the parent's overflow:"hidden". */}
-        <View style={styles.heroImgWrap} testID="submission-hero">
-          {item.front_photo ? (
-            <Image source={{ uri: item.front_photo }} style={styles.heroImg} resizeMode="cover" />
-          ) : (
-            <View style={[styles.heroImg, styles.heroImgEmpty]}>
-              <Ionicons name="car-outline" size={48} color={colors.textDisabled} />
-            </View>
+        <QueuePhoto car={item} style={styles.heroImgWrap} testID="submission-hero">
+          {(uri) => (
+            <>
+              {uri ? (
+                <Image source={{ uri }} style={styles.heroImg} resizeMode="cover" />
+              ) : (
+                <View style={[styles.heroImg, styles.heroImgEmpty]}>
+                  <Ionicons name="car-outline" size={48} color={colors.textDisabled} />
+                </View>
+              )}
+              {item.reference ? (
+                <View style={styles.heroRefBadge} testID="submission-ref-badge">
+                  <Text style={styles.heroRefBadgeTxt}>{item.reference}</Text>
+                </View>
+              ) : null}
+            </>
           )}
-          {item.reference ? (
-            <View style={styles.heroRefBadge} testID="submission-ref-badge">
-              <Text style={styles.heroRefBadgeTxt}>{item.reference}</Text>
-            </View>
-          ) : null}
-        </View>
+        </QueuePhoto>
 
         <View style={styles.cardBody}>
           {/* Title stack — bold year+make on line 1, regular model+trim on line 2. */}

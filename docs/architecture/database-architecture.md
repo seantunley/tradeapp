@@ -411,7 +411,7 @@ The business pool passes `_connect` and `_MeasuredConnection` to asyncpg. Physic
 connection setup can include negotiation, authentication and a provider resume.
 Acquisition includes queueing and any connection setup on that path. The six
 execute and fetch methods include transfer and decoding and can include transaction
-control or release cleanup. Do not add these overlapping durations together.
+control. Release cleanup runs only on direct pool checkouts (#1459, in review). Do not add these overlapping durations together.
 Direct startup and maintenance checkouts outside these wrappers have no acquisition
 counter. No pool sizes, server settings or idle lifetimes change.
 
@@ -625,7 +625,20 @@ Limited cursors request the needed rows including skip and lookahead. SQL candid
 
 Session resolution and password sign-in read a projected account and its home dealership with one lateral join. Python rechecks both filters. Ambiguous legacy matches fall back to ordinary lookups. The reader releases the connection before family checks and reuses an existing transaction when present.
 
-For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. A submission page of 11–64 IDs can probe the JSONB index, deduplicate primary keys and retrieve those rows. The full original predicate and Python recheck still apply. For indexed text sorts, a same-statement existence check detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
+For required string IDs, sorting the matches by sequence plus zero avoids encouraging a walk through the insertion index to satisfy LIMIT. For indexed text sorts, a same-statement existence check detects legacy keys without inserting an extra leading sort column. First pages of up to 500 rows use that path automatically.
+
+## Look-ups and connection release (#1459, in review)
+
+PostgreSQL unpacks a whole document, photos included, for every containment test (`doc @>`), and its planner treats that as free. On a small table of wide rows it therefore reads every row instead of using the JSONB index. The page of 11 to 64 car IDs added in #1444 tested each car twice per ID, which took 1.5 seconds on 1,000 synthetic cars. [`Collection._filter_sql`](../../backend/docstore/__init__.py) now applies these rules:
+
+- A string compared with a field listed in [query_indexes.py](../../backend/query_indexes.py) is a text comparison. It uses the index on that field, or costs one test per row.
+- A list of car IDs is one array test, however short. On 2,000 cars this is slower than a successful index probe (about 60 ms against 3 ms) and it grows with the table, but it never jumps to seconds. An index on the car ID is planned with the lighter car records in the same issue, because it is a schema change.
+- Every other equality keeps the containment test, which the JSONB index serves. The builder no longer sends the same shape twice.
+- A statement over several tables shares one builder. Each table passes its own filter through `_filter_sql`, so one table never relies on the indexes of another.
+
+The Python recheck and the results are unchanged. An empty `$in` list matches nothing and reads no table. A count the SQL can judge exactly runs as one statement without a transaction. Other counts read only the fields their filter names.
+
+When a connection returns to the pool, asyncpg normally runs a clean-up query, which is one more round trip on every checkout. Checkouts through `_checkout` skip it, because code on that path uses only `SET LOCAL` and transaction-level locks, and those end with the transaction. The driver still rolls back an open transaction first. Code that needs a session setting, a session lock or a listener takes its connection with `pool.acquire()`, which is always cleaned: start-up, the index builder, the owner job and the importer. [test_session_reset.py](../../backend/tests_docstore/test_session_reset.py) searches the source for session-changing SQL and fails on a new use that is not listed.
 
 ## Month totals (#1444)
 
