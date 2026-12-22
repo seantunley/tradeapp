@@ -80,7 +80,7 @@ A provider that fails to answer used to replace its last good amount with nothin
 | --- | --- | --- |
 | Read today | The amount | Yes |
 | Last check failed, good reading under seven days old | **Older reading**, its date and the failure | Yes |
-| Last check failed, good reading older than seven days | **Last check failed** | No |
+| Last check failed, good reading older than seven days | **Reading failed or incomplete** | No |
 | No service has a price yet | **No figure yet**, never USD 0 | No |
 
 Only free readings that failed are retried: one hour later, at most twice a day. AWS Cost Explorer charges for each request, so it is never retried. A connection that was never set up is not a failure and is not retried.
