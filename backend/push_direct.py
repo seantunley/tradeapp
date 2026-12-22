@@ -208,6 +208,10 @@ SAFE_TITLES = frozenset({
     "New price on a cover you declined", "Your cover was declined", "Your cover was accepted",
     "Vehicle condition changed", "Vehicle details changed", "Valuation Update", "Outside sale", "Your week on TradeAPP",
     "New Voucher Request", "Voucher issued", "Voucher Request Rejected",
+    # The NOC panels, to administrators (core/noc_alerts.TITLES)
+    "Operations: needs attention", "Operations: back to normal", "Security: needs attention", "Security: back to normal",
+    "Billing: needs attention", "Billing: back to normal", "Running costs: needs attention",
+    "Running costs: back to normal", "Backups: needs attention", "Backups: back to normal", "NOC alerts: test",
 })
 _SAFE_PREFIXES = {"New match · ": "New match"}  # the saved search's name after the dot is the dealer's own text
 _CAR_LINK = re.compile(r"^/(?:vehicle|cover|submission)/([\w-]{1,64})$")
@@ -233,6 +237,25 @@ async def lock_screen(db, data: dict) -> tuple[str, str]:
     car = await db.submissions.find_one({"id": found.group(1)}, {"_id": 0, "reference": 1}) if found else None
     ref = (car or {}).get("reference")
     return title, (f"On {ref}. Tap to see it." if isinstance(ref, str) and _REFERENCE.match(ref) else "Tap to see it.")
+
+
+def _sender(row: dict):
+    platform = (row.get("platform") or "").lower()
+    return _send_apns if platform == "ios" else web_push.send if platform == "web" else _send_fcm
+
+
+async def ring(rows: list[dict], title: str) -> int:
+    """Only for when the database itself is down (core/noc_alerts): a fixed label to devices read earlier. No event can
+    be stored, so a tap opens the app at its first page. Returns how many devices were reached."""
+    reached = 0
+    async with httpx.AsyncClient(http2=True, timeout=10) as client:
+        for row in rows:
+            try:
+                reached += await _sender(row)(client, row["device_token"], safe_title(title) or NOTIFICATION_TITLE,
+                                              LOCK_SCREEN_BODY, {}) is True
+            except Exception as e:
+                logger.warning("push without the database failed: %s", type(e).__name__)
+    return reached
 
 
 async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = None) -> dict:
@@ -265,9 +288,8 @@ async def send(db, user_ids: list[str], data: dict, tokens: list[str] | None = N
     async with httpx.AsyncClient(http2=True, timeout=10) as client:
         for row in rows:
             platform = (row.get("platform") or "").lower()
-            sender = _send_apns if platform == "ios" else web_push.send if platform == "web" else _send_fcm
             try:
-                ok = await sender(client, row["device_token"], title, body, extra)
+                ok = await _sender(row)(client, row["device_token"], title, body, extra)
             except httpx.HTTPStatusError as e:  # web push raises for its error statuses
                 logger.warning("push to %s device failed: %s", platform, e)
                 ok = "retry" if _transient(e.response.status_code) else "refused"
