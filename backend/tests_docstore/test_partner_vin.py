@@ -3,6 +3,7 @@ however many ask at the same moment, a definite "no data" is remembered, and an 
 import asyncio
 import json
 
+import pytest
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 
 VIN = "WVGZZZ5NZJW402485"
@@ -103,3 +104,91 @@ def test_a_request_waiting_on_one_that_stopped_takes_over_when_its_claim_runs_ou
     (waiting, after), calls = with_partner(monkeypatch, [SPEC], scenario)
     assert waiting.status_code == 503 and "still being looked up" in waiting.json()["detail"]
     assert after.status_code == 200 and calls == [VIN]
+
+
+def _held_supplier(monkeypatch):
+    """A supplier whose first answer waits for `answer`. Returns (its calls, `answer`, set once a second request waits)."""
+    from routes import partner_api
+    calls, answer, waiting, asked = [], asyncio.Event(), asyncio.Event(), []
+    real = partner_api._stored_or_claimed
+
+    async def supplier(vin):
+        calls.append(vin)
+        if len(calls) == 1:
+            await answer.wait()
+        return SPEC
+
+    async def seen(vin, holder):
+        asked.append(holder)
+        if len(asked) == 2:
+            waiting.set()
+        return await real(vin, holder)
+    monkeypatch.setattr(partner_api, "fetch_outvin_spec", supplier)
+    monkeypatch.setattr(partner_api, "_stored_or_claimed", seen)
+    return calls, answer, waiting
+
+
+async def _until(ready):
+    for _ in range(100):
+        if found := await ready():
+            return found
+        await asyncio.sleep(0.05)
+    raise AssertionError("it never happened")
+
+
+async def _cancelled(task):
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        return True
+    return False
+
+
+async def _handler_alone(db):
+    from routes import partner_api
+    from starlette.requests import Request
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "client": ("127.0.0.1", 1)})
+    return await partner_api.partner_vin_lookup(VIN, request, await db.partner_api_clients.find_one({}, {"_id": 0}))
+
+
+@pytest.mark.parametrize("through_the_app", [False, True])  # its middleware cancels again at every await
+def test_a_cancelled_waiter_is_never_charged_and_the_owner_is_charged_once(monkeypatch, through_the_app):
+    """PR 1462 review: a request cancelled while it waited for another one's answer was recorded as a paid success."""
+    async def scenario(look, db):
+        calls, answer, waiting = _held_supplier(monkeypatch)
+        owner = asyncio.create_task(look())
+        await _until(lambda: db.partner_api_rate.count_documents({"id": "vin:" + VIN}))
+        waiter = asyncio.create_task(look() if through_the_app else _handler_alone(db))
+        await waiting.wait()
+        await asyncio.sleep(0.2)  # inside its wait
+        dropped = await _cancelled(waiter)
+        await _until(lambda: db.partner_api_calls.count_documents({}))
+        still_held = await db.partner_api_rate.count_documents({"id": "vin:" + VIN})
+        answer.set()
+        first = await owner
+        rows = await db.partner_api_calls.find({}, {"_id": 0}).sort("completed_at", 1).to_list(None)
+        return dropped, still_held, first, rows, await db.partner_api_rate.count_documents({"id": "vin:" + VIN}), calls
+
+    (dropped, still_held, first, rows, claims, calls), _ = with_partner(monkeypatch, [SPEC], scenario)
+    assert dropped and first.status_code == 200 and calls == [VIN]
+    assert still_held == 1 and claims == 0  # the waiter leaves the owner's claim alone; the owner releases it
+    assert [(r["status_code"], r["cost_billed_zar"], r["outvin_hit"]) for r in rows] == [(499, 0, False), (200, 10, True)]
+
+
+def test_a_cancelled_owner_is_not_charged_and_hands_its_claim_on(monkeypatch):
+    async def scenario(look, db):
+        calls, _answer, _waiting = _held_supplier(monkeypatch)
+        owner = asyncio.create_task(look())
+        await _until(lambda: db.partner_api_rate.count_documents({"id": "vin:" + VIN}))
+        await _until(lambda: asyncio.sleep(0, bool(calls)))
+        dropped = await _cancelled(owner)
+        await _until(lambda: db.partner_api_calls.count_documents({}))
+        claims = await db.partner_api_rate.count_documents({"id": "vin:" + VIN})
+        after = await look()
+        rows = await db.partner_api_calls.find({}, {"_id": 0}).sort("completed_at", 1).to_list(None)
+        return dropped, claims, after, rows, calls
+
+    (dropped, claims, after, rows, calls), _ = with_partner(monkeypatch, [SPEC], scenario)
+    assert dropped and claims == 0 and after.status_code == 200 and len(calls) == 2
+    assert [(r["status_code"], r["cost_billed_zar"]) for r in rows] == [(499, 0), (200, 10)]

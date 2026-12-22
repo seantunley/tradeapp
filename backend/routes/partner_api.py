@@ -17,7 +17,8 @@ Design:
 * **Billing** — post-paid. Every call (successful or cache-served) that
   actually returns data is written into ``partner_api_calls`` with the
   client's contracted ``cost_billed_zar``. Failures are logged as
-  ``status=failed`` and NOT billed. Admin can generate a monthly
+  ``status=failed`` and NOT billed, a request that was dropped before its
+  answer was ready included (499, #1459). Admin can generate a monthly
   invoice-ready summary via ``GET /api/admin/partner-clients/{id}/usage``.
 * **Whitelabel** — the response never mentions Outvin, an error's own
   text included. Only TradeAPP-branded fields are exposed to the partner.
@@ -153,6 +154,23 @@ async def _stored_or_claimed(vin: str, holder: str) -> Optional[dict]:
     raise HTTPException(503, "This VIN is still being looked up. Nothing was billed. Try again in a minute.")
 
 
+_closing: set = set()  # calls being closed: the event loop alone would not keep these tasks
+
+
+async def _close_call(call: dict, claimed: bool) -> None:
+    """Release this request's own claim on the VIN, if it may hold one, then write its line for the invoice and the
+    admin's call list. The claim goes after the answer is stored, so whoever waited for it finds it."""
+    if claimed:
+        try:
+            await db.partner_api_rate.delete_many({"id": "vin:" + call["vin"], "holder": call["id"]})
+        except Exception:  # the claim runs out by itself
+            logger.warning("partner_api: claim not released for VIN %s", call["vin"], exc_info=True)
+    try:
+        await db.partner_api_calls.insert_one({**call, "completed_at": now_utc()})
+    except Exception:  # pragma: no cover
+        logger.exception("partner_api: audit log write failed")
+
+
 # =============================================================================
 # GET /partner/v1/health — cheap unauthenticated ping
 # =============================================================================
@@ -240,8 +258,8 @@ async def partner_vin_lookup(
     payload: Optional[dict] = None
     error: Optional[str] = None
     outvin_hit = False       # true when we called Outvin (regardless of outcome)
-    claimed = False          # true while this request holds the VIN's one paid call
-    status_code = 200
+    claimed = False          # true while this request may hold the VIN's one paid call
+    status_code = 500        # billed only once the answer is ready to send: every other way out costs nothing
 
     try:
         # -----------------------------------------------------------------
@@ -250,6 +268,7 @@ async def partner_vin_lookup(
         # -----------------------------------------------------------------
         cached = await db.outvin_vin_cache.find_one({"vin": vin}, {"_id": 0, "payload": 1})
         if not (cached and cached.get("payload")):
+            claimed = True  # until we know: the request can be dropped just after its claim was stored
             cached = await _stored_or_claimed(vin, call_id)
             claimed = cached is None
         if cached:
@@ -303,6 +322,7 @@ async def partner_vin_lookup(
             "cached": served_from_cache,
             "call_id": call_id,
         }
+        status_code = 200
         return response
 
     except HTTPException as e:
@@ -316,36 +336,36 @@ async def partner_vin_lookup(
         error = f"Unexpected error: {type(e).__name__}"
         logger.exception("partner_api: unexpected error on VIN %s", vin)
         raise HTTPException(500, "Something went wrong on our side. Nothing was billed.") from None
+    except asyncio.CancelledError:  # dropped while it waited for another request's answer, or for the supplier's
+        status_code = 499
+        error = "The request was dropped before its answer was ready"
+        raise
     finally:
-        if claimed:  # after the answer is stored, so whoever waited finds it
-            try:
-                await db.partner_api_rate.delete_many({"id": "vin:" + vin, "holder": call_id})
-            except Exception:  # the claim runs out by itself
-                logger.warning("partner_api: claim not released for VIN %s", vin, exc_info=True)
         # -----------------------------------------------------------------
         # Audit log — ALWAYS written (success OR failure) so the admin can
         # see every attempt. `cost_billed_zar` is 0 on failure so failures
-        # never end up on the monthly invoice.
+        # never end up on the monthly invoice. In a task of its own: a
+        # dropped request is cancelled again at every await, which would
+        # lose the line and leave the claim standing.
         # -----------------------------------------------------------------
         billed = status_code == 200
-        try:
-            await db.partner_api_calls.insert_one({
-                "id": call_id,
-                "client_id": client["id"],
-                "client_name": client.get("name"),
-                "vin": vin,
-                "endpoint": "vin-lookup",
-                "status_code": status_code,
-                "served_from_cache": served_from_cache,
-                "outvin_hit": outvin_hit,
-                "cost_billed_zar": cost if billed else 0,
-                "error": error,
-                "ip": governance.request_ip(request),
-                "started_at": started_at,
-                "completed_at": now_utc(),
-            })
-        except Exception:  # pragma: no cover
-            logger.exception("partner_api: audit log write failed")
+        closing = asyncio.create_task(_close_call({
+            "id": call_id,
+            "client_id": client["id"],
+            "client_name": client.get("name"),
+            "vin": vin,
+            "endpoint": "vin-lookup",
+            "status_code": status_code,
+            "served_from_cache": served_from_cache,
+            "outvin_hit": outvin_hit,
+            "cost_billed_zar": cost if billed else 0,
+            "error": error,
+            "ip": governance.request_ip(request),
+            "started_at": started_at,
+        }, claimed))
+        _closing.add(closing)
+        closing.add_done_callback(_closing.discard)
+        await asyncio.shield(closing)
 
 
 # =============================================================================
