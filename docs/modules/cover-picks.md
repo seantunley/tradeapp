@@ -164,6 +164,10 @@ Bounded in-process caches keep aggregate history and the ranked ID window for up
 [cover.py](../../backend/routes/cover.py) marks each cover push with its alert kind (`cover` for a new cover, `up`, `down`, `lost` for a decline) and the decline push with the `cover_lost` switch. Picks and recommendations are unchanged. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
 
 
+## Who may give covers (#1459, in review)
+
+An administrator grants or removes the Give Cover right on the person's page. The change now needs the administrator's passkey or authenticator code from the last 10 minutes. The lists, picks and covers on this page are unchanged.
+
 ### Dealer filter presentation (#1381)
 Give Cover filters, sorting and saved searches use the shared mint selected and gunmetal unselected controls, including the mobile Trust Report filter. The learning preference switch follows the same palette. Selection values, saved-search matching, alert channels, scoring and feed order are unchanged. Desktop pricing retains VIN reports under the gallery and places valuation source and list price beside the trade/retail figures (#1374).
 
@@ -178,6 +182,10 @@ The ordinary Waiting list, redo candidates, declined covers and given covers use
 ## Photos on the whole list (#1459, in review)
 
 The older read of the whole list sends a photo with the first 40 cars and marks the rest `thumbnail_pending`. The selection reads up to 500 candidates without their photos. The trading desk adds photos for the page it shows. The paged list and its first picture are unchanged.
+
+## Reading candidates (#1459, in review)
+
+Ranking, filtering and the membership check read the light copy of each car, which holds every field they use: make, body type, mileage, dates, status and dealership. The photo of a chosen car comes from its full record. The order, the rules and the page contents are unchanged.
 
 ## Ownership service hours (#1449, in review)
 

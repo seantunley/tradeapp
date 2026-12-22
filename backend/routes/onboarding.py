@@ -26,6 +26,7 @@ from models.onboarding import (AcceptApplication, DeclineApplication, DocumentRe
 from models.registration import PROVINCES
 from routes.admin_dealers import canonical_dealership_name, claim_dealership_name
 from routes.auth import credential_fp, setup_origin
+from routes.security_operators import step_up
 from services.referral import allocate_unique_code
 
 router = APIRouter()
@@ -53,7 +54,7 @@ async def onboarding_draft(body: DraftCommand, request: Request, response: Respo
             raise HTTPException(503, "We can't send email right now. Please try again later.")
         await docstore.prepare(db, ("access_requests", *notifications.TABLES))  # tables before the transaction
     now = datetime.now(timezone.utc)
-    ip = governance.request_ip(request) or "unknown"
+    ip = governance.request_limit_ip(request)
     problem = None
     async with docstore.transaction(db):
         # Shared ordering with final submission and all other draft mutations.
@@ -630,7 +631,7 @@ async def _mark_decided(row: dict, changes: dict) -> None:
 
 
 @router.post("/admin/onboarding/{application_id}/accept")
-async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, response: Response,
+async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, request: Request, response: Response,
                             current: dict = Depends(require_admin)):
     """Accept an application: create its dealership (or use an existing one the admin picked) and the applicant's
     dealer account from what they entered, then mark it accepted, all in one transaction.
@@ -640,7 +641,9 @@ async def onboarding_accept(application_id: uuid.UUID, body: AcceptApplication, 
     in the same transaction, and no password is returned: nobody else ever knows it. `welcome_email` then means
     queued, not delivered: the delivery log shows what happened, and Reset password on the person's page is the
     admin's recovery. Otherwise, as before, a generated password is returned once for the admin to give the
-    applicant privately."""
+    applicant privately. Making an account needs a fresh second factor (#1459)."""
+    if (ask := step_up(request)) is not None:
+        return ask
     response.headers["Cache-Control"] = "no-store"
     welcome = await notifications.ready("email") and setup_origin().startswith("https://")
     password = secrets.token_urlsafe(12)  # 16 characters, 96 random bits, as an admin password reset makes

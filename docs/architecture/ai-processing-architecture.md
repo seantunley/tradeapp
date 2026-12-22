@@ -134,7 +134,7 @@ On the admin AI settings screen, the sign-in page link that fails to open from a
 
 ## Reading current results (#1302)
 
-For a tyre or recall result with a current input fingerprint, read its input fields afresh. A mismatch falls through to the legacy record and report check. Report-dependent results still require their source reports. Verify that changing an input hides the old result and that a valid older fingerprint still works. Viewing a result makes no new paid request.
+For a tyre or recall result with a current input fingerprint, read its input fields afresh. A mismatch falls through to the legacy record and report check. Report-dependent results still require their source reports. Verify that changing an input hides the old result and that a valid older fingerprint still works. Viewing a result makes no new paid request. The list photo and its revision (`thumbnail_rev`, #1459, in review) are no inputs, so making a list photo again never makes a result look out of date or paid for again.
 
 ## Revision history
 

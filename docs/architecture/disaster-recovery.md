@@ -276,6 +276,10 @@ After restoring or switching object stores, start a fresh API process for the re
 
 For the database portion of a rehearsal, verify the restored schema using the same owner prepare and restricted pre-deploy sequence as [container CI](../../.github/workflows/container.yml). The test repairs a deliberately missing index in a disposable database before checking API readiness. A successful container exercise is schema compatibility evidence and does not verify any archived backup.
 
+## Restoring the light copy of a car (#1459, in review)
+
+A dump holds the definition of `submissions.light`, not its values. PostgreSQL works them out again as the rows are restored, so there is nothing extra to back up or to compare. A database restored from before this change has no such column. Run the owner job on it before a restricted server starts, or the server refuses with "The light copy is missing". An older release runs on a restored database either way, because it ignores the column.
+
 ## API handover during recovery (#1255)
 
 An unresolved API incident with `handed_over_at` identifies an earlier server. Compare its last observation in SAST with the replacement server’s first complete minute. In `mobile/src/features/operations/model.ts` a current observation stays visible even when the previous server recorded the same message. A restart or a quiet minute does not prove recovery. Retain the original history until recovery is confirmed. The balance estimate snapshot is disposable and can be rebuilt from Lago after restore.

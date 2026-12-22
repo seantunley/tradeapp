@@ -6,6 +6,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { useFocusEffect } from "expo-router";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
+import { useStepUp } from "@/src/features/admin-shell/useStepUp";
 import { type Dealer } from "@/src/features/dealers/model";
 import { makeStyles } from "@/src/features/dealers/styles";
 import { EMPTY_ADDRESS } from "@/src/features/dealers/addressLines";
@@ -51,6 +52,7 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
   const [inviteForm, setInviteForm] = useState(EMPTY_INVITE);
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const inviteStepUp = useStepUp();
   /** Opens or closes the form. Either way it starts blank: a draft for one dealership never reaches another. */
   const setInvitingDealership = useCallback((dealership: { id: string; name: string } | null) => {
     setInviteForm(EMPTY_INVITE);
@@ -124,8 +126,8 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
     setInviteSubmitting(true);
     setInviteError(null);
     try {
-      await apiFetch(`/api/admin/dealerships/${invitingDealership.id}/users`, {
-        method: "POST",
+      const added = await inviteStepUp.send(authGeneration(), (generation) => apiFetch(`/api/admin/dealerships/${invitingDealership.id}/users`, {
+        method: "POST", generation,
         body: JSON.stringify({
           email: inviteForm.email.trim().toLowerCase(),
           password: inviteForm.password,
@@ -139,7 +141,8 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
           referred_by_code: inviteForm.referred_by_code.trim().toUpperCase() || null,
           active: true,
         }),
-      });
+      }));
+      if (!added) return; // cancelled: nobody was added, and the form stays as it was typed
       toast.success("User added", `${inviteForm.email.trim().toLowerCase()} can now sign in to ${invitingDealership.name}.`);
       setInvitingDealership(null);
       void load(showArchived);
@@ -305,6 +308,7 @@ export function useDealersData(dealershipId?: string, initialArchived = false, e
     setNewDealershipError,
     submitCreateDealership,
     submitInvite,
+    inviteStepUp: inviteStepUp.prompt,
     load,
     showError,
     confirmAction,

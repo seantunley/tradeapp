@@ -273,6 +273,10 @@ The owner report reads submitter details, dealership and both sets of image desc
 
 For the photo grid and recon thumbnails, the JPEG decoder reduces oversized originals before orientation. Each tile is cropped and scaled in one pass. The PDF still uses 900-pixel-wide tiles and leaves the original uploads unchanged.
 
+## Report inputs and the light copy (#1459, in review)
+
+A report still reads the full car record, photos and stored supplier reports included. Only finding the car changed: it uses the ID index on the light copy. The Deal Outcomes screen reads its rows from the copy and its photos separately. The figures, buckets and percentages are worked out as before.
+
 ## Ownership service hours (#1449, in review)
 
 The valuation PDF labels pending ownership and invites the reader to generate a fresh copy later. It avoids a countdown that would become stale and omits a final owner count while the check remains pending. The new PDF version invalidates existing cached renders. Standalone VIN downloads use the same wait as the order detail. See the [service calendar and checks](../modules/ownership-hours.md).

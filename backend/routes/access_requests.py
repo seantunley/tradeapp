@@ -71,7 +71,7 @@ async def request_access(body: AccessRequestIn, request: Request):
     import governance
     from core import notify_outbox, turnstile
     await turnstile.require_for_web(request, turnstile.ACTION_ACCESS_REQUEST)
-    ip =governance.request_ip(request) or "unknown"
+    ip = governance.request_limit_ip(request)
     email = body.email.lower()
     now = datetime.now(timezone.utc)
     since = (now - timedelta(days=1)).isoformat()

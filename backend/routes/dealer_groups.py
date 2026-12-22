@@ -7,7 +7,7 @@ import json
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 import docstore
@@ -17,6 +17,7 @@ from core.auth import require_admin
 from core.tenancy import live
 from core.db import db
 from core.util import now_utc
+from routes.security_operators import step_up
 
 router = APIRouter()
 
@@ -180,8 +181,10 @@ async def delete_group(group_id: str, confirmation: str | None = None, current: 
 
 
 @router.put("/admin/users/{user_id}/dealer-group")
-async def set_membership(user_id: str, payload: Membership, current: dict = Depends(require_admin)):
+async def set_membership(user_id: str, payload: Membership, request: Request, current: dict = Depends(require_admin)):
     """Make a dealer user a group manager (or stop them being one). Takes effect on their next request."""
+    if (ask := step_up(request)) is not None:
+        return ask
     user = await db.users.find_one({"id": user_id, "role": "dealer"},
                                    {"_id": 0, "id": 1, "email": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
     if not user:

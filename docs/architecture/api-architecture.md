@@ -345,6 +345,7 @@ FastAPI/Pydantic validation before business handler; custom RequestValidationErr
 | 411 | Chunked body refused by body limit |
 | 413 | Body/media too large; resize/reduce |
 | 422 | Schema validation; map loc/type/msg |
+| 403 with `step_up: "mfa"` | An admin change that needs a passkey or authenticator code used in the last 10 minutes. Confirm it is them, then send the change once more under the new session. The list is in [security](security-architecture.md) (#1459, in review) |
 | 428 | Recent step-up required for applicable auth/security routes |
 | 429 | Security hold or rate limiter; respect provided wait; no aggressive retries |
 | 500 | Unknown server error; mutation outcome may be unknown |
@@ -432,7 +433,7 @@ Both `GET /api/cover/submissions/{sub_id}/cover-certificate.pdf` and its legacy 
 | Method and route | Contract |
 | --- | --- |
 | GET /api/partner/v1/health | {ok,service,version}; no session |
-| GET /api/partner/v1/vin-lookup/{vin} | Clean VIN, length 11–25, key required; {vin,data,source,cached,call_id} on success |
+| GET /api/partner/v1/vin-lookup/{vin} | Clean VIN, length 11–25, key required; {vin,data,source,cached,call_id} on success. `data` never holds the supplier's untouched answer or our remaining credits (#1459, in review) |
 | GET /api/partner/v1/usage/current-month | Client-scoped UTC month summary, lookup counts and amount_zar |
 | GET /api/partner-api/docs.pdf | Public guide |
 | POST /api/admin/partner-clients | Admin create |
@@ -441,7 +442,7 @@ Both `GET /api/cover/submissions/{sub_id}/cover-certificate.pdf` and its legacy 
 | PATCH /api/admin/partner-clients/{client_id} | Admin update |
 | GET /api/admin/partner-clients/{client_id}/usage | Admin month report |
 
-Reserve rate slot in partner_api_rate before counting trailing 60s window; expire slots at 120s, rejected slot removed; default 30/min. IMPORTANT implementation discrepancy: runtime uses int(client.get("rate_limit_per_min") or 30), so configured zero falls back to 30 although model describes zero disables; do not document zero as working. Cache-first successful VIN data in outvin_vin_cache, upstream on miss; response whitelabel removes known vendor keys recursively in dictionaries (not blanket sanitization of arbitrary arrays/values). Successful cache hits still billed. partner_api_calls records call_id/status/cost; audit insert in finally is best-effort and can fail independently of response. No consumer idempotency guarantee; GET lookup can bill and call vendor, so do not prefetch or automatically retry. Upstream exception details can reach HTTP detail in this route; review redaction. 400 bad VIN; 404 no data; 429 rate limit; 503 supplier not configured; 502 upstream failure; 500 unexpected. Financial reconciliation should detect absent call records; not guaranteed exactly-once billing.
+Reserve rate slot in partner_api_rate before counting trailing 60s window; expire slots at 120s, rejected slot removed; default 30/min. IMPORTANT implementation discrepancy: runtime uses int(client.get("rate_limit_per_min") or 30), so configured zero falls back to 30 although model describes zero disables; do not document zero as working. Cache-first successful VIN data in outvin_vin_cache, upstream on miss; response whitelabel removes known vendor keys recursively, in lists too. Successful cache hits still billed. partner_api_calls records call_id/status/cost; audit insert in finally is best-effort and can fail independently of response. No consumer idempotency guarantee; GET lookup can bill and call vendor, so do not prefetch or automatically retry. Errors carry fixed wording only: the supplier's name and text stay in our log (#1459, in review). Requests for one VIN at the same moment share one paid call; the others wait up to 60 s, then get 503. A lookup is charged only once its answer is ready to send. A request dropped before that, while it waits for another one's answer or for the supplier, is recorded as 499 at no cost and releases only its own claim; both writes run in a task of their own, because a dropped request is cancelled again at every await. A definite "no data" is remembered for 7 days. An outage is 502 and is never remembered. 400 bad VIN; 404 no data; 429 rate limit; 503 supplier not configured; 502 upstream failure; 500 unexpected. Financial reconciliation should detect absent call records; not guaranteed exactly-once billing.
 
 ### CarTrust callback
 
@@ -492,6 +493,8 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 ### Private vehicle search (#1385)
 
 `POST /api/vehicle-page` is a dealer-only read. Deploy the [route](../../backend/routes/submissions.py) before the new app. Keep the existing GET contracts below for older clients. The [body](../../backend/core/vehicle_page.py) takes `history` (default false), literal `q` (up to 160 characters), inclusive `start`, exclusive `end`, `outcome`, `sort`, `direction` (1 or −1), a nonnegative `offset` and `export`. Normal pages return up to 40 submissions, `limit`, `offset`, `next_offset`, `facets`, `total` and `change_version`. History export pages return up to 500 rows with only CSV inputs and IDs. Invalid sort, outcome, length or offset returns 422. The optional thumbnail header applies only to display rows.
+
+`pictures: false` leaves the photo out of each row (#1459, in review). The row then says `thumbnail_pending: true` with `front_photo` null. `GET /api/submissions/photos?ids=...` takes 1 to 12 repeated `ids` and answers `submissions`, each with `id` and `thumbnail`. It is for dealer accounts and uses the same dealership scope as the lists. A photo is image data or an https link to a host in `IMAGE_URL_HOSTS`, else null. A row's `thumbnail_rev`, when it has one, changes when its photo was made again. An ID outside that scope is left out of the answer, the same as one that does not exist. It accepts the `thumbs=v1` image keys. `pictures` defaults to true, so an installed app from before this change still receives photos in the rows. A new app that reaches an older server draws the photos that server sends.
 
 ### Paged worklists (#586)
 
@@ -1051,6 +1054,8 @@ Sign-in keeps the final dealership read and successful attempt clearance on the 
 
 GET /api/stats/deal-outcomes/list accepts the dealer list thumbs=v1 extension on Accept. The server checks current access before matching fingerprints and returning a null front_photo with a known thumbnail_key. A legacy or malformed offer receives inline images.
 
+With `pictures=0` the rows carry `thumbnail_pending`, `updated_at` and `thumbnail_rev` instead of a photo, and `GET /api/submissions/photos` supplies them (#1459, in review). The list also holds cars a person loaded at an earlier dealership. The photo read covers only the dealership in view, so those rows keep the empty photo frame, as the car itself cannot be opened from there either.
+
 ## Opening vehicle images (#1444)
 
 After checking the car, the media endpoint reads the display descriptors and submitter pictures together. It signs only the positions allowed for the viewer. The original download path stays separate. No HTTP response fields change.
@@ -1066,6 +1071,14 @@ The [list endpoints](../../backend/routes/cover.py) retain the existing offsets,
 A dealer can request gallery=1 with light=1 on [vehicle detail](../../backend/routes/submissions.py). A successful response may contain a separate media object with authorised display links. Its absence requires the existing media request. An empty media object clears earlier images. Original files and a covering agent’s restricted view still follow their dedicated access paths.
 
 When the gallery manifest contains inspection audio, the owner still receives only the existing recording summaries. Only a checked manifest with no recording field can skip the separate lookup. The [bounded cover pages](../../backend/routes/cover.py) use direct JSON encoding after the card allowlist. Legacy types and specially excluded keys keep the framework encoder.
+
+## Account and referral routes (#1459, in review)
+
+- `GET /api/auth/mfa` also returns `recent`: whether this session used a passkey or authenticator code in the last 10 minutes. The cockpit reads it before it opens a form that a new session would close.
+- `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password.
+- `POST /api/auth/forgot-password` answers 429 after five requests in 15 minutes from one connection. The other answers are unchanged.
+- `GET /api/referral/lookup` is removed. A referral code is still checked when an account is made.
+- Every public valuation route answers 404 unless [the module is on](public-valuation-architecture.md).
 
 ## Ownership service hours (#1449, in review)
 

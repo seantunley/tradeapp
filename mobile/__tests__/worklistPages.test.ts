@@ -32,7 +32,7 @@ it("replaces a page, goes back, and keeps a debounced private search out of the 
   const [path, init] = mockFetch.mock.calls[3];
   expect(path).toBe("/api/vehicle-page");
   expect(init.method).toBe("POST");
-  expect(JSON.parse(String(init.body))).toMatchObject({ offset: 0, q: "TA018000", outcome: "progress" });
+  expect(JSON.parse(String(init.body))).toMatchObject({ offset: 0, q: "TA018000", outcome: "progress", pictures: false });
 });
 
 it("drops late requests after a filter switch and hides denied rows", async () => {

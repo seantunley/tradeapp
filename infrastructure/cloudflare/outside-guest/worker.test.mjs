@@ -45,6 +45,17 @@ test("a step keeps the Origin and only its own cookie, adds the gate secret and 
   assert.equal(sent[0].init.redirect, "manual");
 });
 
+test("an IPv6 visitor is limited by network, and the API still gets the full address", async () => {
+  sent.length = 0;
+  const keys = [];
+  const e = env({ GUEST_LIMITER: { limit: async ({ key }) => { keys.push(key); return { success: true }; } } });
+  for (const ip of ["2001:db8:1:2::9", "2001:db8:1:2:a:b:c:d", "203.0.113.9"]) {
+    await call("/api/outside-guest/", { headers: { "CF-Connecting-IP": ip } }, e);
+  }
+  assert.deepEqual(keys, ["2001:db8:1:2::", "2001:db8:1:2::", "203.0.113.9"]);
+  assert.equal(sent[1].init.headers.get("X-TradeApp-Client-IP"), "2001:db8:1:2:a:b:c:d");
+});
+
 test("fails closed without its secret, limiter or visitor address, and when limited", async () => {
   sent.length = 0;
   assert.equal((await call("/api/outside-guest/", {}, env({ TRADEAPP_ORIGIN_SECRET: "" }))).status, 503);

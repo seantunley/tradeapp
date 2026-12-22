@@ -1,0 +1,20 @@
+docs/architecture/public-valuation-architecture.md	| 2026-12-22 | {version} | The module is off by default; PDF links are checked before the photos are read. Only this section was checked (#1459). |
+docs/architecture/configuration-register.md	| 2026-12-22 | {version} | Added PUBLIC_VALUATION_ENABLED. Only that row was checked (#1459). |
+docs/architecture/security-architecture.md	| 2026-12-22 | {version} | Fresh sign-in for powerful admin changes, limits per IPv6 network, and guessing through account routes. Only these sections were checked (#1459). |
+docs/architecture/api-architecture.md	| 2026-12-22 | {version} | The sign-in check answer, partner VIN errors and paid calls, account and referral routes. Only these parts were checked (#1459). |
+docs/architecture/integrations-architecture.md	| 2026-12-22 | {version} | One paid partner call per VIN and remembered "no data". Only that row was checked (#1459). |
+docs/architecture/database-architecture.md	| 2026-12-22 | {version} | Partner VIN claims in existing tables. Only this section was checked (#1459). |
+docs/architecture/audit-and-logging.md	| 2026-12-22 | {version} | Added account.delete_refused. Only that row was checked (#1459). |
+docs/architecture/frontend-architecture.md	| 2026-12-22 | {version} | The cockpit's sign-in check. Only this section was checked (#1459). |
+docs/architecture/bot-protection.md	| 2026-12-22 | Signed-out visitors on IPv6 and password reset requests. Only these parts were checked (#1459). |
+docs/architecture/testing-and-quality.md	| 2026-12-22 | {version} | Added the security gap tests. Only this section was checked (#1459). |
+docs/architecture/data-governance.md	| 2026-12-22 | {version} | Permanent deletion needs a fresh sign-in; limits store the IPv6 network. Only this section was checked (#1459). |
+docs/architecture/deployment-and-release.md	| 2026-12-22 | {version} | What to know when releasing the audit's security changes. Only this section was checked (#1459). |
+docs/architecture/operations-control-centre.md	| 2026-12-22 | {version} | An IPv6 block covers its network. Only this section was checked (#1459). |
+docs/architecture/pwa-architecture.md	| 2026-12-22 | {version} | What an installed app that has not updated shows. Only this section was checked (#1459). |
+docs/architecture/tenancy-architecture.md	| 2026-12-22 | {version} | Granting wider access needs a fresh sign-in. Only this section was checked (#1459). |
+docs/architecture/workflow-architecture.md	| 2026-12-22 | {version} | Admin steps that ask for a fresh sign-in. Only this section was checked (#1459). |
+docs/modules/cover-picks.md	| 2026-12-22 | Granting the Give Cover right needs a fresh sign-in. Only this section was checked (#1459). |
+docs/modules/development-recovery.md	| 2026-12-22 | {version} | Visitor limits on the recovery route. Only this section was checked (#1459). |
+docs/modules/security-noc.md	| 2026-12-22 | {version} | How IPv6 visitors are counted in the readings. Only this section was checked (#1459). |
+docs/architecture/database-collection-register.md	| 2026-12-22 | {version} | The two partner lookup tables are made ready at start-up. Only that paragraph was checked (#1459). |

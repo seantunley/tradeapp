@@ -14,6 +14,7 @@ import { dialog, type Dialog } from "@/src/components/feedback/dialog";
 import { authGeneration } from "@/src/context/authGeneration";
 import { DialogButton, DialogField, DialogFrame } from "@/src/components/feedback/DialogHost";
 import { toast } from "@/src/components/feedback/toast";
+import { needsStepUp } from "@/src/features/admin-shell/ActionDialog";
 import type { Dealer } from "@/src/features/dealers/model";
 import { useThemeColors } from "@/src/theme/ThemeContext";
 
@@ -82,7 +83,10 @@ export function ResetPasswordForm({ dealer, actorId, onBusy, close, hold }: Prop
       else if (chosen === null) setError("The password was reset, but the server didn't send the generated password. Generate another to see one.");
       else close();
     } catch (e: any) {
-      if (asked === authGeneration()) setError(e?.message || "Couldn't reset the password. Try again.");
+      if (asked !== authGeneration()) return;
+      // Opened after a fresh sign-in check that has since run out. Checking again here would close this form.
+      setError(needsStepUp(e) ? "Your sign-in check has run out. Close this and choose Reset password again."
+        : e?.message || "Couldn't reset the password. Try again.");
     } finally {
       flight.current = false;
       setBusy(false);

@@ -131,7 +131,7 @@ async def _learn_from_history(db, user_id, dealers):
         SELECT weight, doc->>'make_name' AS make_name, doc->>'body_type' AS body_type,
                CASE WHEN jsonb_typeof(doc->'mileage') = 'number' THEN (doc->>'mileage')::float8 END AS mileage
         FROM (SELECT sid, max(weight) AS weight FROM recent WHERE sid IS NOT NULL GROUP BY sid) AS signals
-        JOIN {cars._tbl} ON doc @> jsonb_build_object('id', sid)
+        JOIN {cars._light_tbl} ON doc @> jsonb_build_object('id', sid)
     """
     async with docstore._pooled(await cars._conn_pool()) as conn:
         rows = await conn.fetch(sql, json.dumps({"user_id": user_id}), json.dumps({"agent_user_id": user_id}),
@@ -167,18 +167,19 @@ async def ranked_window(db, flt, fields, picks, learned, need, user_id, *, scope
     await docstore.prepare(db, ["cover_declines", "cover_offers", "submissions"])
     pool = await coll._conn_pool()
     w = coll._where()
-    where = w.filter(flt)
+    where = coll._filter_sql(w, flt)
+    source, left_out = coll._source(flt)  # the ranking reads only the make, body type and mileage
     order = _rank_order(w, picks, learned)
     # A high-scoring car already dealt with must not consume a slot ahead of a lower-scoring eligible car.
     owner = w.arg(json.dumps({"agent_user_id": user_id}))
-    base = f"""FROM {coll._tbl} AS car WHERE ({where or 'true'})
+    base = f"""FROM {source} AS car WHERE ({where or 'true'})
         AND NOT EXISTS (SELECT 1 FROM {db.cover_declines._tbl} d WHERE d.doc @> {owner}::jsonb
                         AND d.doc->>'submission_id' = car.doc->>'id')
         AND NOT EXISTS (SELECT 1 FROM {db.cover_offers._tbl} o WHERE o.doc @> {owner}::jsonb
                         AND o.doc->>'submission_id' = car.doc->>'id'
                         AND coalesce(o.doc->>'status','') NOT IN ('declined','cancelled'))"""
     async with docstore._pooled(pool) as conn:
-        rows = await coll._read_sorted(conn, flt, base, w.args, order, need, fields, tbl=coll._flags_tbl)
+        rows = await coll._read_sorted(conn, flt, base, w.args, order, need, fields, tbl=coll._flags_tbl, left_out=left_out)
     projected = [docstore._project(row, fields) for row in rows]
     if cache_key is not None:
         _remember(_window_cache, cache_key, tuple(row["id"] for row in projected), 64)
@@ -242,7 +243,7 @@ async def page_ids(db, flt, user_id, tab, start, size, picks=None, learned=None)
             SELECT doc->>'submission_id' AS hidden, max(doc->>'declined_at') AS skipped_at
             FROM {db.cover_declines._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1
         )
-        SELECT doc #>> '{{id}}' AS sid FROM {cars._tbl}
+        SELECT doc #>> '{{id}}' AS sid FROM {cars._light_tbl}
         LEFT JOIN mine ON offered = doc #>> '{{id}}'
         LEFT JOIN skipped ON hidden = doc #>> '{{id}}'
     """

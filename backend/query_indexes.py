@@ -15,7 +15,7 @@ query still returns the same results, just slower.
 """
 import logging
 
-from docstore import _ident, _table_name
+from docstore import LIGHT, _ident, _table_name
 from docstore.query import NUL_ROWS, not_string, string_key
 
 logger = logging.getLogger(__name__)
@@ -62,6 +62,30 @@ QUERY_INDEXES = {
     "security_events": [],  # only the Security NOC's window, below
 }
 
+# Read from the light copy only (docstore.LIGHT, #1459). Opening a car by its id was a pass over every car.
+LIGHT_INDEXES = {"submissions": ["id"]}
+
+
+def _light_specs(coll: str, base: str, specs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The same indexes on the light copy, which is what list reads now search and sort by, plus its own GIN index and
+    LIGHT_INDEXES. Those on `doc` stay for a build from before the copy; a later PR removes them (#1103)."""
+    twins = [(name.replace("__", "__l_", 1), sql.replace("doc", "light"))
+             for name, sql in specs if not name.endswith(("__nul", "__st_nul"))]  # those two read `raw`
+    return [*twins,
+            (f"{base}__light", "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} USING gin (light jsonb_path_ops)"),
+            # The expression handwritten queries look a car's id up by, as submissions.uniq_id has it on `doc`.
+            (f"{base}__l_id_text", "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {tbl} "
+                                   "((light #>> '{{id}}')) WHERE jsonb_typeof(light #> '{{id}}') = 'string'")]
+
+
+def _field_specs(base: str, f: str) -> list[tuple[str, str]]:
+    short = f[:30]
+    return [
+        (f"{base}__s_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({string_key(f)} ASC NULLS FIRST)"),
+        (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
+        (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
+    ]
+
 
 def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
     """(name, CREATE statement with {tbl} for the table) for one collection: indexes, plus expression statistics
@@ -74,12 +98,7 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
     specs = [(f"{base}__nul", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {NUL_ROWS}"),
              (f"{base}__st_nul", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON ({nul_expr}) FROM {{tbl}}")]
     for f in fields:
-        short = f[:30]
-        specs += [
-            (f"{base}__s_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} ({string_key(f)} ASC NULLS FIRST)"),
-            (f"{base}__o_{short}", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} (seq) WHERE {not_string(f)}"),
-            (f"{base}__st_{short}", f"CREATE STATISTICS IF NOT EXISTS {{qname}} ON (jsonb_typeof(doc -> '{f}')) FROM {{tbl}}"),
-        ]
+        specs += _field_specs(base, f)
     if coll == "recon_costs":
         by_dealer = f"{string_key('dealership_id')}, {string_key('kind')}"
         recent = f"{string_key('as_of')} DESC NULLS LAST"
@@ -116,6 +135,9 @@ def index_specs(coll: str, fields: list[str]) -> list[tuple[str, str]]:
             ("cover_offers__agent_legacy", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {{name}} ON {{tbl}} "
                                            f"({HISTORY_AGENT}) WHERE {HISTORY_LEGACY}"),
         ]
+    if coll in LIGHT:
+        only_light = [spec for f in LIGHT_INDEXES.get(coll, ()) for spec in _field_specs(base, f)]
+        specs += _light_specs(coll, base, specs + only_light)
     return specs
 
 

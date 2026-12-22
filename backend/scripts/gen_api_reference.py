@@ -159,6 +159,8 @@ def _deps(route) -> set:
 def access_of(route) -> str:
     deps = _deps(route)
     label = next((text for need, text in LABELS if deps & need), "no session")
+    if "_public_valuation_on" in deps:
+        return label + " (public valuation switched on)"
     return label + (" (Rewards switched on)" if "_rewards_on" in deps else "")
 
 
