@@ -83,6 +83,7 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 ## Issues and labels
 
 - **One issue per job** (owner, 12 Dec 2026; relaxes the 6 Dec rule). Each job that needs fixing or building gets a labelled issue **before** its branch or PR: bugs found while working, features, activation or deployment gaps, owner decisions that need code, and agent work.
+- **Issues are for work still to do** (owner, 22 Dec 2026). Raise an issue only for work that is not done and still needs doing, or for planned work. Don't open one for work already finished, for checks or reviews, or to record what was done; that goes in the PR, the work log or a comment on the issue it belongs to. Work started in the same sitting doesn't need an issue of its own when an existing issue or PR already covers it.
 - A job done in several PRs keeps its one issue; don't open sub-issues for the parts. Give the issue a checklist of the parts. Each PR says "Part of #N", and the PR that finishes the job says "Closes #N". Only "Closes" links the PR and closes the issue on merge.
 - Small test-only, documentation or CI fixes for work that already has an issue use that issue; they don't need one of their own.
 - Review findings fixed inside the PR under review are covered by that PR's issue. A finding that is a separate job (a different bug, a follow-up for later) gets its own issue straight away.
