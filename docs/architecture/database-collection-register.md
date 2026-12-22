@@ -211,7 +211,7 @@ The submissions, users and cover_offers collections share page-scoped projection
 
 A standard photo lookup projects the submission access fields and the six shareable positions of its media manifest together by submission ID. The lookup leaves the original objects and manifest format unchanged.
 
-Submission ID pages reuse the existing document GIN and primary key indexes. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
+Equality and lists on a field in the query index register use that field's own index, or one text test per row (#1459, in review). A list of submission IDs is one text test, because `submissions` has no index on its ID yet. The admin make counts group on `make_name` and `model_name` in PostgreSQL and read no other field. Text pages consult the existing query index register. Missing indexes affect performance only. No migration is needed.
 
 ## Sign-in and session restore (#1444)
 

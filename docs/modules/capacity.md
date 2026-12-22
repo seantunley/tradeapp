@@ -123,6 +123,24 @@ A separate single-request check used 20,001 synthetic cars and a stubbed billing
 
 Waiting rejects closed, retracted, superseded and historical records before stripping media or sorting. The coarse UTC date screen includes a day for timezone offsets. The exact individual deadline remains authoritative. On 20,000 historical rows plus seven test rows, four reached the projection and three met the exact deadline. After vacuum and analysis PostgreSQL used the existing JSONB index. The planner can still choose a sequential scan, especially if most rows remain pending or priced. Check actual row counts and buffer reads in staging.
 
+## Round trips and look-ups (#1459, in review)
+
+Medians of six requests per path on PostgreSQL 16 with 1,000 synthetic cars, 121 accounts and 8 ms added to every database round trip. Both versions ran side by side on one machine. The numbers compare the two versions and do not predict hosted times.
+
+| Path | ms before → after | Round trips | Database KB |
+| --- | ---: | ---: | ---: |
+| Session check | 47 → 30 | 2 → 1 | 1 → 1 |
+| Unread alerts | 93 → 71 | 7 → 5 | 1 → 1 |
+| My Valuations dashboard | 1,734 → 153 | 10 → 5 | 29 → 28 |
+| Own car, light | 174 → 129 | 12 → 6 | 62 → 61 |
+| Give Cover car detail | 173 → 127 | 12 → 6 | 19 → 19 |
+| History | 250 → 159 | 9 → 6 | 1,514 → 1,513 |
+| Whole Give Cover list | 3,736 → 1,251 | 28 → 18 | 54,851 → 4,867 |
+| Whole admin queue | 2,535 → 465 | 8 → 4 | 45,112 → 1,389 |
+| Admin make catalogue | 262 → 82 | 8 → 4 | 61,636 → 1 |
+
+Each checkout of a pooled connection costs one round trip less. A path that checks out several connections saves one for each. The Give Cover vehicle gallery and the windowed Give Cover page did not change measurably, because their time is spent in the statement itself.
+
 ## Startup and process layout
 
 Hosted development uses `APP_ENV=production` for safeguards, `APP_STAGE=development` for stage, `DB_SCHEMA_MODE=runtime` and `AUDIT_GUARD_REQUIRED=true`. Confirm these on each worker before enabling shared dispatch. Verify PostgreSQL 16 or later for input validation and Redis support for BZPOPMIN.
