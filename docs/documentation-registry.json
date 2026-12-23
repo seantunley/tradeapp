@@ -569,6 +569,7 @@
         "mobile/src/components/WebAdminDashboard.tsx",
         "mobile/src/components/WheelPicker.tsx",
         "mobile/src/components/admin/FlatfileUploader.tsx",
+        "mobile/src/components/admin/LoadFailed.tsx",
         "mobile/src/components/brand/TradeAppLoading.tsx",
         "mobile/src/components/brand/Wordmark.tsx",
         "mobile/src/components/feedback/DialogHost.tsx",

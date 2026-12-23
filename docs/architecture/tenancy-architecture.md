@@ -207,6 +207,10 @@ Test actual HTTP routes in addition to core helper tests. Verify both row filter
 
 [Regional permissions](regional-permissions.md) restrict the new role to an explicit set of reads and account operations. No assignment yields an empty directory. Province and direct reporting grants are intersected with current live group membership on every read. No previous dealership supplies fallback access.
 
+### A person at a switched-off dealership (#1499)
+
+Sign-in checks the dealership as well as the person. The cockpit's [person page](../../mobile/src/features/admin-users/PersonPage.tsx) now says the same: such a person reads Suspended with the reason, **Allow sign-in** stays off until the dealership is switched on, and the question before a restore says they can't sign in until then. No server check changed. Test: [adminUsers.test.tsx](../../mobile/__tests__/adminUsers.test.tsx).
+
 ## Dealer management centre
 
 The admin drill-down narrows team records to one dealership. [The directory](../../backend/routes/regional_managers.py) keeps applications and archive filters for staff. Group membership lists are intersected with regional reach before returning identifiers.

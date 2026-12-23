@@ -139,7 +139,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | Method | Path | Access | Summary |
 |---|---|---|---|
 | GET | `/api/admin/makes-catalogue` | admin | Admin-only. Returns every make + model in the seeded vehicle_specs collection along with an `enabled` flag and per-item live-submission counts (so the admin can |
-| PATCH | `/api/admin/makes-catalogue` | admin | Admin-only. Replaces the disabled makes / models sets. |
+| PATCH | `/api/admin/makes-catalogue` | admin | Admin-only. Switches makes and models on or off for dealers, and answers with everything hidden now. |
 
 ## admin/notifications
 

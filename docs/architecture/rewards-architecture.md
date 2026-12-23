@@ -71,6 +71,8 @@ All paths prefixed /api, feature gated. [API inventory](../../API_REFERENCE.md).
 | GET /admin/rewards/users | Admin, dealer selection |
 | POST /admin/rewards/grant | Admin, target dealer user, nonzero signed points, reason required |
 
+In the app `/rewards` is the dealer's own balance for a dealer and the cockpit's voucher requests for an administrator, on a phone and in a wide window ([route](../../mobile/app/(app)/rewards.tsx)). The administrators' New Voucher Request push opens that address; it used to open one without a page. The administrator's screen takes points only as a plain whole number, so "1,000" is refused rather than read as 1, and a failed read says so instead of "You're all caught up" (#1499).
+
 User scope is based on current authenticated user; expected_user_id prevents a queued UI request crossing account switch. The optional header is not a substitute for authentication. Verify permissions on admin routes against current account, not UI visibility. No second-operator/step-up guarantee for these actions established in inspected route decorators.
 
 ## 4. Atomic redemption and terminal decisions

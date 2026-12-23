@@ -717,7 +717,14 @@ Declined shares Waiting’s live-feed expiry checks. A repeat opening still read
 
 ## Admin steps that ask who you are (#1459, in review)
 
-In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed.
+In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key, switching a revoked partner on again and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed.
+
+## Partners, adverts and the catalogue in the cockpit (#1499)
+
+- **Partner month.** A [partner's usage](../../backend/routes/partner_api.py) is counted over the calendar month in South African time, for the partner and in the cockpit. A limit of 0 is no limit. A revoked partner is switched on again before it gets a new key.
+- **Adverts.** A booked slot is not shown to dealers yet. A cleared advert goes back only into an empty slot.
+- **Make catalogue.** A tick changes that make or model only, on top of what is stored. **Hide these** and **Offer these** ask first.
+- **Voucher requests.** The alert to administrators opens the requests on a phone too.
 
 ## Ownership service hours (#1449, in review)
 
