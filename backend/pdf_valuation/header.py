@@ -119,9 +119,10 @@ def add_header(ctx: PdfContext) -> None:
     # ============ EXPIRED SNAPSHOT BANNER ============
     # A PDF asked for after the submission moved to the archive is a snapshot of historical data: say so.
     if ctx.expired:
-        archived_iso = sub.get("archived_at") or sub.get("priced_at") or sub.get("submitted_at") or ""
+        from core.deals import archives_at
         from core.sast import sast_date
-        archived_display = sast_date(archived_iso, str(archived_iso or ""))  # SAST (#671)
+        archived = archives_at(sub)  # the day it left the lists, by the same rule (#1499); no date when it can't be told
+        archived_display = sast_date(archived.isoformat()) if archived else ""  # SAST (#671)
         banner(
             '<font name="Helvetica-Bold" size="9" color="#FFFFFF">'
             "VALUATION EXPIRED — Snapshot of the record as it was at archival"
