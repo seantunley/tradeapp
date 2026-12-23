@@ -1,6 +1,8 @@
 """Changing the password in the app: the request must be for the signed-in account, the current password comes first
 (wrong attempts counted and locked like sign-in), then the rules. Under the account's lock the asking session must
 still be live; then every session ends, this one too, and no new session is issued (sign in again)."""
+import asyncio
+
 from test_api_core import auth, pytestmark, run  # noqa: F401  (pytestmark: skip without a database)
 from test_passkeys_mfa import GOOD, login
 
@@ -95,6 +97,36 @@ def test_a_space_at_the_end_is_part_of_the_password(monkeypatch):
     assert r["Stored-Before-1"] == 200 and r["Stored-Before-1 "] == 200
     assert r["padded"] == "Password must be at least 12 characters, not counting spaces at the start or end."
     assert r["breached"] == 400 and checked == ["Known-Breached-1"]
+
+
+def test_a_reset_that_could_not_be_saved_leaves_the_link_working_once(monkeypatch):
+    async def scenario(api, tokens, db):
+        import governance
+        from routes import auth as auth_routes
+        monkeypatch.setattr(governance, "_db", db)
+        link = await _reset_link(db, "ua", "a@example.com")
+
+        def reset(new):
+            return api.post("/api/auth/reset-password", json={"token": link, "new_password": new})
+
+        async def lost(*_a, **_k):
+            raise RuntimeError("connection lost")
+        real = auth_routes.business_events.emit
+        monkeypatch.setattr(auth_routes.business_events, "emit", lost)
+        try:
+            failed = (await reset(NEW)).status_code
+        except RuntimeError:
+            failed = 500
+        monkeypatch.setattr(auth_routes.business_events, "emit", real)
+        old = (await login(api, "a@example.com")).status_code
+        both = await asyncio.gather(reset("First-Click-Wins-1"), reset("Second-Click-Wins-2"))
+        signs_in = [(await login(api, "a@example.com", pw)).status_code for pw in ("First-Click-Wins-1", "Second-Click-Wins-2")]
+        return failed, old, sorted(r.status_code for r in both), sorted(signs_in), (await reset(NEW)).status_code
+
+    failed, old, both, signs_in, again = run(monkeypatch, scenario)
+    assert failed == 500 and old == 200      # nothing was saved: the old password still works
+    assert both == [200, 400] and signs_in == [200, 401]  # then the link sets one password, once
+    assert again == 400
 
 
 async def _reset_link(db, user_id, email, jti="reset-1"):

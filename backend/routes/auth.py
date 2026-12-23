@@ -600,17 +600,16 @@ async def reset_password(payload: ResetPasswordRequest, request: Request):
     await login_guard.clear(user["email"])
     await login_guard.clear(attempt_key, attempt)
 
-    # Atomically mark the jti consumed BEFORE writing the new hash so a
-    # race between two clicks can't set two different passwords.
-    consumed = await db.password_resets.update_one(
-        {"jti": jti, "consumed_at": None},
-        {"$set": {"consumed_at": datetime.now(timezone.utc).isoformat()}},
-    )
-    if consumed.modified_count != 1:
-        raise HTTPException(400, "This reset link has already been used. Please request a new one.")
-
     new_hash = await asyncio.to_thread(hash_password, new_password)
-    async with business_events.change():
+    # The link is used up with the new password, or neither is: a failure to save leaves the link working. Two clicks
+    # at once can't set two passwords: the second waits for the first, then finds the link used.
+    async with business_events.change("users", "password_resets"):
+        consumed = await db.password_resets.update_one(
+            {"jti": jti, "consumed_at": None},
+            {"$set": {"consumed_at": datetime.now(timezone.utc).isoformat()}},
+        )
+        if consumed.modified_count != 1:
+            raise HTTPException(400, "This reset link has already been used. Please request a new one.")
         if record.get("invitation"):
             locked = await db.users.find_locked({"id": user_id, "email": record["email"],
                                                  "role": "regional_manager", "active": True, "invitation_pending": True})
