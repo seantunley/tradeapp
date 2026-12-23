@@ -43,7 +43,8 @@ export const ds = StyleSheet.create({
   // A narrow column wraps the logo under the figures rather than cutting them off (#1229).
   references: { flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", paddingHorizontal: 5 },
   referenceLabel: { flexDirection: "row", alignItems: "center", minHeight: 30, gap: 4, zIndex: 1 },
-  value: { flex: 1, minWidth: 112 },
+  // `auto` (web only): the columns share one stack, so either label's tooltip opens over both figures and the logo.
+  value: { flex: 1, minWidth: 112, zIndex: "auto" as unknown as number },
   retail: { borderLeftWidth: 1, borderColor: D.border, paddingLeft: "6%" },
   sourceLogo: { width: 84, marginLeft: "auto", alignItems: "flex-end", justifyContent: "center" },
   valueAmount: { ...body(700), color: D.text, fontSize: 21, lineHeight: 26 },
