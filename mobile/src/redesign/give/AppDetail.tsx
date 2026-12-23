@@ -261,7 +261,7 @@ export function AppDetail({
         { key: "back", label: "Back", icon: "back", onPress: leave, testID: "bar-back" },
         ...(decline ? [{ key: "decline", label: "Decline", icon: "x" as const, color: C.amber,
           onPress: decline, disabled: d.busy, testID: "cover-decline" }] : []),
-        ...(d.canPlace ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
+        ...(d.canPlace && feed?.takes !== false ? [{ key: "place", label: "Place cover", icon: "giveCover" as const, color: C.green,
           onPress: placeCover, disabled: d.busy, testID: "bar-place-cover" }] : []),
       ]}>
         {vehicle}

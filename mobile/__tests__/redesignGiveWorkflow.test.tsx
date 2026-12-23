@@ -19,7 +19,7 @@ jest.mock("@/src/api", () => ({
     new Promise((resolve) => { mockPending.push({ path, method: init?.method ?? "GET", body: init?.body, resolve }); }),
 }));
 jest.mock("@/src/redesign/tokens", () => ({ ...jest.requireActual<object>("@/src/redesign/tokens"), useDesk: () => mockWidth >= 960 }));
-jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+jest.mock("@/src/components/feedback/toast", () => ({ toast: { success: jest.fn(), error: jest.fn() }, subscribeToasts: () => () => {} }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "u1" } }) }));
 jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => mockActing }));
 jest.mock("@/src/redesign/give/useGiveCover", () => ({ useGiveCover: () => mockG }));
@@ -110,6 +110,26 @@ it("identifies the live feed as the countdown next to a standing cover on the ph
   expect(given.getByText("Your cover R 245 000")).toBeTruthy();
   expect(given.getByText("Open for covers")).toBeTruthy();
   expect(given.getByLabelText("Open for covers, 56m left")).toBeTruthy();
+});
+
+it("an open car on the phone that the loaded rows no longer hold keeps its price box while the car takes covers (#1499)", async () => {
+  mockWidth = 390;
+  mockG.tab = "given";
+  mockG.listedCar = (id: string) => mockG.res.find((c: { id: string }) => c.id === id);
+  mockG.leftLists = () => false; // there are more pages than the ones loaded
+  const view = await render(<GiveRedesign />);
+  await fireEvent.press(screen.getByTestId("car-c"));
+  await answer("/api/cover/submissions/c", detail("c"));
+  await fireEvent.changeText(screen.getByTestId("cover-value"), "250000");
+  mockG = { ...mockG, res: [car("a")] }; // a refresh brought back only the first page
+  await view.rerender(<GiveRedesign />);
+  expect(screen.queryByTestId("open-off-feed")).toBeNull();
+  expect(screen.getByTestId("cover-value").props.value).toBe("250 000");
+  expect(screen.getByTestId("bar-place-cover")).toBeTruthy();
+  mockG = { ...mockG, res: [car("a"), car("c", { can_place_cover: false })] }; // the list says it closed
+  await view.rerender(<GiveRedesign />);
+  expect(screen.getByTestId("open-off-feed")).toBeTruthy();
+  expect(screen.queryByTestId("bar-place-cover")).toBeNull();
 });
 
 describe("Give cover on the desktop: the table and a car opened in place (#615)", () => {
@@ -292,6 +312,14 @@ describe("Give cover on the desktop: give, decline, reprice (#508 review)", () =
     expect(mockG.reload).toHaveBeenCalled();
     expect(mockG.flash).toHaveBeenCalledWith(expect.stringContaining("Cover given"));
     expect(mockPending.at(-1)?.path).toBe("/api/cover/submissions/b"); // b opens next
+  });
+
+  it("an amount pasted with cents is confirmed and sent as that many rands (#1499)", async () => {
+    await render(<GiveRedesign />);
+    await openRow("a");
+    await typeAndConfirm("R 250 000,00");
+    await fireEvent.press(screen.getByTestId("confirm-cover"));
+    expect(JSON.parse(posts()[0].body!)).toMatchObject({ price_zar: 250000 });
   });
 
   it("decline (#464): the car is declined for this dealer and the next one opens", async () => {

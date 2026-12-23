@@ -7,6 +7,7 @@ import * as Sharing from "expo-sharing";
 import type { ReportOrder } from "@/src/types/vehicle";
 import { evaluateResubmitState, buildResubmitConfirmMessage } from "@/src/components/vehicle/EditResubmitCard";
 import { apiFetch, grantedUrl, withSession } from "@/src/api";
+import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
 import type { useVehicleCore } from "@/src/features/vehicle/hooks/useVehicleCore";
 import type { useVehicleIdentity } from "@/src/features/vehicle/hooks/useVehicleIdentity";
@@ -273,34 +274,14 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     if (!proceed) return;
     router.push(`/(app)/submit?resubmit_from=${sub.id}` as any);
   }, [sub, router]);
+  // Straight from the press: on the web the shared delivery takes its tab before anything is read, so the browser
+  // allows it, and says so when it doesn't. An account on hold gets the server's own words (#1499).
   const handleOpenReportPdf = async (reportType: ReportOrder["type"]) => {
     if (!sub) return;
     try {
-      const backend = process.env.EXPO_PUBLIC_BACKEND_URL;
-      if (!backend) throw new Error("Missing EXPO_PUBLIC_BACKEND_URL");
-      const path = `/api/submissions/${sub.id}/reports/${reportType}.pdf`;
-      const session = await withSession();
-
-      if (Platform.OS === "web") {
-        const res = await fetch(`${backend}${path}`, {
-          ...session,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        window.open(objectUrl, "_blank");
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-      } else {
-        const url = await grantedUrl(path);
-        await WebBrowser.openBrowserAsync(url, {
-          dismissButtonStyle: "close",
-          controlsColor: colors.text,
-          toolbarColor: colors.paper,
-        });
-      }
+      await openGuardedPdf(`/api/submissions/${sub.id}/reports/${reportType}.pdf`, `Report_${sub.reference || sub.id}.pdf`, "view",
+        { browser: { controlsColor: colors.text, toolbarColor: colors.paper } });
     } catch (e: any) {
-      // eslint-disable-next-line no-console
-      console.error("[report-pdf] open failed:", e);
       toast.error("Couldn't open the report PDF", e);
     }
   };

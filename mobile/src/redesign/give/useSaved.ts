@@ -1,5 +1,5 @@
 /** Saved Give cover searches (#6a sidebar; step 4c): list, save, alerts on/off, delete, apply. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -32,14 +32,23 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     const fresh = hits.filter((c) => isNew(c, lastVisit)).length;
     return `${hits.length} car${hits.length === 1 ? "" : "s"}${fresh ? ` · ${fresh} new` : ""} · ${alertsLabel(s.alerts, s.channels ?? [])}`;
   };
+  // One save at a time: a second tap lands before the button re-renders off (#1499).
+  const flight = useRef(false);
+  const [saving, setSaving] = useState(false);
   const save = useCallback(async (name: string, channels: Channel[]) => {
+    if (flight.current) return false;
+    flight.current = true;
+    setSaving(true);
     try {
       const r = await apiFetch("/api/cover/saved-searches", { method: "POST", body: JSON.stringify({ name, filters: { ...current, newOnly: undefined }, channels }) });
-      setRows((x) => [...x, r.saved_search]);
+      setRows((x) => [...x.filter((s) => s.id !== r.saved_search.id), r.saved_search]);
       return true;
     } catch (e: any) {
       toast.error("Couldn't save the search", e);
       return false;
+    } finally {
+      flight.current = false;
+      setSaving(false);
     }
   }, [current]);
   const patch = async (id: string, body: Partial<Saved>) => {
@@ -59,7 +68,7 @@ export function useSaved(current: Filters, waiting: GiveCar[], lastVisit: string
     }
   };
   return {
-    rows, meta, save, remove,
+    rows, meta, save, saving, remove,
     isCurrent: (s: Saved) => key({ ...NO_FILTERS, ...s.filters }) === cur,
     toggle: (s: Saved) => patch(s.id, { alerts: !s.alerts }),
     canSave: filtersOn(current) > 0 && !rows.some((s) => key({ ...NO_FILTERS, ...s.filters }) === cur),

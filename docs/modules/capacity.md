@@ -37,6 +37,8 @@ Budget one additional indexed lookup on the existing database connection for the
 
 The three 40-row Give cover reads still start in parallel. [Paging](../../mobile/src/redesign/give/useGiveWindow.ts) uses the identity of the visit batch so a sibling response does not invalidate an in-flight continuation. Retrying a failed tab keeps the successful first pages. Direct vehicle links request a bounded list of keys for navigation and skip the card, thumbnail and report projections. This saves transfer and enrichment work. The queue still checks the open window and the agent's offers and declines on every read.
 
+A live update reads the pages a dealer has already opened again (#1499, in review). With only the first page open it costs nothing extra. Each further page adds one 40-row read, sent one after the other, and known pictures are matched by key instead of sent again. Leaving the screen, changing the list or a newer change stops the rest. Count these reads when many dealers scroll far during a busy hour. Transfer on a hosted server has not been measured yet.
+
 ### Waiting photo history on phones (#1439)
 
 [The phone feed](../../mobile/src/redesign/give/GiveMobile.tsx) mounts up to four images regardless of inventory size. The recent history holds up to 12 lazy thumbnails of at most 256 KiB of encoded text each. This limit excludes browser decoding and the existing shared thumbnail reader. Fast continuous movement can spend one additional thumbnail beyond the immediate neighbour. A direction change can reuse that work. Preparation never advances the 40-row page or fetches a detail.

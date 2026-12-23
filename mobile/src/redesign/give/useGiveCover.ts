@@ -139,10 +139,11 @@ export function useGiveCover() {
   const initial = source && active !== "saved" && !filtersOn(f) && order === orderFor(active, !!data?.desktop)
     && (source.last_visit_at ?? null) === lastVisit ? source : undefined;
   const query = pathFor(active) + order + queryFor(f, lastVisit);
-  const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, initial, focused, typingUntil, reload);
+  const listed = JSON.stringify([active, order, queryFor(f, null), data?.picks, data?.learning]); // new picks start the list again
+  const remoteList = useGiveWindow(remote && data ? data.batch : null, active, query, listed, initial, focused, typingUntil, reload);
   const page = remote ? remoteList.page : undefined;
   const loading = listLoading || (!listError && (outdated || awaiting || (remote && !page && !remoteList.error)));
-  const error = listError ?? (failedTab ? "temporarily unavailable" : !page ? remoteList.error ?? null : null);
+  const error = listError ?? (failedTab || (remoteList.kept && remoteList.error) ? "temporarily unavailable" : !page ? remoteList.error ?? null : null);
   type Pages = { base: Snapshot; lists: Snapshot["lists"]; next: Snapshot["next"]; saved: GiveCar[] };
   const [pages, setPages] = useState<Pages | null>(null);
   const [pending, setPending] = useState<Snapshot | null>(null);
@@ -249,7 +250,7 @@ export function useGiveCover() {
   }, [remote, cars, f, lastVisit, personalised, picks, learning]);
   const on = filtersOn(f);
   const saved = useSaved(f, lists?.waiting ?? [], lastVisit, data?.windows?.waiting?.next_start != null);
-  const savedList = page?.saved_ids ?? data?.saved;
+  const savedList = (remoteList.kept ? undefined : page?.saved_ids) ?? data?.saved; // never an older list than `started`
   const savedCars = useSavedCars(savedList ?? null, data?.started ?? null); // cars saved for later (#687)
   const isSaved = (c: GiveCar) => savedCars.has(c.id);
   const savedIds = new Set(savedList ?? []);
@@ -271,6 +272,8 @@ export function useGiveCover() {
     remote, total, freshTotal: page?.fresh_total, more, fetching, loadMore: remote ? remoteList.loadMore : loadMore, pageError,
     // A save or a successful cover can move a car to another list while its detail is still open.
     listedCar: (id: string) => byId.get(id),
+    // Gone from all three lists. Only known when each was read to its end: past the first page a car is just not loaded.
+    leftLists: (id: string) => !!data && TAB_LIST.every(k => data.results[k] && next?.[k] == null && !data.cut[k]) && !byId.has(id),
     tuning, tune, waitingCars: lists?.waiting ?? [],
     picks, learning, editing, edit, savePicks, personalised, forYou, restoreOrder: () => setManual(false),
     // Restart the phone pager once the personalised window arrives. An older favourite may have been

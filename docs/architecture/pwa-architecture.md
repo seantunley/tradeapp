@@ -151,7 +151,7 @@ sequenceDiagram
  R->>API: Load screen data
  API-->>R: Authorized response
 ```
-api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view an explicitly chosen record dealership can be sent for a write. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
+api.ts attaches bearer token or cookie transport, captures authGeneration before reading token and checks it again before sending. Acting dealership changes bump generation; in all view a change to one of the manager's own cars names that car's dealership, and a cover on another dealer's car or an order on the VIN reports page is sent as all, which the server refuses until a dealership is chosen (#1499). The open car's page stays mounted behind the other tabs, so what is open says nothing about what a change is for. Late 401 from an older session cannot log out a newer session. This is not a universal response-discard guarantee: caller hooks must reject stale results. useLoadOnOpen drops responses after close or request input change; useScopedLoad scopes data by user and acting dealership, aborts on new loads/focus cleanup, retains previous same-scope data on failure, and supports skipUnchanged and change watching. No private API response should be placed in public SW cache. Offline shell does not mean queued offline writes.
 
 Opening or refreshing the app at `/` passes the splash, then the [root layout](../../mobile/app/_layout.tsx) sends a signed-in dealer to Home. Home keeps its own view from the address: `worklist`, or `covers` for a dealer who gives covers. Anything else in the address is dropped. The rule is `rootRedirect` in [returnTo.ts](../../mobile/src/navigation/returnTo.ts).
 
@@ -228,6 +228,10 @@ A phone running the installed PWA appears under Web app. The [API meter](../../b
 ## Shared valuation page on the web (#1092)
 
 The shared page works in any browser with no sign-in, at `/share#<token>`: the token stays in the address fragment, so the web host, CDN and any analytics see only `/share`. On the web the page discourages saving it: a faint watermark naming the sharer and the time it was shared, the page hidden while its tab is not in front, Print Screen and the print and save shortcuts blocked, printing showing a notice instead, and no copy, selection or context menu. These are deterrents, not a lock: a camera pointed at the screen still works, and a copy already made cannot be revoked. The guards switch off while another page (sign-in) is on top.
+
+## Browser tabs opened after a wait (#1499, in review)
+
+A browser may refuse a tab that is not opened straight from the press. The dealer's own report PDF now goes through [the shared PDF delivery](../../mobile/src/utils/guardedPdf.ts): it takes the tab at the press, fills it when the file arrives and says so when the browser refused it. Sharing a car has to make its link first, so [ShareCar](../../mobile/src/redesign/vehicle/ShareCar.tsx) checks whether WhatsApp's tab opened. If it didn't, the sheet says the link is ready, shows it and asks for a second tap, which opens it from the press. A browser doesn't tell the page whether an email opened, so after the first try the sheet only offers to tap Email again.
 
 ## Focus ring on framed fields (#1132, in review)
 

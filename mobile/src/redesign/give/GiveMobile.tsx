@@ -496,7 +496,7 @@ function Browse({ g, scope }: { g: Give; scope: string }) {
                 setDetail({ id, target: "details", queue: detail.queue, step: detail.step + 1,
                   preview: row && uri ? { row, uri } : undefined });
               },
-              takes: !!listed && takesCovers(listed),
+              takes: listed ? takesCovers(listed) : !g.leftLists(detail.id), // not loaded isn't closed: the car's own answer decides
             }}
           />
           {/* Promote this very opening on Next. A return to a previous car always gets a new opening. */}

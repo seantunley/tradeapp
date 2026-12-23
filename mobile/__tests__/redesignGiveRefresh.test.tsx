@@ -308,6 +308,76 @@ describe("whole-feed Give queries", () => {
     expect(mockReplies).toHaveLength(3);
     expect(mockReplies[0].path).not.toContain("visit=1");
   });
+
+  /** Two more pages opened, then another dealer's change brings new first pages. */
+  async function openPages() {
+    const hook = await openWindows();
+    await act(() => { void hook.result.current.loadMore(); });
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["car41"], { next_start: 80 })));
+    expect(hook.result.current.res.map(c => c.id)).toEqual(["first", "car41"]);
+    return hook;
+  }
+  async function liveUpdate(version: string, extra: object = {}) {
+    await act(async () => mockWatch(version));
+    expect(mockReplies).toHaveLength(3);
+    await act(async () => mockReplies.splice(0).forEach((reply, i) => reply.resolve(windowPage([["new", "given", "hidden"][i]],
+      { personalised: i === 0, picks: { toyota: 2 }, change_version: version, ...extra }))));
+  }
+
+  it("keeps the pages already opened through a live update, then shows the refreshed ones at once (#1499)", async () => {
+    const { result } = await openPages();
+    await liveUpdate("cc.dd", { total: 82 });
+    // The car being read stays in the list while its page is read again.
+    expect(result.current.res.map(c => c.id)).toEqual(["first", "car41"]);
+    expect(result.current.listedCar("car41")).toBeTruthy();
+    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    expect(mockReplies[0].path).toContain("&start=40");
+    // One car more in the list: read as far as it can have pushed the last one.
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["first"], { change_version: "cc.dd", total: 82, next_start: 80 })));
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    expect(mockReplies[0].path).toContain("&start=80");
+    await act(async () => mockReplies.shift()!.resolve(windowPage(["car41"], { change_version: "cc.dd", total: 82, next_start: null })));
+    expect(result.current.res.map(c => c.id)).toEqual(["new", "first", "car41"]);
+    expect(result.current.total).toBe(82);
+    expect(mockReplies).toHaveLength(0);
+  });
+
+  it("keeps those pages and offers Retry when they can't be read again, and drops them on a refusal", async () => {
+    const { result } = await openPages();
+    await liveUpdate("cc.dd");
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    await act(async () => mockReplies.shift()!.reject(new Error("offline")));
+    expect(result.current.res.map(c => c.id)).toEqual(["first", "car41"]);
+    expect(result.current.error).toBeTruthy();
+    await act(() => { result.current.retry(); });
+    await act(async () => mockReplies.splice(0).forEach((reply, i) =>
+      reply.resolve(windowPage([["new", "given", "hidden"][i]], { personalised: i === 0, picks: { toyota: 2 }, change_version: "cc.dd" }))));
+    expect(result.current.error).toBeNull();
+    await waitFor(() => expect(mockReplies).toHaveLength(1));
+    await act(async () => mockReplies.shift()!.reject(Object.assign(new Error("no access"), { status: 403 })));
+    expect(result.current.listedCar("car41")).toBeUndefined();
+  });
+
+  it("says a car has left the lists only when every list was read to its end", async () => {
+    const { result } = await openPages();
+    expect(result.current.leftLists("car42")).toBe(false);
+    await liveUpdate("cc.dd", { total: 1, next_start: null });
+    expect(result.current.leftLists("car41")).toBe(true);
+    expect(result.current.leftLists("given")).toBe(false);
+  });
+
+  it("starts a new filter from its first page after a live update", async () => {
+    const { result } = await openPages();
+    await liveUpdate("cc.dd");
+    await act(() => result.current.setAll({ ...result.current.f, prov: "Gauteng" }));
+    expect(result.current.res).toEqual([]);
+    await waitFor(() => expect(mockReplies.some(r => r.path.includes("filters="))).toBe(true));
+    const filtered = mockReplies.splice(0).filter(r => r.path.includes("filters="));
+    expect(filtered).toHaveLength(1);
+    await act(async () => filtered[0].resolve(windowPage(["match"], { change_version: "cc.dd", total: 1, next_start: null })));
+    expect(result.current.res.map(c => c.id)).toEqual(["match"]);
+  });
 });
 
 describe("Give cover refresh", () => {

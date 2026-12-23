@@ -85,6 +85,10 @@ Each disc read into Get cover replaces the one before it. [useVehiclePicker](../
 
 A disc from another car no longer mixes with the car in the form (#1499). Scanned from Get cover or Home, it opens a form of its own, and the car that was open goes to its own draft. Read inside the form (Re-scan, or a photo or scan link on the computer), it fills in the registration, VIN, make and colour of the new disc. The model, derivative, years, fuel, gearbox and body type are emptied, and the dealer is asked to check the mileage, photos and condition. `anotherCar` decides by the VIN first and then by the plate. A VIN typed by hand that differs on the same registration is taken for a typing slip. The scanner hands the disc over through the app's own store, and the address carries no registration or VIN.
 
+### Reading a disc into a report order (#1499, in review)
+
+One disc is one car on the report order form too. [afterDisc](../../mobile/src/redesign/vin/model.ts) compares the disc with the form: by VIN, or by plate when either VIN is missing. For the same car, or a form with no VIN and plate yet, the typed mileage, make and any plate the disc doesn't give stay. For another car the VIN, plate, mileage and make all start again from the new disc, so the first car's details can't go out on a paid order for the second. The report picked stays picked. The office form follows the same rule. When the form is still open behind the scanner, [ScanRedesign](../../mobile/src/redesign/scan/ScanRedesign.tsx) goes back to it instead of opening a second one.
+
 ## 3. Cross-device handoff state and concurrency
 
 ```mermaid

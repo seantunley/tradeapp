@@ -1,4 +1,7 @@
-/** A query is scoped to one visit snapshot and one tab. Only the active query requests more rows. */
+/** A query is scoped to one visit snapshot and one tab. Only the active query requests more rows. A refresh of the same
+ * list (a live update, the app coming back) keeps the rows on screen until as many are loaded again, so the car being
+ * read never drops out of the list (#1499). That reads each page the dealer had opened again, one after the other;
+ * with only the first page open, nothing extra. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { clock } from "@/src/utils/clientPerformance";
@@ -40,58 +43,76 @@ export function queryFor(filters: Filters, since: string | null) {
   return query;
 }
 
-type Request = { base: object; path: string };
-type Answer = Request & { page?: GiveWindow; error?: string; loading?: boolean };
+type Request = { base: { generation: number }; path: string; list: string };
+/** `kept`: the rows are the last refresh's, on screen while this one loads (or after it failed). */
+type Answer = Request & { page?: GiveWindow; error?: string; loading?: boolean; kept?: boolean };
+/** Rows to load before a refreshed list replaces `kept`: as many, and as many more as cars were added. */
+const refilled = (page: GiveWindow, kept: GiveWindow) => page.next_start == null
+  || page.submissions.length >= kept.submissions.length + Math.max(0, page.total - kept.total);
 
-export function useGiveWindow(base: { generation: number } | null, tab: List, path: string, initial: GiveWindow | undefined,
+/** `list` names what the dealer is looking at (tab, order, filters, picks), whatever the snapshot. */
+export function useGiveWindow(base: { generation: number } | null, tab: List, path: string, list: string, initial: GiveWindow | undefined,
   focused: boolean, typingUntil: RefObject<number>, reload: () => void) {
   const [answer, setAnswer] = useState<Answer>();
   const flight = useRef<AbortController | null>(null);
   const current = answer?.base === base && answer?.path === path ? answer : undefined;
-  if (answer && !current) setAnswer(undefined);
-  const page = current ? current.page : initial;
+  const before = !current && answer?.base.generation === base?.generation && answer?.list === list ? answer.page : undefined;
+  const keep = before && !(initial && refilled(initial, before)) ? before : undefined;
+  if (answer && !current && !keep) setAnswer(undefined);
+  const page = current ? current.page : keep ?? initial;
+  const refreshing = keep ?? (current?.kept ? current.page : undefined);
+  const kept = useRef(refreshing);
+  useEffect(() => { kept.current = refreshing; });
 
-  const request = useCallback(async (previous?: GiveWindow) => {
+  const request = useCallback(async (previous?: GiveWindow, refresh?: GiveWindow) => {
     if (!base || !focused || flight.current || base.generation !== authGeneration()) return;
-    const start = previous?.next_start;
-    if (previous && start == null) return;
+    if (previous && previous.next_start == null) return;
     const controller = new AbortController();
     flight.current = controller;
     const { signal } = controller;
-    setAnswer({ base, path, page: previous, loading: true });
+    const at = { base, path, list };
+    const shown = { ...at, page: refresh ?? previous, kept: !!refresh };
+    setAnswer({ ...shown, loading: true });
     try {
-      const result = await readDealerList(path + (start ? "&start=" + start : ""), "thumbnail", signal,
-        tab === "saved" ? "shared" : tab);
-      if (signal.aborted) return;
-      if (!hasWindow(result)) throw new Error("Invalid page");
-      if (previous && (previous.change_version !== result.change_version || previous.total !== result.total)) {
-        setAnswer({ base, path, page: previous, error: "The list changed. Refresh to see the latest cars." });
-        reload();
-        return;
-      }
-      if (result.next_start != null && (!Number.isInteger(result.next_start) || result.next_start <= (start ?? 0)))
-        throw new Error("Invalid continuation");
-      const rows = new Map(previous?.submissions.map(car => [car.id, car]));
-      const nextCar = result.submissions.find(car => !rows.has(car.id));
-      for (const car of result.submissions) rows.set(car.id, car);
-      setAnswer({ base, path, page: { ...result, submissions: [...rows.values()] } });
+      let loaded = previous;
+      let nextCar: GiveCar | undefined;
+      do {
+        const start = loaded?.next_start;
+        const result = await readDealerList(path + (start ? "&start=" + start : ""), "thumbnail", signal,
+          tab === "saved" ? "shared" : tab);
+        if (signal.aborted) return;
+        if (!hasWindow(result)) throw new Error("Invalid page");
+        if (loaded && (loaded.change_version !== result.change_version || loaded.total !== result.total)) {
+          if (!refresh) setAnswer({ ...shown, error: "The list changed. Refresh to see the latest cars." });
+          reload();
+          return;
+        }
+        if (result.next_start != null && (!Number.isInteger(result.next_start) || result.next_start <= (start ?? 0)))
+          throw new Error("Invalid continuation");
+        const rows = new Map(loaded?.submissions.map(car => [car.id, car]));
+        nextCar = result.submissions.find(car => !rows.has(car.id));
+        for (const car of result.submissions) rows.set(car.id, car);
+        loaded = { ...result, submissions: [...rows.values()] };
+      } while (refresh && !refilled(loaded, refresh));
+      setAnswer({ ...at, page: loaded });
       return nextCar;
     } catch (e: any) {
       if (signal.aborted) return;
       const denied = [401, 403, 404].includes(e?.status);
-      setAnswer({ base, path, page: denied ? undefined : previous, error: "Couldn’t load these cars. Try again." });
+      setAnswer({ ...shown, ...(denied && { page: undefined, kept: false }), error: "Couldn’t load these cars. Try again." });
       if (denied) reload();
     } finally {
       if (flight.current === controller) flight.current = null;
     }
-  }, [base, path, tab, focused, reload]);
+  }, [base, path, list, tab, focused, reload]);
 
   useEffect(() => {
     if (!base || !focused) return;
     // A changed query or Saved starts at zero. The other tabs can finish without replacing this query.
     // Changing tabs, sorting or refreshing must not restart a completed debounce.
     const delay = Math.max(0, typingUntil.current - clock());
-    const timer = initial ? undefined : setTimeout(() => { void request(); }, delay);
+    const refresh = kept.current;
+    const timer = initial && !refresh ? undefined : setTimeout(() => { void request(initial, refresh); }, delay);
     const cancel = () => {
       clearTimeout(timer);
       flight.current?.abort();
@@ -102,5 +123,5 @@ export function useGiveWindow(base: { generation: number } | null, tab: List, pa
   }, [base, request, focused, initial, typingUntil]);
 
   const loadMore = useCallback(() => request(page), [request, page]);
-  return { page, fetching: !!current?.loading, error: current?.error, loadMore };
+  return { page, kept: !!refreshing, fetching: !!current?.loading, error: current?.error, loadMore };
 }
