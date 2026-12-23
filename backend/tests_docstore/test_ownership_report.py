@@ -397,6 +397,12 @@ def test_without_finance_history_no_label_column_or_line_gives_a_finance_value()
     assert left("Vehicle Check", "Colour WHITE", "Title Holder SAMPLE CAPITAL", "Year 2020", "No records found") == [
         "Colour WHITE", "Year 2020", "No records found"]
     assert left("Vehicle Check", "Title Holder", "IMPORT SAMPLE CAPITAL", "Colour WHITE") == ["Colour WHITE"]
+    # Under a finance heading only complete owner rows and the vehicle's own fields stay: a bold cell of the title holder's
+    # row reads as one too. Not the finance house's own details, nor the answer that nothing was found.
+    assert left("CURRENT TITLE_HOLDER", "18/09/2024", "A JONES [HIDDEN] PREVIOUS OWNER 05/09/2022", "Year: 2020", "Make: BMW") == [
+        "A JONES [HIDDEN] PREVIOUS OWNER 05/09/2022", "Year: 2020", "Make: BMW"]
+    assert left("Title Holder", "Name: SAMPLE", "Contact: SAMPLE", "MODEL SAMPLE CAPITAL", "Balance: 5") == []
+    assert left("Financial Interest", "No records found") == []
     # The supplier's legal limitations are not about this car's finance.
     assert left("Disclaimer", "No liability to financial institutions.", legal=True) == ["No liability to financial institutions."]
 
@@ -437,9 +443,8 @@ def test_a_title_holder_split_from_its_label_in_the_pdf_never_prints_without_fin
     c.save()
     text = pdf_text(render_ownership_report(SUB, None, buf.getvalue(), False))
     assert "SAMPLE" not in text and "CAPITAL" not in text
-    # A bold "Title Holder" without a colon reads as a section of its own, and goes with everything in it.
-    own_section = holder[0] == ("Title Holder", BOLD) and not after
-    for kept in ("KEPTWHITE", *([] if own_section else ["KEPTYEAR", "KEPTMAKE"]), *(["Mileage History", "KEPTKM"] if after else [])):
+    # Also under a bold "Title Holder" without a colon, which reads as a section of its own.
+    for kept in ("KEPTWHITE", "KEPTYEAR", "KEPTMAKE", *(["Mileage History", "KEPTKM"] if after else [])):
         assert kept in text, kept
     full = " ".join(pdf_text(render_ownership_report(SUB, None, buf.getvalue())).split())
     assert "SAMPLE CAPITAL" in full and "KEPTWHITE" in full and "KEPTYEAR" in full
@@ -466,7 +471,11 @@ LONG_VALUES = {  # a finance field over several lines, in a section of fields
 BOLD_ROWS = {  # a bold cell in the middle of the row, which reads like a section's heading (#1488 review)
     "bold status and role": [("SAMPLE CAPITAL [HIDDEN]", PLAIN), ("CURRENT TITLE_HOLDER", BOLD), ("18/09/2024", PLAIN)],
     "bold role": [("SAMPLE CAPITAL [HIDDEN] CURRENT", PLAIN), ("TITLE HOLDER", BOLD), ("18/09/2024", PLAIN)],
-    "bold status": [("SAMPLE CAPITAL [HIDDEN]", PLAIN), ("CURRENT", BOLD), ("TITLE_HOLDER 18/09/2024", PLAIN)]}
+    "bold status": [("SAMPLE CAPITAL [HIDDEN]", PLAIN), ("CURRENT", BOLD), ("TITLE_HOLDER 18/09/2024", PLAIN)],
+    # Without the [HIDDEN] marker the bold cell does read as a heading; what follows the row still stays.
+    "no marker": [("SAMPLE CAPITAL", PLAIN), ("CURRENT TITLE_HOLDER", BOLD), ("18/09/2024", PLAIN)],
+    "marker without brackets": [("SAMPLE CAPITAL HIDDEN", PLAIN), ("CURRENT TITLE_HOLDER", BOLD), ("18/09/2024", PLAIN)],
+    "no marker, bold role": [("SAMPLE CAPITAL CURRENT", PLAIN), ("TITLE HOLDER", BOLD), ("18/09/2024", PLAIN)]}
 
 
 @pytest.mark.parametrize("style", [PLAIN, BOLD], ids=["plain", "bold name"])
@@ -478,9 +487,10 @@ def test_the_dealers_download_never_names_the_title_holder_however_the_pdf_break
     if layout not in LONG_VALUES:
         (first, _), *rest = BOLD_ROWS.get(layout) or [(ln, PLAIN) for ln in BROKEN_ROWS[layout]]
         page = [("Ownership History", HEAD), ("Name ID Status Type Date", PLAIN), (OWNER_ROW, PLAIN), (first, style), *rest,
-                ("Year KEPTYEAR", PLAIN), ("Make: KEPTMAKE", PLAIN), ("KEPTOWNER TWO [HIDDEN] PREVIOUS", PLAIN),
-                ("OWNER 03/04/2020", PLAIN), ("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN)]
-        kept = ("KEPTOWNER ONE", "KEPTOWNER TWO", "KEPTWHITE", "KEPTYEAR", "KEPTMAKE")
+                ("KEPTOWNER THREE [HIDDEN] PREVIOUS OWNER 05/09/2022", PLAIN), ("Year: KEPTYEAR", PLAIN), ("Make: KEPTMAKE", PLAIN),
+                ("KEPTOWNER TWO [HIDDEN] PREVIOUS", PLAIN), ("OWNER 03/04/2020", PLAIN), ("Vehicle Check", HEAD),
+                ("Colour: KEPTWHITE", PLAIN)]
+        kept = ("KEPTOWNER ONE", "KEPTOWNER TWO", "KEPTOWNER THREE", "KEPTWHITE", "KEPTYEAR", "KEPTMAKE")
     else:
         page = [("Vehicle Check", HEAD), ("Colour: KEPTWHITE", PLAIN), *LONG_VALUES[layout], ("Year: KEPTYEAR", PLAIN),
                 ("Ownership History", HEAD), (OWNER_ROW, PLAIN)]
@@ -508,7 +518,9 @@ def test_the_dealers_download_never_names_the_title_holder_however_the_pdf_break
 @pytest.mark.parametrize("cells", [
     ["SAMPLE CAPITAL", "[HIDDEN]", "CURRENT", "TITLE_HOLDER", "18/09/2024"],
     ["SAMPLE CAPITAL", "[HIDDEN]", "PREVIOUS", "TITLE HOLDER", "18/09/2024"],
-    ["IMPORT SAMPLE", "BANK", "[HIDDEN]", "CURRENT TITLE_HOLDER", "18/09/2024"]], ids=lambda c: c[-2])
+    ["IMPORT SAMPLE", "BANK", "[HIDDEN]", "CURRENT TITLE_HOLDER", "18/09/2024"],
+    ["SAMPLE", "CAPITAL", "CURRENT", "TITLE_HOLDER", "18/09/2024"],
+    ["SAMPLE CAPITAL", "HIDDEN", "CURRENT", "TITLE HOLDER", "18/09/2024"]], ids=lambda c: "-".join(c[1:4]))
 def test_no_way_of_breaking_and_bolding_the_title_holders_row_prints_the_name(cells):
     """#1488 review: every layout, not the ones seen so far: a line break or none after each cell, each line plain or
     bold. The name never stays, the owners and the car's fields around it do, and the full copy has it all."""
@@ -534,7 +546,7 @@ def test_no_way_of_breaking_and_bolding_the_title_holders_row_prints_the_name(ce
             c.save()
             full = _pdf_extract_sections(buf.getvalue())[0]
             left = str(without_finance(full))
-            name = " ".join(cells[:cells.index("[HIDDEN]")]).split()
+            name = [w for w in " ".join(cells).split() if w in ("IMPORT", "SAMPLE", "CAPITAL", "BANK")]
             assert not [w for w in name if w in left], broken
             for kept in ("KEPTOWNER ONE", "KEPTOWNER TWO", "KEPTYEAR", "KEPTMAKE", "KEPTWHITE"):
                 assert kept in left and kept in str(full), (kept, broken)
