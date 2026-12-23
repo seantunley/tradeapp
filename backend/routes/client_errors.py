@@ -43,7 +43,7 @@ logger = logging.getLogger("client")
 class VerificationEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["verification"]
-    surface: Literal["login", "access_request", "onboarding", "forgot_password"]
+    surface: Literal["login", "access_request", "onboarding", "forgot_password", "support_request"]
     event: Literal["load", "timeout", "widget", "retry", "manual", "exhausted", "recovered"]
 
 

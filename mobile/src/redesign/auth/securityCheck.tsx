@@ -17,7 +17,7 @@ import TurnstileWidget from "@/src/components/TurnstileWidget";
 import { TYPE } from "../fonts";
 import { C } from "../tokens";
 
-export type SecurityCheckAction = "login" | "access_request" | "forgot_password";
+export type SecurityCheckAction = "login" | "access_request" | "forgot_password" | "support_request";
 export const TURNSTILE_HEADER = "X-Turnstile-Token";
 type Surface = SecurityCheckAction | "onboarding";
 type Signal = "load" | "widget" | "timeout" | "retry" | "manual" | "recovered" | "exhausted";

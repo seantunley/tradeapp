@@ -109,6 +109,10 @@ async def _push(to, payload: dict) -> bool:
     import push_direct
     from core.notifications import filter_recipients_by_pref
     users = list(to or [])
+    if payload.get("type") == "helpdesk":
+        from core.helpdesk import push_allowed
+        if not await push_allowed(users, payload.get("ticket_id")):
+            return True
     if payload.get("pref"):
         users = await filter_recipients_by_pref(users, payload["pref"])
     if not users:
@@ -133,7 +137,12 @@ async def _email(to, payload: dict) -> bool:
     return await send_email(to=str(to), subject=payload["subject"], html=payload["html"], queued=True)
 
 
-SENDERS.update(push=_push, email=_email)
+async def _helpdesk_email(to, payload: dict) -> bool:
+    from core.helpdesk import send_notice
+    return await send_notice(to, payload)
+
+
+SENDERS.update(push=_push, email=_email, helpdesk_email=_helpdesk_email)
 
 
 async def _deliver(row: dict, token: str) -> bool:
