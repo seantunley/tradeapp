@@ -218,6 +218,7 @@ function OperationsContent({ ops, onBack, onBackups, wall, setWall, leave }: {
     <ReadScope.Provider value={measurement}>
     <RevealDetails.Provider value={reveal}>
     <View ref={origin} collapsable={false}>
+      {ops.prompt}
       {evidence && <View style={[s.card,{padding:14,gap:8,marginBottom:14}]}>
         <View style={{flexDirection:"row",alignItems:"center",gap:12,flexWrap:"wrap",justifyContent:"space-between"}}>
           <Text style={s.bodyStrong}>{evidence.name} · Investigation</Text>

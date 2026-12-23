@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { formatDateTime, parseTime } from "../model";
-import { FixForm, NEEDS, remediate, useRemediation } from "../remediation";
+import { FixForm, NEEDS, offered, remediate, useRemediation } from "../remediation";
 import { Button, Card, Empty, StatusMark, useLayout, useOpsStyles } from "../ui";
 
 const ELSEWHERE: [string, string, string][] = [
@@ -13,8 +13,8 @@ const ELSEWHERE: [string, string, string][] = [
 
 /**
  * Fixing from the console: kill switches, the other fixes and where they live, and Railway for restarting, rolling
- * back or scaling the API. Every fix needs an operator signed in with a passkey or authenticator code in the last
- * 10 minutes and a reason, and goes in the audit trail.
+ * back or scaling the API. Every fix needs an operator, a reason and a passkey or authenticator code from the last
+ * 10 minutes, which the form asks for in place, and goes in the audit trail.
  */
 export function ControlsView({ openView }: { openView: (view: string) => void }) {
   const { s, c } = useOpsStyles();
@@ -23,10 +23,11 @@ export function ControlsView({ openView }: { openView: (view: string) => void })
   const [editing, setEditing] = useState<string | null>(null);
   const d = got.data;
   if (!d) return <Card><Empty icon="construct-outline" title={got.failing ? "Controls unavailable. Retrying." : "Loading controls"} /></Card>;
+  const canFix = offered(d.can_act, d.act_needs);
 
   return (
     <View style={{ gap: 16 }}>
-      {!d.can_act && d.act_needs ? <Text style={[s.meta, { color: c.warning }]}>{NEEDS[d.act_needs]}</Text> : null}
+      {!canFix && d.act_needs ? <Text style={[s.meta, { color: c.warning }]}>{NEEDS[d.act_needs]}</Text> : null}
       <View style={{ flexDirection: wide ? "row" : "column", gap: 16, alignItems: "flex-start" }}>
         <Card title="Kill switches" style={wide ? { flex: 3 } : undefined}
           hint="A kill switch only turns a feature towards safe. Releasing it hands control back to the deployment setting.">
@@ -41,7 +42,7 @@ export function ControlsView({ openView }: { openView: (view: string) => void })
                     ? `Pulled by ${sw.by ?? "an operator"}, ${formatDateTime(parseTime(sw.at ?? null))}${sw.reason ? `: ${sw.reason}` : ""}`
                     : `Released: ${sw.setting} decides.`}</Text>
                 </View>
-                {d.can_act && editing !== sw.name ? (
+                {canFix && editing !== sw.name ? (
                   <Button testID={"ops-switch-open-" + sw.name} label={sw.engaged ? "Release" : "Pull"}
                     primary={!sw.engaged} onPress={() => setEditing(sw.name)} />
                 ) : null}

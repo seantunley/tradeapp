@@ -23,6 +23,12 @@ export const NEEDS: Record<"operator" | "mfa", string> = {
   mfa: "Sign in with your passkey or authenticator code (within 10 minutes) to act.",
 };
 
+/** Whether a view offers its changes: to every security operator, also when their last passkey or code is too old,
+ *  because the form then asks for it in place (useStepUp). The server checks each change itself. */
+export function offered(allowed: boolean | undefined, needs: "operator" | "mfa" | null | undefined): boolean {
+  return !!allowed || needs === "mfa";
+}
+
 /** Read once when a view with fixes opens; reload after each action. */
 export function useRemediation() {
   return useInsight<Remediation>("/api/operations/remediation", null);

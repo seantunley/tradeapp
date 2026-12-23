@@ -217,7 +217,7 @@ function RetireStopped({ ids, ops }: { ids: string[]; ops: OperationsData }) {
           style={[s.body, { flex: 1, minWidth: 220, minHeight: 40, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1,
             borderColor: c.borderLight, backgroundColor: c.inputBg }]} />
         <Button testID="ops-retire-all" label={"Retire all " + count} primary disabled={ops.busy || reason.trim().length < 5}
-          onPress={() => void ops.retireStopped(ids, reason.trim()).then(() => setReason(""))} />
+          onPress={() => void ops.retireStopped(ids, reason.trim()).then((done) => { if (done !== false) setReason(""); })} />
       </View>
     </View>
   );

@@ -9,7 +9,7 @@ import { Gauge, Grid, StatTile } from "../noc/Tiles";
 import type { Database } from "../noc/types";
 import { useInsight } from "../noc/useInsight";
 import { Button, Card, Empty, StatusMark, useLayout, useOpsStyles } from "../ui";
-import { FixForm, remediate, useRemediation } from "../remediation";
+import { FixForm, NEEDS, offered, remediate, useRemediation } from "../remediation";
 
 const pct = (a?: number | null, b?: number | null) => (a != null && b ? (a / b) * 100 : null);
 const UNKNOWN = "unknown";
@@ -44,6 +44,7 @@ export function DatabaseView() {
   const { th } = useThresholds();
   const got = useInsight<Database>("/api/operations/database", 10000);
   const fixes = useRemediation();
+  const canStop = offered(fixes.data?.can_act, fixes.data?.act_needs);
   const [stopping, setStopping] = useState<{ pid: number; execution: string } | null>(null);
   const d = got.data;
   if (!d) return <Card><Empty icon="server-outline" title={got.failing ? "Database details unavailable. Retrying." : "Loading database details"} /></Card>;
@@ -116,7 +117,7 @@ export function DatabaseView() {
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={[s.meta, { fontFamily: fonts.mono, flex: 1 }]} numberOfLines={1}>{q.query ? q.query.operation + " · statement " + q.query.id : "(no statement)"}</Text>
-                {q.query && q.execution && fixes.data?.can_act && !pinned ? (
+                {q.query && q.execution && canStop && !pinned ? (
                   <Button testID={"db-stop-" + q.pid} label="Stop" onPress={() => setStopping({ pid: q.pid, execution: q.execution! })} />
                 ) : null}
               </View>
@@ -140,6 +141,7 @@ export function DatabaseView() {
             </View>
             );
           }) : <Empty icon="checkmark-circle-outline" title="Nothing running apart from this check" />}
+          {fixes.data && !canStop && d.running?.length ? <Text style={[s.meta, { paddingTop: 8 }]}>{NEEDS.operator}</Text> : null}
         </Card>
         <Card title="Connections by state" style={wide ? { flex: 2 } : undefined}>
           {Object.entries(d.connections?.by_state ?? {}).map(([state, n]) => (
