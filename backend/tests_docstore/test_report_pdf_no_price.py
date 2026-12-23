@@ -5,6 +5,8 @@ import io
 import os
 import re
 
+import pytest
+
 for _k, _v in (("JWT_SECRET", "test-only"), ("ADMIN_PASSWORD", "test-only"), ("DB_NAME", "unused"),
                ("DATABASE_URL", "postgresql://unused")):
     os.environ.setdefault(_k, _v)
@@ -36,3 +38,31 @@ def test_report_on_the_vin_reports_page_has_no_price():
         out = text(_build_vin_report_pdf(order))
         assert "AHTKB3CD702614573" in out, out
         assert not PRICE.search(out), (cost, PRICE.search(out))
+
+
+@pytest.mark.skipif("unused" in os.environ["DATABASE_URL"], reason="needs a database (run via `npm run test:backend`)")
+def test_an_older_order_never_shows_its_supplier_cost_to_the_dealer(monkeypatch):
+    """Orders placed before 23 Dec 2026 hold what TradeAPP paid the supplier: not in the Trust Report, which goes to
+    customers, nor in anything the car's page or its report list is answered; the catalogue has no costs either."""
+    from test_api_core import RECENT, auth, run
+
+    async def scenario(api, tokens, db):
+        await db.submissions.insert_one({
+            "id": "sub-c", "reference": "TA-000848", "dealership_id": "DA", "dealer_id": "ua", "make_name": "BMW",
+            "model_name": "3 Series", "year": 2018, "mileage": 90000, "vin": "WBA8E9G50GNT12345", "created_at": RECENT})
+        await db.report_orders.insert_one({
+            "id": "o-c", "submission_id": "sub-c", "type": "bmw_options", "name": "BMW Factory Options", "cost_zar": 777.0,
+            "status": "delivered", "ordered_at": RECENT, "ordered_by": "ua", "dealership_id": "DA",
+            "result_data": {"status": "ok", "options": [{"code": "S403", "description": "Glass roof"}]}})
+        a = auth(tokens["a"])
+        got = [await api.get(p, headers=a) for p in ("/api/submissions/sub-c", "/api/submissions/sub-c/reports",
+                                                     "/api/reports/catalog?submission_id=sub-c",
+                                                     "/api/submissions/sub-c/valuation.pdf")]
+        assert [r.status_code for r in got] == [200] * 4
+        return [r.text for r in got[:3]], text(got[3].content)
+
+    answers, pdf = run(monkeypatch, scenario)
+    assert "BMW Factory Options" in pdf and "ORDERED REPORTS" in pdf
+    assert "777" not in pdf and not re.search(r"\bcost\b", pdf, re.I)
+    for body in answers:
+        assert "bmw_options" in body and "777" not in body and "cost_zar" not in body

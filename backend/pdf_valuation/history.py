@@ -181,26 +181,22 @@ def add_ownership_history(ctx: PdfContext) -> None:
 
 
 def add_report_index(ctx: PdfContext) -> None:
-    """The list of reports ordered for this vehicle; each delivered one's content follows on its own page."""
+    """The list of reports ordered for this vehicle, never with a price or a supplier's cost (#848); each delivered
+    one's content follows on its own page."""
     reports, story = ctx.reports, ctx.story
     if not reports:
         return
     notes: set = set()
     story.append(section("ORDERED REPORTS"))
-    # A cost column only when a report carries a cost (none do since billing left the platform, #210).
-    costed = any(r.get("cost_zar") for r in reports)
     rows = []
     for r in reports:
         rows.append([
             cell(_strip_vendor(r.get("name") or r.get("type")), notes),
-            *([_fmt_zar(r.get("cost_zar"))] if costed else []),
             cell(str(r.get("status") or "pending").replace("_", " ").capitalize(), notes),
             _date(r.get("ordered_at"), notes),
         ])
     story.append(data_table(
-        ["Report", *(["Cost"] if costed else []), "Status", "Ordered"], rows,
-        [CONTENT_W_MM - 34 - 30 - (30 if costed else 0), *([30] if costed else []), 34, 30],
-        right=(len(rows[0]) - 1,),
+        ["Report", "Status", "Ordered"], rows, [CONTENT_W_MM - 34 - 30, 34, 30], right=(2,),
     ))
 
 
