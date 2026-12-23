@@ -295,7 +295,7 @@ The existing [change hook](../../backend/governance.py) schedules local profile 
 
 ## Dependency advisory exceptions (#1453)
 
-[The exceptions file](../../.github/audit-exceptions.json) now holds one entry: Pillow's `ImageMath` advisory, held until 31 January 2027 because no fix is released and the server never uses `ImageMath`. The `zod` entry is removed. Each entry still names the advisory, package, reason, scope, owner and expiry, and the gates fail on any expired entry.
+[The exceptions file](../../.github/audit-exceptions.json) holds three entries, each until 31 January 2027. One is Pillow's `ImageMath` advisory: no fix is released and the server never uses `ImageMath`. Two are `domutils` advisories (#1489): the icon-drawing library can't take the fixed version yet and the app never calls the affected functions. The `zod` entry is removed. Each entry still names the advisory, package, reason, scope, owner and expiry, and the gates fail on any expired entry.
 
 ## Revision history
 
