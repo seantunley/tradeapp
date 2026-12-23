@@ -1,5 +1,5 @@
-"""#1444. Get cover's Current valuations and Deal outcomes, read a page at a time: the same cars in the same order as the
-app made of the whole list, whatever is searched and however it is sorted."""
+"""#1444. Get cover's Current valuations, Deal outcomes and Cover deadlines, read a page at a time: the same cars in the same
+order as the app made of the whole list, whatever is searched and however it is sorted."""
 import random
 import re
 from datetime import datetime, timedelta, timezone
@@ -97,11 +97,11 @@ def _whole(monkeypatch, check):
             assert r.status_code == 200, r.text[:300]
             return r.json()
 
-        async def every(path, body):
+        async def every(path, body, who="a"):
             """The list as the app reads it: a page, then the next, each as long as the first."""
             rows, at = [], 0
             while at is not None:
-                page = await read(path, {**body, "offset": at, "limit": 17})
+                page = await read(path, {**body, "offset": at, "limit": 17}, who)
                 assert page["total"] >= len(page["submissions"]) and len(page["submissions"]) <= 17
                 rows += page["submissions"]
                 at = page["next_offset"]
@@ -158,12 +158,96 @@ def test_deal_outcomes_page_as_the_whole_list_did(monkeypatch):
     _whole(monkeypatch, check)
 
 
+GROUPS = ("soon", "later", "off", "unknown", "history")
+
+
+def _deadline_rows(history, standing, now):
+    """What the app made of the two whole lists (feedDeadlines.ts before #1444)."""
+    held = {c["my_cover"]["id"] for c in standing}
+    ends = {c["my_cover"]["id"]: _when(c.get("open_until")) for c in history}
+
+    def group(row):
+        end = ends[row["my_cover"]["id"]]
+        if row["my_cover"]["id"] not in held:
+            return "history"
+        return "unknown" if end is None else "off" if end <= now else "soon" if end - now <= timedelta(days=1) else "later"
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    rows = sorted(history, key=lambda c: ends[c["my_cover"]["id"]] or far)
+    return [(name, c) for name in GROUPS for c in rows if group(c) == name]
+
+
+@pytest.mark.parametrize("desk", [False, True])
+def test_cover_deadlines_page_as_the_whole_list_did(monkeypatch, desk):
+    monkeypatch.setenv("TRADING_DESK_ENABLED", "1")
+    monkeypatch.delenv("TRADING_DESK_DEALERSHIPS", raising=False)
+    path, old = ("/api/trading-desk/deadlines", "/api/trading-desk/deadlines") if desk else ("/api/cover/deadlines", "/api/cover/mine")
+
+    async def check(db, read, every):
+        await db.users.update_one({"id": "ub"}, {"$set": {"is_cover_agent": True}})
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"province": "Gauteng"}})
+        cars = await db.submissions.find({}, {"_id": 0, "id": 1, "year": 1, "license_number": 1}).to_list(None)
+        plates = {car["id"]: _plate(car) for car in cars}
+        pick = random.Random(7).choice
+        for n, car in enumerate(cars):
+            await db.submissions.update_one({"id": car["id"]}, {"$set": {
+                "year_of_production": car["year"] if isinstance(car["year"], int) else None, **(pick([
+                    {}, {}, {}, {}, {}, {"cover_relisted_at": _ago(0.5)}, {"created_at": _ago(6.5), "feed_days": 7}, {"created_at": _ago(80)},
+                    {"created_at": None, "status": "pending"}, {"retracted": True}, {"resubmit_in_progress": "new"}, {"dealership_id": "DB"},
+                    {"derivative_name": "call 082 123 4567", "status": "pending", "deal": None, "retracted": False}]) if n < 150 else {})}})
+        for offer in await db.cover_offers.find({}, {"_id": 0, "id": 1}).to_list(None):
+            await db.cover_offers.update_one({"id": offer["id"]}, {"$set": pick([{}, {}, {"agent_dealership_id": "DB"}, {"agent_dealership_id": "DX"},
+                                                                                {"status": "accepted"}, {"agent_user_id": "ua"}])})
+        history, page = [], {"has_more": True}
+        while page["has_more"]:
+            page = await read(f"{old}?all=1&limit=50&pictures=0&page={len(history) // 50}", who="b")
+            history += page["submissions"] + [None] * (50 - len(page["submissions"]))
+        standing = (await read(f"{old}?pictures=0", who="b"))["submissions"]
+        rows = _deadline_rows([c for c in history if c], standing, datetime.now(timezone.utc))
+        assert {name for name, _ in rows} == set(GROUPS)
+
+        got = await every(path, {}, "b")
+        assert [(c["group"], c["my_cover"]["id"]) for c in got] == [(name, c["my_cover"]["id"]) for name, c in rows]
+        for mine, (_, was) in zip(got, rows):  # the same facts in each row
+            card = mine.keys() - {"my_cover", "group"}
+            assert {k: mine[k] or None for k in card} == {k: was.get(k) or None for k in card}
+            assert all(mine["my_cover"][k] == (was["my_cover"].get(k) or (k == "status" and "active")) for k in mine["my_cover"])
+
+        def figure(names, status=None):
+            of = [c["my_cover"]["price_zar"] for name, c in rows if name in names and status in (None, c["my_cover"].get("status"))]
+            return {"count": len(of), "value": sum(of)}
+        first = await read(path, {}, "b")
+        assert first["figures"] == {"standing": figure(GROUPS[:4]), "soon": figure(["soon"]), "off": figure(["off"]),
+                                    "accepted": figure(GROUPS, "accepted")}
+        assert first["facets"] == {"all": len(rows), "standing": figure(GROUPS[:4])["count"], "history": figure(["history"])["count"]}
+        left = [_when(c["open_until"]) - timedelta(days=name == "later") for name, c in rows if name in ("soon", "later")]
+        assert _when(first["changes_at"]) == min(left)
+
+        for q in ("", "hilux 2.4", "2021 toyota hilux", "TA-1", "gauteng", "ta-12 gau", "ca 1", "1-7", "%", "[hidden]", "082 123"):
+            for only in ("all", "standing", "history"):
+                term = q.strip().lower()
+                plate = re.sub(r"[\s-]", "", term).upper()
+                want = [(name, c) for name, c in rows if only == "all" or (name == "history") == (only == "history")]
+                if q:
+                    want = [(name, c) for name, c in want if term in " ".join([_title({**c, "year": c.get("year_of_production")}),
+                            c.get("reference") or "", c.get("dealership_province") or ""]).lower()
+                            or plate and plate in plates[c["id"]]]
+                got = await every(path, {"q": q, "filter": only}, "b")
+                assert [c["my_cover"]["id"] for c in got] == [c["my_cover"]["id"] for _, c in want], (q, only)
+                page = await read(path, {"q": q, "filter": only, "limit": 1}, "b")
+                assert page["groups"] == {g: sum(name == g for name, _ in want) for g in GROUPS}
+                assert (page["facets"], page["figures"]) == (first["facets"], first["figures"])  # of all of them, whatever is searched
+        assert any("[hidden]" in (c["derivative_name"] or "") for _, c in rows)
+    _whole(monkeypatch, check)
+
+
 def test_a_change_between_two_pages_shows(monkeypatch):
     """The app compares the versions, and reads its rows again when they differ (mobile useListWindow)."""
     monkeypatch.setattr(docstore, "AUDIT_HOOK", governance.change_entries)  # as at server start
 
     async def check(db, read, every):
-        for path, body in (("/api/vehicle-page", {"outcome": "progress", "current": True, "sort": "top"}), ("/api/stats/deal-outcomes/page", {})):
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
+        for path, body in (("/api/vehicle-page", {"outcome": "progress", "current": True, "sort": "top"}), ("/api/stats/deal-outcomes/page", {}),
+                           ("/api/cover/deadlines", {})):
             seen = await read(path, body)
             assert seen["change_version"] == (await read(path, {**body, "offset": 40}))["change_version"]
             for write in (lambda: db.submissions.insert_one({"id": path, "dealership_id": "DA", "status": "priced", "priced_at": _ago(0),

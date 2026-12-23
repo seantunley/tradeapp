@@ -19,9 +19,10 @@ from core.list_thumbnails import reuse_thumbnails
 from core.read_pair import read_pair
 from core.tenancy import dealership_scope
 from core.util import parse_iso
+from core.vehicle_page import DeadlinePage
 from docstore import Via, read_together
 from routes.cover import (GIVEN_CAP, _LATER_FIELDS, _MEMBERSHIP_FIELDS, _WINDOW_FIELDS, _given_rows, add_pictures,
-                          cards_of, photo_later, waiting_ids)
+                          cards_of, deadline_page, photo_later, waiting_ids)
 from routes.submissions import MY_CAP, _BUCKET_FIELDS, my_submissions_scope
 
 router = APIRouter(prefix="/trading-desk")
@@ -225,6 +226,14 @@ async def deadlines(
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows, "has_more": all and len(offers) > take,
             "truncated": not all and len(offers) > take}
+
+
+@router.post("/deadlines")
+async def deadlines_page(r: DeadlinePage, current: dict = Depends(require_trading_desk)):
+    """Cover deadlines a page at a time, as POST /cover/deadlines, for the covers given at this dealership (#1444)."""
+    if not is_cover_agent(current):
+        raise HTTPException(403, "Giving cover is available to cover agents only.")
+    return await deadline_page(current, await _desk_offers_scope(current), await dealership_scope(current) or (), r)
 
 
 @router.get("/giving")

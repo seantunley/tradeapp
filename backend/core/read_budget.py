@@ -70,6 +70,8 @@ _swept = [0.0]
 _BODY_READS = {
     "/api/vehicle-page": "lists",
     "/api/stats/deal-outcomes/page": "lists",
+    "/api/cover/deadlines": "lists",
+    "/api/trading-desk/deadlines": "lists",
     "/api/recon/estimate": "details",
     "/api/recon/status": None,  # status only, like other lightweight polls
 }
