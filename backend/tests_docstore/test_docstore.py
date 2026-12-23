@@ -198,6 +198,24 @@ def test_small_pages_bound_transfer_and_refill_after_recheck(monkeypatch):
     run(t)
 
 
+def test_a_sparse_sorted_read_grows_its_pages(monkeypatch):
+    """A filter SQL cannot narrow was read 200 rows at a time, each page past all those before it (#1444)."""
+    async def t(db):
+        await db.s.insert_many([{"id": f"{i:04}", **({"part": {"x": 1}} if i == 1499 else {})} for i in range(1500)])
+        fetch, pages = docstore._MeasuredConnection.fetch, []
+
+        async def measured(conn, sql, *args, **kwargs):
+            rows = await fetch(conn, sql, *args, **kwargs)
+            if "OFFSET" in sql:
+                pages.append(len(rows))
+            return rows
+        monkeypatch.setattr(docstore._MeasuredConnection, "fetch", measured)
+        found = await db.s.find({"part.x": {"$exists": True}}, {"_id": 0, "id": 1}).sort("id", 1).limit(1).to_list(1)
+        assert found == [{"id": "1499"}]
+        assert pages == [1, 1, 200, 201, 402, 696]
+    run(t)
+
+
 def test_a_write_and_its_audit_entry_are_one_statement(sent, monkeypatch):
     """An insert took four round trips (BEGIN, the row, its audit entry, COMMIT) and an update six (#1444)."""
     def hook(name, op, pairs):

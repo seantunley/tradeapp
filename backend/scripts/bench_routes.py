@@ -1,6 +1,7 @@
 """Speed benchmark: what every hot API route costs in database round trips (#1444).
 
     python scripts/bench_routes.py [--only REGEX] [--trace] [--out FILE.json] [--compare FILE.json] [--latency 9] [--open 1]
+                                   [--cars 300] [--dealerships 12] [--keep NAME]
 
 In production the API and the database are in different cities, so each round trip costs about 9 ms however quick the
 query is. This creates its own database, fills it with made-up cars, covers, reports and people, and calls each route
@@ -15,7 +16,8 @@ Per route, once warm (its statements prepared on the connection):
   db KB  what the database sent; json KB: the answer; sent KB: the answer as it leaves the server, compressed
   ms     time to the whole answer, at the simulated latency
   first  trips on the path when no connection is open, as after an idle minute in economy mode
---trace prints each trip's SQL. Local databases only; its database is dropped at the end. No supplier is ever called."""
+--trace prints each trip's SQL. --cars 10000 --dealerships 300 measures a grown business: one dealership with a tenth of the
+cars, a group of 25, and people, covers, alerts and audit entries to match. --keep builds that database once and uses it again. Local databases only; its database is dropped at the end. No supplier is ever called."""
 from __future__ import annotations
 
 import argparse
@@ -151,7 +153,8 @@ def critical_path(trips) -> list:
 
 # ----------------------------------------------------------------------------- made-up data
 
-DEALERSHIPS, CARS, PASSWORD = 12, 300, "Correct-Horse-1"
+SMALL = 300  # cars with details of their own; the rest repeat them, so a grown business builds in minutes
+DEALERSHIPS, CARS, PASSWORD = 12, SMALL, "Correct-Horse-1"
 MAKES = [("Toyota", "Hilux", "2.8 GD-6 Legend"), ("Volkswagen", "Polo", "1.0 TSI Life"), ("Ford", "Ranger", "2.0 BiTurbo Wildtrak"),
          ("BMW", "3 Series", "320d M Sport"), ("Suzuki", "Swift", "1.2 GL"), ("Hyundai", "Tucson", "2.0 Premium")]
 PROVINCES = ("Gauteng", "Western Cape", "KwaZulu-Natal")
@@ -197,23 +200,25 @@ def _options(rnd, size: int) -> dict:
 
 async def seed(db, password_hash: str) -> dict:
     """Records the size of the real ones: a car averages 84 KB of JSON, half of it the list photo (measured on development, #1444)."""
-    rnd = random.Random(1444)
+    rnd, grown = random.Random(1444), CARS > SMALL
     person = {"password_hash": password_hash, "active": True, "created_at": _ago(200), "session_gen": 0}
     users = [{**person, "email": f"{who}@example.com", "dealer_info": {"first_name": who.title(), "last_name": "Person", "phone": "0100000000"},
               **u} for who, u in STAFF.items()]
     users += [{**person, "id": f"u{i}", "email": f"u{i}@example.com", "role": "dealer", "dealership_id": f"D{i % DEALERSHIPS}",
                "is_cover_agent": i % 2 == 0, "is_manager": i % 5 == 0,
-               "dealer_info": {"first_name": f"First{i}", "last_name": f"Last{i}", "phone": "0100000000"}} for i in range(60)]
+               "dealer_info": {"first_name": f"First{i}", "last_name": f"Last{i}", "phone": "0100000000"}} for i in range(DEALERSHIPS * 5)]
     await db.users.insert_many(users)
     await db.dealerships.insert_many([
         {"id": f"D{i}", "name": f"Dealership {i:02d}", "province": PROVINCES[i % 3], "address": f"{i} Main Road", "active": True,
          "created_at": _ago(300)} for i in range(DEALERSHIPS)])
-    await db.dealer_groups.insert_one({"id": "G1", "name": "Group One", "dealership_ids": ["D0", "D1", "D2"], "created_at": _ago(300)})
+    await db.dealer_groups.insert_one({"id": "G1", "name": "Group One", "dealership_ids": [f"D{i}" for i in range(max(3, DEALERSHIPS // 12))],
+                                       "created_at": _ago(300)})
     cars, covers, orders, seq = [], [], [], 0
     from routes.submission_ai import _result_fp
     for i in range(CARS):
-        dealership, age = i % DEALERSHIPS, rnd.uniform(0.1, 60)
-        owner = "u-manager" if i % 24 == 0 else "u-dealer" if i % 24 == 12 else f"u{dealership + 12 * (i % 5)}"
+        dealership, age = 0 if i >= SMALL and i % 10 == 0 else i % DEALERSHIPS, rnd.uniform(0.1, 60)
+        owner = f"u{dealership + DEALERSHIPS * (i % 5)}" if dealership else "u-manager" if i % 24 < 12 else "u-dealer"
+        like = cars[i % SMALL] if i >= SMALL else None
         make, model, derivative = MAKES[i % len(MAKES)]
         status = "pending" if i % 9 == 0 else "declined" if i % 17 == 0 else "priced"
         car = {"id": f"car-{i}", "reference": f"TA-{i:05d}", "dealership_id": f"D{dealership}", "dealer_id": owner,
@@ -223,28 +228,30 @@ async def seed(db, password_hash: str) -> dict:
                "mm_code": f"{60000000 + i % 40}", "mileage": 20000 + i * 137, "fuel_type": "Petrol", "transmission": "Manual", "colour": "White",
                "mechanical_condition": 6, "cosmetic_condition": 9, "interior_condition": 6, "history_condition": 9, "feed_days": 14,
                "tu_values_trade": 150000 + i * 500, "tu_values_retail": 180000 + i * 500, "tu_values_fetched_at": _ago(age),
-               "market_values": {"status": "ok", "fetched_at": _ago(age), "notes": _text(rnd, 520)}, "thumbnail": _picture(rnd),
+               "market_values": {"status": "ok", "fetched_at": _ago(age), "notes": _text(rnd, 520)}, "thumbnail": like["thumbnail"] if like else _picture(rnd),
                "reconditioning_items": [{"category": "Tyres", "area": "Front", "amount_zar": 4000}],
-               "notes": "One owner, full history. " * 8, "tu_values_raw": {"rows": [_text(rnd, 60) for _ in range(36)]},
+               "notes": "One owner, full history. " * 8, **({k: like[k] for k in ("tu_values_raw", "reports", "outvin_spec") if k in like} if like else {
+                   "tu_values_raw": {"rows": [_text(rnd, 60) for _ in range(36)]},
+                   "reports": {"outvin_spec": {"status": "ok", "ordered_at": _ago(age), "completed_at": _ago(age), "result_data": _options(rnd, 15_500)}},
+                   **({"outvin_spec": _options(rnd, 41_000)} if i % 2 else {})}),
                "vehicle_insights": {"recalls": [{"title": _text(rnd, 60), "summary": _text(rnd, 300)} for _ in range(3)],
                                     "common_issues": [{"title": _text(rnd, 60), "summary": _text(rnd, 200)} for _ in range(3)]},
-               "tyre_estimate": {"tyre_spec": "265/60R18", "notes": _text(rnd, 700)},
-               "reports": {"outvin_spec": {"status": "ok", "ordered_at": _ago(age), "completed_at": _ago(age), "result_data": _options(rnd, 15_500)}},
-               **({"outvin_spec": _options(rnd, 41_000)} if i % 2 else {})}
+               "tyre_estimate": {"tyre_spec": "265/60R18", "notes": _text(rnd, 700)}}
         if age < 45:  # results made before 8 December carry no fingerprint, and cost the check more
             for kind in ("tyre_estimate", "vehicle_insights"):
                 car[kind]["input_fp"] = _result_fp(kind, car)
         if status == "priced":
             car.update(price=150000 + i * 500, priced_at=_ago(age - 0.05))
-        if age > 20 and i % 5:
+        if age > 20 and i % (50 if like else 5):
             done = i % 4 == 0
             car["deal"] = {"done": done, "updated_at": _ago(age - 15), **({"sold": True, "sale_price_zar": 160000 + i * 500,
                            "buyer": {"kind": "outside"}} if done else {"no_deal_reason": "Customer kept the car"})}
         cars.append(car)
         for n in range(rnd.randint(0, 4)):
             seq += 1
-            agent = {"u-id": "u-manager", "d": "D0"} if n == 0 and dealership else {"u-id": f"u{(dealership + 1 + n) % DEALERSHIPS + 12 * (n % 5)}",
-                                                                               "d": f"D{(dealership + 1 + n) % DEALERSHIPS}"}
+            agent = {"u-id": "u-manager", "d": "D0"} if n == 0 and dealership and (not like or i % 4 == 0) else {
+                "u-id": f"u{(dealership + 1 + n) % DEALERSHIPS + DEALERSHIPS * (n % 5)}",
+                "d": f"D{(dealership + 1 + n) % DEALERSHIPS}"}
             if dealership in (0,) and n == 0:
                 agent = {"u-id": "u2", "d": "D2"}
             covers.append({"id": f"cover-{seq}", "submission_id": car["id"], "agent_user_id": agent["u-id"], "agent_dealership_id": agent["d"],
@@ -258,6 +265,14 @@ async def seed(db, password_hash: str) -> dict:
     seen = set()
     await db.cover_offers.insert_many([c for c in covers if (k := (c["submission_id"], c["agent_user_id"])) not in seen and not seen.add(k)])
     await db.report_orders.insert_many(orders)
+    if grown:  # everyone else's alerts and VIN reports: rows a dealer's own reads must pass over
+        await db.alerts.insert_many([{"id": f"{u['id']}:al{n}", "user_id": u["id"], "dealership_id": u.get("dealership_id"), "title": "New cover",
+                                      "message": "A dealer gave a cover", "kind": "cover", "created_at": datetime.now(timezone.utc) - timedelta(days=n),
+                                      "k": f"{_ago(n)}|{u['id']}:al{n}", "read": n >= 5} for u in users[len(STAFF):] for n in range(40)])
+        await db.vin_report_orders.insert_many([{"id": f"vin-{u['id']}-{n}", "user_id": u["id"], "dealership_id": u["dealership_id"], "make": "BMW",
+                                                 "vin": f"WBAJB1C50KC{n:06d}", "report_type": "bimmervin", "report_label": "Factory options",
+                                                 "status": "completed", "ordered_at": _ago(n), "completed_at": _ago(n), "ordered_by_name": "First Last",
+                                                 "result_data": {"options": ["x" * 40] * 60}} for u in users[len(STAFF):] for n in range(4)])
     waiting = [c["id"] for c in cars if c["dealership_id"] != "D0" and c["status"] != "declined" and "deal" not in c
                and c["created_at"] > _ago(13) and (c["id"], "u-manager") not in seen]
     await db.cover_declines.insert_many([{"id": f"dec-{c}", "submission_id": c, "agent_user_id": "u-manager", "dealership_id": "D0",
@@ -287,17 +302,18 @@ async def seed(db, password_hash: str) -> dict:
     from core import helpdesk
     from routes.helpdesk import create
     dealer = {"id": "u-manager", "dealership_id": "D0"}
-    tickets = [create("bug", {"subject": f"Ticket {n}", "email": "a@example.com", "dealer": "Dealership 00", "requester": "A Person"}, dealer) for n in range(40)]
+    tickets = [create("bug", {"subject": f"Ticket {n}", "email": "a@example.com", "dealer": "Dealership 00", "requester": "A Person"}, dealer) for n in range(max(40, 3 * DEALERSHIPS))]
     for n, t in enumerate(tickets):
-        t.update(created_at=_ago(n), updated_at=_ago(n), visible_at=_ago(n), due_at=_ago(-1), version=3, visible_version=3)
+        t.update(created_at=_ago(n / 10 if grown else n), updated_at=_ago(n / 10 if grown else n), visible_at=_ago(n / 10 if grown else n),
+                 due_at=_ago(-1), version=3, visible_version=3)
     await db.helpdesk_tickets.insert_many(tickets)
     await db.helpdesk_events.insert_many([helpdesk.protect("helpdesk_events", {
         "id": f"{t['id']}-{v}", "ticket_id": t["id"], "dealership_id": "D0", "actor_id": "u-manager", "version": v, "at": t["created_at"],
         "action": "Reply", "attachment": False, "internal": False}, {"message": "It works now. " * 9, "author": "Dealer"}) for t in tickets for v in (1, 2, 3)])
     await db.audit_events.insert_many([{"id": f"ae{n}", "at": _ago(n / 50), "collection": "submissions", "op": "update", "entity_id": f"car-{n % CARS}",
-                                        "actor_id": "u-manager", "dealership_id": "D0", "changes": {"price": [1, 2]}} for n in range(2000)])
+                                        "actor_id": "u-manager", "dealership_id": "D0", "changes": {"price": [1, 2]}} for n in range(CARS * 20 // 3)])
     await db.system_logs.insert_many([{"id": f"sl{n}", "at": _ago(n / 20), "level": "WARNING", "scope": "bench", "message": "Line " + "x" * 80}
-                                      for n in range(400)])
+                                      for n in range(CARS * 4 // 3)])
     await db.audit_findings.insert_many([{"id": f"af{n}", "status": "open", "severity": "medium", "category": "access", "rule": "r1", "title": "Finding",
                                           "last_seen_at": _ago(n), "first_seen_at": _ago(n + 1), "created_at": _ago(n)} for n in range(20)])
     for n in range(DEALERSHIPS):
@@ -334,7 +350,7 @@ def routes(ids: dict) -> list:
         ("Home", m, "/api/ads/active?light=1"), ("Home", m, "/api/stats/covers-30d"), ("Home", m, "/api/stats/deal-outcomes"),
         ("Home", m, "/api/cover/received-batch?" + few), ("Home", g, "/api/submissions/my?dashboard=1&totals=1"),
         ("My Valuations", m, "/api/vehicle-page", page), ("My Valuations", g, "/api/vehicle-page", page),
-        ("My Valuations", m, "/api/submissions/my?cover_activity=1"), ("My Valuations", m, "/api/submissions/photos?" + few),
+        ("My Valuations", m, "/api/submissions/my?cover_activity=1&pictures=0"), ("My Valuations", m, "/api/submissions/photos?" + few),
         ("My Valuations", m, "/api/drafts"),
         ("Give cover", m, "/api/cover/submissions?worklist=1&personal=1&window=40"), ("Give cover", d, "/api/cover/submissions?worklist=1&personal=1&window=40"),
         ("Give cover", m, "/api/cover/mine?window=40"), ("Give cover", m, "/api/cover/declined-submissions?window=40"),
@@ -352,7 +368,7 @@ def routes(ids: dict) -> list:
         ("Own car", m, f"/api/submissions/{own}/trust-report/sections"), ("Own car", m, "/api/recon/actuals/" + ids["sold"]),
         ("History", m, "/api/vehicle-page", {**page, "history": True, "outcome": "all", "inline_small_page": False}),
         ("History", m, "/api/history?worklist=1"), ("History", m, "/api/stats/deal-outcomes/list?pictures=0"),
-        ("History", m, "/api/cover/mine?all=1&page=0&limit=50"),
+        ("History", m, "/api/cover/mine?all=1&page=0&limit=50&pictures=0"),
         ("Notifications", m, "/api/alerts"), ("Notifications", m, "/api/notifications/preferences"),
         ("Profile", m, "/api/my-dealership"), ("Profile", m, "/api/auth/mfa"), ("Profile", m, "/api/auth/devices"), ("Profile", m, "/api/auth/passkeys"),
         ("Saving", m, "/api/alerts/read", {}), ("Saving", m, "PUT /api/notifications/preferences", {"preferences": {"cover_offer_received": True}}),
@@ -361,21 +377,21 @@ def routes(ids: dict) -> list:
         ("Saving", m, "/api/drafts", {"id": "dr0", "data": {"make_name": "Toyota", "model_name": "Hilux", "mileage": 90000}}),
         ("VIN reports", m, "/api/vin-reports/mine"), ("VIN reports", m, "/api/vin-reports/makes"), ("VIN reports", m, "/api/vin-reports/available?make=BMW"),
         ("VIN reports", m, "/api/vin-reports/vin1"),
-        ("Trading desk", m, "/api/trading-desk/receiving?limit=50"), ("Trading desk", m, "/api/trading-desk/giving?limit=50"),
-        ("Trading desk", m, "/api/trading-desk/deadlines"),
+        ("Trading desk", m, "/api/trading-desk/receiving?limit=50&pictures=0"), ("Trading desk", m, "/api/trading-desk/giving?limit=50&pictures=0"),
+        ("Trading desk", m, "/api/trading-desk/deadlines?pictures=0"),
         ("Stock", m, "/api/stock"), ("Suppliers", m, "/api/suppliers"), ("External dealers", m, "/api/external-dealers"),
         ("Recon", m, "/api/recon/rates"), ("Recon", m, "/api/recon/summary"), ("Rewards", m, "/api/rewards/me"),
         ("Submit", m, "/api/vehicles/options"), ("Submit", m, "/api/vehicles/options?make=Toyota"),
         ("Submit", m, "/api/vehicles/options?make=Toyota&model=Hilux"), ("Submit", m, "/api/reports/catalog"),
         ("Billing", m, "/api/billing/account"), ("Billing", m, "/api/billing/invoices"), ("Billing", m, "/api/billing/credits"),
         ("Regional", r, "/api/admin/dealer-directory/hierarchy"), ("Regional", r, "/api/admin/dealer-directory?limit=100"),
-        ("Regional", r, "/api/admin/dealer-directory/analytics?days=30"), ("Regional", r, "/api/admin/dealer-directory/cars?dealership_id=D1"),
+        ("Regional", r, "/api/admin/dealer-directory/analytics?days=30"), ("Regional", r, "/api/admin/dealer-directory/cars?dealership_id=D1&pictures=0"),
         ("Regional", r, "/api/admin/dealer-directory/car?id=car-1"), ("Regional", r, "/api/admin/dealer-directory/team?dealership_id=D1"),
         ("Helpdesk", h, "/api/helpdesk/tickets"), ("Helpdesk", h, "/api/helpdesk/tickets/" + ids["inbox"]), ("Helpdesk", h, "/api/helpdesk/agents"),
         ("Helpdesk", h, "/api/helpdesk/updates"),
         ("Admin overview", a, "/api/admin/submissions/counts"), ("Admin overview", a, "/api/admin/stats/home-mtd"),
         ("Admin overview", a, "/api/admin/findings/summary?badge=1"), ("Admin overview", a, "/api/admin/reward-redemptions?status=pending"),
-        ("Admin cars", a, "/api/admin/submissions?state=live&limit=40"), ("Admin cars", a, "/api/admin/submissions/photos?" + few),
+        ("Admin cars", a, "/api/admin/submissions?state=live&limit=40&omit_images=1"), ("Admin cars", a, "/api/admin/submissions/photos?" + few),
         ("Admin cars", a, f"/api/submissions/{own}?light=1&recon_links=1"), ("Admin cars", a, f"/api/admin/submissions/{own}/records"),
         ("Admin cars", a, f"/api/admin/submissions/{own}/vin-history"),
         ("Admin cars", a, f"/api/admin/audit?collection=submissions&entity_id={own}&limit=100"), ("Admin cars", a, f"/api/submissions/{own}/covers"),
@@ -425,7 +441,10 @@ async def measure(args, control, direct_url: str) -> list:
     direct = docstore.AsyncIOMotorClient(direct_url)
     with docstore.unaudited("benchmark: throwaway rows in its own local database, dropped at the end"):
         db = direct[server.db.name]
-        ids = await seed(db, await asyncio.to_thread(server.hash_password, PASSWORD))
+        kept = await db.bench_ids.find_one({"id": "ids"}, {"_id": 0}) if args.keep else None
+        ids = kept or await seed(db, await asyncio.to_thread(server.hash_password, PASSWORD))
+        if args.keep and not kept:
+            await db.bench_ids.insert_one({**ids, "id": "ids"})
         await docstore.prepare(db, docstore.runtime.COLLECTIONS)
         await ensure_unique_indexes(db)
         await ensure_query_indexes(db)
@@ -433,7 +452,7 @@ async def measure(args, control, direct_url: str) -> list:
         await docstore.backfill_raw_only(db)
         pool = await direct._pool.get()
         async with pool.acquire() as conn:
-            await conn.execute("ANALYZE")
+            await conn.execute("SET statement_timeout = 0; ANALYZE")
         await docstore.prepare(server.db, docstore.runtime.COLLECTIONS)  # as at start-up: no request creates a table
         people, now = {}, time.time()
         for who, user in STAFF.items():
@@ -518,6 +537,7 @@ def compare(before: list, after: list) -> None:
 
 
 def main() -> None:
+    global CARS, DEALERSHIPS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", help="a regular expression: only the routes whose path matches")
     ap.add_argument("--trace", action="store_true", help="print every trip")
@@ -525,14 +545,20 @@ def main() -> None:
     ap.add_argument("--latency", type=float, default=9, help="milliseconds per database round trip")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--open", type=int, default=1, help="connections already open, as when a screen makes several calls at once")
+    ap.add_argument("--cars", type=int, default=CARS)
+    ap.add_argument("--dealerships", type=int, default=DEALERSHIPS)
+    ap.add_argument("--keep", metavar="NAME", help="build the database bench_NAME once, keep it, and use it again")
     ap.add_argument("--out", help="write the figures to this JSON file")
     ap.add_argument("--compare", help="an earlier --out file to print a before-and-after table against")
     args = ap.parse_args()
+    CARS, DEALERSHIPS = args.cars, args.dealerships
+    if args.keep and not re.fullmatch("[a-z0-9_]{1,40}", args.keep):
+        ap.error("--keep takes a name of small letters, digits and _")
     url = urlsplit(os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@127.0.0.1:5433/postgres"))
     if url.hostname not in ("127.0.0.1", "localhost", "::1"):
         sys.exit("Refusing: this benchmark creates and drops a database. Point DATABASE_URL at a local PostgreSQL.")
     import asyncpg
-    name = f"bench_routes_{uuid.uuid4().hex[:8]}"
+    name = f"bench_{args.keep}" if args.keep else f"bench_routes_{uuid.uuid4().hex[:8]}"
 
     async def admin(sql):
         conn = await asyncpg.connect(url.geturl())
@@ -540,20 +566,25 @@ def main() -> None:
             await conn.execute(sql)
         finally:
             await conn.close()
-    asyncio.run(admin(f'CREATE DATABASE "{name}"'))
+    try:
+        asyncio.run(admin(f'CREATE DATABASE "{name}"'))
+    except asyncpg.DuplicateDatabaseError:
+        if not args.keep:
+            raise
     control, theirs = multiprocessing.Pipe()
     process = multiprocessing.Process(target=relay, args=(url.port or 5432, theirs, args.latency / 1000), daemon=True)
     process.start()
     try:
         login = url.netloc.rsplit("@", 1)[0]
         os.environ.update(
-            DATABASE_URL=f"postgresql://{login}@127.0.0.1:{control.recv()}/{name}", DB_NAME="bench", APP_ENV="test", JWT_SECRET="bench-only-" + uuid.uuid4().hex,
+            DATABASE_URL=f"postgresql://{login}@127.0.0.1:{control.recv()}/{name}", DB_NAME="bench", APP_ENV="test", JWT_SECRET="bench-only-" + (args.keep or uuid.uuid4().hex).ljust(32, "0"),  # a kept database holds records sealed with it
             ADMIN_PASSWORD=uuid.uuid4().hex, THREAT_DETECTION_MODE="observe", APP_ECONOMY_MODE="true", REWARDS_ENABLED="true", TRADING_DESK_ENABLED="true",
             STORED_DOCUMENTS_ENABLED="true", BILLING_ENABLED="true", LAGO_API_URL="https://billing.invalid", LAGO_API_KEY="bench-only")
         rows = asyncio.run(measure(args, control, f"postgresql://{login}@127.0.0.1:{url.port or 5432}/{name}"))
     finally:
         process.terminate()
-        asyncio.run(admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        if not args.keep:
+            asyncio.run(admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
     if args.out:
         with open(args.out, "w", encoding="utf-8", newline="\n") as f:
             json.dump(rows, f, indent=1)

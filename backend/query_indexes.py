@@ -64,7 +64,8 @@ QUERY_INDEXES = {
 }
 
 # Read from the light copy only (docstore.LIGHT, #1459). Opening a car by its id was a pass over every car.
-LIGHT_INDEXES = {"submissions": ["id"]}
+# cover_relisted_at: Give cover starts from the cars listed, or listed again, in the last feed (core/cover_browse.py).
+LIGHT_INDEXES = {"submissions": ["id", "cover_relisted_at"]}
 
 
 def _light_specs(coll: str, base: str, specs: list[tuple[str, str]]) -> list[tuple[str, str]]:

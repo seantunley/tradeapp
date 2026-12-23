@@ -11,10 +11,10 @@ import trash
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from core import business_events
+from core import business_events, cover_browse
 from core.auth import require_admin
 from core.car_fields import car_fields
-from core.config import ARCHIVE_AFTER_DAYS, logger, rewards_enabled
+from core.config import ARCHIVE_AFTER_DAYS, COVER_FEED_DAYS, MAX_FEED_DAYS, logger, rewards_enabled
 from core.db import db
 from core.deals import _enrich_submissions_with_covers, compute_bucket, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
@@ -247,25 +247,61 @@ def _in_state(sub: dict, state: Optional[str]) -> bool:
     return state is None or (sub["attention"] if state == "attention" else sub["state"] == state)
 
 
-async def _admin_bucket_snapshot(fields):
-    """Classify the bounded queue in page order. Counts-only callers request just the date fields."""
-    fields = _with_state(fields)
-    counts = {"incoming": 0, "priced": 0, "archived": 0, "retracted": 0}
-    state_counts = dict.fromkeys(QUEUE_STATES, 0)
-    reasons = dict.fromkeys(ATTENTION_REASONS, 0)
-    rows = await db.submissions.find({}, fields).sort(
-        [("created_at", -1), ("id", 1)]).limit(ADMIN_QUEUE_CAP + 1).to_text_page()
-    truncated = len(rows) > ADMIN_QUEUE_CAP
-    rows = rows[:ADMIN_QUEUE_CAP]
-    for sub in rows:
-        _classify(sub)
-        counts[sub["bucket"]] += 1
-        if sub["state"]:
-            state_counts[sub["state"]] += 1
-        state_counts["attention"] += sub["attention"]
-        for reason in attention_reasons(sub) if sub["attention"] else ():
-            reasons[reason] += 1
-    return counts, rows, truncated, state_counts, reasons
+def _has_price(path: str) -> str:
+    return f"(CASE WHEN jsonb_typeof(doc #> '{path}') = 'number' THEN (doc #>> '{path}')::numeric > 0 ELSE false END)"
+
+
+def _queue_sql(table: str) -> str:
+    """compute_bucket and queue_state as one row of plain columns per car (#1444): the counts cover every car, and a page
+    reads only its own rows. test_admin_queue_sql holds the two together, and the list judges each row it shows again."""
+    date, status = cover_browse._date, "coalesce(nullif(doc->>'status', ''), 'pending')"
+    sent = "coalesce(nullif(doc->>'created_at', ''), nullif(doc->>'submitted_at', ''))"
+    decided = "CASE doc->>'status' WHEN 'declined' THEN doc->>'declined_at' ELSE doc->>'priced_at' END"
+    no_price = " AND ".join(f"NOT {_has_price('{tu_values_attempt,' + k + '}')}" for k in ("trade", "retail", "list_price"))
+    return f"""
+        SELECT id, created, sent, bucket, done, unvalued,
+               status = 'declined' AS declined,
+               id <> '' AND bucket IN ('incoming', 'priced') AND status IN ('pending', 'priced') AND done IS NULL AND NOT resending
+                 AND coalesce(relisted, made) + feed > now() AS open
+          FROM (SELECT *, CASE WHEN retracted THEN 'retracted' WHEN status NOT IN ('priced', 'declined') THEN 'incoming'
+                               WHEN coalesce(made, decided) + interval '{ARCHIVE_AFTER_DAYS * 24} hours' < now()
+                                    AND coalesce(relisted + feed < now(), true) THEN 'archived' ELSE 'priced' END AS bucket
+                  FROM (SELECT doc->>'id' AS id, doc->>'created_at' AS created,
+                               coalesce(nullif(doc->>'submitted_at', ''), doc->>'created_at', '') AS sent,
+                               {status} AS status, (doc->'retracted') IS NOT DISTINCT FROM 'true'::jsonb AS retracted,
+                               coalesce(doc->>'resubmit_in_progress', '') NOT IN ('', 'false') AS resending,
+                               doc #>> '{{deal,done}}' AS done, {date(sent)} AS made,
+                               CASE WHEN {sent} IS NULL THEN {date("(" + decided + ")")} END AS decided,
+                               CASE WHEN length(doc->>'cover_relisted_at') > 10 THEN {date("doc->>'cover_relisted_at'")} END AS relisted,
+                               interval '24 hours' * coalesce(CASE WHEN jsonb_typeof(doc->'feed_days') = 'number' AND doc->>'feed_days' ~ '^[0-9]{{1,3}}$'
+                                 AND (doc->>'feed_days')::int BETWEEN 1 AND {MAX_FEED_DAYS} THEN (doc->>'feed_days')::int END, {COVER_FEED_DAYS}) AS feed,
+                               doc->>'tu_values_trade' IS NULL OR (coalesce(doc #>> '{{tu_values_attempt,at}}', '')
+                                 > coalesce(doc->>'tu_values_fetched_at', '') COLLATE "C" AND {no_price}) AS unvalued
+                          FROM {table} OFFSET 0) facts OFFSET 0) judged"""
+
+
+_ACTIVE = "bucket IN ('incoming', 'priced')"
+_NEEDS = f"({_ACTIVE} AND done IS NULL AND (unvalued OR declined))"
+_STATE_SQL = {"live": "open", "no_outcome": f"({_ACTIVE} AND coalesce(done, '') NOT IN ('true', 'false') AND open IS NOT TRUE)",
+              "done": f"({_ACTIVE} AND done = 'true')", "nodeal": f"({_ACTIVE} AND done = 'false')",
+              "archived": "bucket = 'archived'", "attention": _NEEDS}
+_COUNTS_SQL = {**{f"b_{b}": f"bucket = '{b}'" for b in ("incoming", "priced", "archived", "retracted")},
+               **{f"s_{s}": _STATE_SQL[s] for s in QUEUE_STATES},
+               "r_no_value": f"{_NEEDS} AND unvalued", "r_check": f"{_NEEDS} AND declined"}
+
+
+async def _queue(*, bucket: Optional[str] = None, state: Optional[str] = None, recent: bool = False, offset: int = 0, size: int = 0):
+    """The counts of every car, and one page of the ids that match, newest first, in one statement."""
+    cars = db.submissions
+    pool = await cars._conn_pool()
+    picked = " AND ".join(["id <> ''", *([_COUNTS_SQL[f"b_{bucket}"]] if bucket else []), *([_COUNTS_SQL[f"s_{state}"]] if state else [])])
+    order = ("sent" if recent else "created") + ' COLLATE "C" DESC NULLS LAST, id COLLATE "C"'
+    counts = ", ".join(f"count(*) FILTER (WHERE {rule}) AS {name}" for name, rule in _COUNTS_SQL.items())
+    async with docstore._acquire(pool) as conn:
+        row = await conn.fetchrow(f"""WITH queue AS MATERIALIZED ({_queue_sql(cars._light_tbl)})
+            SELECT {counts}, ARRAY(SELECT id FROM queue WHERE {picked} ORDER BY {order} OFFSET $1 LIMIT $2) AS ids FROM queue""", offset, size)
+    told = {kind: {k[2:]: row[k] for k in _COUNTS_SQL if k[0] == kind} for kind in "bsr"}
+    return {"counts": told["b"], "state_counts": told["s"], "attention_reasons": told["r"], "counts_truncated": False}, row["ids"]
 
 
 @router.get("/admin/submissions")
@@ -273,44 +309,26 @@ async def admin_list_submissions(
     bucket: Optional[Literal["incoming", "priced", "archived", "all"]] = "all",
     current: dict = Depends(require_admin),
     limit: Optional[int] = Query(None, ge=1, le=200),
-    offset: int = Query(0, ge=0, le=10000),
+    offset: int = Query(0, ge=0, le=100000),
     recent: bool = False,
     omit_images: bool = False,
     state: Optional[Literal["live", "no_outcome", "done", "nodeal", "archived", "attention"]] = None,
 ):
-    """Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters
+    """Page through the admin queue. Bucket and state counts cover every submission (#1444). `state` (#1126) filters
     by the car's real state (queue_state) beside `bucket`, which still works as before; each row carries both. Photos come
     with a page (`limit`), never with the whole queue, which was up to 4,000 of them in one answer (#1459). A row without
     its photo says `thumbnail_pending`, and the app asks for the ones on screen (/admin/submissions/photos)."""
     from core.cover_view import without_vendor_report
-    from routes.submissions import _BUCKET_FIELDS, _LIST_FIELDS
+    from routes.submissions import _LIST_FIELDS
     page_size = limit if limit is not None else ADMIN_QUEUE_CAP
-    is_filtered = (bucket is not None and bucket != "all") or state is not None
-    use_full_snapshot = limit is None and (offset == 0 or is_filtered)
     omit_images = omit_images or limit is None
     fields = _with_state({k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"} if omit_images else _LIST_FIELDS)
-    counts, rows, counts_truncated, state_counts, reasons = await _admin_bucket_snapshot(
-        fields if use_full_snapshot else _BUCKET_FIELDS)
-    if is_filtered:
-        rows = [row for row in rows if row.get("id") and (bucket in (None, "all") or row["bucket"] == bucket)
-                and _in_state(row, state)]
-        if recent and bucket == "incoming":
-            # The four rows on cockpit Home use submission time, which may differ from creation time.
-            rows.sort(key=lambda row: str(row.get("submitted_at") or row.get("created_at") or ""), reverse=True)
-    if use_full_snapshot:
-        subs = rows[offset:offset + page_size]
-        truncated = counts_truncated and not is_filtered
-    elif is_filtered:
-        page_ids = [row["id"] for row in rows[offset:offset + page_size]]
-        records = await db.submissions.find({"id": {"$in": page_ids}}, fields).limit(page_size).to_list(page_size) if page_ids else []
-        by_id = {row["id"]: row for row in records}
-        subs = [by_id[sid] for sid in page_ids if sid in by_id]
-        truncated = len(rows) > offset + page_size
-    else:
-        subs = await db.submissions.find({}, fields).sort([("created_at", -1), ("id", 1)]).skip(offset).limit(
-            page_size + 1).to_list(page_size + 1)
-        truncated = len(subs) > page_size
-        subs = subs[:page_size]
+    bucket = None if bucket == "all" else bucket
+    # The four rows on cockpit Home use submission time, which may differ from creation time.
+    counts, ids = await _queue(bucket=bucket, state=state, recent=recent and bucket == "incoming", offset=offset, size=page_size + 1)
+    truncated, ids = len(ids) > page_size, ids[:page_size]
+    by_id = {row["id"]: row for row in await db.submissions.find({"id": {"$in": ids}}, fields).to_list(None)} if ids else {}
+    subs = [by_id[sid] for sid in ids if sid in by_id]
     for sub in subs:
         without_vendor_report(sub)
         _classify(sub)
@@ -326,22 +344,19 @@ async def admin_list_submissions(
         deal = sub.get("deal") or {}
         sub["outcome"] = {"done": deal.get("done"), "buyer_kind": (deal.get("buyer") or {}).get("kind"),
                           "no_deal_reason": deal.get("no_deal_reason")}
-    if bucket and bucket != "all":
+    if bucket:
         subs = [sub for sub in subs if sub["bucket"] == bucket]
     subs = [sub for sub in subs if _in_state(sub, state)]
     await _enrich_submissions_with_covers(subs)  # one read of every cover on the page: cover_count, top_cover_zar, feed_until...
-    return {"submissions": subs, "counts": counts, "state_counts": state_counts, "attention_reasons": reasons,
-            "counts_truncated": counts_truncated, "archive_after_days": ARCHIVE_AFTER_DAYS,
+    return {"submissions": subs, **counts, "archive_after_days": ARCHIVE_AFTER_DAYS,
             "truncated": truncated, "limit": page_size, "offset": offset,
             "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
 @router.get("/admin/submissions/counts")
 async def admin_submission_counts(current: dict = Depends(require_admin)):
-    """Count the admin queue using the same bounded window as the list."""
-    from routes.submissions import _BUCKET_FIELDS
-    counts, _, truncated, state_counts, reasons = await _admin_bucket_snapshot(_BUCKET_FIELDS)
-    return {"counts": counts, "state_counts": state_counts, "attention_reasons": reasons, "counts_truncated": truncated}
+    """How many cars are in each part of the admin queue."""
+    return (await _queue())[0]
 
 
 @router.get("/admin/submissions/photos")

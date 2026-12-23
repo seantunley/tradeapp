@@ -411,3 +411,49 @@ def test_an_imported_cars_photo_link_shows_the_same_with_a_page_and_on_its_own(m
 
     page, whole, asked = run(monkeypatch, scenario)
     assert page == asked == {**photos, "other": None, "plain": None} and whole == [True] * 5
+
+
+def test_admin_queue_sql(monkeypatch):
+    """The counts and pages Postgres works out agree with compute_bucket and queue_state for every mix of facts (#1444)."""
+    import random
+    from routes import admin_submissions as queue
+    rnd = random.Random(1444)
+    days = (0.1, 5, 10, 13.9, 14.1, 20, 29.9, 30.1, 45, 400)
+    naive = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).replace(tzinfo=None).isoformat()
+    when = lambda: rnd.choice([_ago, _ago, _ago, naive])(rnd.choice(days))
+
+    def car(i):
+        # None leaves the field out; "" and an unreadable date are what old records can hold
+        facts = {"status": rnd.choice(["pending", "priced", "priced", "priced", "declined", "", "draft", None]),
+                 "created_at": rnd.choice([when(), when(), when(), when(), "", "not a date", None]), "submitted_at": rnd.choice([when(), None]),
+                 "priced_at": rnd.choice([when(), None]), "declined_at": rnd.choice([when(), None]),
+                 "cover_relisted_at": rnd.choice([when(), "2026-12-20", "", None, None, None]),
+                 "feed_days": rnd.choice([1, 7, 14, 21, 30, 31, 0, "7", True, None, None]), "retracted": rnd.choice([True, False, None, None, None]),
+                 "resubmit_in_progress": rnd.choice([True, "token", False, "", None, None, None]),
+                 "deal": rnd.choice([{"done": True}, {"done": False}, {"done": None}, {"dealer_offer_zar": 5}, None, None]),
+                 "tu_values_trade": rnd.choice([1000, 0, None]), "tu_values_fetched_at": rnd.choice([_ago(3), None]),
+                 "tu_values_attempt": rnd.choice([{"at": _ago(1)}, {"at": _ago(1), "trade": 5}, {"at": _ago(5)}, {"at": _ago(1), "retail": 0, "list_price": "9"}, {}, None])}
+        return {"id": f"car-{i:04d}", "dealership_id": "DA", **{k: v for k, v in facts.items() if v is not None}}
+
+    async def scenario(api, tokens, db):
+        await db.submissions.delete_many({})
+        cars = [car(i) for i in range(1500)]
+        await db.submissions.insert_many([dict(c) for c in cars])
+        for c in cars:
+            queue._classify(c)
+        cars.sort(key=lambda c: c["id"])
+        cars.sort(key=lambda c: ("created_at" in c, c.get("created_at") or ""), reverse=True)
+        seen, _ = await queue._queue()
+        for state in (None, *queue.QUEUE_STATES):
+            for bucket in (None, "incoming", "priced", "archived"):
+                want = [c["id"] for c in cars if queue._in_state(c, state) and bucket in (None, c["bucket"])]
+                counts, ids = await queue._queue(state=state, bucket=bucket, size=2000)
+                assert ids == want, (state, bucket, set(ids) ^ set(want))
+                assert counts == seen and (await queue._queue(state=state, bucket=bucket, offset=3, size=5))[1] == want[3:8]
+        return cars, seen
+
+    cars, seen = run(monkeypatch, scenario)
+    assert seen["counts"] == {b: sum(c["bucket"] == b for c in cars) for b in ("incoming", "priced", "archived", "retracted")}
+    assert seen["state_counts"] == {s: sum(queue._in_state(c, s) for c in cars) for s in queue.QUEUE_STATES} and all(seen["state_counts"].values())
+    why = [queue.attention_reasons(c) for c in cars if c["attention"]]
+    assert seen["attention_reasons"] == {r: sum(r in w for w in why) for r in queue.ATTENTION_REASONS}

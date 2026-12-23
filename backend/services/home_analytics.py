@@ -98,8 +98,8 @@ async def _make_rows(db, window):
                   FROM {cars._light_tbl}
                  WHERE (doc->'seeking_cover' = 'true'::jsonb OR jsonb_typeof(doc->'seeking_cover') = 'array')
                    AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
-                   AND ((doc->'status') IS DISTINCT FROM '"draft"'::jsonb OR {docstore.NUL_ROWS})
-                   AND ({docstore.NUL_ROWS} OR jsonb_typeof(doc->'created_at') = 'array'
+                   AND ((doc->'status') IS DISTINCT FROM '"draft"'::jsonb OR {cars._nul})
+                   AND ({cars._nul} OR jsonb_typeof(doc->'created_at') = 'array'
                         OR jsonb_typeof(doc->'submitted_at') = 'array'
                         OR ((jsonb_typeof(doc->'created_at') = 'string' OR
                             (doc->>'created_at' IS NULL AND jsonb_typeof(doc->'submitted_at') = 'string'))

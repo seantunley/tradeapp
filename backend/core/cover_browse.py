@@ -5,7 +5,7 @@ All SQL fragments are fixed here. Filter values and limits are bound parameters.
 """
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import HTTPException, Query
@@ -240,24 +240,30 @@ def _facts(db, w, key, request, user_id, reach):
     return fields, joins
 
 
-def _waiting_stock(table):
-    # Apply the cheap rejection before the projection fence. The two containment
-    # tests can use the existing jsonb_path_ops index. Include an extra calendar
-    # day for ISO offsets and legacy naive times. The exact feed deadline below
+def _waiting_stock(table, w):
+    # Start from the cars listed or listed again in the longest feed (#1444): each is one index range, so this
+    # grows with the feed and not with every car ever loaded (a car keeps its status when it leaves the feed).
+    # Include an extra calendar day for ISO offsets and legacy naive times. The exact feed deadline below
     # still decides membership, including short feeds and newly relisted cars.
-    # Copying a small document to remove absent images costs more than keeping
-    # it. Large rows are still compacted once, before repeated field extraction.
+    # Postgres unpacks a compressed document again for every field read from it, so each is unpacked once here,
+    # behind the fence. Copying a small document that isn't compressed costs more than keeping it.
+    day = w.arg((datetime.now(timezone.utc) - timedelta(days=MAX_FEED_DAYS + 1)).date().isoformat())
     projected = """CASE WHEN pg_column_size(doc) <= 2048 AND pg_column_compression(doc) IS NULL THEN doc ELSE
                 doc - ARRAY['thumbnail','photos','license_disk_photo','reports',
                 'reconditioning_items','submitter_profile_pic','submitter_cover_photo'] END"""
-    status = """(doc @> '{"status":"pending"}'::jsonb OR doc @> '{"status":"priced"}'::jsonb)"""
-    return f"""(SELECT seq, {projected} AS doc FROM {table}
-                WHERE {status} AND doc #>> '{{deal,done}}' IS NULL
+    return f"""(SELECT seq, doc FROM (
+                    SELECT seq, {projected} AS doc FROM {table}
+                    WHERE coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at') COLLATE "C" >= {day}
+                       OR (doc->>'cover_relisted_at') COLLATE "C" >= {day} OFFSET 0) recent
+                WHERE doc->>'status' IN ('pending','priced') AND doc #>> '{{deal,done}}' IS NULL
                   AND (doc->'retracted') IS DISTINCT FROM 'true'::jsonb
-                  AND coalesce(doc->>'resubmit_in_progress','') = ''
-                  AND greatest(doc->>'cover_relisted_at', coalesce(nullif(doc->>'created_at',''), doc->>'submitted_at'))
-                      COLLATE "C" >= (SELECT to_char((now() AT TIME ZONE 'UTC')::date - {MAX_FEED_DAYS + 1}, 'YYYY-MM-DD'))
-                OFFSET 0) stock"""
+                  AND coalesce(doc->>'resubmit_in_progress','') = '') stock"""
+
+
+def _named_stock(table, ids):
+    """The cars of these ids, by their index, each unpacked once (as in _waiting_stock)."""
+    return f"""(SELECT seq, doc || '{{}}'::jsonb AS doc FROM {table}
+                WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc #>> '{{id}}' = ANY({ids}) OFFSET 0) stock"""
 
 
 async def page(db, current, tab, start, size, scope, request, *, since, saved, reach, picks, learned,
@@ -282,9 +288,6 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     # closed deal is never eligible. Standing covers survive the feed deadline.
     waiting = "(hidden IS NULL AND NOT coalesce(placed,false))"
     declined = "(hidden IS NOT NULL AND offered IS NULL)"
-    saved_filter = ""
-    if tab == "saved":
-        saved_filter = f"AND doc #>> '{{id}}' = ANY({w.arg(saved)}::text[])"
     eligible = {"waiting": waiting, "declined": declined, "given": "standing",
                 "saved": f"(standing OR {waiting} OR {declined})"}[tab]
     live = "(doc->>'status' IN ('pending','priced') AND deadline > now())"
@@ -306,9 +309,13 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     else:
         order = "redo DESC, score DESC NULLS LAST, affinity DESC, created DESC NULLS LAST"
     saved_ids = "ARRAY(SELECT sid FROM eligible)" if tab == "saved" else "ARRAY[]::text[]"
-    # Waiting examines the full pool. Strip heavy fields once before using the scalar
-    # columns repeatedly. Keep sparse tabs on their ID index.
-    source = _waiting_stock(cars._light_tbl) if tab == "waiting" else cars._light_tbl
+    # Waiting examines the whole feed; the other tabs name their cars.
+    if tab == "waiting":
+        source = _waiting_stock(cars._light_tbl, w)
+    else:
+        source = _named_stock(cars._light_tbl, {
+            "given": "ARRAY(SELECT offered FROM mine WHERE standing)", "declined": "ARRAY(SELECT hidden FROM skipped)",
+        }.get(tab) or f"{w.arg(saved)}::text[]")
     # _waiting_stock has already applied these checks before its projection.
     state = "true" if tab == "waiting" else """
         coalesce(doc->>'status','pending') IN ('pending','priced','')
@@ -338,7 +345,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     elif tab == "given":
         # A standing offer wins even if the agent previously hid the car.
         decision_joins = ""
-        eligible = "doc #>> '{id}' = ANY(ARRAY(SELECT offered FROM mine WHERE standing))"
+        eligible = "true"  # _named_stock's cars
         price = ("(SELECT jsonb_object_agg(offered, offered_price) FROM mine "
                  "WHERE standing AND offered IS NOT NULL) ->> (doc->>'id')" if key == "status" else "NULL")
         decisions = f"""doc->>'id' AS offered, NULL::text AS hidden, true AS standing, false AS declined_offer,
@@ -347,8 +354,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                        ->> (doc->>'id') AS given_at"""
     elif tab == "declined":
         decision_joins = ""
-        eligible = """doc #>> '{id}' = ANY(ARRAY(SELECT hidden FROM skipped))
-                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE offered IS NOT NULL)"""
+        eligible = "doc->>'id' NOT IN (SELECT offered FROM mine WHERE offered IS NOT NULL)"
         decisions = """NULL::text AS offered, doc->>'id' AS hidden, false AS standing, false AS declined_offer,
                        NULL::numeric AS offered_price, NULL::text AS given_at,
                        (SELECT jsonb_object_agg(hidden, skipped_at) FROM skipped WHERE hidden IS NOT NULL)
@@ -384,7 +390,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
             WHERE jsonb_typeof(doc #> '{{id}}') = 'string' AND doc->>'id' <> ''
               AND jsonb_typeof(doc->'dealership_id') = 'string'
               AND NOT ((doc->>'dealership_id') = ANY({w.arg(scope)}::text[]))
-              AND {state} AND {eligible} {saved_filter}
+              AND {state} AND {eligible}
             OFFSET 0
         ), dates AS (
             SELECT *, CASE WHEN coalesce(doc->>'created_at','') = ''
