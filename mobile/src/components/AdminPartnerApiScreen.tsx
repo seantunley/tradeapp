@@ -37,7 +37,7 @@ import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { spacing, radius } from "@/src/theme";
 import { useCockpitColors } from "@/src/theme/cockpit";
 import Plus from "lucide-react-native/icons/plus";
-import { AdminPage, Button, PageHeader } from "@/src/features/admin-shell/ui";
+import { AdminPage, Button, Card, PageHeader } from "@/src/features/admin-shell/ui";
 
 // -----------------------------------------------------------------------------
 // Batch C4a — Web admin cockpit charcoal palette.
@@ -122,19 +122,21 @@ export default function AdminPartnerApiScreen() {
     const r = await apiFetch("/api/admin/partner-clients");
     return Array.isArray(r?.clients) ? (r.clients as PartnerClient[]) : [];
   }, []);
-  const fail = useCallback((e: any) => console.warn("partner clients load:", e), []);
-  const opening = useLoadOnOpen(request, { apply: setClients, fail });
+  const [failed, setFailed] = useState(false);
+  const apply = useCallback((rows: PartnerClient[]) => { setClients(rows); setFailed(false); }, []);
+  const fail = useCallback((e: any) => { console.warn("partner clients load:", e); setFailed(true); }, []);
+  const opening = useLoadOnOpen(request, { apply, fail });
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setClients(await request());
+      apply(await request());
     } catch (e) {
       fail(e);
     } finally {
       setLoading(false);
     }
-  }, [request, fail]);
+  }, [request, apply, fail]);
   const loading = refreshing || opening;
 
   // The latest partner and month asked for: an answer for anything else, or after closing, is dropped (#1499).
@@ -269,9 +271,19 @@ export default function AdminPartnerApiScreen() {
         </TouchableOpacity>
       </View>
 
+      {failed && !loading ? (
+        <Card style={{ marginBottom: spacing.md }}>
+          <View testID="partner-failed" accessibilityRole="alert" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Text style={{ flex: 1, color: colors.text }}>
+              {clients.length ? "Couldn't refresh the partners. This is what was loaded last." : "Couldn't load the partners."}
+            </Text>
+            <Button label="Retry" onPress={() => { void load(); }} testID="partner-retry" />
+          </View>
+        </Card>
+      ) : null}
       {loading ? (
         <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.xl }} />
-      ) : clients.length === 0 ? (
+      ) : failed && clients.length === 0 ? null : clients.length === 0 ? (
         <View style={[styles.emptyBox, { borderColor: colors.border }]}>
           <Ionicons name="cube-outline" size={30} color={colors.textDisabled} />
           <Text style={{ color: colors.text, fontSize: 15, fontWeight: "800", marginTop: 6 }}>

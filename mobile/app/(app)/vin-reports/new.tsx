@@ -27,6 +27,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { takeScan } from "@/src/features/scan/discScan";
 
 import ScreenBackButton from "@/src/components/ScreenBackButton";
+import { LoadFailed } from "@/src/components/admin/LoadFailed";
 import { spacing, radius } from "@/src/theme";
 import { useThemeColors, type Palette } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
@@ -107,10 +108,16 @@ function VinReportsNewScreen() {
 
   // If entered with an orderId, fetch and display that order in read-only mode.
   const viewOrderId = params?.orderId;
+  const [viewRound, setViewRound] = useState(0);
+  const [viewFailed, setViewFailed] = useState(false); // the read failed: not the same as an order that isn't there
   const viewRequest = useCallback(
-    async () => (viewOrderId ? ((await apiFetch(`/api/vin-reports/${viewOrderId}`))?.order || null) : undefined), [viewOrderId]);
-  const applyView = useCallback((o: any) => { if (o !== undefined) setViewOrder(o); }, []);
-  const viewOpening = useLoadOnOpen(viewRequest, { apply: applyView, fail: (e) => console.warn("order fetch failed:", e) });
+    async () => (viewOrderId ? ((await apiFetch(`/api/vin-reports/${viewOrderId}`))?.order || null) : undefined),
+    [viewOrderId, viewRound]); // eslint-disable-line react-hooks/exhaustive-deps -- `viewRound` reads again
+  const applyView = useCallback((o: any) => { setViewFailed(false); if (o !== undefined) setViewOrder(o); }, []);
+  const viewOpening = useLoadOnOpen(viewRequest, { apply: applyView, fail: (e) => {
+    console.warn("order fetch failed:", e);
+    setViewFailed(e?.status !== 404);
+  } });
   const viewLoading = viewOpening && !!viewOrderId;
 
   // Load available reports whenever make changes (none without a make; a bad answer keeps the last list).
@@ -282,6 +289,8 @@ function VinReportsNewScreen() {
         <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 96 }}>
           {viewLoading ? (
             <TradeAppLoading color={colors.primary} style={{ marginTop: spacing.xl }} />
+          ) : !viewOrder && viewFailed ? (
+            <LoadFailed testID="vin-order-failed" what="this report" onRetry={() => setViewRound((n) => n + 1)} />
           ) : !viewOrder ? (
             <Text style={{ color: colors.textSecondary, textAlign: "center" }}>Order not found.</Text>
           ) : (

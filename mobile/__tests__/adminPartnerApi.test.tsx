@@ -61,6 +61,19 @@ test("Edit corrects a partner's rate, sending only what changed", async () => {
   expect(screen.getByText("R12 / lookup")).toBeTruthy();
 });
 
+test("a failed read is not shown as no partners, and Retry reads again", async () => {
+  const read = mockFetch.getMockImplementation()!;
+  mockFetch.mockRejectedValue(new Error("offline"));
+  await open();
+  expect(screen.getByText("Couldn't load the partners.")).toBeTruthy();
+  expect(screen.queryByText("No partner clients yet")).toBeNull();
+  mockFetch.mockImplementation(read);
+  await fireEvent.press(screen.getByTestId("partner-retry"));
+  await wait();
+  expect(screen.getByText("Kay")).toBeTruthy();
+  expect(screen.queryByTestId("partner-failed")).toBeNull();
+});
+
 const usage = (month: string, amount: number) => ({ client: {}, month, recent_calls: [],
   stats: { successful_lookups: 1, failed_lookups: 0, served_from_cache: 0, outvin_credits_burned: 0, amount_zar: amount } });
 

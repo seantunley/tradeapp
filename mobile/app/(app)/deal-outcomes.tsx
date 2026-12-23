@@ -32,6 +32,7 @@ import { useThemeColors } from "@/src/theme/ThemeContext";
 import { apiFetch } from "@/src/api";
 import { useAuth } from "@/src/context/AuthContext";
 import { DealOutcomesRedesign } from "@/src/redesign/history/DealOutcomes";
+import { LoadFailed } from "@/src/components/admin/LoadFailed";
 
 type Row = {
   id: string;
@@ -103,6 +104,7 @@ function DealOutcomesScreen() {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [bucket, setBucket] = useState<Bucket>(initialBucket);
 
   // Keep the pill selection in sync if the user navigates back to the
@@ -119,7 +121,10 @@ function DealOutcomesScreen() {
     try {
       const r = await apiFetch("/api/stats/deal-outcomes/list");
       setReport(r as Report);
-    } catch { /* silent-ok: apiFetch reports a failed request; the screen shows its empty state */ } finally {
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
       setLoading(false);
       setRefreshing(false);
     }
@@ -127,7 +132,7 @@ function DealOutcomesScreen() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const rows = report ? report[bucket] : [];
+  const rows = report?.[bucket] ?? [];
   const counts = report?.counts || { pending: 0, deal_done: 0, no_deal: 0 };
   const pct = report?.percentages || { deal_done: 0, no_deal: 0 };
   const answered = counts.deal_done + counts.no_deal;
@@ -159,6 +164,10 @@ function DealOutcomesScreen() {
         <View style={styles.center}>
           <TradeAppLoading size="large" color={colors.primary} />
         </View>
+      ) : !report ? (
+        <View style={{ padding: spacing.md }}>
+          <LoadFailed testID="outcomes-failed" what="the deal outcomes" onRetry={() => { setLoading(true); void load(); }} />
+        </View>
       ) : (
         <ScrollView
           contentContainerStyle={{ padding: spacing.md, paddingBottom: spacing.xl }}
@@ -170,6 +179,7 @@ function DealOutcomesScreen() {
             />
           }
         >
+          {failed ? <LoadFailed stale testID="outcomes-stale" what="the deal outcomes" onRetry={() => { void load(); }} /> : null}
           {/* Percentage split card — deal-done vs no-deal of answered
               submissions. Pending is excluded from the denominator so
               early days with only 1 answered sub don't skew to 100%

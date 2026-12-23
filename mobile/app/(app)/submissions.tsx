@@ -6,6 +6,8 @@ import { TradeAppLoading } from "@/src/components/brand/TradeAppLoading";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import BrandLogo from "@/src/components/BrandLogo";
+import { LoadFailed } from "@/src/components/admin/LoadFailed";
+import { spacing } from "@/src/theme";
 import { useAuth } from "@/src/context/AuthContext";
 import { useDashboardScreen } from "@/src/features/submissions/useDashboardScreen";
 import { SubmissionsListView } from "@/src/features/submissions/sections/SubmissionsListView";
@@ -52,9 +54,19 @@ function DashboardScreen() {
         </View>
       ) : null}
 
+      {view.failed && !loading && view.items.length > 0 ? (
+        <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+          <LoadFailed stale testID="submissions-stale" what="the submissions" onRetry={() => { void view.load(); }} />
+        </View>
+      ) : null}
+
       {loading ? (
         <View style={styles.center}>
           <TradeAppLoading color={colors.primary} />
+        </View>
+      ) : view.failed && view.items.length === 0 ? (
+        <View style={{ padding: spacing.md }}>
+          <LoadFailed testID="submissions-failed" what="the submissions" onRetry={() => { void view.load(); }} />
         </View>
       ) : visibleItems.length === 0 ? (
         <View style={styles.center}>

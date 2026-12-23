@@ -31,6 +31,7 @@ export function useSubmissionsData() {
   const [dealFilter, setDealFilter] = useState<DealBucket>("pending");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [draftsExpanded, setDraftsExpanded] = useState(false);
   const isAdmin = user?.role === "admin";
@@ -153,9 +154,11 @@ export function useSubmissionsData() {
           setCounts({ ...c, partial: data.counts_truncated === true });
         }
       }
+      setFailed(false);
     } catch (e) {
       gate.loaded(key, null);
       console.log("load error", e);
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -263,6 +266,7 @@ export function useSubmissionsData() {
     setLoading,
     refreshing,
     setRefreshing,
+    failed,
     drafts,
     setDrafts,
     draftsExpanded,

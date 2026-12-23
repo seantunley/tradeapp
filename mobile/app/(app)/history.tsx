@@ -13,6 +13,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { formatZAR } from "@/src/utils/format";
 import ScreenBackButton from "@/src/components/ScreenBackButton";
 import BrandLogo from "@/src/components/BrandLogo";
+import { LoadFailed } from "@/src/components/admin/LoadFailed";
 import { HistoryRedesign } from "@/src/redesign/history/HistoryRedesign";
 import { CoversGiven } from "@/src/redesign/history/CoversGiven";
 import { sastLocaleDateString } from "@/src/utils/sast";
@@ -115,6 +116,7 @@ function HistoryScreen() {
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
   const debounceRef = useRef<any>(null);
 
   const load = useCallback(async () => {
@@ -125,8 +127,11 @@ function HistoryScreen() {
       const qs = params.toString();
       const data = await apiFetch(`/api/history${qs ? "?" + qs : ""}`);
       setItems(data.submissions || []);
+      setFailed(false);
     } catch (e) {
       console.log("history load error", e);
+      setItems([]); // never the cars of another search under this one
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -381,7 +386,7 @@ function HistoryScreen() {
         </View>
 
         <Text style={styles.resultsCount}>
-          {loading ? "Loading…" : `${resultsCount} result${resultsCount === 1 ? "" : "s"}`}
+          {loading ? "Loading…" : failed ? "" : `${resultsCount} result${resultsCount === 1 ? "" : "s"}`}
         </Text>
       </View>
 
@@ -397,10 +402,14 @@ function HistoryScreen() {
           keyExtractor={(i) => i.id}
           renderItem={renderItem}
           ListEmptyComponent={
-            <View style={styles.center} testID="history-empty">
-              <Ionicons name="archive-outline" size={44} color={colors.textDisabled} />
-              <Text style={styles.emptyTitle}>{emptyCopy}</Text>
-            </View>
+            failed ? (
+              <LoadFailed testID="history-failed" what="the history" onRetry={() => { setLoading(true); void load(); }} />
+            ) : (
+              <View style={styles.center} testID="history-empty">
+                <Ionicons name="archive-outline" size={44} color={colors.textDisabled} />
+                <Text style={styles.emptyTitle}>{emptyCopy}</Text>
+              </View>
+            )
           }
           ListFooterComponent={<View style={{ marginTop: spacing.lg }}><CoversGiven /></View>}
           contentContainerStyle={[styles.list, { paddingBottom: tabBarHeight + spacing.md }]}
