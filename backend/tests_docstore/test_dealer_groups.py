@@ -495,3 +495,26 @@ def test_a_car_and_a_cover_carry_the_name_of_the_dealership_they_belong_to(monke
     assert "Bravo Motors" in r["report"] and "A Motors" not in r["report"]
     who = [t for t in told if isinstance(t, str) and "Ann" in t]
     assert len(who) >= 5 and all("Ann · Bravo Motors" in t for t in who), told
+
+
+def test_the_owner_sees_the_dealership_each_cover_was_given_for(monkeypatch):
+    """Review M11 (#1499). The owner saw the covering dealer's own dealership, so a group manager's cover for a branch,
+    and a cover from a dealer who has since moved, showed the wrong one."""
+    async def scenario(api, tokens, db, g):
+        import server
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "dealer_info": {"first_name": "Ann"}}})
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC", "active": True})
+        await db.dealerships.update_one({"id": "DB"}, {"$set": {"province": "Gauteng"}})
+        cee = auth(server.sign_token("uc", "c@example.com", "dealer", amr=("pwd", "otp")))
+        placed = await api.post("/api/submissions/sub-c/covers", headers=acting(tokens["a"], "DB"), json={"price_zar": 150000})
+        assert placed.status_code == 200
+        await db.cover_offers.insert_one({"id": "old", "submission_id": "sub-c", "agent_user_id": "ua", "price_zar": 90000,
+                                          "status": "active", "created_at": RECENT})  # from before the dealership was stored
+        book = (await api.get("/api/submissions/sub-c/covers", headers=cee)).json()["covers"]
+        home = (await api.get("/api/cover/received-batch?ids=sub-c", headers=cee)).json()["covers"]["sub-c"]
+        return book, home
+
+    for rows in with_group(monkeypatch, scenario):
+        assert [(c["agent_dealership_name"], c["agent_dealership_province"], c["agent_name"]) for c in rows] == [
+            ("B Motors", "Gauteng", "Ann"), ("A Motors", None, "Ann")]
+    assert all("agent_dealership_id" not in c for c in rows)  # the Home answer stays compact

@@ -1753,8 +1753,10 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
                 # older records still use it.
                 "profile_pic": u.get("profile_pic") or info.get("profile_photo") or None,
             }
-    # Attach dealership names in one batch.
-    dship_ids = list({a["dealership_id"] for a in agents.values() if a.get("dealership_id")})
+    # Each cover names the dealership it was given for: a group manager may act for a branch, and a dealer may have moved
+    # since (#1499). A cover from before that was stored falls back to the dealer's own dealership.
+    given_for = lambda c: c.get("agent_dealership_id") or agents.get(c["agent_user_id"], {}).get("dealership_id")  # noqa: E731
+    dship_ids = list({given_for(c) for c in covers} - {None, ""})
     dship_map: dict[str, dict] = {}
     if dship_ids:
         async for d in db.dealerships.find(
@@ -1763,7 +1765,7 @@ async def list_covers_for_submission(sub_id: str, current: dict = Depends(get_cu
             dship_map[d["id"]] = d
     for c in covers:
         a = agents.get(c["agent_user_id"], {})
-        d = dship_map.get(a.get("dealership_id") or "") or {}
+        d = dship_map.get(given_for(c)) or {}
         c["agent_name"] = a.get("name")
         c["agent_phone"] = a.get("phone")
         c["agent_dealership_name"] = d.get("name") or ""
@@ -1846,7 +1848,7 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
         raise HTTPException(422, "Invalid submission id")
     scope = await my_submissions_scope(current)
     cars = await db.submissions.find({**scope, "id": {"$in": ids}}, {"_id": 0, "id": 1}).to_list(len(ids))
-    fields = {"_id": 0, "id": 1, "agent_user_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
+    fields = {"_id": 0, "id": 1, "agent_user_id": 1, "agent_dealership_id": 1, "price_zar": 1, "status": 1, "created_at": 1}
     result = {car["id"]: [] for car in cars}
     if not result:
         return {"covers": {}}
@@ -1872,14 +1874,17 @@ async def received_cover_batch(ids: list[str] = Query(..., min_length=1, max_len
             "_id": 0, "id": 1, "dealership_id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1,
         }).to_list(len(agent_ids))
         agents = {u["id"]: u for u in users}
-        dealer_ids = {u["dealership_id"] for u in users if u.get("dealership_id")}
+        # The dealership a cover was given for, or the dealer's own on a cover from before that was stored (#1499).
+        given_for = {c["id"]: c.pop("agent_dealership_id", None) or agents.get(c.get("agent_user_id"), {}).get("dealership_id")
+                     for rows in result.values() for c in rows}
+        dealer_ids = set(given_for.values()) - {None, ""}
         dealers = {d["id"]: d async for d in db.dealerships.find({"id": {"$in": list(dealer_ids)}},
                    {"_id": 0, "id": 1, "name": 1, "province": 1})} if dealer_ids else {}
         for rows in result.values():
             for cover in rows:
                 user = agents.get(cover.pop("agent_user_id", None), {})
                 info = user.get("dealer_info") or {}
-                dealer = dealers.get(user.get("dealership_id"), {})
+                dealer = dealers.get(given_for[cover["id"]], {})
                 cover.update(agent_name=" ".join(filter(None, [info.get("first_name"), info.get("last_name")])) or None,
                              agent_dealership_name=dealer.get("name"), agent_dealership_province=dealer.get("province"))
     return {"covers": result, **({"failed": failed} if failed else {})}
