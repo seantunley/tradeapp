@@ -1,5 +1,6 @@
-/** Billing > Prices: the monthly subscription and each billable item, its price (rands, excluding VAT) and on or off.
- *  Only changed values are sent; the sync job pushes them to Lago. */
+/** Billing > Prices: the monthly subscription and each billable item, its price (rands, excluding VAT), its credit price
+ *  (whole credits that pay for it first when the payer has enough, 0 for never; #1479) and on or off.
+ *  Only changed values are sent; the sync job pushes the rand prices to Lago. */
 import React, { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import Receipt from "lucide-react-native/icons/receipt";
@@ -8,13 +9,13 @@ import { toast } from "@/src/components/feedback/toast";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
 import { send, useBillingRead, type Items } from "./api";
-import { MAX_CENTS, centsToInput, formatCents, randsToCents, when } from "./money";
+import { MAX_CENTS, centsToInput, creditsOf, formatCents, randsToCents, when } from "./money";
 
-type Draft = { subscription: string; items: Record<string, { price: string; enabled: boolean }> };
+type Draft = { subscription: string; items: Record<string, { price: string; credits: string; enabled: boolean }> };
 
 const draftOf = (d: Items): Draft => ({
   subscription: centsToInput(d.subscription_cents),
-  items: Object.fromEntries(d.items.map((i) => [i.code, { price: centsToInput(i.price_cents), enabled: i.enabled }])),
+  items: Object.fromEntries(d.items.map((i) => [i.code, { price: centsToInput(i.price_cents), credits: String(i.credit_price ?? 0), enabled: i.enabled }])),
 });
 
 const valid = (cents: number | null): cents is number => cents != null && cents >= 0 && cents <= MAX_CENTS;
@@ -23,14 +24,17 @@ const valid = (cents: number | null): cents is number => cents != null && cents 
 export function pricesChange(data: Items, draft: Draft): { body: object | null; problem: string | null } {
   const sub = randsToCents(draft.subscription);
   if (!valid(sub)) return { body: null, problem: "Enter the subscription in rands, from 0 up to R 1 000 000." };
-  type Change = { code: string; price_cents?: number; enabled?: boolean };
+  type Change = { code: string; price_cents?: number; credit_price?: number; enabled?: boolean };
   const items: Change[] = [];
   for (const i of data.items) {
     const d = draft.items[i.code];
     const cents = randsToCents(d.price);
     if (!valid(cents)) return { body: null, problem: `Enter the price of ${i.name} in rands, from 0 up to R 1 000 000.` };
+    const credits = creditsOf(d.credits);
+    if (credits == null) return { body: null, problem: `Enter the credit price of ${i.name} in whole credits, 0 for never.` };
     const change: Change = { code: i.code };
     if (cents !== i.price_cents) change.price_cents = cents;
+    if (credits !== (i.credit_price ?? 0)) change.credit_price = credits;
     if (d.enabled !== i.enabled) change.enabled = d.enabled;
     if (Object.keys(change).length > 1) items.push(change);
   }
@@ -80,7 +84,7 @@ export function PricesTab() {
               : <Badge label={`Synced ${when(data.lago_synced_at)}`} tone="ok" />}
           </View>
         </Card>
-        <Card title="Billable items" description="Each item is charged per use while it is on. Prices exclude VAT."
+        <Card title="Billable items" description="Each item is charged per use while it is on. Prices exclude VAT. Credits pay for an item first when the payer has enough for the whole credit price; 0 means it is always charged in rands. The subscription is never paid in credits."
           style={{ flex: 2, minWidth: 420 }} flush>
           {data.items.map((i) => (
             <View key={i.code} testID={`billing-item-${i.code}`} style={[s.tr, { gap: 16, paddingVertical: 8 }]}>
@@ -91,6 +95,10 @@ export function PricesTab() {
               <View style={{ flex: 1, minWidth: 140 }}>
                 <Field label="Price (rands)" value={form.items[i.code].price} keyboardType="decimal-pad"
                   testID={`billing-item-price-${i.code}`} onChangeText={(v) => setItem(i.code, { price: v })} />
+              </View>
+              <View style={{ flex: 1, minWidth: 120 }}>
+                <Field label="Credits" value={form.items[i.code].credits} keyboardType="number-pad"
+                  testID={`billing-item-credits-${i.code}`} onChangeText={(v) => setItem(i.code, { credits: v })} />
               </View>
               <View style={{ alignItems: "center", gap: 4, width: 64 }}>
                 <Text style={s.label}>{form.items[i.code].enabled ? "On" : "Off"}</Text>

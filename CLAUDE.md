@@ -195,11 +195,18 @@ The 8 December audit (issues #548 to #559, and #360) lists where the code did no
 
 ### Billing (11 Dec 2026, #862; replaces the 3 Dec "no charges" rule)
 - Billing runs on Lago, self-hosted, and is off unless `BILLING_ENABLED` and the Lago settings are set. The design is in `docs/architecture/billing.md`.
-- Charges: a monthly subscription per payer (pro-rata by day), plus history reports, VIN reports and the Trust Report (once per car). Each item can be switched on or off; every price is set by an admin, never in code.
+- Charges: a monthly subscription per payer (pro-rata by day), plus one item per report (owner, 23 Dec 2026, #1479). The items are ownership history, accident and claims history, service history, the spec data report (code `vin_report`), finance history, tyres and recall analysis, and the Trust Report fee (code `trust_report`, once per car). Each item can be switched on or off and has a rand price and a credit price. Every price is set by an admin, never in code.
+- **Credits** (owner, 23 Dec 2026, #1479). Prepaid credits belong to the payer (`clients.payer_for`).
+  - A manager requests one of the admin's bundles in Profile. That is a tax invoice: a Lago one-off invoice, with VAT and the same numbering.
+  - The credits are added only when its payment is recorded, once.
+  - At capture, credits pay first, in the charge's own transaction. That happens only when the item's credit price is above 0 and the balance covers all of it; otherwise the charge goes to Lago in rands.
+  - No part payments. Credits never pay the subscription and never expire. A credit-paid charge is never sent to Lago.
+  - Every movement is a ledger row with an idempotency key.
+  - An unpaid credit invoice gets no reminders and never causes a hold.
 - A dealer group or each dealership pays, set per client. Tax invoices with 15% VAT, issued on the 1st, due on the 7th; reminders on the 7th and 14th; on hold 14 days after the due date.
 - Lago does the billing (usage totals, pro-rata, VAT, numbering, issuing). TradeAPP records charges, draws and seals the invoice PDF, takes payments, sends the emails and decides holds.
 - A charge is recorded only for what the dealer received, once, in the same write as the delivery. Never for an admin, a failed order or a switched-off item.
-- On hold: sign in, view everything, pay, record outcomes and My Offer, decline covers. No submitting, report orders, covers or downloads. Invoices and balances show to managers only.
+- On hold: sign in, view everything, pay, record outcomes and My Offer, decline covers. No submitting, report orders, covers or downloads. Invoices, balances and credits show to managers only.
 - No price or fee wording outside billing: VIN reports and report screens show no prices; there is no submission fee or agreement popup.
 - Kept from the old module: rewards, partner API usage counting, the dealer's own invoice details (and its PDF button), and the dealer-write security recheck (`tenancy.write_guard`).
 - Trash keeps deleted records indefinitely (`TRASH_RETENTION_DAYS` stays 0).

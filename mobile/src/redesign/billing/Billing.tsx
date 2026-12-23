@@ -14,8 +14,8 @@ import { Sheet } from "../Sheet";
 import { DTable, type Col } from "../Table";
 import { C, useDesk } from "../tokens";
 import { Btn, Callout, Empty, KV, Panel, Row, Rows, Tag } from "../ui";
-import { balance, invoiceStatus, paidOf, type Account, type Invoice, type InvoiceDetail } from "./model";
-import { useBillingAccount, type Invoices } from "./useBilling";
+import { balance, invoiceStatus, moveLabel, paidOf, type Account, type Invoice, type InvoiceDetail } from "./model";
+import { useBillingAccount, useCredits, type Invoices } from "./useBilling";
 
 /** Shown only while the account is on hold. */
 export function HoldBanner({ account }: { account: Account | null | undefined }) {
@@ -50,7 +50,90 @@ const COLUMNS: Col<Invoice>[] = [
   { key: "status", label: "Status", width: 110, render: (i) => <StatusTag inv={i} /> },
 ];
 
-/** Profile's Billing section: the hold (if any), then every invoice, newest first; one opens in a sheet. */
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
+
+/** Credits (#1479): the payer's balance, the bundles a manager can ask an invoice for, credit invoices to download, and
+ *  the latest movements. Hidden when the server offers none of it. */
+function CreditsPanel({ invoices, onOpen }: { invoices: Invoice[] | null; onOpen: (i: Invoice) => void }) {
+  const credits = useCredits();
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const d = credits.data;
+  const bought = (invoices ?? []).filter((i) => i.credits);
+  if (credits.error && !d) {
+    return (
+      <Panel title="Credits" testID="billing-credits">
+        <View style={{ gap: 8, alignItems: "flex-start" }}>
+          <Text role="alert" style={{ color: C.sand }}>Couldn’t load your credits.</Text>
+          <Btn small label="Retry" onPress={credits.retry} testID="credits-retry" />
+        </View>
+      </Panel>
+    );
+  }
+  if (!d?.available || (!d.bundles.length && !d.balance && !d.history.length && !d.requests.length && !bought.length)) return null;
+  const ask = async (id: string) => {
+    setBusy(true);
+    try {
+      await credits.request(id);
+      setConfirm(null);
+      toast.success("Invoice requested", "Your tax invoice appears under Invoices shortly. The credits are added once it is paid.");
+    } catch (e) {
+      toast.error("Couldn't request the invoice", e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="Credits" testID="billing-credits">
+      <KV items={[["Balance", `${d.balance} ${d.balance === 1 ? "credit" : "credits"}`]]} />
+      <Text style={[TYPE.textSm, { color: C.sand }]}>
+        Credits pay for reports and the Trust Report fee first. When they run out, charges go on your monthly invoice.
+      </Text>
+      {d.bundles.length ? (
+        <Rows>
+          {d.bundles.map((b) => (
+            <Row key={b.id} testID={`credits-bundle-${b.id}`}
+              label={`${b.name} · ${b.credits} credits`}
+              value={(
+                <View style={{ alignItems: "flex-end", gap: 6 }}>
+                  <Text style={[TYPE.textMd, { color: C.white }]}>{`${cents(b.price_cents)} excl. VAT`}</Text>
+                  {confirm === b.id ? (
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <Btn small label="Cancel" onPress={() => setConfirm(null)} disabled={busy} testID={`credits-cancel-${b.id}`} />
+                      <Btn small kind="primary" label={busy ? "Requesting…" : "Confirm"} onPress={() => ask(b.id)} disabled={busy}
+                        testID={`credits-confirm-${b.id}`} />
+                    </View>
+                  ) : (
+                    <Btn small label="Request invoice" onPress={() => setConfirm(b.id)} disabled={busy} testID={`credits-request-${b.id}`} />
+                  )}
+                </View>
+              )} />
+          ))}
+        </Rows>
+      ) : null}
+      {d.requests.length || bought.length ? (
+        <Rows>
+          {d.requests.map((r) => (
+            <Row key={r.id} compact testID={`credits-waiting-${r.id}`} label={`${r.name} · ${r.credits} credits`} value="Invoice being prepared" />
+          ))}
+          {bought.map((i) => (
+            <Row key={i.id} compact onPress={() => onOpen(i)} testID={`credits-invoice-${i.id}`}
+              label={`Invoice ${i.number || "—"} · ${i.credits} credits`} value={<StatusTag inv={i} />} />
+          ))}
+        </Rows>
+      ) : null}
+      {d.history.length ? (
+        <Rows>
+          {d.history.slice(0, 8).map((m, n) => (
+            <Row key={n} compact label={`${moveLabel(m)} · ${dayMonthYear(m.at)}`} value={signed(m.delta)} />
+          ))}
+        </Rows>
+      ) : null}
+    </Panel>
+  );
+}
+
+/** Profile's Billing section: credits (#1479), the hold (if any), then every invoice, newest first; one opens in a sheet. */
 export function BillingPanel({ account, invoices }: { account: Account; invoices: Invoices }) {
   const desk = useDesk();
   const [open, setOpen] = useState<Invoice | null>(null);
@@ -58,39 +141,42 @@ export function BillingPanel({ account, invoices }: { account: Account; invoices
   useEffect(show, [show]);
   const rows = invoices.rows;
   return (
-    <Panel title="Invoices" testID="billing-invoices" style={{ flexGrow: 1 }}>
-      <HoldBanner account={account} />
-      {invoices.error ? (
-        <View style={{ gap: 8, alignItems: "flex-start" }}>
-          <Text role="alert" style={{ color: C.sand }}>Couldn’t load your invoices.</Text>
-          <Btn small label="Retry" onPress={invoices.retry} testID="billing-retry" />
-        </View>
-      ) : null}
-      {!rows ? (invoices.error ? null : <Text role="status" style={{ color: C.sand }}>Loading invoices…</Text>)
-        : !rows.length ? <Empty text="No invoices yet." testID="billing-empty" />
-        : desk ? <DTable flat label="Invoices" columns={COLUMNS} rows={rows} rowKey={(i) => i.id} onOpen={setOpen} testID="billing-table" />
-        : (
-          <Rows>
-            {rows.map((i) => (
-              <Row key={i.id} onPress={() => setOpen(i)} testID={`billing-row-${i.id}`}
-                label={(
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[TYPE.textMd, { color: C.white }]}>{i.number || "Invoice"}</Text>
-                    <Text style={[TYPE.textSm, { color: C.sand }]}>{`Issued ${dayMonthYear(i.issuing_date)} · Due ${dayMonthYear(i.due_date)}`}</Text>
-                    <Text style={[TYPE.textSm, { color: C.sand }]}>{`Total ${cents(i.total_cents)} · Paid ${cents(paidOf(i))}`}</Text>
-                  </View>
-                )}
-                value={(
-                  <View style={{ alignItems: "flex-end", gap: 4 }}>
-                    <Text style={[TYPE.textMd, { color: C.white }]}>{cents(balance(i))}</Text>
-                    <StatusTag inv={i} />
-                  </View>
-                )} />
-            ))}
-          </Rows>
-        )}
+    <>
+      <CreditsPanel invoices={rows} onOpen={setOpen} />
+      <Panel title="Invoices" testID="billing-invoices" style={{ flexGrow: 1 }}>
+        <HoldBanner account={account} />
+        {invoices.error ? (
+          <View style={{ gap: 8, alignItems: "flex-start" }}>
+            <Text role="alert" style={{ color: C.sand }}>Couldn’t load your invoices.</Text>
+            <Btn small label="Retry" onPress={invoices.retry} testID="billing-retry" />
+          </View>
+        ) : null}
+        {!rows ? (invoices.error ? null : <Text role="status" style={{ color: C.sand }}>Loading invoices…</Text>)
+          : !rows.length ? <Empty text="No invoices yet." testID="billing-empty" />
+          : desk ? <DTable flat label="Invoices" columns={COLUMNS} rows={rows} rowKey={(i) => i.id} onOpen={setOpen} testID="billing-table" />
+          : (
+            <Rows>
+              {rows.map((i) => (
+                <Row key={i.id} onPress={() => setOpen(i)} testID={`billing-row-${i.id}`}
+                  label={(
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[TYPE.textMd, { color: C.white }]}>{i.number || "Invoice"}</Text>
+                      <Text style={[TYPE.textSm, { color: C.sand }]}>{`Issued ${dayMonthYear(i.issuing_date)} · Due ${dayMonthYear(i.due_date)}`}</Text>
+                      <Text style={[TYPE.textSm, { color: C.sand }]}>{`Total ${cents(i.total_cents)} · Paid ${cents(paidOf(i))}`}</Text>
+                    </View>
+                  )}
+                  value={(
+                    <View style={{ alignItems: "flex-end", gap: 4 }}>
+                      <Text style={[TYPE.textMd, { color: C.white }]}>{cents(balance(i))}</Text>
+                      <StatusTag inv={i} />
+                    </View>
+                  )} />
+              ))}
+            </Rows>
+          )}
+      </Panel>
       <InvoiceSheet invoice={open} load={invoices.detail} onClose={() => setOpen(null)} />
-    </Panel>
+    </>
   );
 }
 
