@@ -1098,6 +1098,10 @@ A new GET /api/changes always validates token expiry. On a single instance only 
 
 `POST /api/operations/panels/test-alert` sends one push and queues one email to the caller only. A second call within a minute returns 429. The limit is held per API process. The existing `GET /api/operations/status`, for on-call use during an outage, is unchanged. See [the module](../modules/noc-status.md).
 
+## Own year first in live listings (#1483)
+
+GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
 ## Revision history
 
 | Date | Version | Change |
