@@ -466,8 +466,8 @@ describe("Home dashboard", () => {
       expect(screen.getByTestId("dashboard-action-tu")).toBeTruthy();
       expect(mockApiFetch.mock.calls.some(([p]) => p.includes("tu-values"))).toBe(false);
       await fireEvent.press(screen.getByTestId("dashboard-link-cover"));
-      expect(screen.getByTestId("dashboard-details")).toBeTruthy();
-      expect(screen.getByText("Open history")).toBeTruthy();
+      expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/history", params: { tab: "given" } });
+      expect(screen.queryByTestId("dashboard-details")).toBeNull();
       expect(mockApiFetch.mock.calls).toHaveLength(calls);
     } finally {
       desk.mockRestore();
