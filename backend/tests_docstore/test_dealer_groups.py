@@ -518,3 +518,33 @@ def test_the_owner_sees_the_dealership_each_cover_was_given_for(monkeypatch):
         assert [(c["agent_dealership_name"], c["agent_dealership_province"], c["agent_name"]) for c in rows] == [
             ("B Motors", "Gauteng", "Ann"), ("A Motors", None, "Ann")]
     assert all("agent_dealership_id" not in c for c in rows)  # the Home answer stays compact
+
+
+def test_a_group_manager_hears_that_a_branch_cover_was_cancelled(monkeypatch):
+    """Review M15 (#1499). A cover cancelled because the car changed told only a dealer whose own dealership gave it, so
+    a group manager who covered for a branch heard nothing. Someone who no longer acts for that dealership still doesn't."""
+    async def scenario(api, tokens, db, g):
+        import docstore
+        from core import condition_covers
+        from core.util import now_utc
+        from routes.submission_edits import cover_state_lock
+        await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True, "is_manager": True}})
+        await db.users.insert_one({"id": "uc", "email": "c@example.com", "role": "dealer", "dealership_id": "DC", "active": True})
+        placed = await api.post("/api/submissions/sub-c/covers", headers=acting(tokens["a"], "DB"), json={"price_zar": 150000})
+        assert placed.status_code == 200
+        base = {"submission_id": "sub-c", "price_zar": 90000, "status": "active", "created_at": RECENT, "updated_at": RECENT}
+        await db.cover_offers.insert_many([
+            {**base, "id": "own", "agent_user_id": "ub", "agent_dealership_id": "DB"},
+            {**base, "id": "legacy", "agent_user_id": "ub"},
+            {**base, "id": "moved", "agent_user_id": "ub", "agent_dealership_id": "DA"}])  # given before moving to DB
+        car = await db.submissions.find_one({"id": "sub-c"}, {"_id": 0})
+        covers = await db.cover_offers.find({"submission_id": "sub-c"}, {"_id": 0}).to_list(None)
+        await docstore.prepare(db, ["cover_offers", "notify_outbox"])
+        async with docstore.transaction(db):
+            await docstore.lock(cover_state_lock("sub-c"))
+            await condition_covers.cancel_covers(car, covers, 1, now_utc())
+        rows = await db.notify_outbox.find({"channel": "push", "payload.kind": "lost"}, {"_id": 0}).to_list(None)
+        return {r["id"].split(":")[3]: r["payload"]["dealership_id"] for r in rows}, placed.json()["cover"]["id"]
+
+    told, branch = with_group(monkeypatch, scenario)
+    assert told == {branch: "DB", "own": "DB", "legacy": None}
