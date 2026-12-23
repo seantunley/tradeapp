@@ -60,3 +60,20 @@ def test_outcome_reuse_requires_current_authorisation_and_matching_photo(monkeyp
         assert (await api.get(url, headers=headers)).json()["deal_done"][0]["front_photo"] == image + "new"
 
     run(monkeypatch, scenario)
+
+
+def test_an_edited_car_counts_once_this_month(monkeypatch):
+    """Review L26 (#1499). A car edited and sent again leaves its withdrawn first version behind, priced too, so the
+    admin Overview counted both."""
+    async def scenario(api, tokens, db):
+        from routes import stats
+        start = datetime(2026, 11, 30, 22, tzinfo=timezone.utc)
+        stamp = start.isoformat()
+        await db.submissions.insert_many([
+            {"id": "first", "status": "priced", "priced_at": stamp, "retracted": True},
+            {"id": "edited", "status": "priced", "priced_at": stamp, "retracted": False},
+            {"id": "other", "status": "priced", "priced_at": stamp, "retracted": None}])
+        assert (await stats._month_totals(stamp))[0] == 2
+        assert (await stats._month_documents(start))[0] == 2
+
+    run(monkeypatch, scenario)
