@@ -72,11 +72,17 @@ export default function EditDealershipDetailsModal({
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // The dealership the form was opened on. The parent passes a new object each time it redraws (the cockpit does about
+  // once a minute), and that must not read the details again over what the admin is typing (#1499).
+  const [opened, setOpened] = useState<DealershipStub | null>(null);
+  const wanted = open ? dealership : null;
+  if (wanted?.id !== opened?.id) setOpened(wanted);
+
   // On open: the form from the dealership. A stub with just the id (e.g. from a group header where we only have
   // id+name) is completed from the dealership endpoint, so we know the current accounts_contact.
   const detailsRequest = useCallback(async () => {
-    if (!open || !dealership) return null;
-    let d: any = dealership;
+    if (!opened) return null;
+    let d: any = opened;
     let error: string | null = null;
     if (!d.address && !d.accounts_contact) {
       try {
@@ -100,7 +106,7 @@ export default function EditDealershipDetailsModal({
         accounts_contact_email: c.email || "",
       },
     };
-  }, [open, dealership]);
+  }, [opened]);
   // The form as loaded: only what the admin changed is sent, an emptied box as "" (which clears it). So a save never
   // rewrites an older one-line address or something saved elsewhere meanwhile (#837 review), and boxes left blank by a
   // failed read clear nothing.

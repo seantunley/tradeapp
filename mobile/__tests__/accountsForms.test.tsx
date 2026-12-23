@@ -11,7 +11,12 @@ jest.mock("@/src/api", () => ({
     mockCalls.push({ path, method: o.method || "GET", body: o.body ? JSON.parse(o.body) : undefined });
     if (path === "/api/admin/dealer-groups") return { groups: [] };
     if (path.startsWith("/api/admin/access-network?")) return { items: [{ id: "a", name: "A Motors", kind: "independent", size: 1 }] };
-    if (path.startsWith("/api/admin/people?")) return { total: 0, sites: [{ id: "a", name: "A Motors", province: "Gauteng" }], people: [] };
+    if (path.startsWith("/api/admin/people?")) return { total: 1, sites: [{ id: "a", name: "A Motors", province: "Gauteng" }], people: [
+      { id: "d1", email: "d@example.com", name: "Dealer User", status: "active", office: false, base: "A Motors", dealership_id: "a",
+        manager: false, cover: false, mode: "none", direct: [], provinces: [], scope_version: 0 }] };
+    if (path === "/api/admin/dealers/d1/summary") return { dealer: { id: "d1", email: "d@example.com", active: true, dealership_id: "a",
+      dealer_info: { first_name: "Dealer", last_name: "User", phone: "082", job_title: "Buyer" }, company_info: { company_name: "A Motors" } } };
+    if (path === "/api/admin/dealers/d1") return { dealer: { id: "d1", profile_pic: null, cover_photo: null } };
     if (path === "/api/admin/dealerships/a") {
       if (!mockDetails) throw new Error("offline");
       return { dealership: mockDetails };
@@ -19,13 +24,19 @@ jest.mock("@/src/api", () => ({
     throw new Error("unexpected " + path);
   }),
 }));
+jest.mock("expo-image-picker", () => ({
+  requestMediaLibraryPermissionsAsync: async () => ({ granted: true }),
+  launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: "file:///x.jpg", base64: "AAAA", width: 1600, height: 900 }] }),
+  MediaTypeOptions: { Images: "Images" },
+}));
 
+const reads = (path: string) => mockCalls.filter((c) => c.method === "GET" && c.path === path).length;
 const saved = () => mockCalls.filter((c) => c.method === "PATCH").map((c) => c.body);
 const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const openDetails = async () => {
   const Screen = require("@/src/features/admin-users/AdminUsersScreen").default;
   const view = await render(<Screen />);
-  await fireEvent.press(await screen.findByText("A Motors"));
+  await fireEvent.press((await screen.findAllByText("A Motors"))[0]);
   await fireEvent.press(await screen.findByTestId("accounts-site-edit"));
   await screen.findByTestId("edit-dealership-name");
   await wait();
@@ -44,6 +55,37 @@ test("an emptied VAT number and accounts email are sent as cleared, with nothing
   await fireEvent.changeText(screen.getByDisplayValue("jane@old.example"), " ");
   await fireEvent.press(screen.getByTestId("edit-dealership-submit"));
   expect(saved()).toEqual([{ vat_no: "", accounts_contact_email: "" }]);
+});
+
+test("the cockpit redrawing itself neither wipes what is typed nor reads the dealership again", async () => {
+  const { view, Screen } = await openDetails();
+  await fireEvent.changeText(screen.getByTestId("edit-dealership-name"), "A Motors Sandton");
+  await view.rerender(<Screen />); // what the shell's badge does each minute
+  await wait();
+  expect(screen.getByDisplayValue("A Motors Sandton")).toBeTruthy();
+  expect(reads("/api/admin/dealerships/a")).toBe(1);
+  // Closed and opened again: what is saved, read afresh.
+  await fireEvent.press(screen.getByTestId("edit-dealership-modal-close"));
+  await fireEvent.press(screen.getByTestId("accounts-site-edit"));
+  await wait();
+  expect(screen.queryByDisplayValue("A Motors Sandton")).toBeNull();
+  expect(reads("/api/admin/dealerships/a")).toBe(2);
+});
+
+test("a picked photo survives the cockpit redrawing itself", async () => {
+  const Screen = require("@/src/features/admin-users/AdminUsersScreen").default;
+  const view = await render(<Screen />);
+  await fireEvent.press(await screen.findByTestId("access-d1"));
+  await screen.findByText("Buyer");
+  await fireEvent.press(screen.getByTestId("person-photos"));
+  await wait();
+  await fireEvent.press(screen.getByTestId("dealer-cover-upload"));
+  await wait();
+  expect(screen.getByTestId("dealer-cover-clear")).toBeTruthy();
+  await view.rerender(<Screen />);
+  await wait();
+  expect(screen.getByTestId("dealer-cover-clear")).toBeTruthy();
+  expect(reads("/api/admin/dealers/d1")).toBe(1);
 });
 
 test("after a failed read, saving clears none of the boxes it left blank", async () => {
