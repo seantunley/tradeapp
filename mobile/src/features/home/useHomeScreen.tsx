@@ -1,9 +1,6 @@
 import { incomingTile } from "../submissions/queueCounts";
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
-import * as React from "react";
-import { Platform, useWindowDimensions, Alert, Linking } from "react-native";
-import { dialog } from "@/src/components/feedback/dialog";
-import { toast } from "@/src/components/feedback/toast";
+import { Platform, useWindowDimensions } from "react-native";
 import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
 import { Ionicons } from "@expo/vector-icons";
 import { useVideoPlayer } from "expo-video";
@@ -14,7 +11,6 @@ import { useAuth } from "@/src/context/AuthContext";
 import { apiFetch, listImageUri } from "@/src/api";
 import { HERO_VIDEO, type Tile, BASE_TILES } from "@/src/features/home/content";
 import { makeStyles } from "@/src/features/home/styles";
-import { type RewardsSummary } from "@/src/features/home/RewardsTile";
 import { useFeatures } from "@/src/utils/features";
 
 export type DealOutcomes = {
@@ -31,17 +27,14 @@ export type QuickAction = {
     key: string;
     label: string;
     hint: string;
-    icon: keyof typeof Ionicons.glyphMap | string;
-    iconLib?: "ion" | "mci";
+    icon: keyof typeof Ionicons.glyphMap;
     to: string;
     tint: string;
-    // Optional short label (usually a count) that renders as a small
-    // pill in the top-right corner of the tile. Used by "Give Cover"
-    // to surface the live number of submissions still needing a cover.
+    // Optional short label (a count) that renders as a small pill in the top-right corner of the tile: Submissions.
     badge?: string;
   };
 
-/** State, data loading and handlers of the HomeScreen screen, returned as one view model. */
+/** State, data loading and handlers of the admin Home, returned as one view model. */
 export function useHomeScreen() {
   const colors = useThemeColors();
   const { width } = useWindowDimensions();
@@ -52,87 +45,10 @@ export function useHomeScreen() {
   const insets = useBottomTabBarHeight();
   const router = useRouter();
   const { user } = useAuth();
-  const isSuspended = user?.active === false;
-  // When a dealer's account is suspended (admin action,
-  // etc.) they must NOT be able to submit new valuations or place
-  // covers. Tapping Get Cover / Give Cover pops a modal offering to
-  // WhatsApp the admin directly with a pre-filled enquiry.
-  const handleGuardedNavigate = React.useCallback(
-    (target: string, tileLabel: string) => {
-      if (!isSuspended) {
-        router.push(target as never);
-        return;
-      }
-      const dealership =
-        user?.dealership?.name ||
-        user?.company_info?.company_name ||
-        "—";
-      const userName =
-        user?.name ||
-        [user?.dealer_info?.first_name, user?.dealer_info?.last_name]
-          .filter(Boolean)
-          .join(" ") ||
-        user?.email ||
-        "—";
-      const adminPhone = "27848819073";
-      // Build the message in plain text first, then URL-encode the
-      // whole thing exactly ONCE. Earlier version mixed hard-coded
-      // `%0A` line breaks with `encodeURIComponent(dealership)` which
-      // double-encoded any special characters (apostrophes, ampersands,
-      // etc.) in dealership / user names — WhatsApp then displayed
-      // literal "%20" and "%2F" tokens in the pre-filled body.
-      const waMessage =
-        "Hi TradeAPP Admin,\n\n" +
-        "I'm enquiring about an account suspension.\n" +
-        `Dealership: ${dealership}\n` +
-        `User: ${userName}\n\n` +
-        "Please assist us to reactivate the account.";
-      const waUrl = `https://wa.me/${adminPhone}?text=${encodeURIComponent(waMessage)}`;
-      const message =
-        `Your account is currently suspended, so you can't ${tileLabel === "Get Cover" ? "submit new valuations" : "place covers"} right now.\n\n` +
-        `Please contact the TradeAPP administrator to resolve this.`;
-      if (Platform.OS === "web") {
-        void dialog.confirm({ title: "Account suspended", message: `${message}\n\nOpen WhatsApp to message admin now?`,
-          confirmLabel: "WhatsApp Admin", cancelLabel: "Ignore" }).then((ok) => { if (ok) globalThis.open?.(waUrl, "_blank"); });
-        return;
-      }
-      Alert.alert(
-        "Account suspended",
-        message,
-        [
-          { text: "Ignore", style: "cancel" },
-          {
-            text: "WhatsApp Admin",
-            style: "default",
-            onPress: async () => {
-              try {
-                await Linking.openURL(waUrl);
-              } catch {
-                toast.error(
-                  "Couldn't open WhatsApp",
-                  "Please install WhatsApp or contact +27 84 881 9073 directly."
-                );
-              }
-            },
-          },
-        ],
-        { cancelable: true }
-      );
-    },
-    [isSuspended, router, user]
-  );
   const firstName =
     user?.dealer_info?.first_name?.trim() ||
     user?.name?.split(" ")[0] ||
     (user?.email ? user.email.split("@")[0] : "");
-  // Dealership label for the welcome header ("Welcome David from
-  // TradeAPP Fourways Gardens (PTY) Ltd"). Falls back to company_info's
-  // company_name for dealers who registered before we linked them to
-  // a `dealership` doc.
-  const dealershipName =
-    user?.dealership?.name ||
-    user?.company_info?.company_name ||
-    "";
   const heroPlayer = useVideoPlayer(HERO_VIDEO, (p) => {
     // Client-supplied cinematic intro. Plays on every platform —
     // iOS, Android and Web. Muted so browser autoplay policies
@@ -208,47 +124,7 @@ export function useHomeScreen() {
     } catch { /* silent-ok: apiFetch reports a failed request; the tile stays hidden */ }
   }, []);
   useFocusEffect(useCallback(() => { loadDealOutcomes(); }, [loadDealOutcomes]));
-  const [rewards, setRewards] = useState<RewardsSummary | null>(null);
   const { rewards: rewardsOn } = useFeatures(); // the rewards module, off until the server switches it on (#440)
-  const loadRewards = useCallback(async () => {
-    if (user?.role === "admin" || !rewardsOn) {
-      setRewards(null);
-      return;
-    }
-    try {
-      const r = await apiFetch("/api/rewards/me");
-      if (r && typeof r === "object") {
-        setRewards({
-          balance: Number((r as any).balance) || 0,
-          points_to_next_voucher: Number((r as any).points_to_next_voucher) || 0,
-          points_per_voucher: Number((r as any).points_per_voucher) || 50,
-          voucher_value_zar: Number((r as any).voucher_value_zar) || 500,
-          voucher_provider: String((r as any).voucher_provider || "Takealot"),
-          can_redeem: !!(r as any).can_redeem,
-        });
-      }
-    } catch { /* silent-ok: apiFetch reports a failed request; the tile falls back to its base copy */ }
-  }, [user?.role, rewardsOn]);
-  useFocusEffect(useCallback(() => { loadRewards(); }, [loadRewards]));
-  // How many submissions are currently AVAILABLE for the caller to
-  // cover — powers the badge on the "Give Cover" home tile so pricing
-  // agents can see at a glance how much fresh work is waiting. Only
-  // fetched when the caller is toggled as a pricing agent, and
-  // refreshes on every focus so leaving-and-returning to home updates
-  // the count without a manual pull-to-refresh.
-  const [coversAvailable, setCoversAvailable] = useState<number | null>(null);
-  const loadCoversAvailable = useCallback(async () => {
-    if (!(user?.is_cover_agent ?? user?.is_pricing_agent)) {
-      setCoversAvailable(null);
-      return;
-    }
-    try {
-      // Ids only: the count needs no rows or photos (#1459). Cars this agent already covered are not among them.
-      const r = await apiFetch("/api/cover/submissions?queue_only=1");
-      if (Array.isArray(r?.ids)) setCoversAvailable(r.ids.length);
-    } catch { /* silent-ok: apiFetch reports a failed request; the tile shows its base hint */ }
-  }, [user?.is_cover_agent, user?.is_pricing_agent]);
-  useFocusEffect(useCallback(() => { loadCoversAvailable(); }, [loadCoversAvailable]));
   // Admin-only — count of incoming (still-to-be-priced) submissions.
   // Powers the badge on the "Submissions" home tile so admins see at
   // a glance whether there's fresh work in the queue. Uses the tiny
@@ -295,14 +171,8 @@ export function useHomeScreen() {
       return t;
     });
   }, [activeAds]);
-  // Monochrome tint applied to every dealer-Home tile so the squircle
-  // grid reads as a cohesive charcoal palette matching the web dealer
-  // Home redesign. Admin cockpit tiles keep their individual accent
-  // colours (they live on a different surface, not Home).
-  const TILE_TINT_MONO = "#1C1C1E";
   // Native-only visual refresh (Feb 2026): track whether we're running
-  // on iOS/Android so the native dealer-home palette, 2×3 grid colour
-  // overrides and tile-removal rules can be applied without touching
+  // on iOS/Android so the native palette and tile-removal rules can be applied without touching
   // the shared narrow-web / web-desktop branches. Dave's spec is firm
   // that both web branches must remain byte-identical.
   const isNativeMobile = Platform.OS !== "web";
@@ -315,81 +185,33 @@ export function useHomeScreen() {
     border: "#30343A",
     text: "#F5F5F5",
     textMuted: "#B5B8BE",
-    silver: "#D9DDE1",
   };
-  const isAdmin = user?.role === "admin";
-  const isPricingAgent = !!(user?.is_cover_agent ?? user?.is_pricing_agent);
- // Give Cover permission
-  const quickActions: QuickAction[] = ((isAdmin
-    ? [
-        { key: "dealers", label: "Accounts", hint: "Dealerships, people and admins", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
-        { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
-        // Submissions tile — replaces the old "History" tile on the
-        // admin cockpit (History is already reachable from the bottom
-        // tab bar). Badge surfaces the live count of "incoming"
-        // submissions still waiting to be priced so admins see the
-        // work queue at a glance.
-        {
-          key: "submissions",
-          label: "Submissions",
-          ...incomingTile(incoming?.count ?? null, incoming?.partial ?? false),
-          icon: "car-sport",
-          to: "/(app)/submissions",
-          tint: "#A78BFA",
-        },
-        { key: "vin-reports", label: "Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text", to: "/(app)/vin-reports", tint: "#22C55E" },
-        // Partner API — Kredo & other resellers. Manage API keys,
-        // IP allowlists and rate limits. Same screen as the desktop
-        // cockpit's "Partner API" tile — just wrapped for mobile
-        // chrome. Admin-only.
-        { key: "partner-api", label: "Partner API", hint: "Resellers · keys · IPs · usage", icon: "git-network", to: "/(app)/partner-api", tint: "#14B8A6" },
-        { key: "noc-status", label: "NOC status", hint: "Red, amber or green for each panel", icon: "pulse", to: "/status", tint: "#EC4899" },
-        // Data Governance — audit trail, system log and trash (restore deleted records). Admin-only.
-        { key: "governance", label: "Audit and logs", hint: "Findings · audit trail · system log · reports", icon: "shield-half-outline", to: "/(app)/governance", tint: "#F59E0B" },
-      ]
-    : [
-        // ============ TOP ROW (dealer home) ============
-        // Ordered exactly per Nov 2026 spec:
-        //   1. My Evaluations — dealer's own priced vehicles (routes
-        //      to /history, which lists their submissions).
-        //   2. Get Cover      — submit a new vehicle for cover.
-        //   3. Give Cover     — pricing agents queue (managerial only).
-        // The Stock module was retired in the Feb 2027 Vehicle Detail refresh —
-        // deal outcomes now live inline on each vehicle.
-        // -------------------------------------------------
-        {
-          key: "my-evaluations",
-          label: "My Valuations",
-          hint: "Your priced & pending vehicles",
-          iconLib: "mci",
-          icon: "clipboard-text-outline",
-          to: "/(app)/submissions",
-          tint: TILE_TINT_MONO,
-        },
-        { key: "get-cover", label: "Get Cover", hint: "Submit a vehicle for cover", icon: "shield-outline", to: "/(app)/submit?intent=cover", tint: TILE_TINT_MONO },
-        ...(isPricingAgent
-          ? [{
-              key: "cover",
-              label: "Give Cover",
-              hint: coversAvailable != null && coversAvailable > 0
-                ? `${coversAvailable} car${coversAvailable === 1 ? "" : "s"} waiting`
-                : coversAvailable === 0
-                  ? "No new submissions waiting"
-                  : "Cover other dealers' cars",
-              icon: "shield-checkmark-outline",
-              to: "/(app)/cover",
-              tint: TILE_TINT_MONO,
-              badge: coversAvailable && coversAvailable > 0 ? String(coversAvailable) : undefined,
-            }]
-          : []),
-        // ============ SECONDARY ROW ============
-        { key: "rewards", label: "Rewards", hint: "Earn points & vouchers", icon: "medal-outline", to: "/(app)/rewards", tint: TILE_TINT_MONO },
-        { key: "suppliers", label: "Suppliers", hint: "Recon suppliers · dealership catalog", iconLib: "mci", icon: "handshake-outline", to: "/(app)/suppliers", tint: TILE_TINT_MONO },
-        // "VIN Reports" — standalone (no-submission) vendor report
-        // ordering. Every user can access it regardless of pricing-
-        // agent status. Sits as the 6th tile per Nov 2026 spec.
-        { key: "vin-reports", label: "Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text-outline", to: "/(app)/vin-reports", tint: TILE_TINT_MONO },
-      ]) as QuickAction[]).filter((a) => rewardsOn || a.key !== "rewards");
+  const quickActions = ([
+    { key: "dealers", label: "Accounts", hint: "Dealerships, people and admins", icon: "people", to: "/(app)/dealers", tint: "#5B8DEF" },
+    { key: "rewards", label: "Rewards", hint: "Points, referrals & vouchers", icon: "gift", to: "/(app)/rewards", tint: "#F97316" },
+    // Submissions tile — replaces the old "History" tile on the
+    // admin cockpit (History is already reachable from the bottom
+    // tab bar). Badge surfaces the live count of "incoming"
+    // submissions still waiting to be priced so admins see the
+    // work queue at a glance.
+    {
+      key: "submissions",
+      label: "Submissions",
+      ...incomingTile(incoming?.count ?? null, incoming?.partial ?? false),
+      icon: "car-sport",
+      to: "/(app)/submissions",
+      tint: "#A78BFA",
+    },
+    { key: "vin-reports", label: "Reports", hint: "Order OEM & history reports for any VIN", icon: "document-text", to: "/(app)/vin-reports", tint: "#22C55E" },
+    // Partner API — Kredo & other resellers. Manage API keys,
+    // IP allowlists and rate limits. Same screen as the desktop
+    // cockpit's "Partner API" tile — just wrapped for mobile
+    // chrome. Admin-only.
+    { key: "partner-api", label: "Partner API", hint: "Resellers · keys · IPs · usage", icon: "git-network", to: "/(app)/partner-api", tint: "#14B8A6" },
+    { key: "noc-status", label: "NOC status", hint: "Red, amber or green for each panel", icon: "pulse", to: "/status", tint: "#EC4899" },
+    // Data Governance — audit trail, system log and trash (restore deleted records). Admin-only.
+    { key: "governance", label: "Audit and logs", hint: "Findings · audit trail · system log · reports", icon: "shield-half-outline", to: "/(app)/governance", tint: "#F59E0B" },
+  ] as QuickAction[]).filter((a) => rewardsOn || a.key !== "rewards");
   const tiles: Tile[] = dynamicTiles;
   // Split out the Ads + hero (trade) tiles so we can render them
   // side-by-side in a dedicated 2-column row on wide screens. On phones
@@ -407,10 +229,7 @@ export function useHomeScreen() {
     insets,
     router,
     user,
-    isSuspended,
-    handleGuardedNavigate,
     firstName,
-    dealershipName,
     heroPlayer,
     heroPaused,
     heroEnded,
@@ -425,22 +244,13 @@ export function useHomeScreen() {
     dealOutcomes,
     setDealOutcomes,
     loadDealOutcomes,
-    rewards,
-    setRewards,
-    loadRewards,
-    coversAvailable,
-    setCoversAvailable,
-    loadCoversAvailable,
     incomingPartial: incoming?.partial === true,
     loadIncomingCount,
     activeAds,
     setActiveAds,
     dynamicTiles,
-    TILE_TINT_MONO,
     isNativeMobile,
     NATIVE_PALETTE,
-    isAdmin,
-    isPricingAgent,
     quickActions,
     tiles,
     adsTile,

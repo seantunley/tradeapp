@@ -92,6 +92,14 @@ describe.each([
       expect(await screen.findAllByText(/Corolla/i)).not.toHaveLength(0);
   });
 
+  if (user.role === "admin") test("home opens on the admin's tiles", async () => {
+    const Home = require("@/app/(app)/index").default;
+    await render(<Home />);
+    for (const key of ["dealers", "submissions", "vin-reports", "partner-api", "noc-status", "governance"])
+      expect(screen.getByTestId(`app-icon-tile-${key}`)).toBeTruthy();
+    expect(screen.queryByTestId("app-icon-tile-get-cover")).toBeNull(); // a dealer's
+  });
+
   test("vehicle detail shows the vehicle", async () => {
     const Screen = require("@/app/(app)/vehicle/[id]").default;
     await render(<Screen />);

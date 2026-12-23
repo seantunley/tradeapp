@@ -27,7 +27,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { TouchableOpacity } from "@/src/components/HapticButtons";
 import { spacing, fonts } from "@/src/theme";
 import type { Palette } from "@/src/theme/ThemeContext";
@@ -35,18 +34,8 @@ import type { Palette } from "@/src/theme/ThemeContext";
 export type AppIconTileProps = {
   label: string;
   hint?: string;
-  icon: keyof typeof Ionicons.glyphMap | string;
-  // Optional icon library discriminator. Defaults to Ionicons; set to
-  // "mci" to use MaterialCommunityIcons for glyphs that Ionicons
-  // doesn't cover (e.g. clipboard-text-outline, handshake-outline).
-  iconLib?: "ion" | "mci";
+  icon: keyof typeof Ionicons.glyphMap;
   tint: string;
-  // Override the inner icon colour. Defaults to white — set to a
-  // dark hex (e.g. "#191C20") when the tile uses a light tint (white
-  // / silver) so the glyph stays legible. Native 2×3 grid refresh
-  // (Dave Feb 2026): Get Cover (white) + Give Cover (silver) use
-  // this override while every other tile stays white-on-charcoal.
-  iconColor?: string;
   badge?: string | number;
   onPress: () => void;
   colors: Palette;
@@ -57,9 +46,7 @@ export default function AppIconTile({
   label,
   hint,
   icon,
-  iconLib = "ion",
   tint,
-  iconColor = "#fff",
   badge,
   onPress,
   colors,
@@ -111,11 +98,7 @@ export default function AppIconTile({
             end={{ x: 0.6, y: 0.6 }}
             style={StyleSheet.absoluteFill}
           />
-          {iconLib === "mci" ? (
-            <MaterialCommunityIcons name={icon as any} size={38} color={iconColor} />
-          ) : (
-            <Ionicons name={icon as any} size={38} color={iconColor} />
-          )}
+          <Ionicons name={icon} size={38} color="#fff" />
 
           {/* Badge — unread-style pill in the top-right corner. */}
           {badge != null && String(badge).length > 0 ? (
