@@ -4,6 +4,16 @@ import { sastDate, sastDay, sastLocaleString } from "@/src/utils/sast";
 
 export const MAX_CENTS = 100_000_000; // R1,000,000: the server's limit on a price or payment
 
+export const MAX_CREDITS = 100_000; // the server's limit on a credit price, a bundle or an adjustment (#1479)
+
+/** Typed whole credits ("12", "-3" when `signed`) as a number; null when it isn't one or is past MAX_CREDITS. */
+export function creditsOf(text: string, signed = false): number | null {
+  const t = text.trim();
+  if (!(signed ? /^-?\d+$/ : /^\d+$/).test(t)) return null;
+  const n = Number(t);
+  return Math.abs(n) <= MAX_CREDITS ? n : null;
+}
+
 /** "R 1 234.56" from cents; "—" when there is no amount. Built by hand so every device prints the same. */
 export function formatCents(cents: number | null | undefined): string {
   if (cents == null || !Number.isFinite(cents)) return "—";

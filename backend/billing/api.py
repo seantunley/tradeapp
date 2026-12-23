@@ -7,10 +7,15 @@ Admins (require_admin):
     POST  /api/admin/billing/invoices/{id}/payments      record a payment: amount_cents, paid_on (YYYY-MM-DD), reference
     GET   /api/admin/billing/overdue                     open invoices past their due date, with each payer's hold
     POST  /api/admin/billing/payers/{payer}/suspend|reinstate
+    GET   /api/admin/billing/credits                     bundles, every payer's credit balance, requests not yet invoiced
+    PUT   /api/admin/billing/credits/bundles             replace the bundles: [{id?, name, credits, price_cents, enabled}]
+    POST  /api/admin/billing/credits/{payer}/adjust      add or take away credits: credits (+/-), reason, key (once only)
 Dealers (their own only):
     GET   /api/billing/invoices                          the dealership's invoices (and its group's, for a group manager)
     GET   /api/billing/invoices/{id}
-    GET   /api/billing/account                           on hold or not, what is outstanding, how to pay"""
+    GET   /api/billing/account                           on hold or not, what is outstanding, how to pay
+    GET   /api/billing/credits                           the payer's credit balance, bundles on offer, recent movements
+    POST  /api/billing/credits/requests                  ask for a bundle's tax invoice: bundle_id"""
 from __future__ import annotations
 
 import re
@@ -24,14 +29,14 @@ import docstore
 from core.auth import get_current_user, is_manager, require_admin
 from core.db import db
 
-from billing import config, invoice_docs, invoices, notices, suspension
+from billing import clients, config, credits, invoice_docs, invoices, items, notices, suspension
 from billing.dunning import today_sast
 
 router = APIRouter(prefix="/api", tags=["billing"])
 PAYER = re.compile(r"^(grp|dlr)-[A-Za-z0-9_-]{1,64}$")
 DEALER_FIELDS = {"_id": 0, "id": 1, "number": 1, "issuing_date": 1, "due_date": 1, "period_from": 1, "period_to": 1,
                  "subtotal_cents": 1, "vat_cents": 1, "total_cents": 1, "paid_cents": 1, "state": 1, "currency": 1,
-                 "paid_at": 1, "pdf_at": 1}
+                 "paid_at": 1, "pdf_at": 1, "credits": 1}  # credits: set on a credit invoice (#1479)
 
 
 def _no_store(response: Response) -> None:
@@ -46,6 +51,28 @@ class PaymentIn(BaseModel):
 
 class HoldIn(BaseModel):
     note: Optional[str] = Field(default=None, max_length=300)
+
+
+class BundleIn(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=40)
+    name: str = Field(min_length=1, max_length=60)
+    credits: int = Field(ge=1, le=items.MAX_CREDITS)
+    price_cents: int = Field(ge=1, le=items.MAX_CENTS)  # never free: a zero invoice would add credits nobody paid for
+    enabled: bool = True
+
+
+class BundlesIn(BaseModel):
+    bundles: list[BundleIn] = Field(max_length=credits.MAX_BUNDLES)
+
+
+class AdjustIn(BaseModel):
+    credits: int = Field(ge=-items.MAX_CREDITS, le=items.MAX_CREDITS)
+    reason: str = Field(min_length=3, max_length=200)
+    key: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")  # made by the screen when the form opens: a double press is one
+
+
+class CreditRequestIn(BaseModel):
+    bundle_id: str = Field(min_length=1, max_length=40)
 
 
 # ---------------------------------------------------------------- admin
@@ -107,8 +134,8 @@ async def add_payment(invoice_id: str, payload: PaymentIn, response: Response, c
 async def overdue(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
     today = today_sast()
-    rows = await db[invoices.COLL].find({"state": "open", "due_date": {"$lt": today}}, invoices.LIST_FIELDS) \
-        .sort("due_date", 1).to_list(1000)
+    rows = await db[invoices.COLL].find({"state": "open", "due_date": {"$lt": today}, **invoices.NOT_CREDITS},
+                                        invoices.LIST_FIELDS).sort("due_date", 1).to_list(1000)
     held = {h["id"]: h for h in await db[suspension.COLL].find({"active": True}, {"_id": 0}).to_list(1000)}
     for r in rows:
         r["days_overdue"] = (date.fromisoformat(today) - date.fromisoformat(r["due_date"])).days
@@ -148,6 +175,49 @@ async def reinstate(payer: str, response: Response, current: dict = Depends(requ
             raise HTTPException(409, "This account is not on hold.")
         await notices.to_client("reinstated", payer, None, hold["since"])
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- credits (#1479), admin
+
+@router.get("/admin/billing/credits")
+async def admin_credits(response: Response, current: dict = Depends(require_admin)):
+    _no_store(response)
+    balances = await db[credits.BALANCES].find({}, {"_id": 0, "id": 1, "balance": 1, "updated_at": 1}).to_list(5000)
+    asked = await db[credits.REQUESTS].find({"state": {"$in": [*credits.WAITING, "refused"]}},
+                                            {"_id": 0, "id": 1, "payer": 1, "name": 1, "credits": 1, "price_cents": 1, "at": 1,
+                                             "state": 1, "error": 1}).sort("at", -1).to_list(200)
+    return {"bundles": await credits.bundles(), "balances": [{"payer": b["id"], "balance": int(b.get("balance") or 0),
+                                                              "updated_at": b.get("updated_at")} for b in balances],
+            "requests": asked}
+
+
+@router.put("/admin/billing/credits/bundles")
+async def put_bundles(payload: BundlesIn, response: Response, current: dict = Depends(require_admin)):
+    _no_store(response)
+    given = [b.model_dump() for b in payload.bundles]
+    for b in given:
+        b["name"] = b["name"].strip()
+        if not b["name"]:
+            raise HTTPException(400, "Every bundle needs a name.")
+    return {"bundles": await credits.save_bundles(given)}
+
+
+@router.post("/admin/billing/credits/{payer}/adjust")
+async def adjust_credits(payer: str, payload: AdjustIn, response: Response, current: dict = Depends(require_admin)):
+    """An admin's credit adjustment, with its reason, on the ledger and the audit trail."""
+    _no_store(response)
+    await _payer_known(payer)
+    if not payload.credits:
+        raise HTTPException(400, "Enter the number of credits to add or take away.")
+    await docstore.prepare(db, credits.TABLES)
+    try:
+        got = await credits.add(payer, payload.credits, f"adjust:{payload.key}", "adjust", current.get("id") or "admin",
+                                reason=payload.reason.strip())
+    except credits.Short:
+        raise HTTPException(400, "That would take the balance below zero.")
+    if got is None:
+        raise HTTPException(409, "This adjustment is already recorded.")
+    return {"payer": payer, "balance": got}
 
 
 # ---------------------------------------------------------------- dealers
@@ -200,3 +270,46 @@ async def my_account(response: Response, current: dict = Depends(get_current_use
         .sort("due_date", 1).to_list(50)
     return {"on_hold": held, "message": config.HOLD_MESSAGE if held else None, "how_to_pay": config.payment_details() or None,
             "outstanding": [{**o, "due_cents": o["total_cents"] - int(o.get("paid_cents") or 0)} for o in owing]}
+
+
+# ---------------------------------------------------------------- credits (#1479), managers
+
+async def _credit_payer(user: dict) -> str | None:
+    """The payer whose credits this manager sees and buys: the one their dealership's charges go to, when they may read
+    its invoices. None when billing has not started for it."""
+    payers = _dealer_payers(user)
+    payer = await clients.payer_for(user.get("dealership_id"))
+    return payer if payer in payers else None
+
+
+@router.get("/billing/credits")
+async def my_credits(response: Response, current: dict = Depends(get_current_user)):
+    """Small reads, made when the Billing section opens, never on a timer."""
+    _no_store(response)
+    payer = await _credit_payer(current)
+    if not payer:
+        return {"available": False, "balance": 0, "bundles": [], "history": [], "requests": []}
+    asked = await db[credits.REQUESTS].find({"payer": payer, "state": {"$in": list(credits.WAITING)}},
+                                            {"_id": 0}).sort("at", -1).to_list(credits.MAX_OPEN)
+    return {"available": True, "balance": await credits.balance(payer),
+            "bundles": [{k: b[k] for k in ("id", "name", "credits", "price_cents")} for b in await credits.bundles(True)],
+            "history": await credits.history(payer), "requests": [credits.public(r) for r in asked]}
+
+
+@router.post("/billing/credits/requests")
+async def request_credits(payload: CreditRequestIn, response: Response, current: dict = Depends(get_current_user)):
+    """A manager asks for a bundle. The tax invoice is issued by the billing jobs loop, off this request (no Lago call
+    here), and shows in their invoices once it is ready. Credits are added when an admin records its payment."""
+    _no_store(response)
+    payer = await _credit_payer(current)
+    if not payer:
+        raise HTTPException(409, "Billing has not started for your dealership yet.")
+    bundle = next((b for b in await credits.bundles(True) if b["id"] == payload.bundle_id), None)
+    if not bundle:
+        raise HTTPException(404, "This bundle is no longer offered.")
+    # ponytail: counted, then written: two presses at the same instant could both pass; the cap only stops a pile-up
+    if await credits.open_count(payer, invoices.COLL) >= credits.MAX_OPEN:
+        raise HTTPException(409, f"You already have {credits.MAX_OPEN} credit invoices waiting. Pay one first.")
+    row = await credits.request(payer, bundle, current.get("id"))
+    invoices._wake()  # the jobs loop issues it now, not at its next daily pass
+    return {"request": row}

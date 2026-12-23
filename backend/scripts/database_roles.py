@@ -237,6 +237,8 @@ async def _prepare(db, pool) -> None:
         raise RuntimeError("The owner could not establish the audit guard")
     async with docstore._pooled(pool) as conn, conn.transaction():
         await runtime.check_role(conn, owner=True)
+        # Every schema's job grants on this one schema, and two at once fail with "tuple concurrently updated" (#1495).
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext('docstore_internal'))")  # as docstore._add_raw_only
         await conn.execute(f"GRANT USAGE ON SCHEMA {schema}, docstore_internal TO {role}")
         for name in sorted(runtime.COLLECTIONS | runtime.AUDIT):
             table = f"{schema}.{docstore._ident(name)}"

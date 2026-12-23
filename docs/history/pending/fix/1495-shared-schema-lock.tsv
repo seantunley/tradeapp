@@ -1,0 +1,2 @@
+docs/architecture/database-architecture.md	| 2026-12-23 | {version} | Grants on the shared docstore_internal schema wait their turn (#1495). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | Grants on the shared docstore_internal schema wait their turn (#1495). |

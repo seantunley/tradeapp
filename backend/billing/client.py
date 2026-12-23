@@ -37,10 +37,11 @@ class Lago:
     async def __aexit__(self, *exc):
         await self._http.aclose()
 
-    async def request(self, method: str, path: str, body: dict | None = None) -> httpx.Response:
-        """One call, retried on network errors, 429 and 5xx. Any other answer is returned to the caller."""
+    async def request(self, method: str, path: str, body: dict | None = None, attempts: int = ATTEMPTS) -> httpx.Response:
+        """One call, retried on network errors, 429 and 5xx. Any other answer is returned to the caller. A call that is
+        not safe to repeat (it creates something Lago has no idempotency key for) passes attempts=1."""
         error = "unknown"
-        for attempt in range(ATTEMPTS):
+        for attempt in range(attempts):
             try:
                 r = await asyncio.wait_for(self._http.request(method, path, json=body), TOTAL_S)
                 if r.status_code != 429 and r.status_code < 500:
@@ -48,12 +49,12 @@ class Lago:
                 error = f"HTTP {r.status_code}"
             except (httpx.HTTPError, asyncio.TimeoutError) as e:
                 error = type(e).__name__
-            if attempt + 1 < ATTEMPTS:
+            if attempt + 1 < attempts:
                 await asyncio.sleep(BACKOFF_S * 2 ** attempt)
         raise LagoError(error)
 
-    async def ok(self, method: str, path: str, body: dict | None = None) -> dict:
-        r = await self.request(method, path, body)
+    async def ok(self, method: str, path: str, body: dict | None = None, attempts: int = ATTEMPTS) -> dict:
+        r = await self.request(method, path, body, attempts)
         if r.status_code != 200:
             raise LagoRefused(f"HTTP {r.status_code}")
         return r.json()

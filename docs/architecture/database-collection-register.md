@@ -19,6 +19,10 @@
 
 Additional names observed in index/writer code: stock_items, cover_declines, counters, suppliers, partner_api_calls, public_submissions, push_tokens, password_resets, market_searches. Not exhaustive. Physical schema per [database architecture](database-architecture.md), source [startup](../../backend/core/startup.py) and [transaction inventory test](../../backend/tests_docstore/tx_inventory.py).
 
+## Billing credit collections (#1479, in review)
+
+`billing_credits` holds one row per payer: `id` (the payer), `balance` and `updated_at`. `billing_credit_ledger` holds one row per movement (purchase, use, admin adjustment). Its `_id` is the movement's idempotency key, and each row has the change and the balance after it, so a balance can be rebuilt from the ledger. `billing_credit_requests` holds a manager's request for a credit invoice, with a copy of the bundle asked for and its state. All three, and `billing_charges`, are in TX_COLLECTIONS. The admin's bundles are a row of the existing `billing_settings`. See [billing](billing.md#12-credits-1479-in-review).
+
 ## Recon collections (#1414, in review)
 
 `recon_costs` contains private rates, revisioned invoice lines and manager-controlled benchmark participation. `recon_research` stores scoped evidence, optional allowances, checks and photo hints. Separate published records contain only approved public price data and expiry metadata. Reads enforce expiry before cleanup. See [recon estimates](../modules/recon-estimates.md).
