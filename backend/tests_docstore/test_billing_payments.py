@@ -4,6 +4,7 @@ the 21st for group and dealership payers, what a held dealership can and can't d
 dealer tenancy. Lago is faked at the HTTP layer; nothing leaves the machine."""
 import asyncio
 import base64
+import contextvars
 import hashlib
 import hmac
 import json
@@ -693,6 +694,63 @@ def test_two_overdue_invoices_settled_at_the_same_moment_lift_the_hold(monkeypat
 
     state = {"paid": "paid", "voided": "void"}[how]
     assert with_app(monkeypatch, scenario) == (True, False, [state, state], 1)
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+@pytest.mark.parametrize("day, step", [("2026-12-07", "due"), ("2026-12-14", "overdue"), ("2026-12-21", "suspended")])
+@pytest.mark.parametrize("how", ["paid", "voided"])
+def test_an_invoice_settled_while_the_daily_job_runs_gets_no_reminder_and_no_hold(monkeypatch, how, day, step, by_hand):
+    """The job has listed the open invoices; a payment or a void commits before it reaches this one. A hold an admin set
+    stays as it is."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        if by_hand:
+            await suspension.hold("dlr-DA", "admin", None, "adm")
+        real, listed = dunning._dun, []
+
+        async def settled_first(invoice_id, *rest):
+            listed.append(invoice_id)
+            await post(api, *(("invoice.payment_status_updated", lago_invoice(payment_status="succeeded", updated=f"{day}T10:00:00Z"))
+                              if how == "paid" else ("invoice.voided", lago_invoice(status="voided", updated=f"{day}T10:00:00Z"))))
+            await real(invoice_id, *rest)
+        monkeypatch.setattr(dunning, "_dun", settled_first)
+        await dunning.daily(sast(day))
+        suspension.forget()
+        hold = await suspension.state("dlr-DA")
+        state = (await db.billing_invoices.find_one({"id": "inv-1"}, {"_id": 0, "state": 1}))["state"]
+        return listed, state, (hold or {}).get("reason"), await outbox(db, f"billing:{step}")
+
+    assert with_app(monkeypatch, scenario) == (["inv-1"], {"paid": "paid", "voided": "void"}[how], "admin" if by_hand else None, [])
+
+
+@pytest.mark.parametrize("how", ["paid", "voided"])
+def test_a_settlement_that_starts_during_the_hold_waits_and_lifts_it(monkeypatch, how):
+    """The other order: the job holds the invoice's lock when the payment or the void arrives."""
+    async def scenario(api, tokens, db):
+        await bill(db, billing_email="pay@a.example")
+        await open_invoice(db)
+        await webhooks.docstore.prepare(db, (webhooks.DELIVERIES, *invoices.TABLES))
+        real, tasks = dunning._suspend, []
+
+        async def settle():
+            if how == "paid":
+                await invoices.record_payment("inv-1", 11500, "2026-12-21", "EFT 1", {"id": "adm"})
+            else:
+                await post(api, "invoice.voided", lago_invoice(status="voided", updated="2026-12-21T10:00:00Z"))
+
+        async def suspend(inv):
+            tasks.append(asyncio.create_task(settle(), context=contextvars.Context()))  # a request of its own, not in this transaction
+            done, _ = await asyncio.wait(tasks, timeout=0.5)
+            assert not done  # it waits for the job's transaction to end
+            await real(inv)
+        monkeypatch.setattr(dunning, "_suspend", suspend)
+        await dunning.daily(sast("2026-12-21"))
+        await asyncio.gather(*tasks)
+        suspension.forget()
+        return await suspension.on_hold("DA"), len(await outbox(db, "billing:reinstated"))
+
+    assert with_app(monkeypatch, scenario) == (False, 1)
 
 
 def test_an_admin_can_put_on_hold_and_lift_by_hand(monkeypatch):

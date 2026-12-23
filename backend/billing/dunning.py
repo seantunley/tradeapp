@@ -317,18 +317,35 @@ async def daily(now: datetime | None = None) -> None:
     today = today_sast(now)
     if now.astimezone(SAST).hour < DAILY_HOUR_UTC + 2:
         return
-    fields = {"_id": 0, "id": 1, "payer": 1, "number": 1, "due_date": 1, "total_cents": 1, "vat_cents": 1, "paid_cents": 1}
-    for inv in await db[invoices.COLL].find({"state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
-                                            fields).to_list(5000):
-        due = inv["due_date"]
-        reminder = (datetime.fromisoformat(due) + timedelta(days=config.REMIND_AFTER_DUE_DAYS)).date().isoformat()
-        if today >= invoices.hold_date(inv):
-            await _step(f"dun:hold:{inv['id']}", lambda inv=inv: _suspend(inv))
-        elif today >= reminder:
-            await _step(f"dun:overdue:{inv['id']}", lambda inv=inv: _overdue(inv))
-        else:
-            await _step(f"dun:due:{inv['id']}", lambda inv=inv: notices.to_client("due", inv["payer"], inv, inv["id"]))
+    for row in await db[invoices.COLL].find({"state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
+                                            {"_id": 0, "id": 1}).to_list(5000):
+        await _dun(row["id"], today)
     await _step(f"dun:summary:{today}", lambda: _summary(now))
+
+
+async def _dun(invoice_id: str, today: str) -> None:
+    """One invoice's reminder or hold, once each. The list above is old by the time its turn comes: a payment or a void
+    may have settled the invoice since, and nothing would lift a hold put on after that. So it is read again under the
+    locks a settlement takes, in the same order (invoice, then payer: invoices._release), and only what it needs now is
+    done (#1499)."""
+    await docstore.prepare(db, invoices.TABLES)
+    async with docstore.transaction(db):
+        await invoices.lock(invoice_id)
+        inv = await db[invoices.COLL].find_one({"id": invoice_id, "state": "open", "due_date": {"$lte": today}, **invoices.NOT_CREDITS},
+                                               {"_id": 0, "id": 1, "payer": 1, "number": 1, "due_date": 1, "total_cents": 1,
+                                                "vat_cents": 1, "paid_cents": 1})
+        if not inv:
+            return
+        reminder = (datetime.fromisoformat(inv["due_date"]) + timedelta(days=config.REMIND_AFTER_DUE_DAYS)).date().isoformat()
+        if today >= invoices.hold_date(inv):
+            await invoices.lock_payer(inv["payer"])
+            if await _claim(f"dun:hold:{invoice_id}"):
+                await _suspend(inv)
+        elif today >= reminder:
+            if await _claim(f"dun:overdue:{invoice_id}"):
+                await _overdue(inv)
+        elif await _claim(f"dun:due:{invoice_id}"):
+            await notices.to_client("due", inv["payer"], inv, invoice_id)
 
 
 async def _overdue(inv: dict) -> None:
