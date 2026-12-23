@@ -255,6 +255,8 @@ Measured on one machine on 23 December 2026, before and after this work. "Trips"
 | Admin: earlier valuations of a car | 3 to 2 | 105 to 29 |
 | Sign-in | 17 to 14 | 421 to 400 |
 
+Two independent reads are also made at the same time, but only when a second connection is already open and idle, as while a screen makes several calls. The table has one connection open. With three (`--open 3`) the alert list goes from 6 trips to 2, the trading desk page of covers given from 15 to 4, and second factors and outside covers from 3 to 2.
+
 A request can't take less than the one statement that checks its session, about 18 ms here. A sign-in is mostly the password hash. The trading desk's covers given, the covers history and the admin list still take over 200 ms, because they carry their pictures inside the answer: 1.6 to 2.5 MB after compression.
 
 ## Revision history

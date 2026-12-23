@@ -1,6 +1,6 @@
 """Speed benchmark: what every hot API route costs in database round trips (#1444).
 
-    python scripts/bench_routes.py [--only REGEX] [--trace] [--out FILE.json] [--compare FILE.json] [--latency 9]
+    python scripts/bench_routes.py [--only REGEX] [--trace] [--out FILE.json] [--compare FILE.json] [--latency 9] [--open 1]
 
 In production the API and the database are in different cities, so each round trip costs about 9 ms however quick the
 query is. This creates its own database, fills it with made-up cars, covers, reports and people, and calls each route
@@ -480,6 +480,9 @@ async def measure(args, control, direct_url: str) -> list:
         body = body[0] if body else None
         await (await server.client._pool.get()).close()  # no connection open: what someone meets after an idle minute
         _, first_ms, _, first = await call(who, path, body)
+        pool = await server.client._pool.get()
+        for conn in [await pool.acquire() for _ in range(args.open)]:
+            await pool.release(conn)
         for _ in range(2):
             await call(who, path, body)
         runs = [await call(who, path, body) for _ in range(args.rounds)]
@@ -521,6 +524,7 @@ def main() -> None:
     ap.add_argument("--width", type=int, default=150, help="characters of SQL per statement in a trace")
     ap.add_argument("--latency", type=float, default=9, help="milliseconds per database round trip")
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--open", type=int, default=1, help="connections already open, as when a screen makes several calls at once")
     ap.add_argument("--out", help="write the figures to this JSON file")
     ap.add_argument("--compare", help="an earlier --out file to print a before-and-after table against")
     args = ap.parse_args()
