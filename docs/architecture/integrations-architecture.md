@@ -206,8 +206,8 @@ covers and the dealer's latest offer. Clearing an offer suppresses any legacy am
 The [queue totals](../../backend/core/cover_browse.py) count views for the authenticated
 agent within the visible dealerships. Neither request marks a car viewed, starts a
 valuation or adds a call to an external service. The Home tile counts (#1476) come from the
-same two answers and stored records only. The count of cars open across the platform is a
-single number with no vehicle or dealership detail.
+same two answers and stored records only. The Give Cover tile uses the queue total, the cars
+waiting for this agent's cover (#1493).
 
 ## Notification providers (#866, stage 1)
 
@@ -280,6 +280,7 @@ A security operator can stop listing-site reads from the Operations console (Con
 - A later delivery's title holders added to owners on record (`_keep_known_owners`) keep the newest `MAX_OWNERS` (100) rows, so repeated deliveries can't grow the stored summary (#1094). The admin reports card passes only title-holder rows to the timeline for a record without owners, as the Car Feed VIN view does.
 - Plate recovery for an ownership order reads the licence-disc original from the photo store directly; the temporary fallback from before the store is gone (#597).
 - That recovery had never worked, because the [reader](../../backend/services/kredo_support.py) treated the stored image as an address to download. It now hands the image to the disc decoder, which tries the barcode first and the paid text reader second (#1459, in review). The VIN the decoder reads beside the plate must not be another car's: `OtherCarsDisc` stops the order before the plate is saved or sent. The decoder removes spaces from a VIN the text reader returns before it checks the format, for the scanner too, so a VIN written in groups still counts. A photo that gives no plate, or another car's, is remembered by its digest, up to 500 in the API process, so a dealer who orders again does not pay for a second read. A reader that is switched off, slow or failing is not remembered. A stored link is fetched only from a host in `IMAGE_URL_HOSTS`.
+- The saved barcode text gets the same check (#1493, in review). `_kredo_order` passes the car's VIN to `_extract_plate_from_license_disk`, which raises `OtherCarsDisc` when the text holds another whole VIN. The order stops before the photo is read, so nothing is paid for. The app fills Registration in from the scan, so when the VINs differ a Registration that also appears in the text is refused too, and only a different one is sent. A VIN written with spaces in its own field still counts. Text with no whole VIN gives no verdict. Lists and vehicle pages call the reader without a VIN and show the plate as before.
 - Android notifications use the brand green `#22C78A`, the same as `mobile/app.json` (#1075).
 
 ## Supplier orders and their named event (#326)

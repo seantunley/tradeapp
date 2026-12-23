@@ -314,6 +314,8 @@ Each owner edition reads its media descriptors, submitter and dealership togethe
 
 Reading the plate from the stored disc photo adds no charge for the dealer. The report is charged on delivery, as in the table above. An order that finds no plate, or a disc with another car's VIN, is refused before the supplier is called, so neither side pays for a report. TradeAPP can pay for one text read of the photo. A photo that gave no plate is not read again while the same API process runs.
 
+An order whose saved barcode text shows another car's VIN is refused the same way, before any paid read or supplier call (#1493, in review).
+
 ## Ownership service hours (#1449, in review)
 
 Reopening a queued check or reading a scheduled status creates no billable order. A missing ownership section can still trigger one automatic replacement on a vehicle submission, subject to the hourly limit. That cost stays with the platform. Standalone VIN purchases use a single wait and never generate a replacement purchase. See the [service calendar and checks](../modules/ownership-hours.md).

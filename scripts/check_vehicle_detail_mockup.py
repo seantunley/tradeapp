@@ -89,6 +89,25 @@ def valuation_positions(page):
     assert abs(trade["y"] - retail["y"]) < 1
     return (trade["x"] - origin["x"], retail["x"] - origin["x"], trade["y"] - origin["y"])
 
+def tips_in_full(page, keys=("trade", "retail")):
+    """Each open explanation lies inside the scroll area, and nothing is drawn over it (to_be_visible misses both)."""
+    for key in keys:
+        page.get_by_test_id(f"valuation-{key}").get_by_role("button").focus()
+        tip = page.get_by_test_id("desktop-valuation").get_by_role("tooltip")
+        expect(tip).to_be_visible()
+        page.wait_for_timeout(100)  # placed after it is measured
+        problem = tip.evaluate("""(el) => {
+            const t = el.getBoundingClientRect(), a = document.querySelector('[data-testid="vehicle-detail-scroll"]').getBoundingClientRect();
+            if (t.top < a.top || t.bottom > a.bottom || t.left < a.left || t.right > a.right) return `cut off: ${JSON.stringify(t)}`;
+            // inside the rounded corners
+            for (let x = t.left + 12; x < t.right - 12; x += 8) for (let y = t.top + 4; y < t.bottom; y += 8) {
+                const top = document.elementFromPoint(x, y);
+                if (top !== el && !el.contains(top)) return `covered at ${x},${y} by ${top?.textContent}`;
+            }
+            return null; }""")
+        assert not problem, (page.viewport_size, key, problem)
+        page.evaluate("document.activeElement.blur()")
+
 def main():
     with sync_playwright() as p:
         browser = launch(p)
@@ -104,11 +123,14 @@ def main():
         capture(page, "rendered-1536x459")
         assert page.get_by_test_id("dealer-sidebar").bounding_box()["x"] == 0
         expect(page.get_by_test_id("web-nav-submissions")).to_have_attribute("aria-current", "page")
-        for width, height in [(1536, 900), (1280, 720), (1024, 768)]:
+        for width, height in [(1536, 900), (1920, 1080), (1440, 900), (1280, 720), (1180, 720), (1024, 768), (960, 600)]:
             page.set_viewport_size({"width": width, "height": height})
             page.wait_for_timeout(200)
-            capture(page, f"rendered-{width}x{height}")
+            if width in (1536, 1280, 1024):
+                capture(page, f"rendered-{width}x{height}")
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"Overflow at {width}"
+            page.wait_for_timeout(300)
+            tips_in_full(page)
         page.set_viewport_size({"width": 1536, "height": 900})
         page.wait_for_timeout(500)  # leaving the stacked layout remounts the columns; let them settle before measuring
         header = page.get_by_test_id("vehicle-header")
@@ -135,7 +157,11 @@ def main():
         gallery_box, details_box = page.get_by_test_id("vehicle-gallery").bounding_box(), details.bounding_box()
         covers_box = page.get_by_test_id("covers").bounding_box()
         assert gallery_box["x"] + gallery_box["width"] < details_box["x"] < details_box["x"] + details_box["width"] < covers_box["x"]
-        assert abs(gallery_box["y"] - details_box["y"]) <= 1 and abs(details_box["y"] - covers_box["y"]) <= 1
+        # Trade and retail sit in their own block directly above Covers received (owner, 23 Dec 2026).
+        value_box = page.get_by_test_id("vehicle-valuation").bounding_box()
+        assert abs(gallery_box["y"] - details_box["y"]) <= 1 and abs(details_box["y"] - value_box["y"]) <= 1
+        assert abs(value_box["x"] - covers_box["x"]) <= 1 and 0 < covers_box["y"] - value_box["y"] - value_box["height"] <= 20
+        expect(facts.get_by_test_id("desktop-valuation")).to_have_count(0)
         assert covers_box["width"] > details_box["width"], (covers_box, details_box)
         expect(page.get_by_test_id("cover-mileage")).to_be_visible()
         expect(page.get_by_test_id("cover-mileage-band")).to_be_visible()
@@ -174,6 +200,7 @@ def main():
         assert abs(covers_box["y"] + covers_box["height"] - details_box["y"] - details_box["height"]) <= 1
         equal_panels(page)
         page.set_viewport_size({"width": 1024, "height": 768})
+        page.wait_for_timeout(500)  # the stacked layout remounts the columns
         expect(page.get_by_test_id("cover-comparison-scroll")).to_be_visible()
         equal_panels(page)
         expect(cover_table.get_by_test_id("covers-row-ocean")).to_be_visible()
@@ -231,6 +258,9 @@ def main():
         assert all(abs(a - b) < 1 for a, b in zip(confirmed_positions, valuation_positions(page)))
         estimate.get_by_test_id("estimate-info").focus()
         expect(estimate.get_by_role("tooltip")).to_be_visible()
+        page.set_viewport_size({"width": 960, "height": 600})
+        page.wait_for_timeout(500)
+        tips_in_full(page, ("trade",))
         assert not errors, errors
         context.close()
         browser.close()

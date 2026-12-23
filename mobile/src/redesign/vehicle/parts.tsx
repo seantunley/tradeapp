@@ -298,7 +298,7 @@ const s = StyleSheet.create({
   timeline: { flexDirection: "row", gap: 8 },
   step: { flex: 1, minWidth: 0, borderTopWidth: 3, paddingTop: 8 },
   round: { borderRadius: 999, borderWidth: 1.5, borderColor: C.mist, alignItems: "center", justifyContent: "center" },
-  myOffer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 42, paddingVertical: 4, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.mist },
+  myOffer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 42, paddingVertical: 4, borderTopWidth: 1, borderColor: C.mist },
   tag: { marginTop: 4 },
   gaugeRow: { flexDirection: "row", alignItems: "center", gap: 20 },
   fig: { ...heading(600), fontSize: 18, lineHeight: 27, color: C.white },
