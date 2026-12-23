@@ -156,6 +156,56 @@ describe("inspection voice browser transport", () => {
       expect(request).not.toHaveBeenCalled();
     } finally { ctrl.abort(); b.restore(); }
   });
+
+  it("keeps the screen on for the session, takes it again after the page was hidden, and lets go at the end", async () => {
+    const b = browser();
+    const locks: { released: boolean; release: () => Promise<void> }[] = [];
+    const wakeLock = { request: jest.fn(async () => {
+      const lock = { released: false, release: async () => { lock.released = true; } };
+      locks.push(lock);
+      return lock;
+    }) };
+    Object.assign(navigator, { wakeLock });
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+    const ctrl = new AbortController();
+    try {
+      const connecting = connectInspectionVoice(7, ctrl.signal, jest.fn(), jest.fn());
+      expect(wakeLock.request).toHaveBeenCalledWith("screen");  // inside the tap, before anything is awaited
+      const connection = await connecting;
+      const [, changed] = b.doc.addEventListener.mock.calls.find(([name]) => name === "visibilitychange") as [string, () => Promise<void>];
+      await changed();
+      expect(locks).toHaveLength(1);  // still held: not asked for twice
+      locks[0].released = true;  // what the browser does when the page is hidden
+      b.doc.visibilityState = "hidden";
+      await changed();
+      expect(locks).toHaveLength(1);
+      b.doc.visibilityState = "visible";
+      await changed();
+      expect(locks.map(l => l.released)).toEqual([true, false]);
+      connection.close();
+      expect(locks[1].released).toBe(true);
+      expect(b.doc.removeEventListener).toHaveBeenCalledWith("visibilitychange", changed);
+      await changed();
+      expect(locks).toHaveLength(2);
+    } finally { ctrl.abort(); b.restore(); }
+  });
+
+  it("still listens when the phone refuses to keep the screen on", async () => {
+    const b = browser();
+    Object.assign(navigator, { wakeLock: { request: async () => { throw new Error("refused"); } } });
+    const request = jest.mocked(apiFetch);
+    request.mockReset();
+    request.mockResolvedValueOnce({ sdp: "v=0", ticket: "ticket" }).mockResolvedValueOnce({ ok: true });
+    const status = jest.fn();
+    const ctrl = new AbortController();
+    try {
+      await connectInspectionVoice(7, ctrl.signal, jest.fn(), status);
+      await Promise.resolve();
+      expect(status.mock.calls.at(-1)?.[0]).toBe("listening");
+    } finally { ctrl.abort(); b.restore(); }
+  });
 });
 
 describe("inspection photo handoff", () => {
