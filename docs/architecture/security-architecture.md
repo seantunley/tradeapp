@@ -293,7 +293,7 @@ The condition endpoint checks ownership before preparing images and again under 
 
 ## Home views in the address (#978)
 
-For a signed-in visitor at `/`, [rootRedirect](../../mobile/src/navigation/returnTo.ts) keeps only two views of Home from the address, by exact match: `worklist`, and `covers` for an account that gives covers. Every other value is dropped. Through a sign-in itself only a texted scan link is remembered (#337). Keeping a view grants nothing: the server checks the cover permission on every read.
+For a signed-in visitor at `/`, [rootRedirect](../../mobile/src/navigation/returnTo.ts) keeps only two views of Home from the address, by exact match: `worklist`, and `covers` for an account that gives covers. For an administrator it also keeps the section's name, when it is only lower-case letters and hyphens, up to 24 characters (#1505); the admin area shows the Overview for a name it doesn't know. Every other value is dropped. Through a sign-in itself only a texted scan link is remembered (#337). Keeping a view grants nothing: the server checks the cover permission, and the administrator role, on every read.
 
 ## Dealer sign-in feedback (#398)
 
