@@ -1,6 +1,7 @@
 """Named business events (#282): the actions the business runs on are on the audit trail by name, with a plain
 summary and the values worth reporting on; every name emitted in code is listed; the list feeds the admin filter."""
 import ast
+import asyncio
 import logging
 import pathlib
 
@@ -362,9 +363,16 @@ def test_sign_out_is_named_for_a_cookie_session_an_expired_one_and_when_the_sess
 
 def test_giving_a_cover_takes_few_trips_and_never_waits_for_the_owners_push(monkeypatch, sent):
     """Each cover took 22 round trips, two of them a savepoint for every write, and then the push provider (#1444)."""
+    import governance
     import push_direct
+    from core import notify_outbox
 
     async def scenario(api, tokens, db):
+        # The server's own work at the same time isn't the agent's wait: the outbox worker, the log writer, the clean-up.
+        monkeypatch.setattr(notify_outbox, "kick", lambda: None)
+        for task in governance._tasks:
+            task.cancel()
+        await asyncio.gather(*governance._tasks, return_exceptions=True)
         await db.users.update_one({"id": "ua"}, {"$set": {"is_cover_agent": True}})
         ann = auth(tokens["a"])
 
