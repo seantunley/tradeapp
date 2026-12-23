@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { toast } from "@/src/components/feedback/toast";
 import type { ReportOrder } from "@/src/types/vehicle";
-import { evaluateResubmitState, buildResubmitConfirmMessage } from "@/src/components/vehicle/EditResubmitCard";
 import { apiFetch } from "@/src/api";
 import { openGuardedPdf } from "@/src/utils/guardedPdf";
 import { confirmAsync } from "@/src/utils/vehicle-detail";
@@ -12,7 +11,7 @@ import type { useVehicleDeal } from "@/src/features/vehicle/hooks/useVehicleDeal
 import type { useVehicleData } from "@/src/features/vehicle/hooks/useVehicleData";
 import type { useVehicleActions } from "@/src/features/vehicle/hooks/useVehicleActions";
 
-/** Ordering reports, the valuation and reconditioning PDFs, resubmitting and deleting. */
+/** Ordering reports, the valuation and reconditioning PDFs, and deleting. */
 export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & ReturnType<typeof useVehicleIdentity> & ReturnType<typeof useVehicleDeal> & ReturnType<typeof useVehicleData> & ReturnType<typeof useVehicleActions>) {
   const {
     colors,
@@ -130,26 +129,6 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
       setSub((fresh as any)?.submission ?? (fresh as any));
     } catch { /* silent-ok: apiFetch reports a failed request; pull to refresh loads it again */ }
   }, [id]);
-  // Edit & Re-submit — retracts the priced valuation and opens the
-  // Submit form pre-populated with the current data. Extra state-aware
-  // confirmation copy warns when the vehicle has a set deal outcome so
-  // the dealer knows about the side-effects. The Stock-list awareness
-  // that used to live here was retired alongside the Stock module in
-  // Feb 2027 — the backend atomically un-transfers non-sold stock on
-  // retract so no extra client warning is needed. See
-  // `EditResubmitCard.evaluateResubmitState`.
-  const handleEditResubmit = useCallback(async () => {
-    if (!sub) return;
-    const state = evaluateResubmitState(sub);
-    if (!state.canResubmit) {
-      toast.warning("Not available", state.disabledReason || "This valuation cannot be re-submitted right now.");
-      return;
-    }
-    const message = buildResubmitConfirmMessage(sub, state);
-    const proceed = await confirmAsync("Edit & Re-submit?", message, "Retract & Edit");
-    if (!proceed) return;
-    router.push(`/(app)/submit?resubmit_from=${sub.id}` as any);
-  }, [sub, router]);
   // Straight from the press: on the web the shared delivery takes its tab before anything is read, so the browser
   // allows it, and says so when it doesn't. An account on hold gets the server's own words (#1499).
   const handleOpenReportPdf = async (reportType: ReportOrder["type"]) => {
@@ -188,7 +167,6 @@ export function useVehicleDocuments(prev: ReturnType<typeof useVehicleCore> & Re
     setDownloadingRecon,
     handleDownloadReconditioningPdf,
     refreshSubmission,
-    handleEditResubmit,
     handleOpenReportPdf,
     handleDelete,
   };
