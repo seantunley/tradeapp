@@ -629,17 +629,22 @@ describe("Home dashboard", () => {
     try {
       await render(<HomeRedesign />);
       expect(screen.queryByTestId("home-updated")).toBeNull();
+      expect(screen.getByLabelText("Get Cover")).toBeTruthy(); // no count until it is known
       await act(async () => {
         mockPending.splice(0).forEach(p => p.resolve(p.path.includes("totals=1")
           ? { submissions: [], truncated: true, totals: p.path.includes("worklist")
-            ? { available: 14000, viewed: 7000, unseen: 7000, today: 0, queueDue: 4 }
-            : { mine: 6000, hasCover: 1500, needsCover: 4500, mineDue: 15, calls: 99, gaps: 0, gapTotal: 0, waiting: 0 } }
+            ? { available: 14000, platform: 14500, viewed: 7000, unseen: 7000, today: 0, queueDue: 4 }
+            : { mine: 6000, open: 5200, listed: 6400, hasCover: 1500, needsCover: 4500, mineDue: 15, calls: 99, gaps: 0, gapTotal: 0, waiting: 0 } }
           : { submissions: [] }));
       });
       expect(screen.getByTestId("home-updated")).toHaveTextContent(/^Updated 16:27$/);
       expect(screen.getByLabelText("Valuations in progress, 6000, 99 cars with covers to review")).toBeTruthy();
       expect(screen.getByText("50% viewed")).toBeTruthy();
       expect(screen.getByText("25% with cover")).toBeTruthy();
+      // The four tiles' counts (owner, 23 Dec 2026)
+      for (const label of ["Get Cover, 5200 open", "Give Cover, 14500 open", "My Valuations, 6400 total", "My Covers, 0 open"]) {
+        expect(screen.getByLabelText(label)).toBeTruthy();
+      }
       await fireEvent.press(screen.getByTestId("dashboard-queueDue"));
       expect(screen.getByText("Open Give Cover")).toBeTruthy();
     } finally {
