@@ -12,6 +12,7 @@ let mockDesk = true;
 let mockChanges: (() => void) | undefined;
 type Pending = { path: string; init?: { method?: string; body?: string }; resolve: (v: unknown) => void };
 jest.mock("@/src/redesign/ExternalDealers", () => ({ DirectoryList: () => null }));
+jest.mock("@/src/features/groups/DealershipSwitcher", () => ({ useActingDealership: () => null }));
 let mockPending: Pending[] = [];
 
 jest.mock("@/src/api", () => ({
@@ -96,6 +97,28 @@ it.each([true, false])("shows only live offers in the current count, keeping pas
   expect(checkCovers).toHaveBeenCalledTimes(1);
 });
 
+it.each([true, false])("lists external covers with the others, marked External with their status (desktop %s)", async desk => {
+  mockDesk = desk;
+  await render(<VehicleRedesign view={view()} />);
+  const outside = (id: string, amount: number, phase: string) => ({ id, amount, phase, dealer: "Bayview " + id, person: "Jamie", email: "j@example.com",
+    mobile: "+27821234567", buyer: null, contact: null, created_at: "2026-12-01T12:00:00Z", revision: "r", bought: false });
+  await act(async () => { mockPending.find(r => r.path.endsWith("/external-covers"))!.resolve({ enabled: true, open: true,
+    items: [outside("x", 330000, "sent"), outside("y", 320000, "matched"), outside("z", 307000, "archived")] }); });
+  expect(screen.getByText("External · Awaiting reply")).toBeTruthy();
+  expect(screen.getByText("External · Confirmed")).toBeTruthy();
+  expect(screen.getByTestId("add-external-cover")).toBeTruthy();
+  // One list by amount; only a confirmed external cover can be the highest.
+  const ids = screen.getAllByTestId(desk ? /^(covers|external)-row-/ : /^(cover-[ab]|external-cover-[xyz])$/).map(r => r.props.testID.slice(-1));
+  expect(ids).toEqual(["x", "y", "a", "z", "b"]);
+  if (desk) {
+    expect(screen.getByTestId("received-cover-count")).toHaveTextContent("5");
+    expect(screen.getByTestId("highest-cover")).toHaveTextContent("R 320 000");
+  } else {
+    expect(screen.getByText("5 covers received")).toBeTruthy();
+    expect(screen.getByTestId("external-cover-y").props.accessibilityHint).toBe("Highest cover");
+  }
+});
+
 describe("Covers received on phones", () => {
   beforeEach(() => { mockDesk = false; });
 
@@ -115,12 +138,13 @@ describe("Covers received on phones", () => {
     expect(prices.getAllByTestId("figure-tu-mark")).toHaveLength(2);  // TransUnion figures carry its round mark (owner, 16 Dec 2026)
     // Condition, Mileage, Fuel and Transmission under the title, in place of the plate (owner, 16 Dec 2026)
     expect(screen.getByTestId("vehicle-facts")).toHaveTextContent(/^ConditionGoodMileage128 400 kmFuelDieselTransmissionAutomatic$/);
-    // TransUnion trade and retail straight under the four facts, above the covers figures (owner, 18 Dec 2026, #1339)
+    // TransUnion trade and retail in the block just above the covers, under Highest cover and My offer (owner, 23 Dec 2026)
     const tree = JSON.stringify(rendered.toJSON());
     const at = (needle: string) => tree.indexOf(needle);
     expect(at("vehicle-facts")).toBeGreaterThan(-1);
     expect(at("vehicle-facts")).toBeLessThan(at("covers-reference-figures"));
-    expect(at("covers-reference-figures")).toBeLessThan(at("Highest cover"));
+    expect(at("covers-reference-figures")).toBeGreaterThan(at("My offer"));
+    expect(at("covers-reference-figures")).toBeLessThan(at("No covers received"));
     expect(screen.queryByText("CA 123 456")).toBeNull();
     expect(screen.getAllByText("TA-000014")).toHaveLength(1); // in the header only, not again under the photo (#1241)
     expect(screen.queryByText(/128 400 km ·/)).toBeNull(); // mileage and condition only in the facts, not the line above (#1242)

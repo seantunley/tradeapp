@@ -494,7 +494,7 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 
 `POST /api/vehicle-page` is a dealer-only read. Deploy the [route](../../backend/routes/submissions.py) before the new app. Keep the existing GET contracts below for older clients. The [body](../../backend/core/vehicle_page.py) takes `history` (default false), literal `q` (up to 160 characters), inclusive `start`, exclusive `end`, `outcome`, `sort`, `direction` (1 or −1), a nonnegative `offset` and `export`. Normal pages return up to 40 submissions, `limit`, `offset`, `next_offset`, `facets`, `total` and `change_version`. History export pages return up to 500 rows with only CSV inputs and IDs. Invalid sort, outcome, length or offset returns 422. The optional thumbnail header applies only to display rows.
 
-`pictures: false` leaves the photo out of each row (#1459, in review). The row then says `thumbnail_pending: true` with `front_photo` null. `GET /api/submissions/photos?ids=...` takes 1 to 12 repeated `ids` and answers `submissions`, each with `id` and `thumbnail`. It is for dealer accounts and uses the same dealership scope as the lists. A photo is image data or an https link to a host in `IMAGE_URL_HOSTS`, else null. A row's `thumbnail_rev`, when it has one, changes when its photo was made again. An ID outside that scope is left out of the answer, the same as one that does not exist. It accepts the `thumbs=v1` image keys. `pictures` defaults to true, so an installed app from before this change still receives photos in the rows. A new app that reaches an older server draws the photos that server sends.
+`pictures: false` normally omits each photo (#1459). For the first unsearched In Progress page, `inline_small_page: true` allows up to two rows to include their small `front_photo` values (#1474, in review). History, exports, later pages and lists with more than two results keep their existing behaviour. The API checks dealer membership again and filters links with `listed_photo`. Individual photos above 65,536 characters stay deferred. A deferred row says `thumbnail_pending: true` with `front_photo` null. `GET /api/submissions/photos?ids=...` takes 1 to 12 repeated `ids` and answers `submissions`, each with `id` and `thumbnail`. It is for dealer accounts and uses the same dealership scope as the lists. A photo is image data or an https link to a host in `IMAGE_URL_HOSTS`, else null. A row's `thumbnail_rev`, when it has one, changes when its photo was made again. An ID outside that scope is left out of the answer, the same as one that does not exist. It accepts the `thumbs=v1` image keys. `pictures` defaults to true, so an installed app from before this change still receives photos in the rows. A new app that reaches an older server draws the photos that server sends.
 
 ### Paged worklists (#586)
 
@@ -922,11 +922,13 @@ The optional `totals=1` flag on the plain owner dashboard returns `totals` and a
 the 40 newest open vehicles plus up to 25 each for largest gaps, longest waits and imminent
 deadlines. IDs are deduplicated and checked again against the caller's scope. The counters
 cover all eligible vehicles. The fields are `mine`, `calls`, `hasCover`, `needsCover`,
-`mineDue`, `waiting`, `oldest` (milliseconds), `gaps` and `gapTotal` (rand). More than 20,000
+`mineDue`, `waiting`, `oldest` (milliseconds), `gaps`, `gapTotal` (rand), `open` (still open for
+covers) and `listed` (in progress plus cars with an outcome that are not archived yet). More than 20,000
 candidate records or uncertain offer totals restore the ordinary bounded contract.
 
 With `totals=1` the plain Waiting dashboard returns `available`, `viewed`, `unseen`,
-`queueDue` and `today` (SAST) under `totals`. Its query uses the same eligible stock for
+`queueDue`, `today` (SAST) and `platform` under `totals`. `platform` counts every car open for
+cover, the caller's own included. It is a number only, held in memory for 60 seconds for all callers. Its query uses the same eligible stock for
 the counts and ordered keys. Views are limited to this user and visible dealerships.
 In either response `truncated` describes the rows. Missing or null totals mean that only
 the rows can be used. An unsuccessful membership recheck discards the aggregate.
@@ -1263,6 +1265,8 @@ The manager directory uses GET and POST on /api/external-dealers and versioned P
 The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
 
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
+
+GET and POST on /api/submissions/{sub_id}/external-covers list and add the outside dealers' covers on a car whose deal is open (#1478). POST on /api/submissions/{sub_id}/external-covers/{cover_id} changes the amount, sends the request or removes the cover, and requires the current revision; a new amount or request also requires the dealer's current contact_version. Only managers of the car's dealership reach them; other callers never learn that a cover exists. The guest page's verify step adds the amount and who recorded it for a cover, and its answer step accepts the reason `price`.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 

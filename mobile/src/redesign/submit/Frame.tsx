@@ -59,11 +59,11 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
   const taken = PHOTO_ORDER.filter((p) => vm.photos[p.key]).length;
   const rows: [string, string][] = [
     ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : "—"],
+    ["Photos", `${taken} / 6`],
+    ["Panels marked", vm.unseen ? "Unseen" : String(vm.markedPanels.length)],
+    ["Recon est.", vm.reconTotal ? rand(vm.reconTotal) : "—"],
     ["Service", vm.unseen ? "Unseen" : SERVICE.find(([v]) => v === vm.serviceHistory)?.[2] ?? "—"],
     ["Overall", vm.unseen ? "Unseen" : vm.overallCondition ?? "—"],
-    ["Panels marked", vm.unseen ? "Unseen" : String(vm.markedPanels.length)],
-    ["Photos", `${taken} / 6`],
-    ["Recon est.", vm.reconTotal ? rand(vm.reconTotal) : "—"],
   ];
   return (
     <View style={s.summary} testID="submit-summary">
@@ -83,7 +83,7 @@ export function Summary({ vm }: { vm: SubmitVehicleVM }) {
 const yesNo = (b: boolean | null | undefined) => (b ? "Yes" : "No");
 const plan = (v: string | null | undefined) => (v === "active" ? "Active" : v === "expired" ? "Expired" : "");
 
-/** On the phone, recon and availability are already visible on the same screen. */
+/** On the phone, condition and the days open for covers are already visible on the same screen. */
 export function PhoneReview({ vm, edit }: { vm: SubmitVehicleVM; edit: (n: Step) => void }) {
   const plate = vm.manualLicenseNumber?.trim().toUpperCase() || vm.licenseDiskInfo?.licenseNumber || vm.licenseDiskInfo?.licenceNo;
   const vehicle = [vm.yearRegistered, vm.make, vm.model, vm.derivative].filter(Boolean).join(" ");
@@ -94,17 +94,15 @@ export function PhoneReview({ vm, edit }: { vm: SubmitVehicleVM; edit: (n: Step)
       [plate || "Registration missing", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : "Mileage missing"].join(" · "),
       vinUnknown(vm.vin) ? "VIN not entered" : `VIN ${typedVin(vm.vin)}`,
     ]],
+    [2, "Photos", [`${count} of ${PHOTO_ORDER.length} photos`]],
   ];
-  const condition = [`${vm.unseen ? "Inspection pending" : vm.overallCondition || "Not rated"} · ${count} of ${PHOTO_ORDER.length} photos`];
   if (!vm.unseen) {
-    sections.push([2, "Service history", [SERVICE.find(([key]) => key === vm.serviceHistory)?.[1] ?? "Not selected"]]);
-    const score = (n: number | null) => pillOf(n) ?? "—";
-    condition.push(
-      `Cosmetic ${score(vm.cosmeticRating)} · Interior ${score(vm.interiorRating)}`,
-      `Mechanical ${score(vm.mechanicalRating)} · General ${score(vm.historyRating)}`,
+    const marked = vm.markedPanels?.length ?? 0;
+    sections.push(
+      [3, "Recon", [`${marked} ${marked === 1 ? "part" : "parts"} marked · ${vm.reconTotal ? rand(vm.reconTotal) : "No costs"}`]],
+      [4, "Service history", [SERVICE.find(([key]) => key === vm.serviceHistory)?.[1] ?? "Not selected"]],
     );
   }
-  sections.push([3, "Condition & photos", condition]);
   return (
     <View style={{ marginTop: 24 }} testID="phone-review">
       <Text accessibilityRole="header" style={[heading(600), { fontSize: 22, color: C.white }]}>Check before submitting</Text>
@@ -135,26 +133,24 @@ export function Review({ vm, province, go, next }: { vm: SubmitVehicleVM; provin
       ["Mileage", digits(vm.mileage) ? km(Number(digits(vm.mileage))) : ""], ["Body type", vm.bodyType ?? ""], ["Province", province ?? ""],
       ["Seen", vm.unseen ? "Inspection pending" : "Seen"],
     ]],
-    [2, "Service history & plans", vm.unseen ? [["Service history", "Not needed: unseen"]] : [
+    [2, "Photos", [["Photos", `${photos} of 6`]]],
+    [3, "Recon", vm.unseen ? [["Recon estimate", "Not needed: unseen"]] : [
+      ["Damage and repairs", panelsText({ marked_panels: vm.markedPanels })],
+      ...panelCosts(vm.markedPanels).map(item => [item.name, rand(item.amount)] as [string, string]),
+      ...lines.map((r) => [`${r.category ?? "Other"} · ${r.area || "—"}`, rand(Number(digits(r.amount)) || 0)] as [string, string]),
+      ["Recon estimate", rand(vm.reconTotal)],
+    ]],
+    [4, "Service history & plans", vm.unseen ? [["Service history", "Not needed: unseen"]] : [
       ["Service history", SERVICE.find(([v]) => v === vm.serviceHistory)?.[1] ?? ""],
       ["Last service", [monthYear(vm.lastServiceDate), digits(vm.lastServiceMileage) ? km(Number(digits(vm.lastServiceMileage))) : ""].filter(Boolean).join(" · ")],
       ["Factory warranty", plan(vm.factoryWarrantyStatus)], ["Maintenance plan", plan(vm.maintenancePlanStatus)], ["Service plan", plan(vm.servicePlanStatus)],
     ]],
-    [3, "Condition & photos", [
-      ...(vm.unseen ? [] : [
-        ["Overall", vm.overallCondition ?? ""],
-        ["Cosmetic · interior", `${pill(vm.cosmeticRating)} · ${pill(vm.interiorRating)}`],
-        ["Mechanical · general", `${pill(vm.mechanicalRating)} · ${pill(vm.historyRating)}`],
-        ["Vehicle condition", panelsText({ marked_panels: vm.markedPanels })],
-        ["Paint work · accident", `${vm.paintEvidence ? `Yes${vm.paintQuality ? ` (${vm.paintQuality.toLowerCase()})` : ""}` : "No"} · ${yesNo(vm.accidentDamage)}`],
-        ...(vm.accidentDamage ? [["Type of damage", vm.accidentTypes.join(", ")]] : []),
-      ] as [string, string][]),
-      ["Photos", `${photos} of 6`],
-    ]],
-    [4, "Recon", vm.unseen ? [["Recon estimate", "Not needed: unseen"]] : [
-      ...panelCosts(vm.markedPanels).map(item => [item.name, rand(item.amount)] as [string, string]),
-      ...lines.map((r) => [`${r.category ?? "Other"} · ${r.area || "—"}`, rand(Number(digits(r.amount)) || 0)] as [string, string]),
-      ["Recon estimate", rand(vm.reconTotal)],
+    [5, "Condition", vm.unseen ? [["Overall", "Not needed: unseen"]] : [
+      ["Overall", vm.overallCondition ?? ""],
+      ["Cosmetic · interior", `${pill(vm.cosmeticRating)} · ${pill(vm.interiorRating)}`],
+      ["Mechanical · general", `${pill(vm.mechanicalRating)} · ${pill(vm.historyRating)}`],
+      ["Paint work · accident", `${vm.paintEvidence ? `Yes${vm.paintQuality ? ` (${vm.paintQuality.toLowerCase()})` : ""}` : "No"} · ${yesNo(vm.accidentDamage)}`],
+      ...(vm.accidentDamage ? [["Type of damage", vm.accidentTypes.join(", ")] as [string, string]] : []),
     ]],
   ];
   return (

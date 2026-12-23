@@ -1,9 +1,10 @@
 /** Dealer history. Request one page in the chosen SAST period. Covers given is paged separately. */
 import { sastDate, sastMonthStart } from "@/src/utils/sast";
-import { useRef, useMemo, useState } from "react";
+import { useCallback, useRef, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
@@ -39,7 +40,15 @@ export function useHistory() {
   const [tf, setTf] = useState<Timeframe>("this");
   const [chip, setChip] = useState<Chip>("All");
   const [sort, setSort] = useState<TableSort>();
-  const [tab, setTab] = useState<"mine" | "given">("mine");
+  // Home's My Covers tile opens Covers given (?tab=given). The link is used once, so a later tab choice stays.
+  const router = useRouter();
+  const given = useLocalSearchParams<{ tab?: string }>().tab === "given";
+  const [tab, setTab] = useState<"mine" | "given">(given ? "given" : "mine");
+  useFocusEffect(useCallback(() => {
+    if (!given) return;
+    setTab("given");
+    router.setParams({ tab: undefined });
+  }, [given, router]));
   const clock = useNow();
   const now = useMemo(() => new Date(clock), [clock]);
   const span = range(tf, now).span;

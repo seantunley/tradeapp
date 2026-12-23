@@ -1,4 +1,8 @@
-"""Outside sales (#991). The submission remains authoritative. No guest credentials or contacts on it."""
+"""Outside sales (#991). The submission remains authoritative. No guest credentials or contacts on it.
+
+The same collection also holds external covers (#1478): what an outside dealer agreed to pay for a car whose deal is
+still open. Such a row has `kind: "cover"`, its own id and the car in `submission_id`; a sale's row has the car's id and
+neither field. Both use one request: the emailed link, the SMS code and a single reply."""
 from __future__ import annotations
 
 import hashlib
@@ -22,6 +26,10 @@ COLLECTIONS = ("outside_contacts", "outside_sales", "outside_limits", "outside_b
                "submissions", "dealerships", "users", "notify_outbox")
 FIELDS = car_fields(*TITLE, "vin", "deal.done", "deal.sold", "deal.buyer.kind", "deal.sale_price_zar",
                     "deal.sold_at", "deal.purchased_at", "deal.updated_at", "deleted_at", "archived_at")
+# What a cover's request is checked against: the car, and that its deal is still open (core.deals.deal_open).
+COVER_FIELDS = car_fields(*TITLE, "vin", "status", "retracted", "resubmit_in_progress", "created_at", "submitted_at",
+                          "priced_at", "declined_at", "cover_relisted_at", "feed_days", "cover_revision", "deal.done",
+                          "deal.sold", "deal.buyer.kind", "deleted_at", "archived_at")
 CHANNEL = "outside_purchase"
 logger = logging.getLogger(__name__)
 REASONS = ("Better price", "Existing relationship", "No suitable cover", "Faster transaction",
@@ -100,6 +108,11 @@ async def send(channel, to, text, *, subject="", html_body=None, ref="", use=Non
     return "accepted"
 
 
+def person_name(user):
+    info = user.get("dealer_info") or {}
+    return " ".join(f"{info.get('first_name') or ''} {info.get('last_name') or ''}".split())[:80]
+
+
 def digest(purpose, value):
     return hmac.new(key(), (purpose + ":" + value).encode(), hashlib.sha256).hexdigest()
 
@@ -146,6 +159,28 @@ def binding(sub, deal):
     return hashlib.sha256(json.dumps(fields, default=str).encode()).hexdigest()
 
 
+def is_cover(row):
+    return row.get("kind") == "cover"
+
+
+def car_id(row):
+    """The car a sale or an external cover belongs to."""
+    return row["submission_id"] if is_cover(row) else row["id"]
+
+
+def cover_open(sub):
+    """External covers are added, changed and confirmed only while the car's deal is open."""
+    from core.deals import deal_open
+    return bool(sub) and not sub.get("deleted_at") and not sub.get("archived_at") and deal_open(sub)
+
+
+def cover_binding(sub, amount):
+    # cover_revision moves with every change that cancels TradeAPP covers (#873): a reply never outlives the car it was for.
+    fields = [sub.get(k) for k in ("id", "dealership_id", "vin", "year", "make_name", "model_name")]
+    fields += [sub.get("cover_revision") or 0, amount]
+    return hashlib.sha256(json.dumps(fields, default=str).encode()).hexdigest()
+
+
 def state(row):
     if row and row["state"] == "pending" and row["expires"] <= now().isoformat():
         return "expired"
@@ -184,7 +219,7 @@ async def blocked(person):
 
 async def issue(row, user):
     if not await ready():
-        raise HTTPException(503, "Confirmation is unavailable. Save the sale without sending.")
+        raise HTTPException(503, "Confirmation is unavailable. Save without sending.")
     person = read(row, "buyer_enc")
     own_phone = re.sub(r"\D", "", str((user.get("dealer_info") or {}).get("phone") or ""))[-9:]
     if (await blocked(person) or person["email"].casefold() == (user.get("email") or "").casefold()
@@ -201,12 +236,16 @@ async def issue(row, user):
 
 async def current(row):
     """Check against the live record even on edits made through older or administrative paths."""
-    sub = await db.submissions.find_one({"id": row["id"], "dealership_id": row["tenant"]}, FIELDS)
+    sub = await db.submissions.find_one({"id": car_id(row), "dealership_id": row["tenant"]},
+                                        COVER_FIELDS if is_cover(row) else FIELDS)
     dealer = await db.dealerships.find_one({"id": row["tenant"]},
         {"name": 1, "active": 1, "archived_at": 1, "deleted_at": 1})
     if not sub or sub.get("deleted_at") or sub.get("archived_at") or not tenancy.live(dealer):
         return None
-    if binding(sub, sub.get("deal") or {}) != row["binding"]:
+    if is_cover(row):
+        if not cover_open(sub) or cover_binding(sub, row["amount"]) != row["binding"]:
+            return None
+    elif binding(sub, sub.get("deal") or {}) != row["binding"]:
         return None
     contact = await db.outside_contacts.find_one({"tenant": row["tenant"], "id": row["contact_id"],
         "version": row["contact_version"], "active": True}, {"id": 1})
@@ -222,6 +261,16 @@ def history(old, user):
     previous = {k: old.get(k) for k in ("amount", "contact_id", "contact_version", "sale_reason", "actor",
                                          "state", "reason", "issued", "answered", "declaration", "sold_at")}
     return [*old.get("history", []), dict(previous, changed_by=user["id"], changed_at=now().isoformat())]
+
+
+async def end_cover_requests(sub_id, user_id):
+    """An outcome ends the car's open cover requests for good: reopening the deal never revives a link or a verified
+    session. The caller holds the car's cover lock and transaction. A reply already given stays."""
+    rows = await db.outside_sales.find({"submission_id": sub_id, "kind": "cover", "active": True, "state": "pending"}).to_list(None)
+    for row in rows:
+        await db.outside_sales.update_one({"_id": row["id"]}, {"$set": {
+            "state": "withdrawn", "delivery": "stopped", "access": {}, "opened_at": None, "verified_at": None,
+            "revision": secrets.token_hex(16), "history": history(row, {"id": user_id})}})
 
 
 async def sync(sub, prev, deal, payload, user):
@@ -312,6 +361,11 @@ async def record_conversion(application):
         await db.outside_sales.update_one(query, {"$set": {"converted_at": now().isoformat()}})
 
 
+def asked_by(row, seller):
+    """Who the outside dealer is told recorded their cover: "Sean Nel at Bayview Motors"."""
+    return f"{row['actor_name']} at {seller}" if row.get("actor_name") else seller
+
+
 def invite_token(row):
     # Deterministic MAC for safe provider retries. The random request ID alone cannot grant access.
     return row["request_id"] + "." + digest("invite", row["request_id"] + row["revision"])
@@ -346,7 +400,15 @@ async def deliver(sub_id, payload):
                "you can report it and stop future requests on the review page. Never share a security code.")
     footer = "TradeApp uses your response to record the sale and for aggregate reporting."
     button = ("Review purchase", link)
-    body = layout.wrap(heading="Please confirm a vehicle purchase", category="Sales",
+    title, category = "Please confirm a vehicle purchase", "Sales"
+    if is_cover(row):
+        details = (f"{asked_by(row, seller)} says you have agreed to cover a vehicle. Please check the vehicle and the "
+                   "amount, and confirm that you will cover it. You don’t need an account and no payment is required."
+                   "\n\nReview the request within 48 hours. If you weren’t expecting it, "
+                   "you can report it and stop future requests on the review page. Never share a security code.")
+        footer = "TradeApp uses your response to record the cover and for aggregate reporting."
+        button, title, category = ("Review cover", link), "Please confirm your cover", "Covers"
+    body = layout.wrap(heading=title, category=category,
                        body_html=layout.paragraphs(details), button=button, footer=footer, fallback=False)
     text = layout.signed(details, button=button, footer=footer)
     use = await channels()  # one settings read for both channels; it raises before any claim if it fails
@@ -357,7 +419,7 @@ async def deliver(sub_id, payload):
     claim = await db.outside_sales.update_one({**query, "sending_at": None}, {"$set": {"sending_at": now().isoformat()}})
     if not claim.modified_count:
         return True  # another worker claimed it, or the request changed: that one decides
-    outcome = await send("email", to, text, subject="Please confirm a vehicle purchase", html_body=body,
+    outcome = await send("email", to, text, subject=title, html_body=body,
                          ref=request_id, use=use)
     # The dealer sees sent or failed; a send the provider may have taken counts as sent and is never repeated.
     delivery = {"retry": "retrying", "refused": "failed"}.get(outcome, "accepted")

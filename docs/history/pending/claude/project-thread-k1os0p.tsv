@@ -1,0 +1,7 @@
+docs/modules/outside-sales.md	| 2026-12-23 | {version} | External covers before the deal is done (#1478). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | The external cover routes. Only that section was checked (#1478). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | A confirmation request can run before the outcome. Only that section was checked (#1478). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | External covers in Covers received. Only that section was checked (#1478). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | What external covers need switched on. Only that section was checked (#1478). |
+docs/architecture/data-governance.md	| 2026-12-23 | {version} | External covers in outside_sales. Only that section was checked (#1478). |
+docs/architecture/database-collection-register.md	| 2026-12-23 | {version} | External cover rows in outside_sales. Only that paragraph was checked (#1478). |

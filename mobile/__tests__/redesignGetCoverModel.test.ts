@@ -33,12 +33,11 @@ describe("Enter it yourself and the one VIN rule (#456)", () => {
 });
 
 describe("steps", () => {
-  it("are four on the phone and five on the desktop, ending in Review & submit", () => {
+  it("run Vehicle, Photos, Recon, Service, Condition, with a separate review on the desktop", () => {
     expect(stepsFor(false)).toBe(STEPS);
     expect(stepsFor(true)).toBe(DSTEPS);
-    expect(DSTEPS).toHaveLength(5);
-    expect(DSTEPS[4]).toBe("Review & submit");
-    expect(STEPS[3]).toBe("Recon & submit");
+    expect(STEPS).toEqual(["Vehicle", "Photos", "Recon", "Service history & plans", "Condition & submit"]);
+    expect(DSTEPS).toEqual(["Vehicle", "Photos", "Recon", "Service history & plans", "Condition", "Review & submit"]);
   });
 });
 

@@ -693,7 +693,7 @@ The [dealer selector](../../backend/core/vehicle_page.py) counts records matchin
 
 ## Lists before their photos (#1459, in review)
 
-A dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
+On phones My Valuations keeps the filters in place while the first card loads. A short opening list can bring the small photos of one or two cars with it (#1474, in review). Otherwise a dealer sees the cars, their status and their figures first, and the photos follow for the rows on screen. Counts, search, sorting, paging and opening a car do not wait for a photo. If a photo request fails, the row stays usable with an empty frame and the photo is asked for again when the row comes back on screen.
 
 ## Read and display performance (#1444)
 
@@ -816,11 +816,13 @@ An ownership order needs the car's number plate. When the car has none and no re
 
 The seller can record a sale immediately, then request purchase confirmation separately. A response updates only the buyer evidence and deal log. It cannot change cover settlement, move a sale into another month or change the seller’s price. Selecting a different buyer replaces the request. Editing an address book contact invalidates pending requests without rerouting them.
 
+The same request can run before the outcome (#1478). A manager adds an external cover while the deal is open, and the outside dealer confirms the car and the amount. The reply updates only that cover: it settles nothing and closes no TradeAPP cover. A material vehicle change, a new amount, edited dealer details or a recorded outcome ends an open request, and reopening the deal doesn't revive it. Recording the outcome is still a separate step in which the manager may choose that dealer.
+
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
 ## Finishing an inspection with Ava (#1450)
 
-A dealer can enter findings manually or start Guided assistance or Note-Taker. Both voice modes explain recording before the microphone starts. Guided assistance ends with detailing and leaves photos to the ordinary photo step. Finishing once returns validated observations to the Condition form. A missing boot badge belongs on the boot with a description. An unlocated badge goes to Other exterior. Separate repairs keep their own explicit prices. The dealer can edit the form before submission. Neither voice mode places a cover or orders a report.
+A dealer can enter findings manually or start Guided assistance or Note-Taker. Both voice modes explain recording before the microphone starts. Guided assistance ends with detailing and leaves photos to the ordinary photo step. Finishing once returns validated observations to the panel marks and repair costs on the Recon step. The dealer answers the ratings on the Condition step. The steps run Vehicle, Photos, Recon, Service history, Condition, so the photos are normally taken before the inspection starts (#1476). Submitting checks every step again. A draft saved under the earlier order reopens at the same step number. A missing boot badge belongs on the boot with a description. An unlocated badge goes to Other exterior. Separate repairs keep their own explicit prices. The dealer can edit the form before submission. Neither voice mode places a cover or orders a report.
 
 A dealer can listen to a saved recording from the draft. Once the vehicle is submitted, playback belongs to the authorised vehicle view. The [private recording](../modules/inspection-recordings.md) is independent of the [observation workflow](../modules/inspection-assistance.md). A playable clip does not prove that every spoken observation reached the form.
 

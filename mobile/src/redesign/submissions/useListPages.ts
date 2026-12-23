@@ -30,8 +30,10 @@ export function useListPages({ outcome, sort, history = false, start, end }: Opt
   if (position.key !== key) setPosition({ ...position, key, offset });
   // A page button starts at the top. Resetting offset on a search must keep the focused phone input mounted.
   const move = (to: number) => setPosition({ key, offset: to, revision: position.revision + 1 });
-  // The rows come without photos, and each asks for its own once it is on screen (ListPhoto, #1459).
-  const body = JSON.stringify({ ...query, offset, pictures: false });
+  // On opening, let a short list bring the visible photos in the same response. Larger pages
+  // and older servers still defer them to ListPhoto. Never load a gallery on navigation.
+  const opening = !history && !offset && !settled && outcome === "progress";
+  const body = JSON.stringify({ ...query, offset, pictures: false, inline_small_page: opening || undefined });
   const load = useScopedLoad(async signal => {
     const page = await apiFetch(VEHICLE_PAGE, { method: "POST", body, signal, generation: authGeneration() });
     return { body, rows: page.submissions as Row[], total: page.total as number, limit: page.limit as number,

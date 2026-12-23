@@ -35,19 +35,30 @@ from core import notify_outbox
 from core.db import db
 from core.util import now_utc
 
-from billing import capture, config, items, notices, suspension
+from billing import capture, config, credits, items, notices, suspension
 
 COLL, PAYMENTS, PDFS = "billing_invoices", "billing_payments", "billing_invoice_pdfs"  # PDFS: {id, pdf}, read only to serve one
-# Everything read or written inside these transactions (the notices read the payer's client, dealerships and managers).
+# Everything read or written inside these transactions (the notices read the payer's client, dealerships and managers; a
+# paid credit invoice adds its credits, #1479).
 TABLES = (COLL, PAYMENTS, PDFS, suspension.COLL, capture.CHARGES, notify_outbox.COLL, "billing_state", "billing_clients",
-          "dealer_groups", "dealerships", "users")
+          "dealer_groups", "dealerships", "users", *credits.TABLES)
+# A credit invoice (#1479) carries `credit_request` and `credits`. It is never reminded of and never puts its payer on
+# hold: its credits are only added once it is paid, so an unpaid one owes nothing that was received.
+NOT_CREDITS = {"credit_request": None}
 WAKE = {"fn": None}  # set by the dunning loop: Lago has something to be told
-LIST_FIELDS = {"_id": 0, "lines": 0, "lago_updated_at": 0, "lago_mark": 0, "lago_mark_until": 0}
+LIST_FIELDS = {"_id": 0, "lines": 0, "lago_updated_at": 0, "lago_mark": 0, "lago_mark_until": 0,
+               "paid_by": 0}
 
 
 def _wake() -> None:
     if WAKE["fn"]:
         WAKE["fn"]()
+
+
+async def lock(invoice_id: str) -> None:
+    """One change to an invoice at a time, until the transaction ends: a webhook, a recorded payment and a credit
+    request being linked to it (#1479) each see what the one before did, even before the invoice's row exists."""
+    await docstore.lock(f"billing-invoice:{invoice_id}")
 
 
 def _int(v) -> int:
@@ -100,8 +111,10 @@ async def apply(webhook_type: str, inv: dict) -> None:
     row = trim(inv)
     if not row["payer"].startswith(("grp-", "dlr-")) or row["lago_status"] not in ("finalized", "voided"):
         return
+    await lock(row["id"])
     old = await db[COLL].find_one({"id": row["id"]}, {"_id": 0, "lago_updated_at": 1, "state": 1, "paid_cents": 1, "check": 1,
-                                                      "period_from": 1, "period_to": 1, "lines": 1})
+                                                      "period_from": 1, "period_to": 1, "lines": 1, "credit_request": 1,
+                                                      "credits": 1})
     # A payload without billing_periods (payment status) leaves the invoice incomplete: no month-end check or PDF until
     # the period arrives, from invoice.created (Lago may deliver it later) or a fetch by the jobs loop (dunning.py).
     complete = "period_from" in row
@@ -125,8 +138,9 @@ async def apply(webhook_type: str, inv: dict) -> None:
         docstore.after_commit(_wake)
     await db[COLL].update_one({"id": row["id"]}, {"$set": sets}, upsert=True)
     if row["state"] == "paid" and (old or {}).get("state") != "paid":
-        await db[COLL].update_one({"id": row["id"], "paid_at": None}, {"$set": {"paid_at": now}})
-        inv_now = {**row, "paid_cents": (old or {}).get("paid_cents", 0)}
+        await db[COLL].update_one({"id": row["id"], "paid_at": None}, {"$set": {"paid_at": now, "paid_by": "lago"}})
+        inv_now = {**row, "paid_cents": (old or {}).get("paid_cents", 0),
+                   **{k: (old or {}).get(k) for k in ("credit_request", "credits")}}
         await _paid(inv_now, row["total_cents"] - inv_now["paid_cents"], "lago")
     if not old:
         await finalised(row)
@@ -152,7 +166,9 @@ async def finalised(inv: dict) -> None:
 
 async def _paid(inv: dict, paid_now: int, by: str) -> None:
     """An invoice has just been paid in full: the client and the owner are told, and the payer's hold for an unpaid
-    invoice is lifted unless another invoice of theirs is also past the hold date."""
+    invoice is lifted unless another invoice of theirs is also past the hold date. A credit invoice adds its credits
+    now, once (#1479)."""
+    await credits.purchased(inv, by)
     await notices.to_client("paid", inv["payer"], {**inv, "state": "paid", "_paid_now": paid_now}, f"{inv['id']}:full")
     await notices.to_owner("paid", f"{inv['id']}:full", f"Invoice {inv.get('number')} paid in full",
                            [f"{inv['payer']} paid invoice {inv.get('number')}: {notices.rands(inv.get('total_cents'))} in all."])
@@ -172,7 +188,7 @@ def hold_date(inv: dict) -> str | None:
 async def overdue_for_hold(payer: str, exclude: str | None = None, today: str | None = None) -> list[dict]:
     from billing.dunning import today_sast
     today = today or today_sast()
-    rows = await db[COLL].find({"payer": payer, "state": "open"}, {"_id": 0, "id": 1, "due_date": 1}).to_list(500)
+    rows = await db[COLL].find({"payer": payer, "state": "open", **NOT_CREDITS}, {"_id": 0, "id": 1, "due_date": 1}).to_list(500)
     return [r for r in rows if r["id"] != exclude and (hold_date(r) or "9999") <= today]
 
 
@@ -182,6 +198,7 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
     pid = "pay-" + hashlib.sha256(f"{invoice_id}|{amount_cents}|{paid_on}|{reference.lower()}".encode()).hexdigest()[:20]
     await docstore.prepare(db, TABLES)
     async with docstore.transaction(db):
+        await lock(invoice_id)
         inv = (await db[COLL].find_locked({"id": invoice_id}) or [None])[0]
         if not inv:
             raise HTTPException(404, "Invoice not found")
@@ -198,12 +215,12 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
         paid = int(inv.get("paid_cents") or 0) + amount_cents
         sets = {"paid_cents": paid}
         if paid >= inv["total_cents"]:
-            sets.update(state="paid", paid_at=now_utc(), lago_mark="pending")
+            sets.update(state="paid", paid_at=now_utc(), paid_by=by.get("id") or "admin", lago_mark="pending")
         await db[COLL].update_one({"id": invoice_id}, {"$set": sets})
         inv.update(sets)
         to = config.admin_email()
         if sets.get("state") == "paid":
-            await _paid(inv, amount_cents, by.get("id") or "admin")
+            await _paid(inv, amount_cents, sets["paid_by"])
             docstore.after_commit(_wake)
         else:
             await notices.to_client("paid", inv["payer"], {**inv, "_paid_now": amount_cents}, pid)
@@ -229,7 +246,8 @@ async def check_missed(inv: dict) -> dict:
                 billed[line["code"]] = billed.get(line["code"], 0) + float(line.get("units") or 0)
         for code in items.ITEMS:
             base = {"payer": inv["payer"], "item": code}
-            mine = {**base, "at": span, "status": {"$ne": "rejected"}, "late": None}
+            # A charge paid with credits never went to Lago, so the invoice doesn't carry it (#1479).
+            mine = {**base, "at": span, "status": {"$nin": ["rejected", capture.PAID_WITH_CREDITS]}, "late": None}
             own = await db[capture.CHARGES].count_documents(mine)
             carried = await db[capture.CHARGES].count_documents({**base, "late.at": span})
             short = own + carried - int(round(billed.get(code, 0)))

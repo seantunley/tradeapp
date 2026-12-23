@@ -248,6 +248,10 @@ ranking has a 50,000 request limit and a 120 second process cache.
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
 
+The Give Cover tile's count of open cars is kept in the API process for 60 seconds
+(`PLATFORM_OPEN_SECONDS` in [cover.py](../../backend/routes/cover.py)). It is a code constant with
+no environment setting (#1476).
+
 The Deals done window is fixed at 30 SAST calendar days in the service and
 [dashboard model](../../mobile/src/redesign/home/dashboardModel.ts). It runs independently of
 the cover feed duration. Earlier deals share the candidate limit above. If the service returns
