@@ -440,6 +440,14 @@ async def _read_window(ids, fields, preview, reads, detailed, counts, read=None)
     return _project_cars(car_rows, set(ids), fields, preview), results, dealers, standing
 
 
+def _swipe_stands(declined_at, offer: Optional[dict]) -> bool:
+    """Does the agent's swipe still hide the car? Until they cover it: a swipe older than their cover's price is spent,
+    so the car comes back when the owner declines that cover or a condition change cancels it. The feed query
+    (core/cover_browse) has the same rule."""
+    covered_at = (offer or {}).get("updated_at") or (offer or {}).get("created_at")
+    return not covered_at or str(declined_at or "") > str(covered_at)
+
+
 def _visible_members(ids, cars, results, scope, tab):
     placed, skipped = results["cover_offers"], results["cover_declines"]
     offers = {c["submission_id"]: c for c in placed[:len(ids)]}
@@ -455,13 +463,11 @@ def _visible_members(ids, cars, results, scope, tab):
             group, extra = "given", {"my_cover": offer}
         elif not open_for_cover(car) or car.get("status") not in ("pending", "priced"):
             continue
-        elif sid in hidden:
-            if offer:
-                continue
+        elif offer and offer.get("status") not in ("declined", "cancelled"):
+            continue
+        elif sid in hidden and _swipe_stands(hidden[sid], offer):
             group, extra = "declined", {"declined_at": hidden[sid]}
         else:
-            if offer and offer.get("status") not in ("declined", "cancelled"):
-                continue
             group = "waiting"
             extra = {"my_cover": offer if offer and offer["status"] == "declined" else None}
             if offer:
@@ -619,9 +625,8 @@ async def list_declined_cover_submissions(
       - Filtered to only include submissions that are still live
         (status in {pending, priced}) — a decline on an archived sub is
         auto-hidden here because it can never be actioned again
-      - Excluded when the agent has since covered them (shouldn't happen
-        because the list endpoint auto-clears the decline, but we belt-
-        and-braces filter here too)
+      - Excluded when the agent has since covered them: that spends the
+        swipe (_swipe_stands)
     """
     version = await live_changes.read_version(current)
     if window:
@@ -649,15 +654,14 @@ async def list_declined_cover_submissions(
         _LIST_FIELDS,
     ).to_list(2000)
     subs = [s for s in subs if open_for_cover(s)]
-    # Exclude subs the agent has now covered (edge case — the auto-clear
-    # in list_cover_submissions would normally have already removed the
-    # decline record).
-    my_covers = await db.cover_offers.find(
+    # Exclude cars the agent covered after the swipe. A cover the owner declined, or a change cancelled, doesn't
+    # take a later swipe away.
+    my_covers = {c["submission_id"]: c for c in await db.cover_offers.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": [s["id"] for s in subs]}},
-        {"_id": 0, "submission_id": 1},
-    ).to_list(2000) if subs else []
-    covered_ids = {c["submission_id"] for c in my_covers}
-    subs = [s for s in subs if s["id"] not in covered_ids]
+        {"_id": 0, "submission_id": 1, "status": 1, "created_at": 1, "updated_at": 1},
+    ).to_list(2000)} if subs else {}
+    subs = [s for s in subs if _swipe_stands(declined_at_by_id.get(s["id"]), offer := my_covers.get(s["id"]))
+            and (not offer or offer.get("status") in ("declined", "cancelled"))]
     cards = await _list_cards(subs)
 
     # Attach thumbnails + decline timestamps, and preserve the
@@ -843,8 +847,8 @@ async def _available_cover_submissions(visit: bool, current: dict):
     """Rules: status in {pending, priced}, not a draft, and NOT owned by
     this agent's dealership (they can't cover their own stock). Any
     submissions this agent has explicitly declined (via swipe-to-decline)
-    are also hidden — unless they've placed a cover on it since (in
-    which case the decline is auto-cleared server-side).
+    are also hidden — unless they've placed a cover on it since
+    (placing one clears the decline).
     """
     return await cover_queue(current, visit=visit)
 
@@ -897,14 +901,13 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
     # This agent's declines and covers on these cars only, so no separate cap can hide one.
     declined_docs = await db.cover_declines.find(
         {"agent_user_id": current["id"], "submission_id": {"$in": ids}},
-        {"_id": 0, "submission_id": 1},
+        {"_id": 0, "submission_id": 1, "declined_at": 1},
     ).to_list(len(ids)) if ids else []
-    declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")}
     # Attach my own cover for each (if any) — so the UI can flip the
     # button to "Cover placed · R<amount>".
     offer_fields = {"_id": 0, "submission_id": 1, "price_zar": 1, "created_at": 1, "updated_at": 1, "status": 1}
     if queue_only:
-        offer_fields = {"_id": 0, "submission_id": 1, "status": 1}
+        offer_fields = {"_id": 0, "submission_id": 1, "status": 1, "created_at": 1, "updated_at": 1}
     if desk:
         offer_fields.update(agent_dealership_id=1, history=1, last_price_change=1, original_price_zar=1, declined_at=1)
     my_covers = await db.cover_offers.find(
@@ -912,6 +915,8 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
         offer_fields,
     ).to_list(len(ids)) if ids else []
     covers_by_sub = {c["submission_id"]: c for c in my_covers}
+    declined_ids = {d["submission_id"] for d in declined_docs if d.get("submission_id")
+                    and _swipe_stands(d.get("declined_at"), covers_by_sub.get(d["submission_id"]))}
     filtered: list = []
     redo: list = []  # cars whose owner declined this agent's cover: listed first, to give another price (#460)
     for s in subs:
@@ -931,15 +936,6 @@ async def cover_queue(current: dict, *, visit: bool = False, desk: bool = False,
         # sub, hide it from the "available to cover" list — it now
         # surfaces on the "Cover given" tab (see GET /cover/mine).
         if c:
-            if sid in declined_ids and not desk and not queue_only:
-                # Auto-clear a lingering decline for a now-covered sub.
-                try:
-                    await db.cover_declines.delete_one(
-                        {"agent_user_id": current["id"], "submission_id": sid}
-                    )
-                except Exception:
-                    logger.warning("list_cover_submissions: handled failure, continuing with: pass", exc_info=True)
-                    pass
             continue
         # If the agent has previously declined this sub (and has NOT
         # since covered it — that branch is handled above), keep it
@@ -984,8 +980,8 @@ async def decline_cover_submission(
     """Pricing agent swipes-to-decline a submission → it no longer
     appears in their `available to cover` list. This is a personal
     filter — the submission remains fully available to every other
-    pricing agent. Placing a cover later automatically clears the
-    decline (see list_cover_submissions above)."""
+    pricing agent. Placing a cover later clears the decline
+    (place_cover_offer)."""
     sub = await db.submissions.find_one({"id": sub_id}, {"_id": 0, "id": 1, "dealership_id": 1, "status": 1})
     if not sub:
         raise HTTPException(404, "Valuation not found")
@@ -1246,7 +1242,8 @@ async def place_cover_offer(
     # Placing or renewing a cover takes the car's cover lock (the same one as recording its outcome and declining a
     # cover), so a sale, a decline and a renewal never interleave (#231, #232, #442).
     from routes.submission_edits import cover_state_lock
-    await docstore.prepare(db, notifications.TABLES)  # the owner's email is queued with the cover (#1130 review)
+    # The owner's email is queued with the cover (#1130 review), and the agent's own swipe is cleared with it.
+    await docstore.prepare(db, (*notifications.TABLES, "cover_declines"))
     try:
         async with write_guard(current.get("dealership_id"), current):  # the right to act for it, checked again
             await docstore.lock(cover_state_lock(sub_id))
@@ -1258,6 +1255,8 @@ async def place_cover_offer(
             if payload.cover_revision != car.get("cover_revision", 0):
                 raise HTTPException(409, "Vehicle condition changed. Reopen this vehicle and check the details before covering it.")
             existing = await db.cover_offers.find_one({"submission_id": sub_id, "agent_user_id": current["id"]})
+            # They want the car after all: a swipe left behind would hide it once this cover is declined or cancelled.
+            await db.cover_declines.delete_one({"agent_user_id": current["id"], "submission_id": sub_id})
             # Stamp the version in the locked write order, even when requests waited for the lock.
             now_iso = now_utc()
             if existing:

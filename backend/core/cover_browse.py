@@ -281,7 +281,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     # Keep the indexable id expression intact on the sparse tabs. An old offer on a
     # closed deal is never eligible. Standing covers survive the feed deadline.
     waiting = "(hidden IS NULL AND NOT coalesce(placed,false))"
-    declined = "(hidden IS NOT NULL AND offered IS NULL)"
+    declined = "(hidden IS NOT NULL AND NOT coalesce(placed,false))"
     saved_filter = ""
     if tab == "saved":
         saved_filter = f"AND doc #>> '{{id}}' = ANY({w.arg(saved)}::text[])"
@@ -348,7 +348,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
     elif tab == "declined":
         decision_joins = ""
         eligible = """doc #>> '{id}' = ANY(ARRAY(SELECT hidden FROM skipped))
-                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE offered IS NOT NULL)"""
+                  AND doc->>'id' NOT IN (SELECT offered FROM mine WHERE placed AND offered IS NOT NULL)"""
         decisions = """NULL::text AS offered, doc->>'id' AS hidden, false AS standing, false AS declined_offer,
                        NULL::numeric AS offered_price, NULL::text AS given_at,
                        (SELECT jsonb_object_agg(hidden, skipped_at) FROM skipped WHERE hidden IS NOT NULL)
@@ -363,11 +363,15 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
                    bool_or(coalesce(doc->>'status','active') = 'active') AS standing,
                    bool_or(doc->>'status' = 'declined') AS declined_offer,
                    max({_number("doc->'price_zar'")}) AS offered_price,
-                   max(doc->>'created_at') AS given_at
+                   max(doc->>'created_at') AS given_at,
+                   max(coalesce(nullif(doc->>'updated_at',''), doc->>'created_at') COLLATE "C") AS covered_at
               FROM {db.cover_offers._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1
         ), skipped AS (
-            SELECT doc->>'submission_id' AS hidden, max(doc->>'declined_at') AS skipped_at
-              FROM {db.cover_declines._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1
+            -- A swipe counts until the agent covers the car after it (routes.cover._swipe_stands).
+            SELECT hidden, skipped_at FROM (
+                SELECT doc->>'submission_id' AS hidden, max(doc->>'declined_at' COLLATE "C") AS skipped_at
+                  FROM {db.cover_declines._tbl} WHERE doc @> {owner}::jsonb GROUP BY 1) swipes
+              LEFT JOIN mine ON offered = hidden WHERE covered_at IS NULL OR skipped_at > covered_at
         ), sellers AS (
             SELECT doc->>'id' AS dealer, max(doc->>'province') AS province FROM {db.dealerships._tbl}
             WHERE doc->>'province' = ANY({w.arg(list(cover_view.PROVINCES))}::text[]) GROUP BY 1
@@ -471,7 +475,7 @@ async def page(db, current, tab, start, size, scope, request, *, since, saved, r
               FROM live_cars WHERE {live} OFFSET 0
         ), eligible AS MATERIALIZED (
             SELECT sid, seq, make, province, yr, fresh, created, given_at, skipped_at, {membership_end} AS deadline,
-                   (offered IS NOT NULL AND NOT standing) AS redo, ({points}) AS score, ({bonus or '0'}) AS affinity,
+                   (offered IS NOT NULL AND NOT standing AND hidden IS NULL) AS redo, ({points}) AS score, ({bonus or '0'}) AS affinity,
                    ({filters}) AS matches, ({_sort(key)}) AS sort_value
             FROM labels {joins}
         ), matching AS NOT MATERIALIZED (
