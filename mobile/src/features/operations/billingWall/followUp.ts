@@ -33,7 +33,7 @@ export function followUp(page: string, d: Reading): FollowUp | null {
   if (page === "schedule" && (j.sync.health !== "healthy" || j.checks.health !== "healthy"))
     return plan("Current server · scheduled work",
       "Check the failed or unverified job below. Confirm it is scheduled and check whether a run is already active before intervening.",
-      "Look for a later successful run and check the affected queue or invoice. A restart resets job times.");
+      "Look for a later successful run and check the affected queue or invoice. A restart can reset job times.");
   if (page === "hooks" && j.webhook_ready && !d.hooks.available)
     return plan("Delivery history is unavailable",
       "Check the sender’s records and ask the billing owner to restore access to the delivery history. Leave queued updates in place.",

@@ -494,7 +494,7 @@ Give Cover also accepts this header on `GET /api/cover/submissions`, `GET /api/c
 
 `POST /api/vehicle-page` is a dealer-only read. Deploy the [route](../../backend/routes/submissions.py) before the new app. Keep the existing GET contracts below for older clients. The [body](../../backend/core/vehicle_page.py) takes `history` (default false), literal `q` (up to 160 characters), inclusive `start`, exclusive `end`, `outcome`, `sort`, `direction` (1 or −1), a nonnegative `offset` and `export`. Normal pages return up to 40 submissions, `limit`, `offset`, `next_offset`, `facets`, `total` and `change_version`. History export pages return up to 500 rows with only CSV inputs and IDs. Invalid sort, outcome, length or offset returns 422. The optional thumbnail header applies only to display rows.
 
-`pictures: false` leaves the photo out of each row (#1459, in review). The row then says `thumbnail_pending: true` with `front_photo` null. `GET /api/submissions/photos?ids=...` takes 1 to 12 repeated `ids` and answers `submissions`, each with `id` and `thumbnail`. It is for dealer accounts and uses the same dealership scope as the lists. A photo is image data or an https link to a host in `IMAGE_URL_HOSTS`, else null. A row's `thumbnail_rev`, when it has one, changes when its photo was made again. An ID outside that scope is left out of the answer, the same as one that does not exist. It accepts the `thumbs=v1` image keys. `pictures` defaults to true, so an installed app from before this change still receives photos in the rows. A new app that reaches an older server draws the photos that server sends.
+`pictures: false` normally omits each photo (#1459). For the first unsearched In Progress page, `inline_small_page: true` allows up to two rows to include their small `front_photo` values (#1474, in review). History, exports, later pages and lists with more than two results keep their existing behaviour. The API checks dealer membership again and filters links with `listed_photo`. Individual photos above 65,536 characters stay deferred. A deferred row says `thumbnail_pending: true` with `front_photo` null. `GET /api/submissions/photos?ids=...` takes 1 to 12 repeated `ids` and answers `submissions`, each with `id` and `thumbnail`. It is for dealer accounts and uses the same dealership scope as the lists. A photo is image data or an https link to a host in `IMAGE_URL_HOSTS`, else null. A row's `thumbnail_rev`, when it has one, changes when its photo was made again. An ID outside that scope is left out of the answer, the same as one that does not exist. It accepts the `thumbs=v1` image keys. `pictures` defaults to true, so an installed app from before this change still receives photos in the rows. A new app that reaches an older server draws the photos that server sends.
 
 ### Paged worklists (#586)
 
@@ -903,11 +903,13 @@ The optional `totals=1` flag on the plain owner dashboard returns `totals` and a
 the 40 newest open vehicles plus up to 25 each for largest gaps, longest waits and imminent
 deadlines. IDs are deduplicated and checked again against the caller's scope. The counters
 cover all eligible vehicles. The fields are `mine`, `calls`, `hasCover`, `needsCover`,
-`mineDue`, `waiting`, `oldest` (milliseconds), `gaps` and `gapTotal` (rand). More than 20,000
+`mineDue`, `waiting`, `oldest` (milliseconds), `gaps`, `gapTotal` (rand), `open` (still open for
+covers) and `listed` (in progress plus cars with an outcome that are not archived yet). More than 20,000
 candidate records or uncertain offer totals restore the ordinary bounded contract.
 
 With `totals=1` the plain Waiting dashboard returns `available`, `viewed`, `unseen`,
-`queueDue` and `today` (SAST) under `totals`. Its query uses the same eligible stock for
+`queueDue`, `today` (SAST) and `platform` under `totals`. `platform` counts every car open for
+cover, the caller's own included. It is a number only, held in memory for 60 seconds for all callers. Its query uses the same eligible stock for
 the counts and ordered keys. Views are limited to this user and visible dealerships.
 In either response `truncated` describes the rows. Missing or null totals mean that only
 the rows can be used. An unsuccessful membership recheck discards the aggregate.
@@ -1094,6 +1096,34 @@ GET /api/operations/ownership returns the current calendar, revision and queue m
 
 A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
 
+## Helpdesk staff accounts (#1472, in review)
+
+[Staff routes](../../backend/routes/helpdesk_staff.py) require an administrator with security operator permission. The helpdesk manager role alone cannot provision users. Every write requires an authenticator or passkey confirmation within ten minutes.
+
+| Request | Input and result |
+| --- | --- |
+| `GET /api/helpdesk/staff` | Returns `staff` ordered by email, up to 500 accounts including disabled users. Rows contain id, email, name, role, active, created_at and version. |
+| `POST /api/helpdesk/staff` | Requires first_name, last_name, email, password, role and reason. Creates one active support identity with version zero. An existing email yields 409. |
+| `PUT /api/helpdesk/staff/{user_id}` | Requires role, active, version and reason. Replaces access and ends existing sessions. A stale version yields 409. An unknown or non-support target yields 404. |
+
+Writes return `ok` and `id`. Only `helpdesk_agent` and `helpdesk_manager` are valid roles. Unrecognised fields and blank reasons fail validation. Reload the list before resubmitting after a conflict. [API tests](../../backend/tests_docstore/test_helpdesk_staff.py) use synthetic identities and disposable database schemas.
+
+## Verification recovery and monitoring (#1470)
+
+The existing `POST /api/client-errors` endpoint accepts a strict second payload. It requires exactly `kind` set to `verification`, a `surface` of `login`, `forgot_password`, `access_request` or `onboarding`, and an `event` of `load`, `widget`, `timeout`, `retry`, `manual`, `exhausted` or `recovered`. Unknown fields or values return 422. Admission limits return 429. A 202 response acknowledges a diagnostic counter only. A report cannot authorise a form, create a session or increment a server verification outcome.
+
+The administrator's `GET /api/operations/security/wall` includes `current.verification` on live local and full snapshots. It carries a start time and per-form counts. Replay and analytics-only responses omit this live reading.
+
+## NOC status and test alert (#1468)
+
+`GET /api/operations/panels` returns one entry for each NOC panel the caller may open: a tone (red, amber, green, unknown or off), a headline, the problems behind it and a few display figures. It requires an administrator, answers with `Cache-Control: private, no-store` and leaves Running costs out for anyone but its owner. A panel that can't be read is an `unknown` entry in a 200 response, so one failure never hides the others. The first read took about 110 ms on a local copy. Answers are shared for 15 seconds, and 591 bytes are sent.
+
+`POST /api/operations/panels/test-alert` sends one push and queues one email to the caller only. A second call within a minute returns 429. The limit is held per API process. The existing `GET /api/operations/status`, for on-call use during an outage, is unchanged. See [the module](../modules/noc-status.md).
+
+## Own year first in live listings (#1483)
+
+GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1209,7 +1239,7 @@ A new GET /api/changes always validates token expiry. On a single instance only 
 
 ## Private cost dashboard · #1169
 
-[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+[Running costs](../../backend/routes/running_costs.py) adds GET and PUT at `/api/operations/running-costs`. Both require the configured administrator with the security operator grant. A change submits the last revision with the complete preferences and requires recent strong authentication. A stale revision returns 409, an invalid payload returns 422 and unauthorised operators receive 403. Responses disable caching. The general Operations poll carries a visibility flag only. Since #1465 the answer adds `suppliers`: for each paid service the answered and unanswered calls this month, the owner's price and the amounts. `preferences.supplier_prices` holds rand per answered call for a fixed list of services; an unknown service returns 422. A save that leaves the field out keeps the stored prices, so a page opened before the release can't clear them. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 ## External dealer confirmations (#991)
 
@@ -1218,6 +1248,8 @@ The manager directory uses GET and POST on /api/external-dealers and versioned P
 The buyer directory and confirmation status require one dealership. A group manager viewing a vehicle under All dealerships sends its dealership in X-Dealership-Id for these two reads. The server checks current group membership. A failed SMS send returns 503 with the attempts left. A request during cooldown or after exhaustion returns 429.
 
 The `enabled` flag in the directory list and the confirmation status is true only when confirmation is configured and the email and SMS channels in Cockpit > Notifications can both send now; the email and the SMS code go through those providers.
+
+GET and POST on /api/submissions/{sub_id}/external-covers list and add the outside dealers' covers on a car whose deal is open (#1478). POST on /api/submissions/{sub_id}/external-covers/{cover_id} changes the amount, sends the request or removes the cover, and requires the current revision; a new amount or request also requires the dealer's current contact_version. Only managers of the car's dealership reach them; other callers never learn that a cover exists. The guest page's verify step adds the amount and who recorded it for a cover, and its answer step accepts the reason `price`.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 

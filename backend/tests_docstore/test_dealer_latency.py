@@ -77,12 +77,15 @@ def test_dealer_api_latency(monkeypatch):
         media = await photo_store.prepare({"photos": {"front": jpeg}})
         await photo_store.put("sub-b", media)
         digest = media["set"]["photos"]["slots"]["front"]["display"]["key"].split("/")[-1]
-        await market_snapshots.save(SITE, "Toyota", "Corolla", CAR, observation(time.time()))
+        # The tile reads the car's own year first (#1483): the search it keeps.
+        advert = observation(time.time())
+        advert["listings"][0]["variant"] = "Corolla 1.8 Prestige"  # an exact match, so one read answers the tile
+        await market_snapshots.save(SITE, "Toyota", "Corolla", CAR._replace(year_from=2020, year_to=2020), advert)
         agent = auth(tokens["a"])
         owner = auth(tokens["b"])
         paths = {
             "market": ("/api/live-listings?source=autotrader&make=Toyota&model=Corolla&year=2019&year_to=2021"
-                       "&fuel=Petrol&transmission=Manual&card=1&card_year=2020", agent),
+                       "&fuel=Petrol&transmission=Manual&derivative=1.8%20Prestige&card=1&card_year=2020", agent),
             "give_cover": ("/api/cover/submissions?worklist=1&personal=1&window=40", agent),
             "home": ("/api/dealer/home-analytics", owner),
             "trust": ("/api/cover/submissions/sub-b/trust-report.pdf", agent),

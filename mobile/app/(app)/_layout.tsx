@@ -4,6 +4,7 @@ import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { useThemeColors } from "@/src/theme/ThemeContext";
 import { useAuth } from "@/src/context/AuthContext";
+import { isHelpdesk } from "@/src/navigation/helpdesk";
 import { DealershipSwitcher, useActingDealership } from "@/src/features/groups/DealershipSwitcher";
 import { useChooseDealership } from "@/src/features/groups/useChooseDealership";
 import { AdminShell } from "@/src/features/admin-shell/AdminShell";
@@ -42,7 +43,7 @@ export default function AppLayout() {
 
   // A rejected or ended session can reach this render before the root redirects.
   // Keep all private screens and their data requests unmounted during that gap.
-  if (!user || loading || ((redesign || regional) && !fontsReady)) {
+  if (!user || loading || isHelpdesk(user.role) || ((redesign || regional) && !fontsReady)) {
     return <View style={[layoutStyles.loading, { backgroundColor: t.bg }]}><TradeAppLoading size="large" /></View>;
   }
 

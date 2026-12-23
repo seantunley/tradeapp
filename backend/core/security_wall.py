@@ -11,8 +11,9 @@ import secrets
 from datetime import datetime, timezone
 
 import docstore
-from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, security_worker, threat
+from core import audit_integrity, config, log_scans, ops_jobs, read_budget, security_edge, security_worker, threat, turnstile
 from docstore.query import string_key
+from query_indexes import DATE_SECOND
 
 _log = logging.getLogger(__name__)
 
@@ -77,14 +78,16 @@ def _query(db, source):
     if source == "threats":
         # Threat times are BSON datetime values (relaxed Extended JSON), unlike the audit's ISO strings.
         # Windows start on whole UTC seconds. Compare that prefix even if the milliseconds were omitted.
+        # query_indexes holds an index on exactly this expression (#1465).
+        second = DATE_SECOND
         return f"""SELECT doc->'at'->>'$date' AS at, doc->>'signal' AS code, doc->>'user_id' AS uid,
             doc->>'ip' AS ip, doc->>'action' AS action, doc->>'severity' AS severity,
             doc->>'closed_at' AS outcome_at, doc->>'id' AS id,
             left(doc->>'path', 80) AS path, doc->>'method' AS method, doc->>'kind' AS resource,
             doc->>'budget' AS budget, doc->>'dropped_total' AS dropped
             FROM {db[threat.EVENTS]._tbl}
-            WHERE left(doc->'at'->>'$date', 19) >= left($1, 19) AND left(doc->'at'->>'$date', 19) < left($2, 19)
-            ORDER BY left(doc->'at'->>'$date', 19) DESC, doc->'at'->>'$date' DESC, doc->>'id' DESC LIMIT $3"""
+            WHERE {second} >= left($1, 19) AND {second} < left($2, 19)
+            ORDER BY {second} DESC NULLS LAST, doc->'at'->>'$date' DESC, doc->>'id' DESC LIMIT $3"""
     return f"""SELECT doc->>'first_seen' AS at, doc->>'rule' AS code, doc->>'severity' AS severity,
         doc->>'status' AS status, doc->>'id' AS id, doc->>'last_seen' AS seen,
         coalesce(doc->'evidence'->>'user_id', doc->'evidence'->>'actor_id') AS uid,
@@ -259,7 +262,27 @@ async def _source(conn, db, name, start, end, replay, operator):
     return ("limited" if partial else "available"), result
 
 
-async def _local(db, start, end, replay, operator):
+async def _still_open(conn, db):
+    """Serious security findings nobody has acknowledged, however old. The wall lists only the last 15 minutes, so
+    without this an open critical finding dropped off it (#1465). Counts and one date, never a finding."""
+    async with conn.transaction(readonly=True):
+        await conn.execute("SET LOCAL statement_timeout = '1250ms'")
+        row = await conn.fetchrow(f"""SELECT count(*) FILTER (WHERE doc->>'severity' = 'critical') AS critical,
+            count(*) FILTER (WHERE doc->>'severity' = 'high') AS high, min(doc->>'first_seen') AS oldest
+            FROM {db[log_scans.FINDINGS]._tbl}
+            WHERE doc->>'status' = 'open' AND doc->>'category' = 'security'
+              AND doc->>'severity' IN ('critical', 'high')""")
+    return dict(row)
+
+
+async def open_findings(db):
+    """The same counts on their own, for the panels' status and its alerts (core/noc_status, #1468)."""
+    pool = await db[docstore.AUDIT_COLLECTION]._pool.get()
+    async with docstore._pooled(pool) as conn:
+        return await _still_open(conn, db)
+
+
+async def _local(db, start, end, replay, operator, still_open=None):
     result = []
     status = {"audit": "unavailable", "threats": "unavailable", "findings": "unavailable"}
     try:
@@ -274,6 +297,11 @@ async def _local(db, start, end, replay, operator):
                         # Never log query text, row content, handles or third-party exceptions.
                         _log.warning("Security wall source unavailable: %s", name)
                         continue
+                if still_open is not None:
+                    try:
+                        still_open.update(await _still_open(conn, db))
+                    except Exception:
+                        _log.warning("Security wall source unavailable: open findings")
     except Exception:
         _log.warning("Security wall local read interrupted")
     return status, sorted(result, key=lambda e: e["at"])
@@ -323,12 +351,13 @@ async def analytics():
 async def snapshot(db, replay: bool, operator: bool, *, local_only: bool = False):
     end = int(datetime.now(timezone.utc).timestamp())
     start = end - (86400 if replay else 900)
+    still_open = None if replay else {}
     if local_only:
-        sources, records = await _local(db, start, end, replay, operator)
+        sources, records = await _local(db, start, end, replay, operator, still_open)
         edge, worker = {"status": "loading"}, None
     else:
         (sources, records), edge, worker = await asyncio.gather(
-            _local(db, start, end, replay, operator), _edge(replay, end), _worker(replay, end))
+            _local(db, start, end, replay, operator, still_open), _edge(replay, end), _worker(replay, end))
     data = {"start": start, "end": end, "replay": replay, "sources": sources, "records": records, "edge": edge}
     if worker and not replay and edge["status"] == "not_configured":
         data["worker"] = worker
@@ -336,11 +365,13 @@ async def snapshot(db, replay: bool, operator: bool, *, local_only: bool = False
         verified = audit_integrity.STATE.get("last_verify") or {}
         status = verified.get("status") or ("ok" if verified.get("ok") else "unknown")
         data["current"] = {
+            "verification": turnstile.reading(end),
             "read_mode": read_budget.MODE,
             "mode": "enforce" if threat.mode() == "enforce" else "observe",
             "mfa_exception": config.MFA_TEST_OFF,
             "mfa_scope": len(config.MFA_TEST_OFF_EMAILS) if config.MFA_TEST_OFF else None,
             "scan": _scan_reading(),
+            "still_open": still_open or None,  # None: not read, never "nothing open"
             "missing_edge": security_edge.missing_inputs(),
             "scan_at": log_scans.COUNTS.get("last_pass_at"),
             "notice_failures": log_scans.COUNTS.get("notice_failures"),

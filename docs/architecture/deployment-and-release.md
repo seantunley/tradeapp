@@ -631,6 +631,16 @@ The CI serial phase runs both cover page reuse files after the parallel workers 
 
 After release, sum hits and divide by reads across completed `Cover page selections` log batches for the same build and period. Each loop reports every 100 eligible candidate selections. Partial batches are lost at restart. The count excludes transactions, unindexed reads and card hydration. Compare with response times under ordinary write traffic before deciding whether to keep reuse. No development hit rate is assumed.
 
+## Helpdesk release (#1472, in review)
+
+Verify the new helpdesk tables and time indexes through the owner job and restricted check on the reviewed shape. Deploy the notification worker and API together before publishing the support client. Provision a dedicated user through a security operator and verify enrolment and receipt of a synthetic alert. Check optional engineering issue access separately. Before rollback disable support accounts and finish pending helpdesk_email rows with a compatible worker. Leave evidence and schema in place. See the [helpdesk reference](../modules/helpdesk.md).
+
+## Releasing the NOC status page (#1468)
+
+Release the API before the web app. This adds no table, index, setting or secret, so there is no owner job. The first check after the release sends one alert for each panel that is already red. Tell the administrators to expect it. To confirm delivery, open the status page and use **Send me a test**.
+
+Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -723,6 +733,8 @@ Deploy with the owner ID unset, then set it consistently across replicas once th
 The API container includes routes/outside_guest.html alongside its Python router. Leave external invitations disabled until a dedicated HTTPS host routes the guest paths to the API with no PWA fallback. Verify sender configuration, secret provisioning and origin checks in an isolated test environment. Disabling dispatch leaves manager directory and record-only sales available.
 
 In development that host is its own Cloudflare Worker, [`tradeapp-outside-dev`](../../infrastructure/cloudflare/outside-guest/wrangler.toml). It serves only the guest page, its two fonts and its five steps, adds the shared origin secret (set with `wrangler secret put`, never committed), and caches nothing. It is deployed by hand with Wrangler; no CI job publishes it. CI runs its tests with the other Worker tests. Sending needs both email and SMS ready in Cockpit > Notifications, so it stays off until BulkSMS is set up.
+
+External covers (#1478) use the same switches, secrets and guest host, and need no table, index or owner job. While OUTSIDE_CONFIRMATION_ENABLED is off or email or SMS can't send, a manager can record a cover but not ask for its confirmation. The offer to apply for an account also needs OUTSIDE_REGISTRATION_ENABLED. Release the API before the app, because the vehicle page reads the new route.
 
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 

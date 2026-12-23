@@ -1,10 +1,14 @@
-/** Submit (03, prototype #5a): the four steps, the condition pills, the catalogue's order and the summary's wording. */
+/** Submit (03, prototype #5a): the steps, the condition pills, the catalogue's order and the summary's wording. */
 import type { User } from "@/src/context/AuthContext";
 
-/** The phone's four steps (app.js STEPS); the desktop splits the last into Recon and Review & submit (DSTEPS). */
-export const STEPS = ["Vehicle", "Service history & plans", "Condition & photos", "Recon & submit"] as const;
-export const DSTEPS = ["Vehicle", "Service history & plans", "Condition & photos", "Recon", "Review & submit"] as const;
-export type Step = 1 | 2 | 3 | 4 | 5;
+/** The owner's order (23 Dec 2026): photos and recon come before service, and condition is its own step. The phone
+ * reviews and submits on its last step; the desktop has a separate Review & submit. */
+export const STEPS = ["Vehicle", "Photos", "Recon", "Service history & plans", "Condition & submit"] as const;
+export const DSTEPS = ["Vehicle", "Photos", "Recon", "Service history & plans", "Condition", "Review & submit"] as const;
+/** The steps that hold the form (validateStep takes one of these). */
+export const FORM_STEPS = [1, 2, 3, 4, 5] as const;
+export type FormStep = (typeof FORM_STEPS)[number];
+export type Step = FormStep | 6;
 export const stepsFor = (desk: boolean): readonly string[] => (desk ? DSTEPS : STEPS);
 export const draftStep = (value: unknown): Step =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= DSTEPS.length ? value as Step : 1;

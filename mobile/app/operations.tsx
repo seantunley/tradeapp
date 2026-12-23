@@ -1,4 +1,4 @@
-import { Redirect, useIsFocused, useRouter } from "expo-router";
+import { Redirect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useNocLayout } from "@/src/features/admin-shell/nocLayout";
 import { useAuth } from "@/src/context/AuthContext";
 import { OperationsScreen } from "@/src/features/admin-shell/OperationsPanel";
@@ -18,5 +18,8 @@ export default function Operations() {
 function Console() {
   const router = useRouter();
   const ops = useOperationsData(true);
-  return <OperationsScreen ops={ops} onBackups={() => router.push("/backups" as never)} onBack={() => router.replace("/(app)")} />;
+  // From the NOC overview: straight to one panel (/operations?panel=billing), and back to where it was opened from.
+  const { panel } = useLocalSearchParams<{ panel?: string }>();
+  return <OperationsScreen ops={ops} panel={panel} onPanelClosed={() => (router.canGoBack() ? router.back() : router.replace("/status" as never))}
+    onBackups={() => router.push("/backups" as never)} onBack={() => router.replace("/(app)")} />;
 }

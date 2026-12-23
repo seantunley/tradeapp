@@ -1,9 +1,10 @@
 import React from "react";
-import { type CostBook, type Key, type Row, evidence, names, sum, fmt, usd, subtotal } from "./model";
+import { type CostBook, type Key, type Row, evidence, names, sum, fmt, sast, usd, subtotal } from "./model";
 export type Money = (v: number | null | undefined) => string;
 export type Pane =
   | Key
   | "ai"
+  | "suppliers"
   | "settings"
   | "missing"
   | "history"
@@ -77,15 +78,18 @@ function Provider({ r, money, open }: { r: Row; money: Money; open: Context["ope
         {evidence(r)}
         <small>
           {d.start ? d.start + " – " + d.end : r.at ? "Checked " + r.at.slice(0, 10) : "Daily collection"}
+          {r.state === "kept" && " · Last check failed"}
         </small>
       </span>
       <span className="tag">
-        <span className={"status " + (r.manual ? "neutral" : r.usd == null ? "warn" : "ok")}>
+        <span className={"status " + (r.manual ? "neutral" : r.usd == null || r.state === "kept" ? "warn" : "ok")}>
           {r.manual
             ? "Manual"
             : r.state === "stale"
               ? "Stale"
-              : r.usd != null
+              : r.state === "kept" && r.usd != null
+                ? "Older reading"
+                : r.usd != null
                 ? "Estimate"
                 : r.state === "ok"
                   ? "Check plan"
@@ -99,18 +103,20 @@ function Provider({ r, money, open }: { r: Row; money: Money; open: Context["ope
 }
 export default function Overview(ctx: Context) {
   const { b, money, prod, trial, open } = ctx;
-  const { total, tokens, fee, missingAI, missing } = subtotal(b, prod, trial);
+  const { total, tokens, fee, missingAI, missing, unpriced, suppliers, missingSuppliers } = subtotal(b, prod, trial);
   const { budget, fx, extras } = b.preferences;
   const calls = sum(b.ai.groups, (g) => g.calls);
   const parts = [
     ...b.rows.map((r) => ({ label: names[r.key], amount: r.usd ?? 0, color: colors[r.key] })),
     { label: "AI", amount: (tokens ?? 0) + fee, color: "#f290cd" },
+    { label: "Supplier data", amount: suppliers, color: "#5fd3c4" },
     { label: "Other", amount: sum(extras, (x) => x.usd) + (trial ? (b.trial ?? 0) : 0), color: "#a4b1be" },
   ].sort((a, b) => b.amount - a.amount);
   const primary = parts[0];
   const missingLabels = [
     ...b.rows.filter((r) => r.usd == null).map((r) => names[r.key]),
     ...(missingAI ? ["AI"] : []),
+    ...(missingSuppliers ? ["supplier prices"] : []),
     ...(trial && b.trial == null ? ["trial"] : []),
   ];
   const gap = (budget ?? 0) - total * fx;
@@ -125,9 +131,11 @@ export default function Overview(ctx: Context) {
             </button>
           </div>
           <div>
-            <div className="big">{money(total)}</div>
+            <div className="big">{unpriced ? "No figure yet" : money(total)}</div>
             <div className="muted">
-              {money(total) === usd(total) ? "R" + fmt(total * fx) : usd(total)} · Before tax
+              {unpriced
+                ? "No service has a price. Open a provider to check it."
+                : (money(total) === usd(total) ? "R" + fmt(total * fx) : usd(total)) + " · Before tax"}
             </div>
           </div>
           <div>
@@ -155,7 +163,7 @@ export default function Overview(ctx: Context) {
             <button className="soft" onClick={() => open("settings")}>
               {budget == null ? "Set monthly budget" : "Edit budget"}
             </button>
-            {budget == null ? (
+            {budget == null || unpriced ? (
               <span className="meta">1 USD = R{fmt(fx, 4)}</span>
             ) : (
               <span className={gap < 0 ? "gold" : "green"}>
@@ -232,6 +240,28 @@ export default function Overview(ctx: Context) {
           <span className="num">{tokens == null && !fee ? "—" : money((tokens ?? 0) + fee)}</span>
           <span className="edit">Edit</span>
         </button>
+        {b.suppliers && (
+          <button className="row col" onClick={() => open("suppliers")}>
+            <span className="provider flex">
+              <span className="brand" style={{ color: "#5fd3c4" }}>
+                R/x
+              </span>
+              Paid supplier calls
+            </span>
+            <span className="plan">Per call</span>
+            <span className="evidence">
+              {fmt(sum(b.suppliers.rows, (r) => r.answered), 0)} answered calls
+              <small>{b.suppliers.from ? "Counted since " + b.suppliers.from : "None recorded this month"}</small>
+            </span>
+            <span className="tag">
+              <span className={"status " + (missingSuppliers ? "warn" : b.suppliers.from ? "ok" : "neutral")}>
+                {missingSuppliers ? "Add prices" : b.suppliers.from ? "Estimate" : "No calls"}
+              </span>
+            </span>
+            <span className="num">{!b.suppliers.from || (missingSuppliers && !suppliers) ? "—" : money(suppliers)}</span>
+            <span className="edit">Edit</span>
+          </button>
+        )}
         {b.rows.map((r) => (
           <Provider r={r} key={r.key} money={money} open={open} />
         ))}
@@ -274,7 +304,7 @@ export default function Overview(ctx: Context) {
         <span>
           Daily collection · Unpriced amounts excluded ·{" "}
           {b.checked
-            ? "Last pass " + b.checked.slice(0, 16).replace("T", " ") + " UTC"
+            ? "Last pass " + sast(b.checked) + " SAST"
             : "Waiting for the first pass"}
         </span>
         <div className="flex">

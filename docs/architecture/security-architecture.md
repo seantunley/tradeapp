@@ -476,6 +476,10 @@ The secrets register drops the Vercel bypass secret, billing reader, read-only t
 
 Sign-in (#1276): the password field now comes before "Forgot password?" in the page, so Tab goes Email, Password, then the link. The screen looks the same; no sign-in check changed. The list photo change (#1275) changes no access rule: the cover card still checks the photo with the allowed-image rules.
 
+Desktop photo rotation (#1480, in review). The [sign-in image](../../mobile/src/redesign/auth/SignInImage.web.tsx) selects only bundled public photos by local device time converted to the South African date. No user identifier, dealer image, session state or external image host participates. An image error switches to a bundled fallback. The image has no authority over authentication, form submission, verification challenges, session expiry or audit recording.
+
+Desktop sign-in motion (#1482) is presentation only. The primary button receives its motion attribute only when enabled. No animation event initiates or gates submission, token handling or authentication. The existing verification, in-flight lock and audit paths remain unchanged.
+
 ## Alert centre and a switch for every push (#449, #1282)
 
 The alert routes in [account](../../backend/routes/account.py) read and change only the caller's rows about dealerships they reach now: the session's user id and their current dealership scope (`tenancy.dealership_scope`, as `notifications.recipients.reaches`) are part of every filter, so another dealer's alert id changes nothing, and a dealer who loses a branch no longer sees the prices and cars in its alerts (review of #1288). The phone path matches: trading news is pushed only to a dealer who reaches its dealership when it is sent, `GET /api/push/events/{id}` returns 404 once they no longer do, and trading news with no known dealership is neither kept nor pushed (fails closed, as the trading email). Only a message its sender marks `personal: true` skips the dealership check (rewards, a dealer's own weekly summary), so a missing field never grants access: payloads queued and events stored before the field existed are withheld. A manager's weekly totals name their `audience` (dealership or group, with its dealership ids) and open only while the reader's summary scope is still exactly that; demotion or a lost branch ends access. In the app, an answer that arrives after the session or dealership changed is dropped. `POST /api/alerts/read` accepts at most 100 ids. An alert's link is followed only when it is an app path (one leading `/`), and the screen it opens checks access again. Alert text is the push's own, already sent to that dealer. The [service worker](../../mobile/public/sw.js) message to open windows carries no data. Switches: a dealer's choices still only stop messages to themselves. Details: [notifications](notifications-architecture.md#alert-centre-built-449).
@@ -576,6 +580,46 @@ The light copy adds no new place for personal data outside the car's own row. Se
 ## Work in progress (#1444)
 
 New requests and new live streams need an unexpired access credential. For an already admitted report or stream, only a split access credential with a family may continue up to its original signed idle deadline. Grants and older tokens retain their own expiry. Report delivery rechecks the user, permissions and family. Stream heartbeats recheck the original signature, family and audience. A withdrawn key ends the stream.
+
+## Granting helpdesk access (#1472, in review)
+
+[Provisioning](../../backend/routes/helpdesk_staff.py) uses the existing password policy and a dedicated account. An operator supplies an initial password privately. The staff member enrols an authenticator on first sign-in and can change the password through their sign-in settings. Helpdesk users must supply a real second factor even in a development environment with a password-only test switch. They use the shorter privileged session window. Session checks reject a mismatched role, a password-only proof or a document grant.
+
+```mermaid
+sequenceDiagram
+    participant Operator
+    participant API as Staff routes
+    participant Auth as Operator and MFA checks
+    participant DB as PostgreSQL
+    Operator->>API: Submit access change, version and reason
+    API->>Auth: Check recent second factor
+    API->>DB: Begin transaction and lock security actions
+    Auth->>DB: Lock and recheck operator, target and session family
+    alt Current operator and matching version
+        API->>DB: Change access and increment session generation
+        API->>DB: Append access event in the same transaction
+        DB-->>API: Commit together or roll back both
+    else Stale session or edit
+        API->>DB: Roll back
+    end
+```
+
+The audit events `security.helpdesk_created` and `security.helpdesk_changed` identify the target by user ID and record the reason and role. A change includes the previous role and active state. The audit call requires a writable trail within the transaction. [Staff integration tests](../../backend/tests_docstore/test_helpdesk_staff.py) exercise rollback on audit failure and sign-out during password validation. To remove access, disable the account from staff management. A role or status change invalidates all older sessions, including pending factor challenges bound to the prior generation.
+
+## Verification recovery and monitoring (#1470)
+
+Browser reports are optional and unauthenticated. The receiver validates an allowlisted form and event under the client error rate limits. These counters never feed a block, threat score, authentication decision or automated response. Server outcomes originate only inside the existing verification path. The wall shows counts without addresses, identifiers, provider payloads, tokens or entered values.
+
+The diagnostic store uses a fixed ring of 900 one-second slots per process. Each slot contains counts keyed by a closed set of form names and outcomes. The wall filters expired slots at read time. Restarting the process clears this information. Existing audit and form submission paths remain unchanged.
+
+## NOC status and alerts (#1468)
+
+- Both routes require an administrator on the server. Running costs is read, shown and alerted for its owner alone.
+- Titles come from a fixed list. Problem titles carry counts, never names, addresses or amounts. The figures on the signed-in page do include amounts.
+- Alert emails go to active administrators who are not locked or on a security hold. The recipients are read again for every message.
+- The API process holds the administrators' push tokens in memory, to ring them about Operations or Backups when the business database is down. Other panels are never rung this way, so a Running costs alert can't reach an administrator who may not see it. Those rings carry a fixed label and no event id. The tokens are never logged or returned.
+- A failed panel read logs the class of the error only.
+- The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
 
 ## Revision history
 

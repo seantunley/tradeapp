@@ -17,7 +17,7 @@ import { Dot, Head, glyph, type Open } from "./parts";
 type Props = { w: Wall; open: Open };
 
 function Metrics({ w, open }: Props) {
-  const { frame: f, series, rate, n, e, rt, dbMs, dbTone, latency, edge, edgeOld, limit, risk } = w;
+  const { frame: f, series, pace, rate, n, e, rt, dbMs, dbTone, latency, edge, edgeOld, limit, risk } = w;
   const stat = (
     id: string,
     ic: Glyph,
@@ -50,14 +50,15 @@ function Metrics({ w, open }: Props) {
       : w.manual || f.db?.measurement === "on_demand_only"
         ? "Probe on demand"
         : "No reading";
-  const length = w.traffic?.inbound.complete === false ? "Partial · 5 min" : count(n) + " in 5 min";
+  const partial = w.traffic?.inbound.complete === false || (!!w.traffic && (pace?.minutes ?? 0) < 5);
+  const length = partial ? "Partial · 5 min" : pace ? count(pace.total) + " in 5 full min" : "No reading";
   return (
     <section className="metrics" aria-label="Key readings">
       {stat(
         "api",
         "Activity",
         "API requests",
-        n == null || w.traffic?.inbound.complete === false ? "—" : count(Number((n / 5).toFixed(1))),
+        partial || !pace ? "—" : count(Number(pace.rate.toFixed(1))),
         "/min",
         length,
         "white",

@@ -25,6 +25,7 @@ jest.mock("@/src/redesign/submit/useScanLink", () => ({ useScanLink: () => {} })
 jest.mock("@/src/redesign/submit/StepVehicle", () => ({ StepVehicle: () => null }));
 jest.mock("@/src/redesign/submit/StepService", () => ({ StepService: () => null }));
 jest.mock("@/src/redesign/submit/StepCondition", () => ({ StepCondition: () => null }));
+jest.mock("@/src/redesign/submit/StepPhotos", () => ({ StepPhotos: () => null }));
 jest.mock("@/src/redesign/submit/StepRecon", () => ({ StepRecon: () => null }));
 
 beforeEach(() => {
@@ -50,10 +51,10 @@ it.each(["ios", "android", "web"] as (typeof Platform.OS)[])("saves the current 
     await render(<SubmitRedesign />);
     await press("continue");
     await press("continue");
-    expect(screen.getByText("Step 3 of 4")).toBeTruthy();
+    expect(screen.getByText("Step 3 of 5")).toBeTruthy();
     await press("save-draft");
     expect(mockVehicle.saveAsDraft).toHaveBeenCalledWith(3);
-    expect(screen.getByText("Step 1 of 4")).toBeTruthy();
+    expect(screen.getByText("Step 1 of 5")).toBeTruthy();
     expect(mockVehicle.handleSubmit).not.toHaveBeenCalled();
   } finally {
     Platform.OS = os;
@@ -65,15 +66,15 @@ it("uses Android Back for each previous step before leaving the wizard", async (
   try {
     Platform.OS = "android";
     mockVehicle.loadedDraftId = "X";
-    mockVehicle.loadedWizardStep = 4;
+    mockVehicle.loadedWizardStep = 5;
     const view = await render(<SubmitRedesign />);
     const back = () => act(async () => {
       const handler = listener.mock.calls.at(-1)![1];
       expect(handler({ type: "hardwareBackPress", timeStamp: Date.now() })).toBe(true);
     });
-    for (const step of [3, 2, 1]) {
+    for (const step of [4, 3, 2, 1]) {
       await back();
-      expect(screen.getByText(`Step ${step} of 4`)).toBeTruthy();
+      expect(screen.getByText(`Step ${step} of 5`)).toBeTruthy();
     }
     expect(mockBack).not.toHaveBeenCalled();
     await back();
@@ -85,37 +86,36 @@ it("uses Android Back for each previous step before leaving the wizard", async (
   }
 });
 it("shows the phone recap and returns from edits without submitting or repeating unrelated steps", async () => {
-  Object.assign(mockVehicle, { loadedDraftId: "draft", loadedWizardStep: 4, manualLicenseNumber: "TEST123",
-    mileage: "123", vin: "WVWZZZ6RZEY000125", photos: { front: "test" }, mechanicalRating: 3 });
+  Object.assign(mockVehicle, { loadedDraftId: "draft", loadedWizardStep: 5, manualLicenseNumber: "TEST123",
+    mileage: "123", vin: "WVWZZZ6RZEY000125", photos: { front: "test" }, markedPanels: [{ panel: "bonnet" }], reconTotal: 2350 });
   const view = await render(<SubmitRedesign />);
   expect(screen.getByText("TEST123 · 123 km")).toBeTruthy();
   expect(screen.getByText("VIN WVWZZZ6RZEY000125")).toBeTruthy();
-  expect(screen.getByText("Good · 1 of 6 photos")).toBeTruthy();
-  expect(screen.getByText(/Mechanical Poor/)).toBeTruthy();
+  expect(screen.getByText("1 of 6 photos")).toBeTruthy();
+  expect(screen.getByText("1 part marked · R 2 350")).toBeTruthy();
   await press("review-edit-2");
-  expect(screen.getByText("Step 2 of 4")).toBeTruthy();
+  expect(screen.getByText("Step 2 of 5")).toBeTruthy();
   await press("continue");
-  expect(screen.getByText("Step 4 of 4")).toBeTruthy();
+  expect(screen.getByText("Step 5 of 5")).toBeTruthy();
   expect(mockVehicle.handleSubmit).not.toHaveBeenCalled();
   mockVehicle.unseen = true;
   await view.rerender(<SubmitRedesign />);
-  expect(screen.queryByText(/Mechanical Poor/)).toBeNull();
-  expect(screen.queryByTestId("review-edit-2")).toBeNull();
-  expect(screen.getByText("Inspection pending · 1 of 6 photos")).toBeTruthy();
+  expect(screen.queryByTestId("review-edit-3")).toBeNull();
+  expect(screen.queryByTestId("review-edit-4")).toBeNull();
+  expect(screen.getByText("1 of 6 photos")).toBeTruthy();
 });
 it("resumes a desktop review draft at the final phone step and checks prior fields before submission", async () => {
   mockVehicle.loadedDraftId = "draft";
-  mockVehicle.loadedWizardStep = 5;
+  mockVehicle.loadedWizardStep = 6;
   mockVehicle.overallCondition = null;
   const view = await render(<SubmitRedesign />);
-  expect(screen.getByText("Step 4 of 4")).toBeTruthy();
+  expect(screen.getByText("Step 5 of 5")).toBeTruthy();
   await press("submit");
   expect(mockVehicle.setError).toHaveBeenLastCalledWith("Choose the overall condition.");
-  expect(screen.getByText("Step 3 of 4")).toBeTruthy();
+  expect(screen.getByText("Step 5 of 5")).toBeTruthy();
   expect(mockCheck).not.toHaveBeenCalled();
   mockVehicle.overallCondition = "Good";
   await view.rerender(<SubmitRedesign />);
-  await press("continue");
   await press("submit");
   expect(mockCheck).toHaveBeenCalledTimes(1);
   expect(mockVehicle.handleSubmit).toHaveBeenCalledWith("quote", "ok"); // how the VIN check ended: nothing to warn about

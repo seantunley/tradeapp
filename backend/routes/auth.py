@@ -41,7 +41,7 @@ from pydantic import BaseModel, EmailStr, Field
 import docstore
 from core import business_events
 from core import login_guard, mfa, session_family, turnstile
-from core.auth import (account_with_home, DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, SESSION_DEALER,
+from core.auth import (account_with_home, account_refusal, DOWNLOAD_GRANT_SECONDS, DUMMY_HASH, HELPDESK_ROLES, SESSION_DEALER,
                        current_session, end_sessions, get_current_user,
                        hash_password, is_cover_agent, is_manager, needs_rehash, role_requires_mfa, password_version,
                        sign_download_grant, test_session_ok, TEST_AMR, validate_new_password, verify_password,
@@ -185,6 +185,8 @@ async def check_can_sign_in(user: dict, *, for_session: bool = False, initial_ho
     # Soft-deleted accounts fail ambiguously so we never leak whether the email exists in the tombstone table.
     if user.get("deleted_at"):
         raise HTTPException(401, WRONG_DETAILS)
+    if user.get("role") in HELPDESK_ROLES and (refused := account_refusal(user, None)):
+        raise refused  # don't offer an enrolment ticket while access is disabled
     # Suspended or archived dealers cannot log in. Admins are always allowed.
     if user.get("role") == "dealer":
         if user.get("archived_at"):

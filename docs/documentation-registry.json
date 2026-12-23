@@ -2,6 +2,20 @@
   "schema_version": 2,
   "modules": [
     {
+      "id": "helpdesk",
+      "doc": "docs/modules/helpdesk.md",
+      "globs": [
+        "backend/core/helpdesk*.py",
+        "backend/routes/helpdesk*.py",
+        "backend/tests_docstore/test_helpdesk*.py",
+        "mobile/app/helpdesk.tsx",
+        "mobile/src/features/helpdesk/**",
+        "mobile/src/features/admin-users/DeskStaff.tsx",
+        "mobile/src/navigation/helpdesk.ts",
+        "mobile/src/redesign/support/Tickets.tsx"
+      ]
+    },
+    {
       "id": "ownership-hours",
       "doc": "docs/modules/ownership-hours.md",
       "globs": [
@@ -67,11 +81,14 @@
       "globs": [
         "backend/core/outside_sales.py",
         "backend/routes/outside_dealers.py",
+        "backend/routes/external_covers.py",
         "backend/routes/outside_guest.py",
         "backend/routes/outside_guest.html",
         "backend/routes/outside_fonts/**",
         "mobile/src/redesign/ExternalDealers.tsx",
         "mobile/src/redesign/outsideMetrics.ts",
+        "mobile/src/redesign/vehicle/ExternalCovers.tsx",
+        "mobile/src/redesign/vehicle/useExternalCovers.ts",
         "mobile/app/(app)/external-dealers.tsx",
         "infrastructure/cloudflare/outside-guest/worker.mjs",
         "infrastructure/cloudflare/outside-guest/wrangler.toml",
@@ -250,6 +267,17 @@
         "backend/core/billing_wall.py",
         "backend/core/billing_wall_store.py",
         "mobile/src/features/operations/billingWall/**"
+      ]
+    },
+    {
+      "id": "noc-status",
+      "doc": "docs/modules/noc-status.md",
+      "globs": [
+        "backend/core/noc_status.py",
+        "backend/core/noc_alerts.py",
+        "backend/routes/noc_status.py",
+        "mobile/app/status.tsx",
+        "mobile/src/features/noc-status/**"
       ]
     },
     {
@@ -501,6 +529,7 @@
         "mobile/app/support.tsx",
         "mobile/app/why.tsx",
         "mobile/assets/images/stock/hilux-white-mobile.webp",
+        "mobile/assets/images/stock/desktop/*.webp",
         "mobile/assets/images/body-panels.json",
         "mobile/assets/images/body-panels.webp",
         "mobile/assets/images/condition-dashboard.webp",
@@ -720,7 +749,8 @@
         "mobile/src/utils/vehicle-detail.ts",
         "mobile/src/utils/vin.ts",
         "mobile/src/utils/whatsapp.ts",
-        "mobile/types/pressable-web.d.ts"
+        "mobile/types/pressable-web.d.ts",
+        "scripts/check_signin_motion.py"
       ]
     },
     {

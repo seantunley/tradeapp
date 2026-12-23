@@ -325,6 +325,10 @@ After restoring media, check a standard display photo with its submission and ma
 
 Compare the restored calendar revision and closed dates with the latest approved hours. Inspect open holds and dispatch records before resuming the worker. A missing acknowledgement can mean a paid request already went through. Reconcile the original attempt before any further action. Preserve notification keys to prevent duplicate alerts. See the [service calendar and checks](../modules/ownership-hours.md).
 
+## Support recovery (#1472, in review)
+
+Recover helpdesk_tickets, helpdesk_events and helpdesk_images from the same point as users, the notification outbox and the audit trail. Restore the referenced R2 screenshots and retain all required field encryption keys. Verify a known synthetic conversation, a protected attachment and denial to a second dealership before reopening support. Reconcile pending issue claims against the repository before taking any further outbound action. A database restore cannot undo an issue that was already created. See the [helpdesk reference](../modules/helpdesk.md).
+
 ## Revision history
 
 | Date | Version | Change |
@@ -378,7 +382,7 @@ Compare the restored calendar revision and closed dates with the latest approved
 
 ## Private cost dashboard · #1169
 
-Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
+Restore the two owner-scoped `operations_settings` rows and the matching field encryption keyring together. Keep the collector disabled during restore to avoid live supplier reads. In isolation, verify that the original operator can decrypt saved preferences and usage groups. Check the last daily claim and monthly history before restarting. Missing SDK counters cannot be reconstructed from request quotas. Reconcile gaps with supplier bills and retain the partial status. A restored book also carries each service's last good reading (#1465). It counts for seven days after its own date, so amounts from an older backup leave the total until the next daily pass. Supplier calls made after the backup are missing from the restored count: compare that month with the supplier invoices. A restored database without `security_events__at_second` works, only slower, until the owner job runs. A restored billing sync time comes from `billing_state` in the same way: check it against the invoices before trusting it. See the [running costs reference](../modules/running-costs.md) for the data flow, controls and verification steps.
 
 ## Development capture failure handling (#1286)
 

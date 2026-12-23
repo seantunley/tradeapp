@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-404 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+425 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -455,6 +455,27 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/external-dealers` | signed in |  |
 | PUT | `/api/external-dealers/{contact_id}` | signed in |  |
 
+## helpdesk
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/helpdesk/agents` | signed in |  |
+| POST | `/api/helpdesk/public` | no session |  |
+| GET | `/api/helpdesk/staff` | admin |  |
+| POST | `/api/helpdesk/staff` | admin |  |
+| PUT | `/api/helpdesk/staff/{user_id}` | admin |  |
+| GET | `/api/helpdesk/tickets` | signed in |  |
+| POST | `/api/helpdesk/tickets` | signed in |  |
+| GET | `/api/helpdesk/tickets/{tid}` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}` | signed in |  |
+| GET | `/api/helpdesk/tickets/{tid}/attachments/{eid}` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/issue` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/link` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/preview` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/sync` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/unlink` | signed in |  |
+| GET | `/api/helpdesk/updates` | signed in |  |
+
 ## history
 
 | Method | Path | Access | Summary |
@@ -533,6 +554,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/operations/operator-actions/{action_id}` | admin | Whether an operator action (a replay, a retirement) committed, and its result: after a timeout, the answer instead of a guess. 404: it never happened, so trying |
 | GET | `/api/operations/ownership` | admin |  |
 | PATCH | `/api/operations/ownership` | security operator, recent step-up |  |
+| GET | `/api/operations/panels` | admin | Red, amber or green for each panel this administrator may open. A panel that can't be read says so. |
+| POST | `/api/operations/panels/test-alert` | admin | A test push and email to the caller only, at most once a minute. |
 | POST | `/api/operations/queries/{pid}/stop` | security operator, recent step-up | cancel: stop the statement; its transaction rolls back and the connection stays. terminate: end the connection (for a session stuck idle in a transaction, or on |
 | GET | `/api/operations/ready` | no session |  |
 | GET | `/api/operations/remediation` | admin |  |
@@ -707,6 +730,9 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | POST | `/api/submissions/{sub_id}/covers/{cover_id}/decline` | signed in | The car's owner declines one cover (owner, 7 December 2026, #442). Only the owning dealership (an admin can't decline for it, as an admin can't order its report |
 | PATCH | `/api/submissions/{sub_id}/deal` | signed in | Deal-tracking updates. Accepts (any subset of):   { "dealer_offer_zar": int,       # dealer's own pre-purchase offer     "done": bool/null,             # Stage  |
 | GET | `/api/submissions/{sub_id}/deal-log` | signed in |  |
+| GET | `/api/submissions/{sub_id}/external-covers` | signed in |  |
+| POST | `/api/submissions/{sub_id}/external-covers` | signed in |  |
+| POST | `/api/submissions/{sub_id}/external-covers/{cover_id}` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/identity` | signed in |  |
 | PATCH | `/api/submissions/{sub_id}/license-disk` | signed in | Attach a licence-disc scan to an existing submission without creating a new billable valuation. |
 | POST | `/api/submissions/{sub_id}/market-analysis` | signed in | On demand only (the dealer's Analyse or Refresh; nothing runs it on page open). A paid call: an estimate made in the last 10 minutes from the same fields is ret |

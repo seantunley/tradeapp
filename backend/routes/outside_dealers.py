@@ -54,34 +54,45 @@ async def add_contact(body: Contact, current: dict = Depends(get_current_user)):
 @router.put("/external-dealers/{contact_id}")
 async def save_contact(body: Contact, contact_id: str, current: dict = Depends(get_current_user)):
     owner = sales.tenant(current)
+    person = contact_details(body)
+    await docstore.prepare(db, sales.COLLECTIONS)
+    async with tenancy.write_guard(owner, current):
+        await sales.recheck(current)
+        row = await store_contact(body, person, contact_id, owner, current)
+    return contact_view(row)
+
+
+def contact_details(body: Contact):
     mobile = re.sub(r"[\s()-]", "", body.mobile)
     if not re.fullmatch(r"(?:0|\+?27)[6-8]\d{8}", mobile):
         raise HTTPException(400, "Enter a South African mobile number.")
     person = dict(name=body.name, person=body.person, email=str(body.email).casefold(), mobile="+27" + mobile[-9:])
     if any(ord(c) < 32 for c in body.name + body.person):
         raise HTTPException(400, "Use a single line for each name.")
-    await docstore.prepare(db, sales.COLLECTIONS)
-    async with tenancy.write_guard(owner, current):
-        await sales.recheck(current)
-        if contact_id:
-            prior = await db.outside_contacts.find_one({"tenant": owner, "id": contact_id})
-            if not prior or prior["version"] != body.version:
-                raise HTTPException(409, "Buyer unavailable or changed. Refresh the list.")
-        else:
-            contact_id = secrets.token_hex(16)
-        material = (owner + "/" + person["email"] + "/" + person["mobile"]).encode()
-        fingerprints = [hmac.new(k, material, hashlib.sha256).hexdigest() for k in field_crypto.KEYS]
-        if await db.outside_contacts.find_one({"tenant": owner, "fingerprint": {"$in": fingerprints},
-                                                "id": {"$ne": contact_id}}, {"id": 1}):
-            raise HTTPException(409, "This buyer is already in your active or archived directory.")
-        row = dict(id=contact_id, tenant=owner, name=body.name, version=secrets.token_hex(16),
-                   contact_enc=sales.seal(person, "contact_enc/" + contact_id), fingerprint=fingerprints[0],
-                   active=body.active, updated_by=current["id"], permission_at=sales.now().isoformat())
-        await db.outside_contacts.update_one({"_id": contact_id}, {"$set": row}, upsert=True)
-        # Never silently retarget a link, including on restore from archive.
-        await db.outside_sales.update_many({"tenant": owner, "contact_id": contact_id, "state": "pending"},
-            {"$set": {"state": "withdrawn", "access": {}, "delivery": "stopped", "revision": secrets.token_hex(16)}})
-    return contact_view(row)
+    return person
+
+
+async def store_contact(body: Contact, person: dict, contact_id: str, owner: str, current: dict):
+    """Save one directory entry inside the caller's write_guard transaction."""
+    if contact_id:
+        prior = await db.outside_contacts.find_one({"tenant": owner, "id": contact_id})
+        if not prior or prior["version"] != body.version:
+            raise HTTPException(409, "Buyer unavailable or changed. Refresh the list.")
+    else:
+        contact_id = secrets.token_hex(16)
+    material = (owner + "/" + person["email"] + "/" + person["mobile"]).encode()
+    fingerprints = [hmac.new(k, material, hashlib.sha256).hexdigest() for k in field_crypto.KEYS]
+    if await db.outside_contacts.find_one({"tenant": owner, "fingerprint": {"$in": fingerprints},
+                                            "id": {"$ne": contact_id}}, {"id": 1}):
+        raise HTTPException(409, "This buyer is already in your active or archived directory.")
+    row = dict(id=contact_id, tenant=owner, name=body.name, version=secrets.token_hex(16),
+               contact_enc=sales.seal(person, "contact_enc/" + contact_id), fingerprint=fingerprints[0],
+               active=body.active, updated_by=current["id"], permission_at=sales.now().isoformat())
+    await db.outside_contacts.update_one({"_id": contact_id}, {"$set": row}, upsert=True)
+    # Never silently retarget a link, including on restore from archive.
+    await db.outside_sales.update_many({"tenant": owner, "contact_id": contact_id, "state": "pending"},
+        {"$set": {"state": "withdrawn", "access": {}, "delivery": "stopped", "revision": secrets.token_hex(16)}})
+    return row
 
 
 async def failed_jobs(rows):
@@ -118,7 +129,7 @@ async def report(month: str = Query("", max_length=7), contact_id: str = Query("
     if contact_id:
         if not await db.outside_contacts.find_one({"tenant": owner, "id": contact_id}, {"id": 1}):
             raise HTTPException(404, "Buyer unavailable.")
-        records = await db.outside_sales.find({"tenant": owner, "contact_id": contact_id, "active": True},
+        records = await db.outside_sales.find({"tenant": owner, "contact_id": contact_id, "active": True, "kind": None},
                                                REPORT_FIELDS).to_list(None)
         cars = await db.submissions.find({"dealership_id": owner, "id": {"$in": [r["id"] for r in records]},
                                            "deal.done": True, "deal.sold": True, "deal.buyer.kind": "outside"},

@@ -1,0 +1,9 @@
+docs/modules/billing-noc.md	| 2026-12-22 | {version} | Faster receipts query, same-day comparison, 30-day mail alert, last sync time after a restart, retry after a failed read and a wall that fits the window (#1465). Those paragraphs only were checked. |
+docs/modules/running-costs.md	| 2026-12-22 | {version} | Good readings are kept when a check fails, monthly amounts per service, hourly retry of free readings and the Neon and Railway plan prices (#1465). Those paragraphs only were checked. |
+docs/modules/security-noc.md	| 2026-12-22 | {version} | The wall keeps showing how many critical and high findings are open (#1465). That section only was checked. |
+docs/architecture/operations-control-centre.md	| 2026-12-22 | {version} | Request rates and the traffic chart use finished minutes, and database totals are labelled since reset (#1465). That section only was checked. |
+docs/architecture/background-processing.md	| 2026-12-22 | {version} | Restored job readings after a restart and hourly retries of failed cost readings (#1465). That section only was checked. |
+docs/architecture/billing.md	| 2026-12-22 | {version} | What the consoles show after a restart (#1465). That paragraph only was checked. |
+docs/architecture/disaster-recovery.md	| 2026-12-22 | {version} | Kept cost readings and the billing sync time after a restore (#1465). That section only was checked. |
+docs/architecture/ha-slo-and-operations.md	| 2026-12-22 | {version} | Retry and expiry of automatic prices (#1465). That section only was checked. |
+docs/architecture/workflow-architecture.md	| 2026-12-22 | {version} | The daily billing pass after a deploy (#1465). That section only was checked. |

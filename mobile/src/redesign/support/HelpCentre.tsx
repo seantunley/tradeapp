@@ -18,8 +18,10 @@ import { phone as p, PhoneCard } from "../Phone";
 import { C, HOME, radius } from "../tokens";
 import { Btn, Field } from "../ui";
 import { FAQ, FAQ_TOPICS, GUIDES, matchesFaq, matchesGuide, type FaqTopic } from "./content";
+import { AccessHelp, DealerTickets } from "./Tickets";
 
-type Page = { kind: "home" } | { kind: "topic"; topic: FaqTopic } | { kind: "guide"; index: number } | { kind: "contact" };
+type Page = { kind: "home" } | { kind: "topic"; topic: FaqTopic } | { kind: "guide"; index: number } | { kind: "contact" }
+  | { kind: "tickets"; id?: string; start?: "general" | "bug" | "feature" };
 
 const TOPIC_ICON: Record<FaqTopic, IconName> = {
   "Getting started": "getCover", Covers: "giveCover", "Reports & values": "vinReports", Account: "user",
@@ -188,8 +190,9 @@ function RailItem({ label, icon, count, selected, onPress, testID }: {
   );
 }
 
-export function HelpCentre({ wide, contact, hours, about, toTop }: {
+export function HelpCentre({ wide, contact, hours, about, toTop, tickets, initialTicket }: {
   wide: boolean; contact: ReactNode; hours: string; about?: string;
+  tickets?: "dealer" | "public"; initialTicket?: string;
   /** Native: scrolls the enclosing scroll region back to its top when the page changes. */
   toTop?: () => void;
 }) {
@@ -199,7 +202,7 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
       <PolicyArticle />
     </Sheet>
   ) : null;
-  const [page, setPage] = useState<Page>({ kind: "home" });
+  const [page, setPage] = useState<Page>(initialTicket ? { kind: "tickets", id: initialTicket } : { kind: "home" });
   const [query, setQuery] = useState("");
   const search = useRef<TextInput>(null);
   const top = useRef<View>(null);
@@ -213,7 +216,7 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
     let node = (top.current as unknown as HTMLElement | null)?.parentElement ?? null;
     while (node && !(node.scrollHeight > node.clientHeight && /(auto|scroll)/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
     if (node) node.scrollTop = 0;
-  }, [page]);
+  }, [page, toTop]);
   const go = (next: Page) => { setQuery(""); setPage(next); };
   const searching = query.trim().length > 0;
   const topicOf = page.kind === "topic" ? page.topic : page.kind === "guide" ? GUIDES[page.index].topic : null;
@@ -221,6 +224,18 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
   const foundGuides = guides.filter(({ guide }) => matchesGuide(query, guide));
   const foundFaqs = faqs.filter(({ item }) => matchesFaq(query, item));
   const results = foundGuides.length + foundFaqs.length;
+  const ticketLabel = tickets === "dealer" ? "My tickets" : "Can’t sign in?";
+  const openTickets = () => go({ kind: "tickets" });
+  const ticketLinks = tickets ? (
+    <View style={s.ticketLinks}>
+      {tickets === "dealer" ? <>
+        <Btn small kind="primary" icon="plus" label="New ticket" testID="help-new-ticket" onPress={() => go({ kind: "tickets", start: "general" })} />
+        <Btn small kind="graphite" icon="history" label="My tickets" testID="help-my-tickets" onPress={openTickets} />
+        <Btn small kind="link" label="Report a bug" onPress={() => go({ kind: "tickets", start: "bug" })} />
+        <Btn small kind="link" label="Request a feature" onPress={() => go({ kind: "tickets", start: "feature" })} />
+      </> : <Btn small kind="primary" icon="key" label="Get help signing in" testID="help-access" onPress={openTickets} />}
+    </View>
+  ) : null;
 
   const content = searching ? (
     <View style={s.page} testID="help-results">
@@ -238,6 +253,9 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
         </View>
       ) : null}
     </View>
+  ) : page.kind === "tickets" ? (
+    tickets === "dealer" ? <DealerTickets key={page.id || page.start || "list"} initialTicket={page.id} start={page.start} reference={about} />
+      : tickets === "public" ? <AccessHelp /> : null
   ) : page.kind === "guide" ? (
     <GuidePage index={page.index} onBack={() => go({ kind: "topic", topic: GUIDES[page.index].topic })} onContact={() => go({ kind: "contact" })} />
   ) : page.kind === "contact" ? null : page.kind === "topic" ? (
@@ -259,6 +277,7 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
         <Text accessibilityRole="header" style={s.title}>How can we help?</Text>
         <Text style={s.leadText}>Step-by-step guides for the everyday jobs, and answers to common questions.</Text>
       </View> : null}
+      {ticketLinks}
       {about ? (
         <Pressable onPress={() => go({ kind: "contact" })} accessibilityRole="button" testID="help-about-vehicle"
           style={({ hovered }) => [s.about, hovered && s.hover]}>
@@ -283,6 +302,7 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
         <Text accessibilityRole="header" style={s.title}>Contact support</Text>
         <Text style={s.leadText}>Talk to our team on WhatsApp, by phone or by email, or send us feedback.</Text>
       </View>
+      {onContact ? ticketLinks : null}
       {contact}
     </View>
   );
@@ -310,7 +330,7 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
             {!onContact ? <Btn small label="Contact support" icon="chat" iconColor={HOME.tiles.get.light} kind="graphite"
               onPress={() => go({ kind: "contact" })} testID="help-nav-contact" /> : null}
           </View>
-          {searchBox}
+          {page.kind !== "tickets" ? searchBox : null}
           <View style={[p.row, { justifyContent: "space-between" }]}>
             {!searching && page.kind === "home" ? <Text accessibilityRole="header" style={p.sub}>Topics</Text> :
               <Pressable testID="help-nav-home" onPress={() => go({ kind: "home" })} accessibilityRole="button" style={s.quickLink}>
@@ -351,13 +371,15 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
             onPress={() => go({ kind: "topic", topic })} testID={navId(topic)} />
         ))}
         <View style={s.navRule} />
+        {tickets ? <RailItem label={ticketLabel} icon={tickets === "dealer" ? "history" : "key"} selected={!searching && page.kind === "tickets"}
+          onPress={openTickets} testID="help-nav-tickets" /> : null}
         <RailItem label="Contact support" icon="chat" selected={!searching && page.kind === "contact"} onPress={() => go({ kind: "contact" })} testID="help-nav-contact" />
         <Text style={[s.caption, s.navHours]}>{hours}</Text>
         <View style={s.navRule} />
         <RailItem label="Privacy policy" icon="key" selected={false} onPress={() => setShowPolicy(true)} testID="help-nav-privacy" />
       </View>
       <View key="main" style={s.main}>
-        {searchBox}
+        {page.kind !== "tickets" ? searchBox : null}
         {content}
         <View key="contact">{contactPage}</View>
       </View>
@@ -367,6 +389,7 @@ export function HelpCentre({ wide, contact, hours, about, toTop }: {
 }
 
 const s = StyleSheet.create({
+  ticketLinks: { flexDirection: "row", gap: 12, flexWrap: "wrap", alignItems: "center" },
   stack: { gap: 14 },
   // With a minimum height from the window, so the dialog doesn't jump as pages change.
   wide: { flexDirection: "row", alignItems: "flex-start", gap: 24 },

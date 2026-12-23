@@ -225,6 +225,8 @@ async def _save_deal(sub_id: str, payload: dict, current: dict) -> dict:
     if res.matched_count == 0:
         raise HTTPException(409, "Someone else updated this deal a moment ago. Refresh and try again.")
     await _settle_covers(sub, prev, deal)
+    if deal.get("done") != prev.get("done"):
+        await outside_sales.end_cover_requests(sub_id, current["id"])
     if deal.get("done") != prev.get("done") or (deal.get("buyer") or {}) != (prev.get("buyer") or {}) \
             or deal.get("sold") != prev.get("sold"):  # the outcome itself changed, not only a figure beside it
         outcome = ("no deal" if deal.get("done") is False else "outcome reopened" if deal.get("done") is None

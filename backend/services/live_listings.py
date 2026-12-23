@@ -668,7 +668,8 @@ def site_names(sub: dict, source: str, c: Criteria) -> tuple[str, str]:
 
 async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: Optional[str] = None,
                                sources: Optional[dict] = None, drive_code: Optional[str] = None) -> list[dict]:
-    """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A), per site,
+    """Adverts for this car within 3 years of its year for the market estimate (#371, owner's Option A): its own year
+    first, and the 3 years either side only when its year has no exact advert (#1483). Per site,
     AutoTrader and WeBuyCars only: comparables()' exact set and nothing else (never its wider set, whose fuel or
     gearbox is unconfirmed). An exact advert may leave the generation, drive or body unstated (#518): its summary
     counts those as `unconfirmed`, and the estimate says so. `drive_code`: the catalogue's drive for the car, resolved
@@ -682,12 +683,18 @@ async def estimate_comparables(sub: dict, *, user_id: str = "", dealership_id: O
     if not c or not year or not sub.get("make_name") or not sub.get("model_name"):
         return []
 
+    first = own_year(c, year)
+
     async def one(source):
-        make, model = site_names(sub, source, c)
-        # Adverts within ±3 years of the car's own year (owner's decision, #371).
-        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3,
-                                 user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "",
-                                 drive_code=drive_code)
+        make, model = site_names(sub, source, first or c)  # the app's recent search reads the car's year first
+        kw = dict(user_id=user_id, dealership_id=dealership_id, car_model=sub.get("model_name") or "", drive_code=drive_code)
+        # The car's own year first, as the listings do (owner, 23 Dec 2026, #1483); adverts within ±3 years of it
+        # (owner's decision, #371) only when that year has no exact advert.
+        if first:
+            own = await comparables(source, make, model, sub.get("derivative_name") or "", year, first, **kw)
+            if own.get("status") != "ok" or own["summary"]["count"]:
+                return own
+        return await comparables(source, make, model, sub.get("derivative_name") or "", year, c, year_window=3, **kw)
 
     out = []
     status = sources if sources is not None else {}
@@ -939,6 +946,38 @@ async def search(source: str, make: str, model: str, c: Criteria, derivative: st
             "summary": summary, "derivative_summary": exact_summary, "wider_summary": wider_summary,
             "similar_summary": summarise([x for x in listings if x["similar"]]),
             "listings": sorted(listings, key=lambda x: (rank.get(x["match"], 2 if x["similar"] else 3), x["price"] or 0))}
+
+
+def _own_year_exact(res: dict, year: int) -> bool:
+    """Whether a search() answer holds an exact advert of the car's own year (the compact tile counts them itself)."""
+    if "figures" in res:
+        return bool(res["figures"]["count"])
+    return any(x.get("match") == "exact" and x.get("year") == year for x in res.get("listings") or [])
+
+
+def own_year(c: Criteria, car_year: Optional[int]) -> Optional[Criteria]:
+    """The criteria search_own_year_first reads first, or None when it searches `c` as it is. The daily recheck keeps
+    this one fresh, since the screens read it first."""
+    if not car_year or c.year_from == c.year_to or not c.year_from <= car_year <= c.year_to:
+        return None
+    return c._replace(year_from=car_year, year_to=car_year)
+
+
+async def search_own_year_first(source: str, make: str, model: str, c: Criteria, car_year: Optional[int],
+                                **kw) -> dict:
+    """search() for the car's own year first, then its production years only when that year has no exact advert (owner,
+    23 Dec 2026, #1483). One search over every production year of a busy model was cut at MAX_ROWS: a 2023 Ranger
+    Raptor's 2023-2026 search had 615 adverts, and only 7 of AutoTrader's 63 2023 Raptors were among the 75 read. The
+    second read keeps "exact in other years" (#718) for a car whose own year has none. A car year outside the range,
+    or a range of one year, is searched as before."""
+    first = own_year(c, car_year)
+    if not first:
+        return await search(source, make, model, c, **kw)
+    own = await search(source, make, model, first, **kw)
+    if own.get("status") != "ok" or _own_year_exact(own, car_year):
+        return own
+    # A poll of the first read starts (or joins) the second: it was never requested before (market_queue.dispatch).
+    return await search(source, make, model, c, **{**kw, "poll": False})
 
 
 def _card_figures(listings: list[dict], year: int) -> dict:

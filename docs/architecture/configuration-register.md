@@ -248,6 +248,10 @@ ranking has a 50,000 request limit and a 120 second process cache.
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
 
+The Give Cover tile's count of open cars is kept in the API process for 60 seconds
+(`PLATFORM_OPEN_SECONDS` in [cover.py](../../backend/routes/cover.py)). It is a code constant with
+no environment setting (#1476).
+
 The Deals done window is fixed at 30 SAST calendar days in the service and
 [dashboard model](../../mobile/src/redesign/home/dashboardModel.ts). It runs independently of
 the cover feed duration. Earlier deals share the candidate limit above. If the service returns
@@ -508,6 +512,14 @@ The `ownership-service-calendar` setting in `operations_settings` defaults to Mo
 ## Node version for native builds (#1453)
 
 The app declares Node `>=22.12.0 <23` in [its package file](../../mobile/package.json), and the development, preview and production EAS profiles pin Node 22.22.1 in [the build settings](../../mobile/eas.json). Native builds need it because `plist` 5 and `parse5` 8 are ES modules that older Node 22 releases can't load through `require`. Raise the pin together with the CI Node version.
+
+## Support issue integration (#1472, in review)
+
+HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write solely for seantunley/tradeapp. A manager can submit a reviewed summary, preview an issue, correct its link or read its status. Removing a ticket link does not change the GitHub issue. Without the variable remote actions are unavailable and ticket handling continues. Replace it in the service secret store, deploy, check a known issue and then revoke the former credential. No value belongs in the client or support history. See the [helpdesk reference](../modules/helpdesk.md).
+
+## Own year first in live listings (#1483)
+
+No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
 
 ## Revision history
 

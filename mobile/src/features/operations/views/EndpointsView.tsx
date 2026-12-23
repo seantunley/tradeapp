@@ -7,6 +7,7 @@ import { fmt, pointsOf, span, useThresholds } from "../noc/shared";
 import { levelFor } from "../noc/thresholds";
 import { StatTile, Grid } from "../noc/Tiles";
 import { TimeSeries } from "../noc/TimeSeries";
+import { finishedRate } from "../noc/rate";
 import type { Endpoints, MeterRow } from "../noc/types";
 import { useInsight } from "../noc/useInsight";
 import { Card, DesktopConsole, Empty, Segmented, StatusMark, useLayout, useOpsStyles } from "../ui";
@@ -39,6 +40,7 @@ export function EndpointsView({ route, server }: { route?: string | null; server
   if (!d) return <Card><Empty icon="git-network-outline" title={all.failing ? "Endpoint data unavailable. Use Refresh to retry." : "Loading endpoints"} /></Card>;
   const total = d.rows.reduce((n, r) => n + r.requests, 0);
   const errors = d.rows.reduce((n, r) => n + r.server_errors, 0);
+  const pace = finishedRate(d.series.map((p) => p.requests), minutes);
   const worst = d.rows.reduce((m, r) => Math.max(m, r.p95_ms ?? 0), 0);
   const failingRoutes = d.rows.filter((r) => r.server_errors > 0).length;
   const [start, end] = span(d.series);
@@ -74,7 +76,8 @@ export function EndpointsView({ route, server }: { route?: string | null; server
             {r.last_server_error ? " · Last server error " + formatDateTime(parseTime(r.last_server_error)) : ""}</Text>
         }))}/>}
       <Grid>
-        <StatTile label="Requests / min" value={fmt.count(total / minutes)} />
+        <StatTile label="Requests / min" value={pace ? fmt.count(pace.rate) : "—"}
+          note={pace ? `${pace.minutes} finished ${pace.minutes === 1 ? "minute" : "minutes"}` : "No full minute yet"} />
         <StatTile label="Server errors" value={String(errors)} level={errors ? levelFor(th, "api_error_rate", errors / (total || 1)) : "ok"}
           note={`${failingRoutes} route${failingRoutes === 1 ? "" : "s"} failing`} />
         <StatTile label="Slowest route (slowest 5%)" value={worst ? fmt.ms(worst) : "n/a"} level={levelFor(th, "api_p95_ms", worst || null)} />

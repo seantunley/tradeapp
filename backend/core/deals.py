@@ -298,7 +298,7 @@ async def auto_expire_pending_deal_outcomes(scope_query: Optional[dict] = None) 
         ids = [s["id"] for s in await db.submissions.find(query, {"_id": 0, "id": 1}).to_list(None)]
         if ids:
             import docstore
-            await docstore.prepare(db, ["submissions", "cover_offers"])
+            await docstore.prepare(db, ["submissions", "cover_offers", "outside_sales"])
     except Exception as e:  # pragma: no cover — defensive; sweep is non-fatal
         logging.warning("auto_expire_pending_deal_outcomes failed: %s", e)
         return 0
@@ -318,6 +318,7 @@ async def _expire_one(sub_id: str, query: dict, update: dict) -> int:
     (an outcome a manager recorded meanwhile wins), then the no deal is written and the car's covers close, both or
     neither, as a recorded no deal closes them (#454 review). 1 when this car was swept."""
     import docstore
+    from core import outside_sales
     from routes.submission_edits import OPEN_COVER, cover_state_lock
     async with docstore.transaction(db):
         await docstore.lock(cover_state_lock(sub_id))
@@ -326,6 +327,7 @@ async def _expire_one(sub_id: str, query: dict, update: dict) -> int:
             return 0
         await db.cover_offers.update_many({"submission_id": sub_id, "status": {"$in": OPEN_COVER}},
                                           {"$set": {"status": "closed", "closed_reason": "outcome"}})
+        await outside_sales.end_cover_requests(sub_id, None)
         return 1
 
 

@@ -205,7 +205,9 @@ The dashboard's [owner totals](../../backend/services/home_analytics.py) use sto
 covers and the dealer's latest offer. Clearing an offer suppresses any legacy amount.
 The [queue totals](../../backend/core/cover_browse.py) count views for the authenticated
 agent within the visible dealerships. Neither request marks a car viewed, starts a
-valuation or adds a call to an external service.
+valuation or adds a call to an external service. The Home tile counts (#1476) come from the
+same two answers and stored records only. The count of cars open across the platform is a
+single number with no vehicle or dealership detail.
 
 ## Notification providers (#866, stage 1)
 
@@ -332,6 +334,10 @@ Stored supplier answers stay where they were on the car's record: `reports`, the
 ## Ownership service hours (#1449, in review)
 
 Both the original and replacement callbacks can supply ownership outside normal hours. Before sending a replacement the job checks the current service window and eligibility. A closed or missed window moves work to a fresh check, with a stable offset under five minutes for each submission to spread the opening load. See the [service calendar and checks](../modules/ownership-hours.md).
+
+## Live listings read the car's own year first (#1483)
+
+A site search is capped at 75 adverts (`MAX_PAGES` 3). Over every production year of a busy model the cap cut most of the car's own year: on 23 December 2026, a 2023 Ford Ranger Raptor's 2023–2026 AutoTrader search had 615 adverts, and only 7 of the 63 2023 Raptors were read. [live_listings](../../backend/services/live_listings.py) now reads the car's year first, where AutoTrader returned 55 adverts and all 55 matched as exact. It reads the production years once more only when that year has no exact advert. Trim matching is unchanged. The car's dealership saves that first search for the daily recheck, so the recheck keeps fresh what the screens read first. The market estimate (`estimate_comparables`) reads the car's year first too, owner's decision of 23 December 2026. It uses the adverts within 3 years of that year (#371) only when the year has no exact advert, from one more read of the production years. The estimate's wording is unchanged, since adverts of the car's own year are within 3 years of it. The app's recent search for the same year is reused, with the site's own make and model names.
 
 ## Revision history
 
