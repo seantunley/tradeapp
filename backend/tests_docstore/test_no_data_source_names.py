@@ -53,3 +53,19 @@ def test_dealer_messages_name_no_data_source():
                     and not node.value.startswith("http") and NAMED.search(node.value)):
                 found.append(f"{rel}:{node.lineno}: {node.value[:100]!r}")
     assert not found, "\n".join(found)
+
+
+def test_no_message_shortens_transunion():
+    """L9 (#1499): TransUnion is written in full, never "TU" (owner, 5 December 2026), in every answer the server gives."""
+    found = []
+    for folder in ("routes", "core", "services"):
+        for path in sorted(os.listdir(os.path.join(BACKEND, folder))):
+            if not path.endswith(".py"):
+                continue
+            with open(os.path.join(BACKEND, folder, path), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                         and (getattr(n.func, "id", None) or getattr(n.func, "attr", None)) == "HTTPException"):
+                found += [f"{folder}/{path}:{n.lineno}: {n.value!r}" for n in ast.walk(call)
+                          if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.search(r"\bTU\b", n.value)]
+    assert not found, "\n".join(found)

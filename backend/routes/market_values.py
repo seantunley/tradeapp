@@ -469,16 +469,12 @@ async def _fetch_tu_values(payload: TUValuesRequest, current: dict, claim_token:
         manufacture_year = manufacture_year or vin_match.sure_year(vin) or 0
 
     if vin_unknown(vin):
-        raise HTTPException(400, "VIN required for TU values lookup")
+        raise HTTPException(400, "TransUnion needs the VIN: scan the licence disc or type it in.")
     vin = typed_vin(vin)
     if not VIN_RE.match(vin):  # a malformed VIN is never sent for a paid lookup (#456)
         raise HTTPException(400, VIN_RULE)
     if not reg:
-        raise HTTPException(
-            400,
-            "Registration number required for TU values lookup — scan the "
-            "licence disc or enter it manually",
-        )
+        raise HTTPException(400, "TransUnion needs the registration number: scan the licence disc or type it in.")
 
     condition = (payload.condition or "G").strip().upper() or "G"
     if condition not in ("G", "F", "P"):
