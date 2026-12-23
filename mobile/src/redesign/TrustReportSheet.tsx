@@ -6,7 +6,7 @@ import { subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { isTouchScreen } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { fetchAuthedPdf } from "@/src/utils/authedPdf";
 import { phaseOutcome, startPhase } from "@/src/utils/performancePhases";
-import { openGuardedPdf } from "@/src/utils/guardedPdf";
+import { openGuardedPdf, tabBlocked } from "@/src/utils/guardedPdf";
 import { toast } from "@/src/components/feedback/toast";
 import { dayMonthTime } from "./format";
 import { TYPE } from "./fonts";
@@ -27,6 +27,14 @@ function saveAs(url: string, filename: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
+}
+
+/** The PDF in a tab of its own, straight from the press. Asked for with "noopener" the browser never says whether it
+ *  refused, so the tab is cut off from this page afterwards and a refusal is said (#1499). */
+function openTab(url: string) {
+  const tab = window.open(url, "_blank");
+  if (tab) tab.opener = null;
+  else toast.error("Couldn't open the Trust Report", tabBlocked(true));
 }
 
 export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy, builderActions, editionLabel = "Trust Report" }: {
@@ -171,7 +179,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
       const viewer = frame.current?.contentWindow;
       if (viewer) { viewer.print(); return; }
     } catch { /* silent-ok: some browsers isolate their PDF viewer; the file opens with its print toolbar below */ }
-    window.open(url, "_blank", "noopener,noreferrer");
+    openTab(url);
   };
   return (
     <Sheet open onClose={onClose} title="Trust Report" width={path ? 1120 : 740} testID="trust-report-sheet" accent={C.reportGold} icon="vinReports"
@@ -194,7 +202,7 @@ export function TrustReportSheet({ path, filename, onClose, controls, ownerCopy,
         <View style={{ gap: 10, marginVertical: 16, alignItems: "center" }} testID="trust-report-preview">
           <Text style={[TYPE.textSm, { color: C.sand }]}>This browser needs a separate PDF viewer.</Text>
           <Btn small kind="graphite" icon="external" label="Open PDF" testID="trust-report-open"
-            onPress={() => window.open(url, "_blank", "noopener,noreferrer")} />
+            onPress={() => openTab(url)} />
         </View>
       ) : url ? (
         <iframe ref={frame} src={url} onLoad={shown && "url" in shown ? shown.viewerLoaded : undefined} title={`${editionLabel} PDF`} data-testid="trust-report-preview"

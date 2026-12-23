@@ -85,7 +85,7 @@ function VinReportsNewScreen() {
     if (!viewOrder?.id) return;
     setPdfBusy(mode);
     try {
-      await openVinReportPdf(viewOrder, mode, { browser: { controlsColor: colors.text, toolbarColor: colors.paper } });
+      await openVinReportPdf(viewOrder, mode, { browser: { controlsColor: colors.text, toolbarColor: colors.paper }, hasDownload: true });
     } catch (e: any) {
       toast.error("Couldn't open the report PDF", e);
     } finally {
