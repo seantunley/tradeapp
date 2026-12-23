@@ -3,7 +3,7 @@
     GET   /api/admin/billing/items                      the items (on or off, rand and credit price) and the monthly subscription
     PUT   /api/admin/billing/items                      change them; the sync job pushes on/off and rand prices to Lago
     GET   /api/admin/billing/clients                    every client with its billing fields
-    PATCH /api/admin/billing/clients/{id}               who pays, billing email, VAT number, the client's own prices
+    PATCH /api/admin/billing/clients/{id}               who pays, billing email, VAT number, a group's address, own prices
     POST  /api/admin/billing/clients/{id}/start|stop    start or stop billing a client (stop works for any that is on)
     GET   /api/admin/billing/status                     the sync's state and counts, never a secret
     POST  /api/admin/billing/sync                       send what is waiting now
@@ -21,6 +21,7 @@ import governance
 from core.auth import require_admin
 from core.db import db
 from core.util import now_utc
+from models.registration import AddressLines
 
 from billing import capture, clients, config, credits, items, sync
 
@@ -53,6 +54,7 @@ class ClientIn(BaseModel):
     payer_mode: Optional[Literal["group", "dealership"]] = None
     billing_email: Optional[str] = Field(default=None, max_length=200)  # "" clears it
     vat_no: Optional[str] = Field(default=None, max_length=50)
+    address_lines: Optional[AddressLines] = None  # a group's; a dealership's is on its own record
     overrides: Optional[dict[str, Optional[int]]] = None  # item code or "subscription" -> cents; null removes one
 
 
@@ -116,7 +118,9 @@ async def _left_over(recs: dict, listed: set, names: dict) -> list:
 @router.get("/admin/billing/clients")
 async def list_clients(response: Response, current: dict = Depends(require_admin)):
     _no_store(response)
-    groups = await db.dealer_groups.find({}, {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1}).sort("name", 1).to_list(1000)
+    groups = await db.dealer_groups.find({}, {"_id": 0, "id": 1, "name": 1, "dealership_ids": 1, "address_lines": 1}) \
+        .sort("name", 1).to_list(1000)
+    addresses = {"grp-" + g["id"]: g.get("address_lines") for g in groups}
     dealerships = await db.dealerships.find({}, {"_id": 0, "id": 1, "name": 1}).sort("name", 1).to_list(5000)
     recs = {r["id"]: r for r in await db[clients.COLL].find({}, {"_id": 0, "lago_prices": 0}).to_list(6000)}
     names = {d["id"]: d.get("name") for d in dealerships}
@@ -131,6 +135,7 @@ async def list_clients(response: Response, current: dict = Depends(require_admin
         out.append({"id": cid, "kind": kind, "name": name, "dealerships": members,
                     "payer_mode": clients.mode_of(cid, r),
                     "billing_email": r.get("billing_email"), "vat_no": r.get("vat_no"), "overrides": r.get("overrides") or {},
+                    "address_lines": addresses.get(cid),
                     "active": bool(r.get("active")), "started_at": r.get("started_at"), "stopped_at": r.get("stopped_at"),
                     "left_over": cid not in listed, "payers": r.get("synced") or [], "lago_error": r.get("lago_error")})
     return {"clients": out}
@@ -173,6 +178,13 @@ async def _patch(client_id: str, payload: ClientIn) -> None:
             else:
                 own[code] = _cents(cents)
         sets["overrides"] = own
+    if payload.address_lines is not None:  # on the group itself, in the shape a dealership's address has (#834)
+        if not client_id.startswith("grp-"):
+            raise HTTPException(400, "Change a dealership's address with its other details, under Accounts.")
+        await db.dealer_groups.update_one({"id": client_id[4:]}, {"$set": {
+            "address_lines": payload.address_lines.cleaned(), "address": payload.address_lines.joined(), "updated_at": now_utc()}})
+        if rec.get("active"):
+            sets["sync_pending"] = True
     if sets:
         if rec.get("active"):
             sets["sync_pending"] = True  # its customer and its own prices are set in Lago again

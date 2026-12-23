@@ -343,6 +343,33 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(calls("POST", "/clients/grp-g1/start")).toHaveLength(1));
   });
 
+  test("clients: a group's billing address is typed with its other billing details; one without is said before billing starts (#1499)", async () => {
+    mockLeftOver = [
+      { id: "dlr-d2", kind: "dealership", name: "South Motors", dealerships: [], payer_mode: "dealership", overrides: {}, active: false, payers: [] },
+      { id: "grp-g2", kind: "group", name: "East Motors", dealerships: [], payer_mode: "group", overrides: {}, active: true, payers: [],
+        address_lines: { street: "1 Main Road", street2: "", suburb: "", city: "Durban", postal_code: "4001" } },
+    ];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    expect(screen.getByTestId("billing-client-no-address")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("billing-client-start"));
+    expect(screen.getByText(/This group has no billing address yet, so its tax invoices would go out without one\./)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Back"));
+    await fireEvent.changeText(screen.getByTestId("billing-client-street"), " 5 Group Street ");
+    await fireEvent.changeText(screen.getByTestId("billing-client-postal_code"), "2196");
+    await fireEvent.press(screen.getByTestId("billing-client-save"));
+    await waitFor(() => expect(calls("PATCH", "/clients/grp-g1")).toHaveLength(1));
+    expect(calls("PATCH", "/clients/grp-g1")[0].body).toEqual({
+      address_lines: { street: "5 Group Street", street2: "", suburb: "", city: "", postal_code: "2196" } });
+
+    await fireEvent.press(screen.getByTestId("billing-client-row-grp-g2"));
+    expect(screen.getByTestId("billing-client-city").props.value).toBe("Durban");
+    expect(screen.queryByTestId("billing-client-no-address")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-client-row-dlr-d2")); // a dealership's is on its own record
+    expect(screen.queryByTestId("billing-client-street")).toBeNull();
+  });
+
   test("clients: billing can't start over unsaved changes, and stopping keeps them", async () => {
     mockLeftOver = [{ id: "dlr-d2", kind: "dealership", name: "South Motors", dealerships: [], payer_mode: "dealership",
       overrides: {}, active: true, payers: [] }];

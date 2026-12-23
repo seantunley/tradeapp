@@ -1,6 +1,7 @@
 /** The billing admin API's shapes (backend/billing/routes.py and api.py) and one read hook for the tabs. */
 import { useCallback, useState } from "react";
 import { apiFetch } from "@/src/api";
+import type { AddressLines } from "@/src/features/dealers/addressLines";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 
 /** `credit_price`: whole credits that pay for the item instead of rands, 0 for never (#1479). */
@@ -26,6 +27,8 @@ export type Client = {
   payer_mode: "group" | "dealership"; billing_email?: string | null; vat_no?: string | null;
   overrides: Record<string, number>; active: boolean; started_at?: string | null; stopped_at?: string | null;
   payers: string[]; lago_error?: string | null;
+  /** A group's billing address, for its tax invoices (#1499). A dealership's is on its own record. */
+  address_lines?: Partial<AddressLines> | null;
   /** Still billed, but its dealership is in a group now or its group was deleted: it can only be stopped (#1499). */
   left_over?: boolean;
 };

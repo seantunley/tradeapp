@@ -124,9 +124,9 @@ async def describe(rec: dict) -> list[dict]:
 
 
 async def group_of(payer: str) -> dict:
-    """The name and dealerships of a group payer (`grp-<id>`). A deleted group's (`deleted`) are the ones it had: kept on
-    its client as it was deleted (groups.py), or, deleted before that was kept, still in the trash."""
-    group = await db.dealer_groups.find_one({"id": payer[4:]}, {"_id": 0, "name": 1, "dealership_ids": 1})
+    """The name, billing address and dealerships of a group payer (`grp-<id>`). A deleted group's (`deleted`) are the ones
+    it had: kept on its client as it was deleted (groups.py), or, deleted before that was kept, still in the trash."""
+    group = await db.dealer_groups.find_one({"id": payer[4:]}, {"_id": 0, "name": 1, "address": 1, "dealership_ids": 1})
     if group:
         return group
     rec = await db[COLL].find_one({"id": payer}, {"_id": 0, "deleted_group": 1}) or {}
@@ -135,7 +135,8 @@ async def group_of(payer: str) -> dict:
         row = await db[governance.TRASH_COLLECTION].find_one({"collection": "dealer_groups", "entity_id": payer[4:]},
                                                              {"_id": 0, "bundle": 1})
         kept = row["bundle"][0]["documents"][0] if row else {}
-    return {"name": kept.get("name"), "dealership_ids": kept.get("dealership_ids") or [], "deleted": True}
+    return {"name": kept.get("name"), "address": kept.get("address"), "dealership_ids": kept.get("dealership_ids") or [],
+            "deleted": True}
 
 
 async def names(payer_ids) -> dict:
@@ -178,10 +179,11 @@ async def payer_details(payer: str) -> dict:
     whoever is billed through it now: a final invoice arrives after its dealership joined or left a group, who pays
     changed, or its group was deleted. A dealership's details come from its own client first (what its invoices said
     while it was on its own), except in a group whose dealerships each pay: then from its own record first, with the
-    group's billing email as the last resort. No address is kept for a group."""
+    group's billing email as the last resort."""
     own = await db[COLL].find_one({"id": payer}, {"_id": 0, "billing_email": 1, "vat_no": 1}) or {}
     if payer.startswith("grp-"):
-        return _payer(payer, (await group_of(payer)).get("name") or payer, None, own.get("vat_no"), own.get("billing_email"))
+        group = await group_of(payer)
+        return _payer(payer, group.get("name") or payer, group.get("address"), own.get("vat_no"), own.get("billing_email"))
     d = await db.dealerships.find_one({"id": payer[4:]}, {"_id": 0, "name": 1, "address": 1, "vat_no": 1,
                                                           "accounts_contact.email": 1}) or {}
     contact = (d.get("accounts_contact") or {}).get("email")
@@ -198,6 +200,6 @@ def _payer(pid: str, name: str, address, vat, email) -> dict:
     return {"id": pid, "customer": {
         "external_id": pid, "name": str(name)[:200], "legal_name": str(name)[:200], "currency": config.CURRENCY,
         "country": "ZA", "timezone": config.TIMEZONE, "net_payment_term": config.NET_PAYMENT_TERM_DAYS,
-        **({"address_line1": str(address)[:255]} if address else {}),
+        **({"address_line1": str(address)[:500]} if address else {}),  # Lago's own limit; five full lines are 418
         **({"tax_identification_number": str(vat)[:50]} if vat else {}),
         **({"email": str(email).strip()} if email and EMAIL.match(str(email).strip()) else {})}}

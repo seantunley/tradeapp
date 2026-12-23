@@ -152,6 +152,59 @@ def test_joining_at_a_higher_price_is_refused_until_the_admin_sorts_it_out(monke
     assert joined == ["A Motors: billed under The Group from now, because each of its dealerships pays for itself."]
 
 
+LINES = {"street": " 5  Group Street ", "street2": "", "suburb": "Sandton", "city": "Johannesburg", "postal_code": "2196"}
+ADDRESS = "5 Group Street, Sandton, Johannesburg, 2196"
+
+
+def test_a_groups_billing_address_is_on_its_invoices_also_the_final_one(monkeypatch):
+    """Typed with the group's other billing details, kept on the group in the shape a dealership's has (#834)."""
+    drawn = []
+
+    async def draw(doc, seller, to):
+        drawn.append(to)
+        return f"%PDF- to {to['address']}".encode()
+    monkeypatch.setattr("pdf_documents.tax_invoice.render_tax_invoice_pdf", draw)
+    monkeypatch.setenv("BILLING_SELLER", '{"legal_name": "S", "vat_number": "4", "registration_number": "1", "address": "A"}')
+
+    async def scenario(call, db, lago):
+        out = {"lone": (await call("PATCH", f"{CLIENTS}/dlr-DA", {"address_lines": LINES}, want=400))["detail"]}
+        gid = (await call("POST", GROUPS, {"name": "The Group", "dealership_ids": ["DA", "DB"]}))["group"]["id"]
+        cid = f"grp-{gid}"
+
+        async def shown():
+            return next(c["address_lines"] for c in (await call("GET", CLIENTS))["clients"] if c["id"] == cid)
+        out["none"] = await shown()
+        await call("PATCH", f"{CLIENTS}/{cid}", {"address_lines": LINES})
+        out["shown"], out["kept"] = await shown(), await db.dealer_groups.find_one({"id": gid}, {"_id": 0, "address": 1, "name": 1})
+        out["not started"] = await client(db, cid)
+        await call("POST", f"{CLIENTS}/{cid}/start")
+        await _pass(lago)
+        out["lago"] = lago.customers[cid]["address_line1"]
+        await open_invoice(db, "inv-1", payer=cid, lines=[], check="done")
+        await invoice_docs.build_missing()
+        # A new address goes to Lago with the next sync and on later invoices. The issued one never changes.
+        await call("PATCH", f"{CLIENTS}/{cid}", {"address_lines": {**LINES, "street": "9 New Road"}})
+        await _pass(lago)
+        await invoice_docs.build_missing()
+        out["lago after"] = lago.customers[cid]["address_line1"]
+        out["issued"] = (await invoice_docs.load("inv-1", None))[0]
+        await call("DELETE", f"{GROUPS}/{gid}")
+        await _pass(lago)
+        await open_invoice(db, "inv-2", payer=cid, lines=[], check="done")
+        await invoice_docs.build_missing()
+        out["final"] = (await invoice_docs.load("inv-2", None))[0]
+        return out
+
+    out = with_groups(monkeypatch, scenario)
+    assert out["none"] is None and out["lone"].startswith("Change a dealership's address")
+    assert out["shown"] == {**LINES, "street": "5 Group Street"} and out["kept"] == {"name": "The Group", "address": ADDRESS}
+    assert out["not started"] == {}  # an address alone starts nothing and leaves no billing record
+    new = ADDRESS.replace("5 Group Street", "9 New Road")
+    assert out["lago"] == ADDRESS and out["lago after"] == new
+    assert out["issued"] == f"%PDF- to {ADDRESS}".encode() and out["final"] == f"%PDF- to {new}".encode()
+    assert [d["address"] for d in drawn] == [ADDRESS, new]  # drawn once each
+
+
 @pytest.mark.parametrize("mode", ["group", "dealership"])
 def test_deleting_a_billed_group_stops_it_and_its_final_invoice_keeps_its_details(monkeypatch, mode):
     async def scenario(call, db, lago):

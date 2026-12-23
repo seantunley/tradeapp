@@ -9,7 +9,7 @@ left billed by a client that no longer covers it:
   the group's prices as its own. Joining at a higher price is refused: the admin stops it or evens out the prices first.
 - **Its own billing no longer applies** (it joins a group that pays as one, or a group that isn't billed): its own client
   is stopped, as with Stop, so its last charges are sent and its final invoice is issued to it.
-- **A group is deleted:** its client is stopped too, and keeps the group's name and dealerships for its final invoice.
+- **A group is deleted:** its client is stopped too, and keeps the group's name, address and dealerships for its final invoice.
 - Nothing is started for a dealership that wasn't paying for itself: only an admin starts billing.
 
 - **Credits stay with their payer.** Any the change leaves behind are named, with who pays now (credits.notes).
@@ -136,7 +136,7 @@ async def _deleted(group: dict) -> list[str]:
     if not rec:
         return []
     await db[clients.COLL].update_one({"id": cid}, {"$set": {"deleted_group": {
-        "name": group.get("name"), "dealership_ids": group.get("dealership_ids") or []}}})
+        "name": group.get("name"), "address": group.get("address"), "dealership_ids": group.get("dealership_ids") or []}}})
     if not rec.get("active"):
         return []
     await clients.stop(cid)

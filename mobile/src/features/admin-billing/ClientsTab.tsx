@@ -1,5 +1,5 @@
 /** Billing > Clients and payers: every dealer group and lone dealership, who pays, the billing email and VAT number,
- *  the client's own prices, and starting or stopping billing. The list is shown a page at a time. */
+ *  a group's billing address, the client's own prices, and starting or stopping billing. The list is shown a page at a time. */
 import React, { useState } from "react";
 import { Text, View } from "react-native";
 import Building2 from "lucide-react-native/icons/building-2";
@@ -10,6 +10,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
+import { ADDRESS_LINES, addressLinesOf, type AddressLines } from "@/src/features/dealers/addressLines";
 import { send, useBillingRead, type BillingRead, type Client, type Items } from "./api";
 import { MAX_CENTS, centsToInput, formatCents, randsToCents, when } from "./money";
 import { ReadFailed } from "./ReadFailed";
@@ -27,7 +28,12 @@ export function payersOf(cl: Client): { id: string; name: string }[] {
   return cl.dealerships.map((d) => ({ id: `dlr-${d.id}`, name: d.name || d.id }));
 }
 
-type Draft = { payer_mode: Client["payer_mode"]; billing_email: string; vat_no: string; overrides: Record<string, string> };
+/** A group that pays has its own billing address: a full tax invoice needs the client's (#1499). */
+const noAddress = (cl: Client) => cl.kind === "group" && cl.payer_mode === "group" && !Object.values(addressLinesOf(cl)).some(Boolean);
+
+type Draft = {
+  payer_mode: Client["payer_mode"]; billing_email: string; vat_no: string; address: AddressLines; overrides: Record<string, string>;
+};
 
 /** The PATCH body for what changed, or a problem to show. */
 export function clientChange(cl: Client, d: Draft, codes: string[]): { body: Record<string, unknown> | null; problem: string | null } {
@@ -37,6 +43,10 @@ export function clientChange(cl: Client, d: Draft, codes: string[]): { body: Rec
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { body: null, problem: "Enter a valid billing email." };
   if (email !== (cl.billing_email || "")) body.billing_email = email;
   if (d.vat_no.trim() !== (cl.vat_no || "")) body.vat_no = d.vat_no.trim();
+  const saved = addressLinesOf(cl);
+  if (ADDRESS_LINES.some(([k]) => d.address[k].trim() !== saved[k])) {
+    body.address_lines = Object.fromEntries(ADDRESS_LINES.map(([k]) => [k, d.address[k].trim()]));
+  }
   const overrides: Record<string, number | null> = {};
   for (const code of codes) {
     const text = (d.overrides[code] ?? "").trim();
@@ -57,7 +67,7 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
   const lines = [{ code: "subscription", name: "Monthly subscription", cents: items.data?.subscription_cents },
     ...(items.data?.items ?? []).map((i) => ({ code: i.code, name: i.name, cents: i.price_cents }))];
   const [draft, setDraft] = useState<Draft>({
-    payer_mode: cl.payer_mode, billing_email: cl.billing_email || "", vat_no: cl.vat_no || "",
+    payer_mode: cl.payer_mode, billing_email: cl.billing_email || "", vat_no: cl.vat_no || "", address: addressLinesOf(cl),
     overrides: Object.fromEntries(Object.entries(cl.overrides).map(([k, v]) => [k, centsToInput(v)])),
   });
   const [saving, setSaving] = useState(false);
@@ -128,6 +138,25 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
               onChangeText={(v) => setDraft({ ...draft, vat_no: v })} />
           </View>
         </View>
+        {cl.kind === "group" ? (
+          <View style={{ gap: 6 }}>
+            <Text style={[s.label, { marginTop: 4 }]}>Billing address, on the tax invoices when the group pays.</Text>
+            {noAddress(cl) ? (
+              <Text testID="billing-client-no-address" style={{ color: c.warn, fontSize: 13 }}>
+                No billing address yet, so this group&apos;s tax invoices would go out without one.
+              </Text>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
+              {ADDRESS_LINES.map(([k, label, hint]) => (
+                <View key={k} style={{ flex: 1, minWidth: 200 }}>
+                  <Field label={label} value={draft.address[k]} placeholder={hint} testID={`billing-client-${k}`}
+                    keyboardType={k === "postal_code" ? "number-pad" : "default"}
+                    onChangeText={(v) => setDraft({ ...draft, address: { ...draft.address, [k]: v } })} />
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
         <Text style={[s.label, { marginTop: 4 }]}>Own prices (rands, excluding VAT). Leave empty for the standard price.</Text>
         {items.data ? null : <ReadFailed read={items} testID="billing-client-items-failed"
           text={`Couldn't load the items (${items.error?.message}), so their own prices aren't shown.`} />}
@@ -159,7 +188,7 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
         title={confirm === "start" ? `Start billing ${name}?` : `Stop billing ${name}?`}
         confirmLabel={confirm === "start" ? "Start billing" : "Stop billing"}
         message={confirm === "start"
-          ? "Its payers are set up in Lago and charged the subscription and the items that are on, from now."
+          ? `${noAddress(cl) ? "This group has no billing address yet, so its tax invoices would go out without one. " : ""}Its payers are set up in Lago and charged the subscription and the items that are on, from now.`
           : "No new charges are recorded for it. Invoices already issued stay as they are."}
         run={async () => {
           await send(`/clients/${encodeURIComponent(cl.id)}/${confirm}`, "POST");
