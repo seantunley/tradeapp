@@ -226,7 +226,7 @@ The admin's bundles (name, credits, rand price excluding VAT, on or off; at most
 
 **Never a hold.** Nothing is granted before payment, so an unpaid credit invoice has no reminders, never causes a hold, and is left out of the admin's overdue list and the owner's summary of overdue invoices. It still appears in the manager's invoice list (with Download) and in Balances' unpaid total.
 
-**Adjustments.** An admin adds or takes away credits with a reason (at least 3 characters). The form makes a key when it opens, so a double press is one adjustment. A balance never goes below zero. Each adjustment is on the ledger and, like every billing table, on the audit trail.
+**Adjustments.** An admin adds or takes away credits with a reason (at least 3 characters). The form makes a key when it opens, so a double press is one adjustment. A balance never goes below zero. Each adjustment is on the ledger and on the audit trail.
 
 **Checked against Lago v1.57.0's source** (the deployed version, which is paused in development, so not against the running server):
 - `POST /api/v1/invoices` (one-off invoices) and `POST /api/v1/add_ons` need no licence.
@@ -279,7 +279,7 @@ For an operational check, compare the same number of payers before and after a c
 
 ## Estimate cache and audit storage (#1255, in review)
 
-The five-minute estimate snapshot is derived data. Saving it can replace up to 512 KiB of cache content. Its initial save and later payload updates leave the values in the cache alone, avoiding permanent copies in `audit_events`. Changes to the billing schedule, sync counters, invoices and charges retain their audit trail. See [the retention rule](data-governance.md) and [the save test](../../backend/tests_docstore/test_balance_snapshot_audit.py).
+The five-minute estimate snapshot is derived data. Saving it can replace up to 512 KiB of cache content. Its initial save and later payload updates leave the values in the cache alone, avoiding permanent copies in `audit_events`. Changes to the billing schedule, sync counters, notice claims, prices, clients, invoices, payments, holds and credits are on the audit trail, with billing on or off. Left out are the two job locks in `billing_state` (`lease` and `dunning-lease`, renewed at every step), the charge rows (`billing_charges`, each its own permanent record) and Lago's deliveries (`billing_webhook_deliveries`). Until #1498, switching billing on took all of `billing_state` off the trail. See [the retention rule](data-governance.md) and [the save test](../../backend/tests_docstore/test_balance_snapshot_audit.py).
 
 ## Report charges and their named event (#326)
 

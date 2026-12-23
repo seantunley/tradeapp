@@ -103,7 +103,13 @@ NOT_AUDITED = {
     # The vehicle market database (#345): public adverts re-read many times a day, no business decision or
     # personal data in them; each record carries its own first/last seen and price history.
     "market_listings", "market_searches", "market_snapshots",
+    # Billing (#862): a row for every billable action, updated once when it is sent, is itself the permanent record; and
+    # Lago's deliveries, one row each (the replay guard). Prices, clients, invoices, payments and holds are audited.
+    "billing_charges", "billing_webhook_deliveries",
 }
+# The rows of billing_state that only say which server is running a billing job: renewed at every step, up to 96 passes a
+# day while Lago is behind. The rest of billing_state changes a few times a day and is audited (#1255).
+BILLING_LEASES = {"lease", "dunning-lease"}
 # Fields that change as bookkeeping, not as data: a change touching only these is not recorded.
 IGNORED_FIELDS = {"pdf_cache_etag", "pdf_cache_url", "updated_at", "wallet_updated_at", "last_seen_at",
                   "last_active_at", "reward_redeem_lease", "list_until"}  # list_until: worked out from the car (#556)
@@ -420,16 +426,17 @@ def _change_entries(collection: str, op: str, pairs: list) -> list[dict]:
     if collection in NOT_AUDITED:
         return []
     if collection == "billing_state":
-        # Only the short-lived estimate payload is housekeeping (#1255). Keep
-        # schedules, counters, leases and any other fields on the same row.
+        # Only the leases and the short-lived estimate payload are housekeeping (#1255). Keep
+        # schedules, counters, claims and any other fields on the estimates' row.
         def without_estimates(doc):
             if doc and doc.get("id") == "balance-estimates-v1":
                 return {k: v for k, v in doc.items() if k != "entries"}
             return doc
 
         pairs = [(without_estimates(b), without_estimates(a)) for b, a in pairs
-                 if not (op == "insert" and a and a.get("id") == "balance-estimates-v1"
-                         and "entries" in a and a.keys() <= {"_id", "id", "entries"})]
+                 if (a or b or {}).get("id") not in BILLING_LEASES
+                 and not (op == "insert" and a and a.get("id") == "balance-estimates-v1"
+                          and "entries" in a and a.keys() <= {"_id", "id", "entries"})]
         if not pairs:
             return []
     omit = AUDIT_OMIT_FIELDS.get(collection)
