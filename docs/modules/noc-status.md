@@ -2,7 +2,7 @@
 
 ## Identity and scope
 
-TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `671ca756819b386dadc4e559a25a5d2fe4afe027`. Status is in review. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
+TradeAPP Engineering owns `noc-status`. This reference covers #1468 at `dbf935fafb455699abe21c9df30d8a9cb1d66452`. Status is in review. It documents the code, automated tests and a local run on synthetic data. No hosted setting, balance or device was inspected, and no real push or email was sent.
 
 It answers one question for administrators: is anything wrong, and where? It gives Operations, Security, Billing, Running costs and Backups one colour each. The same answer feeds the wide overview board, the phone page and the alerts, so they can't disagree. Investigation stays in each panel. Cloudflare readings on the Security panel (part four of #1468) and a profit view are not part of this module.
 
@@ -34,9 +34,9 @@ flowchart TD
 | --- | --- | --- |
 | Operations | An open P0 to P2 incident | An open P3 incident, or a technical alert that never arrived in the last seven days |
 | Security | An open critical finding, or the audit trail failed its check | An open high finding, the security scan is failing, or the audit trail has no verdict: not checked yet since a restart, or not fully checked |
-| Billing | Client conflicts, a failed sync or daily check, accounts on hold, or payments refused by the billing system | The other items in the Billing panel's own list |
+| Billing | Client conflicts, a failed sync or daily check, accounts on hold, or payments refused by the billing system | The other items in the Billing panel's own list, or no result yet from the sync or the daily checks since a restart |
 | Running costs | The monthly estimate is over budget | It reached 80% of budget, or a service can't be read |
-| Backups | A critical item on the Backup panel | Any other item on it |
+| Backups | A critical item on the Backup panel | Any other item on it, or an incident that is still open while the panel no longer lists its problem |
 
 `green` needs every reading to arrive and nothing to be wrong. `unknown` means the readings did not arrive. `off` means the module is switched off, or there is nothing to compare with, such as no budget. The Billing rules repeat `exceptions` in `billingWall/model.ts`. Change both together.
 
@@ -60,7 +60,7 @@ There is no new table or index. One `operations_settings` row, `noc-alerts`, hol
 1. A red problem that was not told yet, or more of the same kind than was told, sends "*Panel*: needs attention". Several new problems share one message. A problem that shrank or went while others stayed red is told again when it grows or returns.
 2. When every red problem that was told has gone, one "*Panel*: back to normal" goes out. Operations and Backups must stay clear for ten minutes first, because a server problem can come and go.
 3. `unknown` sends nothing and clears nothing. `off` forgets what was open and sends nothing.
-4. One problem inside a panel can also be impossible to judge. If it was told, it stays open until a reading can judge it, and other problems on that panel still send their own message:
+4. One problem inside a panel can also be impossible to judge. If it was told, it stays open until a reading can judge it, and other problems on that panel still send their own message. The page shows an amber line meanwhile, never "All clear":
    - **Security:** a failed audit check stays open until a check passes. A check that has not run since a restart, or could not finish, is not a pass.
    - **Billing:** a failed sync or daily check stays open while that job has not run since a restart.
    - **Running costs:** an estimate over budget stays open while a service can't be read, because its cost is missing from the estimate.
@@ -113,7 +113,7 @@ Deploy the API before the web app. An older app ignores the new routes. A newer 
 
 ## Testing
 
-`backend/tests_docstore/test_noc_status.py` covers the colour rules, privacy of Running costs, one message for each problem, a problem that returns while the panel stays red, a problem that a reading can't judge, a failed audit check through a restart, restarts, the clear delay, the switches, fixed lock-screen labels, a database that is down and a queue that fails for each private panel. `mobile/__tests__/nocStatus.test.tsx` covers the order, old readings, economy mode, the phone list, the board, the test button and the links into one panel. A browser run checked the board at 1024, 1280, 1440, 1920 and 3840 pixels wide, a tablet and a 390 by 844 phone.
+`backend/tests_docstore/test_noc_status.py` covers the colour rules, privacy of Running costs, one message for each problem, a problem that returns while the panel stays red, a problem that a reading can't judge and its amber line on the page, a failed audit check through a restart, restarts, the clear delay, the switches, fixed lock-screen labels, a database that is down and a queue that fails for each private panel. `mobile/__tests__/nocStatus.test.tsx` covers the order, old readings, economy mode, the phone list, the board, the test button and the links into one panel. A browser run checked the board at 1024, 1280, 1440, 1920 and 3840 pixels wide, a tablet and a 390 by 844 phone.
 
 ## Known limitations and decisions
 
@@ -128,6 +128,7 @@ Deploy the API before the web app. An older app ignores the new routes. A newer 
 
 | Date | Version | Change |
 | --- | --- | --- |
+| 2026-12-23 | 1.3 | After the third review: Billing and Backups show amber while a recovery is not confirmed (#1468). |
 | 2026-12-23 | 1.2 | After the second review: a problem that a reading can't judge stays open, the audit check with no verdict has its own amber line, and direct rings are for Operations and Backups only (#1468). |
 | 2026-12-23 | 1.1 | After review: the told row is saved on every change, a seven-day window for technical alerts, and suppliers with no price (#1468). |
 | 2026-12-22 | 1.0 | First reference, with the shared status, alerts, overview board and phone page (#1468). |
