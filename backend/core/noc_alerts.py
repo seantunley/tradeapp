@@ -2,7 +2,8 @@
 
 The colours come from core/noc_status, so an alert can't disagree with the screens. One message for each panel at a time:
 a new red problem is told once, a second one of the same kind is told again, and "back to normal" goes out when every
-red problem is gone. A panel that can't be read keeps what was said: unknown is never a recovery.
+red problem is gone. A panel that can't be read keeps what was said, and so does one problem a reading can't judge
+(`unsure`, such as an audit check with no verdict since a restart): unknown is never a recovery.
 
 - **Operations and Backups** are looked at every 30 seconds, from the operations store. Security, Billing and Running
   costs are looked at after something is written to the business database (at most every five minutes). So in economy
@@ -11,9 +12,10 @@ red problem is gone. A panel that can't be read keeps what was said: unknown is 
   doesn't tell it twice. It is also written when a problem shrinks or goes while others stay red. Without that, the
   same problem coming back looks as if it was told already.
 - **Delivery** is the notice queue's (core/notify_outbox): kept, retried, and recorded in the alert centre.
-- **When the business database itself is down** nothing can be queued. The devices read earlier are rung directly with
-  the fixed label alone, and the full message follows once the database answers. GitHub's uptime check covers a server
-  that is down altogether.
+- **When the business database itself is down** nothing can be queued. For Operations and Backups the devices read
+  earlier are rung directly with the fixed label alone, and the full message follows once the database answers. The other
+  panels only try again: they are read from that same database, and Running costs is private to its owner. GitHub's
+  uptime check covers a server that is down altogether.
 - **Words:** a lock screen shows only a fixed label (push_direct.SAFE_TITLES). An email goes to administrators' own
   addresses. Neither has an amount. Security sends no email here, because each serious finding already has one
   (core/log_scans)."""
@@ -68,6 +70,8 @@ def step(told: dict, reading: dict, now: float, hold: float = 0) -> tuple[dict, 
     for key, n in before.items():
         if key in red:
             still[key] = min(n, red[key]["n"])
+        elif key in reading["unsure"]:
+            still[key] = n
         else:
             since = told.get("gone", {}).get(key, now)
             if now - since < hold:
@@ -137,7 +141,7 @@ async def _tell(panel: str, reading: dict, now: float) -> dict:
 
 
 async def _ring(panel: str, fresh: list[dict]) -> None:
-    """The database didn't take the message. Ring the devices known from before, once for each problem."""
+    """The database didn't take the message. Ring the administrators' devices known from before, once for each problem."""
     import push_direct
     new = {(panel, p["key"]) for p in fresh} - _rung
     if new and _devices:
@@ -174,7 +178,7 @@ async def check(panels) -> None:
                 except Exception as exc:
                     # Nothing was told, saved or remembered, so the next pass tries again.
                     noc_status.warn(f"alert for {panel}", exc)
-                    if kind == "red":
+                    if kind == "red" and panel in FROM_OPERATIONS:  # every administrator may see these
                         await _ring(panel, fresh)
                     continue
                 _rung.difference_update({key for key in _rung if key[0] == panel})

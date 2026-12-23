@@ -54,12 +54,14 @@ def problem(key: str, tone: str, title: str, n: int = 1, *, detail: str | None =
 
 
 def panel(key: str, problems: list[dict], figures: list[tuple[str, str]] = (), *, tone: str | None = None,
-          headline: str | None = None, note: str | None = None) -> dict:
-    """`tone` and `headline` are given only for unknown and off. Otherwise the worst problem decides."""
+          headline: str | None = None, note: str | None = None, unsure=()) -> dict:
+    """`tone` and `headline` are given only for unknown and off. Otherwise the worst problem decides. `unsure`: the keys
+    of red problems this reading can't judge. Their absence is not a recovery, so an alert that is open stays open."""
     ordered = sorted(problems, key=lambda p: p["tone"] != "red")
     return {"id": key, "name": PANELS[key], "tone": tone or (ordered[0]["tone"] if ordered else "green"),
             "headline": headline or (ordered[0]["title"] if ordered else "All clear"), "note": note,
-            "problems": ordered, "figures": [{"label": label, "value": value} for label, value in figures],
+            "problems": ordered, "unsure": list(unsure),
+            "figures": [{"label": label, "value": value} for label, value in figures],
             "at": datetime.now(timezone.utc).isoformat()}
 
 
@@ -105,16 +107,22 @@ def operations(found: dict, minute: dict) -> dict:
 
 
 def security(found: dict, integrity: str | None, scan: dict) -> dict:
+    """`integrity`: the last audit check's verdict, or None when none has finished since this server started. Only "ok" is a
+    pass. No verdict is shown as its own amber line."""
     out = []
     if found["critical"]:
         out.append(problem("critical", "red", many(found["critical"], "critical finding") + " open", found["critical"]))
     if integrity == "failed":
         out.append(problem("integrity", "red", "The audit trail failed its check"))
+    elif integrity != "ok":
+        out.append(problem("integrity", "amber", "The audit trail could not be fully checked" if integrity
+                           else "The audit trail has not been checked yet"))
     if found["high"]:
         out.append(problem("high", "amber", many(found["high"], "high finding") + " open", found["high"]))
     if scan.get("last_error"):
         out.append(problem("scan", "amber", "The security scan is failing"))
-    return panel("security", out, [("Critical findings", str(found["critical"])), ("High findings", str(found["high"]))])
+    return panel("security", out, [("Critical findings", str(found["critical"])), ("High findings", str(found["high"]))],
+                 unsure=() if integrity in ("ok", "failed") else ("integrity",))
 
 
 def _rand(cents: float) -> str:
@@ -148,8 +156,11 @@ def billing(d: dict) -> dict:
     add(d["checks"].get("incomplete") or d["unallocated"], "lines", "amber", "Invoice lines don't add up")
     add(debt["buckets"]["unknown"]["count"], "undated", "amber", "Open invoices without a due date")
     overdue = debt["total"] - debt["buckets"]["current"]["amount"] - debt["buckets"]["unknown"]["amount"]
+    red = {p["key"] for p in out if p["tone"] == "red"}
     return panel("billing", out, [("Overdue", _rand(overdue)), ("On hold", str(debt["held"])),
-                                  ("Close to a hold", str(debt["at_risk"]))])
+                                  ("Close to a hold", str(debt["at_risk"]))],
+                 # Job readings live in the process. After a restart they say nothing until the next pass.
+                 unsure=[key for key in ("sync", "checks") if jobs[key]["health"] == "unknown" and key not in red])
 
 
 def costs(view: dict, prefs) -> dict:
@@ -171,7 +182,8 @@ def costs(view: dict, prefs) -> dict:
     elif not out:
         return panel("costs", [], figures, tone="off", headline="No budget set",
                      note="Set a monthly budget in Running costs to get a colour and an alert.")
-    return panel("costs", out, figures)
+    # A service that can't be read is missing from the estimate, so a figure under budget proves nothing.
+    return panel("costs", out, figures, unsure=("budget",) if unread and prefs.budget and rand <= prefs.budget else ())
 
 
 def backups(values: dict, incidents: list[dict], now: int) -> dict:
@@ -179,6 +191,7 @@ def backups(values: dict, incidents: list[dict], now: int) -> dict:
     reading from a provider is not a lost backup."""
     confirmed = {row["service"] for row in incidents}
     services = {"collector": ("backup_monitor",), "web": ("backup_web", "backup_web_verify")}
+    sources = {service: source for source, names in services.items() for service in names}
     out = []
     for row in backup_monitor.status(values, now):
         source = row["source"]
@@ -186,12 +199,14 @@ def backups(values: dict, incidents: list[dict], now: int) -> dict:
         seen = confirmed.intersection(services.get(source, ("backup_" + source,)))
         out.append(problem(source, "red" if red else "amber", f"{BACKUP_NAMES.get(source, source.capitalize())}: {row['problem']}",
                            detail=row["action"], waiting=red and not seen))
+    red = {p["key"] for p in out if p["tone"] == "red"}
+    still = {sources.get(service, service.removeprefix("backup_")) for service in confirmed if _is_backup(service)}
     figures = [("Open problems", str(len(out)))]
     vault = values.get("vault", {})
     point = ((vault.get("data") or {}).get("recovery") or {}).get("point")
     if point:
         figures.append(("Newest copy", many(max(0, int((now - point) / 3600)), "hour") + " old"))
-    return panel("backups", out, figures)
+    return panel("backups", out, figures, unsure=sorted(still - red))  # over once its incident is resolved
 
 
 async def _open_incidents():

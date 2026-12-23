@@ -57,6 +57,14 @@ def test_security_is_red_for_open_critical_findings_and_a_failed_audit_check():
         "critical": "red", "integrity": "red", "high": "amber", "scan": "amber"}
 
 
+@pytest.mark.parametrize("verified, title", [(None, "The audit trail has not been checked yet"),
+                                             ("incomplete", "The audit trail could not be fully checked")])
+def test_an_audit_check_with_no_verdict_is_shown_on_its_own(verified, title):
+    got = status.security(CLEAN, verified, {})
+    assert got["tone"] == "amber" and got["headline"] == title and got["unsure"] == ["integrity"]
+    assert tones(status.security({"critical": 1, "high": 0}, verified, {})) == {"critical": "red", "integrity": "amber"}
+
+
 def billing(**changes):
     d = {"enabled": True, "anomalies": 0, "unallocated": 0, "pdf": {}, "marks": {}, "checks": {}, "mail": {},
          "hooks": {"available": True}, "backlog": {"rejected": 0, "late": 0, "late_failed": 0},
@@ -93,6 +101,12 @@ def test_billing_green_and_off():
     assert status.billing({"enabled": False})["tone"] == "off"
 
 
+def test_billing_checks_that_have_not_run_since_a_restart_are_unsure():
+    assert billing()["unsure"] == []
+    assert billing(jobs__sync__health="unknown", jobs__checks__health="unknown")["unsure"] == ["sync", "checks"]
+    assert billing(jobs__sync__health="unknown", jobs__circuit_open=True)["unsure"] == []  # known: it is failing
+
+
 def cost(total, budget=None, state="ok", unpriced=0):
     view = {"total": total, "ai": {"monthly": None}, "suppliers": {"monthly": 10., "unpriced": unpriced},
             "rows": [{"state": state}]}
@@ -113,7 +127,8 @@ def test_costs_say_how_many_suppliers_the_estimate_leaves_out():
 
 def test_costs_without_a_budget_or_a_reading():
     assert cost(20)["tone"] == "off"
-    assert tones(cost(20, budget=1000, state="failed")) == {"unread": "amber"}
+    unread = cost(20, budget=1000, state="failed")
+    assert tones(unread) == {"unread": "amber"} and unread["unsure"] == ["budget"]  # its cost is missing from the estimate
 
 
 def test_a_backup_problem_waits_for_its_confirmed_incident(monkeypatch):
@@ -125,6 +140,9 @@ def test_a_backup_problem_waits_for_its_confirmed_incident(monkeypatch):
     assert tones(got) == {"db": "red", "web": "red", "spend": "amber"}
     assert {p["key"]: p["waiting"] for p in got["problems"]} == {"db": True, "web": False, "spend": False}
     assert got["headline"] == "Main database: Snapshot overdue"
+    monkeypatch.setattr(backup_monitor, "status", lambda values, now: [])
+    quiet = status.backups({}, [incident("backup_web_verify"), incident("backup_monitor"), incident("api")], 1_800_000_000)
+    assert quiet["unsure"] == ["collector", "web"]  # nothing listed, but their incidents are still open
 
 
 def red(*problems, panel="security"):
@@ -152,6 +170,14 @@ def test_unknown_is_never_a_recovery_and_switched_off_says_nothing():
     assert noc_alerts.step(told, status.panel("security", [], tone="unknown"), 0) == (told, None, [])
     after, kind, _ = noc_alerts.step(told, status.panel("security", [], tone="off"), 0)
     assert kind is None and not after["open"]
+
+
+def test_a_problem_this_reading_cannot_judge_stays_open():
+    unsure = status.panel("security", [status.problem("critical", "red", "x")], unsure=("integrity",))
+    told, kind, fresh = noc_alerts.step({"open": {"integrity": 1}}, unsure, 0)
+    assert kind == "red" and [p["key"] for p in fresh] == ["critical"]  # an unrelated one is still told
+    assert told["open"] == {"integrity": 1, "critical": 1}
+    assert noc_alerts.step({}, status.panel("security", [], unsure=("integrity",)), 0)[0]["open"] == {}
 
 
 def test_a_problem_that_comes_and_goes_is_told_once():
@@ -241,6 +267,25 @@ def test_a_problem_that_returns_while_the_panel_stays_red_is_told_again(monkeypa
 
 
 @database
+def test_a_failed_audit_check_stays_open_until_one_passes(monkeypatch):
+    """Failed, a restart with no result yet, an incomplete check, then a pass: one alert and one "back to normal"."""
+    async def scenario(api, tokens, db):
+        await admins(db)
+        sent = []
+        for verified, found in (("failed", CLEAN), (None, CLEAN), ("incomplete", CLEAN), ("incomplete", {"critical": 1, "high": 0}),
+                                (None, CLEAN), ("ok", CLEAN), ("ok", CLEAN), ("incomplete", CLEAN)):
+            answers(monkeypatch, security=status.security(found, verified, {}))
+            if verified is None:  # a restart
+                monkeypatch.setattr(noc_alerts, "_loaded", False)
+                noc_alerts._told.clear()
+            await noc_alerts.check(["security"])
+            sent.append([m["payload"]["title"].split(": ")[1] for m in await queued(db, "push")])
+        red_, clear = "needs attention", "back to normal"
+        assert sent == [[red_]] * 3 + [[red_, red_]] * 2 + [[red_, red_, clear]] * 3
+    with_governance(monkeypatch, scenario)
+
+
+@database
 def test_a_panel_switched_off_and_on_again_tells_what_is_red(monkeypatch):
     async def scenario(api, tokens, db):
         await admins(db)
@@ -311,6 +356,34 @@ def test_with_the_database_down_known_devices_ring_once_and_the_message_follows(
         monkeypatch.setattr(noc_alerts, "_tell", real)
         await noc_alerts.check(["operations"])
         assert len(await queued(db, "push")) == 1
+    with_governance(monkeypatch, scenario)
+
+
+@database
+def test_a_queue_that_fails_never_rings_for_a_private_panel(monkeypatch):
+    """Running costs is its owner's alone, and the devices kept in memory are every administrator's."""
+    async def scenario(api, tokens, db):
+        await admins(db)
+        await db.push_tokens.insert_one({"device_token": "other", "user_id": "adm", "platform": "web",
+                                         "updated_at": datetime.now(timezone.utc).isoformat()})
+        monkeypatch.setenv("COST_OWNER_USER_ID", "boss")
+        rung = AsyncMock(return_value=1)
+        monkeypatch.setattr(push_direct, "ring", rung)
+        answers(monkeypatch, costs=red(("budget", 1), panel="costs"), security=red(("critical", 1)),
+                billing=red(("held", 1), panel="billing"), operations=red(("database", 1), panel="operations"))
+        await noc_alerts.check([])
+        assert {d["device_token"] for d in noc_alerts._devices} == {"phone", "other"}
+        real = noc_alerts._tell
+        monkeypatch.setattr(noc_alerts, "_tell", AsyncMock(side_effect=TimeoutError()))
+        await noc_alerts.check(["costs", "security", "billing"])
+        rung.assert_not_awaited()
+        await noc_alerts.check(["operations"])
+        assert rung.await_count == 1 and rung.await_args.args[1] == "Operations: needs attention"
+        monkeypatch.setattr(noc_alerts, "_tell", real)
+        await noc_alerts.check(["costs"])  # the next pass gets through, to the owner only
+        push, = await queued(db, "push")
+        assert push["to"] == ["boss"] and rung.await_count == 1
+        assert [m["to"] for m in await queued(db, "email")] == ["boss@example.com"]
     with_governance(monkeypatch, scenario)
 
 

@@ -16,7 +16,7 @@ async def panels(response: Response, current: dict = Depends(require_admin)):
     """Red, amber or green for each panel this administrator may open. A panel that can't be read says so."""
     response.headers["Cache-Control"] = "private, no-store"
     found = await noc_status.read(noc_status.visible(current))
-    return {"panels": list(found.values())}
+    return {"panels": [{k: v for k, v in p.items() if k != "unsure"} for p in found.values()]}  # that one is for the alerts
 
 
 @router.post("/panels/test-alert")
