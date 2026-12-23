@@ -583,12 +583,12 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
     query = await my_submissions_scope(current)
     # Only Home's complete, unfiltered request can use the smaller contract.
     compact = dashboard and not (worklist or cover_activity or offset) and limit is None and outcome == "all"
-    summary = amounts = None
+    summary = found = None
     if compact and totals:
         from services.home_analytics import owner_totals
         summary = await owner_totals(db, query, datetime.now(SAST))
         if summary is not None:
-            counts, ids, amounts = summary
+            counts, ids, found = summary
             # Reauthorise preview keys. Never expose a car that changed scope during a read.
             query = {"$and": [query, {"id": {"$in": ids}, "deal.done": None}]}
     # Archived and retracted cars are never shown here (#556). A car stores when it leaves the list (list_until, worked
@@ -626,15 +626,18 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
         else:
             shown = [d["id"] for d in listed]
         # Retain the scope on the second read and limit the SQL cursor, not just the buffered results.
-        subs = await db.submissions.find(
-            {"$and": [query, {"id": {"$in": shown}}]},
-            {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields},
-        ).sort(order).skip(0 if worklist else offset).limit(page_size + 1).to_text_page() if shown else []
+        within = {"$and": [query, {"id": {"$in": shown}}]}
+        fields = {**_LIST_FIELDS, **_LIST_VALUE_FIELDS, "reconditioning_items": 1, **plate_fields}
+        if shown and len(shown) <= page_size and (worklist or not offset):  # one page: its covers come with it
+            subs, found = await _rows_and_covers(within, fields, shown, order, activity=cover_activity)
+        else:
+            subs = await db.submissions.find(within, fields).sort(order).skip(0 if worklist else offset).limit(
+                page_size + 1).to_text_page() if shown else []
     truncated = len(subs) > page_size
     subs = subs[:page_size]
     if limit is None and not worklist:
         _warn_if_capped(subs, page_size, "My Evaluations")
-    visible = await _my_rows(subs, current, compact, cover_activity, accept, amounts)
+    visible = await _my_rows(subs, current, compact, cover_activity, accept, found)
     if summary is not None:
         stable = len(visible) == len(ids) and {s["id"] for s in visible} == set(ids)
         return {"submissions": visible, "change_version": version, "truncated": not stable or counts["mine"] > len(ids),
@@ -645,7 +648,17 @@ async def get_my_submissions(current: dict = Depends(get_current_user),
             "offset": offset, "has_more": truncated, "next_offset": offset + page_size if truncated else None}
 
 
-async def _my_rows(subs, current, compact, cover_activity, accept, amounts=None):
+async def _rows_and_covers(query: dict, fields: dict, ids: list, order=None, *, activity=False) -> tuple[list, list]:
+    """The cars of a list whose ids are known, and in the same statement the covers on them and who gave those (for
+    _enrich_submissions_with_covers). `query` still holds the caller's scope: a car outside it brings no covers."""
+    import docstore
+    from core.deals import cover_reads
+    reads, shown = cover_reads(ids, activity=activity, at=1)
+    rows, *found = await docstore.read_together(db, [("submissions", query), *reads], projections=[fields, *shown])
+    return docstore._sorted(rows, order) if order else rows, found
+
+
+async def _my_rows(subs, current, compact, cover_activity, accept, found=None):
     from core.value_estimate import estimate
     from services.kredo_support import PLATE_INPUT_FIELDS, _extract_plate_from_license_disk
     # Hide archived + retracted submissions from the dealer's active My
@@ -700,9 +713,9 @@ async def _my_rows(subs, current, compact, cover_activity, accept, amounts=None)
     # can render the three-offer summary (TradeAPP / Highest cover / My
     # offer) without a follow-up round-trip per row.
     if compact:
-        await _enrich_submissions_with_covers(visible, dashboard=True, found=amounts)
+        await _enrich_submissions_with_covers(visible, dashboard=True, found=found)
     else:
-        await _enrich_submissions_with_covers(visible, activity=cover_activity)
+        await _enrich_submissions_with_covers(visible, activity=cover_activity, found=found)
         reuse_thumbnails(visible, "front_photo", accept, current["id"])
     return visible
 
@@ -734,7 +747,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
             fields.pop("thumbnail")
     # Check membership again. Sorting the returned page in memory avoids a second database sort.
     flt = {"$and": [query, {"id": {"$in": ids}}, {"retracted": {"$ne": True}}]}
-    rows = await db.submissions.find(flt, {**fields, "_id": 0}).to_list(len(ids)) if ids else []
+    rows, found = await _rows_and_covers(flt, {**fields, "_id": 0}, ids, activity=not payload.history) if ids else ([], None)
     by_id = {row["id"]: row for row in rows}
     selected = [by_id[sid] for sid in ids if sid in by_id]
     if inline:
@@ -745,7 +758,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
                 row["thumbnail_pending"] = True
             row["thumbnail"] = photo
     if not payload.history:
-        selected = await _my_rows(selected, current, False, True, accept)
+        selected = await _my_rows(selected, current, False, True, accept, found)
     else:
         for row in selected:
             if not payload.export:
@@ -755,7 +768,7 @@ async def dealer_vehicle_page(payload: VehiclePage, request: Request, current: d
                     if key != "license_number":
                         row.pop(key, None)
                 row["front_photo"] = row.pop("thumbnail", None)
-        await _enrich_submissions_with_covers(selected)
+        await _enrich_submissions_with_covers(selected, found=found)
         if payload.export:
             selected = [{k: v for k, v in row.items() if k in fields or k in ("deal", "highest_cover_zar")}
                         for row in selected]
@@ -1006,9 +1019,11 @@ async def submission_history(
         dates = await db.submissions.find(query, _FACET_FIELDS).sort(order).limit(HISTORY_CAP + 1).to_list(HISTORY_CAP + 1)
         ids, page = worklist_page(dates, HISTORY_CAP, outcome, offset)
         query = {"$and": [query, {"id": {"$in": ids}}]} if ids else None
-    size = WORKLIST_SIZE if worklist else HISTORY_CAP
-    subs = await db.submissions.find(query, fields).sort(order).limit(size).to_list(size) if query is not None else []
-    if not worklist:
+    found = None
+    if worklist:
+        subs, found = await _rows_and_covers(query, fields, ids, order) if ids else ([], None)
+    else:
+        subs = await db.submissions.find(query, fields).sort(order).limit(HISTORY_CAP).to_list(HISTORY_CAP) if query is not None else []
         _warn_if_capped(subs, HISTORY_CAP, "History")
 
     results = []
@@ -1037,7 +1052,7 @@ async def submission_history(
             s["dealer_name"] = f"{info.get('first_name', '')} {info.get('last_name', '')}".strip()
             s["company_name"] = co.get("company_name") or ""
 
-    await _enrich_submissions_with_covers(results)
+    await _enrich_submissions_with_covers(results, found=found)
     reuse_thumbnails(results, "front_photo", accept, current["id"])
     return {"submissions": results, "total": len(results), "change_version": version,
             **({"oldest": oldest} if since else {}), **page}
