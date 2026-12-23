@@ -1,4 +1,5 @@
 import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { act, render } from "@testing-library/react-native";
 import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 import { followUp, oldestRefusal } from "@/src/features/operations/billingWall/followUp";
@@ -36,6 +37,15 @@ test("billing recovery distinguishes invoice month, all-month refusals and missi
   expect(followUp("hooks", reading)?.scope).toContain("unavailable");
   reading.backlog.rejected = 0;
   expect(followUp("rejected", reading)).toBeNull();
+});
+test("an unpaid credit bundle's invoice says it never leads to a hold", () => {
+  const row = { number: "N-1", payer: "dlr-a", issued: "2026-12-01", due: "2026-12-08", selected: true, net: 100, vat: 15, total: 115, paid: 0,
+    balance: 115, trigger: false, state: "unpaid", age: "current", hold_on: null, pdf: "sealed", lines: [["other", 1, 100]] } as unknown as Invoice;
+  const { Ledger } = require("@/src/features/operations/billingWall/Register");
+  const html = (credit: boolean) => renderToStaticMarkup(<Ledger web cycle="2026-12" page="invoice/0" open={() => {}}
+    data={{ people: [], receipts: [], invoices: [{ ...row, credit }] }} />);
+  expect(html(true)).toContain("Never, a credit bundle");
+  expect(html(false)).not.toContain("Never");
 });
 const economy = process.env.EXPO_PUBLIC_APP_ECONOMY_MODE;
 const base = "/api/operations/billing/wall?months_ago=";

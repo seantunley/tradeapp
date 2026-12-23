@@ -16,7 +16,7 @@ from billing import client as lago_client
 from test_api_core import URL, auth
 from test_billing_core import bill
 from test_billing_invoice_docs import SELLER
-from test_billing_payments import Lago, outbox, with_app
+from test_billing_payments import Lago, open_invoice, outbox, with_app
 
 pytestmark = pytest.mark.skipif(not URL, reason="DATABASE_URL not set (run via `npm run test:backend`)")
 UA = {"id": "ua"}
@@ -267,6 +267,16 @@ def test_a_lost_answer_never_invoices_twice_and_lago_marking_it_paid_adds_the_cr
     assert len(fake.invoices) == 1 and reqs[mine["id"]]["state"] == "paid"
     assert reqs[waits["id"]]["state"] == "requested" and pending is True  # waits for the sync, then is issued
     assert balance == 10 and [k for k, r in ledger.items() if r["kind"] == "purchase"] == [f"purchase:{reqs[mine['id']]['invoice_id']}"]
+
+
+def test_an_unpaid_credit_invoice_is_owed_but_not_overdue_in_balances(monkeypatch):
+    async def scenario(api, tokens, db):
+        await open_invoice(db, "bundle", due="2026-12-08", total=2000, credit_request="cr-1", credits=10)
+        await open_invoice(db, "usual", due="2026-12-08")
+        return (await api.get("/api/admin/billing/balances", headers=auth(tokens["admin"]))).json()["payers"][0]
+
+    row = with_app(monkeypatch, scenario)
+    assert (row["payer"], row["open_invoices"], row["unpaid_cents"], row["overdue_cents"]) == ("dlr-DA", 2, 13500, 11500)
 
 
 @pytest.mark.parametrize("linked_first", [False, True])

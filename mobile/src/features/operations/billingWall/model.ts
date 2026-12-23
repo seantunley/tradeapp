@@ -8,6 +8,7 @@ export type Invoice = {
   net: number; vat: number; total: number; paid: number; balance: number; trigger: boolean;
   state: "partial" | "paid" | "unpaid"; age: string; hold_on: string | null; pdf: string;
   settlement_refused?: boolean; check_incomplete?: boolean; settlement_pending?: boolean; check_pending?: boolean;
+  credit?: boolean; // a credit bundle's invoice: never chased, never a reason for a hold
   lines: [string, number, number][];
 };
 export type Conflict = "missing_group" | "duplicate_payer" | "missing_held_group";

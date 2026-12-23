@@ -396,7 +396,7 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
     for ch in await db[capture.CHARGES].find({"status": {"$in": ["pending", "rejected"]}}, {"_id": 0, "payer": 1}).to_list(None):
         waiting[ch["payer"]] = waiting.get(ch["payer"], 0) + 1
     owing = await db[invoices.COLL].find({"state": "open"}, {"_id": 0, "payer": 1, "due_date": 1, "total_cents": 1,
-                                                             "paid_cents": 1}).to_list(None)
+                                                             "paid_cents": 1, "credit_request": 1}).to_list(None)
     by_payer: dict = {}
     for o in owing:
         by_payer.setdefault(o["payer"], []).append(o)
@@ -446,7 +446,8 @@ async def balances(response: Response, fresh: bool = False, current: dict = Depe
     for p in sorted(payers, key=lambda p: (names.get(p) or p).lower()):
         due = [(o, o["total_cents"] - int(o.get("paid_cents") or 0)) for o in by_payer.get(p, [])]
         unpaid = sum(c for _, c in due)
-        overdue = sum(c for o, c in due if o.get("due_date") and o["due_date"] < today.isoformat())
+        overdue = sum(c for o, c in due if o.get("due_date") and o["due_date"] < today.isoformat()
+                      and not o.get("credit_request"))  # an unpaid credit bundle is never overdue (invoices.NOT_CREDITS)
         u = usage.get(p) if p in in_lago else None
         pending_price, month = False, None
         if isinstance(u, dict):

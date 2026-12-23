@@ -200,6 +200,40 @@ def test_receipts_month_comparison_and_recent_mail_on_real_store(monkeypatch):
     run(monkeypatch, scenario)
 
 
+def test_an_unpaid_credit_bundle_is_owed_but_never_overdue_or_close_to_a_hold(monkeypatch):
+    """It is never chased and never causes a hold (billing.invoices.NOT_CREDITS), so no screen says it might (#1499)."""
+    import docstore
+    import test_api_core
+    from core import billing_wall_store, noc_status
+    from test_api_core import run
+
+    if not test_api_core.URL:
+        raise unittest.SkipTest("Postgres integration fixture required")
+
+    async def scenario(api, tokens, db):
+        await docstore.prepare(db, ("billing_clients", "billing_invoices", "billing_payments", "billing_settings",
+                                    "billing_holds", "billing_charges", "notify_outbox"))
+        for key, due, extra in (("bundle", "2026-12-08", {"credit_request": "cr-1", "credits": 50}), ("usual", "2026-12-20", {})):
+            await db.billing_invoices.insert_one({
+                "id": key, "number": "N-" + key, "issuing_date": "2026-12-01", "due_date": due, "payer": "dlr-DA", "state": "open",
+                "total_cents": 1000, "paid_cents": 0, "vat_cents": 0, "subtotal_cents": 1000, "lines": [], "currency": "ZAR",
+                "check": "done", **extra})
+        now, first = datetime(2026, 12, 23, 14, tzinfo=SAST), date(2026, 12, 1)
+        read = billing_wall_store.read
+        return [summarise(await read(db, first, d, now), now.date(), first, d) for d in (False, True)]
+
+    result, detail = run(monkeypatch, scenario)
+    debt = result["debt"]
+    assert (debt["total"], debt["open"], debt["at_risk"], debt["risk_due"], debt["next_check"]) == (2000, 2, 1, 1000, "2027-01-03")
+    assert debt["buckets"]["current"] == {"count": 1, "amount": 1000} and debt["buckets"]["week"] == {"count": 1, "amount": 1000}
+    assert {r["number"]: (r["credit"], r["hold_on"]) for r in detail["register"]["invoices"]} == {
+        "N-bundle": (True, None), "N-usual": (False, "2027-01-03")}
+    job = {"health": "healthy"}
+    status = noc_status.billing({**result, "jobs": {"sync": job, "checks": job, "circuit_open": False, "seller_ready": True,
+                                                    "webhook_ready": True}})
+    assert "1 account close to a hold" in str(status)
+
+
 def test_admin_route_on_real_store(monkeypatch, caplog):
     import docstore
     import test_api_core

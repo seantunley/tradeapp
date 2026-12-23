@@ -94,7 +94,8 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
     for row in data["invoices"]:
         paid, amount = money(row)
         payer = row["payer"]
-        bucket, check = _age(row["due"], today)
+        # An unpaid credit bundle is open, but never chased and never a reason for a hold (billing.invoices.NOT_CREDITS).
+        bucket, check = ("current", None) if row.get("credit") else _age(row["due"], today)
         state = "paid" if row["state"] == "paid" else "partial" if paid else "unpaid"
         if row["selected"]:
             status[state] += 1
@@ -119,7 +120,7 @@ def summarise(data: dict, today: date, first: date, details: bool) -> dict:
         if details:
             records.append({
                 **{k: row[k] for k in ("number", "payer", "issued", "due", "selected", "net", "vat", "total", "pdf", "lines")},
-                "state": state, "paid": paid, "balance": amount, "age": bucket, "hold_on": check,
+                "state": state, "paid": paid, "balance": amount, "age": bucket, "hold_on": check, "credit": bool(row.get("credit")),
                 **({
                     "settlement_refused": state == "paid" and row["mark"] == "refused",
                     "check_incomplete": row["check_state"] == "incomplete",

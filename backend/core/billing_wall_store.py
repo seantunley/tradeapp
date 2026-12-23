@@ -53,7 +53,8 @@ async def _ledger(conn, db, start, stop, oldest, details):
                (doc->>'vat_cents')::bigint AS vat, coalesce((doc->>'paid_cents')::bigint,0) AS paid,
                CASE WHEN doc->>'pdf_at' IS NOT NULL THEN 'sealed'
                     WHEN doc->>'pdf_error' IS NOT NULL THEN 'blocked' ELSE 'waiting' END AS pdf,
-               doc->>'lago_mark' AS mark, coalesce(doc->>'check','incomplete') AS check_state
+               doc->>'lago_mark' AS mark, coalesce(doc->>'check','incomplete') AS check_state,
+               doc->>'credit_request' IS NOT NULL AS credit
                {extra}
         FROM {table} WHERE {valid} AND (doc->>'state'='open' OR {selected})""", *params)
     if details:
