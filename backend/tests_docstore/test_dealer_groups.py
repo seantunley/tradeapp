@@ -446,3 +446,25 @@ def test_a_delivered_manager_summary_opens_only_while_the_manager_keeps_that_vie
     out = with_group(monkeypatch, scenario)
     assert out["before"] == [200, 200, 200]
     assert out["after"] == [404, 404, 200]  # group totals, dealership totals, own figures
+
+
+def test_the_admin_lists_take_one_read_each(monkeypatch, sent):
+    """Groups with their managers, and staff with their second factors (#1444)."""
+    async def scenario(api, tokens, db, g):
+        await db.user_mfa.insert_one({"user_id": "adm", "totp_secret": "sealed"})
+        await db.passkeys.insert_many([{"id": "k1", "user_id": "adm"}, {"id": "k2", "user_id": "adm"}, {"id": "k3", "user_id": "ua"}])
+        adm, out = auth(tokens["admin"]), []
+        for path in ("/api/admin/dealer-groups", "/api/admin/staff"):
+            for _ in range(2):  # the second finds the tables open
+                sent.clear()
+                got = await api.get(path, headers=adm)
+            assert got.status_code == 200 and len(sent) == 2, (path, len(sent))  # sign-in, then the list
+            out.append(got.json())
+        return out
+
+    groups, staff = with_group(monkeypatch, scenario)
+    group, = groups["groups"]
+    assert [d["name"] for d in group["dealerships"]] == ["A Motors", "B Motors"]
+    assert [m["id"] for m in group["managers"]] == ["ua"]
+    me = next(a for a in staff["admins"] if a["me"])
+    assert me["two_factor"] == {"totp": True, "passkeys": 2}
