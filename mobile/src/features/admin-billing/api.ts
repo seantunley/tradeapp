@@ -82,13 +82,16 @@ export function send(path: string, method: "PUT" | "PATCH" | "POST", body?: obje
   return apiFetch(`${BASE}${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 }
 
+/** `error` with `data`: the last read failed and `data` is older (ReadFailed says so). `from`: the path `data` answers.
+ *  `show` puts a save's own answer on screen, so a saved change never waits for, or is undone by, another read (#1499). */
 export type BillingRead<T> = {
-  data: T | null; error: { message: string; off: boolean } | null; loading: boolean; reload: () => Promise<void>;
+  data: T | null; from: string | null; error: { message: string; off: boolean } | null; loading: boolean;
+  reload: () => Promise<void>; show: (data: T) => void;
 };
 
 /** One GET, made when the tab opens and again when `path` changes; `reload` reads it again. */
 export function useBillingRead<T>(path: string | null, revision = 0): BillingRead<T> {
-  const [data, setData] = useState<T | null>(null);
+  const [read, setRead] = useState<{ data: T | null; from: string | null }>({ data: null, from: null });
   const [error, setError] = useState<{ message: string; off: boolean } | null>(null);
   const request = useCallback(
     () => {
@@ -97,9 +100,9 @@ export function useBillingRead<T>(path: string | null, revision = 0): BillingRea
     },
     [path, revision],
   );
-  const apply = useCallback((d: T) => { setData(d); setError(null); }, []);
+  const apply = useCallback((d: T) => { setRead({ data: d, from: path }); setError(null); }, [path]);
   const fail = useCallback((e: any) => setError({ message: e?.message || "Couldn't load billing.", off: billingOff(e) }), []);
   const loading = useLoadOnOpen(request, { apply, fail });
   const reload = useCallback(() => request().then(apply, fail), [request, apply, fail]);
-  return { data, error, loading, reload };
+  return { ...read, error, loading, reload, show: apply };
 }

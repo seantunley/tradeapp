@@ -37,7 +37,9 @@ let mockStatusOff = false;
 let mockPending = false;
 let mockLeftOver: unknown[] = [];
 let mockCreditBalances: unknown[] = [];
+let mockNoBalances = false;
 let mockNotes: string[] = [];
+let mockFail: string[] = []; // GET addresses (their start) that fail for now
 let mockInvoiceExtra: Record<string, unknown> = {};
 const mockOpenPdf = jest.fn((..._a: unknown[]) => Promise.resolve("opened"));
 jest.mock("@/src/utils/authedPdf", () => ({ openAuthedPdfWeb: (...a: unknown[]) => mockOpenPdf(...a) }));
@@ -49,6 +51,7 @@ jest.mock("@/src/api", () => ({
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     mockCalls.push({ path, method, body });
     const p = path.replace("/api/admin/billing", "");
+    if (method === "GET" && mockFail.some((f) => p.startsWith(f))) throw Object.assign(new Error("Server error"), { status: 500 });
     if (p === "/status") {
       if (mockStatusOff) throw Object.assign(new Error("Not Found"), { status: 404 });
       return mockStatus;
@@ -57,9 +60,16 @@ jest.mock("@/src/api", () => ({
     if (method === "POST" && p === "/credits/grp-g1/adjust") return { payer: "grp-g1", balance: 4 + body.credits };
     if (method === "POST" && p.endsWith("/move")) return { payer: "grp-old", balance: 0, to: body.to, to_balance: body.credits };
     if (method === "PATCH") return { ok: true, notes: mockNotes };
+    // Both PUTs answer with what is saved now, as the server does.
+    if (method === "PUT" && p === "/items") {
+      const now = ITEMS();
+      return { ...now, subscription_cents: body.subscription_cents ?? now.subscription_cents,
+        items: now.items.map((i) => ({ ...i, ...body.items?.find((x: any) => x.code === i.code) })) };
+    }
+    if (method === "PUT" && p === "/credits/bundles") return { bundles: body.bundles.map((b: any, n: number) => ({ id: `b-new-${n}`, ...b })) };
     if (method !== "GET") return { ok: true };
     if (p === "/items") return ITEMS();
-    if (p === "/credits") return { ...CREDITS(), balances: [...CREDITS().balances, ...mockCreditBalances] };
+    if (p === "/credits") return { ...CREDITS(), balances: mockNoBalances ? [] : [...CREDITS().balances, ...mockCreditBalances] };
     if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients] };
     if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
     if (p === "/invoices/inv1") {
@@ -146,6 +156,8 @@ describe("cockpit Billing", () => {
     mockPending = false;
     mockLeftOver = [];
     mockCreditBalances = [];
+    mockNoBalances = false;
+    mockFail = [];
     mockNotes = [];
     mockInvoiceExtra = {};
     mockCalls.length = 0;
@@ -219,6 +231,74 @@ describe("cockpit Billing", () => {
     await waitFor(() => expect(calls("POST", "/credits/grp-g1/adjust")).toHaveLength(1));
     const sent = calls("POST", "/credits/grp-g1/adjust")[0].body;
     expect(sent).toEqual({ credits: -2, reason: "Report not delivered", key: expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/) });
+  });
+
+  test("saved prices and bundles stay on screen without another read (#1499)", async () => {
+    await open();
+    await fireEvent.changeText(await screen.findByTestId("billing-item-price-vin_report"), "75.50");
+    mockFail = ["/items", "/credits"]; // any read after a save would fail
+    await fireEvent.press(screen.getByTestId("billing-prices-save"));
+    await waitFor(() => expect(screen.queryByText("Discard changes")).toBeNull());
+    expect(screen.getByTestId("billing-item-price-vin_report").props.value).toBe("75.50");
+
+    mockFail = [];
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    await fireEvent.changeText(await screen.findByTestId("billing-bundle-name-0"), "Starter pack");
+    await fireEvent.press(screen.getByTestId("billing-bundle-add"));
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-name-1"), "Big");
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-credits-1"), "50");
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-price-1"), "1800");
+    mockFail = ["/credits"];
+    await fireEvent.press(screen.getByTestId("billing-bundles-save"));
+    await waitFor(() => expect(screen.queryByText("Discard changes")).toBeNull());
+    expect(screen.getByTestId("billing-bundle-name-0").props.value).toBe("Starter pack");
+    // The next save sends the new list, with the new bundle's id, and never the old one back.
+    await fireEvent.changeText(screen.getByTestId("billing-bundle-credits-1"), "60");
+    await fireEvent.press(screen.getByTestId("billing-bundles-save"));
+    await waitFor(() => expect(calls("PUT", "/credits/bundles")).toHaveLength(2));
+    expect(calls("PUT", "/credits/bundles")[1].body.bundles.map((b: any) => [b.id, b.name, b.credits])).toEqual(
+      [["b-1", "Starter pack", 10], ["b-new-1", "Big", 60]]);
+  });
+
+  test("a failed read says so: another filter's invoices are never shown, and kept figures are marked (#1499)", async () => {
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    expect(await screen.findByTestId("billing-invoice-row-inv1")).toBeTruthy();
+    mockFail = ["/invoices?"];
+    await fireEvent.press(screen.getByTestId("billing-invoices-state-paid"));
+    expect(await screen.findByText("Couldn't load the invoices")).toBeTruthy();
+    expect(screen.queryByTestId("billing-invoice-row-inv1")).toBeNull();
+
+    mockFail = [];
+    await fireEvent.press(screen.getByTestId("billing-tab-balances"));
+    await screen.findByTestId("billing-balance-row-grp-g1");
+    mockFail = ["/balances"];
+    await fireEvent.press(screen.getByTestId("billing-balances-refresh"));
+    expect(await screen.findByText("Couldn't read this again (Server error). It may be out of date.")).toBeTruthy();
+    expect(screen.getByTestId("billing-balance-row-grp-g1")).toBeTruthy();
+    mockFail = [];
+    await fireEvent.press(screen.getByTestId("billing-read-failed-retry"));
+    await waitFor(() => expect(screen.queryByTestId("billing-read-failed")).toBeNull());
+  });
+
+  test("a client list or item list that failed is never shown as an empty one (#1499)", async () => {
+    mockFail = ["/clients", "/credits"];
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-overdue"));
+    expect(await screen.findByTestId("billing-names-failed")).toBeTruthy(); // grp-g1 shows as an id: said why
+    mockFail = ["/clients"];
+    mockNoBalances = true;
+    await fireEvent.press(screen.getByTestId("billing-tab-credits"));
+    expect(await screen.findByText("Couldn't load the clients")).toBeTruthy();
+    expect(screen.queryByText("No payers yet")).toBeNull();
+    mockFail = ["/items"];
+    await fireEvent.press(screen.getByTestId("billing-names-failed-retry"));
+    expect(await screen.findByText("0 credits")).toBeTruthy();
+    expect(screen.queryByTestId("billing-names-failed")).toBeNull();
+    await fireEvent.press(screen.getByTestId("billing-tab-clients"));
+    await fireEvent.press(await screen.findByTestId("billing-client-row-grp-g1"));
+    expect(await screen.findByTestId("billing-client-items-failed")).toBeTruthy();
+    expect(screen.queryByTestId("billing-client-override-vin_report")).toBeNull();
   });
 
   test("credits left with an old payer say so, and are moved to who pays now after a confirmation (#1499)", async () => {

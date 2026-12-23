@@ -12,6 +12,7 @@ import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Colu
 import { Field } from "@/src/features/admin-users/Field";
 import { dueOf, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState } from "./api";
 import { day, formatCents, paymentProblem, randsToCents, todaySast, when } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 export const PAGE = 50;
 const MAX_LIMIT = 500; // the API's own cap
@@ -71,7 +72,8 @@ function PaymentDialog({ inv, visible, onClose, onPaid }: { inv: Invoice; visibl
 
 function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<string, string>; onChanged: () => Promise<unknown> }) {
   const { c, s } = useAdminUi();
-  const { data, error, reload } = useBillingRead<InvoiceDetail>(`/invoices/${encodeURIComponent(id)}`);
+  const read = useBillingRead<InvoiceDetail>(`/invoices/${encodeURIComponent(id)}`);
+  const { data, error, reload } = read;
   const [paying, setPaying] = useState(false);
   const pdf = useAdminPdfOpener(id);
   if (!data) {
@@ -92,6 +94,7 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
           <Badge label={label} tone={tone} />
         </View>
       )}>
+      <ReadFailed read={read} testID="billing-invoice-read-failed" />
       {inv.pdf_error ? (
         <Text testID="billing-invoice-pdf-error" style={{ color: c.danger, fontSize: 13, marginBottom: 10 }}>
           {`The tax invoice PDF couldn't be built: ${inv.pdf_error}`}
@@ -158,8 +161,12 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
   const [limit, setLimit] = useState(PAGE);
   const [sort, setSort] = useState<Sort | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const list = useBillingRead<{ invoices: Invoice[] }>(invoicesPath({ payer, state, from, to, limit }));
-  const rows = list.data?.invoices ?? [];
+  const path = invoicesPath({ payer, state, from, to, limit });
+  const list = useBillingRead<{ invoices: Invoice[] }>(path);
+  // Rows read for another filter are never shown under this one, while it loads or after it failed; "Show more" keeps them.
+  const filters = (p: string | null) => p?.split("limit=")[0];
+  const data = filters(list.from) === filters(path) ? list.data : null;
+  const rows = data?.invoices ?? [];
 
   const columns: Column<Invoice>[] = [
     { key: "number", label: "Invoice", flex: 1.7, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.number || r.id}</Text> },
@@ -202,8 +209,9 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <Card flush style={{ flex: 3, minWidth: 720 }}>
-          {!list.data ? (
-            <EmptyState icon={FileText} title={list.error ? "Couldn't load the invoices" : "Loading invoices…"} detail={list.error?.message} />
+          {data ? <ReadFailed read={list} /> : null}
+          {!data ? (
+            <EmptyState icon={FileText} title={list.error && !list.loading ? "Couldn't load the invoices" : "Loading invoices…"} detail={list.loading ? undefined : list.error?.message} />
           ) : rows.length ? (
             <>
               <Table columns={columns} rows={sortRows(rows, columns, sort)} rowKey={(r) => r.id} sort={sort} onSort={setSort}

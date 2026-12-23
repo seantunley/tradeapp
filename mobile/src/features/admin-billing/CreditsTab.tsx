@@ -13,8 +13,9 @@ import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
 import { newAttemptKey } from "@/src/utils/moneyAttempt";
-import { send, useBillingRead, type AdminCredits, type CreditBalance, type CreditBundle } from "./api";
+import { send, useBillingRead, type AdminCredits, type BillingRead, type CreditBalance, type CreditBundle } from "./api";
 import { MAX_CENTS, centsToInput, creditsOf, day, formatCents, randsToCents } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 const MAX_BUNDLES = 20; // the server's limit
 type BundleDraft = { id?: string; name: string; credits: string; price: string; enabled: boolean };
@@ -40,9 +41,10 @@ export function bundlesChange(drafts: BundleDraft[]): { body: { bundles: CreditB
 type Adjust = { payer: string; key: string; credits: string; reason: string };
 type Move = { from: CreditBalance; to: string; key: string; credits: string };
 
-export function CreditsTab({ names, payers }: { names: Record<string, string>; payers: string[] }) {
+export function CreditsTab({ names, payers, clients }: { names: Record<string, string>; payers: string[]; clients: BillingRead<unknown> }) {
   const { c, s } = useAdminUi();
-  const { data, error, reload } = useBillingRead<AdminCredits>("/credits");
+  const read = useBillingRead<AdminCredits>("/credits");
+  const { data, error, reload } = read;
   const [drafts, setDrafts] = useState<BundleDraft[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [adjust, setAdjust] = useState<Adjust | null>(null);
@@ -65,9 +67,9 @@ export function CreditsTab({ names, payers }: { names: Record<string, string>; p
     if (!body) return;
     setSaving(true);
     try {
-      await send("/credits/bundles", "PUT", body);
+      const saved = (await send("/credits/bundles", "PUT", body)) as { bundles: CreditBundle[] };
+      read.show({ ...data, bundles: saved.bundles }); // the answer is the saved list, with the new bundles' ids
       toast.success("Bundles saved", "Managers see the bundles that are on in their profile.");
-      await reload();
       setDrafts(null);
     } catch (e) {
       toast.error("Couldn't save the bundles", e);
@@ -115,6 +117,7 @@ export function CreditsTab({ names, payers }: { names: Record<string, string>; p
         </View>
       </Card>
       <View style={{ flex: 2, minWidth: 360, gap: 16 }}>
+        <ReadFailed read={read} />
         <Card flush title="Credit balances" description="Credits pay for reports and the Trust Report fee first, when the payer has enough. They never expire.">
           {rows.length ? rows.map((p) => {
             const from = kept.get(p);
@@ -138,7 +141,8 @@ export function CreditsTab({ names, payers }: { names: Record<string, string>; p
                   onPress={() => setAdjust({ payer: p, key: newAttemptKey(), credits: "", reason: "" })} />
               </View>
             );
-          }) : <EmptyState icon={HandCoins} title="No payers yet" />}
+          }) : <EmptyState icon={HandCoins} detail={clients.error?.message}
+            title={clients.data ? "No payers yet" : clients.error ? "Couldn't load the clients" : "Loading clients…"} />}
         </Card>
         {data.requests.length ? (
           <Card flush title="Credit invoices being issued" description="Asked for by a manager, not yet issued by Lago.">

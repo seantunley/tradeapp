@@ -12,6 +12,7 @@ import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Colu
 import { Field } from "@/src/features/admin-users/Field";
 import { send, useBillingRead, type BillingRead, type Client, type Items } from "./api";
 import { MAX_CENTS, centsToInput, formatCents, randsToCents, when } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 export const PAGE = 50;
 
@@ -49,12 +50,12 @@ export function clientChange(cl: Client, d: Draft, codes: string[]): { body: Rec
 
 /** `onSaved` starts the form again from the saved values; `onChanged` (billing started or stopped) keeps what is typed. */
 function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
-  cl: Client; items: Items | null; notes: string[]; onSaved: (notes: string[]) => Promise<unknown>; onChanged: () => Promise<unknown>;
+  cl: Client; items: BillingRead<Items>; notes: string[]; onSaved: (notes: string[]) => Promise<unknown>; onChanged: () => Promise<unknown>;
   onInvoices: (payer: string) => void;
 }) {
   const { c, s } = useAdminUi();
-  const lines = [{ code: "subscription", name: "Monthly subscription", cents: items?.subscription_cents },
-    ...(items?.items ?? []).map((i) => ({ code: i.code, name: i.name, cents: i.price_cents }))];
+  const lines = [{ code: "subscription", name: "Monthly subscription", cents: items.data?.subscription_cents },
+    ...(items.data?.items ?? []).map((i) => ({ code: i.code, name: i.name, cents: i.price_cents }))];
   const [draft, setDraft] = useState<Draft>({
     payer_mode: cl.payer_mode, billing_email: cl.billing_email || "", vat_no: cl.vat_no || "",
     overrides: Object.fromEntries(Object.entries(cl.overrides).map(([k, v]) => [k, centsToInput(v)])),
@@ -128,6 +129,8 @@ function ClientPanel({ cl, items, notes, onSaved, onChanged, onInvoices }: {
           </View>
         </View>
         <Text style={[s.label, { marginTop: 4 }]}>Own prices (rands, excluding VAT). Leave empty for the standard price.</Text>
+        {items.data ? null : <ReadFailed read={items} testID="billing-client-items-failed"
+          text={`Couldn't load the items (${items.error?.message}), so their own prices aren't shown.`} />}
         <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
           {lines.map((l) => (
             <View key={l.code} style={{ flex: 1, minWidth: 200 }}>
@@ -201,6 +204,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
       <Card flush style={{ flex: 3, minWidth: 480 }}>
+        <ReadFailed read={clients} />
         {rows.length ? (
           <>
             <Table columns={columns} rows={sorted.slice(0, shown)} rowKey={(r) => r.id} sort={sort} onSort={setSort}
@@ -215,7 +219,7 @@ export function ClientsTab({ clients, onInvoices }: { clients: Clients; onInvoic
       </Card>
       <View style={{ flex: 2, minWidth: 360 }}>
         {open ? (
-          <ClientPanel key={`${open.id}:${version}`} cl={open} items={items.data} notes={notes} onInvoices={onInvoices} onChanged={clients.reload}
+          <ClientPanel key={`${open.id}:${version}`} cl={open} items={items} notes={notes} onInvoices={onInvoices} onChanged={clients.reload}
             onSaved={async (said) => { await clients.reload(); setNotes(said); setVersion((v) => v + 1); }} />
         ) : (
           <Card><EmptyState icon={Building2} title="Select a client" detail="Pick one from the list to set who pays, its billing email and its own prices." /></Card>

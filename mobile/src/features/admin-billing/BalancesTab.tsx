@@ -10,6 +10,7 @@ import Wallet from "lucide-react-native/icons/wallet";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort } from "@/src/features/admin-shell/ui";
 import { useBillingRead, type Balance, type Balances } from "./api";
 import { day, formatCents, when } from "./money";
+import { ReadFailed } from "./ReadFailed";
 
 const MONTH_LABEL: Record<string, string> = {
   loading: "Reading Lago…",
@@ -114,7 +115,8 @@ export function BalancesTab() {
   const { c, s } = useAdminUi();
   const [fresh, setFresh] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const { data, error, loading, reload } = useBillingRead<Balances>(fresh ? "/balances?fresh=true" : "/balances?defer=true", attempt);
+  const read = useBillingRead<Balances>(fresh ? "/balances?fresh=true" : "/balances?defer=true", attempt);
+  const { data, error, loading, reload } = read;
   const pending = data?.refreshing;
   useEffect(() => {
     if (!pending || loading || error || fresh || attempt >= 4) return;
@@ -158,6 +160,7 @@ export function BalancesTab() {
           <Button testID="billing-balances-refresh" icon={RefreshCw} size="small" label="Read Lago again" loading={loading}
             onPress={() => (fresh ? reload() : setFresh(true))} />
         </View>
+        {pending ? null : <ReadFailed read={read} />}
         <View style={{ gap: 4, marginTop: 10 }}>
           {pending ? (
             <Text style={{ color: c.warn, fontSize: 13 }}>
