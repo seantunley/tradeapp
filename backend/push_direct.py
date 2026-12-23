@@ -248,17 +248,11 @@ def _sender(row: dict):
 
 
 async def ring(rows: list[dict], title: str) -> int:
-    """Only for when the database itself is down (core/noc_alerts): a fixed label to devices read earlier. No event can
-    be stored, so a tap opens the app at its first page. Returns how many devices were reached."""
-    reached = 0
-    async with httpx.AsyncClient(http2=True, timeout=10) as client:
-        for row in rows:
-            try:
-                reached += await _sender(row)(client, row["device_token"], safe_title(title) or NOTIFICATION_TITLE,
-                                              LOCK_SCREEN_BODY, {}) is True
-            except Exception as e:
-                logger.warning("push without the database failed: %s", type(e).__name__)
-    return reached
+    """Only for when the database itself is down (core/noc_alerts): a fixed label to devices read earlier, all rung
+    together, each once. No event can be stored, so a tap opens the app at its first page. Returns how many devices
+    were reached."""
+    answers = await _send_all(rows, safe_title(title) or NOTIFICATION_TITLE, LOCK_SCREEN_BODY, {})
+    return sum(answer is True for answer in answers)
 
 
 AT_ONCE = 20  # devices sent to at the same time
@@ -291,7 +285,7 @@ async def _send_all(rows: list[dict], title: str, body: str, extra: dict) -> lis
                 s.cancel()
             await asyncio.gather(*sends, return_exceptions=True)
     if late:
-        logger.warning("push: %d of %d device(s) had no answer in %d seconds; tried again later", len(late), len(rows), SEND_S)
+        logger.warning("push: %d of %d device(s) had no answer in %d seconds", len(late), len(rows), SEND_S)
     return ["retry" if s.cancelled() else s.result() for s in sends]
 
 

@@ -503,6 +503,27 @@ def test_ringing_without_the_database_sends_the_label_alone(monkeypatch):
     assert sent[1] == ("good", "Operations: needs attention", push_direct.LOCK_SCREEN_BODY, {})
 
 
+def test_a_slow_push_service_doesnt_hold_up_the_other_administrators_without_the_database(monkeypatch):
+    """#1499: the devices are rung together, two at once here, with one limit for all of them."""
+    sent, busy, most = [], set(), []
+
+    async def web(client, token, title, body, data):
+        busy.add(token)
+        most.append(len(busy))
+        try:
+            await asyncio.sleep(60 if token == "slow" else 0)
+            sent.append(token)
+            return True
+        finally:
+            busy.discard(token)
+    monkeypatch.setattr(push_direct.web_push, "send", web)
+    monkeypatch.setattr(push_direct, "AT_ONCE", 2)
+    monkeypatch.setattr(push_direct, "SEND_S", .3)
+    rows = [{"device_token": t, "platform": "web"} for t in ("slow", "a", "b", "c")]
+    assert asyncio.run(asyncio.wait_for(push_direct.ring(rows, "Operations: needs attention"), 5)) == 3
+    assert sent == ["a", "b", "c"] and max(most) == 2 and not busy
+
+
 def test_one_panel_that_fails_or_hangs_is_unknown_and_hides_nothing(monkeypatch):
     monkeypatch.setattr(status.economy, "diagnostic_budget", lambda normal: .05)
     monkeypatch.setitem(status.READERS, "security", AsyncMock(side_effect=RuntimeError("secret address")))
