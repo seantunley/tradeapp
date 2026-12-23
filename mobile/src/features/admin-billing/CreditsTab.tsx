@@ -42,7 +42,7 @@ export function bundlesChange(drafts: BundleDraft[]): { body: { bundles: CreditB
 type Adjust = { payer: string; key: string; credits: string; reason: string };
 type Move = { from: CreditBalance; to: string; key: string; credits: string };
 
-export function CreditsTab({ names, payers, clients }: { names: Record<string, string>; payers: string[]; clients: BillingRead<unknown> }) {
+export function CreditsTab({ names, payers, clients }: { names: Record<string, string>; payers: string[]; clients: Pick<BillingRead<unknown>, "data" | "error"> }) {
   const { c, s } = useAdminUi();
   const read = useBillingRead<AdminCredits>("/credits");
   const { data, error, reload } = read;

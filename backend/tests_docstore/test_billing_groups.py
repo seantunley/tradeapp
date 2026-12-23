@@ -17,11 +17,13 @@ CLIENTS = "/api/admin/billing/clients"
 
 def with_groups(monkeypatch, scenario):
     """`scenario(call, db, lago)`: an admin's requests to an app with billing, the dealer group and the trash routes."""
+    import governance
     import server  # noqa: F401  loaded as the process has it, before billing is switched on
     _on(monkeypatch)
     monkeypatch.setenv("BILLING_ADMIN_EMAIL", "owner@tradeapp.example")
 
     async def go(_api, tokens, db):
+        monkeypatch.setattr(governance, "_db", db)  # another test file may have left its own here
         app = FastAPI()
         assert install(app, set())
         app.include_router(dealer_groups.router, prefix="/api")
