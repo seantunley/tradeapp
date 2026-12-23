@@ -335,6 +335,10 @@ Accident, ownership, service and spec are still charged by `capture.report` at t
 
 Reusing a report the Trust Report already includes charges nothing. The Trust Report fee is unchanged: once per car at the first build.
 
+## Fewer database round trips (#1444)
+
+The [client list](../../backend/billing/routes.py) reads the groups, the dealerships and the billing records in one statement, with the same order and limits. The [item prices](../../backend/billing/items.py) and the subscription price are read together. The billing status reads its last reconciliation and its charge counts at the same time, on two connections when two are free. Charges, holds, prices and the Trust Report's once-per-car rule are unchanged. The Trust Report [pick list](../../backend/routes/submission_pdfs.py) reads the car and its reports in one statement.
+
 ## Revision history
 
 | Date | Change | Scope |

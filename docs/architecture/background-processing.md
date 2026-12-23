@@ -219,6 +219,12 @@ Two jobs compare the NOC panels with what administrators were last told. See [th
 
 A pass writes nothing while the open red problems stay the same. When one starts, grows, shrinks or ends, the decision is repeated under a transaction lock. The new state is saved and any message is queued in the same transaction, so two servers during a release can't both send one. The first pass after a start also reads which devices to ring if the business database is down later.
 
+## Fewer database round trips (#1444)
+
+[enqueue](../../backend/core/notify_outbox.py) still opens one savepoint, which keeps the caller's transaction alive when the event key already exists. The outbox row joins that savepoint instead of opening a second one. The alert keeps a savepoint of its own.
+
+Placing or changing a cover sends the owner's push as a background task after the answer. The task reads the owner's switches and calls the push provider. The email about the cover is still queued in the cover's own transaction.
+
 ## Revision history
 
 | Date | Version | Change |

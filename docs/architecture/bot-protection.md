@@ -250,6 +250,10 @@ The shared [web check](../../mobile/src/redesign/auth/securityCheck.tsx) waits f
 
 The application owns the retry schedule. After delays of 1.5 and 4 seconds, further attempts require the visitor to press Retry. Retrying remounts only the challenge. The visitor must still submit the form with a fresh response. [Server verification](../../backend/core/turnstile.py) continues to check the action and allowed hostname on each protected submission. A browser diagnostic has no effect on this decision.
 
+## Fewer database round trips (#1444)
+
+Sign-in still does each step in the same order: the human check, the reservation of the attempt under its two locks, the account, the password hash, then the session and its audit event in one transaction. Only the number of statements fell, because a row and its audit entry are now stored together. No limit, lock, window or hash cost changed. The human check and the password hash are still the largest part of a sign-in.
+
 ## Revision history
 
 | Date | Change |

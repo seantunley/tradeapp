@@ -247,6 +247,10 @@ A closure moves waiting submissions into the scheduled count. During an open win
 
 New and open tickets are overdue 24 elapsed hours after their latest visible update. Internal notes leave that deadline alone. A foreground agent checks a single server timestamp once per minute. A change prompts a refresh without overwriting the typed reply. Investigate notification failures in the existing outbox and reconcile uncertain issue submissions by number. These are support indicators and carry no contractual availability guarantee. See the [helpdesk reference](../modules/helpdesk.md).
 
+## Fewer database round trips (#1444)
+
+When a cover is placed, the owner's alert and push are made after the answer. If the server stops in that moment they are lost, as they were when it stopped just before answering. The cover, its audit entry and the queued email are already committed. A slow push provider no longer adds to the time an agent waits, so it no longer shows in that endpoint's timings.
+
 ## Revision history
 
 | Date | Change |

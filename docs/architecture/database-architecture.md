@@ -183,7 +183,7 @@ None of these returns wrong data. A trigger that someone has disabled or set to 
 
 The long form doesn't use the GIN index. It uses a B-tree when [query_indexes.py](../../backend/query_indexes.py) lists the field, and otherwise reads the rows the rest of the filter leaves. Add the field there when long lists are looked up in a large table with nothing else to narrow the search. Test: [test_pushdown.py](../../backend/tests_docstore/test_pushdown.py).
 
-read_together constructs UNION ALL parts with a single SQL statement and snapshot. Ordinary READ COMMITTED does not give an entire multi-statement transaction one fixed snapshot. Use repeatable_read when needed and handle serialization failure. The _lock_targets write path first selects candidates, locks target IDs using SELECT FOR UPDATE in seq order, rechecks fresh predicates and retries single-target selection up to five times. Unique violations map to DuplicateKeyError. Nested transactions are savepoints; do not start concurrent tasks in a transaction because they inherit the same connection context.
+read_together constructs UNION ALL parts with a single SQL statement and snapshot. Ordinary READ COMMITTED does not give an entire multi-statement transaction one fixed snapshot. Use repeatable_read when needed and handle serialization failure. An update or delete is normally one read and one conditional statement ([details](#fewer-round-trips-per-read-and-write-1444)). Its fallback, _lock_targets, selects candidates, locks target IDs using SELECT FOR UPDATE in seq order, rechecks fresh predicates and retries single-target selection up to five times. Unique violations map to DuplicateKeyError. Nested transactions are savepoints; do not start concurrent tasks in a transaction because they inherit the same connection context.
 
 ## 6. Logical data dictionary
 
@@ -339,7 +339,8 @@ For cars, equality against a single text array reuses the existing partial uniqu
 | transaction(db,lock=key) | First statement tries xact advisory lock; busy attempt rolled back, wait and start fresh; 60 s wait constant |
 | lock(key) | pg_advisory_xact_lock(hashtext(key)); ends with transaction |
 | prepare(db,names) | Initializes tables before acquiring transaction connection; avoids pool deadlock |
-| _lock_targets | Lock matching IDs in seq order; recheck fresh row |
+| _swap | Change only the versions read (`xmin`) and store their audit entries, in one statement; nothing changes if one of them moved |
+| _lock_targets | The fallback of `_swap`: lock matching IDs in seq order; recheck fresh row |
 | after_commit | Only after successful commit; not inherently durable |
 | audit hook | Document changes recorded in same transaction; distinguish named events |
 | write_guard | Dealer advisory lock then dealership rows in sorted id order, user, group; revalidate session and reach |
@@ -710,6 +711,18 @@ Startup prepares push_tokens alongside other transaction targets. It was already
 ## Ticket transactions (#1472, in review)
 
 Prepare the three helpdesk collections before enabling intake. The ticket header has indexed creation, staff update, visible update and due times. Replies lock the user and ticket, compare the caller’s revision, then commit the header, event, optional R2 image reference, audit entry and outbox rows together. An internal note advances only the staff revision. An issue request commits its claim before calling the external service. A lost response leaves the claim in place for reconciliation. See the [helpdesk reference](../modules/helpdesk.md).
+
+## Fewer round trips per read and write (#1444)
+
+The API and the database are in different cities, so a statement costs about 9 ms before it does any work. [docstore](../../backend/docstore/__init__.py) now sends fewer of them.
+
+- **A write is one statement.** The row and its audit entries are stored together. PostgreSQL commits that statement whole or not at all. It used to be `BEGIN`, the row, each entry and `COMMIT`.
+- **An update or delete reads first, without a lock,** then changes exactly the versions it read. The version is the row's `xmin`. If another writer changed one of them in between, nothing is changed and the write falls back to `_lock_targets`. More than 50 rows, and an upsert that finds nothing, always take the locks. Inside a transaction a write keeps its savepoint unless the caller passes `join_transaction=True`. An update that leaves a record as it was still holds it to the end of the transaction.
+- **A chain of reads can be one statement.** A filter value in `read_together` may be `Via(part, field)`: the values of that field in the rows an earlier part returned. `pages` gives a part its order and limit in SQL. Each part keeps its own projection and the Python re-check. If SQL can't judge a row, or a sort field holds something other than text, the parts are read one after the other as before.
+- **A sorted page and its check share one statement,** so they share one snapshot. A page the re-check leaves short is refilled inside one read-only snapshot.
+- **Long statements stay prepared.** The pool sets `max_cacheable_statement_size=0`, because asyncpg otherwise prepares every statement over 15 KB again on each call.
+
+Tests count what crosses the wire with the `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py): [test_docstore.py](../../backend/tests_docstore/test_docstore.py), [test_session_reset.py](../../backend/tests_docstore/test_session_reset.py) and [test_trail_complete.py](../../backend/tests_docstore/test_trail_complete.py). No table, index or setting changed.
 
 ## Revision history
 

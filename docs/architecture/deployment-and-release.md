@@ -641,6 +641,10 @@ Release the API before the web app. This adds no table, index, setting or secret
 
 Browser push reaches a device only where the web push keys are set on the server. Without them the page says that push isn't set up, and email still works. A rollback leaves one unused `noc-alerts` row in `operations_settings`.
 
+## Route benchmark (#1444)
+
+The documentation map now covers [bench_routes](../../backend/scripts/bench_routes.py). It is a developer tool for a local database: no build, release or pre-deploy step runs it, and it refuses any other host. The work it measures changes no table, index or setting, so it needs no owner job and can be rolled back by deploying the earlier build.
+
 ## Revision history
 
 | Date | Version | Change |

@@ -524,6 +524,10 @@ HELPDESK_GITHUB_TOKEN is optional and server-only. Grant Issues read and write s
 
 No new setting. `LIVE_LISTINGS_ENABLED` and the link-only rule still decide whether a site is read. The AutoTrader filter for dealers rated 3 stars or more stays (owner, 23 December 2026). Searching the car's own year first uses one site read. A second read happens only when that year has no exact advert, and the existing search budgets count it.
 
+## Fewer database round trips (#1444)
+
+This work adds no setting. The connection pool keeps statements of any length prepared; that is fixed in [docstore](../../backend/docstore/__init__.py) and is not configurable. Home's [figures](../../backend/services/home_analytics.py) use at most two of the `DB_POOL_SIZE` connections at a time, and one when no other is free.
+
 ## Revision history
 
 | Date | Version | Change |

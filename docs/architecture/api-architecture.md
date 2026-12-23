@@ -1143,6 +1143,10 @@ The administrator's `GET /api/operations/security/wall` includes `current.verifi
 
 GET /api/live-listings accepts `car_year`, the car's own year. With `card=1`, the tile's `card_year` serves the same purpose. When the car's year lies inside a range of production years, [search_own_year_first](../../backend/services/live_listings.py) searches that year first. It searches the whole range once more only when that year has no exact advert, so "exact in other years" still works. A poll repeats the first read and starts or joins the second. A request without a car year, a one-year range or a year outside the range searches as before. The search saved for the daily recheck is the one read first (`own_year`).
 
+## Fewer database round trips (#1444)
+
+Routes answer the same fields, order, limits and status codes. What changed is how many statements an answer needs. `POST /api/submissions/{id}/covers` answers with the cover as it was committed, without reading it again. [bench_routes](../../backend/scripts/bench_routes.py) calls every screen's routes through the real app and reports, per route, the round trips, the longest chain of them, the bytes read and sent, and the time at 9 ms per trip. It creates and drops its own local database and refuses any other. The figures are in [performance](performance-architecture.md#database-round-trips-per-screen-1444).
+
 ## Revision history
 
 | Date | Version | Change |

@@ -161,6 +161,10 @@ Use a throwaway PostgreSQL database for [manager access and invoice tests](../..
 
 The estimate supports valuation. It cannot confirm hidden faults, guarantee plan coverage or authorise workshop work. A single actual per condition line cannot represent multiple separate invoices without consolidation. Margin impact measures only the change in recon cost.
 
+## Fewer database round trips (#1444)
+
+The [rates](../../backend/routes/recon_costs.py) and the lists they are chosen from are one statement after sign-in, and the invoices list takes one statement less. Rates, matching and who may change them are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |

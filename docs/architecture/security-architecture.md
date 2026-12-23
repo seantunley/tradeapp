@@ -621,6 +621,12 @@ The diagnostic store uses a fixed ring of 900 one-second slots per process. Each
 - A failed panel read logs the class of the error only.
 - The test alert reaches the caller only, at most once a minute. Like every write it leaves an audit row.
 
+## Fewer database round trips (#1444)
+
+Checks were combined, not removed or remembered. Each request still reads the session, its revocation, the account, the role, the dealership and the billing hold from the database. A [group manager's](../../backend/core/tenancy.py) group and live dealerships are read in one statement, on every request. Where a screen reads a car together with what belongs to it, the car's access check still runs before any of the rest is used, and a refusal returns nothing of it. No session, role or permission is cached. The write guards, rate limits, audit entries and no-store headers are as they were.
+
+An update is written only while the record is still the version that was read. If it changed, the record is locked and matched against the filter again.
+
 ## Revision history
 
 | Date | Version | Change |

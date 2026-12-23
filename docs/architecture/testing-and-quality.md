@@ -614,6 +614,10 @@ Only the exact-hit assertions substitute a stable snapshot identifier. Direct wr
 
 On a simulated 390 × 844 Chromium phone with 90 ms latency, 3× CPU slowdown and a synthetic two-minute credential, five paired focus-only returns gave median tap to detail request of 257 ms before and 126 ms after. First full photo paint took 801 ms and 698 ms. A visibility event already triggered an exchange in both builds (125 ms and 128 ms to dispatch). These are local web measurements, with service workers off and a tap about 300 ms after returning.
 
+## Counting round trips (#1444)
+
+The `sent` fixture in [conftest.py](../../backend/tests_docstore/conftest.py) records every statement the server sends, `BEGIN`, `SAVEPOINT` and `COMMIT` included. A test clears it, calls a route and asserts how many were sent, so a new query on a busy screen fails its test. [test_open_car_fast.py](../../backend/tests_docstore/test_open_car_fast.py) does this for a car opened by its dealer, a covering dealer and an admin. For the whole picture run [bench_routes](../../backend/scripts/bench_routes.py) with `--compare`.
+
 ## Revision history
 
 | Date | Version | Change |

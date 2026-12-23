@@ -30,7 +30,7 @@ Separate cold start, auth bootstrap, warm navigation, API, DB and rendering timi
 | Media | Payload bytes, thumbnail vs original and storage latency |
 | Capacity | Concurrent requests, jobs, DB connections, CPU, memory and cost per workload |
 
-Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py) and [measure_car_open](../../backend/scripts/measure_car_open.py). Establish measured baselines before targets; protect tenant/session cache boundaries. Scale only against identified bottleneck; budget pool per replica and provider cost. See [HA SLOs](ha-slo-and-operations.md), [database](database-architecture.md) and [PWA](pwa-architecture.md). Open performance PRs are not assumed implemented.
+Benchmark scripts include [bench_queries](../../backend/scripts/bench_queries.py), [measure_car_open](../../backend/scripts/measure_car_open.py) and [bench_routes](../../backend/scripts/bench_routes.py). Establish measured baselines before targets; protect tenant/session cache boundaries. Scale only against identified bottleneck; budget pool per replica and provider cost. See [HA SLOs](ha-slo-and-operations.md), [database](database-architecture.md) and [PWA](pwa-architecture.md). Open performance PRs are not assumed implemented.
 
 
 ## 2. Concrete latency controls and scale limitations
@@ -232,6 +232,30 @@ In a separate disposable PostgreSQL run with 200 simultaneous indexed searches o
 [PostgreSQL](../../backend/core/vehicle_page.py) counts all scoped matches and returns a stable page of IDs ordered by the chosen key, submission time and ID. My Valuations applies the indexed list expiry prefilter to the main query and optional plate and guide projections. History retains archived cars. Only that page needs thumbnail and offer detail. Searching can require legacy plate extraction. Sorting by Source needs projected guide inputs and sorting by offer figures aggregates offers linked to eligible cars in this dealer scope. Those explicit operations cost more than the default sort. No supplier call is made. Exact counts still scan the matching scope and later offsets cost more. A CSV retains the final text and seen IDs on the client.
 
 A [local integration run](../../backend/tests_docstore/test_vehicle_page.py) on 20 December 2026 used synthetic rows with tiny thumbnails. For 4,006 visible History rows, the legacy response was 2,290,965 decoded bytes in 398 ms and the new first page was 23,092 bytes in 69 ms. For 4,005 active valuations the corresponding readings were 749,028 bytes in 360 ms and 30,092 bytes in 99 ms. These single samples cover in-process requests including serialization. They exclude hosted network and rendering time.
+
+## Database round trips per screen (#1444)
+
+[bench_routes](../../backend/scripts/bench_routes.py) fills its own local database with 300 made-up cars the size of real ones and calls the routes each screen opens with, through the real app. A relay between the app and PostgreSQL holds every round trip back 9 ms and counts it, whether it is a statement, a prepare, `BEGIN` or `COMMIT`. It refuses any database that isn't local and drops its own at the end.
+
+Measured on one machine on 23 December 2026, before and after this work. "Trips" is the longest chain of round trips before the answer. The times compare the two versions and do not predict hosted times.
+
+| Route | Trips | ms |
+| --- | --- | --- |
+| A car's covers with their activity | 13 to 2 | 151 to 35 |
+| Home's received covers | 9 to 2 | 111 to 34 |
+| A dealer's car that has covers | 8 to 4 | 108 to 64 |
+| Home's cars and figures | 6 to 4 | 97 to 65 |
+| My Valuations, one page | 5 to 3 | 88 to 58 |
+| Previous and Next in Give cover | 6 to 3 | 234 to 50 |
+| Unread alerts | 5 to 2 | 60 to 28 |
+| Giving a cover | 21 to 13 | 245 to 174 |
+| Saving a draft without new photos | 13 to 6 | 148 to 94 |
+| Trading desk, receiving | 9 to 3 | 236 to 110 |
+| Trading desk, giving | 12 to 6 | 777 to 448 |
+| Admin: earlier valuations of a car | 3 to 2 | 105 to 29 |
+| Sign-in | 17 to 14 | 421 to 400 |
+
+A request can't take less than the one statement that checks its session, about 18 ms here. A sign-in is mostly the password hash. The trading desk's covers given, the covers history and the admin list still take over 200 ms, because they carry their pictures inside the answer: 1.6 to 2.5 MB after compression.
 
 ## Revision history
 

@@ -411,6 +411,7 @@
         "backend/routes/__init__.py",
         "backend/scripts/backfill_list_until.py",
         "backend/scripts/bench_queries.py",
+        "backend/scripts/bench_routes.py",
         "backend/scripts/catalogue_names_check.py",
         "backend/scripts/check_silent_handlers.py",
         "backend/scripts/crop_tradeapp_logo.py",

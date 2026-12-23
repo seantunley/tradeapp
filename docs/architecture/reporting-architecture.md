@@ -330,6 +330,10 @@ Charges follow the billing rule. Each is recorded only for what the dealer recei
 
 Tests: [test_trust_report_picks.py](../../backend/tests_docstore/test_trust_report_picks.py), the finance cases in `test_trust_report_privacy.py`, the `picked_sections` golden case in `test_valuation_pdf_golden.py`, the picked job in `test_report_ai.py` and the callback charges in `test_cartrust_callback.py`.
 
+## Fewer database round trips (#1444)
+
+The Trust Report's [pick list](../../backend/routes/submission_pdfs.py) reads the car, its reports and the state of its tyre check in one statement: two round trips instead of four, sign-in included. What may be picked, what is charged and the check when the report is made are the same.
+
 ## Revision history
 
 | Date | Version | Change |

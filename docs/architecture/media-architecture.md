@@ -235,6 +235,10 @@ For ordinary home dealership display galleries, [the account lookup](../../backe
 
 A light detail request from a home dealer can bundle the display links. The [gallery read](../../backend/routes/submissions.py) checks vehicle ownership and submitter consistency and confirms the absence of orders or covers within its snapshot before omitting those follow-up reads. Populated lists use their normal enrichment. Legacy or malformed descriptors fall back. The browser still revalidates protected photos. Test a removed gallery, an older server and access loss.
 
+## Fewer database round trips (#1444)
+
+Opening a car reads its recordings and the list of its recon photos in the same statement as its covers. The covers on a car come with the [pictures](../../backend/core/user_photos.py) of the people who gave them. The access check on the car still comes before any of them is used. A draft save that adds no photo bytes skips the sweep lock in [photo_store](../../backend/core/photo_store.py). Photo URLs, signatures and cache rules are unchanged.
+
 ## Revision history
 
 | Date | Version | Change |
