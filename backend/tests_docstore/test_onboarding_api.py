@@ -36,11 +36,19 @@ def test_draft_submit_is_idempotent_and_admin_only(monkeypatch):
         newer = await api.post(path, json={"action": "read", "token": token})
         assert newer.json()["revision"] == 1
         assert newer.json()["data"]["first_name"] == "Test"
+        # #1499: a save whose answer was lost doesn't block the next one from the same window; another window's does.
+        lost = lambda m, revision, step: api.post(path, headers={"Idempotency-Key": m}, json={  # noqa: E731
+            "action": "save", "token": token, "revision": revision, "step": step, "data": data})
+        assert [(await lost(f"window-a.{n}", 1, n)).json() for n in (1, 2)] == [{"revision": 2}, {"revision": 3}]
+        for late in (await lost("window-a.1", 1, 5), await lost("window-b.1", 1, 5), await api.post(
+                path, headers={"Idempotency-Key": "window-b.2"}, json={"action": "discard", "token": token, "revision": 1})):
+            assert late.status_code == 409
+        assert (await api.post(path, json={"action": "read", "token": token})).json()["step"] == 2
         assert "1234567890" not in str(await db.access_requests.find_one({"id": row["id"]}))
         payload = {
             "first_name": "Test", "surname": "Dealer", "dealership": "Example Motors", "email": "dealer@example.com",
             "mobile": "0821234567", "province": "Western Cape", "role": "Dealer principal",
-            "draft_token": token, "draft_revision": 1,
+            "draft_token": token, "draft_revision": 3,
             "onboarding": {"registered_name": "Example Motors Pty Ltd", "entity_type": "company",
                            "company_reg_no": "2020/123456/07", "vat_registered": "no", "tax_no": "1234567890",
                            "address": "1 Test Road", "regions": ["Western Cape"], "notifications": "email",

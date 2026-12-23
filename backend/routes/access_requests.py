@@ -125,7 +125,7 @@ async def request_access(body: AccessRequestIn, request: Request):
             doc["consent_at"] = now.isoformat()
             await db.access_requests.update_one({"id": doc["id"]}, {
                 "$set": {k: v for k, v in doc.items() if k != "id"},
-                "$unset": {"draft_payload_enc": "", "draft_revision": "", "draft_step": "",
+                "$unset": {"draft_payload_enc": "", "draft_revision": "", "draft_step": "", "draft_save_mark": "",
                            # the draft's saved address and any open link or code: the request keeps its own email
                            **DRAFT_ONE_TIME},
             })

@@ -1,5 +1,6 @@
 import { apiFetch } from "@/src/api";
 import { authGeneration } from "@/src/context/authGeneration";
+import { answerLost, newKey, saveRun } from "@/src/utils/saveRun";
 
 type Values = {
   license_disk_photo: string | null; license_disk_data: string | null;
@@ -8,20 +9,21 @@ type Values = {
 };
 type Snapshot = { id: string; updated_at: string; data: Values };
 
-/** Only the server can resolve a marker, against this same position in the last acknowledged revision. */
-export function checkpointValues(data: Values, saved?: Values) {
-  const photo = (value: string | null, previous?: string | null) =>
-    value && value.length > 64 && value === previous ? { keep_photo: true } : value;
-  const group = (all: Record<string, string>, previous?: Record<string, string>) =>
-    Object.fromEntries(Object.entries(all).map(([key, value]) => [key, photo(value, previous?.[key])]));
+/** Only the server can resolve a marker, against this same position in the draft it holds: the last acknowledged
+ *  revision, or a later save whose answer was lost. `held` is each of those; a photo is left out only when all have it. */
+export function checkpointValues(data: Values, ...held: Values[]) {
+  const photo = (value: string | null, at: (from: Values) => string | null | undefined) =>
+    value && value.length > 64 && held.length && held.every((from) => at(from) === value) ? { keep_photo: true } : value;
+  const group = (field: "photos" | "panel_photos") =>
+    Object.fromEntries(Object.entries(data[field]).map(([key, value]) => [key, photo(value, (from) => from[field]?.[key])]));
   return {
     ...data,
-    license_disk_photo: photo(data.license_disk_photo, saved?.license_disk_photo),
-    license_disk_data: photo(data.license_disk_data, saved?.license_disk_data),
-    photos: group(data.photos, saved?.photos),
-    panel_photos: group(data.panel_photos, saved?.panel_photos),
+    license_disk_photo: photo(data.license_disk_photo, (from) => from.license_disk_photo),
+    license_disk_data: photo(data.license_disk_data, (from) => from.license_disk_data),
+    photos: group("photos"),
+    panel_photos: group("panel_photos"),
     recon_items: data.recon_items.map((row, i) => ({
-      ...row, photos: row.photos.map((value, j) => photo(value, saved?.recon_items?.[i]?.photos?.[j])),
+      ...row, photos: row.photos.map((value, j) => photo(value, (from) => from.recon_items?.[i]?.photos?.[j])),
     })),
   };
 }
@@ -32,8 +34,6 @@ export function sameDraft(data: Values, saved?: Values) {
   return !!saved && Object.keys(a).every((k) => k === "wizard_step" || a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
-const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-
 /** One writer per form. Capture the session at scheduling time. A second save (including Save draft)
  * waits for the first ID/revision and sends only changes since that acknowledgement. */
 export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: string) {
@@ -43,6 +43,9 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
   // The Idempotency-Key this car is submitted with (#1499): the same for each try, also when its draft is opened again
   // after a lost answer. The next car has its own writer, so never this key.
   let submitKey = usedKey;
+  // Saves whose answer was lost, since the last one that came (#1499): the draft may hold any of them.
+  const run = saveRun();
+  let lost: Values[] = [];
   let pending = Promise.resolve();
   let closed = false, dropped = false;
   const live = () => !closed && generation === authGeneration();
@@ -50,12 +53,18 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
     const write = pending.then(async () => {
       if (!live()) throw new Error("Reopen the form to continue.");
       const result = await apiFetch("/api/drafts/checkpoint", {
-        method: "POST", generation, body: JSON.stringify({
-          id: saved?.id, revision: saved?.updated_at, create_key: createKey, data: checkpointValues(data, saved?.data),
+        method: "POST", generation, headers: run.next(), body: JSON.stringify({
+          id: saved?.id, revision: saved?.updated_at, create_key: createKey,
+          data: saved ? checkpointValues(data, saved.data, ...lost) : data, // no draft known yet: every photo goes
         }),
+      }).catch((e: unknown) => {
+        if (answerLost(e)) lost.push(data);
+        throw e;
       });
       if (!result?.draft?.id || !result.draft.updated_at) throw new Error("Couldn’t confirm the draft.");
       saved = { id: result.draft.id, updated_at: result.draft.updated_at, data };
+      lost = [];
+      run.answered();
     });
     pending = write.catch(() => { /* silent-ok: the caller reports this save's error. Keep the next save possible. */ });
     return write;
@@ -63,9 +72,10 @@ export function draftWriter(opened?: Snapshot, interrupted = false, usedKey?: st
   async function remove() {
     closed = true;
     await pending;
-    if (!saved?.id || !saved.updated_at) return;
-    await apiFetch(`/api/drafts/${encodeURIComponent(saved.id)}?revision=${encodeURIComponent(saved.updated_at)}`,
-      { method: "DELETE", generation });
+    if (!saved && !lost.length) return;
+    // A draft whose first answer never came is known by its create key alone.
+    const at = saved ? `${encodeURIComponent(saved.id)}?revision=${encodeURIComponent(saved.updated_at)}` : `${createKey}?created=true`;
+    await apiFetch(`/api/drafts/${at}`, { method: "DELETE", generation, headers: run.next() });
   }
   /** The form was cleared on purpose (Reset, Save draft, sent): what it still held isn't saved once more. */
   const drop = () => { dropped = true; };

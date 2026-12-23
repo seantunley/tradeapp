@@ -120,6 +120,63 @@ test("a deleted draft is never recreated by a following edit", async () => {
   expect(posts().map(p => p.id)).toEqual([undefined, "car", "car"]);
 });
 
+/** The server's rule (backend test_draft_checkpoint.py): one draft, its revision, and the mark of its last save. */
+function server() {
+  let row: { id: string; revision: string; mark?: string; data: any } | null = null;
+  let n = 0;
+  const later = (kept?: string, sent?: string) => !!kept && !!sent && kept.split(".")[0] === sent.split(".")[0] && +kept.split(".")[1] < +sent.split(".")[1];
+  const state = { lose: 0, row: () => row };
+  mockApi.mockImplementation(async (url, init) => {
+    const mark = init.headers?.["Idempotency-Key"], known = (revision?: string) => row!.revision === revision || later(row!.mark, mark);
+    if (init.method === "DELETE") {
+      if (!row) throw Object.assign(new Error("gone"), { status: 404 });
+      if (!known(new URL(url, "https://x").searchParams.get("revision") ?? undefined)) throw Object.assign(new Error("changed"), { status: 409 });
+      row = null;
+    } else {
+      const body = JSON.parse(init.body);
+      if (row && !known(body.revision)) throw Object.assign(new Error("changed"), { status: 409 });
+      const keep = (now: any, before: any): any => (now?.keep_photo ? before : now);
+      const photos = Object.fromEntries(Object.entries(body.data.photos).map(([k, v]) => [k, keep(v, row?.data.photos[k])]));
+      row = { id: "car", revision: `r${(n += 1)}`, mark, data: { ...body.data, photos, license_disk_photo: keep(body.data.license_disk_photo, row?.data.license_disk_photo) } };
+    }
+    if (state.lose-- > 0) throw new Error("Network request failed");
+    return row ? ack(row.revision) : { status: "deleted" };
+  });
+  return state;
+}
+const PHOTO = (n: string) => "data:image/jpeg;base64," + n.repeat(100);
+
+test("saves whose answers are lost don't block the next one, and no photo is taken from the wrong save (#1499)", async () => {
+  const at = server();
+  const view = await renderHook(() => useWizard(1));
+  const type = async (change: () => void) => { await act(async () => { change(); }); await advance(1500); };
+  await type(() => view.result.current.setLicenseDiskPhoto(PHOTO("a")));
+  expect(view.result.current.status).toContain("Saved at");
+  at.lose = 2;
+  await type(() => view.result.current.setLicenseDiskPhoto(PHOTO("b")));
+  expect(view.result.current.status).toContain("Unsaved");
+  await type(() => view.result.current.setMileage("120"));
+  // The first photo again: the draft on the server holds the second, so it goes whole, never as "keep".
+  await type(() => view.result.current.setLicenseDiskPhoto(PHOTO("a")));
+  expect(view.result.current.status).toContain("Saved at");
+  expect(at.row()!.data).toMatchObject({ mileage: "120", license_disk_photo: PHOTO("a") });
+  await type(() => view.result.current.setMileage("1200"));
+  expect(posts().at(-1).data.license_disk_photo).toEqual({ keep_photo: true });
+  expect(at.row()!.data).toMatchObject({ mileage: "1200", license_disk_photo: PHOTO("a") });
+});
+
+test.each([["known", 1], ["never answered", 0]])("a submitted car's draft goes although its last save's answer was lost (draft %s)", async (_name, answered) => {
+  const at = server();
+  const view = await renderHook(() => useWizard(1));
+  if (answered) { await act(async () => { view.result.current.setMileage("1"); }); await advance(1500); }
+  at.lose = 1;
+  await act(async () => { view.result.current.setMileage("12"); });
+  await advance(1500);
+  expect(at.row()!.data.mileage).toBe("12");
+  await act(async () => { await view.result.current.writer.remove(); });
+  expect(at.row()).toBeNull();
+});
+
 test("discarding during a slow create waits for and deletes only that revision", async () => {
   let release!: (value: any) => void;
   mockApi.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));

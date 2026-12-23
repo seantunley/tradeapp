@@ -4,6 +4,7 @@ import { useReduceMotion } from "../useReduceMotion";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { apiFetch } from "@/src/api";
+import { saveRun } from "@/src/utils/saveRun";
 import { FontGate, useWide } from "../auth/parts";
 import { Btn } from "../ui";
 import { LinearGradient } from "expo-linear-gradient";
@@ -31,6 +32,7 @@ function Wizard() {
   const [form, setForm] = useState<Form>(() => initialForm(referral));
   const [token, setToken] = useState("");
   const [revision, setRevision] = useState(0);
+  const [saves] = useState(saveRun); // a save whose answer was lost doesn't block the next (#1499)
   const [step, setStep] = useState(0);
   const [snapshot, setSnapshot] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -154,7 +156,8 @@ function Wizard() {
     if (savedSnapshot === snapshot) return true;
     inFlight.current = true; setSaving(true); setSaveError("");
     try {
-      const d = await draftCommand({ action: "save", token, revision, data: form, step: target });
+      const d = await draftCommand({ action: "save", token, revision, data: form, step: target }, saves.next());
+      saves.answered();
       if (d.submitted && d.reference) { await finish(d.reference); return false; }
       setRevision(d.revision); setSnapshot(savedSnapshot); return true;
     } catch (e) {
@@ -222,7 +225,7 @@ function Wizard() {
     if (busy || saving || inFlight.current || conflict) return;
     inFlight.current = true; setBusy(true); setError("");
     try {
-      const d = await draftCommand({ action: "discard", token, revision });
+      const d = await draftCommand({ action: "discard", token, revision }, saves.next());
       if (d.submitted && d.reference) { await finish(d.reference); return; }
       await forgetCapability();
       setToken(""); setForm(initialForm(referral)); setStep(0); setConfirmDiscard(false); setResumeChoice(false); setSaveError(""); setReveal(false); setTouched(new Set());
