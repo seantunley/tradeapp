@@ -664,7 +664,8 @@ def test_dashboard_owner_rows_match_full_list_without_its_expensive_fields(monke
                 "vin": "WVWZZZ1KZAW000002", "reference": "TA-1", "make_name": "VW", "year": 2018, "mileage": 42000}
         await db.submissions.insert_many([
             {**base, "id": "live", "deal": {"dealer_offer_zar": 98000}, "feed_days": 7},
-            {**base, "id": "sold", "deal": {"done": True, "buyer": {"kind": "cover", "name": "Private"}, "sold_at": RECENT}},
+            {**base, "id": "sold", "deal": {"done": True, "buyer": {"kind": "cover", "name": "Private"}, "sold_at": RECENT,
+                                            "sale_price_zar": 91000}, "updated_at": RECENT, "year_of_production": 2017},
             {**base, "id": "other", "dealership_id": "DA"}, {**base, "id": "withdrawn", "retracted": True},
             {**base, "id": "archived", "created_at": "2001-01-01T00:00:00Z"},
         ])
@@ -711,6 +712,15 @@ def test_dashboard_owner_rows_match_full_list_without_its_expensive_fields(monke
         assert next(r for r in rows if r["id"] == "sold")["deal"] == {
             "done": True, "buyer": {"kind": "cover"}, "sold_at": RECENT}
         assert len(json.dumps(rows)) < len(json.dumps(originals)) / 2
+        # Home's worklist (#1444): the same rows with what its cards show, and photos asked for on their own.
+        more = ("updated_at", "thumbnail_rev", "year_of_production")
+        listed = (await get("?dashboard=1&pictures=0"))["submissions"]
+        assert next(r for r in listed if r["id"] == "sold")["deal"]["sale_price_zar"] == 91000
+        for row, plain, original in zip(listed, rows, originals, strict=True):
+            assert row.pop("thumbnail_pending") is True and "thumbnail_pending" not in plain
+            assert {k: row.pop(k, None) for k in more} == {k: original.get(k) for k in more}
+            price = (row.get("deal") or {}).pop("sale_price_zar", None)
+            assert price == (original.get("deal") or {}).get("sale_price_zar") and row == plain
         # The lookahead row signals truncation but must never enter the response.
         from routes import submissions
         monkeypatch.setattr(submissions, "MY_CAP", 1)

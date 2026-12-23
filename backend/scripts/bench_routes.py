@@ -338,6 +338,7 @@ def routes(ids: dict) -> list:
     car, own, covered, few = ids["waiting"][0], ids["own"][0], ids["covered"], "&".join("ids=" + i for i in ids["own"][:8])
     pictures = "&".join("ids=" + i for i in ids["waiting"][:12])
     page = {"history": False, "outcome": "progress", "q": "", "offset": 0, "pictures": False, "inline_small_page": True}
+    current = {"outcome": "progress", "current": True, "sort": "feed", "direction": 1, "pictures": False}
     m, d, g, r, a, h = "manager", "dealer", "group", "regional", "admin", "desk"
     return [
         ("Session", m, "/api/auth/me?startup=1"), ("Session", m, "/api/auth/me"), ("Session", g, "/api/auth/me"),
@@ -345,14 +346,16 @@ def routes(ids: dict) -> list:
         ("Session", "manager's refresh", "/api/auth/access?startup=1", {}), ("Session", "manager's refresh", "/api/auth/access", {}),
         ("Session", m, "/api/auth/login?startup=1", {"email": "dealer@example.com", "password": PASSWORD}),
         ("Session", m, "/api/alerts/unread"), ("Session", m, "/api/trading-desk/access"),
-        ("Home", m, "/api/submissions/my?dashboard=1&totals=1"), ("Home", m, "/api/cover/submissions?worklist=1&window=40&dashboard=1&totals=1"),
+        ("Home", m, "/api/submissions/my?dashboard=1&totals=1"), ("Home", m, "/api/submissions/my?dashboard=1&pictures=0"),
+        ("Home", m, "/api/cover/submissions?worklist=1&window=40&dashboard=1&totals=1"),
         ("Home", m, "/api/cover/mine?window=40&dashboard=1"), ("Home", m, "/api/cover/mine?all=1&activity=1&page=0&limit=200"),
         ("Home", m, "/api/dealer/home-analytics?months_back=0"), ("Home", m, "/api/dealer/recent-submissions-ticker?today=true&limit=20"),
         ("Home", m, "/api/ads/active?light=1"), ("Home", m, "/api/stats/covers-30d"), ("Home", m, "/api/stats/deal-outcomes"),
         ("Home", m, "/api/cover/received-batch?" + few), ("Home", g, "/api/submissions/my?dashboard=1&totals=1"),
         ("My Valuations", m, "/api/vehicle-page", page), ("My Valuations", g, "/api/vehicle-page", page),
         ("My Valuations", m, "/api/submissions/my?cover_activity=1&pictures=0"), ("My Valuations", m, "/api/submissions/photos?" + few),
-        ("My Valuations", m, "/api/drafts"),
+        ("My Valuations", m, "/api/drafts"), ("Get cover", m, "/api/vehicle-page", current), ("Get cover", m, "/api/vehicle-page", {**current, "sort": "activity"}),
+        ("Get cover", m, "/api/vehicle-page", {**current, "q": "toyota", "sort": "car"}),
         ("Give cover", m, "/api/cover/submissions?worklist=1&personal=1&window=40"), ("Give cover", d, "/api/cover/submissions?worklist=1&personal=1&window=40"),
         ("Give cover", m, "/api/cover/mine?window=40"), ("Give cover", m, "/api/cover/declined-submissions?window=40"),
         ("Give cover", m, "/api/cover/submissions?queue_only=1"), ("Give cover", m, "/api/cover/thumbnails?" + pictures),
@@ -369,6 +372,7 @@ def routes(ids: dict) -> list:
         ("Own car", m, f"/api/submissions/{own}/trust-report/sections"), ("Own car", m, "/api/recon/actuals/" + ids["sold"]),
         ("History", m, "/api/vehicle-page", {**page, "history": True, "outcome": "all", "inline_small_page": False}),
         ("History", m, "/api/history?worklist=1"), ("History", m, "/api/stats/deal-outcomes/list?pictures=0"),
+        ("History", m, "/api/stats/deal-outcomes/page", {}), ("History", m, "/api/stats/deal-outcomes/page", {"q": "toyota", "sort": "car", "snapshot": True}),
         ("History", m, "/api/cover/mine?all=1&page=0&limit=50&pictures=0"),
         ("Notifications", m, "/api/alerts"), ("Notifications", m, "/api/notifications/preferences"),
         ("Profile", m, "/api/my-dealership"), ("Profile", m, "/api/auth/mfa"), ("Profile", m, "/api/auth/devices"), ("Profile", m, "/api/auth/passkeys"),
@@ -379,7 +383,8 @@ def routes(ids: dict) -> list:
         ("VIN reports", m, "/api/vin-reports/mine"), ("VIN reports", m, "/api/vin-reports/makes"), ("VIN reports", m, "/api/vin-reports/available?make=BMW"),
         ("VIN reports", m, "/api/vin-reports/vin1"),
         ("Trading desk", m, "/api/trading-desk/receiving?limit=50&pictures=0"), ("Trading desk", m, "/api/trading-desk/giving?limit=50&pictures=0"),
-        ("Trading desk", m, "/api/trading-desk/deadlines?pictures=0"),
+        ("Trading desk", m, "/api/trading-desk/deadlines?pictures=0"), ("Trading desk", m, "/api/trading-desk/deadlines", {}),
+        ("Give cover", m, "/api/cover/deadlines", {}), ("Give cover", m, "/api/cover/deadlines", {"q": "toyota"}),
         ("Stock", m, "/api/stock"), ("Suppliers", m, "/api/suppliers"), ("External dealers", m, "/api/external-dealers"),
         ("Recon", m, "/api/recon/rates"), ("Recon", m, "/api/recon/summary"), ("Rewards", m, "/api/rewards/me"),
         ("Submit", m, "/api/vehicles/options"), ("Submit", m, "/api/vehicles/options?make=Toyota"),

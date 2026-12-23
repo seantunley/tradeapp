@@ -2,18 +2,18 @@ import React, { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 
-import { readMyVehicles } from "../submissions/readMyVehicles";
+import { VEHICLE_PAGE } from "../submissions/useListPages";
+import { useListWindow } from "../submissions/useListWindow";
 import { needsSubmissionCheck, submissionStatusOf, SUBMISSION_STATUS } from "../carStatus";
 import { body } from "../fonts";
-import { km, rand, VEHICLE_SEARCH_PLACEHOLDER, vehicleMatchesSearch } from "../format";
+import { km, rand, VEHICLE_SEARCH_PLACEHOLDER } from "../format";
 import { listPicture } from "../ListPhoto";
 import { ListSearch } from "../ListToolbar";
 import { SubmissionAttention } from "../SubmissionAttention";
-import { DTable, nextTableSort, sortDate, sortTableRows, type Col, type TableSort } from "../Table";
+import { DTable, nextTableSort, sortDate, type Col, type TableSort } from "../Table";
 import { C } from "../tokens";
 import { Btn, Empty, Tag } from "../ui";
 import { useNow } from "../useNow";
-import { useScopedLoad } from "../useScopedLoad";
 import { titleOf } from "../vehicle/model";
 import { useVehicleLayout, VehicleBlock, VehicleBlocks, VehicleBlockSort, VehicleBlockStats, VehicleLayoutSwitch } from "../VehicleBlocks";
 import { CoverDeadline, CoverVehicle, OpenLabel, activityTime, coverList as row } from "../CoverList";
@@ -22,7 +22,6 @@ import { feedLeft } from "./model";
 
 type Submission = VehicleListIdentity & {
   id: string;
-  retracted?: boolean;
   status?: string;
   deal?: { done?: boolean | null };
   mileage?: number | null;
@@ -57,12 +56,8 @@ export function CurrentCovers() {
   const compact = width < 1360;
   const layout = useVehicleLayout("get-cover");
   const [sort, setSort] = useState<TableSort | undefined>({ key: "feed", dir: 1 });
-  const [query, setQuery] = useState("");
-  const { data, error, loading, reload } = useScopedLoad(async (signal, auto) => {
-    const mine = await readMyVehicles(signal, auto);
-    const rows = (mine.submissions as Submission[]).filter(car => !car.retracted && submissionStatusOf(car) === "progress");
-    return { rows, version: mine.changeVersion };
-  }, { watch: true, skipUnchanged: true, clearOnDenied: true, versionOf: result => result.version });
+  const { q, setQ, data, error, reload, more } = useListWindow<Submission>(VEHICLE_PAGE,
+    { outcome: "progress", current: true, sort: sort?.key, direction: sort?.dir, pictures: false }, { skipUnchanged: true });
   const open = (car: Submission) => router.push(`/vehicle/${car.id}` as never);
   const sortBy = (key: string) => setSort(previous => nextTableSort(previous, key));
   const feed = (car: Submission) => feedLeft(car.feed_until, now);
@@ -80,16 +75,14 @@ export function CurrentCovers() {
         <Text style={row.strong}>{car.last_cover_activity ? activity[car.last_cover_activity] : car.last_cover_at || count(car) ? "Cover received" : "Awaiting cover"}</Text>
         {car.last_cover_at ? <Text style={row.secondary}>{activityTime(car.last_cover_at, now)}</Text> : null}
       </View> },
-    { key: "n", label: "Open covers", minWidth: compact ? 78 : 102, align: "center", sortValue: count,
+    { key: "covers", label: "Open covers", minWidth: compact ? 78 : 102, align: "center", sortValue: count,
       render: car => <Text style={row.amount}>{count(car)}</Text> },
-    { key: "hi", label: "Highest", minWidth: 86, align: "right", sortValue: highest,
+    { key: "top", label: "Highest", minWidth: 86, align: "right", sortValue: highest,
       render: car => <Text style={row.amount}>{rand(highest(car))}</Text> },
     { key: "open", label: "", width: 82, render: () => <OpenLabel /> },
   ];
-  const term = query.trim();
-  const matches = (data?.rows ?? []).filter(car => vehicleMatchesSearch(term, titleOf(car), car));
-  const rows = sortTableRows(matches, columns.find(column => column.key === sort?.key)?.sortValue, sort?.dir);
-  const empty = <Empty text={loading ? "Loading current valuations…" : error ? "Couldn't load current valuations." : term ? "No current valuations match your search." : "No current valuations."}>
+  const rows = data?.submissions ?? [];
+  const empty = <Empty text={error ? "Couldn't load current valuations." : !data ? "Loading current valuations…" : q.trim() ? "No current valuations match your search." : "No current valuations."}>
     {error ? <Btn small label="Retry" onPress={reload} /> : null}
   </Empty>;
 
@@ -99,14 +92,14 @@ export function CurrentCovers() {
         <Text accessibilityRole="header" style={s.title}>Current valuations</Text>
         {layout.layout === "grid" ? <VehicleBlockSort columns={columns} sort={sort} onChange={setSort} testID="current-block-sort" /> : null}
         <View style={s.tools}>
-          <View style={{ width: compact ? 198 : 214 }}><ListSearch fluid value={query} onChangeText={setQuery} placeholder="Search your vehicles"
+          <View style={{ width: compact ? 198 : 214 }}><ListSearch fluid value={q} onChangeText={setQ} placeholder="Search your vehicles"
             accessibilityLabel={VEHICLE_SEARCH_PLACEHOLDER} testID="current-search" /></View>
           <VehicleLayoutSwitch layout={layout.layout} onChange={layout.change} accent={C.white} />
           <Btn small kind="graphite" label="All valuations" icon="external" onPress={() => router.push("/submissions")} testID="all-valuations" />
         </View>
       </View>
       {layout.layout === "grid" ? (
-        <VehicleBlocks label="Current valuations" rows={rows} rowKey={car => car.id} empty={empty} testID="current-blocks" renderBlock={car => {
+        <VehicleBlocks label="Current valuations" rows={rows} rowKey={car => car.id} onEnd={more} empty={empty} testID="current-blocks" renderBlock={car => {
           const countdown = feed(car);
           return (
             <VehicleBlock photo={listPicture(car)} vehicle={car} fallback={car.reference ?? undefined} description={description(car)} plate={car.license_number} action="Open valuation"
@@ -122,8 +115,14 @@ export function CurrentCovers() {
         }} />
       ) : (
         <DTable vehicleRows label="Current valuations" columns={columns} rows={rows} rowKey={car => car.id} onOpen={open}
-          sort={sort} onSort={sortBy} empty={empty} testID="current" />
+          sort={sort} onSort={sortBy} onEnd={more} empty={empty} testID="current" />
       )}
+      {error && more ? (
+        <View style={s.heading}>
+          <Text role="alert" style={s.blockFeed}>{"Couldn't load the rest of your valuations."}</Text>
+          <Btn small label="Retry" onPress={reload} testID="current-retry" />
+        </View>
+      ) : null}
     </View>
   );
 }

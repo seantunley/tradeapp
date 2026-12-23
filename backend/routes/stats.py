@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, HTTPException
 
 import docstore
 
@@ -18,6 +18,7 @@ from core.deals import auto_expire_pending_deal_outcomes
 from core.list_thumbnails import reuse_thumbnails
 from core.report_catalog import REPORT_CATALOG
 from core.util import SAST, parse_iso
+from core.vehicle_page import OutcomePage, outcome_ids
 
 router = APIRouter()
 
@@ -160,7 +161,41 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
     Returns three lists + counts + percentages. Pending submissions do
     NOT count toward the deal-done / no-deal percentage split.
     """
-    role = current.get("role")
+    query, scope, _ = await _recent_outcomes(current)
+    # Retroactively close any submission that expired without a
+    # dealer-recorded outcome, so the report always reflects the
+    # up-to-date bucketing. Copy the query so the sweep uses the same
+    # scope (dealership / dealer_id) as the listing.
+    if not snapshot:
+        await auto_expire_pending_deal_outcomes(dict(query))
+    version = await live_changes.read_version(current, dealer_only=True)
+
+    projection = {**_OUTCOME_FIELDS, **({"thumbnail": 1} if pictures else _LATER)}
+    pending_list, done_list, nod_list = [], [], []
+    async for s in db.submissions.find(query, projection):
+        done_val = (s.get("deal") or {}).get("done")
+        row = _outcome_row(s, pictures)
+        if done_val is True:
+            done_list.append(row)
+        elif done_val is False:
+            nod_list.append(row)
+        else:
+            pending_list.append(row)
+
+    # One bounded image budget across all three buckets, after the scoped read.
+    if isinstance(accept, str) and accept.startswith("application/json; thumbs="):
+        reuse_thumbnails(pending_list + done_list + nod_list, "front_photo", accept, current["id"])
+    return {
+        "change_version": version,
+        **_outcome_summary({"pending": len(pending_list), "deal_done": len(done_list), "no_deal": len(nod_list)}),
+        "pending": pending_list,
+        "deal_done": done_list,
+        "no_deal": nod_list,
+    }
+
+
+async def _recent_outcomes(current: dict) -> tuple[dict, dict, str]:
+    """The cars of the last 90 days, as a filter; the caller's part of it; and the day it starts."""
     ninety_days_ago = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
     # Aug 2026: include pending submissions that already carry a
     # dealer-recorded outcome (deal.done true/false). For those we use
@@ -179,100 +214,78 @@ async def deal_outcomes_list(current: dict = Depends(get_current_user), snapshot
             {"retracted": {"$ne": True}},
         ],
     }
-    if role != "admin":
-        my_dship = await _get_user_dealership_id(current)
-        if my_dship:
-            query["$and"].append({
-                "$or": [
-                    {"dealership_id": await visible_dealerships(current)},
-                    {"dealer_id": current.get("id")},
-                ],
-            })
-        else:
-            query["$and"].append({"dealer_id": current.get("id")})
+    scope: dict = {}
+    if current.get("role") != "admin":
+        scope = {"dealer_id": current.get("id")}
+        if await _get_user_dealership_id(current):
+            scope = {"$or": [{"dealership_id": await visible_dealerships(current)}, scope]}
+        query["$and"].append(scope)
+    return query, scope, ninety_days_ago
 
-    # Retroactively close any submission that expired without a
-    # dealer-recorded outcome, so the report always reflects the
-    # up-to-date bucketing. Copy the query so the sweep uses the same
-    # scope (dealership / dealer_id) as the listing.
-    if not snapshot:
-        await auto_expire_pending_deal_outcomes(dict(query))
-    version = await live_changes.read_version(current, dealer_only=True)
 
-    projection = {
-        "_id": 0,
-        "id": 1, "reference": 1, "license_number": 1,
-        "make_name": 1, "model_name": 1, "derivative_name": 1,
-        "year": 1, "mileage": 1, "colour": 1,
-        "price": 1, "priced_at": 1, "status": 1,
-        "thumbnail": 1,
-        "deal": 1,
-        "dealer_offer_zar": 1,
-        "submitted_by_name": 1,
+_OUTCOME_FIELDS = {"_id": 0, **dict.fromkeys((
+    "id", "reference", "license_number", "make_name", "model_name", "derivative_name", "year", "mileage", "colour",
+    "price", "priced_at", "status", "deal", "dealer_offer_zar", "submitted_by_name"), 1)}
+_LATER = {"updated_at": 1, "thumbnail_rev": 1}  # tell the app when a photo it kept may have changed
+
+
+def _outcome_row(s: dict, pictures: bool) -> dict:
+    deal = s.get("deal") or {}
+    row = {
+        "id": s.get("id"),
+        "reference": s.get("reference"),
+        "license_number": s.get("license_number"),
+        "make_name": s.get("make_name"),
+        "model_name": s.get("model_name"),
+        "derivative_name": s.get("derivative_name"),
+        "year": s.get("year"),
+        "mileage": s.get("mileage"),
+        "colour": s.get("colour"),
+        "price": s.get("price"),
+        "priced_at": s.get("priced_at"),
+        "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
+        "front_photo": s.get("thumbnail"),  # small JPEG made at submission time (#160)
+        "sold": deal.get("sold") is True,
+        "recon_cost_zar": deal.get("recon_cost_zar"),
+        "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)
+        "submitted_by_name": s.get("submitted_by_name"),
+        # Auto-expired rows are ones the system closed on the
+        # dealer's behalf after ARCHIVE_AFTER_DAYS days without a
+        # recorded outcome. Frontend badges these differently so
+        # dealers know they can still override.
+        "auto_expired": deal.get("auto_expired") is True,
+        "expired_at": deal.get("expired_at"),
     }
     if not pictures:
-        projection.pop("thumbnail")
-        projection.update(updated_at=1, thumbnail_rev=1)  # tell the app when a photo it kept may have changed
-    pending_list, done_list, nod_list = [], [], []
-    async for s in db.submissions.find(query, projection):
-        deal = s.get("deal") or {}
-        done_val = deal.get("done")
-        row = {
-            "id": s.get("id"),
-            "reference": s.get("reference"),
-            "license_number": s.get("license_number"),
-            "make_name": s.get("make_name"),
-            "model_name": s.get("model_name"),
-            "derivative_name": s.get("derivative_name"),
-            "year": s.get("year"),
-            "mileage": s.get("mileage"),
-            "colour": s.get("colour"),
-            "price": s.get("price"),
-            "priced_at": s.get("priced_at"),
-            "dealer_offer_zar": s.get("dealer_offer_zar") or deal.get("dealer_offer_zar"),
-            "front_photo": s.get("thumbnail"),  # small JPEG made at submission time (#160)
-            "sold": deal.get("sold") is True,
-            "recon_cost_zar": deal.get("recon_cost_zar"),
-            "sold_price_zar": deal.get("sale_price_zar"),  # the stored field is sale_price_zar (CORE-15)
-            "submitted_by_name": s.get("submitted_by_name"),
-            # Auto-expired rows are ones the system closed on the
-            # dealer's behalf after ARCHIVE_AFTER_DAYS days without a
-            # recorded outcome. Frontend badges these differently so
-            # dealers know they can still override.
-            "auto_expired": deal.get("auto_expired") is True,
-            "expired_at": deal.get("expired_at"),
-        }
-        if not pictures:
-            row.update(thumbnail_pending=True, updated_at=s.get("updated_at"), thumbnail_rev=s.get("thumbnail_rev"))
-        if done_val is True:
-            done_list.append(row)
-        elif done_val is False:
-            nod_list.append(row)
-        else:
-            pending_list.append(row)
+        row.update(thumbnail_pending=True, updated_at=s.get("updated_at"), thumbnail_rev=s.get("thumbnail_rev"))
+    return row
 
-    # One bounded image budget across all three buckets, after the scoped read.
-    if isinstance(accept, str) and accept.startswith("application/json; thumbs="):
-        reuse_thumbnails(pending_list + done_list + nod_list, "front_photo", accept, current["id"])
-    answered = len(done_list) + len(nod_list)
-    return {
-        "change_version": version,
-        "period_days": 90,
-        "counts": {
-            "pending": len(pending_list),
-            "deal_done": len(done_list),
-            "no_deal": len(nod_list),
-        },
-        # Percentage of ANSWERED submissions that ended in a deal.
-        # Pending are excluded from the denominator per product spec.
-        "percentages": {
-            "deal_done": round((len(done_list) / answered) * 100, 1) if answered else 0.0,
-            "no_deal": round((len(nod_list) / answered) * 100, 1) if answered else 0.0,
-        },
-        "pending": pending_list,
-        "deal_done": done_list,
-        "no_deal": nod_list,
-    }
+
+def _outcome_summary(counts: dict) -> dict:
+    # Percentage of ANSWERED submissions that ended in a deal.
+    # Pending are excluded from the denominator per product spec.
+    answered = counts["deal_done"] + counts["no_deal"]
+    return {"period_days": 90, "counts": counts,
+            "percentages": {key: round((counts[key] / answered) * 100, 1) if answered else 0.0
+                            for key in ("deal_done", "no_deal")}}
+
+
+@router.post("/stats/deal-outcomes/page")
+async def deal_outcomes_page(payload: OutcomePage, current: dict = Depends(get_current_user)):
+    """A page of one bucket of the report above, for the dealers' screen (#1444): the same cars, rows and figures, found
+    and sorted by the server. `snapshot` skips the expiry sweep. Search terms belong in the body only."""
+    if current["role"] != "dealer":
+        raise HTTPException(403, "Only dealers can view these lists")
+    query, scope, since = await _recent_outcomes(current)
+    version = await live_changes.read_version(current, dealer_only=True)
+    ids, due, counts, page = await outcome_ids(db, scope, since, payload)
+    if due and not payload.snapshot and await auto_expire_pending_deal_outcomes(dict(query)):
+        version = await live_changes.read_version(current, dealer_only=True)
+        ids, _, counts, page = await outcome_ids(db, scope, since, payload)
+    rows = {s["id"]: _outcome_row(s, False) for s in await db.submissions.find(
+        {"$and": [query, {"id": {"$in": ids}}]}, {**_OUTCOME_FIELDS, **_LATER}).to_list(None)} if ids else {}
+    return {"change_version": version, **_outcome_summary(counts), **page,
+            "submissions": [rows[sid] for sid in ids if sid in rows]}
 
 
 @router.get("/admin/stats/deal-outcomes-by-dealer")

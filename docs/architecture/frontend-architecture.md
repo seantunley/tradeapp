@@ -95,7 +95,9 @@ On web and mobile, [the shared vehicle reader](../../mobile/src/redesign/submiss
 
 The admin queue searches its bounded window on device and exports without images. [Admin tests](../../mobile/__tests__/adminPages.test.ts) cover continuation races and denial. Dealer pages send filters in the request body and use [separate page state](../../mobile/src/redesign/submissions/useListPages.ts).
 
-Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The shared vehicle request asks for cover event labels for compatibility with #902. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
+Current valuations, Deal outcomes and Cover deadlines load 40 rows and add 40 as the end of the list comes near (#1444). [useListWindow](../../mobile/src/redesign/submissions/useListWindow.ts) holds that window. The server supplies the counts, figures, search, filter and order for the whole list. A refresh reads the rows already loaded again, up to 200 to a request, so the place in the list is kept. When the list changed between two pages, everything loaded is read again together. Another filter, order or search shows the loading line until its own rows arrive. Cover deadlines reads again when the server's next change of group is due. [Tests](../../mobile/__tests__/listWindow.test.ts) cover these cases.
+
+Give cover passes a version selector to `useScopedLoad` without enabling focus skips. Its three responses must agree before an unchanged poll is suppressed. Focus still updates the visit and the saved-car list. Versioned screens recover once if the first poll has a null signal. Home invalidates its old marker before publishing a preview and requests compact monthly activity. The watcher reports a change once. When the read that should show it fails on the network or with a 5xx, `useScopedLoad` keeps it and reads again on the next healthy check, at most three times, about five seconds apart. A read that replaces it (a reload, or the app coming back) takes over the change and its count of tries, including a newer change queued behind it. A refusal (401, 403, 404 or 429), leaving the screen or switching dealership is never tried again this way.
 
 ### Give cover loading and price entry (#1385)
 
@@ -863,7 +865,7 @@ The web app loads some screens' code only when they open. When a newer web versi
 
 ## Shared screen and gallery reads (#1302)
 
-[The owner list reader](../../mobile/src/redesign/submissions/readMyVehicles.ts) uses `dashboard=1&totals=1` for Home and omits the thumbnail header. The worklist keeps `cover_activity=1`. The dashboard and worklist have distinct contracts and cannot satisfy one another's reads. Each reader retains independent cancellation. No completed vehicle rows are cached.
+[The owner list reader](../../mobile/src/redesign/submissions/readMyVehicles.ts) uses `dashboard=1&totals=1` for Home and omits the thumbnail header. The worklist and Recent activity use `dashboard=1&pictures=0`: the same small rows for every open car, with a recorded sale's price and what each photo needs. They still read all open cars, because the worklist sorts and counts them in the app together with the cars waiting for a cover and the covers given. The dashboard and worklist have distinct contracts and cannot satisfy one another's reads. Each reader retains independent cancellation. No completed vehicle rows are cached.
 
 Owner and Waiting cards use the [scoped totals](api-architecture.md#scoped-totals-and-previews-1385) independently of preview length. The Home header shows the read time as “Updated 16:27” with a clock beside it (#1410). It uses South African time on every device and only appears when the snapshot includes a scoped total. The existing scoped loader retains the last complete snapshot on refresh within the same session. Search in an incomplete preview is labelled and links to the full vehicle or cover screen. The open-only owner preview cannot supply completed deals, so the dial waits for outcomes. Older servers retain their partial count markers.
 
@@ -935,7 +937,7 @@ The browser input root uses React Native Web's View, PanResponder and scroll vie
 
 ## Vehicle lists and table focus (#1444)
 
-On phones, My Valuations, History’s own vehicles and Deal Outcomes use one FlatList per screen with six initial cards. Filters, search, totals and page controls remain tied to the complete page. On desktop, DTable memoises column layout and individual body rows. Focus changes redraw the previously focused row and the new one when row inputs stay stable.
+On phones, My Valuations, History’s own vehicles and Deal Outcomes use one FlatList per screen with six initial cards. Filters, search, totals and page controls remain tied to the complete page. The phone's Worklist draws 18 cars and adds 18 as it is scrolled, as the desktop's does with Show more. On desktop, DTable memoises column layout and individual body rows. Focus changes redraw the previously focused row and the new one when row inputs stay stable.
 
 ## Sign-in and session restore (#1444)
 

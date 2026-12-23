@@ -52,6 +52,7 @@ from core.read_pair import read_pair
 from core.cover_certificates import eligible_cover
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
+from core.vehicle_page import DeadlinePage, deadline_ids
 from core.list_thumbnails import reuse_thumbnails
 from core import business_events, cover_activity, cover_browse, cover_pages, cover_picks, cover_view, live_changes, user_photos
 import docstore
@@ -1626,6 +1627,26 @@ async def cards_of(ids: list, fields: dict, keep) -> dict:
     for sub in subs if fields is _LATER_FIELDS else ():
         cards[sub["id"]].update(photo_later(sub))
     return cards
+
+
+_DEADLINE_CARD = ("id", "reference", "make_name", "model_name", "derivative_name", "year_registered", "year_of_production",
+                  "dealership_province", "created_at", "submitted_at", "open_until", "can_place_cover", "tu_values_trade",
+                  "tu_values_retail", "value_estimate", "thumbnail", "thumbnail_pending", "thumbnail_rev")
+
+
+async def deadline_page(current: dict, scope: dict, own, r: DeadlinePage) -> dict:
+    version = await live_changes.read_version(current)
+    rows, facts = await deadline_ids(db, scope, own, r)
+    cards = await cards_of([row["car"] for row in rows], _LATER_FIELDS, lambda s: s.get("dealership_id") not in own) if rows else {}
+    return {"submissions": [{**{k: cards[row["car"]].get(k) for k in _DEADLINE_CARD}, "my_cover": row["my_cover"], "group": row["grp"]}
+                            for row in rows if row["car"] in cards], **facts, "change_version": version}
+
+
+@router.post("/cover/deadlines")
+async def cover_deadlines(r: DeadlinePage, current: dict = Depends(require_pricing_agent)):
+    """Give cover's Cover deadlines, a page at a time (#1444): every cover the caller gave, the first to close first. The
+    server finds and counts them. The desk's own is POST /trading-desk/deadlines. Photos come from /cover/given/photos."""
+    return await deadline_page(current, {"agent_user_id": current["id"]}, (), r)
 
 
 class CoverDeclineIn(BaseModel):

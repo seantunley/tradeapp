@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-429 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+432 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -280,8 +280,8 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
-| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover the newest 4,000 submissions. `state` (#1126) filters by the car's real state (queue_state) beside ` |
-| GET | `/api/admin/submissions/counts` | admin | Count the admin queue using the same bounded window as the list. |
+| GET | `/api/admin/submissions` | admin | Page through the admin queue. Bucket and state counts cover every submission (#1444). `state` (#1126) filters by the car's real state (queue_state) beside `buck |
+| GET | `/api/admin/submissions/counts` | admin | How many cars are in each part of the admin queue. |
 | GET | `/api/admin/submissions/photos` | admin | The small photos of the cars on screen, for queue rows sent without them (#1459). |
 | DELETE | `/api/admin/submissions/{sub_id}` | admin |  |
 | POST | `/api/admin/submissions/{sub_id}/bimmer-spec` | admin | Fetch BMW / MINI / Rolls-Royce / ALPINA factory spec via the Bimmervin API for the submission's VIN. |
@@ -409,6 +409,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 
 | Method | Path | Access | Summary |
 |---|---|---|---|
+| POST | `/api/cover/deadlines` | cover agent | Give cover's Cover deadlines, a page at a time (#1444): every cover the caller gave, the first to close first. The server finds and counts them. The desk's own  |
 | GET | `/api/cover/declined-submissions` | cover agent | Pricing-agent-only. Returns the full vehicle payload for every submission this agent has previously swiped-to-decline. Used to power the "Declined" silo on the  |
 | GET | `/api/cover/given/photos` | cover agent | The small photos of cars this agent gave a cover on, for the rows of their cover history on screen (#1444). |
 | GET | `/api/cover/mine` | cover agent | List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with no status) on a car whose deal is still open (cor |
@@ -704,6 +705,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/stats/covers-30d` | signed in | Sum of TradeAPP Cover Prices given to dealers in the last 30 days. |
 | GET | `/api/stats/deal-outcomes` | signed in | Roll-up of deal-tracking outcomes across the caller's visible submissions. Powers the Home-screen "Deal Outcomes" reporting tile. |
 | GET | `/api/stats/deal-outcomes/list` | signed in | Full deal-outcomes report — the list of dealership submissions (last 90 days) that have a TradeAPP offer recorded, grouped by outcome bucket. Powers the "Deal O |
+| POST | `/api/stats/deal-outcomes/page` | signed in | A page of one bucket of the report above, for the dealers' screen (#1444): the same cars, rows and figures, found and sorted by the server. `snapshot` skips the |
 
 ## stock
 
@@ -783,6 +785,7 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 |---|---|---|---|
 | GET | `/api/trading-desk/access` | signed in |  |
 | GET | `/api/trading-desk/deadlines` | signed in | The caller's covers at this dealership: those standing, or `all`. `pictures=0` as on Receiving, from /cover/given/photos. |
+| POST | `/api/trading-desk/deadlines` | signed in | Cover deadlines a page at a time, as POST /cover/deadlines, for the covers given at this dealership (#1444). |
 | GET | `/api/trading-desk/giving` | signed in | Cars waiting for the caller's cover and those they covered. `pictures=0` as on Receiving, from /cover/thumbnails. |
 | GET | `/api/trading-desk/receiving` | signed in | The dealership's cars taking covers, latest activity first. `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the photos on screen (/subm |
 

@@ -19,10 +19,11 @@ from core.list_thumbnails import reuse_thumbnails
 from core.read_pair import read_pair
 from core.tenancy import dealership_scope
 from core.util import parse_iso
+from core.vehicle_page import DeadlinePage, receiving_times
 from docstore import Via, read_together
 from routes.cover import (GIVEN_CAP, _LATER_FIELDS, _MEMBERSHIP_FIELDS, _WINDOW_FIELDS, _given_rows, add_pictures,
-                          cards_of, photo_later, waiting_ids)
-from routes.submissions import MY_CAP, _BUCKET_FIELDS, my_submissions_scope
+                          cards_of, deadline_page, photo_later, waiting_ids)
+from routes.submissions import MY_CAP, my_submissions_scope
 
 router = APIRouter(prefix="/trading-desk")
 
@@ -90,25 +91,37 @@ def _summarize(covers: list[dict]):
             "latest_placement": placement, "latest_revision": revision, "latest": latest, "activity_complete": complete}
 
 
-async def _photos_and_names(query, ids, summaries, cover_by_id, pictures) -> dict:
-    """The page's cars, still the caller's, by id; and in each summary who gave the covers it names. One statement."""
-    facts = [summary[key] for summary in summaries for key in ("top", "latest", "latest_placement", "latest_revision") if summary[key]]
-    offers = [cover_by_id[fact["cover_id"]] for fact in facts]
-    agents, acting = ([v for v in {offer.get(key) for offer in offers} if v] for key in ("agent_user_id", "agent_dealership_id"))
-    cars, users, *dealers = await read_together(db, [
-        ("submissions", {"$and": [query, {"id": {"$in": ids}}]}), ("users", {"id": {"$in": agents}}),
-        ("dealerships", {"id": {"$in": acting}}), ("dealerships", {"id": Via(1, "dealership_id")})],
-        projections=[{"_id": 0, **dict.fromkeys(IDENTITY if pictures else (*IDENTITY[:-1], "updated_at", "thumbnail_rev"), 1)},
+async def _cards_and_covers(query, ids, pictures) -> tuple[dict, dict]:
+    """The page's cars, still the caller's, and what their covers come to with who gave the ones it names. One statement."""
+    covers, cars, users, *dealers = await read_together(db, [
+        ("cover_offers", {"submission_id": {"$in": ids}}), ("submissions", {"$and": [query, {"id": {"$in": ids}}]}),
+        ("users", {"id": Via(0, "agent_user_id")}), ("dealerships", {"id": Via(0, "agent_dealership_id")}),
+        ("dealerships", {"id": Via(2, "dealership_id")})],
+        projections=[OFFER_FIELDS, {"_id": 0, "created_at": 1, "submitted_at": 1,
+                                    **dict.fromkeys(IDENTITY if pictures else (*IDENTITY[:-1], "updated_at", "thumbnail_rev"), 1)},
                      {"_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealership_id": 1},
                      *[{"_id": 0, "id": 1, "name": 1}] * 2])
     users = {u["id"]: u for u in users}
     dealers = {d["id"]: d.get("name") for rows in dealers for d in rows}
-    for fact, offer in zip(facts, offers):
-        agent = users.get(offer.get("agent_user_id"), {})
-        info = agent.get("dealer_info") or {}
-        fact["dealer"] = dealers.get(offer.get("agent_dealership_id") or agent.get("dealership_id"))
-        fact["agent"] = " ".join(info.get(key) or "" for key in ("first_name", "last_name")).strip() or None
-    return {car["id"]: car for car in cars}
+    cover_by_id = {cover["id"]: cover for cover in covers if cover.get("id")}
+    summaries = _by_car(ids, covers)
+    for summary in summaries.values():
+        for key in ("top", "latest", "latest_placement", "latest_revision"):
+            if not (fact := summary[key]):
+                continue
+            offer = cover_by_id[fact["cover_id"]]
+            agent = users.get(offer.get("agent_user_id"), {})
+            info = agent.get("dealer_info") or {}
+            fact["dealer"] = dealers.get(offer.get("agent_dealership_id") or agent.get("dealership_id"))
+            fact["agent"] = " ".join(info.get(key) or "" for key in ("first_name", "last_name")).strip() or None
+    return {car["id"]: car for car in cars}, summaries
+
+
+def _by_car(ids, covers) -> dict:
+    by_car = defaultdict(list)
+    for cover in covers:
+        by_car[cover["submission_id"]].append(cover)
+    return {sid: _summarize(by_car[sid]) for sid in ids}
 
 
 @router.get("/receiving")
@@ -128,29 +141,21 @@ async def receiving(
     scope = await my_submissions_scope(current)
     query = {"$and": [scope, listed_now(), {"retracted": {"$ne": True}, "deal.done": None,
         "status": {"$in": ["pending", "priced", None]}, "resubmit_in_progress": {"$in": [None, ""]}}]}
-    candidates, covers = await read_together(
-        db, [("submissions", query), ("cover_offers", {"submission_id": Via(0, "id")})],
-        projections=[{**_BUCKET_FIELDS, "deal.done": 1, "resubmit_in_progress": 1}, OFFER_FIELDS],
-        pages={0: ([("created_at", -1), ("id", -1)], MY_CAP + 1)})
-    cars = [car for car in candidates[:MY_CAP] if deal_open(car)]
-    if not cars:
-        return {"submissions": [], "next": None, "truncated": len(candidates) > MY_CAP}
-    by_car = defaultdict(list)
-    for cover in covers:
-        by_car[cover["submission_id"]].append(cover)
-    cover_by_id = {cover["id"]: cover for cover in covers if cover.get("id")}
+    # Order every open car by two times each; only the page's own cars and covers are then read (#1444).
+    times = await receiving_times(db, scope, MY_CAP)
+    cars, truncated = times[:MY_CAP], len(times) > MY_CAP
+    unsure = [car["id"] for car in cars if car["unsure"]]
+    exact = _by_car(unsure, await db.cover_offers.find({"submission_id": {"$in": unsure}}, OFFER_FIELDS).to_list(None)) if unsure else {}
     ranked = []
     for car in cars:
-        summary = _summarize(by_car[car["id"]])
-        listed = parse_iso(car.get("created_at") or car.get("submitted_at"))
-        activity_at = parse_iso(summary["latest"]["at"]) if summary["latest"] else listed
-        key = (activity_at or EARLIEST, car["id"])
+        latest = exact.get(car["id"], {}).get("latest")
+        key = ((parse_iso(latest["at"]) if latest else car["acted"]) or car["listed"] or EARLIEST, car["id"])
         if not before_id or key < (cursor_time, before_id):
-            ranked.append((key, listed, summary))
-    ranked.sort(key=lambda row: row[0], reverse=True)
+            ranked.append(key)
+    ranked.sort(reverse=True)
     chosen = ranked[:limit]
-    ids = [key[1] for key, _, _ in chosen]
-    photos_and_facts = await _photos_and_names(query, ids, [row[2] for row in chosen], cover_by_id, pictures) if ids else {}
+    ids = [sid for _, sid in chosen]
+    photos_and_facts, summaries = await _cards_and_covers(query, ids, pictures) if ids else ({}, {})
     # Keep image decoding off the event loop, with the same allowlist and bounded workers as the cover feed.
     cleaned = await list_cards(list(photos_and_facts.values())) if pictures else ()
     for card, view in zip(photos_and_facts.values(), cleaned, strict=pictures):
@@ -159,16 +164,17 @@ async def receiving(
         card.update(photo_later(card))
         card.pop("updated_at", None)
     rows = []
-    for (_, car_id), listed, summary in chosen:
-        if car_id in photos_and_facts:
-            card = photos_and_facts[car_id]
-            rows.append({**card, "listed_at": listed.isoformat() if listed else None, **summary})
+    for sid in ids:
+        if card := photos_and_facts.get(sid):
+            created, submitted = card.pop("created_at", None), card.pop("submitted_at", None)
+            listed = parse_iso(created or submitted)
+            rows.append({**card, "listed_at": listed.isoformat() if listed else None, **summaries[sid]})
     next_cursor = None
     if len(ranked) > limit:
-        cutoff, last_id = chosen[-1][0]
+        cutoff, last_id = chosen[-1]
         next_cursor = {"before": cutoff.isoformat(), "before_id": last_id}
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
-    return {"submissions": rows, "next": next_cursor, "truncated": len(candidates) > MY_CAP}
+    return {"submissions": rows, "next": next_cursor, "truncated": truncated}
 
 
 async def _desk_offers_scope(current: dict) -> dict:
@@ -225,6 +231,14 @@ async def deadlines(
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows, "has_more": all and len(offers) > take,
             "truncated": not all and len(offers) > take}
+
+
+@router.post("/deadlines")
+async def deadlines_page(r: DeadlinePage, current: dict = Depends(require_trading_desk)):
+    """Cover deadlines a page at a time, as POST /cover/deadlines, for the covers given at this dealership (#1444)."""
+    if not is_cover_agent(current):
+        raise HTTPException(403, "Giving cover is available to cover agents only.")
+    return await deadline_page(current, await _desk_offers_scope(current), await dealership_scope(current) or (), r)
 
 
 @router.get("/giving")

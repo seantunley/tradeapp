@@ -37,6 +37,11 @@ def fixture(context, *, can_give=True, enabled=True):
             return route.fulfill(json={"receiving": enabled, "giving": enabled and can_give})
         if key == responses["mode"]:
             return route.fulfill(status=503, json={"detail": "Synthetic transport failure"})
+        if key == "deadlines":
+            none = {"count": 0, "value": 0}
+            return route.fulfill(json={"submissions": [{**HILUX, "group": "soon"}], "total": 1, "next_offset": None, "changes_at": None,
+                                       "facets": {"all": 1, "standing": 1, "history": 0}, "groups": {"soon": 1},
+                                       "figures": {"standing": {"count": 1, "value": 495000}, "soon": none, "off": none, "accepted": none}})
         cars = responses["receiving"] if key == "receiving" else [HILUX]
         return route.fulfill(json={"submissions": cars, "next": None, "truncated": False})
 

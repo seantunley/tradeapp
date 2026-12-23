@@ -1,6 +1,6 @@
 /** Dealer portal redesign (#211), Give cover browse: bands, filters, counts and "new since your last visit". */
 import { describe, expect, it } from "@jest/globals";
-import { deadlineRows, type DeadlineCar } from "@/src/redesign/give/feedDeadlines";
+import { deadlineRow, type DeadlineCar } from "@/src/redesign/give/feedDeadlines";
 import { alertsLabel, bandOf, browse, countLine, filtersOn, FIRST_SORT, fuelOf, makeCounts, nextSort, NO_FILTERS, savedMessage, sortGive, timeLeft, transOf } from "@/src/redesign/give/filters";
 import { ago } from "@/src/redesign/format";
 
@@ -18,25 +18,14 @@ const last = "2026-12-01T16:40:00Z";
 describe("Give cover browse", () => {
   it("separates the feed deadline from whether an offer is still standing", () => {
     const now = Date.parse("2026-12-10T13:00:00Z");
-    const car = (id: string, open_until: string, can_place_cover: boolean, status = "active"): DeadlineCar => ({
-      id, open_until, can_place_cover, created_at: "2026-11-27T00:00:00Z",
-      my_cover: { id, price_zar: 350000, status, created_at: "2026-12-05T10:00:00Z" },
-    });
-    const rows = deadlineRows({
-      cars: [
-        car("soon", "2026-12-11T00:00:00Z", true),
-        car("stood", "2026-12-10T12:00:00Z", false),
-        car("closedEarly", "2026-12-11T05:00:00Z", false, "accepted"),
-        car("later", "2026-12-12T12:00:00Z", true),
-      ],
-      standing: new Set(["soon", "stood", "later"]),
-      truncated: false,
+    const row = (group: DeadlineCar["group"], open_until: string, can_place_cover: boolean) => deadlineRow({
+      id: "car", group, open_until, can_place_cover, created_at: "2026-11-27T00:00:00Z",
+      my_cover: { id: "cover", price_zar: 350000, created_at: "2026-12-05T10:00:00Z" },
     }, now);
-    expect(Object.fromEntries(rows.map(row => [row.id, row.group]))).toEqual({
-      soon: "soon", stood: "off", closedEarly: "history", later: "later",
-    });
-    expect(rows.find(row => row.id === "stood")?.standing).toBe(true);
-    expect(rows.find(row => row.id === "closedEarly")?.elapsed).toBeNull();
+    const hour = 3_600_000;
+    expect(row("soon", "2026-12-11T00:00:00Z", true)).toMatchObject({ id: "cover", standing: true, left: 11 * hour, elapsed: 325 * hour });
+    expect(row("off", "2026-12-10T12:00:00Z", false)).toMatchObject({ standing: true, left: -hour, earlyClose: false, elapsed: 324 * hour });
+    expect(row("history", "2026-12-11T05:00:00Z", false)).toMatchObject({ standing: false, earlyClose: true, elapsed: null });
   });
 
   it("filters by a stored Trust Report and includes older cards without the flag under Without", () => {
