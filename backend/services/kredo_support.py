@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from services.kredo_client import KredoAPIError
 
 from core.config import logger
+from core.licence_disc_parser import FIELD_COUNT, HEADER, POSITIONS, _parse_license_disk_string
 from core.vin import VIN_RE, typed_vin
 
 
@@ -74,7 +75,7 @@ def _read_plate(plate, register=None) -> Optional[str]:
     return p
 
 
-def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
+def _extract_plate_from_license_disk(sub: dict, vin: Optional[str] = None) -> Optional[str]:
     """The car's SA number plate, for the paid ownership order (#656), or None (the caller then reads the disc photo
     or asks for a re-scan: no supplier call without a plate).
 
@@ -86,14 +87,22 @@ def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
     3. A plate saved on the record before (`license_plate` / `licence_no` / `plate`, the last of which an older
        server's photo re-read may have filled with the register number): only plate-shaped, not the register number
        and not shaped like one.
-    Each candidate is normalised on its own, so a blank field never hides the next."""
+    Each candidate is normalised on its own, so a blank field never hides the next.
+
+    With `vin`, the car's own (the paid order passes it), raises OtherCarsDisc when the barcode text holds another car's
+    whole VIN (#1493), unless Registration differs from everything in that text. The app fills Registration in from the
+    scan, so a Registration that is also in the text is the other car's plate, not the dealer's own word for this one."""
     raw = sub.get("license_disk_data")
     parsed: dict = {}
     if isinstance(raw, str) and raw.strip():
-        from core.licence_disc_parser import _parse_license_disk_string
         parsed = _parse_license_disk_string(raw) or {}
     register = _norm(parsed.get("registerNumber"))
     canonical = _norm(sub.get("license_number"))
+    if vin and _text_of_other_car(raw, parsed.get("vin"), vin):
+        printed = {_bare(f) for f in raw.split("%")}
+        if canonical and _PLATE_SHAPE.match(canonical) and _bare(canonical) not in printed:
+            return canonical
+        raise OtherCarsDisc
     if canonical and _PLATE_SHAPE.match(canonical) and canonical != register:
         return canonical
     from_disc = _norm(parsed.get("licenseNumber"))
@@ -106,7 +115,7 @@ def _extract_plate_from_license_disk(sub: dict) -> Optional[str]:
 
 
 class OtherCarsDisc(Exception):
-    """The licence disc on the stored photo is another car's, so its plate is too."""
+    """The licence disc saved on the car (its barcode text or its photo) is another car's, so its plate is too."""
 
 
 def _other_cars(disc_vin, vin: str) -> bool:
@@ -114,6 +123,24 @@ def _other_cars(disc_vin, vin: str) -> bool:
     read says nothing. One differing character counts: the next car in a fleet differs by no more than a misread does."""
     disc = typed_vin(disc_vin)
     return bool(VIN_RE.match(disc)) and disc != typed_vin(vin)
+
+
+def _bare(v: str) -> str:
+    """A plate's letters and digits only: "CA 123-456" and "CA123456" are the same plate."""
+    return re.sub(r"[^A-Z0-9]", "", v.upper())
+
+
+def _text_of_other_car(raw, parsed_vin, vin: str) -> bool:
+    """`_other_cars` for saved barcode text. The parser drops a VIN written with spaces, so each field is also read with
+    its spaces removed: the VIN's own field in the 16-field layout, otherwise any field with a digit in it (every VIN
+    has one, a description rarely). The car's own VIN anywhere among them settles it: the text is this car's."""
+    if not isinstance(raw, str):
+        return False
+    fields = raw.strip().split("%")
+    if len(fields) == FIELD_COUNT and fields[1].strip().upper().startswith(HEADER):
+        fields = [fields[POSITIONS["vin"]]]
+    found = [parsed_vin, *(f for f in fields if any(c.isdigit() for c in f))]
+    return typed_vin(vin) not in map(typed_vin, found) and any(_other_cars(f, vin) for f in found)
 
 
 # Digests of photos that gave no plate, newest last, so they are never paid for twice: None when none was found, or

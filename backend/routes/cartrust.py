@@ -48,7 +48,7 @@ CARTRUST_COST_ZAR = float(os.environ.get("CARTRUST_COST_ZAR", "0"))
 CARTRUST_VIN_FEE_ZAR = 100  # standalone CarTrust VIN report, flat fee (vin_reports catalogue)
 # Shown to dealers when the vendor reports a failure; the vendor's own text goes to the log only (#386).
 OWNERSHIP_FAILED = "The ownership report couldn't be completed. Try ordering it again later."
-OTHER_CARS_DISC = ("The licence disc photo on this car shows a different VIN, so the ownership report wasn't ordered. "
+OTHER_CARS_DISC = ("The licence disc on this car shows a different VIN, so the ownership report wasn't ordered. "
                    "Edit the car, scan its own licence disc, then order again.")
 
 
@@ -297,7 +297,11 @@ async def _kredo_order(current: dict, sub: dict, vin: str, before_send=None) -> 
     automatic re-order (routes/cartrust_reorder, #1114), nothing else. `before_send` runs just before the supplier is
     called, after every check that can refuse the order here (#326 review 2): what it records means "sent"."""
     dealer_info = current.get("dealer_info") or {}
-    licence_no = _extract_plate_from_license_disk(sub)
+    try:
+        licence_no = _extract_plate_from_license_disk(sub, vin)
+    except OtherCarsDisc:  # the saved barcode text is that car's: its photo isn't read either (#1493)
+        logger.warning("cartrust_order: the disc text of %s is another car's; not ordered", sub["id"])
+        raise HTTPException(400, OTHER_CARS_DISC) from None
 
     # ---- Fallback: re-OCR the license-disk photo we already have ----
     # `_extract_plate_from_license_disk` only knows how to read the

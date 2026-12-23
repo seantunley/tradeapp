@@ -248,9 +248,8 @@ ranking has a 50,000 request limit and a 120 second process cache.
 Dealer figures never enter that cache. The existing feed duration determines which vehicles
 can have price changes today. The existing list read budget applies to this endpoint.
 
-The Give Cover tile's count of open cars is kept in the API process for 60 seconds
-(`PLATFORM_OPEN_SECONDS` in [cover.py](../../backend/routes/cover.py)). It is a code constant with
-no environment setting (#1476).
+The Give Cover tile's count comes with Home's Waiting read and is not cached in the API process.
+It has no environment setting (#1493).
 
 The Deals done window is fixed at 30 SAST calendar days in the service and
 [dashboard model](../../mobile/src/redesign/home/dashboardModel.ts). It runs independently of
@@ -496,6 +495,8 @@ Update the API and market worker together. No switch, migration or cache flush i
 ## Image hosts and the web host's https header (#1459, in review)
 
 `IMAGE_URL_HOSTS` now also decides which stored licence disc links the ownership order may fetch. It is empty by default, so no link is fetched. There is no new setting.
+
+Checking the VIN in saved licence disc text before an ownership order is always on and has no setting (#1493, in review).
 
 The [web policy](../../infrastructure/cloudflare/web/policy.json) sends `Strict-Transport-Security: max-age=31536000` on every answer from the static web Worker. Browsers that have seen it use https for that host for a year. It names this host only. `includeSubDomains` and `preload` would speak for every other host under the domain, so adding either is a separate decision. To withdraw it, publish `max-age=0` and keep https working until browsers have seen that. The API sends its own header from `backend/server.py`.
 

@@ -1,0 +1,15 @@
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | The VIN in saved licence disc text is checked before an ownership order (#1493). |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | An ownership order refuses another car's saved disc text (#1493). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Ordering an ownership report with another car's disc text (#1493). Only this section was checked. |
+docs/architecture/billing.md	| 2026-12-23 | #1493 | An order refused for another car's disc text costs nothing (#1493). |
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | The order test covers the VIN in saved disc text (#1493). |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The disc text check before an ownership order has no setting (#1493). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Desktop trade and retail sit above Covers received (#1493). |
+docs/architecture/deployment-and-release.md	| 2026-12-23 | {version} | The vehicle page browser check covers where trade and retail sit (#1493). |
+docs/architecture/licence-disc-scanning-architecture.md	| 2026-12-23 | {version} | Reading another disc replaces the earlier one's plate and text (#1493). Only this section was checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | `totals.platform` is removed; `available` feeds the Give Cover tile (#1493). |
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | The Give Cover tile counts the Waiting list (#1493). |
+docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | The Give Cover tile and the Waiting tab count the same cars (#1493). |
+docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | The Give Cover tile uses the agent's own queue total (#1493). |
+docs/architecture/configuration-register.md	| 2026-12-23 | {version} | The 60 second count of open cars is removed (#1493). |
+docs/architecture/testing-and-quality.md	| 2026-12-23 | {version} | A test holds the Give Cover tile to the Waiting tab's count (#1493). |

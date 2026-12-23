@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { useAuth } from "@/src/context/AuthContext";
 import { takeScan } from "@/src/features/scan/discScan";
@@ -7,6 +7,21 @@ import { apiFetch } from "@/src/api";
 import { decodeLicenseDisk, LicenseDiskInfo } from "@/src/utils/licenseDisk";
 import { type WheelField } from "@/src/features/submit/fields";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
+
+const bare = (v?: string | null) => (v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** Registration after another disc is read (#1493). A plate the dealer typed stays. One filled in from the disc read
+ *  before is replaced, or emptied when the new disc gives none and isn't certainly the same car's. */
+export function rescannedPlate(now: string, before: { info: LicenseDiskInfo | null; text: string | null }, parsed: Partial<LicenseDiskInfo>): string {
+  const plate = (parsed.licenseNumber || "").toUpperCase();
+  if (!now.trim()) return plate;
+  const { info, text } = before;
+  const printed = [info?.licenseNumber, info?.licenceNo, info?.registerNumber, info?.registration, info?.vehicleRegisterNo,
+    ...(text ?? "").split("%")].map(bare);
+  if (!printed.includes(bare(now))) return now;
+  if (plate) return plate;
+  const vin = bare(info?.vin || (text ? decodeLicenseDisk(text).vin : ""));
+  return vin && vin === bare(parsed.vin) ? now : "";
+}
 
 /** The make/model picker wheels and licence-disc scanning and decoding. */
 export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
@@ -24,7 +39,9 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setModel,
     derivative,
     setDerivative,
+    licenseDisk,
     setLicenseDisk,
+    licenseDiskInfo,
     setLicenseDiskInfo,
     setManualLicenseNumber,
     setLicenseDiskPhoto,
@@ -127,9 +144,16 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   // Fuel Type picker returns zero options for every scan performed
   // before the dealer opens Make / Fuel / Year themselves.
   const [pendingScannedMake, setPendingScannedMake] = useState<string | null>(null);
-  const applyLicenseDiskParsed = useCallback((parsed: LicenseDiskInfo | null) => {
+  // The disc on the form until now, read when the next one arrives (the focus effect keeps an old callback).
+  const discBefore = useRef({ info: licenseDiskInfo, text: licenseDisk });
+  useEffect(() => { discBefore.current = { info: licenseDiskInfo, text: licenseDisk }; }, [licenseDiskInfo, licenseDisk]);
+  // `text` is the new disc's barcode text, null when only its print was read: the last disc's text never stays (#1493).
+  const applyLicenseDiskParsed = useCallback((parsed: LicenseDiskInfo | null, text: string | null | undefined = parsed?.raw) => {
     bumpForm();
+    const before = discBefore.current;
+    setLicenseDisk(text || null);
     setLicenseDiskInfo(parsed);
+    setManualLicenseNumber((prev) => rescannedPlate(prev, before, parsed ?? {}));
     if (!parsed) return;
     // Resolve the vehicle's NUMBER PLATE off the parsed disc.
     //
@@ -148,12 +172,7 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     //     as a muted secondary row in the Decoded card for context
     //     only.
     //
-    // Only auto-populate the manual input if the dealer hasn't
-    // already typed something.
-    const scannedPlate = parsed.licenseNumber || null;
-    if (scannedPlate) {
-      setManualLicenseNumber((prev) => prev || String(scannedPlate).toUpperCase());
-    }
+    // `rescannedPlate` above fills it in, and keeps a plate the dealer typed.
     if (parsed.colour) setColour((prev) => prev || parsed.colour!);
     if (parsed.vin) setVin(parsed.vin);
     if (parsed.engineNo) setEngineNo(parsed.engineNo);
@@ -223,9 +242,8 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
       return;
     }
     setWebScanning(false);
-    if (json?.raw) setLicenseDisk(json.raw);
     setLicenseDiskPhoto(b64DataUrl);
-    applyLicenseDiskParsed(json?.parsed || null);
+    applyLicenseDiskParsed(json?.parsed || null, json?.raw ?? null);
   }, [webScanning, applyLicenseDiskParsed]);
   // Drag-and-drop entry: validates mime, reads the dropped file into a
   // base64 data URL, then funnels through the shared decoder. Non-image
@@ -280,18 +298,14 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
         const scan = await takeScan(owner, "submit");
         const buf = scan?.raw ?? "";
         if (scan && (buf || scan.parsed)) {
-          if (buf) setLicenseDisk(buf);
           let parsed: LicenseDiskInfo | null = scan.parsed;
           if (!parsed && buf) {
             try { parsed = decodeLicenseDisk(buf); } catch { parsed = null; }
           }
-          setLicenseDiskInfo(parsed);
           // Field mapping lives in `applyLicenseDiskParsed` so the web
           // desktop in-page scan path produces the same Submit state as
-          // this native route. `applyLicenseDiskParsed` calls
-          // `setLicenseDiskInfo(parsed)` again — a no-op for the second
-          // call, kept so the helper is standalone.
-          applyLicenseDiskParsed(parsed);
+          // this native route.
+          applyLicenseDiskParsed(parsed, buf || null);
           // Also pull the licence-disc photograph if the scan flow
           // captured one (camera still-frame or gallery upload).
           if (scan.photo) setLicenseDiskPhoto(scan.photo);
