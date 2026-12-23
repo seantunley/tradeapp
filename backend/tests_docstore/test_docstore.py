@@ -216,6 +216,28 @@ def test_a_sparse_sorted_read_grows_its_pages(monkeypatch):
     run(t)
 
 
+def test_one_of_these_or_not_set_is_judged_by_the_database(sent):
+    """It was left to Python, so a page of standing covers read every cover its dealer ever gave, twice (#1444)."""
+    odd = [{}, {"status": None}, {"status": "active"}, {"status": "declined"}, {"status": ""}, {"status": 5},
+           {"status": ["active"]}, {"status": ["declined"]}, {"status": ["x", None]}, {"status": {"a": 1}},
+           {"status": "act\x00ive"}, {"sta\x00tus": "declined"}]
+    docs = [{"id": f"{i:03}", **doc} for i, doc in enumerate(odd)]
+
+    async def t(db):
+        await db.s.insert_many([dict(d) for d in docs])
+        for wanted in (["active", None], [None, ""], [None], ["act\x00ive", None], [None, 5]):
+            flt = {"status": {"$in": wanted}}
+            right = [d["id"] for d in docs if docstore._match(d, flt)]
+            assert [d["id"] for d in await db.s.find(flt).to_list(None)] == right, wanted
+            assert await db.s.count_documents(flt) == len(right)
+            assert [d["id"] for d in await db.s.find({"$or": [flt, {"id": "003"}]}).to_list(None)] == sorted({*right, "003"})
+        await db.t.insert_many([{"id": f"{i}", "status": "active" if i < 103 else "declined"} for i in range(100, 140)])
+        sent.clear()
+        [page] = await docstore.read_together(db, [("t", {"status": {"$in": ["active", None]}})], pages={0: ([("id", -1)], 3)})
+        assert [d["id"] for d in page] == ["102", "101", "100"] and len(sent) == 1
+    run(t)
+
+
 def test_a_write_and_its_audit_entry_are_one_statement(sent, monkeypatch):
     """An insert took four round trips (BEGIN, the row, its audit entry, COMMIT) and an update six (#1444)."""
     def hook(name, op, pairs):

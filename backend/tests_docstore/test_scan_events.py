@@ -171,7 +171,7 @@ def test_grouped_counts_equal_the_per_name_counts_in_a_few_queries(monkeypatch):
     assert (week["total"], month["total"], week["by_platform"]["android"]["total"]) == (3, 6, 0)
     # One grouped count for both windows, whatever len(PASSES) (before: one per name, 300+); then the median samples,
     # 2 per window, each a short read-only transaction (BEGIN, a type check, the read, COMMIT) as before.
-    assert len([q for q in sql if "count(" in q]) == 1
+    assert len([q for q in sql if "count(*) FILTER" in q]) == 1
     assert len([q for q in sql if not q.startswith("SELECT pg_advisory_unlock_all")]) <= 1 + 4 * 4, sql
 
 

@@ -190,10 +190,11 @@ def test_waiting_rejects_history_before_projection(monkeypatch):
             {**base, "id": "expired", "feed_days": 1, "created_at": _naive(timedelta(days=2))}])
         async with pool.acquire() as conn:
             await conn.execute(f"VACUUM (ANALYZE) {table}")
-            sql = f"SELECT seq, doc FROM {_waiting_stock(table)}"
-            plan = json.loads(await conn.fetchval("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) " + sql))[0]["Plan"]
-            # The scan feeding the fenced projection must reject every historical
-            # row itself. An outer WHERE alone still returns the right final IDs.
+            w = db.submissions._where()
+            sql = f"SELECT seq, doc FROM {_waiting_stock(table, w)}"
+            plan = json.loads(await conn.fetchval("EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON) " + sql, *w.args))[0]["Plan"]
+            # The scan feeding the fenced projection must reject every historical row itself, by date alone, and
+            # so leave the 7 cars above. An outer WHERE alone still returns the right final IDs.
             def scans(node):
                 if "Relation Name" in node:
                     yield node
@@ -201,7 +202,9 @@ def test_waiting_rejects_history_before_projection(monkeypatch):
                     yield from scans(child)
 
             scan, = scans(plan)
-            assert scan["Actual Rows"] * scan["Actual Loops"] == 4, plan
+            assert scan["Actual Rows"] * scan["Actual Loops"] == 7, plan
+            assert {r["id"] for r in await conn.fetch(f"SELECT doc->>'id' AS id FROM ({sql}) s", *w.args)} == {
+                "live", "relisted", "legacy", "expired"}
             print("Waiting stock", scan["Node Type"], "rows", scan["Actual Rows"], "ms", plan["Actual Total Time"])
         response = await api.get("/api/cover/submissions?window=40", headers=auth(tokens["a"]))
         response.raise_for_status()
