@@ -504,8 +504,8 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
     for i, (c, (_, flt)) in enumerate(zip(colls, reads)):
         sort, limit = pages.get(i, ([], 0))
         where = c._filter_sql(w, flt)
-        source, left_out = c._source(flt, sort)
         read = [*sort, *((f, 1) for f in links.get(i, ()))]  # kept until after the recheck, as the filter's fields are
+        source, left_out = c._source(flt, read)  # a later read takes the linked fields from here too
         col = (_read_col(projections[i], flt, read, w.args, c._flags_tbl, left_out=left_out)
                if projections[i] is not None else "raw")
         rows = f"{source}" + (f" WHERE ({where})" if where else "")
@@ -537,6 +537,12 @@ async def read_together(db: "Database", reads: list[tuple[str, dict]], *,
         if sort:
             found[i] = _sorted(found[i], sort)
     return [_project_many(docs, projection) for docs, projection in zip(found, projections)]
+
+
+def _locks_at_once(conn, flt) -> bool:
+    """A write inside a transaction that names its one record locks it as it reads it. Trying without the lock first
+    would, if another writer had the record, leave the transaction waiting with the table's write lock in hand (_swap)."""
+    return conn.is_in_transaction() and len(_required_ids(flt) or ()) == 1
 
 
 def _resolved(flt, found):
@@ -1715,12 +1721,14 @@ class Collection:
     async def _swap(self, conn, op: str, rows: list[tuple], audited: Optional[list] = None) -> bool:
         """Update or delete exactly the versions read, `rows` of (key, before, version, after), in one statement. False,
         and nothing changed, when any of them has been changed or deleted since. Postgres gives every version of a row
-        the id of the transaction that wrote it (xmin). The rows are locked, and their versions compared again after
-        any wait for another writer, before the first is written. `audited`: the rows its audit entries cover, when this
-        is one part of a longer change."""
+        the id of the transaction that wrote it (xmin). The rows are locked before the first is written, but never waited
+        for: this statement already holds the table's write lock, so an index being built would wait for it, and every
+        other write for the index. A row another writer holds counts as changed. `audited`: the rows its audit entries
+        cover, when this is one part of a longer change."""
         args = [[r[0] for r in rows], [r[2] for r in rows]]
         held = (f"held AS MATERIALIZED (SELECT 1 FROM {self._tbl} t JOIN unnest($1::text[], $2::text[]) AS v(id, version) "
-                "ON t._id = v.id WHERE t._id = ANY($1::text[]) AND t.xmin::text = v.version ORDER BY t.seq FOR UPDATE OF t)")
+                "ON t._id = v.id WHERE t._id = ANY($1::text[]) AND t.xmin::text = v.version ORDER BY t.seq "
+                "FOR UPDATE OF t SKIP LOCKED)")
         only = "t._id = ANY($1::text[]) AND (SELECT count(*) FROM held) = cardinality($1::text[])"
         if op == "delete":
             write = f"DELETE FROM {self._tbl} t WHERE {only}"
@@ -1790,9 +1798,9 @@ class Collection:
             raise first_err
         return InsertManyResult([d["_id"] for d in documents], True)
 
-    async def _targets(self, conn, filter, many: bool, sort=None) -> list[tuple[str, dict, str]]:
-        """The rows a write will touch, found WITHOUT locking: (key, document, version)."""
-        rows = await self._select(filter, conn=conn, versions=True)
+    async def _targets(self, conn, filter, many: bool, sort=None, *, lock=False) -> list[tuple[str, dict, str]]:
+        """The rows a write will touch, found WITHOUT locking unless `lock`: (key, document, version)."""
+        rows = await self._select(filter, conn=conn, for_update=lock, versions=True)
         if sort and rows:
             order = _sorted([r[1] for r in rows], _norm_sort(sort))
             by_id = {id(r[1]): r for r in rows}
@@ -1845,10 +1853,11 @@ class Collection:
         rows without a lock, then change them if they are still the versions read. When another writer got there first,
         for an upsert that finds nothing and for a long list, the target rows are locked in a transaction."""
         async with self._write_scope(join_transaction, single_statement=True) as conn:
-            rows = await self._targets(conn, filter, many, sort)
+            held = _locks_at_once(conn, filter)
+            rows = await self._targets(conn, filter, many, sort, lock=held)
             if not rows and not upsert:
                 return UpdateResult({"n": 0, "nModified": 0}, True), None, None
-            if rows and (done := await self._apply(conn, rows, update)):
+            if rows and (done := await self._apply(conn, rows, update, locked=held)):
                 return done
             async with (contextlib.nullcontext() if conn.is_in_transaction() else conn.transaction()):
                 rows = rows and await self._lock_targets(conn, filter, many, sort, rows)
@@ -1887,7 +1896,7 @@ class Collection:
 
     async def _delete(self, filter, many: bool, sort=None, *, join_transaction=False):
         async with self._write_scope(join_transaction, single_statement=True) as conn:
-            rows = await self._targets(conn, filter, many, sort)
+            rows = await self._targets(conn, filter, many, sort, lock=_locks_at_once(conn, filter))
             if not rows or (len(rows) <= SWAP_ROWS and await self._swap(conn, "delete", [(*r, None) for r in rows])):
                 return rows
             async with (contextlib.nullcontext() if conn.is_in_transaction() else conn.transaction()):

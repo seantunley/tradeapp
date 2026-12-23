@@ -5,6 +5,7 @@ Run: `npm run test:backend` (starts a local Postgres and points DATABASE_URL at 
 Each expected value below is MongoDB's documented behaviour, not whatever docstore happens to do.
 """
 import asyncio
+import contextlib
 import contextvars
 import docstore
 import os
@@ -113,6 +114,36 @@ def test_counter_is_atomic_under_concurrency():
         assert sorted(seqs) == list(range(1, 26))
         before = await db.counters.find_one_and_update({"_id": "submission_ref"}, {"$inc": {"seq": 1}}, return_document=ReturnDocument.BEFORE)
         assert before["seq"] == 25
+    run(t)
+
+
+@pytest.mark.parametrize("change", ["update", "delete", "update in a transaction"])
+def test_a_write_waiting_for_a_busy_record_holds_up_no_index_and_no_other_write(change):
+    """The one-statement write waited for the record with the table's write lock in hand, so an index statement (the
+    owner job's) waited for it, and every other write for the index (#1444)."""
+    async def t(db):
+        await db.s.insert_many([{"id": "busy", "n": 0}, {"id": "free", "n": 0}])
+        pool = await db.client._pool.get()
+        async with pool.acquire() as holder, pool.acquire() as builder:
+            tx = holder.transaction()
+            await tx.start()
+            await holder.fetch(f"SELECT 1 FROM {db.s._tbl} WHERE doc->>'id' = 'busy' FOR UPDATE")
+
+            async def write():
+                if change == "delete":
+                    return await db.s.delete_one({"id": "busy"})
+                async with docstore.transaction(db) if "transaction" in change else contextlib.nullcontext():
+                    return await db.s.update_one({"id": "busy"}, {"$inc": {"n": 1}})
+            waiting = asyncio.create_task(write())
+            await asyncio.sleep(0.3)
+            assert not waiting.done()
+            await builder.execute("SET lock_timeout = '400ms'")
+            await builder.execute(f"CREATE INDEX extra ON {db.s._tbl} (seq)")
+            await builder.execute("RESET lock_timeout")
+            assert (await asyncio.wait_for(db.s.update_one({"id": "free"}, {"$inc": {"n": 1}}), 2)).modified_count == 1
+            await tx.rollback()
+            done = await asyncio.wait_for(waiting, 2)
+        assert (done.deleted_count if change == "delete" else done.modified_count) == 1
     run(t)
 
 
@@ -364,6 +395,11 @@ def test_linked_reads_are_one_trip_and_answer_as_one_after_the_other(sent):
         await db.submissions.insert_one({"id": "c9", "dealership_id": "D1", "at": ["2026-02-01"]})
         assert len((await in_turn())[0]) == 4
         assert await docstore.read_together(db, reads, projections=fields, pages=pages) == await in_turn()
+
+        # A link through a field the light copy leaves out is read from the whole record.
+        await db.submissions.insert_one({"id": "c8", "dealership_id": "D8", "notes": "", "ad_blurb": "u3"})
+        assert (await docstore.read_together(db, [("submissions", {"id": "c8"}), ("users", {"id": Via(0, "ad_blurb")})],
+                                             projections=[{"_id": 0, "id": 1}, {"_id": 0, "id": 1}])) == [[{"id": "c8"}], [{"id": "u3"}]]
 
         with pytest.raises(ValueError):
             await docstore.read_together(db, [("users", {"id": Via(0, "id")})])
