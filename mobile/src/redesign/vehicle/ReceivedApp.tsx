@@ -14,6 +14,8 @@ import { SubmissionAttention } from "../SubmissionAttention";
 import { Gallery } from "../give/OpenCar";
 import type { DetailPhotos } from "./useDetailPhotos";
 import { Contact, StateCallout } from "./parts";
+import { useExternalCoverSheets } from "./ExternalCovers";
+import { externalColor, externalStatus, externalTime, type ExternalCover } from "./useExternalCovers";
 import { feedBanner, isOpen, mmCodeOf, type Cover } from "./model";
 import { coverDealerName, coverAgentName, coverStatus } from "./view";
 import type { VehicleScreen } from "./useVehicleScreen";
@@ -88,6 +90,27 @@ export function CoverItem({
   );
 }
 
+/** An outside dealer's cover, in the same list. It opens its own sheet: confirmation, amount, removal. */
+function ExternalCoverItem({ c, best, now, onPress }: { c: ExternalCover; best: boolean; now: number; onPress: () => void }) {
+  return (
+    <View style={best ? leading.card : p.edge}>
+      {best && <LinearGradient colors={vehicleColors.highestCover.surface} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.25 }}
+        pointerEvents="none" style={StyleSheet.absoluteFill} />}
+      <Pressable accessibilityRole="button" onPress={onPress} testID={`external-cover-${c.id}`} accessibilityHint={best ? "Highest cover" : undefined}
+        accessibilityLabel={`External cover from ${c.dealer}, ${rand(c.amount)}, ${externalStatus(c)}`}
+        style={[p.row, best ? leading.row : { paddingVertical: 12 }]}>
+        <View style={p.grow}>
+          <Text style={p.label}>{c.dealer}</Text>
+          <Text style={[p.meta, best && leading.meta]}>{[c.person, ago(externalTime(c), now)].filter(Boolean).join(" · ")}</Text>
+          <Text style={[p.small, { color: externalColor(c) }]}>External · {externalStatus(c)}</Text>
+        </View>
+        <Text style={[p.sub, { maxWidth: "45%" }, best && leading.amount]}>{rand(c.amount)}</Text>
+        <NavIcon name="chevron" color={HOME.hint} size={16} />
+      </Pressable>
+    </View>
+  );
+}
+
 const leading = StyleSheet.create({
   card: { borderWidth: 1, borderColor: vehicleColors.highestCover.edge, borderLeftWidth: 4, borderLeftColor: HOME.tiles.get.light,
     borderRadius: 12, overflow: "hidden" },
@@ -124,10 +147,17 @@ export function ReceivedApp({ x, now, figures, gallery }: {
   const spec = (k: string) => x.specs.find((sp) => sp.k === k)?.v || "—";
   const mm = mmCodeOf(x.sub);
   const limited = x.coverActivity?.truncated || x.v.totalCoverOffers > x.covers.length;
+  const external = useExternalCoverSheets(x);
+  const top = current[0]?.price_zar === x.highest ? null : x.external.items.find(c => c.phase === "matched" && c.amount === x.highest);
+  const outside = x.external.items.map(c => ({ price: c.amount,
+    node: <ExternalCoverItem key={c.id} c={c} best={!decided && c === top} now={now} onPress={() => external.show(c.id)} /> }));
+  // One list, highest first; the sort keeps the server's order for equal prices.
+  const merged = (list: Cover[]) => [...list.map(c => ({ price: c.price_zar, node: row(c) })), ...outside].sort((a, b) => b.price - a.price).map(r => r.node);
+  const shown = current.length + (decided ? 0 : outside.length);
   const row = (c: Cover) => (
     <CoverItem
       key={c.id}
-      best={current[0]?.id === c.id}
+      best={current[0]?.id === c.id && c.price_zar === x.highest}
       deal={x.sub?.deal}
       valuation={x.valuation}
       c={c}
@@ -197,28 +227,30 @@ export function ReceivedApp({ x, now, figures, gallery }: {
         {limited ? <Text style={p.meta}>Showing {x.covers.length} covers, open covers first.</Text> : null}
         {!decided ? (
           <View>
-            <View style={[p.row, current.length ? { marginBottom: 9 } : [p.edge, { paddingVertical: 6 }]]}>
-              <Text accessibilityRole="header" style={[p.sub, p.grow, current.length > 0 && { fontSize: 21, lineHeight: 27 }]}>
-                {current.length
+            <View style={[p.row, shown ? { marginBottom: 9 } : [p.edge, { paddingVertical: 6 }]]}>
+              <Text accessibilityRole="header" style={[p.sub, p.grow, shown > 0 && { fontSize: 21, lineHeight: 27 }]}>
+                {shown
                   ? `${x.coverCount} cover${x.coverCount === 1 ? "" : "s"} received`
                   : x.v.coversLoadedAt === undefined ? "Loading covers…"
                   : x.v.coversLoadedAt === null ? "Unable to load covers"
                   : past.length ? "No open covers" : "No covers received"}
               </Text>
-              {current.length > 1 ? <Text style={p.meta}>Highest first</Text> : null}
+              {external.add ?? (shown > 1 ? <Text style={p.meta}>Highest first</Text> : null)}
             </View>
-            {current.map(row)}
+            {merged(current)}
             {x.v.coversLoadedAt === null ? <Btn kind="link" label="Retry covers" onPress={() => void x.v.loadCoverOffers()} /> : null}
           </View>
         ) : null}
-        {past.length ? (
+        {external.retry}
+        {external.sheets}
+        {past.length || (decided && outside.length) ? (
           <Disclosure
             key={decided ? "results" : "past"}
             initiallyOpen={decided}
             title={decided ? "Cover results" : "Other covers"}
-            summary={String(past.length)}
+            summary={String(past.length + (decided ? outside.length : 0))}
           >
-            {past.map(row)}
+            {decided ? merged(past) : past.map(row)}
           </Disclosure>
         ) : null}
       </View>

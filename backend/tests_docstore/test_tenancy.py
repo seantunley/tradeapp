@@ -302,6 +302,8 @@ def test_no_dealer_reaches_another_dealers_data(monkeypatch):
         body["PUT", "/api/external-dealers/{contact_id}"] = {
             "name": "West Motors", "person": "Test Buyer", "email": "buyer@example.org",
             "mobile": "0821234567", "permission": True, "version": "other"}
+        body["POST", "/api/submissions/{sub_id}/external-covers"] = {"amount": 1, "send": False, "contact_id": "x", "contact_version": "x"}
+        body["POST", "/api/submissions/{sub_id}/external-covers/{cover_id}"] = {"action": "remove", "revision": "x"}
         for method, path in all_routes():
             if not path.startswith("/api/") or path.startswith("/api/admin") or "/partner/" in path:
                 continue

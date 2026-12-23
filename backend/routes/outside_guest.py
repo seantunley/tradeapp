@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import docstore
 import governance
-from core import field_crypto, outside_sales as sales, notify_outbox
+from core import field_crypto, live_changes, outside_sales as sales, notify_outbox
 from core.db import db
 
 router = APIRouter(prefix="/outside-guest")
@@ -51,7 +51,7 @@ class Guest(BaseModel):
     code: str = Field("", max_length=6)
     price: int | None = Field(None, gt=0, le=10**12)
     authorised: bool = False
-    reason: Literal["wrong_vehicle", "denied", "unauthorised", "incorrect_details"] | None = None
+    reason: Literal["wrong_vehicle", "denied", "unauthorised", "incorrect_details", "price"] | None = None
 
 
 def session(response, rid, stage):
@@ -95,12 +95,12 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
         rid, flow = credentials(request, "verified" if step == "answer" else "pre")
 
     selector = {"request_id": rid, "active": True, "state": "pending"}
-    head = await db.outside_sales.find_one(selector, {"id": 1})
+    head = await db.outside_sales.find_one(selector, {"id": 1, "kind": 1, "submission_id": 1})
     if not head:
         raise HTTPException(410, GONE)
     await docstore.prepare(db, sales.COLLECTIONS)
     async with docstore.transaction(db):
-        await docstore.lock("cover-state:" + head["id"])
+        await docstore.lock("cover-state:" + sales.car_id(head))
         row = await db.outside_sales.find_one({**selector, "_id": head["id"]})
         if not row or sales.state(row) != "pending":
             raise HTTPException(410, GONE)
@@ -115,19 +115,21 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
             raise HTTPException(410, GONE)
         if step == "answer":
             # Serialise a final decision with vehicle identity corrections outside the cover lock.
-            await db.submissions.find_locked({"id": row["id"]}, {"id": 1})
+            await db.submissions.find_locked({"id": sales.car_id(row)}, {"id": 1})
         live = await sales.current(row)
         if not live:
             raise HTTPException(410, GONE)
         sub, dealership = live
         person = sales.read(row, "buyer_enc")
         seller = dealership.get("name") or "The selling dealer"
+        cover = sales.is_cover(row)
+        who = {"cover": True, "by": sales.asked_by(row, seller)} if cover else {}
         stamp = sales.now()
         result = {}
         change = {}
         # The version guard also covers a simultaneous directory edit/withdrawal.
         if step == "exchange":
-            result = {"seller": seller, "ending": person["mobile"][-4:], "flow": session(response, rid, "pre")}
+            result = {"seller": seller, "ending": person["mobile"][-4:], "flow": session(response, rid, "pre"), **who}
             change = {"opened_at": row.get("opened_at") or stamp.isoformat(), "access": access}
         elif step == "stop":
             # The link alone proves access to email only. A sender cannot suppress an unrelated mobile.
@@ -165,6 +167,8 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
                 result = {"flow": verified, "buyer": person["name"], "seller": seller,
                           "vehicle": row["vehicle"], "date": row["sold_at"],
                           "vin": vin[-4:] if len(vin) == 17 else None}
+                if cover:  # they confirm the seller's figure, so it is shown; a sale's price is typed unseen
+                    result.update(who, amount=row["amount"])
         else:
             if access["verified"] != flow:
                 raise HTTPException(410, GONE)
@@ -182,18 +186,23 @@ async def guest(step: Literal["exchange", "sms", "verify", "answer", "stop"], bo
                 result["register"] = url + "#purchase=" + grant
             response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict")
             await notify_outbox.enqueue("outside-reply:" + rid, "push", [row["actor"]],
-                {"title": "Outside sale", "body": "A buyer responded. Open TradeApp to review the sale.",
-                 "action_url": "/vehicle/" + row["id"], "kind": "outside", "pref": "outside_reply",
+                {"title": "External cover" if cover else "Outside sale",
+                 "body": "An outside dealer replied about their cover. Open TradeApp to see it." if cover
+                         else "A buyer responded. Open TradeApp to review the sale.",
+                 "action_url": "/vehicle/" + sales.car_id(row), "kind": "outside", "pref": "outside_reply",
                  "dealership_id": row["tenant"]})
         if "state" in change:
             change["revision"] = secrets.token_hex(16)
+        if cover and step == "answer":  # an open car page rechecks its covers, once this is committed (#1478)
+            owner = {f"d:{row['tenant']}"}
+            docstore.after_commit(lambda: live_changes.bump(owner))
         updated = await db.outside_sales.update_one({**selector, "_id": row["id"], "revision": row["revision"]},
                                                    {"$set": change})
         if not updated.matched_count:
             raise HTTPException(410, GONE)
 
     if step == "sms":
-        if await sales.send("sms", person["mobile"], f"TradeApp purchase confirmation code {code}. "
+        if await sales.send("sms", person["mobile"], f"TradeApp {'cover' if cover else 'purchase'} confirmation code {code}. "
                             "Expires in 5 minutes. Never share this code. Ignore if unexpected.",
                             ref=rid) not in ("accepted", "uncertain"):
             left = SMS_LIMIT - access["count"]

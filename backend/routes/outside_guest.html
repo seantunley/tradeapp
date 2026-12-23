@@ -37,8 +37,8 @@ input::placeholder{letter-spacing:normal;font-weight:400;font-size:17px}
 <body><main><header><strong><mark></mark>TradeApp</strong>Guest access</header>
 <article><ol aria-label="Purchase confirmation" class="steps" hidden><li>1 Mobile</li><li>2 Purchase</li><li>3 Result</li></ol><svg class="icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 2 4 7v9c0 8 12 14 12 14s12-6 12-14V7Z"/><path d="m10 15 4 4 8-8"/></svg>
 <div id="page"></div><p role="alert" id="feedback"></p></article>
-<aside><footer>Private to this sale · No payment or account required</footer>
-<details><summary>How we use your details</summary><p>The selling dealership supplied your contact details for this purchase. TradeApp uses your response to record the sale and for aggregate reporting. We only tell the seller whether the price matches.</p><p>If you received this by mistake, stop the request below. Contact the selling dealership to correct your details. Never share your code.</p></details></aside>
+<aside><footer>Private to this request · No payment or account required</footer>
+<details><summary>How we use your details</summary><p id="use">The selling dealership supplied your contact details for this purchase. TradeApp uses your response to record the sale and for aggregate reporting. We only tell the seller whether the price matches.</p><p>If you received this by mistake, stop the request below. Contact the selling dealership to correct your details. Never share your code.</p></details></aside>
 </main>
 <script nonce="NONCE_VALUE">
 "use strict";
@@ -85,8 +85,8 @@ async function post(step,data={}){
 }
 function problem(){
  action("Wrong number or unexpected request?",()=>{
-   screen("Stop this request?","This will block future purchase requests to this email address.");
-   action("Stop requests",async()=>{await post("stop");screen("Request stopped","No purchase has been confirmed.")});
+   screen("Stop this request?","This will block future "+(contact.cover?"":"purchase ")+"requests to this email address.");
+   action("Stop requests",async()=>{await post("stop");screen("Request stopped",contact.cover?"No cover has been confirmed.":"No purchase has been confirmed.")});
    action("Go back",start,"link");
  },"link");
 }
@@ -98,7 +98,13 @@ function numberField(label,otp){
 }
 let contact;
 function start(){
- screen("Verify your mobile",contact.seller+" asked you to confirm a vehicle purchase. Verify your number to see the details.",1);
+ if(contact.cover){
+   document.title="TradeApp · Cover confirmation";
+   document.querySelector(".steps").setAttribute("aria-label","Cover confirmation");
+   document.querySelector(".steps").children[1].textContent="2 Cover";
+   document.querySelector("#use").textContent="The dealership supplied your contact details for this cover. TradeApp uses your response to record the cover and for aggregate reporting. We tell the dealership whether you confirmed, or what you said is wrong.";
+ }
+ screen("Verify your mobile",contact.cover?contact.by+" says you will cover a vehicle. Verify your number to see the details.":contact.seller+" asked you to confirm a vehicle purchase. Verify your number to see the details.",1);
  page.append(el("section","+27 •• ••• "+contact.ending));action("Send SMS code",sendCode);
  page.append(el("small","The code expires in five minutes. Never share it with anyone."));problem();
 }
@@ -107,9 +113,42 @@ async function sendCode(){
  const code=numberField("SMS code",true);
  action("Verify code",async()=>{
    if(!/^\d{6}$/.test(code.value))throw Error("Enter all six digits.");
-   car=await post("verify",{code:code.value});purchase();
+   car=await post("verify",{code:code.value});car.cover?cover():purchase();
  });
  action("Send another code",sendCode,"link");problem();code.focus();
+}
+function offer(r,title){
+ if(!r.register)return;
+ page.append(el("h2",title),el("p","Apply in the next 10 minutes to reuse your dealership, email and mobile. You choose what to submit. The application is reviewed separately."));
+ const link=el("a","Review application options ↗","primary");link.href=r.register;link.rel="noreferrer";page.append(link);
+}
+function cover(){
+ const amount="R "+String(car.amount).replace(/\B(?=(\d{3})+(?!\d))/g," ");
+ screen("Confirm your cover",car.by+" says "+car.buyer+" will cover this vehicle for the amount below. Is this correct?",2);
+ const panel=el("section","");panel.append(el("b",car.vehicle));
+ for(const [k,v] of [["VIN ending",car.vin?"•••• "+car.vin:null],["Your cover",amount]]){
+  if(v){const line=el("div",k,"line");line.append(el("b",v));panel.append(line)}
+ }
+ page.append(panel);
+ const check=el("input","");check.type="checkbox";
+ const label=el("label","I’m authorised to confirm this cover for "+car.buyer+".","check");label.prepend(check);page.append(label);
+ action("Yes, I’ll cover it for "+amount,async()=>{
+   if(!check.checked)throw Error("Confirm that you’re authorised.");
+   const r=await post("answer",{price:car.amount,authorised:true});
+   if(!r.matched){screen("Cover needs review","Your cover hasn’t been confirmed. Contact the dealership.",3);return}
+   screen("Cover confirmed",contact.seller+" can see that you confirmed. No account has been created.",3);
+   page.append(el("section",car.vehicle+" · "+amount,"mint"));
+   offer(r,"Want to cover more vehicles?");
+   action("Finish",()=>screen("All done","You can close this page."),"link");
+ });
+ action("Something is wrong",()=>{
+   screen("Report a problem","Choose the reason. No cover will be confirmed.");
+   for(const [reason,title] of [["price","The amount is wrong"],["denied","We didn’t offer to cover this vehicle"],["wrong_vehicle","The vehicle is incorrect"],["unauthorised","I’m not authorised to confirm"]]){
+     action(title,async()=>{await post("answer",{reason});screen("Sent for review","The dealership can now check the cover with you.",3)},"");
+   }
+   action("Back to the cover",cover,"link");
+ },"link");
+ page.append(el("small","You have 10 minutes to reply. Access ends after your response."));
 }
 function purchase(){
  screen("Confirm purchase","Did "+car.buyer+" buy this vehicle from "+car.seller+"?",2);
@@ -131,10 +170,7 @@ function purchase(){
    if(!r.matched){screen("Price needs review","The amounts differ. Your figure hasn’t been shared. Check the paperwork with the seller.",3);return}
    screen("Purchase confirmed","Your price matches the seller’s record. No account has been created.",3);
    page.append(el("section",car.vehicle+" · R "+price.value,"mint"));
-   if(r.register){
-     page.append(el("h2","Want cover on your next vehicle?"),el("p","Apply in the next 10 minutes to reuse your dealership, email and mobile. You choose what to submit. The application is reviewed separately."));
-     const link=el("a","Review application options ↗","primary");link.href=r.register;link.rel="noreferrer";page.append(link);
-   }
+   offer(r,"Want cover on your next vehicle?");
    action("Finish",()=>screen("All done","You can close this page."),"link");
  });
  action("Something is wrong",()=>{
