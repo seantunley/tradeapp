@@ -24,7 +24,8 @@ export type ProviderView = {
   installed_at?: string | null;
   checked_at?: string | null;
   environment_available: boolean;
-  health: { state: HealthState; code?: string | null; at?: string | null };
+  /** `at`: when this state began. `checked_at`: when an admin last ran the check (absent until then). */
+  health: { state: HealthState; code?: string | null; at?: string | null; checked_at?: string | null };
   host?: string | null;
   port?: number | string | null;
   security?: "starttls" | "tls" | null;

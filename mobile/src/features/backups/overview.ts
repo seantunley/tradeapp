@@ -11,6 +11,9 @@ export function overviewState(s: Summary | null, manual: boolean, failing: boole
   return { unavailable, paused };
 }
 
+/** A sheet that takes an action waits for current data. The limits form stays open, so typed values are kept (#1499). */
+export const sheetWaits = (type: string, paused: boolean) => paused && type !== "limits";
+
 const mappedSources = new Set(routes.map((r) => sourceKey(r.id)));
 
 export function attentionFinding(alerts: Alert[]) {

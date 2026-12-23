@@ -10,6 +10,7 @@ import { WorkflowBoard } from "@/src/features/operations/views/WorkflowBoard";
 import { DesktopRegister, OpenSection } from "@/src/features/operations/views/DesktopRegister";
 import { DesktopConsole } from "@/src/features/operations/ui";
 import { EndpointsView } from "@/src/features/operations/views/EndpointsView";
+import { IncidentsView } from "@/src/features/operations/views/IncidentsView";
 import { PerformanceView } from "@/src/features/operations/views/PerformanceView";
 import { ThresholdsView } from "@/src/features/operations/views/ThresholdsView";
 import { historyWindow } from "@/src/features/operations/views/ResponseHistory";
@@ -747,5 +748,41 @@ describe("operations NOC views", () => {
     expect(await screen.findByTestId("th-api_p95_ms-warn")).toBeTruthy();
     expect(screen.queryByTestId("th-save")).toBeNull();
     expect(screen.getByText(/passkey or authenticator code/)).toBeTruthy();
+  });
+});
+
+describe("incidents: an all-clear only when it is known (#1499)", () => {
+  const data = { observed_at: "2026-12-20T08:00:00Z", incidents: [], shared_status: "available", shared: { incidents: [] },
+    services: [], jobs: [], instance: { id: "abc" }, controls: {} };
+  const ops = (over: object = {}, phase = "live") => ({ data: { ...data, ...over }, phase, receivedAt: 1, busy: false, notice: null,
+    act: jest.fn(), refresh: jest.fn() }) as any;
+  const show = (reading: any, desktop = false) =>
+    render(<DesktopConsole.Provider value={desktop}><IncidentsView issues={[]} ops={reading} onOpenView={() => {}} /></DesktopConsole.Provider>);
+
+  test("a live reading with its history says so; an old one or an unanswered history does not", async () => {
+    const view = await show(ops());
+    expect(screen.getByText("Nothing that is being checked is failing.")).toBeTruthy();
+    for (const reading of [ops({ shared_status: "failed", shared: null }), ops({}, "stale"), { ...ops({}, "unreachable"), data: null }]) {
+      await view.rerender(<DesktopConsole.Provider value={false}><IncidentsView issues={[]} ops={reading} onOpenView={() => {}} /></DesktopConsole.Provider>);
+      expect(screen.queryByText("No open incidents")).toBeNull();
+      expect(screen.queryByText("Nothing that is being checked is failing.")).toBeNull();
+      expect(screen.getByText("Open incidents not known")).toBeTruthy();
+    }
+  });
+
+  test("the register says loading, then failed, never an empty list, and dates each incident", async () => {
+    let answer: (rows: object) => void = () => {};
+    let refuse: (error: Error) => void = () => {};
+    mockApiFetch.mockImplementation(() => new Promise((resolve, reject) => { answer = resolve; refuse = reject; }));
+    await show(ops(), true);
+    await fireEvent.press(screen.getByText("Resolved"));
+    expect(screen.queryByText("No resolved incidents to display")).toBeNull();
+    await act(async () => { refuse(new Error("down")); });
+    expect(screen.getByText("Could not read the incidents")).toBeTruthy();
+    expect(screen.queryByText("No resolved incidents to display")).toBeNull();
+    await fireEvent.press(screen.getByText("Reload list"));
+    await act(async () => { answer({ next: null, incidents: [{ id: "i1", severity: "P2", service: "database",
+      message: "Database response exceeds 500 ms", state: "resolved", opened_at: "2026-12-01T06:05:00Z", resolved_at: "2026-12-01T07:00:00Z" }] }); });
+    expect(screen.getByTestId("register-i1")).toHaveTextContent(/1 Dec, 08:05/);
   });
 });

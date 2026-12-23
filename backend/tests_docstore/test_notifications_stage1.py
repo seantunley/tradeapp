@@ -316,6 +316,40 @@ def test_test_email_goes_through_the_outbox_and_is_logged(monkeypatch):
 
 
 @db_only
+def test_a_connection_check_keeps_its_own_time_and_a_plain_send_writes_nothing(monkeypatch):
+    """#1499: `at` is when the state began, so a check that passes again left the first pass on screen as the last."""
+    _mail(monkeypatch)
+    clock = {"now": "2026-12-20T08:00:00+00:00"}
+    monkeypatch.setattr("notifications.settings._now", lambda: clock["now"])
+
+    async def health(db):
+        row = await db.notification_settings.find_one({"id": "notifications"}, {"_id": 0, "health": 1})
+        return row["health"]["smtp"]
+
+    async def scenario(api, tokens, db):
+        from notifications import settings
+        await _install(api)
+        await settings.record_health("smtp", "unreachable", "connect_failed")
+        clock["now"] = "2026-12-21T08:00:00+00:00"
+        first = await api.post(f"{BASE}/providers/smtp/check", headers=strong())
+        clock["now"] = "2026-12-22T09:00:00+00:00"
+        second = await api.post(f"{BASE}/providers/smtp/check", headers=strong())
+        clock["now"] = "2026-12-23T09:00:00+00:00"
+        await settings.record_health("smtp", "ok")  # a message that went out: nothing to write
+        after_send = await health(db)
+        await settings.record_health("smtp", "unreachable", "timed_out")  # a message that did not
+        return first, second, after_send, await health(db)
+
+    first, second, after_send, after_failure = with_governance(monkeypatch, scenario)
+    assert first.status_code == second.status_code == 200
+    shown = second.json()["providers"]["smtp"]["health"]
+    assert shown == {"state": "ok", "code": None, "at": "2026-12-21T08:00:00+00:00", "checked_at": "2026-12-22T09:00:00+00:00"}
+    assert after_send == shown
+    assert after_failure == {"state": "unreachable", "code": "timed_out", "at": "2026-12-23T09:00:00+00:00",
+                             "checked_at": "2026-12-22T09:00:00+00:00"}
+
+
+@db_only
 def test_config_error_suspends_email_and_nothing_is_retried_until_fixed(monkeypatch):
     mail = _mail(monkeypatch)
 

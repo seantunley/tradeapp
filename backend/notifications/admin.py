@@ -273,14 +273,14 @@ async def check_provider(provider: Literal["postmark", "smtp", "bulksms"], reque
     try:
         await dispatch.ADAPTERS[provider].check(cfg)
     except ConfigError as e:
-        if await settings.record_health(provider, "needs_attention", e.code):
+        if await settings.record_health(provider, "needs_attention", e.code, checked=True):
             await dispatch.alert(provider, e.code)
         raise _fail(e, provider) from None
     except NotSubmitted as e:
         if not was_suspended:  # unreachable is not a settings fault; a suspension stays until a check passes
-            await settings.record_health(provider, "unreachable", e.code)
+            await settings.record_health(provider, "unreachable", e.code, checked=True)
         raise _fail(e, provider) from None
-    await settings.record_health(provider, "ok")
+    await settings.record_health(provider, "ok", checked=True)
     await governance.record("notifications.provider_checked", f"{provider} connection checked",
                             entity_type="notification_settings", entity_id=settings.ID, details={"provider": provider})
     if was_suspended:

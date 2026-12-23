@@ -7,7 +7,7 @@
 import React from "react";
 import { Text, View } from "react-native";
 import { Badge, Button, Card, useAdminUi, type Tone } from "@/src/features/admin-shell/ui";
-import { sastLocaleTimeString } from "@/src/utils/sast";
+import { sastDay, sastLocaleString } from "@/src/utils/sast";
 import {
   CHANNEL_PROVIDERS, PROVIDER_NAME, healthBadge, isEmail, providerFor, reasonText,
   type Channel, type Provider, type ProviderView, type SettingsView,
@@ -27,20 +27,23 @@ export type ChannelActions = {
   checking: Provider | null;
 };
 
-const time = (iso?: string | null) =>
-  iso ? sastLocaleTimeString(iso, "en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+/** A stored time in SAST, with its date when that is not today. */
+const time = (iso: string) => sastLocaleString(iso, "en-ZA", { hour: "2-digit", minute: "2-digit", hour12: false,
+  ...(sastDay(iso) === sastDay(new Date().toISOString()) ? null : { day: "numeric", month: "short", year: "numeric" }) });
 
 const CHECK_OK: Record<Provider, string> = { postmark: "Token OK", smtp: "TLS and sign-in OK", bulksms: "Sign-in OK" };
 
 function LastCheck({ p, provider }: { p: ProviderView; provider: Provider }) {
   const h = p.health;
+  // The newest of the two: a check, or a message that changed the state since.
+  const last = [h.at, h.checked_at].filter((v): v is string => !!v).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   let label: string;
   let tone: Tone;
   if (h.state === "ok") {
-    label = `${CHECK_OK[provider]}${h.at ? ` · ${time(h.at)} SAST` : ""}`;
+    label = `${CHECK_OK[provider]}${last ? ` · ${time(last)} SAST` : ""}`;
     tone = "ok";
   } else if (h.state === "needs_attention" || h.state === "unreachable") {
-    label = `${reasonText(h.code) || "Check failed"}${h.at ? ` · ${time(h.at)} SAST` : ""}`;
+    label = `${reasonText(h.code) || "Check failed"}${last ? ` · ${time(last)} SAST` : ""}`;
     tone = h.state === "needs_attention" ? "danger" : "warn";
   } else {
     label = "Not checked yet";
@@ -76,7 +79,7 @@ function ProviderBox({ provider, p, actions, inUse, choosable }: {
         {choosable && inUse ? <Badge testID={`notifications-${provider}-in-use`} label="Sends email" tone="info" /> : null}
         <Badge testID={`notifications-${provider}-health`} label={badge.label} tone={badge.tone} />
         <View style={{ marginLeft: "auto", flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          {configured && p.health.state !== "ok" ? (
+          {configured ? (
             <Button testID={`notifications-${provider}-check`} size="small" label="Check connection"
               loading={actions.checking === provider} onPress={() => actions.check(provider)} />
           ) : null}

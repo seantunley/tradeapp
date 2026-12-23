@@ -80,6 +80,18 @@ export type Payload = {
   };
 };
 export type Reading = { fresh: boolean; at: number; code: string; success?: number; data: Payload };
+/** The pulse's check times: source, then [last attempt, last success]. Absent from an older server. */
+export type Checks = Record<string, [number | null, number | null]>;
+/** The stored reading with the newest check times: a check that finds nothing new sends no new overview (#1499). */
+export function withChecks(s: Summary, checks?: Checks): Summary {
+  if (!checks) return s;
+  const sources = { ...s.sources };
+  for (const [id, row] of Object.entries(sources)) {
+    const [at, success] = checks[id] ?? [];
+    if (row && at && at > row.at) sources[id] = { ...row, at, success: success ?? row.success };
+  }
+  return { ...s, sources };
+}
 export type Entry = {
   occurred: number;
   source: string;

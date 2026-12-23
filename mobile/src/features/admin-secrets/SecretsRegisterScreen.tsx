@@ -20,7 +20,7 @@ import { toast } from "@/src/components/feedback/toast";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 import { AdminPage, Badge, Button, Card, EmptyState, PageHeader, Table, useAdminUi, type Column } from "@/src/features/admin-shell/ui";
 import { Chip, Note } from "@/src/features/admin-notifications/parts";
-import { BASE, PLACE_SHORT, day, errorText, matches, needsDetails, recordedDay, type Entry, type Filter, type RegisterView } from "./api";
+import { BASE, PLACE_SHORT, errorText, lastChanged, matches, needsDetails, type Entry, type Filter, type RegisterView } from "./api";
 import { EntrySheet } from "./EntrySheet";
 
 const FILTERS: { key: Filter; label: string }[] = [
@@ -101,8 +101,8 @@ export default function SecretsRegisterScreen() {
       render: (e) => <Text style={{ color: e.owner ? c.text : c.textDisabled, fontSize: 13 }}>{e.owner || "Not recorded"}</Text> },
     { key: "changed", label: "Last changed", flex: 1.4,
       render: (e) => (
-        <Text style={{ color: e.last_changed || e.installed_at ? c.text : c.textDisabled, fontSize: 13 }}>
-          {e.last_changed ? recordedDay(e.last_changed) : e.installed_at ? `Installed ${day(e.installed_at)}` : "Not recorded"}
+        <Text style={{ color: lastChanged(e) ? c.text : c.textDisabled, fontSize: 13 }}>
+          {lastChanged(e) || "Not recorded"}
         </Text>
       ) },
   ], [c]);

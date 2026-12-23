@@ -1,13 +1,13 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "../operations/economy";
 import { useInsight } from "../operations/noc/useInsight";
-import { filterQuery, type Summary, type Command, type Filters } from "./model";
+import { filterQuery, withChecks, type Checks, type Summary, type Command, type Filters } from "./model";
 import type { Probe } from "./response";
 import BackupSurface from "./BackupSurface";
 
-type Pulse = { enabled: boolean; at?: number; revision?: string };
+type Pulse = { enabled: boolean; at?: number; revision?: string; checks?: Checks };
 const send = async (path: string, body: Command | Filters) =>
   apiFetch("/api/backups/" + path, { method: "POST", body: JSON.stringify(body) });
 
@@ -20,6 +20,8 @@ export default function BackupHost({ exit }: { exit: () => void }) {
     if (last.current && last.current !== pulse.data?.revision) reload();
     last.current = pulse.data?.revision;
   }, [pulse.data?.revision, reload]);
+  const checks = pulse.data?.checks;
+  const data = useMemo(() => (overview.data?.enabled ? withChecks(overview.data, checks) : null), [overview.data, checks]);
   return (
     <View testID="backup-noc" style={{ flex: 1, backgroundColor: "#0d1013" }}>
       <BackupSurface
@@ -35,7 +37,7 @@ export default function BackupHost({ exit }: { exit: () => void }) {
             url === "about:blank" || url.startsWith("file://") || (__DEV__ && url.includes("/_expo/@dom/")),
         }}
         input={{
-          data: overview.data?.enabled ? overview.data : null,
+          data,
           disabled: pulse.data?.enabled === false || overview.data?.enabled === false,
           failing: pulse.failing || overview.failing,
           manual: manualMonitoring(),

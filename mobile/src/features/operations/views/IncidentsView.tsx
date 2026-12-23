@@ -2,7 +2,6 @@ import { DesktopRegister } from "./DesktopRegister";
 import React, { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import {
-  formatClock,
   formatDateTime,
   formatSpan,
   issueCount,
@@ -35,6 +34,9 @@ export function IncidentsView({
   const storeOn = data?.shared_status === "available";
   const total = issueCount(data, issues);
   const stopped = (data?.shared?.instances ?? []).filter((i) => i.stale).map((i) => i.id);
+  // An empty list is an all-clear only from a live reading, with the history (when one is kept) answering.
+  const current = !!data && ops.phase === "live";
+  const known = current && (storeOn || data?.shared_status === "not_configured");
 
   return (
     <View style={{ gap: 16 }}>
@@ -74,7 +76,7 @@ export function IncidentsView({
       />
 
       {show === "open" && !(storeOn && (data?.shared?.open_total ?? 0) > 100) &&
-        <IncidentRegister issues={issues} stale={ops.phase !== "live"}/>}
+        <IncidentRegister issues={issues} stale={ops.phase !== "live"} empty={known ? undefined : "Open incidents not known"}/>}
       {storeOn && (show === "resolved" || (data?.shared?.open_total ?? 0) > 100) ?
         <Pages key={show} state={show} ops={ops} onOpenView={onOpenView} issues={issues} /> : show === "open" ? (
         <Card style={issues.length ? { borderColor: c.danger } : undefined}>
@@ -95,9 +97,12 @@ export function IncidentsView({
             </View>
           ) : (
             <Empty
-              icon="checkmark-circle-outline"
-              title="No open incidents"
-              detail={data ? "Nothing that is being checked is failing." : "Waiting for the first reading."}
+              icon={known ? "checkmark-circle-outline" : "time-outline"}
+              title={known ? "No open incidents" : "Open incidents not known"}
+              detail={known ? "Nothing that is being checked is failing."
+                : !data ? (ops.phase === "loading" ? "Waiting for the first reading." : "No reading has arrived yet.")
+                  : !current ? "The last reading is out of date. It showed no open incidents."
+                    : "The server sees nothing failing right now, but recorded incidents can't be read."}
             />
           )}
         </Card>
@@ -128,7 +133,7 @@ export function IncidentsView({
           ) : (
             <Empty
               icon="time-outline"
-              title="No resolved incidents"
+              title={known ? "No resolved incidents" : "Resolved incidents not known"}
               detail={storeOn ? "Resolved incidents are kept for 90 days." : undefined}
             />
           )}
@@ -157,7 +162,8 @@ function Pages({ state, ops, issues, onOpenView }: { state: "open" | "resolved";
     <Button label="Reload list" onPress={page.reload} />
   </View>;
   return <View style={{ gap: 16 }}>
-    <IncidentRegister issues={(page.data?.incidents ?? []).map(row => fromStored(row, ops.data ?? undefined))} resolved={state === "resolved"} stale={page.failing}/>
+    <IncidentRegister issues={(page.data?.incidents ?? []).map(row => fromStored(row, ops.data ?? undefined))} resolved={state === "resolved"} stale={page.failing}
+      empty={page.data ? undefined : page.failing ? "Could not read the incidents" : "Loading incidents…"}/>
     <Card title={state === "resolved" ? "Resolved incidents" : "Recorded incidents"} hint="Most recent activity first">
     {actions}
     {page.failing && <Text style={[s.hint,{color:c.warning}]}>Could not update this page. Reload to retry.</Text>}
@@ -182,12 +188,12 @@ function Pages({ state, ops, issues, onOpenView }: { state: "open" | "resolved";
   </Card></View>;
 }
 
-function IncidentRegister({ issues, stale, resolved }: { issues: Issue[]; stale: boolean; resolved?: boolean }) {
+function IncidentRegister({ issues, stale, resolved, empty }: { issues: Issue[]; stale: boolean; resolved?: boolean; empty?: string }) {
   return <DesktopRegister title="Incident register" panel="Confirm recovery" icon="pulse-outline" stale={stale}
     columns={["Incident","Priority","State","Opened"]} period={resolved ? "Resolved" : "Open"}
     guide="Compare the affected workflow with the minutes before and after the incident. Verify that alert delivery recovered before closing the investigation."
-    link={["runbooks","Runbooks"]} empty={resolved ? "No resolved incidents to display" : "No open incidents to display"}
-    rows={issues.map(i => ({ id:i.key,values:[i.title,i.severity,resolved ? "Resolved" : i.acknowledged ? "Acknowledged" : "Open",formatClock(i.openedAt)],
+    link={["runbooks","Runbooks"]} empty={empty ?? (resolved ? "No resolved incidents to display" : "No open incidents to display")}
+    rows={issues.map(i => ({ id:i.key,values:[i.title,i.severity,resolved ? "Resolved" : i.acknowledged ? "Acknowledged" : "Open",formatDateTime(i.openedAt)],
       accent:2,level:resolved ? "ok" : i.severity === "P1" ? "down" : "warn",note:i.message }))}/>;
 }
 

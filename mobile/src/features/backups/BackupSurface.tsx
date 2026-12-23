@@ -8,7 +8,7 @@ import { type Summary, type Alert, type Command, type Filters, type Page, when, 
 import { type Nav, Metrics, Attention, Chart, Feed, Details, Points, Status, Tag } from "./Panels";
 import { BackupMap, CoverageMenu, RouteDetails } from "./BackupMap";
 import { backupRoutes, type RouteId } from "./routes";
-import { overviewFinding, overviewProgress, overviewState } from "./overview";
+import { overviewFinding, overviewProgress, overviewState, sheetWaits } from "./overview";
 import { backupPerformance, responsePlan, type Probe } from "./response";
 import { BackupDiagnostic } from "./BackupDiagnostic";
 import { attentionFinding } from "./overview";
@@ -403,10 +403,10 @@ export default function BackupSurface({ input, onLogs, onRefresh, onExit, onCont
                   </>
                 ) : sheet.type === "details" ? (
                   <Details s={s} id={sheet.id} nav={nav} />
-                ) : paused ? (
+                ) : sheetWaits(sheet.type, paused) ? (
                   <p>Refresh the data before taking action.</p>
                 ) : sheet.type === "limits" ? (
-                  <Thresholds s={s} apply={apply} />
+                  <Thresholds s={s} apply={apply} paused={paused} />
                 ) : sheet.type === "alert" ? (
                   active ? (
                     <Investigate

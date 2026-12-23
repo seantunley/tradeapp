@@ -3,7 +3,7 @@
  * register never carries a value: an entry says what a secret is for, where its value lives and how to change it.
  */
 import { apiFetch } from "@/src/api";
-import { parseTime, sastLocaleDateString } from "@/src/utils/sast";
+import { parseTime, sastDay, sastLocaleDateString } from "@/src/utils/sast";
 
 export const BASE = "/api/admin/secrets-register";
 
@@ -78,6 +78,13 @@ export function recordedDay(v: string | null | undefined): string {
   if (!m) return "";
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `${Number(m[3])} ${months[Number(m[2]) - 1]} ${m[1]}`;
+}
+
+/** When the value last changed: the later of the day an admin wrote down and the day it was installed here (#1499). */
+export function lastChanged(e: Entry): string {
+  const installed = sastDay(e.installed_at);
+  if (installed && installed > (e.last_changed || "")) return `Installed ${day(e.installed_at)}`;
+  return recordedDay(e.last_changed);
 }
 
 /** A real calendar day written YYYY-MM-DD (so not 2026-02-31). */
