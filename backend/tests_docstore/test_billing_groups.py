@@ -206,6 +206,28 @@ def test_a_groups_billing_address_is_on_its_invoices_also_the_final_one(monkeypa
     assert [d["address"] for d in drawn] == [ADDRESS, new]  # drawn once each
 
 
+def test_a_deleted_groups_invoices_holds_and_requests_still_say_its_name(monkeypatch):
+    async def scenario(call, db, lago):
+        gid = (await call("POST", GROUPS, {"name": "The Group", "dealership_ids": ["DA"]}))["group"]["id"]
+        cid = f"grp-{gid}"
+        await call("POST", f"{CLIENTS}/{cid}/start")
+        await open_invoice(db, "inv-1", payer=cid)
+        await open_invoice(db, "inv-2", payer="dlr-DB")
+        await db.billing_holds.insert_one({"id": cid, "active": True, "reason": "unpaid", "since": "2026-12-21T08:00:00+00:00"})
+        await credits.request(cid, {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}, "u")
+        await call("DELETE", f"{GROUPS}/{gid}")
+        base = "/api/admin/billing"
+        late, one = await call("GET", f"{base}/overdue"), await call("GET", f"{base}/invoices/inv-1")
+        rows = {"invoices": (await call("GET", f"{base}/invoices"))["invoices"], "overdue": late["invoices"],
+                "requests": (await call("GET", f"{base}/credits"))["requests"], "invoice": [one["invoice"]]}
+        return cid, {k: {r["payer"]: r.get("payer_name") for r in v} for k, v in rows.items()}, [h.get("payer_name") for h in late["holds"]]
+
+    cid, names, holds = with_groups(monkeypatch, scenario)
+    both = {cid: "The Group", "dlr-DB": None}  # a dealership's name comes with the client list
+    assert names == {"invoices": both, "overdue": both, "requests": {cid: "The Group"}, "invoice": {cid: "The Group"}}
+    assert holds == ["The Group"]
+
+
 @pytest.mark.parametrize("again", [False, True], ids=["stopped", "started again"])
 def test_charges_of_a_client_stopped_before_its_first_sync_are_not_lost(monkeypatch, again):
     """Lago never knew the payer, so nothing would send them: the owner invoices them by hand, or, when it was started

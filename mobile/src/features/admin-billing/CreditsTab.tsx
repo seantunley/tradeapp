@@ -14,7 +14,7 @@ import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, useAdminUi } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
 import { newAttemptKey } from "@/src/utils/moneyAttempt";
-import { send, useBillingRead, type AdminCredits, type BillingRead, type CreditBalance, type CreditBundle, type CreditRequest } from "./api";
+import { payerName, send, useBillingRead, type AdminCredits, type BillingRead, type CreditBalance, type CreditBundle, type CreditRequest } from "./api";
 import { MAX_CENTS, centsToInput, creditsOf, day, formatCents, randsToCents } from "./money";
 import { ReadFailed } from "./ReadFailed";
 
@@ -52,7 +52,8 @@ export function CreditsTab({ names, payers, clients }: { names: Record<string, s
   const [move, setMove] = useState<Move | null>(null);
   const [cancel, setCancel] = useState<CreditRequest | null>(null);
   const kept = new Map((data?.balances ?? []).map((b) => [b.payer, b]));
-  const name = (payer: string) => names[payer] || kept.get(payer)?.name || payer;
+  const asked = new Map((data?.requests ?? []).map((r) => [r.payer, r.payer_name]));
+  const name = (payer: string) => payerName(names, { payer, payer_name: kept.get(payer)?.name || asked.get(payer) });
 
   if (!data) {
     return <Card><EmptyState icon={HandCoins} title={error ? "Couldn't load credits" : "Loading credits…"} detail={error?.message} /></Card>;

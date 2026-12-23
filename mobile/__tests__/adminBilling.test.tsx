@@ -40,6 +40,7 @@ let mockCreditBalances: unknown[] = [];
 let mockNoBalances = false;
 let mockByHand: { id: string; name: string; at: string }[] | undefined;
 let mockAsked: unknown[] = [];
+let mockDeleted = false; // the invoice and the hold are a deleted group's, on no client list
 let mockNotes: string[] = [];
 let mockFail: string[] = []; // GET addresses (their start) that fail for now
 let mockInvoiceExtra: Record<string, unknown> = {};
@@ -73,9 +74,10 @@ jest.mock("@/src/api", () => ({
     if (p === "/items") return ITEMS();
     if (p === "/credits") return { ...CREDITS(), requests: [...CREDITS().requests, ...mockAsked], balances: mockNoBalances ? [] : [...CREDITS().balances, ...mockCreditBalances] };
     if (p === "/clients") return { clients: [...mockLeftOver, ...CLIENTS().clients] };
-    if (p.startsWith("/invoices?")) return { invoices: [INVOICE] };
+    const gone = mockDeleted ? { payer: "grp-gone", payer_name: "Old Motors" } : {};
+    if (p.startsWith("/invoices?")) return { invoices: [{ ...INVOICE, ...gone }] };
     if (p === "/invoices/inv1") {
-      return { invoice: { ...INVOICE, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
+      return { invoice: { ...INVOICE, ...gone, ...mockInvoiceExtra, lines: [{ name: "VIN report", units: 20, amount_cents: 100000, vat_cents: 15000 }] },
         payments: [{ id: "pay1", amount_cents: 15000, paid_on: "2026-12-03", reference: "EFT 1", at: "2026-12-03T10:00:00Z" }], hold: null };
     }
     if (p === "/balances?defer=true" && mockPending) {
@@ -106,7 +108,8 @@ jest.mock("@/src/api", () => ({
         last_sync_done_at: "2026-12-16T06:34:08Z", last_sync_ok: true } };
     }
     if (p === "/overdue") {
-      return { invoices: [{ ...INVOICE, days_overdue: 3, hold_on: "2026-12-22", on_hold: false }], holds: [] };
+      return { invoices: [{ ...INVOICE, ...gone, days_overdue: 3, hold_on: "2026-12-22", on_hold: false }],
+        holds: mockDeleted ? [{ id: "grp-old", payer_name: "Older Motors", active: true, reason: "unpaid", since: "2026-12-01T08:00:00Z" }] : [] };
     }
     throw Object.assign(new Error(`unexpected ${method} ${path}`), { status: 500 });
   }),
@@ -160,6 +163,7 @@ describe("cockpit Billing", () => {
     mockLeftOver = [];
     mockByHand = undefined;
     mockAsked = [];
+    mockDeleted = false;
     mockCreditBalances = [];
     mockNoBalances = false;
     mockFail = [];
@@ -535,6 +539,19 @@ describe("cockpit Billing", () => {
     await fireEvent.press(screen.getByTestId("billing-credit-request-cancel-confirm"));
     await waitFor(() => expect(calls("POST", "/credits/requests/cr-2/cancel")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByTestId("billing-credit-request-cr-2")).toBeNull());
+  });
+
+  test("a deleted group's invoices and holds show its name, not its id (#1499)", async () => {
+    mockDeleted = true;
+    await open();
+    await fireEvent.press(screen.getByTestId("billing-tab-invoices"));
+    expect(await screen.findByTestId("billing-invoice-row-inv1")).toHaveTextContent(/Old Motors/);
+    await fireEvent.press(screen.getByTestId("billing-invoice-row-inv1"));
+    expect(await screen.findByTestId("billing-invoice-panel")).toHaveTextContent(/Old Motors/);
+    await fireEvent.press(screen.getByTestId("billing-tab-overdue"));
+    expect(await screen.findByTestId("billing-overdue-row-inv1")).toHaveTextContent(/Old Motors/);
+    expect(screen.getByTestId("billing-hold-grp-old")).toHaveTextContent(/Older Motors/);
+    expect(screen.queryByText(/grp-/)).toBeNull();
   });
 
   test("overdue: suspending a payer is confirmed first", async () => {

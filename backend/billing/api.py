@@ -92,6 +92,15 @@ class CreditRequestIn(BaseModel):
 
 # ---------------------------------------------------------------- admin
 
+async def _named(rows: list[dict], key: str = "payer") -> list[dict]:
+    """These rows with a group payer's name on them: a deleted group is on no list the app has (#1499)."""
+    names = await clients.names({r[key] for r in rows if r[key].startswith("grp-")})
+    for r in rows:
+        if names.get(r[key]):
+            r["payer_name"] = names[r[key]]
+    return rows
+
+
 @router.get("/admin/billing/invoices")
 async def list_invoices(response: Response, payer: Optional[str] = None, state: Optional[Literal["open", "paid", "void"]] = None,
                         issued_from: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
@@ -106,7 +115,7 @@ async def list_invoices(response: Response, payer: Optional[str] = None, state: 
     if issued_from or issued_to:
         flt["issuing_date"] = {**({"$gte": issued_from} if issued_from else {}), **({"$lte": issued_to} if issued_to else {})}
     rows = await db[invoices.COLL].find(flt, invoices.LIST_FIELDS).sort("issuing_date", -1).to_list(limit)
-    return {"invoices": [invoices.dated(r) for r in rows]}  # the period as Lago billed it (#1207)
+    return {"invoices": [invoices.dated(r) for r in await _named(rows)]}  # the period as Lago billed it (#1207)
 
 
 @router.get("/admin/billing/invoices/{invoice_id}")
@@ -115,6 +124,7 @@ async def get_invoice(invoice_id: str, response: Response, current: dict = Depen
     inv = await db[invoices.COLL].find_one({"id": invoice_id}, {"_id": 0, "lago_updated_at": 0, "lago_mark_until": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")
+    await _named([inv])
     pays = await db[invoices.PAYMENTS].find({"invoice_id": invoice_id}, {"_id": 0}).sort("at", 1).to_list(200)
     return {"invoice": invoices.dated(inv), "payments": pays, "hold": await suspension.state(inv["payer"])}
 
@@ -156,7 +166,7 @@ async def overdue(response: Response, current: dict = Depends(require_admin)):
         r["days_overdue"] = (date.fromisoformat(today) - date.fromisoformat(r["due_date"])).days
         r["hold_on"] = invoices.hold_date(r)
         r["on_hold"] = r["payer"] in held
-    return {"invoices": rows, "holds": list(held.values())}
+    return {"invoices": await _named(rows), "holds": await _named(list(held.values()), "id")}
 
 
 async def _payer_known(payer: str) -> None:
@@ -222,7 +232,7 @@ async def admin_credits(response: Response, current: dict = Depends(require_admi
     left = {r["payer"]: {"name": r["name"], "move_to": r["move_to"]} for r in await credits.left_behind()}
     return {"bundles": await credits.bundles(), "balances": [{"payer": b["id"], "balance": int(b.get("balance") or 0),
                                                               "updated_at": b.get("updated_at"), **left.get(b["id"], {})} for b in balances],
-            "requests": asked}
+            "requests": await _named(asked)}
 
 
 @router.put("/admin/billing/credits/bundles")

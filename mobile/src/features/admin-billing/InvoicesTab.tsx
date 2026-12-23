@@ -10,7 +10,7 @@ import { useAdminPdfOpener } from "@/src/features/admin-dashboard/hooks/useAdmin
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort, type Tone } from "@/src/features/admin-shell/ui";
 import { Field } from "@/src/features/admin-users/Field";
-import { dueOf, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState } from "./api";
+import { dueOf, payerName, send, useBillingRead, type Invoice, type InvoiceDetail, type InvoiceState } from "./api";
 import { day, formatCents, paymentProblem, randsToCents, todaySast, when } from "./money";
 import { ReadFailed } from "./ReadFailed";
 
@@ -82,7 +82,7 @@ function InvoicePanel({ id, names, onChanged }: { id: string; names: Record<stri
   const { invoice: inv, payments, hold } = data;
   const [label, tone] = stateBadge(inv.state);
   return (
-    <Card testID="billing-invoice-panel" title={`Invoice ${inv.number || inv.id}`} description={names[inv.payer] || inv.payer}
+    <Card testID="billing-invoice-panel" title={`Invoice ${inv.number || inv.id}`} description={payerName(names, inv)}
       actions={(
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {inv.pdf_at ? (
@@ -170,8 +170,8 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
 
   const columns: Column<Invoice>[] = [
     { key: "number", label: "Invoice", flex: 1.7, sortValue: (r) => r.number || "", render: (r) => <Text style={{ color: c.text, fontWeight: "600" }} numberOfLines={1}>{r.number || r.id}</Text> },
-    { key: "payer", label: "Payer", flex: 1.2, sortValue: (r) => (names[r.payer] || r.payer).toLowerCase(), render: (r) => (
-      <Text style={{ color: c.text }} numberOfLines={1}>{names[r.payer] || r.payer}</Text>) },
+    { key: "payer", label: "Payer", flex: 1.2, sortValue: (r) => payerName(names, r).toLowerCase(), render: (r) => (
+      <Text style={{ color: c.text }} numberOfLines={1}>{payerName(names, r)}</Text>) },
     { key: "issued", label: "Issued", flex: 1, sortValue: (r) => r.issuing_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.issuing_date)}</Text> },
     { key: "due", label: "Due", flex: 1, sortValue: (r) => r.due_date || "", render: (r) => <Text style={s.td} numberOfLines={1}>{day(r.due_date)}</Text> },
     { key: "total", label: "Total", flex: 1.2, align: "right", sortValue: (r) => r.total_cents, render: (r) => <Text style={s.td}>{formatCents(r.total_cents)}</Text> },
@@ -203,7 +203,7 @@ export function InvoicesTab({ names, payer, onPayer }: { names: Record<string, s
           <Field label="Issued to" value={to} onChangeText={(v) => { setTo(v); setLimit(PAGE); }} placeholder="YYYY-MM-DD" testID="billing-invoices-to" />
         </View>
         {payer ? (
-          <Button testID="billing-invoices-payer-clear" icon={X} size="small" label={`Payer: ${names[payer] || payer}`} onPress={() => onPayer(null)} />
+          <Button testID="billing-invoices-payer-clear" icon={X} size="small" label={`Payer: ${payerName(names, rows[0]?.payer === payer ? rows[0] : { payer })}`} onPress={() => onPayer(null)} />
         ) : null}
         {badDate(from) || badDate(to) ? <Text style={{ color: c.danger, fontSize: 13 }}>Enter dates as YYYY-MM-DD.</Text> : null}
       </View>

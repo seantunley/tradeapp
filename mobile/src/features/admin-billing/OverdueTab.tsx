@@ -7,7 +7,7 @@ import Lock from "lucide-react-native/icons/lock";
 import { toast } from "@/src/components/feedback/toast";
 import { ActionDialog } from "@/src/features/admin-shell/ActionDialog";
 import { Badge, Button, Card, EmptyState, Table, sortRows, useAdminUi, type Column, type Sort } from "@/src/features/admin-shell/ui";
-import { dueOf, send, useBillingRead, type Overdue, type OverdueRow } from "./api";
+import { dueOf, payerName, send, useBillingRead, type Overdue, type OverdueRow } from "./api";
 import { day, formatCents } from "./money";
 import { ReadFailed } from "./ReadFailed";
 
@@ -19,7 +19,9 @@ export function OverdueTab({ names }: { names: Record<string, string> }) {
   const { data, error, reload } = read;
   const [sort, setSort] = useState<Sort | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const name = (payer: string) => names[payer] || payer;
+  const given = new Map([...(data?.invoices ?? []).map((r) => [r.payer, r.payer_name] as const),
+    ...(data?.holds ?? []).map((h) => [h.id, h.payer_name] as const)]);
+  const name = (payer: string) => payerName(names, { payer, payer_name: given.get(payer) });
   const held = new Set((data?.holds ?? []).map((h) => h.id));
 
   const columns: Column<OverdueRow>[] = [

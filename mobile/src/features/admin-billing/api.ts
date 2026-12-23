@@ -9,7 +9,7 @@ export type Item = { code: string; name: string; enabled: boolean; price_cents: 
 /** Prepaid credits (#1479): the bundles managers may buy, each payer's balance, and invoices asked for but not yet issued. */
 export type CreditBundle = { id?: string; name: string; credits: number; price_cents: number; enabled: boolean };
 export type CreditRequest = {
-  id: string; payer: string; name: string; credits: number; price_cents: number; at: string;
+  id: string; payer: string; payer_name?: string; name: string; credits: number; price_cents: number; at: string;
   state: "requested" | "issuing" | "refused"; error?: string | null;
   /** Nothing will invoice it any more: its client was stopped before that (#1499). */
   cancellable?: boolean;
@@ -35,8 +35,9 @@ export type Client = {
   left_over?: boolean;
 };
 export type InvoiceState = "open" | "paid" | "void";
+/** `payer_name`: a group payer's, as a deleted group is on no other list (#1499). */
 export type Invoice = {
-  id: string; number?: string; payer: string; issuing_date?: string; due_date?: string | null;
+  id: string; number?: string; payer: string; payer_name?: string; issuing_date?: string; due_date?: string | null;
   period_from?: string | null; period_to?: string | null; subtotal_cents: number; vat_cents: number; total_cents: number;
   paid_cents?: number; state: InvoiceState; currency?: string; paid_at?: string | null;
   /** The sealed tax invoice PDF (#864): when it was stored, or why it couldn't be built. */
@@ -44,7 +45,7 @@ export type Invoice = {
 };
 export type InvoiceLine = { name: string; units: number; amount_cents: number; vat_cents: number };
 export type Payment = { id: string; amount_cents: number; paid_on: string; reference: string; by?: string | null; at?: string | null };
-export type Hold = { id: string; active: boolean; reason?: string; invoice_id?: string | null; since?: string | null; by?: string | null };
+export type Hold = { id: string; payer_name?: string; active: boolean; reason?: string; invoice_id?: string | null; since?: string | null; by?: string | null };
 export type InvoiceDetail = { invoice: Invoice & { lines?: InvoiceLine[] }; payments: Payment[]; hold: Hold | null };
 export type OverdueRow = Invoice & { days_overdue: number; hold_on?: string | null; on_hold: boolean };
 export type Overdue = { invoices: OverdueRow[]; holds: Hold[] };
@@ -79,6 +80,10 @@ export type Balances = {
 };
 
 export const BASE = "/api/admin/billing";
+
+/** The client's name from the client list, else the one that came with the row, else its id. */
+export const payerName = (names: Record<string, string>, r: { payer: string; payer_name?: string }) =>
+  names[r.payer] || r.payer_name || r.payer;
 
 export const dueOf = (inv: Pick<Invoice, "total_cents" | "paid_cents">) => inv.total_cents - (inv.paid_cents || 0);
 
