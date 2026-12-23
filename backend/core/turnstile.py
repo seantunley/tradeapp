@@ -42,6 +42,12 @@ ACTION_LOGIN = "login"
 ACTION_ACCESS_REQUEST = "access_request"
 ACTION_FORGOT_PASSWORD = "forgot_password"
 
+# Only these fixed labels may reach logs. A failure can carry several codes.
+_UNAVAILABLE_CODES = {"missing-input-secret", "invalid-input-secret", "internal-error"}
+_KNOWN_CODES = _UNAVAILABLE_CODES | {
+    "missing-input-response", "invalid-input-response", "bad-request", "timeout-or-duplicate",
+}
+
 # Live wall, scoped to this API process like the other local security controls.
 # Fixed form names and outcomes only. An anonymous signal cannot set a server outcome.
 _FORMS = (ACTION_LOGIN, ACTION_ACCESS_REQUEST, ACTION_FORGOT_PASSWORD, "onboarding", ACTION_PUBLIC_VALUATION)
@@ -157,8 +163,13 @@ async def verify(token: Optional[str], ip: str, expected_action: str = ACTION_PU
             record(surface or expected_action, "unavailable")
             raise HTTPException(502, "Anti-abuse verification unavailable")
     if not data.get("success"):
-        logger.info("Turnstile rejected the challenge")
-        record(surface or expected_action, "rejected")
+        raw = data.get("error-codes")
+        codes = {c for c in raw if isinstance(c, str) and c in _KNOWN_CODES} if isinstance(raw, list) else set()
+        unavailable = bool(codes & _UNAVAILABLE_CODES)
+        outcome = "unavailable" if unavailable else "rejected"
+        logger.log(logging.WARNING if unavailable else logging.INFO, "Turnstile %s (%s)",
+                   outcome, ", ".join(sorted(codes)) or "unknown")
+        record(surface or expected_action, outcome)
         raise HTTPException(403, "Anti-abuse check failed. Please refresh and retry.")
     # Enforce action — a token minted for a different surface must not be
     # accepted here.

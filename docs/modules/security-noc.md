@@ -235,7 +235,7 @@ The [security wall](../../mobile/src/features/operations/securityWall/SecuritySu
 
 ## Verification recovery and monitoring (#1470)
 
-Select Turnstile on the live desktop wall. Amber indicates recorded browser failures or server refusals. Red indicates a server verification outage or missing configuration on a required check. Zero activity is distinct from a missing reading. A failure count represents attempts, so several failures may belong to one visitor. The last failure time helps correlate reports with service incidents.
+Select Turnstile on the live desktop wall. Amber indicates recorded browser failures or server refusals. Red indicates a server verification outage, including a provider internal error or a missing or invalid secret on a required check. Server logs include only recognised error codes for failed challenges. The browser timer pauses when the form is replaced by a second factor or request confirmation. Zero activity is distinct from a missing reading. A failure count represents attempts, so several failures may belong to one visitor. The last failure time helps correlate reports with service incidents.
 
 Browser rows separate script loads, challenge errors, timeouts, automatic retries, manual retries, exhausted retries and successful recovery. Server rows separate passes, missing or invalid responses, provider rejection, action or hostname mismatch and service unavailability. Public valuation has a server integration only in this repository. The browser reports are untrusted and can be lost offline or under rate limits.
 

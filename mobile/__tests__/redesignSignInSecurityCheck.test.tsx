@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import { Platform, StyleSheet } from "react-native";
 
+import { RequestAccessRedesign } from "@/src/redesign/auth/RequestAccessRedesign";
 import { SignInRedesign } from "@/src/redesign/auth/SignInRedesign";
 import { SLOW_MS } from "@/src/redesign/auth/securityCheck";
 import { answerOffer } from "@/src/features/auth/passkeyOffer";
@@ -17,7 +18,14 @@ const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 const mockAuth = { login: jest.fn<any>(), passkeyLogin: jest.fn<any>(), finishSignIn: jest.fn<any>(), notice: null };
 const mockWidget = jest.fn<any>();
 
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
+// The native test renderer cannot mount HTML option text.
+jest.mock("@/src/redesign/submit/controls", () => ({
+  Select: ({ testID, onChange }: { testID: string; onChange: (value: string) => void }) =>
+    jest.requireActual<typeof React>("react").createElement("TextInput", { testID, onChangeText: onChange }),
+}));
+const mockApi = jest.fn<any>();
+jest.mock("@/src/api", () => ({ apiFetch: (...args: unknown[]) => mockApi(...args) }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({}) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("@/src/utils/storage", () => ({ storage: { setItem: async () => true } }));
 jest.mock("@/src/redesign/fonts", () => ({
@@ -231,6 +239,51 @@ describe("sign-in security check", () => {
       expect(disabled()).toBe(false);
       expect(mockAuth.login).not.toHaveBeenCalled();
     } finally { jest.useRealTimers(); }
+  });
+
+  test.each(["second factor", "request received"])("no hidden retries during %s and a fresh check on return", async (step) => {
+    jest.useFakeTimers();
+    const original = globalThis.fetch;
+    const prior = process.env.EXPO_PUBLIC_BACKEND_URL;
+    const report = jest.fn<any>().mockResolvedValue({ ok: true });
+    globalThis.fetch = report;
+    process.env.EXPO_PUBLIC_BACKEND_URL = "https://example.test";
+    const login = step === "second factor";
+    try {
+      if (login) {
+        mockAuth.login.mockResolvedValueOnce({ method: "totp" });
+        await fill();
+      } else {
+        mockApi.mockResolvedValueOnce({ ok: true });
+        await render(<RequestAccessRedesign />);
+        const fields = { first_name: "Thabo", surname: "Nkosi", dealership: "Example Motors",
+          email: "dealer@example.com", mobile: "082 555 0142", province: "Western Cape", role: "Sales executive" };
+        for (const [key, value] of Object.entries(fields)) {
+          await fireEvent.changeText(screen.getByTestId("ra-" + key), value);
+        }
+      }
+      const first = widgetProps();
+      await act(async () => { first.onVerify("initial"); });
+      const submit = login ? "login-submit-button" : "ra-send";
+      await fireEvent.press(screen.getByTestId(submit));
+      expect(screen.getByTestId(login ? "second-step" : "ra-done")).toBeTruthy();
+      expect(screen.queryByTestId("security-check")).toBeNull();
+      for (let i = 0; i < 8; i++) await act(async () => { jest.advanceTimersByTime(10000); });
+      expect(report.mock.calls.filter(([url]) => String(url).endsWith("/api/client-errors"))).toHaveLength(0);
+      await fireEvent.press(screen.getByTestId(login ? "mfa-back" : "ra-again"));
+      if (login) await fireEvent.changeText(screen.getByTestId("login-password-input"), "Correct-Horse-1");
+      expect(screen.getByTestId("security-check")).toBeTruthy();
+      expect(screen.queryByText("Retry")).toBeNull();
+      await act(async () => { first.onVerify("stale"); });
+      expect(screen.getByTestId(submit).props.accessibilityState.disabled).toBe(true);
+      await act(async () => { widgetProps().onVerify("fresh"); });
+      expect(screen.getByTestId(submit).props.accessibilityState.disabled).toBe(false);
+    } finally {
+      jest.useRealTimers();
+      globalThis.fetch = original;
+      if (prior === undefined) delete process.env.EXPO_PUBLIC_BACKEND_URL;
+      else process.env.EXPO_PUBLIC_BACKEND_URL = prior;
+    }
   });
 
   test("recovery reports only fixed signals without credentials, form data or tokens", async () => {

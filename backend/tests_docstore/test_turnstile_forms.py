@@ -151,6 +151,35 @@ def test_without_a_secret_sign_in_stays_open_and_the_valuation_form_stays_closed
     assert run(monkeypatch, scenario) == (200, 200, 503)
 
 
+@pytest.mark.parametrize("codes, expected", [
+    (["missing-input-secret"], "unavailable"),
+    (["invalid-input-secret", "invalid-input-response"], "unavailable"),
+    (["internal-error"], "unavailable"),
+    (["invalid-input-response"], "rejected"),
+    (["timeout-or-duplicate"], "rejected"),
+])
+def test_siteverify_failures_are_classified_and_logs_are_allowlisted(monkeypatch, caplog, codes, expected):
+    import asyncio
+    from core import turnstile
+
+    configured(monkeypatch)
+    monkeypatch.setattr(turnstile, "_buckets", {})
+    caplog.set_level("INFO", logger="turnstile")
+
+    async def refuse(self, url, data, headers):
+        return self._Reply({"success": False, "error-codes": [*codes, data["response"], {"extra": data["secret"]}]})
+
+    monkeypatch.setattr(FakeSiteverify, "post", refuse)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(turnstile.verify("private-token", "192.0.2.1", "login"))
+    assert exc.value.status_code == 403
+    row = turnstile.reading(int(turnstile.time.time()))["forms"]["login"]
+    assert row.pop("last") > 0
+    assert row == {expected: 1}
+    assert all(code in caplog.text for code in codes)
+    assert "private-token" not in caplog.text and "test-secret" not in caplog.text
+
+
 def test_a_broken_check_is_a_plain_message_not_a_stack(monkeypatch):
     configured(monkeypatch)
     from core import turnstile
