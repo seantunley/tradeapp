@@ -351,8 +351,9 @@ The ownership order record (`reports.kredo_cartrust`) now carries `sections`, wh
 | Supplier call | What stops a second payment |
 | --- | --- |
 | Ownership order (car page and VIN Reports) | Our `client_guid` is stored before the call. `never_accepted` ([cartrust.py](../../backend/routes/cartrust.py)) releases an order only when it provably never left (`KredoAPIError.not_sent`: the sign-in or the connection failed) or was refused with a 4xx. Any other failure keeps it for staff |
-| Factory options and service history | The order row is the claim. An answer that couldn't be stored is kept on it and delivered by the next request. A row still processing after 10 minutes is taken over with a conditional update |
-| Accident and claims | The claim per car, the stored answer, and `seen` on a refresh |
+| Factory options and service history, on a car | The order row is the claim. An answer that couldn't be stored is kept on it and delivered by the next request. A row still processing after 10 minutes is taken over with a conditional update |
+| Accident and claims, on a car | The claim per car, the stored answer, and `seen` on a refresh. An answer that couldn't be stored is kept on the car's order, with its VIN, and used by the next request |
+| Any VIN Reports order except ownership | The `request_id` of one press. An answer that couldn't be stored is kept on the order and delivered by that dealer's next order for the same VIN and report. A row still pending after 10 minutes is taken over with a conditional update |
 | TransUnion values | The year is asked for and never guessed. `sure_year` in [vin_match.py](../../backend/core/vin_match.py) accepts a year from the VIN only when it can mean one |
 | Any of them, for a car that was edited | A replaced version orders nothing (`refuse_replaced`), and an edit waits while an answer is on its way (`refuse_while_fetching`). Both read under the car's row lock |
 

@@ -14,6 +14,6 @@ docs/architecture/integrations-architecture.md	| 2026-12-23 | {version} | What s
 docs/architecture/notifications-architecture.md	| 2026-12-23 | {version} | One alert per car, whatever the version (#1499). |
 docs/architecture/operations-control-centre.md	| 2026-12-23 | {version} | Unconfirmed orders and unmatched reports in Ownership History (#1499). |
 docs/architecture/performance-architecture.md	| 2026-12-23 | {version} | The cost of the report order fixes (#1499). |
-docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | Reports move with an edited car; interrupted orders are offered again (#1499). |
+docs/architecture/reporting-architecture.md	| 2026-12-23 | {version} | Reports move with an edited car; interrupted orders are offered again, and an answer that couldn't be saved is kept for the next order (#1499). |
 docs/architecture/workflow-architecture.md	| 2026-12-23 | {version} | Editing a car that has reports; the year in TransUnion lookups (#1499). |
 docs/architecture/billing.md	| 2026-12-23 | #1499 | One charge for an order that was repeated, interrupted or moved with an edited car. |

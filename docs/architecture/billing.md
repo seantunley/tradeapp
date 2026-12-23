@@ -338,9 +338,9 @@ Reusing a report the Trust Report already includes charges nothing. The Trust Re
 ## One charge for an order that was repeated, interrupted or moved (#1499, in review)
 
 - **An edited car.** While the VIN is unchanged, the bought reports and their orders move to the new version ([report_carry.py](../../backend/core/report_carry.py)). `report_car_id` keeps the ID of the version they were first bought on. `charge_id` uses it in the `trust:`, `finance:` and `tyres:` keys, so an edit never charges them again. With another VIN nothing moves, and the new version's reports are new purchases.
-- **An interrupted order.** A factory options or service history order that was cut off keeps its order ID when the next request takes it over, so its `report:<order id>` key can be charged once. An answer that was paid for and couldn't be stored is kept uncharged, and is charged when it is delivered.
+- **An interrupted order.** A factory options or service history order on a car, or any VIN Reports order except ownership, that was cut off keeps its order ID when the next request takes it over, so its `report:<order id>` key can be charged once. An answer that was paid for and couldn't be stored is kept uncharged, and is charged when it is delivered.
 - **An ownership order without an answer** is charged when its report arrives, under our own reference, and never if none comes. A report that staff attach to its order takes the same path. A dealer who orders again after 24 hours is charged for the report that is delivered. TradeAPP may then have paid the supplier twice.
-- **Accident and claims.** A repeated order returns the stored answer, with no supplier call and no charge. Only a refresh that names the answer it replaces is a new purchase.
+- **Accident and claims.** A repeated order returns the stored answer, with no supplier call and no charge. Only a refresh that names the answer it replaces is a new purchase. An answer that couldn't be stored on the car is kept uncharged on the car's order, and is charged under that order's ID when the next request delivers it. A refresh's key ends in the time the supplier answered, so delivering it later can't charge it twice.
 
 ## Revision history
 

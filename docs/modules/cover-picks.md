@@ -195,7 +195,7 @@ The detail and lightweight status routes apply existing cover access checks befo
 
 A car the dealership edits is matched with every saved search again, because its corrected details may be what another dealer is looking for. A dealer who was alerted about the car before, or gave a cover on an earlier version, isn't alerted again. The alert they have opens the current version. Details: [notifications](../architecture/notifications-architecture.md#alert-centre-built-449).
 
-The reports shown with a car leave out an order that was cut off and never delivered (`report_catalog.shown_orders`).
+The reports shown with a car leave out an order that was cut off, and one whose answer came but couldn't be saved (`report_catalog.shown_orders`).
 
 ## Revision history
 

@@ -745,7 +745,7 @@ The saved barcode text is held to the same rule (#1493, in review). When the tex
 
 ## Editing a car that has reports (#1499, in review)
 
-- **Same VIN.** The bought reports, an ownership report still on its way and the Trust Report's picks move to the new version. Nothing is ordered or charged again.
+- **Same VIN.** The bought reports, an ownership report still on its way and the Trust Report's picks move to the new version. So does an answer that was paid for but couldn't be saved. Nothing is ordered or charged again.
 - **Another VIN.** The reports are about the old VIN, so they stay with the old version. After saving, the dealer reads which ones didn't move.
 - **While a report is being fetched**, which takes seconds and at most a few minutes, the edit is refused and nothing is lost. The dealer saves again a little later.
 - **A replaced version** can't order reports.

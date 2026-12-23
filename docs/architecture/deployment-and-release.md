@@ -647,7 +647,7 @@ No table, index, setting or secret is added, so there is no owner job. New field
 
 After the release, open Operations, Ownership History once. Reports that matched no order before this change are listed there without a file, because none was kept then. Dismiss each one, or ask the supplier to send it again.
 
-If the API is rolled back, an ownership order that was marked not confirmed stays as it is. The older code shows it as on its way.
+If the API is rolled back, an ownership order that was marked not confirmed stays as it is. The older code shows it as on its way. It also doesn't use an answer kept on an order that couldn't be saved. A VIN report or an accident lookup would then be paid for again, and a car's factory options or service history order in that state can't be placed again until the API is updated.
 
 ## Revision history
 

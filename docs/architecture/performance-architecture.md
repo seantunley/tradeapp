@@ -237,6 +237,8 @@ A [local integration run](../../backend/tests_docstore/test_vehicle_page.py) on 
 
 - **Paid calls.** Fewer: a repeated accident lookup, an interrupted order, an edited car, and two people asking for the same analysis no longer pay again.
 - **An order** takes one more read of one field, under the car's row lock (`refuse_replaced`). The supplier's answer takes seconds, so the wait doesn't change for the dealer.
+- **A VIN Reports order and an accident lookup** each take one more small read, for an answer that is waiting on an earlier order.
+- **A covering dealer's page** still reads the car in one statement. Unfinished orders are left out of the rows it returns. The filter inside the statement would have turned one read into several.
 - **An edit** takes one more read of the car's report fields and a few small claim reads, inside a write that already locks the car. It also queues one saved-search scan for the worker.
 - **Long model ranges.** A version sold for more than 15 years now takes one market search, or two when the car's own year has no exact advert. It counts against the same budgets.
 - **Lists, polls and the car page** read no new column. The ownership status read carries one more short field.

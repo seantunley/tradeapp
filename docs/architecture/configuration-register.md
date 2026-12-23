@@ -532,7 +532,7 @@ No new setting, secret or switch. These limits are constants in the code:
 | --- | --- | --- |
 | `REORDER_AFTER` | 24 hours: an accepted ownership order without its report can be placed again | [cartrust_ownership.py](../../backend/services/cartrust_ownership.py) |
 | `CALL_OVER` | 5 minutes for an ownership order: its call to the supplier has ended by then | the same file |
-| `CALL_OVER` | 10 minutes for a factory options or service history order: the next request takes it over | [report_catalog.py](../../backend/core/report_catalog.py) |
+| `CALL_OVER` | 10 minutes for a factory options or service history order, and for any VIN Reports order except ownership: the next request takes it over | [report_catalog.py](../../backend/core/report_catalog.py) |
 | `MAX_YEARS` | 15 production years in one live listings search | [live_listings.py](../../backend/services/live_listings.py) |
 
 The Porsche VIN decode takes the model year from the years its model was built. A 997 or 987 with year code B or C is a 2011 or 2012 car.
