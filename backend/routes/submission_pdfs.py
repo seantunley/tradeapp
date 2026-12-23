@@ -29,6 +29,7 @@ from core.db import db
 from core.cover_certificates import certificate_for
 from core.deals import compute_bucket
 from core.pdf_support import _compute_valuation_pdf_etag
+from core.report_catalog import shown_orders
 from core.stored_documents import fingerprint, stored_pdf
 from core.tenancy import owns
 from services.cartrust_ownership import HISTORY_IN_PROGRESS, submission_report_arriving
@@ -118,7 +119,7 @@ async def _valuation(sub_id: str, user: dict, *, edition: str | None = None, inc
 
     async def orders():
         return await db.report_orders.find(
-            {"submission_id": sub_id}, {"_id": 0}
+            shown_orders(sub_id), {"_id": 0}
         ).sort("ordered_at", 1).to_list(50)
 
     async def offers():
@@ -177,7 +178,7 @@ async def _cover_valuation(sub_id: str, user: dict) -> tuple:
     expired = False  # certificate_for refuses archived/concluded cars; no expired snapshot edition.
     raw = await current_ai_results(raw)
     media, load = await photo_store.cover_pdf_inputs(raw)
-    orders = await db.report_orders.find({"submission_id": sub_id}, cover_view.COVER_ORDER_FIELDS) \
+    orders = await db.report_orders.find(shown_orders(sub_id), cover_view.COVER_ORDER_FIELDS) \
         .sort("ordered_at", 1).to_list(50)
     reports = cover_view.report_orders(orders, user["id"])
     # The report sections the owner bought: the covering dealers' copy prints the same ones, still free (#1479).
@@ -337,7 +338,7 @@ async def _pick_state(sub_id: str, user: dict) -> tuple:
         raise HTTPException(404, "Valuation not found")
     if not await owns(user, sub):
         raise HTTPException(403, "Not authorized")
-    orders = await db.report_orders.find({"submission_id": sub_id}, {"_id": 0, "type": 1, "status": 1}).to_list(50)
+    orders = await db.report_orders.find(shown_orders(sub_id), {"_id": 0, "type": 1, "status": 1}).to_list(50)
     job = await db.report_ai_jobs.find_one({"id": trust_sections.TYRES_JOB.format(sub_id)}, {"_id": 0, "status": 1})
     status = (job or {}).get("status")
     if status != "pending":  # being made: arriving, whatever is stored

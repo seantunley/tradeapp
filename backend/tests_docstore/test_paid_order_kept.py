@@ -470,3 +470,64 @@ def test_accident_history_is_paid_for_once_and_only_ever_for_the_cars_own_vin(mo
     assert sorted(r.status_code for r in renewed) == [200, 409] and repeat["source"] == "cache"
     assert calls == [VIN, VIN], calls  # the order, and the one refresh asked for
     assert no_vin == 400 and rows == [{"vin": VIN, "submission_id": "h1"}]
+
+
+def test_a_factory_options_order_that_was_interrupted_can_be_finished(monkeypatch):
+    """M4 (#1499): an order cut off mid-call, or whose answer couldn't be saved, stayed "processing" and refused every
+    later order. The answer already paid for is used; only an order that was cut off is sent again; charged once."""
+    from billing import capture
+    from services import outvin_client
+    calls, charged = [], []
+
+    async def fetch(vin):
+        calls.append(vin)
+        return {"status": "ok", "make": "VW", "options": [{"code": "A1", "description": "Tow bar"}]}
+
+    async def record(key, *args, **kw):
+        charged.append(key)
+        return True
+    monkeypatch.setattr(outvin_client, "configured", lambda: True)
+    monkeypatch.setattr(outvin_client, "fetch_outvin_spec", fetch)
+
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        await _car(db, "f1")
+        await _car(db, "f2")
+        order = lambda sub: api.post(f"/api/submissions/{sub}/reports", headers=a, json={"type": "outvin_spec"})  # noqa: E731
+        shown = lambda sub: api.get(f"/api/submissions/{sub}/reports", headers=a)  # noqa: E731
+        coll = db.report_orders
+        real = coll.update_one
+
+        async def refuse(q, u, *args, **kw):
+            if (u.get("$set") or {}).get("status") == "delivered":
+                raise ConnectionError("database hiccup")
+            return await real(q, u, *args, **kw)
+        monkeypatch.setattr(coll, "update_one", refuse)
+        failed = await order("f1")
+        monkeypatch.setattr(coll, "update_one", real)
+        assert failed.status_code == 503 and "order it again" in failed.text and "hiccup" not in failed.text
+        car = await db.submissions.find_one({"id": "f1"}, {"_id": 0})
+        assert "outvin_spec" not in car  # not delivered, so not shown for nothing either
+        assert (await shown("f1")).json()["reports"] == []
+        states = {s["code"]: s["state"] for s in (await api.get("/api/submissions/f1/trust-report/sections", headers=a)).json()["sections"]}
+        assert states["spec"] == "available"
+        monkeypatch.setattr(capture, "report", record)
+        again = await order("f1")
+        assert again.status_code == 200 and calls == [VIN], (again.text, calls)
+        assert (await order("f1")).status_code == 409
+        assert (await db.submissions.find_one({"id": "f1"}))["outvin_spec"]["options"][0]["code"] == "A1"
+        rows = await db.report_orders.find({"submission_id": "f1"}, {"_id": 0}).to_list(None)
+        assert len(rows) == 1 and rows[0]["status"] == "delivered" and "answer" not in rows[0]
+
+        # Cut off mid-call: refused while the call may still be running, taken over by one request afterwards.
+        row = {"id": "o-cut", "submission_id": "f2", "type": "outvin_spec", "status": "processing", "ordered_at": _ago(minutes=2)}
+        await db.report_orders.insert_one(row)
+        assert (await order("f2")).status_code == 409 and len((await shown("f2")).json()["reports"]) == 1
+        await db.report_orders.update_one({"id": "o-cut"}, {"$set": {"ordered_at": _ago(minutes=11)}})
+        assert (await shown("f2")).json()["reports"] == []
+        import asyncio
+        two = await asyncio.gather(order("f2"), order("f2"))
+        assert sorted(r.status_code for r in two) == [200, 409] and calls == [VIN, VIN]
+        assert charged == ["outvin_spec", "outvin_spec"]
+        assert [o["status"] for o in (await shown("f2")).json()["reports"]] == ["delivered"]
+    run(monkeypatch, scenario)

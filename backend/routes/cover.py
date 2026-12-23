@@ -51,6 +51,7 @@ from core.cover_certificates import eligible_cover
 from core.car_fields import DEAL, TITLE, car_fields
 from core.deals import deal_open, open_for_cover
 from core.list_thumbnails import reuse_thumbnails
+from core.report_catalog import shown_orders
 from core import business_events, cover_activity, cover_browse, cover_pages, cover_picks, cover_view, live_changes
 import docstore
 from docstore.query import NUL_ROWS, string_key
@@ -1124,7 +1125,7 @@ async def get_cover_submission(sub_id: str, current: dict = Depends(require_pric
     else:
         manifests = None
         reports = await db.report_orders.find(
-            {"submission_id": sub_id}, {**cover_view.COVER_ORDER_FIELDS, "submission_id": 1}
+            shown_orders(sub_id), {**cover_view.COVER_ORDER_FIELDS, "submission_id": 1}
         ).to_list(50)
         has_report = sub_id in await submissions_with_trust_report([sub_id])
     # The store also matches an array containing the key. Only an exact scalar

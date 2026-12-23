@@ -24,6 +24,7 @@ from fastapi import HTTPException
 import docstore
 from core import trust_sections
 from core.db import db
+from core.report_catalog import call_cutoff
 from core.vin import typed_vin, vin_unknown
 
 # The stored reports. Not the market estimate or the advert text: both are made for one version's own details.
@@ -31,7 +32,6 @@ FIELDS = ("reports", "outvin_spec", "bimmer_spec", "mb_spec", "landrover_osh", "
           "tyre_estimate", "tyre_estimate_at", "vehicle_insights", "vehicle_insights_at")
 TABLES = ("report_orders", "report_ai_jobs", "ai_result_claims")  # what this touches beside the car: opened first
 CLAIMS = ("trust_report_order", "kredo_vin_history", "tyre_estimate", "vehicle_insights")  # submission_ai._one_at_a_time
-CALL_OVER = timedelta(minutes=10)  # longer than any report's call: an order still "processing" after it was cut off
 BEING_FETCHED = "A report for this vehicle is being fetched just now. Please save again in a few minutes."
 REPLACED = "This vehicle was edited and saved as a new version. Open the new version to order its reports."
 
@@ -71,7 +71,7 @@ async def refuse_while_fetching(sub_id: str) -> None:
     busy = busy or await db.ai_result_claims.find_one(
         {"id": {"$in": [f"{sub_id}:{k}" for k in CLAIMS]}, "until": {"$gt": time.time()}}, {"_id": 0, "id": 1})
     busy = busy or await db.report_orders.find_one(
-        {"submission_id": sub_id, "status": "processing", "ordered_at": {"$gt": (now - CALL_OVER).isoformat()}},
+        {"submission_id": sub_id, "status": "processing", "ordered_at": {"$gt": call_cutoff()}},
         {"_id": 0, "id": 1})
     busy = busy or await db.report_ai_jobs.find_one(
         {"id": trust_sections.TYRES_JOB.format(sub_id), "status": "pending", "lease_until": {"$gt": now.isoformat()}},
