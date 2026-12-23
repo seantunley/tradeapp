@@ -15,6 +15,7 @@ import docstore
 from core import notify_outbox, outside_sales as sales, tenancy
 from core.auth import get_current_user
 from core.db import db
+from core.read_pair import read_pair
 from routes.outside_dealers import Contact, contact_details, contact_view, failed_jobs, progress, store_contact
 
 router = APIRouter()
@@ -54,12 +55,11 @@ async def _car(sub_id, owner):
 @router.get("/submissions/{sub_id}/external-covers")
 async def external_covers(sub_id: str, current: dict = Depends(get_current_user)):
     owner = sales.tenant(current)
-    sub = await _car(sub_id, owner)
-    rows = await db.outside_sales.find(
+    sub, rows = await read_pair(db, lambda: _car(sub_id, owner), lambda: db.outside_sales.find(
         {"submission_id": sub_id, "tenant": owner, "kind": "cover", "active": True},
         {k: 1 for k in ("id", "kind", "amount", "state", "expires", "delivery", "request_id", "opened_at", "verified_at",
                         "reason", "revision", "binding", "contact_id", "contact_version", "buyer_enc", "created_at", "answered")},
-    ).to_list(None)
+    ).to_list(None))
     failed = await failed_jobs(rows)
     # The directory entry as it is now. A cover belongs to the entry it was given under: once that is edited or archived
     # the dealer can't be picked with its amount, nor count as confirmed, until the manager takes the new details.
