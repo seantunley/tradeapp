@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 
 from billing import clients, credits, config, install, invoice_docs, notices
-from routes import dealer_groups, governance as governance_routes
+from routes import admin_dealers, dealer_groups, governance as governance_routes
 from test_api_core import auth, pytestmark, run  # noqa: F401
 from test_billing_core import FakeLago, _on, _pass, _seed_prices, bill, charges
 from test_billing_payments import fresh, open_invoice, outbox  # noqa: F401  fresh: autouse
@@ -25,6 +25,7 @@ def with_groups(monkeypatch, scenario):
         app = FastAPI()
         assert install(app, set())
         app.include_router(dealer_groups.router, prefix="/api")
+        app.include_router(admin_dealers.router, prefix="/api")
         app.include_router(governance_routes.router)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t", headers=auth(tokens["admin"])) as api:
             async def call(method, path, body=None, want=200):
@@ -203,6 +204,35 @@ def test_a_groups_billing_address_is_on_its_invoices_also_the_final_one(monkeypa
     assert out["lago"] == ADDRESS and out["lago after"] == new
     assert out["issued"] == f"%PDF- to {ADDRESS}".encode() and out["final"] == f"%PDF- to {new}".encode()
     assert [d["address"] for d in drawn] == [ADDRESS, new]  # drawn once each
+
+
+def test_an_emptied_billing_detail_is_emptied_at_lago_too(monkeypatch):
+    """Lago keeps the value of a field that is left out, so an emptied VAT number, email or address is sent as null."""
+    def seen(lago, payer):
+        return tuple(lago.customers[payer].get(k) for k in ("tax_identification_number", "email", "address_line1"))
+
+    async def scenario(call, db, lago):
+        await call("PATCH", f"{CLIENTS}/dlr-DA", {"billing_email": "pay@a.example", "vat_no": "4123456789"})
+        await call("POST", f"{CLIENTS}/dlr-DA/start")
+        await call("POST", f"{CLIENTS}/dlr-DB/start")
+        await db.dealerships.update_one({"id": "DA"}, {"$set": {"accounts_contact": {"name": "Ann"}}})
+        await _pass(lago)
+        out = {"set": (seen(lago, "dlr-DA"), seen(lago, "dlr-DB"))}
+        # On the client itself (Billing, Clients), and on the dealership's own record (Accounts).
+        await call("PATCH", f"{CLIENTS}/dlr-DA", {"billing_email": "", "vat_no": ""})
+        await call("PATCH", "/api/admin/dealerships/DA", {"address": ""})
+        await call("PATCH", "/api/admin/dealerships/DB", {"vat_no": ""})
+        await _pass(lago)
+        out["emptied"] = (seen(lago, "dlr-DA"), seen(lago, "dlr-DB"))
+        calls = len(lago.calls)
+        await call("PATCH", "/api/admin/dealerships/DB", {"vat_no": "", "website": "b.example"})  # nothing Lago carries changed
+        out["unchanged"] = (await client(db, "dlr-DB"))["sync_pending"], len(lago.calls) - calls
+        return out
+
+    out = with_groups(monkeypatch, scenario)
+    assert out["set"] == (("4123456789", "pay@a.example", "1 Main Rd, Cape Town"), ("4222222222", None, None))
+    assert out["emptied"] == ((None, None, None), (None, None, None))
+    assert out["unchanged"] == (False, 0)
 
 
 @pytest.mark.parametrize("mode", ["group", "dealership"])

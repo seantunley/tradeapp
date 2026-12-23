@@ -174,6 +174,13 @@ async def replaced(payer_ids: list[str]) -> dict[str, list[str]]:
     return {p: to for p, to in now.items() if to and p not in to}
 
 
+async def details_changed(payer: str) -> None:
+    """A payer's name, address, VAT number or accounts email changed on its own record: the next sync sends Lago its
+    customer again. Nothing for a payer Lago doesn't know, or while billing is off. In the caller's transaction."""
+    if config.enabled():
+        await db[COLL].update_many({"synced": payer}, {"$set": {"sync_pending": True, "updated_at": now_utc()}})
+
+
 async def payer_details(payer: str) -> dict:
     """One payer with its own name, address, VAT number and billing email, for its Lago customer and its tax invoice,
     whoever is billed through it now: a final invoice arrives after its dealership joined or left a group, who pays
@@ -197,9 +204,11 @@ async def payer_details(payer: str) -> dict:
 
 
 def _payer(pid: str, name: str, address, vat, email) -> dict:
+    """Every field is always sent: Lago keeps the old value of one that is left out, and null empties it (#1499)."""
+    email = str(email or "").strip()
     return {"id": pid, "customer": {
         "external_id": pid, "name": str(name)[:200], "legal_name": str(name)[:200], "currency": config.CURRENCY,
         "country": "ZA", "timezone": config.TIMEZONE, "net_payment_term": config.NET_PAYMENT_TERM_DAYS,
-        **({"address_line1": str(address)[:500]} if address else {}),  # Lago's own limit; five full lines are 418
-        **({"tax_identification_number": str(vat)[:50]} if vat else {}),
-        **({"email": str(email).strip()} if email and EMAIL.match(str(email).strip()) else {})}}
+        "address_line1": str(address)[:500] if address else None,  # Lago's own limit; five full lines are 418
+        "tax_identification_number": str(vat)[:50] if vat else None,
+        "email": email if EMAIL.match(email) else None}}
