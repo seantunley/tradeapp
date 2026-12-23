@@ -1,0 +1,2 @@
+docs/architecture/frontend-architecture.md	| 2026-12-23 | {version} | Six-step Get cover wizard, Home tile counts, the My Covers tile and the phone price card. Only those passages were checked. |
+docs/architecture/api-architecture.md	| 2026-12-23 | {version} | Added `open`, `listed` and `platform` to the Home totals. Only that section was checked. |
