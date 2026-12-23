@@ -3,7 +3,17 @@ import { useCallback, useState } from "react";
 import { apiFetch } from "@/src/api";
 import { useLoadOnOpen } from "@/src/hooks/useLoadOnOpen";
 
-export type Item = { code: string; name: string; enabled: boolean; price_cents: number };
+/** `credit_price`: whole credits that pay for the item instead of rands, 0 for never (#1479). */
+export type Item = { code: string; name: string; enabled: boolean; price_cents: number; credit_price: number };
+/** Prepaid credits (#1479): the bundles managers may buy, each payer's balance, and invoices asked for but not yet issued. */
+export type CreditBundle = { id?: string; name: string; credits: number; price_cents: number; enabled: boolean };
+export type CreditRequest = {
+  id: string; payer: string; name: string; credits: number; price_cents: number; at: string;
+  state: "requested" | "issuing" | "refused"; error?: string | null;
+};
+export type AdminCredits = {
+  bundles: CreditBundle[]; balances: { payer: string; balance: number; updated_at?: string | null }[]; requests: CreditRequest[];
+};
 export type Items = {
   subscription_cents: number; items: Item[]; currency?: string; vat_percent?: number;
   lago_synced_at?: string | null; lago_pending?: boolean;

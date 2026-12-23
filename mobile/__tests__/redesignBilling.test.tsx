@@ -114,7 +114,52 @@ describe("billing in Profile", () => {
     expect(screen.getByText("VAT (15%)")).toBeTruthy();
     expect(screen.getByText("R 150.00")).toBeTruthy();
     expect(screen.queryByText(/download/i)).toBeNull(); // no invoice PDF yet, so no button
-    expect(mockApiFetch.mock.calls.map((c) => c[0])).toEqual(["/api/billing/account", "/api/billing/invoices", "/api/billing/invoices/i1"]);
+    expect(mockApiFetch.mock.calls.map((c) => c[0]).sort()).toEqual(
+      ["/api/billing/account", "/api/billing/credits", "/api/billing/invoices", "/api/billing/invoices/i1"]);
+    expect(screen.queryByTestId("billing-credits")).toBeNull(); // credits not answered yet: nothing shown
+  });
+
+  it("shows the credit balance, asks for a bundle's invoice after a confirm, and lists credit invoices and movements (#1479)", async () => {
+    mockUser = { ...dealer, is_manager: true };
+    await render(<ProfileRedesign />);
+    await answer("/api/billing/account", { on_hold: false, message: null, how_to_pay: null, outstanding: [] });
+    await answer("/api/billing/invoices", { invoices: [{ ...invoice, id: "c1", number: "TRA-0002", credits: 10, paid_cents: 0 }] });
+    await answer("/api/billing/credits", {
+      available: true, balance: 3, requests: [],
+      bundles: [{ id: "b1", name: "Starter", credits: 10, price_cents: 45000 }],
+      history: [{ kind: "use", delta: -2, balance: 3, at: "2026-12-22T10:00:00Z", name: "Spec data report" },
+        { kind: "purchase", delta: 5, balance: 5, at: "2026-12-20T10:00:00Z" }],
+    });
+    expect(screen.getByText("3 credits")).toBeTruthy();
+    expect(screen.getByText("Starter · 10 credits")).toBeTruthy();
+    expect(screen.getByText("R 450.00 excl. VAT")).toBeTruthy();
+    expect(screen.getByText("Invoice TRA-0002 · 10 credits")).toBeTruthy();
+    expect(screen.getByText("Spec data report · 22 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("−2")).toBeTruthy();
+    expect(screen.getByText("Bought · 20 Dec 2026")).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByTestId("credits-request-b1")); });
+    expect(mockApiFetch.mock.calls.filter((c) => c[0] === "/api/billing/credits/requests")).toEqual([]); // not before the confirm
+    await act(async () => { fireEvent.press(screen.getByTestId("credits-confirm-b1")); });
+    const asked = mockApiFetch.mock.calls.find((c) => c[0] === "/api/billing/credits/requests")!;
+    expect(asked[1]).toEqual({ method: "POST", body: JSON.stringify({ bundle_id: "b1" }) });
+    await answer("/api/billing/credits/requests", { request: { id: "cr-1", state: "requested" } });
+    await answer("/api/billing/credits", {
+      available: true, balance: 3, bundles: [{ id: "b1", name: "Starter", credits: 10, price_cents: 45000 }], history: [],
+      requests: [{ id: "cr-1", name: "Starter", credits: 10, price_cents: 45000, at: "2026-12-23T10:00:00Z", state: "requested" }],
+    });
+    expect(screen.getByText("Invoice being prepared")).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByTestId("credits-invoice-c1")); });
+    expect(screen.getByText("Invoice TRA-0002")).toBeTruthy(); // the same invoice sheet, with Download once its PDF is stored
+  });
+
+  it("shows no credits section when the server offers none", async () => {
+    mockUser = { ...dealer, is_manager: true };
+    await render(<ProfileRedesign />);
+    await answer("/api/billing/account", { on_hold: false, message: null, how_to_pay: null, outstanding: [] });
+    await answer("/api/billing/invoices", { invoices: [] });
+    await answer("/api/billing/credits", { available: false, balance: 0, bundles: [], history: [], requests: [] });
+    expect(screen.queryByTestId("billing-credits")).toBeNull();
+    expect(screen.getByTestId("billing-invoices")).toBeTruthy();
   });
 
   it("offers the tax invoice for download once its PDF is stored", async () => {
