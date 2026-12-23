@@ -33,7 +33,7 @@ function useHarness({ id, cover = false }: { id: string; cover?: boolean }) {
     setKredoLoading: noop, setCoverOffers: noop, setCoverOffersOpen: noop, setPriceHistoryOpen: noop, setCoverMeta: noop,
     cartrust, setCartrust,
   } as any);
-  return { sub, cartrust, arriving: data.cartrustArriving, order: data.orderCartrust, loadSub: data.loadSub, loadError: data.loadError };
+  return { sub, cartrust, covers: data.openCoverCount, coversLoadedAt: data.coversLoadedAt, arriving: data.cartrustArriving, order: data.orderCartrust, loadSub: data.loadSub, loadError: data.loadError };
 }
 
 const calls = (path: string) => mockCalls.filter((c) => c.path === path);
@@ -87,6 +87,36 @@ describe("ownership on the vehicle page", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("covers on the vehicle page (#1444)", () => {
+  const car = (id: string) => last(`/api/submissions/${id}?light=1&recon_links=1&gallery=1`);
+  const covers = (id: string) => mockCalls.filter((c) => c.path.startsWith(`/api/submissions/${id}/covers`));
+
+  it("are asked for with the car, once, whichever answers first", async () => {
+    const hook = await renderHook(useHarness, { initialProps: { id: "A" } });
+    expect(covers("A")).toHaveLength(1); // before the car has answered
+    await answer(covers("A")[0], { covers: [], counts: { open: 2, all: 2 } });
+    await answer(car("A"), record("A"));
+    expect(hook.result.current.covers).toBe(2);
+    expect(covers("A")).toHaveLength(1);
+  });
+
+  it("never show on another car, or on one that is refused, and a retry asks again", async () => {
+    const hook = await renderHook(useHarness, { initialProps: { id: "A" } });
+    const old = covers("A")[0];
+    await hook.rerender({ id: "B" });
+    expect(old.signal?.aborted).toBe(true);
+    await answer(old, { covers: [], counts: { open: 9 } });
+    expect(hook.result.current.covers).toBeUndefined();
+    await answer(covers("B")[0], { covers: [], counts: { open: 3 } });
+    await refuse(car("B"), 403);
+    expect(hook.result.current.sub).toBeNull();
+    expect(hook.result.current.coversLoadedAt).toBeUndefined();
+    expect(covers("B")).toHaveLength(1);
+    await act(async () => { void hook.result.current.loadSub(); });
+    expect(covers("B")).toHaveLength(2);
   });
 });
 

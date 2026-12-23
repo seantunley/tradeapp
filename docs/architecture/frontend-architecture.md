@@ -1146,6 +1146,8 @@ Under All dealerships the vehicle passes its own dealership to the buyer status 
 
 Covers received on the vehicle page, desktop and phone, lists external covers among the others, marked External with their status (#1478). useVehicleScreen adds them to that page's count, and a confirmed one to its highest cover. On desktop, Cover history moved from the heading to the panel's foot to make room for Add external cover. [useExternalCovers](../../mobile/src/redesign/vehicle/useExternalCovers.ts) reads them once after the car's covers load, for managers only, and again after a change or a live signal. It never polls. The add and edit sheet reuses the buyer fields of ExternalDealers.tsx, and Deal Done's buyer list offers the same covers.
 
+The covers received are asked for together with the car, from the address, not after it (#1444, [useVehicleData](../../mobile/src/features/vehicle/hooks/useVehicleData.ts)). They belong to that car, user and acting dealership: a change of any of them cancels the read and drops its answer. When the car's own read fails, the covers go with it, and a retry asks for both. Photos, reports and external covers still wait for the car, so a link to a car that is gone costs two refused reads and no more.
+
 See the [outside sales reference](../modules/outside-sales.md) for the state transitions, controls and test evidence.
 
 

@@ -247,7 +247,9 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   }, [sub?.id, pollCartrust, loadCartrustStatus, wakeAt, cartrustLoading]);
   // Load Cover Offers received on this submission — backend gates the
   // response so pricing agents / other dealers get [] here.
-  const coverSubId = sub?.id;
+  // They are asked for with the car, not after it. Once the car's own read has failed there is no car to ask about,
+  // so what came back goes, and a retry asks for both again.
+  const coverSubId = expired || loadError ? sub?.id : id;
   const coverFlight = useRef<AbortController | null>(null);
   const coverScope = `${view}|${coverSubId ?? ""}`;
   const activityScope = useRef<string | null>(null);
@@ -302,13 +304,14 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
   }, [loadCoverOffers, scope, desktop]);
   // Cover mode already loaded the vehicle. Only refresh this dealer's controls.
   const metaFlight = useRef<AbortController | null>(null);
+  const loadedId = sub?.id;
   const loadCoverMeta = useCallback(async () => {
-    if (!coverSubId || !isCoverMode) return;
+    if (!loadedId || !isCoverMode) return;
     metaFlight.current?.abort();
     const request = new AbortController();
     metaFlight.current = request;
     try {
-      const r = await apiFetch(`/api/cover/submissions/${coverSubId}?meta=1`, { signal: request.signal });
+      const r = await apiFetch(`/api/cover/submissions/${loadedId}?meta=1`, { signal: request.signal });
       if (request.signal.aborted) return;
       setCoverMeta({
         cover_revision: r?.cover_revision,
@@ -316,7 +319,7 @@ export function useVehicleData(prev: ReturnType<typeof useVehicleCore> & ReturnT
         can_place: r?.can_place_cover !== false, // #454
       });
     } catch { /* silent-ok: a 403 for someone who is not a pricing agent is expected; the bottom bar stays hidden */ }
-  }, [coverSubId, isCoverMode, setCoverMeta]);
+  }, [loadedId, isCoverMode, setCoverMeta]);
   useEffect(() => {
     loadCoverMeta();
     return () => metaFlight.current?.abort();
