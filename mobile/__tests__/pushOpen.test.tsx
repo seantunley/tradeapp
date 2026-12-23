@@ -290,10 +290,10 @@ describe("opening a tapped notification", () => {
       for (const [, value] of code.matchAll(/"action_url":\s*(.+)/g)) {
         const text = /^f?"([^"]*)"(\s*\+)?/.exec(value);
         if (text) sent.push(filled(text[1], !!text[2]));
-        // Set further up as `path`: every address in that file. `data.get` passes on a stored one, checked where it was
-        // made; `1` is a field read from the database.
-        else if (/^path\b/.test(value)) for (const [, p, plus] of code.matchAll(/"(\/[^"]*)"(\s*\+)?/g)) sent.push(filled(p, !!plus));
-        else if (!/^(data\.get\(|1\b)/.test(value)) unread.push(`${path.basename(file)}: ${value}`);
+        // Set further up as `path` or `link`: every address in that file. `data.get`, `action_url` and a query on it
+        // (`{"$ne": ...}`) pass on one that is checked where it was made; `1` is a field read from the database.
+        else if (/^(path|link)\b/.test(value)) for (const [, p, plus] of code.matchAll(/"(\/[^"]*)"(\s*\+)?/g)) sent.push(filled(p, !!plus));
+        else if (!/^(data\.get\(|action_url\b|\{"\$ne"|1\b)/.test(value)) unread.push(`${path.basename(file)}: ${value}`);
       }
     }
     expect(unread).toEqual([]); // written another way: teach this test to read it
