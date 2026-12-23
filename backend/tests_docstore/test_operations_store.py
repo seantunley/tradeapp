@@ -373,6 +373,47 @@ def test_capacity_against_the_expected_number_of_servers(monkeypatch):
     assert short["severity"] == "P1" and short["message"] == "1 of 3 expected servers are reporting" and whole
 
 
+def test_alerts_with_nowhere_to_go_are_not_kept_for_ever_or_sent_as_new_later(monkeypatch):
+    """L48: without a webhook (it is optional) every opened and resolved event was kept, and the first run with one
+    sent the whole history. With a webhook set, an undelivered event is still never dropped."""
+    import asyncpg
+    from core import operations_store as ops
+    kinds = ("old", "recent", "sent", "dead")
+
+    async def run():
+        dsn = await _fresh_database()
+        monkeypatch.setenv("OPS_DATABASE_URL", dsn)
+        for name in ("OPS_ALERT_WEBHOOK_URL", "OPS_ALERT_WEBHOOK_TOKEN", "OPS_EXPECTED_INSTANCES"):
+            monkeypatch.delenv(name, raising=False)
+        conn = await asyncpg.connect(dsn)
+        store = ops.OperationsStore()
+        out = {}
+        try:
+            await store.publish(_snap(ops, [("P2", "api")]))
+            incident = await conn.fetchval("SELECT id FROM ops.incidents")
+
+            async def left(configured):
+                await conn.execute("DELETE FROM ops.alert_events")
+                for kind, days in (("old", 3), ("recent", 1), ("sent", 3), ("dead", 3)):
+                    await conn.execute("""INSERT INTO ops.alert_events(incident_id,kind,severity,service,instance,message,created_at,sent_at,dead_at)
+                        VALUES($1,'opened','P2','api','i',$2,now()-$3*interval '1 day',CASE WHEN $2='sent' THEN now() END,
+                               CASE WHEN $2='dead' THEN now() END)""", incident, kind, days)
+                if configured:
+                    monkeypatch.setenv("OPS_ALERT_WEBHOOK_URL", "https://hooks.example/x")
+                    monkeypatch.setenv("OPS_ALERT_WEBHOOK_TOKEN", "test-only")
+                store.pruned_at = float("-inf")  # retention runs with the next report
+                await store.publish(_snap(ops, [("P2", "api")]))
+                return {r["message"] for r in await conn.fetch("SELECT message FROM ops.alert_events") if r["message"] in kinds}
+            out["unset"], out["set"] = await left(False), await left(True)
+            return out
+        finally:
+            await store.close()
+            await conn.close()
+
+    out = asyncio.run(run())
+    assert out["unset"] == {"recent", "sent", "dead"} and out["set"] == set(kinds)
+
+
 def test_history_is_exact_merged_and_marks_partial_buckets(monkeypatch):
     """Two servers' complete minutes: counts add up exactly, p95 is the percentile of the merged requests (not an
     average of minutes), a server that reported half a bucket shows coverage 0.5, and rows in the old format
