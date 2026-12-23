@@ -4,13 +4,13 @@
  * its lists scroll inside their own bordered block. PageControls can scroll independently on short windows.
  */
 import React from "react";
-import { FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
+import { FlatList, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { heading, TYPE } from "./fonts";
 import { Wordmark, WORDMARK_FULL_ASPECT } from "@/src/components/brand/Wordmark";
 import { HeaderActions } from "./TopBar";
-import { endScroll, ScrollRegion } from "./ScrollRegion";
+import { Scroller, ScrollRegion } from "./ScrollRegion";
 import { C, LAYOUT, railWidth, useDesk } from "./tokens";
 
 type PageProps = {
@@ -31,10 +31,10 @@ export function Page({ children, fit, head = true, style, testID, onEnd }: PageP
   if (desk) return <ScrollRegion testID={testID} style={s.fill} contentContainerStyle={[s.desk, { paddingBottom: 48 }, style]}>{children}</ScrollRegion>;
   return (
     <SafeAreaView edges={["top"]} style={s.phoneFrame}>
-      <ScrollView testID={testID} {...endScroll(onEnd)} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
+      <Scroller testID={testID} onEnd={onEnd} style={s.fill} contentContainerStyle={{ paddingBottom: 28 }}>
         {head ? <PhoneHead /> : null}
         <View style={[s.phone, style]}>{children}</View>
-      </ScrollView>
+      </Scroller>
     </SafeAreaView>
   );
 }
