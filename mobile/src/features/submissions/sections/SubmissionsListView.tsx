@@ -7,15 +7,12 @@ import type { DashboardScreenVM } from "@/src/features/submissions/useDashboardS
 /** Grid or list toggle and the submissions list (phone and narrow web). */
 export function SubmissionsListView({ view }: { view: DashboardScreenVM }) {
   const {
-    width,
     styles,
     colors,
     visibleItems,
     canUseGrid,
     setViewModePersist,
     viewMode,
-    effectiveGridColumns,
-    setGridColumnsPersist,
     tabBarHeight,
     refreshing,
     onRefresh,
@@ -27,9 +24,8 @@ export function SubmissionsListView({ view }: { view: DashboardScreenVM }) {
           {/* View-toggle toolbar — only shown when a grid mode is
               actually usable at the current viewport (web + wide
               enough). Lets the user switch between the row list and a
-              WeBuyCars-style grid, and pick 3 or 6 columns in grid
-              mode. Preferences are persisted per browser via
-              AsyncStorage. */}
+              WeBuyCars-style grid. The choice is persisted per browser
+              via AsyncStorage. */}
           {canUseGrid ? (
             <View style={styles.viewToolbar} testID="submissions-view-toolbar">
               <View style={[styles.viewToggle, { borderColor: colors.border }]}>
@@ -81,43 +77,6 @@ export function SubmissionsListView({ view }: { view: DashboardScreenVM }) {
                 </TouchableOpacity>
               </View>
 
-              {viewMode === "grid" ? (
-                <View style={[styles.viewToggle, { borderColor: colors.border }]}>
-                  {([3, 6] as const).map((n) => {
-                    // 6-column mode needs at least 1280px of viewport to
-                    // avoid cards becoming too skinny — greyed out on
-                    // narrower windows so the intent is obvious. 1280
-                    // lets MacBook Air 13" (~1440px) use 6 cols.
-                    const disabled = n === 6 && width < 1280;
-                    const active = effectiveGridColumns === n;
-                    return (
-                      <TouchableOpacity
-                        key={n}
-                        testID={`grid-cols-${n}`}
-                        onPress={() => !disabled && setGridColumnsPersist(n)}
-                        activeOpacity={disabled ? 1 : 0.85}
-                        style={[
-                          styles.viewToggleBtn,
-                          active && { backgroundColor: colors.primary + "22" },
-                          disabled && { opacity: 0.4 },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.viewToggleText,
-                            {
-                              color: active ? colors.primary : colors.textSecondary,
-                              fontWeight: "800",
-                            },
-                          ]}
-                        >
-                          {n} cols
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ) : null}
             </View>
           ) : null}
 

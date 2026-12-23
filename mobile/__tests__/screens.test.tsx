@@ -106,3 +106,13 @@ describe.each([
     expect(await screen.findAllByText(/Corolla/)).not.toHaveLength(0);
   });
 });
+
+test("the admin's list in a narrow window offers a list or a grid, and no column count", async () => {
+  // This page shows below 1024 wide only; six columns needed 1280, so that button was always grey.
+  const { SubmissionsListView } = require("@/src/features/submissions/sections/SubmissionsListView");
+  const view = { styles: {}, colors: { primary: "#fff" }, visibleItems: [], canUseGrid: true, viewMode: "grid", tabBarHeight: 0, width: 900 };
+  await render(<SubmissionsListView view={view} />);
+  expect(screen.getByText("List")).toBeTruthy();
+  expect(screen.getByText("Grid")).toBeTruthy();
+  expect(screen.queryByText(/cols/)).toBeNull();
+});
