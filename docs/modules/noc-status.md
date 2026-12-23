@@ -81,7 +81,7 @@ No new setting or secret. `OPS_DATABASE_URL` switches on the 30-second watch of 
 - Emails name the problem and never an amount. They go only to active administrators who are not locked or on a security hold.
 - Figures such as the overdue balance appear only on the signed-in page.
 - A failed read logs the class of the error only, at most once an hour for each panel, because a database message can carry an address.
-- The API process keeps the administrators' device tokens in memory so it can ring them while the business database is down. Only Operations and Backups use them, because every administrator may see those two. A Running costs alert goes to its owner alone, through the queue. The tokens are never logged or returned.
+- The API process keeps the administrators' device tokens in memory so it can ring them while the business database is down. Only Operations and Backups use them, because every administrator may see those two. They are rung side by side, up to 20 at once and within 20 seconds in all, so one slow push service doesn't hold up the rest (#1499). A Running costs alert goes to its owner alone, through the queue. The tokens are never logged or returned.
 
 ## Performance and scale
 

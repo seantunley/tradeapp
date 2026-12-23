@@ -221,7 +221,7 @@ JWT claims are not proof of current role or membership: reload the account, home
 | Name | Purpose | Rotation/recovery |
 | --- | --- | --- |
 | JWT_SECRET / JWT_PREVIOUS_SECRETS | Signing and verification | Planned overlap until valid old tokens expire; compromised key removed without overlap |
-| FIELD_ENCRYPTION_KEY | AES-256-GCM field and object sealing | Current key first, older keys retained for decrypt; protect backup key versions |
+| FIELD_ENCRYPTION_KEY | AES-256-GCM field and object sealing; the fingerprint that ties a queued notification to its address | Current key first, older keys retained for decrypt and for notifications queued before the change (#1499); protect backup key versions |
 | MFA_ENCRYPTION_KEY | Fernet for TOTP secrets | First key writes, all read. Include pending enrolments when verifying a rotation. |
 | AI_TOKEN_ENCRYPTION_KEY | Provider-token encryption | Key ring, first encrypts; reconnect if credentials unrecoverable |
 | AUDIT_SEAL_KEY / AUDIT_SEAL_KEY_PREVIOUS | HMAC seals | Seals are never signed again, so AUDIT_SEAL_KEY_PREVIOUS is a comma-separated list of every earlier key; add to it, never remove from it (#1499). No key may mean plain digest |

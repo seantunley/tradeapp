@@ -1105,6 +1105,8 @@ When the gallery manifest contains inspection audio, the owner still receives on
 - `DELETE /api/auth/me` answers 400 for a wrong password (it was 401) and 429 after five tries in 15 minutes, counted together with Change password. The last active person of a dealership gets 409, and the others are counted under a lock (#1499).
 - `POST /api/auth/change-password` and `POST /api/auth/reset-password` store the password exactly as sent (#1499). They answer 400 when it is too short without the spaces at its ends.
 - The password step-up in `routes/mfa.py` answers 429 when the server is too busy to check. Such an attempt no longer counts towards the limit (#1499).
+- The operations routes send `step_up` inside `detail` in their 403; the other routes send it beside `detail`. The app reads both (#1499), so either one opens the passkey or code check.
+- `POST /api/client-errors` keeps a report whose text was cut through an emoji: the half character becomes the replacement character (#1499). It answered 422 and the report was lost.
 - `POST /api/auth/forgot-password` answers 429 after five requests in 15 minutes from one connection. The other answers are unchanged.
 - `GET /api/referral/lookup` is removed. A referral code is still checked when an account is made.
 - Every public valuation route answers 404 unless [the module is on](public-valuation-architecture.md).

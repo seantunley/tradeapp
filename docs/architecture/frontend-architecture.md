@@ -960,7 +960,7 @@ After an owner row is available, [Home](../../mobile/src/redesign/home/HomeRedes
 
 It is on the person page, Edit details (only when the sign-in email changes), Add person, Dealer groups, Applications, Partner API and Trash. Test: [adminStepUp.test.tsx](../../mobile/__tests__/adminStepUp.test.tsx).
 
-The Operations screens use it too since #1499, through [ConfirmAction](../../mobile/src/features/operations/views/ConfirmAction.tsx): the Security actions, blocking an address, and the other console fixes when the 10 minutes run out while their page is open. Test: [operationsSecurity.test.tsx](../../mobile/__tests__/operationsSecurity.test.tsx).
+The Operations screens use it too since #1499, through [ConfirmAction](../../mobile/src/features/operations/views/ConfirmAction.tsx): the Security actions, blocking an address, and the fixes on Controls and Database. Threshold changes, the ownership history hours and retiring stopped servers on Incidents use `useStepUp` directly. `offered` in [remediation.tsx](../../mobile/src/features/operations/remediation.tsx) decides whether a screen shows its action: yes when the server allows it, and yes when only a recent passkey or code is missing, because the form asks for that. An administrator who isn't a security operator sees no action and reads why. Tests: [operationsSecurity.test.tsx](../../mobile/__tests__/operationsSecurity.test.tsx) and [operationsRemediation.test.tsx](../../mobile/__tests__/operationsRemediation.test.tsx).
 
 ## Dates and readings on staff screens
 

@@ -509,7 +509,7 @@ An edit to any of the four area ratings also rewrites `submissions.condition`, t
 | Collection | Contract |
 |---|---|
 | `notification_settings` | One row, `id` "notifications". It holds the `revision` (compare-and-set on every change), `dispatch_paused`, the channel switches, and each provider's public fields and `source`. Secrets are stored only as `<secret>_enc`, sealed with `field_crypto` in the context `notification_settings:<provider>:<purpose>:g<generation>`, so a sealed value can't be moved to another provider or generation. `health` is written without a revision bump. |
-| `notification_deliveries` | One row per message. Its `_id` and `id` equal the outbox key, written in the same transaction as the outbox row. It holds the masked destination (for display), `destination_fp` (a keyed HMAC of the whole destination, compared at send time), `pinned` (a test's settings source and generation), a fixed `reason` code, `attempts`, at most 20 history entries, `expires_at` and `purge_at`. Status changes compare-and-set on `status` and `attempts`. |
+| `notification_deliveries` | One row per message. Its `_id` and `id` equal the outbox key, written in the same transaction as the outbox row. It holds the masked destination (for display), `destination_fp` (a keyed HMAC of the whole destination, compared at send time under every listed `FIELD_ENCRYPTION_KEY`, #1499), `pinned` (a test's settings source and generation), a fixed `reason` code, `attempts`, at most 20 history entries, `expires_at` and `purge_at`. Status changes compare-and-set on `status` and `attempts`. |
 
 Both are in `TX_COLLECTIONS`. `QUERY_INDEXES` adds `notification_deliveries.created_at` and `purge_at`, and `notify_outbox.next_at`.
 

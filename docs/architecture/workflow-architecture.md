@@ -721,7 +721,7 @@ Declined shares Waiting’s live-feed expiry checks. A repeat opening still read
 
 ## Admin steps that ask who you are (#1459, in review)
 
-In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed. The Security actions on the Operations screen, blocking an address included, now work the same way (#1499); before, they were shown as unavailable.
+In the cockpit, adding a person, accepting an application, changing permissions or a sign-in email, resetting a password, making or replacing a partner key and deleting for good ask for a passkey or authenticator code when the last one is over 10 minutes old. Several of these in a row ask once. Cancelling leaves everything as it was, and an open form keeps what was typed. The Security actions on the Operations screen, blocking an address included, now work the same way (#1499); before, they were shown as unavailable. So do its kill switches, stopping a query, thresholds, ownership history hours, and assigning an incident or retiring a server. Acknowledging an incident needs the security operator but no recent check, as before.
 
 ## Ownership service hours (#1449, in review)
 
