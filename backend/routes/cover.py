@@ -26,6 +26,8 @@ can re-import them for the non-cover code path that also references
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from core.car_name import car_name
 import uuid
@@ -44,7 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 # imported (at the bottom of `server.py`), the parent module has fully
 # defined every name we pull in below.
 from core.auth import is_manager, is_cover_agent, get_current_user, require_admin
-from core.config import logger
+from core.config import JWT_SECRET, logger
 from core.db import db
 from core.read_pair import read_pair
 from core.cover_certificates import eligible_cover
@@ -309,6 +311,19 @@ _MEMBERSHIP_FIELDS = {"_id": 0, **dict.fromkeys((
     "id", "dealership_id", "status", "retracted", "resubmit_in_progress", "deal",
     "submitted_at", "created_at", "priced_at", "cover_relisted_at", "feed_days"), 1)}
 _THUMB_FIELDS = {**_MEMBERSHIP_FIELDS, "thumbnail": 1}
+
+
+# A list asked for with pictures=0 (#1444): its rows come without their photo, and the app asks for those on screen.
+_LATER_FIELDS = {**{k: v for k, v in _LIST_FIELDS.items() if k != "thumbnail"}, "updated_at": 1, "thumbnail_rev": 1}
+_PHOTO_MARK = hashlib.sha256(b"tradeapp list photo v1:" + JWT_SECRET.encode()).digest()
+
+
+def photo_later(car: dict) -> dict:
+    """What such a row says instead. The app keeps a photo it has until `thumbnail_rev` changes. Here it is a keyed code:
+    a covering dealer is not told when another dealership's record last changed. Every server process makes the same one."""
+    seen = f"{car.get('updated_at')}|{car.get('thumbnail_rev')}".encode()
+    return {"thumbnail": None, "thumbnail_pending": True,
+            "thumbnail_rev": hmac.new(_PHOTO_MARK, seen, hashlib.sha256).hexdigest()[:12]}
 
 
 async def _window_members(current, ids, tab, scope, *, pictures=False, first_picture=False, dashboard=False):
@@ -587,6 +602,20 @@ async def cover_thumbnails(ids: Annotated[list[Annotated[str, Field(min_length=1
     cars, _ = await _window_members(current, ids, "saved", list(await dealership_scope(current) or []), pictures=True)
     checked = await cover_view.list_cards([{"id": c["id"], "thumbnail": c.get("thumbnail")} for c in cars])
     rows = [{"id": c["id"], "thumbnail": card["thumbnail"]} for c, card in zip(cars, checked, strict=True)]
+    reuse_thumbnails(rows, "thumbnail", accept, current["id"])
+    return {"submissions": rows}
+
+
+@router.get("/cover/given/photos")
+async def given_cover_photos(ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
+                                            Query(min_length=1, max_length=12)],
+                             current: dict = Depends(require_pricing_agent), accept: str | None = Header(None)):
+    """The small photos of cars this agent gave a cover on, for the rows of their cover history on screen (#1444)."""
+    _, cars = await docstore.read_together(db, [
+        ("cover_offers", {"agent_user_id": current["id"], "submission_id": {"$in": ids}}),
+        ("submissions", {"id": docstore.Via(0, "submission_id")})],
+        projections=[{"_id": 0, "submission_id": 1}, {"_id": 0, "id": 1, "thumbnail": 1}])
+    rows = [{"id": card["id"], "thumbnail": card["thumbnail"]} for card in await cover_view.list_cards(cars)]
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows}
 
@@ -1554,7 +1583,7 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
                                  current: dict = Depends(require_pricing_agent), activity: bool = False,
                                  accept: str | None = Header(None), window: WindowSize = None,
                                  start: WindowStart = 0, browse: BrowseOptions = None, dashboard: bool = False,
-                                 request: Request = None):
+                                 pictures: bool = True, request: Request = None):
     """List this pricing agent's covers that still stand (#461), newest first: open (`active`, or a legacy cover with
     no status) on a car whose deal is still open (core.deals.deal_open: no outcome recorded, not retracted, archived
     or re-submitting). Not the 14-day feed window: a standing cover stays after day 14 (#454). A declined one is back
@@ -1562,6 +1591,7 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     full history (#464 review), a page at a time (`page`, `limit` up to 200, newest first; `has_more` says another
     page follows); the app shows it as "Covers I gave" on History, and each car's detail opens for the agent who
     covered it. With all=1 and activity=1, Home reads only identity and cover activity, without vehicle media.
+    `pictures=0` (#1444): rows say `thumbnail_pending`, and the app asks for the photos on screen (/cover/given/photos).
 
     Response shape mirrors GET /cover/submissions exactly —
     `{submissions: [{...sub, my_cover: {...}}]}` — so the frontend can
@@ -1572,8 +1602,10 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     mine = {"agent_user_id": current["id"]}
     if all:  # the history: one page, newest first, id breaking ties so a page boundary never repeats or skips one
         rows, cars = await _history_page(current["id"], page * limit, limit, _ACTIVITY_OFFER if activity else {"_id": 0},
-                                         _ACTIVITY_CAR if activity else _LIST_FIELDS)
+                                         _ACTIVITY_CAR if activity else _LIST_FIELDS if pictures else _LATER_FIELDS)
         cards = _activity_cards(cars) if activity else await _list_cards(cars)
+        for car in () if activity or pictures else cars:
+            cards[car["id"]].update(photo_later(car))
         page_out = [{**cards[sid], "my_cover": c} for c in rows[:limit]
                     if isinstance((sid := c.get("submission_id")), str) and sid in cards]
         if not activity:
@@ -1593,20 +1625,21 @@ async def list_my_placed_covers(all: bool = False, page: int = Query(0, ge=0), l
     my_covers = await db.cover_offers.find(mine, {"_id": 0}).sort("created_at", -1).limit(GIVEN_CAP + 1).to_text_page()
     truncated = len(my_covers) > GIVEN_CAP
     my_covers = my_covers[:GIVEN_CAP]
-    given = await _given_rows(my_covers, standing_only=True)
+    given = await _given_rows(my_covers, standing_only=True, pictures=pictures)
     reuse_thumbnails(given, "thumbnail", accept, current["id"])
     return {"submissions": given, "truncated": truncated,
             "limit": GIVEN_CAP, "change_version": version}
 
 
-async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships: frozenset = frozenset()) -> list:
+async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships: frozenset = frozenset(),
+                      pictures: bool = True) -> list:
     """Each cover with its car's allowlisted card (another dealership's car), newest first; a hard-deleted car is
     skipped. `standing_only`: also skip a car whose deal is no longer open (Given; the history keeps them)."""
     if not my_covers:
         return []
     sub_ids = [c["submission_id"] for c in my_covers if c.get("submission_id")]
     cards, standing = await read_pair(db, lambda: cards_of(
-        sub_ids, _LIST_FIELDS, lambda s: s.get("dealership_id") not in exclude_dealerships
+        sub_ids, _LIST_FIELDS if pictures else _LATER_FIELDS, lambda s: s.get("dealership_id") not in exclude_dealerships
         and (deal_open(s) or not standing_only)), lambda: _standing_counts(sub_ids))
     return [{**cards[sid], "open_cover_count": standing.get(sid, 0), "my_cover": c}
             for c in my_covers if (sid := c.get("submission_id")) in cards]
@@ -1614,14 +1647,17 @@ async def _given_rows(my_covers: list, standing_only: bool, exclude_dealerships:
 
 async def cards_of(ids: list, fields: dict, keep) -> dict:
     """The allowlisted cards, by id, of those of these cars that `keep` allows: the cars, their dealerships' provinces and
-    whether each has a Trust Report, in one statement."""
+    whether each has a Trust Report, in one statement. With `_LATER_FIELDS` each says its photo comes later."""
     subs, dealers, reports = await docstore.read_together(db, [
         ("submissions", {"id": {"$in": ids}}), ("dealerships", {"id": docstore.Via(0, "dealership_id")}),
         ("stored_documents", {"submission_id": {"$in": ids}, "kind": {"$in": list(TRUST_REPORT_KINDS)}, "audience": "owner"})],
         projections=[fields, _PROVINCE_FIELDS, {"_id": 0, "submission_id": 1}])
     subs = [s for s in subs if keep(s)]
     sellers = {s.get("dealership_id") for s in subs}
-    return await _render_cards(subs, [d for d in dealers if d["id"] in sellers], reports, set(), None) if subs else {}
+    cards = await _render_cards(subs, [d for d in dealers if d["id"] in sellers], reports, set(), None) if subs else {}
+    for sub in subs if fields is _LATER_FIELDS else ():
+        cards[sub["id"]].update(photo_later(sub))
+    return cards
 
 
 class CoverDeclineIn(BaseModel):

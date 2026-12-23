@@ -20,8 +20,8 @@ from core.read_pair import read_pair
 from core.tenancy import dealership_scope
 from core.util import parse_iso
 from docstore import Via, read_together
-from routes.cover import (GIVEN_CAP, _MEMBERSHIP_FIELDS, _WINDOW_FIELDS, _given_rows, add_pictures, cards_of,
-                          waiting_ids)
+from routes.cover import (GIVEN_CAP, _LATER_FIELDS, _MEMBERSHIP_FIELDS, _WINDOW_FIELDS, _given_rows, add_pictures,
+                          cards_of, photo_later, waiting_ids)
 from routes.submissions import MY_CAP, _BUCKET_FIELDS, my_submissions_scope
 
 router = APIRouter(prefix="/trading-desk")
@@ -90,7 +90,7 @@ def _summarize(covers: list[dict]):
             "latest_placement": placement, "latest_revision": revision, "latest": latest, "activity_complete": complete}
 
 
-async def _photos_and_names(query, ids, summaries, cover_by_id) -> dict:
+async def _photos_and_names(query, ids, summaries, cover_by_id, pictures) -> dict:
     """The page's cars, still the caller's, by id; and in each summary who gave the covers it names. One statement."""
     facts = [summary[key] for summary in summaries for key in ("top", "latest", "latest_placement", "latest_revision") if summary[key]]
     offers = [cover_by_id[fact["cover_id"]] for fact in facts]
@@ -98,7 +98,7 @@ async def _photos_and_names(query, ids, summaries, cover_by_id) -> dict:
     cars, users, *dealers = await read_together(db, [
         ("submissions", {"$and": [query, {"id": {"$in": ids}}]}), ("users", {"id": {"$in": agents}}),
         ("dealerships", {"id": {"$in": acting}}), ("dealerships", {"id": Via(1, "dealership_id")})],
-        projections=[{"_id": 0, **dict.fromkeys(IDENTITY, 1)},
+        projections=[{"_id": 0, **dict.fromkeys(IDENTITY if pictures else (*IDENTITY[:-1], "updated_at", "thumbnail_rev"), 1)},
                      {"_id": 0, "id": 1, "dealer_info.first_name": 1, "dealer_info.last_name": 1, "dealership_id": 1},
                      *[{"_id": 0, "id": 1, "name": 1}] * 2])
     users = {u["id"]: u for u in users}
@@ -116,9 +116,12 @@ async def receiving(
     limit: int = Query(40, ge=1, le=200),
     before: str | None = Query(None, max_length=45),
     before_id: str | None = Query(None, max_length=128),
+    pictures: bool = True,
     current: dict = Depends(require_trading_desk),
     accept: str | None = Header(None),
 ):
+    """The dealership's cars taking covers, latest activity first. `pictures=0` (#1444): rows say `thumbnail_pending`,
+    and the app asks for the photos on screen (/submissions/photos)."""
     cursor_time = parse_iso(before)
     if (before or before_id) and not (cursor_time and before_id):
         raise HTTPException(422, "Invalid receiving cursor.")
@@ -147,11 +150,14 @@ async def receiving(
     ranked.sort(key=lambda row: row[0], reverse=True)
     chosen = ranked[:limit]
     ids = [key[1] for key, _, _ in chosen]
-    photos_and_facts = await _photos_and_names(query, ids, [row[2] for row in chosen], cover_by_id) if ids else {}
+    photos_and_facts = await _photos_and_names(query, ids, [row[2] for row in chosen], cover_by_id, pictures) if ids else {}
     # Keep image decoding off the event loop, with the same allowlist and bounded workers as the cover feed.
-    cleaned = await list_cards(list(photos_and_facts.values()))
-    for card, view in zip(photos_and_facts.values(), cleaned, strict=True):
+    cleaned = await list_cards(list(photos_and_facts.values())) if pictures else ()
+    for card, view in zip(photos_and_facts.values(), cleaned, strict=pictures):
         card["thumbnail"] = view.get("thumbnail")
+    for card in () if pictures else photos_and_facts.values():
+        card.update(photo_later(card))
+        card.pop("updated_at", None)
     rows = []
     for (_, car_id), listed, summary in chosen:
         if car_id in photos_and_facts:
@@ -187,6 +193,8 @@ def _own_offer(cover: dict | None):
 
 def _giving_card(car):
     fields = {field: car.get(field) for field in GIVING}
+    if car.get("thumbnail_pending"):  # its photo is asked for on its own
+        fields.update({key: car[key] for key in ("thumbnail_pending", "thumbnail_rev")})
     if not fields["open_until"]:
         fields["can_place_cover"] = None  # timing alone can't close a standing cover's listing
     return {**fields, "my_cover": _own_offer(car.get("my_cover"))}
@@ -197,9 +205,12 @@ async def deadlines(
     all: bool = False,
     page: int = Query(0, ge=0, le=200),
     limit: int = Query(200, ge=1, le=200),
+    pictures: bool = True,
     current: dict = Depends(require_trading_desk),
     accept: str | None = Header(None),
 ):
+    """The caller's covers at this dealership: those standing, or `all`. `pictures=0` as on Receiving, from
+    /cover/given/photos."""
     if not is_cover_agent(current):
         raise HTTPException(403, "Giving cover is available to cover agents only.")
     scope = await _desk_offers_scope(current)
@@ -208,7 +219,8 @@ async def deadlines(
     take = limit if all else GIVEN_CAP
     cursor = db.cover_offers.find(scope, OFFER_FIELDS).sort([("created_at", -1), ("id", -1)])
     offers = await cursor.skip(page * limit if all else 0).limit(take + 1).to_list(take + 1)
-    cars = await _given_rows(offers[:take], standing_only=not all, exclude_dealerships=await dealership_scope(current) or frozenset())
+    cars = await _given_rows(offers[:take], standing_only=not all, exclude_dealerships=await dealership_scope(current) or frozenset(),
+                             pictures=pictures)
     rows = [_giving_card(car) for car in cars]
     reuse_thumbnails(rows, "thumbnail", accept, current["id"])
     return {"submissions": rows, "has_more": all and len(offers) > take,
@@ -219,9 +231,11 @@ async def deadlines(
 async def giving(
     limit: int = Query(40, ge=1, le=200),
     offset: int = Query(0, ge=0, le=5000),
+    pictures: bool = True,
     current: dict = Depends(require_trading_desk),
     accept: str | None = Header(None),
 ):
+    """Cars waiting for the caller's cover and those they covered. `pictures=0` as on Receiving, from /cover/thumbnails."""
     if not is_cover_agent(current):
         raise HTTPException(403, "Giving cover is available to cover agents only.")
     agent_scope = await _desk_offers_scope(current)
@@ -256,10 +270,14 @@ async def giving(
 
     selected = sorted(rows.values(), key=order)[offset:offset + limit + 1]
     chosen = [car["id"] for car, _ in selected[:limit]]
-    pictures = [{"id": sid} for sid in chosen]
-    cards, _ = await read_pair(db, lambda: cards_of(chosen, _WINDOW_FIELDS, deal_open), lambda: add_pictures(pictures))
-    page = [_giving_card({**cards[row["id"]], "thumbnail": row.get("thumbnail"), "my_cover": rows[row["id"]][1]})
-            for row in pictures if row["id"] in cards]
+    if pictures:
+        photos = [{"id": sid} for sid in chosen]
+        cards, _ = await read_pair(db, lambda: cards_of(chosen, _WINDOW_FIELDS, deal_open), lambda: add_pictures(photos))
+        for row in photos:
+            cards.get(row["id"], {})["thumbnail"] = row.get("thumbnail")
+    else:
+        cards = await cards_of(chosen, _LATER_FIELDS, deal_open)
+    page = [_giving_card({**cards[sid], "my_cover": rows[sid][1]}) for sid in chosen if sid in cards]
     reuse_thumbnails(page, "thumbnail", accept, current["id"])
     return {"submissions": page,
             "next": {"offset": offset + limit} if len(selected) > limit else None,

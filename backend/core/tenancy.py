@@ -73,7 +73,7 @@ REGIONAL_REQUESTS = frozenset({
     ("POST", "/api/auth/passkeys/register/options"), ("POST", "/api/auth/passkeys/register/verify"),
     ("GET", "/api/admin/dealer-directory"), ("GET", "/api/admin/dealer-directory/hierarchy"),
     ("GET", "/api/admin/dealer-directory/team"), ("GET", "/api/admin/dealer-directory/analytics"),
-    ("GET", "/api/admin/dealer-directory/cars"), ("GET", "/api/admin/dealer-directory/car"),
+    ("GET", "/api/admin/dealer-directory/cars"), ("GET", "/api/admin/dealer-directory/car"), ("GET", "/api/admin/dealer-directory/car-photos"),
 })
 # A car's main photo, by a signed link from /dealer-directory/car (#1054). The photo route checks the scope again.
 _CAR_PHOTO = re.compile(r"/api/submissions/[^/]+/photos/[0-9a-f]{16,64}")

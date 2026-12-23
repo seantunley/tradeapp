@@ -9,6 +9,7 @@ import { sastLocaleDateString } from "@/src/utils/sast";
 import { body, heading, TYPE } from "../fonts";
 import { plateMatches, rand, signed } from "../format";
 import { Hatch } from "../Hatch";
+import { ListPhoto, listPicture } from "../ListPhoto";
 import { ListSearch } from "../ListToolbar";
 import { ScrollRegion } from "../ScrollRegion";
 import { Sheet } from "../Sheet";
@@ -59,7 +60,9 @@ function DeadlineCard({ row, selected, onSelect }: { row: DeadlineRow; selected:
       style={({ hovered }) => [s.row, hovered && s.hover, selected && s.selectedRow]} testID={`feed-deadline-row-${car.id}`}>
       <View style={s.car}>
         <View style={s.photo} aria-hidden>
-          {car.thumbnail ? <Image source={{ uri: car.thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+          <ListPhoto photo={listPicture(car)}>
+            {uri => uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Hatch />}
+          </ListPhoto>
         </View>
         <View style={s.carText}>
           <VehicleListName vehicle={giveVehicleIdentity(car)} small />

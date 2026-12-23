@@ -10,6 +10,7 @@ import { useCoverPicture } from "./give/CoverPicture";
 type PhotoCar = {
   id: string; updated_at?: string | null; front_photo?: string | null; thumbnail_pending?: boolean;
   thumbnail_rev?: string | null; // changes when the server makes the list photo again, which leaves updated_at alone
+  photo_path?: string; // photosFrom: a list that isn't the dealer's own
 };
 
 const KEEP = 200; // photos kept while the person scrolls back or the list refreshes, a few MB at most
@@ -53,10 +54,15 @@ export type ListPicture = string | PhotoCar | null | undefined;
 export const listPicture = (car: Record<string, any>): ListPicture =>
   car.front_photo ?? car.thumbnail ?? (car.thumbnail_pending ? car as PhotoCar : null);
 
+export const GIVEN_PHOTOS = "/api/cover/given/photos"; // cars this dealer gave a cover on, whatever became of it
+
+/** The rows, each knowing the read that may answer with its photo. A dealer's own cars need no path. */
+export const photosFrom = <T extends object>(path: string, rows: T[] = []): T[] => rows.map(row => ({ ...row, photo_path: path }));
+
 /** Fills the row's photo frame, as the picture inside it does. */
 export function ListPhoto({ photo, children }: { photo: ListPicture; children: (uri: string | null) => React.ReactNode }) {
   if (!photo || typeof photo === "string") return <>{children(photo || null)}</>;
-  return <RowPhoto car={photo} path="/api/submissions/photos" style={[StyleSheet.absoluteFill, s.frame]}>{children}</RowPhoto>;
+  return <RowPhoto car={photo} path={photo.photo_path ?? "/api/submissions/photos"} style={[StyleSheet.absoluteFill, s.frame]}>{children}</RowPhoto>;
 }
 
 const s = StyleSheet.create({ frame: { alignItems: "center", justifyContent: "center" } });

@@ -9,9 +9,10 @@ orders and supplier data are not sent. Nothing here writes, except the audit ent
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import Field
 
 import docstore
 import governance
@@ -20,6 +21,7 @@ from core.auth import get_current_user, sign_photo_grant
 from core.db import db
 from core.regional import cohort_ids, counted
 from core.tenancy import dealership_scope, is_regional
+from routes.cover import photo_later
 
 router = APIRouter()
 
@@ -68,8 +70,10 @@ def _outcome(sub: dict) -> Optional[dict]:
 @router.get("/admin/dealer-directory/cars")
 async def dealership_cars(response: Response, dealership_id: str = Query(..., min_length=1, max_length=100),
                           days: Literal["30", "60", "90"] = "30", outcome: Literal["all", "deal", "none", "open"] = "all",
-                          offset: int = Query(0, ge=0, le=10000), current: dict = Depends(require_regional)):
-    """One page of a dealership's cars loaded in the period, newest first (regional managers)."""
+                          offset: int = Query(0, ge=0, le=10000), pictures: bool = True,
+                          current: dict = Depends(require_regional)):
+    """One page of a dealership's cars loaded in the period, newest first (regional managers). `pictures=0` (#1444): rows
+    say `thumbnail_pending`, and the app asks for the photos on screen (/admin/dealer-directory/car-photos)."""
     response.headers["Cache-Control"] = "private, no-store"
     if dealership_id not in await dealership_scope(current):
         raise HTTPException(404, "Dealership not found")
@@ -79,7 +83,8 @@ async def dealership_cars(response: Response, dealership_id: str = Query(..., mi
     ids = await cohort_ids(db, dealership_id, now - timedelta(days=int(days)), now, outcome, offset, CARS_PAGE + 1)
     found, offers = await docstore.read_together(db, [
         ("submissions", {"id": {"$in": ids[:CARS_PAGE]}}), ("cover_offers", {"submission_id": {"$in": ids[:CARS_PAGE]}}),
-    ], projections=[_fields(*_NAME, "thumbnail", "tu_values_fetched_at", *_VALUED_BY, *_OUTCOME),
+    ], projections=[_fields(*_NAME, *(["thumbnail"] if pictures else ["updated_at", "thumbnail_rev"]), "tu_values_fetched_at",
+                            *_VALUED_BY, *_OUTCOME),
                     {"_id": 0, "submission_id": 1, "price_zar": 1, "status": 1}])
     found = {s["id"]: s for s in found}
     page = [found[i] for i in ids[:CARS_PAGE] if i in found]
@@ -92,8 +97,22 @@ async def dealership_cars(response: Response, dealership_id: str = Query(..., mi
     for sub, card in zip(page, await cover_view.list_cards(page)):
         standing = covers.get(sub["id"], [])
         cars.append({**{k: card[k] for k in (*_NAME, "thumbnail") if card.get(k) is not None}, "outcome": _outcome(sub),
-                     "covers": len(standing), "highest_cover_zar": max(standing, default=None)})
+                     "covers": len(standing), "highest_cover_zar": max(standing, default=None),
+                     **({} if pictures else photo_later(sub))})
     return {"cars": cars, "next_offset": offset + CARS_PAGE if len(rows) > CARS_PAGE else None}
+
+
+@router.get("/admin/dealer-directory/car-photos")
+async def dealership_car_photos(response: Response, ids: Annotated[list[Annotated[str, Field(min_length=1, max_length=128)]],
+                                                                  Query(min_length=1, max_length=12)],
+                                current: dict = Depends(require_regional)):
+    """The small photos of the cars on screen, in the caller's scope (regional managers)."""
+    response.headers["Cache-Control"] = "private, no-store"
+    found = await db.submissions.find(
+        {"id": {"$in": ids}, "dealership_id": {"$in": list(await dealership_scope(current) or ())}},
+        _fields("id", "status", "retracted", "deleted_at", "thumbnail")).to_list(len(ids))
+    return {"submissions": [{"id": card["id"], "thumbnail": card["thumbnail"]}
+                            for card in await cover_view.list_cards([sub for sub in found if counted(sub)])]}
 
 
 async def _photos_and_covers(sub_id: str) -> list[list]:
