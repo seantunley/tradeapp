@@ -9,11 +9,13 @@ export const categoryLabels = {
 export const statusLabels = {
   new: "New", open: "Open", waiting: "Awaiting dealer", resolved: "Resolved", closed: "Closed",
 };
+export const dealerStatusLabels = { ...statusLabels, waiting: "Awaiting your reply" };
+export type Attachment = { uri: string; blob?: Blob };
 export type Category = keyof typeof categoryLabels;
 export type Status = keyof typeof statusLabels;
 export type Priority = "low" | "normal" | "high" | "urgent";
 export type Ticket = {
-  id: string; category: Category; subject: string; status: Status; priority: Priority;
+  id: string; category: Category; subject: string; status: Status; priority?: Priority;
   updated_at: string; created_at: string; version: number; overdue: boolean;
   // Staff-only fields are omitted from the dealer response.
   dealer?: string; requester?: string; email?: string; public?: boolean;
@@ -25,7 +27,7 @@ export type TicketEvent = {
 export type TicketDetail = Ticket & { events: TicketEvent[] };
 export type TicketPage = { tickets: Ticket[]; more: boolean; counts: Record<string, number>; latest: string | null };
 type Change = {
-  version: number; message?: string; screenshot?: string; reopen?: true; priority?: Priority;
+  version: number; message?: string; screenshot?: Attachment; reopen?: true; priority?: Priority;
   status?: Status; internal?: boolean; assignee_id?: string | null;
 };
 
@@ -33,12 +35,25 @@ export const validTicketId = (id: unknown): id is string => typeof id === "strin
 const path = (id: string) => base + "/tickets/" + encodeURIComponent(id);
 const post = (body: object) => ({ method: "POST", body: JSON.stringify(body) });
 
+function messagePost(input: { screenshot?: Attachment }) {
+  const { screenshot, ...fields } = input;
+  if (!screenshot) return post(fields);
+  const body = new FormData();
+  body.append("fields", JSON.stringify(fields));
+  if (screenshot.blob) body.append("screenshot", screenshot.blob, "screenshot.jpg");
+  else {
+    // React Native streams the app's resized cache file via its multipart bridge.
+    body.append("screenshot", { uri: screenshot.uri, type: "image/jpeg", name: "screenshot.jpg" } as unknown as Blob);
+  }
+  return { method: "POST", body };
+}
+
 export const listTickets = (view = "all", offset = 0): Promise<TicketPage> =>
   apiFetch(base + "/tickets?view=" + encodeURIComponent(view) + "&offset=" + offset);
 export const getTicket = (id: string): Promise<TicketDetail> => apiFetch(path(id));
-export const updateTicket = (id: string, change: Change): Promise<TicketDetail> => apiFetch(path(id), post(change));
-export const createTicket = (input: { subject: string; category: Category; message: string; screenshot?: string }): Promise<TicketDetail> =>
-  apiFetch(base + "/tickets", post(input));
+export const updateTicket = (id: string, change: Change): Promise<TicketDetail> => apiFetch(path(id), messagePost(change));
+export const createTicket = (input: { subject: string; category: Category; message: string; screenshot?: Attachment }): Promise<TicketDetail> =>
+  apiFetch(base + "/tickets", messagePost(input));
 export type AccessCategory = "account" | "password" | "mfa";
 export const requestAccessHelp = (input: { email: string; category: AccessCategory; message: string }, headers?: HeadersInit) =>
   apiFetch(base + "/public", { ...post(input), headers });

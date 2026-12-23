@@ -20,7 +20,12 @@ jest.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: async () => ({ assets: [{ uri: "original", width: 3000, height: 1000 }] }),
 }));
 jest.mock("expo-image-manipulator", () => ({
-  manipulateAsync: async () => ({ uri: "original", base64: "c21hbGw=" }), SaveFormat: { JPEG: "jpeg" },
+  manipulateAsync: async () => ({ uri: "file:///resized.jpg" }), SaveFormat: { JPEG: "jpeg" },
+}));
+
+jest.mock("expo-file-system/legacy", () => ({
+  getInfoAsync: async () => ({ exists: true, size: 123 }),
+  deleteAsync: async () => undefined,
 }));
 
 const id = "HD-302BEEFD01234567";
@@ -48,12 +53,18 @@ describe("Support tickets", () => {
     await fireEvent.changeText(screen.getByTestId("ticket-message"), "Photo order changes");
     await fireEvent.press(screen.getByTestId("ticket-attach"));
     expect(await screen.findByText("Remove screenshot")).toBeTruthy();
-    await fireEvent.press(screen.getByTestId("ticket-submit"));
+    const append = jest.spyOn(FormData.prototype, "append");
+    try {
+      await fireEvent.press(screen.getByTestId("ticket-submit"));
+      expect(append).toHaveBeenCalledWith("screenshot", expect.objectContaining({ uri: "file:///resized.jpg", type: "image/jpeg" }));
+    } finally {
+      append.mockRestore();
+    }
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0][0]).toBe("/api/helpdesk/tickets");
-    expect(JSON.parse(String(mockFetch.mock.calls[0][1]?.body))).toEqual({
-      subject: ticket.subject, category, message: "Photo order changes", screenshot: "c21hbGw=",
-    });
+    const form = mockFetch.mock.calls[0][1]?.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(JSON.parse(String(form.get("fields")))).toEqual({ subject: ticket.subject, category, message: "Photo order changes" });
     expect(await screen.findByText("Please try again.")).toBeTruthy();
   });
 
@@ -68,6 +79,17 @@ describe("Support tickets", () => {
     expect(screen.getByTestId("ticket-subject").props.value).toBe("Photos");
     expect(screen.getByTestId("ticket-message").props.placeholder).toContain("What would you like");
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("addresses the dealer directly in the queue and thread", async () => {
+    const waiting = { ...ticket, status: "waiting" };
+    mockFetch.mockResolvedValueOnce({ tickets: [waiting], more: false }).mockResolvedValueOnce(waiting);
+    await render(<HelpCentre hours="" wide={false} tickets="dealer" contact={null} />);
+    await fireEvent.press(screen.getByTestId("help-my-tickets"));
+    expect(await screen.findByText("Awaiting your reply")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("open-" + id));
+    expect(await screen.findByText(/Awaiting your reply/)).toBeTruthy();
+    expect(screen.queryByText(/Awaiting dealer/)).toBeNull();
   });
 
   it("reads history on demand, hides notes, and uses the dealer-visible version to reopen", async () => {

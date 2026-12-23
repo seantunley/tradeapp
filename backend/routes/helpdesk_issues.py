@@ -46,7 +46,7 @@ def configured():
     return token
 
 
-async def remote(number=None, payload=None):
+async def remote(number=None, payload=None, *, preview=False):
     headers = {"Authorization": "Bearer " + configured(), "Accept": "application/vnd.github+json"}
     try:
         async with asyncio.timeout(12), httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=8) as client:
@@ -60,6 +60,10 @@ async def remote(number=None, payload=None):
                     or (number and result["number"] != number) or result["state"] not in ("open", "closed")
                     or result["url"] != f"{URL}/{result['number']}"):
                 raise ValueError()
+            if preview:
+                if not isinstance(result.get("title"), str) or not result["title"].strip():
+                    raise ValueError()
+                return {"number": number, "title": result["title"][:256], "state": result["state"]}
             return result["number"], result["state"]
     except (TimeoutError, httpx.HTTPError, KeyError, ValueError, TypeError):
         raise HTTPException(502, "Check GitHub and link an existing issue if it was created.") from None
@@ -81,8 +85,12 @@ async def checked(user, tid, version):
 
 
 async def save(t, user, number, state):
+    previous = t.get("issue_number")
     t.update(issue_number=number, issue_state=state, issue_claim=None)
-    await desk.event(t, user, f"Engineering issue #{number} · {state}", internal=True)
+    action = f"Engineering issue #{number} · {state}"
+    if previous and previous != number:
+        action = f"Replaced engineering issue #{previous} with #{number} · {state}"
+    await desk.event(t, user, action, internal=True)
     return await desk.detail(t, user)
 
 
@@ -115,12 +123,31 @@ async def create_issue(tid: str, body: Draft, user: dict = Depends(get_current_u
     raise HTTPException(502, "GitHub declined the request. Check the configuration and refresh.")
 
 
+@router.post("/{tid}/preview")
+async def preview_issue(tid: str, body: Link, user: dict = Depends(get_current_user)):
+    async with desk.writing(user):
+        await checked(user, tid, body.version)
+    return await remote(number=body.number, preview=True)
+
+
+@router.post("/{tid}/unlink")
+async def unlink(tid: str, body: Version, user: dict = Depends(get_current_user)):
+    async with desk.writing(user):
+        t = await checked(user, tid, body.version)
+        number = t.get("issue_number")
+        if not number or t.get("issue_claim"):
+            raise HTTPException(409, "Only a confirmed issue link can be removed.")
+        t.update(issue_number=None, issue_state=None)
+        await desk.event(t, user, f"Removed engineering issue #{number}", internal=True)
+        return await desk.detail(t, user)
+
+
 @router.post("/{tid}/link")
 async def link(tid: str, body: Link, user: dict = Depends(get_current_user)):
     async with desk.writing(user):
         t = await checked(user, tid, body.version)
-        if t.get("issue_number"):
-            raise HTTPException(409, "This ticket is already linked.")
+        if t.get("issue_number") == body.number:
+            raise HTTPException(409, "This issue is already linked.")
     result = await remote(number=body.number)
     async with desk.writing(user):
         return await save(await checked(user, tid, body.version), user, *result)

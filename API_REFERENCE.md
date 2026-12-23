@@ -2,7 +2,7 @@
 
 Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd backend && python scripts/gen_api_reference.py`); CI fails while it is out of date (`--check`). Interactive documentation: `<backend>/docs`.
 
-404 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
+420 operations. Access is the least a route's dependencies require: no session, session optional, signed in (any user), signed in with a recent step-up, signed in or a download grant (a five-minute `?access_token=` from `POST /api/auth/download-grant`, for that one path only), cover agent, admin, security operator, partner key, a sign-in ticket, or a signed webhook. It is not the whole authorisation: handlers also check the dealership, manager rights, the row's owner and feature switches, as each route's documentation says.
 
 ## access-requests
 
@@ -454,6 +454,27 @@ Generated from the app's routes by `backend/scripts/gen_api_reference.py` (`cd b
 | GET | `/api/external-dealers` | signed in |  |
 | POST | `/api/external-dealers` | signed in |  |
 | PUT | `/api/external-dealers/{contact_id}` | signed in |  |
+
+## helpdesk
+
+| Method | Path | Access | Summary |
+|---|---|---|---|
+| GET | `/api/helpdesk/agents` | signed in |  |
+| POST | `/api/helpdesk/public` | no session |  |
+| GET | `/api/helpdesk/staff` | admin |  |
+| POST | `/api/helpdesk/staff` | admin |  |
+| PUT | `/api/helpdesk/staff/{user_id}` | admin |  |
+| GET | `/api/helpdesk/tickets` | signed in |  |
+| POST | `/api/helpdesk/tickets` | signed in |  |
+| GET | `/api/helpdesk/tickets/{tid}` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}` | signed in |  |
+| GET | `/api/helpdesk/tickets/{tid}/attachments/{eid}` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/issue` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/link` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/preview` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/sync` | signed in |  |
+| POST | `/api/helpdesk/tickets/{tid}/unlink` | signed in |  |
+| GET | `/api/helpdesk/updates` | signed in |  |
 
 ## history
 

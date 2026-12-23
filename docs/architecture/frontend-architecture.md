@@ -963,6 +963,10 @@ On foreground, visible or focus events, a confirmed session outside the idle war
 
 The Support page offers signed-in dealers their own threads and entry points for a ticket, bug or feature. Signed-out visitors can request help signing in. A support role lands on the dedicated helpdesk with a split queue and detail panel on desktop and a single pane at phone widths. Switching accounts drops the draft and image state. Security operators manage staff separately under platform users. Manager issue drafts start empty and require a separate review. See the [helpdesk reference](../modules/helpdesk.md).
 
+## Live listings send the car's year (#1483)
+
+[LiveListingsResults](../../mobile/src/components/vehicle/LiveListingsResults.tsx) adds `car_year` to the listings request, so the server searches the car's own year first. When that year has exact adverts, the Year filter offers only that year. Only a car with no exact advert in its own year receives the other production years, labelled as before.
+
 ## Revision history
 
 | Date | Version | Change |
@@ -1159,7 +1163,7 @@ Confirmed non-vehicle feedback takes precedence over all advisory issues and use
 
 ### Voice readiness and interruption
 
-The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. A new Note-Taker session requests one audible greeting after readiness unless the dealer has started speaking. A paused or hidden session cannot issue another greeting. The guided introduction happens in the first natural reply. A microphone grant does not imply that the speaker can play audio. Test both on phones.
+The [transport](../../mobile/src/features/submit/inspectionVoice.ts) requests an audio-only browser connection. It distinguishes a blocked microphone, a cancelled connection, an autoplay restriction and an unconfirmed closure. A new Note-Taker session requests one audible greeting after readiness unless the dealer has started speaking. A paused or hidden session cannot issue another greeting. From the Start tap until the session ends it holds the browser's screen wake lock, so the phone does not lock while Ava listens (#1486, in review). The browser drops the lock when the page is hidden, and the transport asks for it again on return. A refusal is ignored: the session continues and the phone may lock. The guided introduction happens in the first natural reply. A microphone grant does not imply that the speaker can play audio. Test both on phones.
 
 The form tracks its own lifetime and the sign-in generation. Leaving the session tears down the connection, while hiding the app stops the microphone. A stale result cannot populate a replacement form. The [inspection reference](../modules/inspection-assistance.md) describes the extraction and retry limits.
 

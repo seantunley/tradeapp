@@ -15,12 +15,26 @@ type Props = {
 export function IssueActions({ manager, ticket, disabled, save }: Props) {
   const { c } = useAdminUi();
   const pending = ticket.issue_state === "pending";
-  const [mode, setMode] = useState<"link" | "create" | "review" | undefined>(pending ? "link" : undefined);
+  const [mode, setMode] = useState<"link" | "create" | "review" | "unlink" | undefined>(pending ? "link" : undefined);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [number, setNumber] = useState("");
   const [uncertain, setUncertain] = useState(pending);
-  const submit = (action: "sync" | "link" | "issue", fields: object) =>
+  const [preview, setPreview] = useState<{ number: number; title: string; state: string }>();
+  const [looking, setLooking] = useState(false);
+  const lookup = async () => {
+    setLooking(true);
+    try {
+      setPreview(await apiFetch("/api/helpdesk/tickets/" + encodeURIComponent(ticket.id) + "/preview", {
+        method: "POST", body: JSON.stringify({ version: ticket.version, number: Number(number) }),
+      }));
+    } catch {
+      toast.error("Couldn’t load issue", "Check the issue number and refresh the ticket.");
+    } finally {
+      setLooking(false);
+    }
+  };
+  const submit = (action: "sync" | "link" | "issue" | "unlink", fields: object) =>
     save(async () => {
       const url = "/api/helpdesk/tickets/" + encodeURIComponent(ticket.id) + "/" + action;
       try {
@@ -35,8 +49,7 @@ export function IssueActions({ manager, ticket, disabled, save }: Props) {
       }
     });
   const issue = ticket.issue_number;
-  if (issue) {
-    return <Card title="Engineering issue">
+  const linked = issue ? <>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
         <Button label={"GitHub #" + issue + " · " + (ticket.issue_state || "Unknown")} onPress={() => {
           void Linking.openURL("https://github.com/seantunley/tradeapp/issues/" + issue)
@@ -45,23 +58,34 @@ export function IssueActions({ manager, ticket, disabled, save }: Props) {
         {manager && <Button label="Check issue" disabled={disabled} onPress={() => void submit("sync", {})} />}
       </View>
       <Text style={{ color: c.textSecondary, marginTop: 8 }}>Resolve this ticket separately after confirming the outcome with the dealer.</Text>
-    </Card>;
-  }
-  if (!manager) return null;
+    </> : null;
+  if (!manager && !issue) return null;
   return <Card title="Engineering issue">
     <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        <Button label="Create GitHub issue" disabled={disabled || pending} onPress={() => setMode("create")} />
-        <Button label="Link existing" disabled={disabled} onPress={() => setMode("link")} />
-      </View>
-      {uncertain && <Text accessibilityRole="alert" style={{ color: c.warn }}>Check GitHub before trying again. If the issue exists, link its number here.</Text>}
-      {mode === "link" && <>
-        <Field label="TradeAPP issue number" accessibilityLabel="Issue number" value={number} keyboardType="number-pad"
-          onChangeText={setNumber} maxLength={10} />
-        <Button label="Link issue" variant="primary" disabled={disabled || !/^[1-9][0-9]*$/.test(number)}
-          onPress={() => void submit("link", { number: Number(number) })} />
+      {linked}
+      {manager && <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {!issue && <Button label="Create GitHub issue" disabled={disabled || pending || looking} onPress={() => setMode("create")} />}
+        <Button label={issue ? "Replace link" : "Link existing"} disabled={disabled || looking}
+          onPress={() => { setMode("link"); setPreview(undefined); }} />
+        {!!issue && <Button label="Remove link" disabled={disabled || looking} onPress={() => setMode("unlink")} />}
+      </View>}
+      {manager && mode === "unlink" && <>
+        <Text style={{ color: c.text }}>Remove the link to #{issue} from this ticket? The issue stays on GitHub.</Text>
+        <Button label="Confirm removal" disabled={disabled} onPress={() => void submit("unlink", {})} />
+        <Button label="Cancel" disabled={disabled} onPress={() => setMode(undefined)} />
       </>}
-      {(mode === "create" || mode === "review") && <>
+      {manager && uncertain && <Text accessibilityRole="alert" style={{ color: c.warn }}>Check GitHub before trying again. If the issue exists, link its number here.</Text>}
+      {manager && mode === "link" && <>
+        <Field label="TradeAPP issue number" accessibilityLabel="Issue number" value={number} keyboardType="number-pad"
+          onChangeText={value => { setNumber(value); setPreview(undefined); }} editable={!looking && !disabled} maxLength={10} />
+        {preview && preview.number === Number(number) ? <>
+          <Text style={{ color: c.text }}>#{preview.number} · {preview.title} · {preview.state}</Text>
+          <Button label={issue ? "Confirm replacement" : "Link issue"} variant="primary" disabled={disabled}
+            onPress={() => void submit("link", { number: preview.number })} />
+        </> : <Button label="Preview issue" disabled={disabled || looking || !/^[1-9][0-9]*$/.test(number) || Number(number) === issue}
+          onPress={() => void lookup()} />}
+      </>}
+      {manager && (mode === "create" || mode === "review") && <>
         <Text style={{ color: c.warn }}>Use a fresh summary. Never include passwords, screenshots, private notes or identifying details about people, dealerships or vehicles.</Text>
         {mode === "create" ? <>
           <Field label="Issue title" accessibilityLabel="Issue title" value={title} onChangeText={setTitle} maxLength={120} />

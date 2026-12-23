@@ -702,7 +702,7 @@ Startup prepares push_tokens alongside other transaction targets. It was already
 
 ## Ticket transactions (#1472, in review)
 
-Prepare the three helpdesk collections before enabling intake. The ticket header has indexed creation, staff update, visible update and due times. Replies lock the user and ticket, compare the caller’s revision, then commit the header, event, optional image, audit entry and outbox rows together. An internal note advances only the staff revision. An issue request commits its claim before calling the external service. A lost response leaves the claim in place for reconciliation. See the [helpdesk reference](../modules/helpdesk.md).
+Prepare the three helpdesk collections before enabling intake. The ticket header has indexed creation, staff update, visible update and due times. Replies lock the user and ticket, compare the caller’s revision, then commit the header, event, optional R2 image reference, audit entry and outbox rows together. An internal note advances only the staff revision. An issue request commits its claim before calling the external service. A lost response leaves the claim in place for reconciliation. See the [helpdesk reference](../modules/helpdesk.md).
 
 ## Revision history
 

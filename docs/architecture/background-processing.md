@@ -202,7 +202,13 @@ The worker keeps the phase and next due time on each open hold. When hours chang
 
 ## Helpdesk notices (#1472, in review)
 
-The ticket transaction queues a helpdesk_email row per recipient alongside the dealer push. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
+The ticket transaction queues a helpdesk_email row per recipient. Only visible support updates from another user generate dealer push alerts. The worker rechecks the role or dealership before sending. A public requester gets a generic status only. If no recipient can take a staff alert at queue time, the support mailbox receives its reference. When upgrading, run a compatible notification worker before accepting tickets. Inspect failed or held outbox rows before attempting a manual resend. See the [helpdesk reference](../modules/helpdesk.md).
+
+## Job readings after a restart, and hourly retries (#1465)
+
+[Job readings](../../backend/core/ops_jobs.py) live in the API process. A daily job used to read "unknown" from a deploy until its next run, up to a day later. A job with its own stored record of the last good run can now hand it back at start-up with `ops_jobs.restored`. Only the billing sync does so, from `billing_state`, and only when that run covers the latest 15:00 SAST slot. The call does nothing once the process has a reading of its own. The restored time is older than any incident handed over by the previous server, so it cannot close one.
+
+The [running-costs pass](../../backend/core/running_costs/store.py) still claims each UTC date once. If a free reading failed, the book also stores when to try those services again: one hour later, at most twice a day. A server that finds the retry already taken does nothing. AWS Cost Explorer charges for each request and is never retried. The loop picks its next wake-up from its own copy of that time, so choosing it reads nothing from the database.
 
 ## Revision history
 

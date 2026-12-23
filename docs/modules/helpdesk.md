@@ -21,7 +21,7 @@ flowchart TD
   Write --> Outbox[Notification outbox]
   Outbox --> Delivery[Recipient check and delivery]
   Gate --> Review[Manager review]
-  Review --> Issues[Private engineering issues]
+  Review --> Issues[Engineering issues]
 ```
 
 [Support](../../mobile/src/redesign/support/HelpCentre.tsx) and [the staff queue](../../mobile/src/features/helpdesk/DeskWorkspace.tsx) use one [ticket API](../../backend/routes/helpdesk.py). [Authentication](../../backend/core/helpdesk_access.py) restricts support accounts to this workspace and their own sign-in settings. Security operators provision separate accounts in [platform users](../../mobile/src/features/admin-users/DeskStaff.tsx).
@@ -30,7 +30,7 @@ flowchart TD
 
 The [category selector](../../mobile/src/features/helpdesk/TicketSelect.tsx) keeps all nine options on the dealer form and only the three access options on the signed-out form. Changing category keeps the draft. The same control shows queue counts, priority, status and assignment in the staff workspace. Automatic status leaves the status out of the request so the existing reply rules apply. Managers confirm an assignment with Save assignment. Dealer replies and internal notes keep separate, visible controls and drafts.
 
-New requests enter the unassigned queue. Agents can claim unassigned tickets and work on them or on their own assignments. A manager can assign, unassign and intervene across the queue. A reply normally sets Awaiting dealer. A dealer response returns the ticket to Open. Resolving and closing need a written outcome. The dealer can reopen either state. Priorities are low, normal, high and urgent. New and open tickets become overdue after 24 hours without a visible change. The clock is elapsed time, independent of office hours.
+New requests enter the unassigned queue. Agents can claim unassigned tickets and work on them or on their own assignments. A manager can assign, unassign and intervene across the queue. A reply normally sets Awaiting dealer for staff and Awaiting your reply for the requester. A dealer response returns the ticket to Open. Resolving and closing need a written outcome. The dealer can reopen either state. Priorities are low, normal, high and urgent. New and open tickets become overdue after 24 hours after creation, a reply or an explicit status change. Priority and assignment remain internal and preserve that deadline, even when a claim moves a new ticket to Open. The clock is elapsed time, independent of office hours.
 
 ```mermaid
 sequenceDiagram
@@ -53,7 +53,7 @@ sequenceDiagram
 
 ## Data model
 
-[Storage](../../backend/core/helpdesk.py) uses three owner-prepared collections. `helpdesk_tickets` carries queue state, ownership and a protected subject and contact snapshot. `helpdesk_events` stores each version, action, protected author and message. `helpdesk_images` stores a protected screenshot under the event ID. The key rotation job can rewrap all three. Visibility and parent references are checked against the protected content. The initial ciphertext fingerprint identifies the version captured at creation.
+[Storage](../../backend/core/helpdesk.py) uses three owner-prepared collections. `helpdesk_tickets` carries queue state, ownership and a protected subject and contact snapshot. `helpdesk_events` stores each version, action, protected author and message. `helpdesk_images` stores a protected reference under the event ID. The shared media sweep and recovery checks follow its server-generated image_ref. Binary screenshots use the encrypted R2 store. If R2 is unavailable, send the message without a screenshot. The key rotation job can rewrap all three. Visibility and parent references are checked against the protected content. The initial ciphertext fingerprint identifies the version captured at creation.
 
 Internal events advance only the staff revision and timestamp. They never appear in dealer history or notices. Ticket headers, alert references and audit metadata remain after closure. No automatic deletion interval is introduced. Confirm retention, erasure handling and privacy notice coverage before hosted use. The public abuse limits count address and source digests, which are still sensitive metadata.
 
@@ -64,18 +64,19 @@ All paths below are relative to `/api/helpdesk`. The [request models](../../back
 | Operation | Caller and result |
 | --- | --- |
 | POST /public | Anonymous access, password or MFA assistance only. Generic confirmation, no account lookup or ticket read permission. |
+| POST /tickets | Dealer ticket creation. Send text as JSON. With an image, both creation and replies use multipart fields named `fields` (JSON) and `screenshot` (binary). |
 | GET /tickets | Own branch and requester, or staff queue. View filter, offset and 30 rows per page with counts. |
 | GET /updates and /agents | Staff receive a last-change timestamp or available assignees. |
 | GET or POST /tickets/{id} | Authorised thread read or versioned change. A conflict returns 409. A different dealer sees 404. |
 | GET /tickets/{id}/attachments/{event} | Private JPEG with a fresh scope check and an audit entry. |
-| POST /tickets/{id}/issue, /link or /sync | Managers create, associate or check an engineering issue. |
+| POST /tickets/{id}/issue, /preview, /link, /unlink or /sync | Managers create, preview the number and title, assign or replace a link, remove a link or check status. Link changes are internal events. Removing a link leaves the issue intact. |
 | GET or POST /staff and PUT /staff/{id} | Security operators list, create or change dedicated users. Writes require recent strong authentication and a reason. |
 
-`helpdesk.changed` records the version, event ID and resulting state. `helpdesk.viewed` records a staff detail view and `helpdesk.screenshot` records an image read. `security.helpdesk_created` and `security.helpdesk_changed` cover staff access. Dealers receive an alert and a push on visible activity, and email on creation and staff changes. All active agents get new-ticket email. Replies notify the assignee and managers, or the team if unassigned. The configured support mailbox is the fallback when no agents are active at creation.
+`helpdesk.changed` records the version, event ID and resulting state. `helpdesk.viewed` records a staff detail view and `helpdesk.screenshot` records an image read. `security.helpdesk_created` and `security.helpdesk_changed` cover staff access. Dealers receive alerts and pushes for visible support updates, plus email on creation and visible staff changes. Their own requests and replies do not generate push notifications or unread alerts. All active agents get new-ticket email. Replies notify the assignee and managers, or the team if unassigned. The configured support mailbox is the fallback when no agents are active at creation.
 
 ## Configuration
 
-Use the existing field encryption keys, audited database, notification worker, sign-in and web form check. [Engineering issues](../../backend/routes/helpdesk_issues.py) require a server-only `HELPDESK_GITHUB_TOKEN` scoped to Issues read and write on the single private repository. No code or workflow write access is needed. Replace through the deployment secret store and revoke the old credential after verification. Without this setting the helpdesk works and issue requests return 503.
+Use the existing field encryption keys, audited database, notification worker, sign-in and web form check. [Engineering issues](../../backend/routes/helpdesk_issues.py) require a server-only `HELPDESK_GITHUB_TOKEN` scoped to Issues read and write on seantunley/tradeapp. The owner controls repository visibility independently. Issue submission makes no repository visibility request. No code or workflow write access is needed. Replace through the deployment secret store and revoke the old credential after verification. Without this setting the helpdesk works and issue requests return 503.
 
 ## Security and privacy
 
@@ -85,13 +86,13 @@ A dealer needs both the original user and dealership scope. Private notes stay o
 
 ## Performance and scale
 
-Only the foreground staff workspace checks the latest timestamp once per minute. The queue uses indexed time fields, grouped counts and bounded result pages. A single thread reads its event history on demand. Images are fetched separately. The server accepts one single-frame JPEG or PNG per message up to 2 MiB and 12 megapixels, then re-encodes it. This adds CPU and protected database storage to avoid serving arbitrary files. Watch the size of long conversations and image storage before increasing limits. Public intake allows five per address, two per email and 200 overall per rolling day. Dealers may create ten tickets per rolling day. Replies and reopening stop at sixty dealer events in that period, including initial messages.
+Only the foreground staff workspace checks the latest timestamp once per minute. The queue uses indexed time fields, grouped counts and bounded result pages. A single thread reads its event history on demand. Images are fetched separately. The server accepts one single-frame JPEG or PNG per message up to 2 MiB and 12 megapixels, then re-encodes it. The server writes the cleaned JPEG through the shared media store. Only the reference and integrity metadata go into the database. Watch the size of long conversations and image storage before increasing limits. Public intake allows five per address, two per email and 200 overall per rolling day. Dealers may create ten tickets per rolling day. Replies and reopening stop at sixty dealer events in that period, including initial messages.
 
 ## Reliability and failure
 
 A failed audit write rolls back the action. The notification outbox uses its existing leases and retry limits. A worker checks the recipient again before sending. A missed device notification leaves the in-app alert available. An inactive assignee can be replaced by a manager.
 
-A manager request commits an internal issue claim before sending. A definitive refusal releases it. An uncertain outcome blocks automatic resubmission. Check the private repository and use Link existing to reconcile the number. If no issue exists, create one manually after confirming the first attempt has ended and link that number. The API refuses redirects and pull requests. Check issue refreshes open or closed state on demand. A manager verifies the fix and resolves the dealer ticket separately, so an engineering closure cannot silently close support.
+A manager request commits an internal issue claim before sending. A definitive refusal releases it. An uncertain outcome blocks automatic resubmission. Check the repository and use Link existing to reconcile the number. If no issue exists, create one manually after confirming the first attempt has ended and link that number. The API refuses redirects and pull requests. Check issue refreshes open or closed state on demand. A manager verifies the fix and resolves the dealer ticket separately, so an engineering closure cannot silently close support.
 
 ## Monitoring and operations
 
@@ -107,7 +108,7 @@ Apply the database owner job and restricted startup check for the reviewed shape
 
 ## Known limitations and decisions
 
-Issue status checks are manager-initiated. A dealer sees the support resolution, never a private issue link. Public help is a one-way intake channel. Staff verify identity before discussing account details through an approved channel. There is no inbound email parser or automated account action.
+Issue status checks are manager-initiated. A dealer sees the support resolution, never an engineering issue link. Public help is a one-way intake channel. Staff verify identity before discussing account details through an approved channel. There is no inbound email parser or automated account action.
 
 ## Revision history
 

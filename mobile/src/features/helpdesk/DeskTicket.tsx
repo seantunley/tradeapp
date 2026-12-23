@@ -140,7 +140,7 @@ function Composer({ ticket, save, disabled }: { ticket: TicketDetail; save: Save
   const [internal, setInternal] = useState(false);
   const [message, setMessage] = useState("");
   const [note, setNote] = useState("");
-  const [priority, setPriority] = useState(ticket.priority);
+  const [priority, setPriority] = useState<Priority>(ticket.priority ?? "normal");
   const [status, setStatus] = useState<Status>();
   const text = (internal ? note : message).trim();
   const change = (status && status !== ticket.status) || priority !== ticket.priority;

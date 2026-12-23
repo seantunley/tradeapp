@@ -224,7 +224,7 @@ New push registrations carry a session_handle for scoped cleanup. Older rows gai
 
 ## Helpdesk collections (#1472, in review)
 
-helpdesk_tickets holds the requester and dealership scope, queue state, separate public and staff revisions, protected contact snapshot and issue reference. helpdesk_events holds one action per revision. helpdesk_images stores each re-encoded screenshot separately under the event identifier. Both child rows carry the parent and visibility boundary. All three register content_enc for field key rotation. Ticket closure leaves history intact. See the [helpdesk reference](../modules/helpdesk.md).
+helpdesk_tickets holds the requester and dealership scope, queue state, separate public and staff revisions, protected contact snapshot and issue reference. helpdesk_events holds one action per revision. helpdesk_images stores the reference to the encrypted R2 screenshot under the event identifier. Both child rows carry the parent and visibility boundary. All three register content_enc for field key rotation. Ticket closure leaves history intact. See the [helpdesk reference](../modules/helpdesk.md).
 
 ## Revision history
 

@@ -1,8 +1,9 @@
 /** Dealer support is loaded on demand. The signed-out form never looks up an account or returns a thread. */
+import * as fs from "expo-file-system/legacy";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
-  categoryLabels, createTicket, getTicket, listTickets, requestAccessHelp, statusLabels, updateTicket,
+  categoryLabels, createTicket, getTicket, listTickets, requestAccessHelp, dealerStatusLabels, type Attachment, updateTicket,
   type AccessCategory, type Category, type Ticket, type TicketDetail,
 } from "@/src/features/helpdesk/api";
 import { Screenshot, ScreenshotPicker } from "@/src/features/helpdesk/Screenshot";
@@ -125,7 +126,7 @@ function TicketList({ open, create }: { open: (id: string) => void; create: () =
           onPress={() => open(ticket.id)} testID={"open-" + ticket.id}>
           <View style={s.row}>
             <Text style={[s.label, s.grow]}>{ticket.subject}</Text>
-            <Text style={s.accent}>{statusLabels[ticket.status]}</Text>
+            <Text style={s.accent}>{dealerStatusLabels[ticket.status]}</Text>
             <NavIcon name="chevron" size={16} color={C.sand} />
           </View>
           <Text selectable={false} style={s.meta}>{ticket.id} · {date(ticket.updated_at)}</Text>
@@ -142,7 +143,7 @@ function TicketList({ open, create }: { open: (id: string) => void; create: () =
 function History({ ticket }: { ticket: TicketDetail }) {
   return (
     <View style={s.stack}>
-      <Text style={s.meta} selectable>{ticket.id} · {categoryLabels[ticket.category]} · {statusLabels[ticket.status]}</Text>
+      <Text style={s.meta} selectable>{ticket.id} · {categoryLabels[ticket.category]} · {dealerStatusLabels[ticket.status]}</Text>
       {ticket.events.filter(event => !event.internal).map(event => (
         <View style={s.card} key={event.id}>
           <View style={s.row}>
@@ -166,7 +167,13 @@ export function DealerTickets({ initialTicket, start, reference }: Options) {
   const [category, setCategory] = useState<Category>(start ?? "general");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-  const [screenshot, setScreenshot] = useState<string | null>(null);
+  const [screenshot, setScreenshot] = useState<Attachment | null>(null);
+  useEffect(() => () => {
+    if (screenshot && !screenshot.blob) {
+      void fs.deleteAsync(screenshot.uri, { idempotent: true })
+        .catch(() => console.warn("Could not remove the resized support screenshot from cache."));
+    }
+  }, [screenshot]);
   const [processing, setProcessing] = useState(false);
   const { busy, run, error, clearError } = useRequest();
   const [target, setTarget] = useState(initialTicket);

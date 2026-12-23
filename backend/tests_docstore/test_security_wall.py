@@ -1,6 +1,7 @@
 """The wall is a separate read model. Enforce its privacy boundary on the real database response."""
 import asyncio
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -350,6 +351,40 @@ def test_worker_failure_isolation_and_unknown_readings(monkeypatch):
     reading = asyncio.run(worker.for_wall(False, hi))
     assert reading["traffic"] == {"status": "unavailable"}
     assert reading["decisions"]["points"] == [[hi - 60, "api", 3]]
+
+
+def test_serious_findings_stay_on_the_wall_until_someone_acknowledges_them(monkeypatch, caplog):
+    from core import log_scans, security_wall
+    monkeypatch.delenv("OPS_CF_SECURITY_TOKEN", raising=False)
+
+    async def scenario(api, tokens, db):
+        now = datetime.now(timezone.utc)
+        oldest = (now - timedelta(days=9)).isoformat()
+        old = "2020-01-01T00:00:00+00:00"
+
+        async def add(*rows):
+            for severity, status, category, at in rows:
+                await db[log_scans.FINDINGS].insert_one({
+                    "id": uuid.uuid4().hex[:24], "rule": "signin_spray", "category": category, "status": status,
+                    "severity": severity, "first_seen": at})
+        await add(("medium", "open", "security", old), ("critical", "acknowledged", "security", old),
+                  ("critical", "open", "operations", old))
+        quiet = (await api.get(PATH, headers=strong())).json()["current"]["still_open"]
+        assert quiet == {"critical": 0, "high": 0, "oldest": None}
+        await add(("critical", "open", "security", oldest), ("critical", "open", "security", now.isoformat()),
+                  ("high", "open", "security", now.isoformat()))
+        for part in ("", "?part=local"):
+            live = (await api.get(PATH + part, headers=strong())).json()
+            assert live["current"]["still_open"] == {"critical": 2, "high": 1, "oldest": oldest}
+            assert not any(r["at"] < live["start"] for r in live["records"])  # the 15-minute list is unchanged
+
+        async def broken(*_args):
+            raise TimeoutError("private-detail")
+        monkeypatch.setattr(security_wall, "_still_open", broken)
+        body = (await api.get(PATH, headers=strong())).json()
+        assert body["current"]["still_open"] is None and body["sources"]["findings"] == "available"
+        assert "private-detail" not in caplog.text
+    with_governance(monkeypatch, scenario)
 
 
 def test_missing_and_limited_feeds_do_not_hide_other_readings(monkeypatch, caplog):

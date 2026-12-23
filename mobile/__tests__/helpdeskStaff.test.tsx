@@ -38,6 +38,7 @@ jest.mock("@/src/api", () => ({
     if (path === "/api/helpdesk/agents") return { agents: [{ id: "pat", name: "Pat" }] };
     if (path === "/api/helpdesk/updates") return { latest: "2026-12-22T12:00:00Z" };
     if (path.startsWith("/api/helpdesk/tickets?")) return { tickets: [mockTicket], latest: "2026-12-22T10:00:00Z", counts: { all: 1 }, more: false };
+    if (path.endsWith("/preview")) return { number: 123, title: "Fix photo order", state: "open" };
     if (path.startsWith("/api/helpdesk/tickets/")) return mockTicket;
     throw new Error(path);
   },
@@ -183,8 +184,10 @@ test("a pending issue only offers reconciliation with an existing number", async
   expect(screen.getByLabelText("Create GitHub issue").props.accessibilityState.disabled).toBe(true);
   expect(screen.getByText(/Check GitHub before/)).toBeTruthy();
   await change("Issue number", "123");
+  await press("Preview issue");
+  expect(await screen.findByText(/Fix photo order/)).toBeTruthy();
   await press("Link issue");
-  expect(writes()[0]).toMatchObject({ path: ticketPath + "/link", body: { version: 4, number: 123 } });
+  expect(writes()[1]).toMatchObject({ path: ticketPath + "/link", body: { version: 4, number: 123 } });
 });
 
 test("checking a linked issue does not submit a resolution", async () => {
@@ -231,4 +234,24 @@ test("normal admins don't fetch the support directory", async () => {
   await screen.findByTestId("staff-row-admin");
   expect(screen.queryByText("Manage helpdesk staff")).toBeNull();
   expect(mockCalls.some(c => c.path === team)).toBe(false);
+});
+
+test("a manager previews a replacement and confirms before removing a link", async () => {
+  mockRole = "helpdesk_manager";
+  mockTicket.issue_number = 9;
+  await openTicket();
+  await press("Replace link");
+  await change("Issue number", "123");
+  await press("Preview issue");
+  expect(await screen.findByText(/Fix photo order/)).toBeTruthy();
+  await change("Issue number", "125");
+  expect(screen.queryByText("Confirm replacement")).toBeNull();
+  await change("Issue number", "123");
+  await press("Preview issue");
+  await press("Confirm replacement");
+  expect(writes()[2]).toMatchObject({ path: ticketPath + "/link", body: { version: 4, number: 123 } });
+  await press("Remove link");
+  expect(writes()).toHaveLength(3);
+  await press("Confirm removal");
+  expect(writes()[3]).toMatchObject({ path: ticketPath + "/unlink", body: { version: 4 } });
 });

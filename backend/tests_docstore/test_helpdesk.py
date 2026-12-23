@@ -1,6 +1,7 @@
 """Real ASGI + disposable Postgres. No external delivery or issue creation."""
 import asyncio
-import base64
+import json
+from types import SimpleNamespace
 import io
 
 from PIL import Image
@@ -24,11 +25,33 @@ async def team(db):
 def image():
     f = io.BytesIO()
     Image.new("RGB", (20, 18)).save(f, "PNG")
-    return base64.b64encode(f.getvalue()).decode()
+    return f.getvalue()
+
+
+def uploads(fields, data):
+    return {"files": {"screenshot": ("support.jpg", data, "image/jpeg")}, "data": {"fields": json.dumps(fields)}}
+
+
+def fake_store(monkeypatch):
+    from core import photo_store, storage
+    blobs = {}
+
+    async def put_many(batch):
+        blobs.update(batch)
+
+    async def get(key):
+        return blobs.get(key)
+
+    monkeypatch.setattr(storage, "MEDIA_STORE", "r2")
+    monkeypatch.setattr(storage, "configuration_problem", lambda: None)
+    monkeypatch.setattr(photo_store, "BLOBS", SimpleNamespace(put_many=put_many, get=get, COLL="photo_blobs"))
+    return blobs
 
 
 async def submit(api, a, **kw):
-    r = await api.post(ROOT, headers=a, json={**NEW, **kw})
+    pic = kw.pop("screenshot", None)
+    fields = {**NEW, **kw}
+    r = await api.post(ROOT, headers=a, **(uploads(fields, pic) if pic else {"json": fields}))
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -37,7 +60,14 @@ def test_isolation_notes_concurrent_claims_resolution_and_alerts(monkeypatch):
     async def scenario(api, tokens, db):
         a, b = auth(tokens["a"]), auth(tokens["b"])
         agent, lead = await team(db)
+        blobs = fake_store(monkeypatch)
         first = await submit(api, a, screenshot=image())
+        row = await db.helpdesk_images.find_one({"ticket_id": first["id"]})
+        key = row["image_ref"]["original"]["key"]
+        assert blobs[key][0].startswith(b"\xff\xd8") and "data" not in row
+        from core import media_refs
+        assert key in media_refs.keys(row[media_refs.ROW_REFS["helpdesk_images"]], strict=True)
+        assert not await db.photo_blobs.count_documents({})
         path = ROOT + "/" + first["id"]
         pic = path + "/attachments/" + first["events"][0]["id"]
         assert (await api.get(pic, headers=b)).status_code == 404
@@ -48,26 +78,26 @@ def test_isolation_notes_concurrent_claims_resolution_and_alerts(monkeypatch):
         assert (await api.get(ROOT + "?view=unassigned", headers=lead)).json()["counts"]["bug"] == 1
         assert "requester" not in first and "issue_number" not in first
         assert await db.notify_outbox.count_documents({"channel": "helpdesk_email"}) == 4
-        assert await db.alerts.count_documents({"user_id": "ua"}) == 1
+        assert await db.alerts.count_documents({"user_id": "ua"}) == 0
         for k, v in (("internal", True), ("priority", "high"), ("status", "resolved"), ("assignee_id", "agent")):
             assert (await api.post(path, headers=a, json={"version": 1, k: v})).status_code == 403
         claim = {"version": 1, "assignee_id": "agent"}
         replies = await asyncio.gather(*(api.post(path, headers=agent, json=claim) for _ in range(2)))
         assert sorted(r.status_code for r in replies) == [200, 409]
-        note = {"version": 2, "internal": True, "message": "Staff only", "screenshot": image()}
-        assert (await api.post(path, headers=strong("other", role=AGENT), json=note)).status_code == 403
-        private = (await api.post(path, headers=agent, json=note)).json()
+        note = {"version": 2, "internal": True, "message": "Staff only"}
+        assert (await api.post(path, headers=strong("other", role=AGENT), **uploads(note, image()))).status_code == 403
+        private = (await api.post(path, headers=agent, **uploads(note, image()))).json()
         eid = private["events"][-1]["id"]
         assert (await api.get(path + "/attachments/" + eid, headers=a)).status_code == 404
         after = (await api.get(path, headers=a)).json()
-        assert "Staff only" not in str(after) and after["version"] == 2
-        assert await db.alerts.count_documents({"user_id": "ua"}) == 2
+        assert "Staff only" not in str(after) and after["version"] == 1
+        assert await db.alerts.count_documents({"user_id": "ua"}) == 0
         resolve = {"version": 3, "status": "resolved", "message": "Fixed now"}
         assert (await api.post(path, headers=agent, json=resolve)).json()["status"] == "resolved"
-        reopen = {"version": 3, "reopen": True}
+        reopen = {"version": 2, "reopen": True}
         assert (await api.post(path, headers=a, json=reopen)).json()["status"] == "open"
         assert await db.audit_events.count_documents({"event": "helpdesk.changed"}) == 5
-        assert await db.alerts.count_documents({"user_id": "ua"}) == 4
+        assert await db.alerts.count_documents({"user_id": "ua"}) == 1
         for coll in ("audit_events", "helpdesk_events", "notify_outbox", "alerts"):
             assert "Staff only" not in str(await db[coll].find({}).to_list(None))
         await db.users.update_one({"id": "ub"}, {"$set": {"dealership_id": "DA"}})
@@ -81,6 +111,12 @@ def test_audit_failure_rolls_everything_back_and_rejects_bad_files(monkeypatch):
         a = auth(tokens["a"])
         for img in ("not base64", "YQ=="):
             assert (await api.post(ROOT, headers=a, json={**NEW, "screenshot": img})).status_code == 422
+        from core import storage
+        monkeypatch.setattr(storage, "MEDIA_STORE", "postgres")
+        assert (await api.post(ROOT, headers=a, **uploads(NEW, image()))).status_code == 503
+        fake_store(monkeypatch)
+        for data in (b"not an image", b"x" * (2 * 1024 * 1024 + 1)):
+            assert (await api.post(ROOT, headers=a, **uploads(NEW, data))).status_code == 422
         original = governance.record
 
         async def refuse(event, *args, **kwargs):
@@ -89,7 +125,7 @@ def test_audit_failure_rolls_everything_back_and_rejects_bad_files(monkeypatch):
             await original(event, *args, **kwargs)
 
         monkeypatch.setattr(governance, "record", refuse)
-        assert (await api.post(ROOT, headers=a, json={**NEW, "screenshot": image()})).status_code == 500
+        assert (await api.post(ROOT, headers=a, **uploads(NEW, image()))).status_code == 500
         for coll in ("helpdesk_tickets", "helpdesk_events", "helpdesk_images", "notify_outbox", "alerts"):
             assert await db[coll].count_documents({}) == 0
     with_governance(monkeypatch, scenario)
@@ -124,7 +160,9 @@ def test_reviewed_issues_are_private_and_retry_safe(monkeypatch):
         assert (await api.post(path + "/issue", headers=lead, json=review)).status_code == 503
         calls = []
 
-        async def remote(number=None, payload=None):
+        async def remote(number=None, payload=None, *, preview=False):
+            if preview:
+                return {"number": number, "state": "open", "title": "Preview title"}
             calls.append((number, payload))
             if payload and payload["title"] == "No response":
                 raise HTTPException(502, "unknown")
@@ -144,7 +182,7 @@ def test_reviewed_issues_are_private_and_retry_safe(monkeypatch):
         assert sync.json()["issue_state"] == "closed" and sync.json()["status"] == "new"
         visible = (await api.get(path, headers=a)).json()
         assert "issue_number" not in visible and visible["version"] == 1 and len(visible["events"]) == 1
-        assert await db.alerts.count_documents({"user_id": "ua"}) == 1
+        assert await db.alerts.count_documents({"user_id": "ua"}) == 0
         second = await submit(api, a, category="feature")
         path = ROOT + "/" + second["id"]
         assert (await api.post(path + "/issue", headers=lead, json={**review, "title": "No response"})).status_code == 502
@@ -152,6 +190,17 @@ def test_reviewed_issues_are_private_and_retry_safe(monkeypatch):
         assert calls[-1][1]["labels"] == ["feature"] and len(calls) == 3
         linked = await api.post(path + "/link", headers=lead, json={"version": 2, "number": 9})
         assert linked.json()["issue_number"] == 9
+        fields = {"version": linked.json()["version"], "number": 10}
+        assert (await api.post(path + "/link", headers=agent, json=fields)).status_code == 403
+        assert (await api.post(path + "/preview", headers=agent, json=fields)).status_code == 403
+        preview = await api.post(path + "/preview", headers=lead, json=fields)
+        assert preview.json()["title"] == "Preview title"
+        updated = (await api.post(path + "/link", headers=lead, json=fields)).json()
+        assert updated["issue_number"] == 10 and "#9" in updated["events"][-1]["action"]
+        assert (await api.post(path + "/unlink", headers=lead, json={"version": fields["version"]})).status_code == 409
+        unlinked = (await api.post(path + "/unlink", headers=lead, json={"version": updated["version"]})).json()
+        assert not unlinked["issue_number"] and unlinked["events"][-1]["internal"]
+        assert len((await api.get(path, headers=a)).json()["events"]) == 1
     with_governance(monkeypatch, scenario)
 
 
@@ -203,6 +252,8 @@ def test_issue_transport_rejects_pr_and_redirects_and_never_includes_ticket_fiel
         monkeypatch.setattr(issues, "configured", lambda: "synthetic")
         monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handler), **kw))
         assert await issues.remote(payload={"title": "Synthetic example"}) == (17, "open")
+        # Repository visibility is controlled by the owner, outside the helpdesk.
+        assert [(req.method, str(req.url)) for req in requests] == [("POST", issues.URL)]
         for _ in range(2):
             with pytest.raises(HTTPException):
                 await issues.remote(number=17)
@@ -232,4 +283,31 @@ def test_staff_watermark_read_audit_quota_and_body_limit(monkeypatch):
         monkeypatch.setattr(turnstile, "TURNSTILE_SECRET", "")
         form = {"category": "password", "message": "Cannot reset", "email": "dealer@example.org"}
         assert (await api.post(public, json=form)).status_code == 503
+    with_governance(monkeypatch, scenario)
+
+
+def test_private_assignment_priority_and_combined_reply(monkeypatch):
+    async def scenario(api, tokens, db):
+        a = auth(tokens["a"])
+        _, lead = await team(db)
+        ticket = await submit(api, a)
+        path = ROOT + "/" + ticket["id"]
+        query = {"id": ticket["id"]}
+        due = "2020-01-01T00:00:00+00:00"
+        await db.helpdesk_tickets.update_one(query, {"$set": {"due_at": due}})
+        for version, change in enumerate(({"assignee_id": "agent"}, {"priority": "high"}), 1):
+            result = await api.post(path, headers=lead, json={"version": version, **change})
+            assert result.json()["overdue"] and result.json()["status"] == "open"
+            assert (await db.helpdesk_tickets.find_one(query))["due_at"] == due
+        visible = (await api.get(path, headers=a)).json()
+        assert visible["version"] == 1 and "priority" not in visible and len(visible["events"]) == 1
+        assert not await db.alerts.count_documents({"user_id": "ua"})
+        result = await api.post(path, headers=lead, json={"version": 3, "priority": "low", "message": "Please try now"})
+        assert result.json()["events"][-2]["internal"]
+        visible = (await api.get(path, headers=a)).json()
+        assert visible["status"] == "waiting" and "Priority" not in str(visible)
+        assert visible["version"] == 2 and await db.alerts.count_documents({"user_id": "ua"}) == 1
+        assert (await db.helpdesk_tickets.find_one(query))["due_at"] != due
+        await api.post(path, headers=a, json={"version": 2, "message": "Thanks for checking"})
+        assert await db.alerts.count_documents({"user_id": "ua"}) == 1
     with_governance(monkeypatch, scenario)

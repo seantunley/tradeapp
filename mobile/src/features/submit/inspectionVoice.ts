@@ -62,9 +62,22 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   let terminalMessage: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
+  // The screen stays on while the session is open (#1486): a locked phone hides the page, and that ends the session.
+  // The browser drops the lock whenever the page is hidden (the photo picker), so it is taken again on return.
+  let awake: WakeLockSentinel | undefined;
+  const keepAwake = async () => {
+    if (closed || document.visibilityState !== "visible" || (awake && !awake.released)) return;
+    try {
+      const lock = await navigator.wakeLock?.request("screen");
+      if (closed || (awake && !awake.released)) await lock?.release();
+      else awake = lock;
+    } catch { /* refused */ } // silent-ok: An older phone or battery saver may refuse; the session works as before and the phone may lock.
+  };
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    document.removeEventListener("visibilitychange", keepAwake);
+    awake?.release().catch(() => { /* silent-ok: already released */ });
     recording?.stop(listening);
     clearTimeout(timer); clearTimeout(deadline); clearTimeout(photoPauseTimer);
     local.abort();
@@ -105,6 +118,8 @@ export async function connectInspectionVoice(generation: number, signal: AbortSi
   signal.addEventListener("abort", cleanup, { once: true });
   try {
     if (signal.aborted) throw new VoiceStartupError("Voice connection cancelled.");
+    document.addEventListener("visibilitychange", keepAwake);
+    void keepAwake();  // before any wait: iPhones allow the first request only inside the Start tap
     if (capture) {
       try { recording = capture(mode); }
       catch { throw new VoiceStartupError("Couldn’t start recording. Check your browser or continue manually."); }

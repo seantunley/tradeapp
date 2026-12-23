@@ -1,20 +1,22 @@
 /** One optional screenshot per message. Always decode and resize locally. Never send the original file or its metadata. */
 import React, { useRef, useState, useSyncExternalStore } from "react";
 import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import * as fs from "expo-file-system/legacy";
 import { launchImageLibraryAsync } from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 import { authGeneration, subscribeAuthGeneration } from "@/src/context/authGeneration";
 import { TYPE } from "@/src/redesign/fonts";
 import { C } from "@/src/redesign/tokens";
 import { Btn } from "@/src/redesign/ui";
-import { screenshotBlob } from "./api";
+import { type Attachment, screenshotBlob } from "./api";
 
 export function ScreenshotPicker({ value, onChange, disabled, onProcessing }: {
-  value: string | null; onChange: (image: string | null) => void; disabled: boolean; onProcessing?: (value: boolean) => void;
+  value: Attachment | null; onChange: (image: Attachment | null) => void; disabled: boolean; onProcessing?: (value: boolean) => void;
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const attempt = useRef(0);
+  React.useEffect(() => () => { attempt.current++; }, []);
   const choose = async () => {
     const mine = ++attempt.current;
     const generation = authGeneration();
@@ -28,17 +30,28 @@ export function ScreenshotPicker({ value, onChange, disabled, onProcessing }: {
       const { uri, width, height } = picked.assets[0];
       const resize = width >= height ? { width: 1600 } : { height: 1600 };
       const image = await manipulateAsync(uri, Math.max(width, height) > 1600 ? [{ resize }] : [],
-        { compress: 0.8, format: SaveFormat.JPEG, base64: true });
-      if (Platform.OS !== "web" && image.uri !== uri) {
-        const fs = await import("expo-file-system/legacy");
-        await fs.deleteAsync(image.uri, { idempotent: true });
+        { compress: 0.8, format: SaveFormat.JPEG });
+      const { uri: resized } = image;
+      if (Platform.OS === "web") {
+        const blob = await (await fetch(resized)).blob();
+        if (!current()) return;
+        if (blob.size > 2 * 1024 * 1024) setError("Choose a smaller screenshot, under 2 MB.");
+        else onChange({ uri: resized, blob });
+      } else {
+        if (resized === uri) throw new Error("No resized copy");
+        let keep = false;
+        try {
+          const info = await fs.getInfoAsync(resized);
+          if (!current()) return;
+          if (!info.exists || info.size > 2 * 1024 * 1024) setError("Choose a smaller screenshot, under 2 MB.");
+          else {
+            onChange({ uri: resized });
+            keep = true;
+          }
+        } finally {
+          if (!keep) await fs.deleteAsync(resized, { idempotent: true });
+        }
       }
-      if (!current()) return;
-      if (!image.base64 || image.base64.length > 2_666_664) {
-        setError("Choose a smaller screenshot, under 2 MB.");
-        return;
-      }
-      onChange(image.base64);
     } catch {
       if (current()) setError("Couldn’t attach this screenshot. Try another image.");
     } finally {
@@ -50,7 +63,7 @@ export function ScreenshotPicker({ value, onChange, disabled, onProcessing }: {
   };
   return (
     <View style={s.stack}>
-      {value ? <Image source={{ uri: "data:image/jpeg;base64," + value }} resizeMode="contain"
+      {value ? <Image source={{ uri: value.uri }} resizeMode="contain"
         accessibilityLabel="Screenshot to share" style={s.preview} /> : null}
       <Btn small disabled={disabled || busy} kind="graphite" icon={value ? "x" : "upload"}
         label={busy ? "Preparing screenshot…" : value ? "Remove screenshot" : "Attach screenshot"} testID="ticket-attach"

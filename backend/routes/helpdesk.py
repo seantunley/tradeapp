@@ -1,7 +1,7 @@
 """Private dealer conversations and a separate, unverified access-request queue."""
 from __future__ import annotations
 
-import base64
+import asyncio
 import hashlib
 import secrets
 from datetime import timedelta
@@ -9,6 +9,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
+from starlette.datastructures import UploadFile
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 import docstore
@@ -24,13 +25,15 @@ def private(response: Response):
 
 
 class SupportRoute(APIRoute):
-    """Bound support JSON before parsing. The outer body guard also checks request framing."""
+    """Bound support requests before parsing. The outer body guard also checks request framing."""
 
     def get_route_handler(self):
         handler = super().get_route_handler()
-        limit = 3 * 1024 * 1024 if self.name in ("submit", "change") else 16 * 1024
+        accepts_image = self.name in ("submit", "change")
 
         async def dispatch(request: Request):
+            binary = accepts_image and request.headers.get("content-type", "").split(";")[0].lower() == "multipart/form-data"
+            limit = 3 * 1024 * 1024 if binary else 32 * 1024 if accepts_image else 16 * 1024
             size = request.headers.get("content-length", "0")
             if not size.isdigit() or int(size) > limit:
                 raise HTTPException(413, "This support request is too large.")
@@ -58,7 +61,6 @@ class New(Input):
     category: Category
     subject: str = Field(min_length=3, max_length=120, pattern=r"^[^\r\n\x00]+$")
     message: str = Field(min_length=3, max_length=3000)
-    screenshot: str | None = Field(None, max_length=2796204)
 
 
 class Version(Input):
@@ -67,12 +69,32 @@ class Version(Input):
 
 class Change(Version):
     message: str = Field("", max_length=3000)
-    screenshot: str | None = Field(None, max_length=2796204)
     internal: bool = False
     priority: Literal["low", "normal", "high", "urgent"] | None = None
     status: Literal["open", "waiting", "resolved", "closed"] | None = None
     assignee_id: str | None = Field(None, max_length=80)
     reopen: bool = False
+
+
+async def message_input(request, model):
+    # Text-only clients still send JSON. An attachment travels in a separate file part.
+    try:
+        if request.headers.get("content-type", "").split(";")[0].lower() == "multipart/form-data":
+            async with request.form(max_files=1, max_fields=1, max_part_size=32768) as parts:
+                file, fields = parts.get("screenshot"), parts.get("fields")
+                if not isinstance(file, UploadFile) or not isinstance(fields, str):
+                    raise ValueError()
+                body = model.model_validate_json(fields)
+                if not body.message:
+                    raise HTTPException(422, "Describe your screenshot.")
+                desk.require_screenshot_store()
+                data = await file.read(2 * 1024 * 1024 + 1)
+                return body, await asyncio.to_thread(desk.picture, data)
+        if request.headers.get("content-type", "").split(";")[0].lower() != "application/json":
+            raise HTTPException(415, "Send JSON or a multipart message.")
+        return model.model_validate_json(await request.body()), None
+    except ValueError:
+        raise HTTPException(422, "Check the support request fields.") from None
 
 
 def create(category, info, user=None):
@@ -107,10 +129,10 @@ async def public_access(body: Access, request: Request):
 
 
 @router.post("/tickets")
-async def submit(body: New, user: dict = Depends(get_current_user)):
+async def submit(request: Request, user: dict = Depends(get_current_user)):
     if not desk.scope(user):
         raise HTTPException(403, "Only dealers can open tickets.")
-    image = await desk.screenshot(body.screenshot)
+    body, image = await message_input(request, New)
     async with desk.writing(user):
         since = (desk.now() - timedelta(days=1)).isoformat()
         if await db.helpdesk_tickets.count_documents({"requester_id": user["id"], "created_at": {"$gte": since}}) >= 10:
@@ -195,7 +217,7 @@ async def attachment(tid: str, eid: str, user: dict = Depends(get_current_user))
         await governance.record("helpdesk.screenshot", "Screenshot viewed", entity_type="helpdesk_tickets",
                                 entity_id=tid, details={"event_id": eid}, dealership_id=t["dealership_id"],
                                 db=db, must_commit_with_change=True)
-        data = base64.b64decode(desk.content("helpdesk_images", row), validate=True)
+    data = await desk.screenshot(row)
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, no-store",
                                                             "X-Content-Type-Options": "nosniff"})
 
@@ -224,7 +246,15 @@ async def staff_change(t, user, body):
     if body.priority and body.priority != t["priority"]:
         t["priority"] = body.priority
         actions.append("Priority changed to " + body.priority)
-    status = body.status or ("waiting" if body.message else "open" if t["status"] == "new" and actions else None)
+    if actions:
+        # Housekeeping has its own staff-only event, even if a reply accompanies it.
+        if t["status"] == "new" and body.assignee_id and not body.status and not body.message:
+            t["status"] = "open"
+        await desk.event(t, user, " · ".join(actions), internal=True, notify_staff=bool(body.assignee_id))
+        if not body.message and (not body.status or body.status == t["status"]):
+            return None
+        actions = []
+    status = body.status or ("waiting" if body.message else None)
     if status and status != t["status"]:
         if status in ("resolved", "closed") and not body.message:
             raise HTTPException(422, "Describe the resolution.")
@@ -238,13 +268,11 @@ async def staff_change(t, user, body):
 
 
 @router.post("/tickets/{tid}")
-async def change(tid: str, body: Change, user: dict = Depends(get_current_user)):
+async def change(tid: str, request: Request, user: dict = Depends(get_current_user)):
     dealer = bool(desk.scope(user))
-    if dealer and body.model_fields_set - {"version", "message", "screenshot", "reopen"}:
+    body, image = await message_input(request, Change)
+    if dealer and body.model_fields_set - {"version", "message", "reopen"}:
         raise HTTPException(403, "Only support staff can change those fields.")
-    if body.screenshot and not body.message:
-        raise HTTPException(422, "Describe your screenshot.")
-    image = await desk.screenshot(body.screenshot)
     async with desk.writing(user):
         t = await desk.ticket(user, tid, body.version)
         if dealer:
@@ -257,6 +285,6 @@ async def change(tid: str, body: Change, user: dict = Depends(get_current_user))
             action = "Reopened" if body.reopen else "Dealer replied"
         else:
             action = await staff_change(t, user, body)
-        await desk.event(t, user, action, body.message, image, internal=body.internal,
-                         notify_staff=dealer or bool(body.assignee_id))
+        if action:
+            await desk.event(t, user, action, body.message, image, internal=body.internal, notify_staff=dealer)
         return await desk.detail(t, user)

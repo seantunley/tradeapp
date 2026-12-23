@@ -1,9 +1,6 @@
 """Ticket storage. Short queue rows, append-only events, separate protected screenshots."""
 from __future__ import annotations
 
-import asyncio
-import base64
-import binascii
 import hashlib
 import io
 import json
@@ -16,7 +13,7 @@ from PIL import Image, ImageOps
 
 import docstore
 import governance
-from core import auth, field_crypto, mfa, notify_outbox, tenancy
+from core import auth, field_crypto, media_refs, mfa, notify_outbox, photo_store, storage, tenancy
 from core.config import SUPPORT_EMAIL
 from core.db import db
 from core.helpdesk_access import HELPDESK_ROLES
@@ -26,7 +23,7 @@ TABLES = ("helpdesk_tickets", "helpdesk_events", "helpdesk_images", "users", "se
           "dealerships", "dealer_groups", "notify_outbox", "alerts", governance.AUDIT_COLLECTION)
 STAFF_FIELDS = {**dict.fromkeys(("id", "dealer_info", "email", "active", "archived_at", "deleted_at",
                                  "security_hold_until", "security_locked_at", "role"), 1), "_id": 0}
-STAFF_ONLY = ("assignee_id", "assignee", "issue_number", "issue_state", "public")
+STAFF_ONLY = ("priority", "assignee_id", "assignee", "issue_number", "issue_state", "public")
 ACTIVE = ("new", "open")
 
 
@@ -97,11 +94,8 @@ def content(table, row):
     return value
 
 
-def picture(encoded):
-    if encoded is None:
-        return None
+def picture(data):
     try:
-        data = base64.b64decode(encoded, validate=True)
         if len(data) > 2 * 1024 * 1024:
             raise ValueError()
         with Image.open(io.BytesIO(data), formats=("JPEG", "PNG")) as img:
@@ -113,18 +107,31 @@ def picture(encoded):
             clean.save(out, "JPEG", quality=82)
             if out.tell() > 2 * 1024 * 1024:
                 raise ValueError()
-            return base64.b64encode(out.getvalue()).decode()
-    except (ValueError, binascii.Error, OSError, Image.DecompressionBombError, SyntaxError, OverflowError):
+            return out.getvalue()
+    except (ValueError, OSError, Image.DecompressionBombError, SyntaxError, OverflowError):
         raise HTTPException(422, "Choose a single JPG or PNG up to 2 MB and 12 megapixels.") from None
 
 
-async def screenshot(encoded):
-    return await asyncio.to_thread(picture, encoded) if encoded else None
+def require_screenshot_store():
+    # Never fall back to the database when the private object store is unavailable.
+    if storage.MEDIA_STORE != "r2" or storage.configuration_problem():
+        raise HTTPException(503, "Screenshots are unavailable. Remove the screenshot to send your message.")
+
+
+async def screenshot(row):
+    ref = content("helpdesk_images", row)
+    if ref != row.get("image_ref"):
+        raise HTTPException(503, "Cannot verify support data.")
+    key = ref["original"]["key"]
+    got = await photo_store.BLOBS.get(key)
+    if not got or got[1] != "image/jpeg" or media_refs.blob_key("original", got[0]) != key:
+        raise HTTPException(503, "Screenshot unavailable.")
+    return got[0]
 
 
 def summary(t, staff, *, listing=False):
     info = content("helpdesk_tickets", t)
-    row = {k: t[k] for k in ("id", "category", "created_at", "priority", "status", "updated_at", "version")}
+    row = {k: t[k] for k in ("id", "category", "created_at", "status", "updated_at", "version")}
     row.update(subject=info["subject"], overdue=t["status"] in ACTIVE and t["due_at"] < now().isoformat())
     if staff:
         row.update({k: t.get(k) for k in STAFF_ONLY})
@@ -181,13 +188,14 @@ async def event(t, user, action, message="", image=None, *, internal=False, noti
     await db.helpdesk_events.insert_one(protect("helpdesk_events", e, {"message": message, "author": by}))
     if image:
         pic = {"id": eid, "_id": eid, "ticket_id": tid, "dealership_id": t["dealership_id"], "internal": internal}
-        await db.helpdesk_images.insert_one(protect("helpdesk_images", pic, image))
+        key = media_refs.blob_key("original", image)
+        pic["image_ref"] = {"original": {"key": key}}
+        await db.helpdesk_images.insert_one(protect("helpdesk_images", pic, pic["image_ref"]))
+        await photo_store.store_blobs({key: (image, "image/jpeg")})
     await governance.record("helpdesk.changed", action, entity_type="helpdesk_tickets", entity_id=tid,
                             dealership_id=t.get("dealership_id"), db=db, must_commit_with_change=True,
                             details={"event_id": eid, "version": t["version"], "internal": internal,
                                      "status": t["status"], "priority": t["priority"]})
-    if internal:
-        return
     notice = f"Ticket {tid} · {action}" if not t["public"] else f"Ticket {tid} · {t['status'].title()}"
     key = f"helpdesk:{eid}"
     if notify_staff:
@@ -199,7 +207,9 @@ async def event(t, user, action, message="", image=None, *, internal=False, noti
                                         {"subject": "Support request", "html": f"<p>Check ticket {tid}.</p>"})
         for u in recipients:
             await queue_mail(key, t, u["id"], "staff", f"Check ticket {tid} in the helpdesk.")
-    if t.get("requester_id"):
+    if internal:
+        return
+    if t.get("requester_id") and user and user["id"] != t["requester_id"]:
         await notify_outbox.enqueue(key + ":push", "push", [t["requester_id"]], {
             "title": "Support", "message": notice, "type": "helpdesk", "kind": "helpdesk",
             "ticket_id": tid, "action_url": "/support?ticket=" + tid, "dealership_id": t["dealership_id"]})

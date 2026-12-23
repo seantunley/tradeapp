@@ -20,7 +20,7 @@ _ACCOUNT = frozenset({
 })
 _TICKET = r"/api/helpdesk/tickets/HD-[A-F0-9]{16}"
 _READ = re.compile(_TICKET + r"(?:/attachments/[0-9a-f]{32})?")
-_WRITE = re.compile(_TICKET + r"(?:/(?:issue|sync|link))?")
+_WRITE = re.compile(_TICKET + r"(?:/(?:issue|sync|link|preview|unlink))?")
 _REMOVE = re.compile(r"/api/auth/(?:devices|passkeys)/[^/]+")
 
 
