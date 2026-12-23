@@ -85,6 +85,8 @@ def _limits() -> dict:
         # After five calls Postgres may keep one plan for every caller of a kept statement. That plan can't know whose
         # rows are asked for, and read every car to find one dealer's (#1444). Planning each call costs a few ms at most.
         sent["plan_cache_mode"] = "force_custom_plan"
+        # The default, 4, is for spinning disks. It made Postgres read every car for a dealership with a tenth of them.
+        sent["random_page_cost"] = "1.1"
     return {"server_settings": sent}
 
 

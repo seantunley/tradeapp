@@ -107,12 +107,13 @@ def test_a_kept_statement_is_planned_for_its_own_values(monkeypatch):
                 sql = "SELECT count(*) FROM pg_class WHERE relname = $1::text"
                 for i in range(9):  # Postgres considers one plan for all values from the sixth call
                     await conn.fetchval(sql, f"t{i}")
-                return dict(await conn.fetchrow(
-                    "SELECT custom_plans, generic_plans FROM pg_prepared_statements WHERE statement = $1", sql))
+                return {**await conn.fetchrow(
+                    "SELECT custom_plans, generic_plans FROM pg_prepared_statements WHERE statement = $1", sql),
+                    "page_cost": await conn.fetchval("SHOW random_page_cost")}
         finally:
             await docstore.close_loop_pools()
 
-    assert asyncio.run(scenario()) == {"custom_plans": 9, "generic_plans": 0}
+    assert asyncio.run(scenario()) == {"custom_plans": 9, "generic_plans": 0, "page_cost": "1.1"}
     for name in ("DB_STATEMENT_TIMEOUT_MS", "DB_LOCK_TIMEOUT_MS", "DB_IDLE_TX_TIMEOUT_MS"):
         monkeypatch.setenv(name, "")
     assert docstore._limits() == {"server_settings": {}}  # a pooler that refuses start-up settings gets none
