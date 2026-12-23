@@ -75,6 +75,8 @@ GET with side effect must explicitly specify write=True; not safe merely because
 
 In the app, a group manager picks the acting dealership in the sidebar or, on a phone, in the strip above the screens. Both use [useChooseDealership](../../mobile/src/features/groups/useChooseDealership.ts), which takes the My Covers shortcut out of the address before the change, so a list opened for one dealership does not open again for the next. The tabs then remount and read again with the new X-Dealership-Id. This is presentation only: the server still checks every read.
 
+An unfinished vehicle form saves only to the dealership it was opened in: the change ends its draft writer. A repeated submission is answered with the earlier car only when the acting dealership is the one that car was sent for. Otherwise it returns 409 (#1499).
+
 ```mermaid
 sequenceDiagram
  participant C as Group manager

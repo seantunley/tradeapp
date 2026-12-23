@@ -85,7 +85,7 @@ sequenceDiagram
   API-->>A: Authorized result
 ```
 
-AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
+AuthContext and api.ts manage session transport and session generation. On sign-out, clear credentials and release device registration; pending release can be retried. The release is written down first and sent beside the sign-out, for eight seconds at most, so a connection that hangs no longer keeps the account open on screen (#1499). A device registered by an older app without a secret needs the session for its release and holds the sign-out for three seconds at most. The next person's registration waits for both the release and the browser's unsubscribe. Cookie mode is conditional. Never place customer records, private PDFs or bearer tokens in worker caches. A stale response after account or dealership switch must not populate the new session.
 
 Dealer application documents (#728) and the admin's copies of them are fetched with the sign-in and opened from memory (`openAuthedPdf` now takes the file's MIME type); neither the upload nor the download is cached by the worker, and the draft capability is sent only as a request header.
 
@@ -103,6 +103,12 @@ A session ends one idle window after the person's last work, whether the device 
 browser share one clock and one sign-in, and a sign-out in one ends the others. An unfinished valuation stays in the
 memory of its own tab and returns only when the same person signs in there again. It is never written to the device, so
 closing or reloading the tab loses it. A saved draft is on the server and is not affected.
+
+The installed app opened without a signal by someone who is signed in shows "Can’t reach TradeApp" and opens by itself
+when the server answers. It no longer asks for a password (#1499). A screen that was never fetched shows "No connection"
+in its own place, and the unfinished vehicle stays open behind it. While that vehicle holds unsaved changes the app never
+reloads the page by itself. See
+[Screens that can't be fetched](frontend-architecture.md#screens-that-cant-be-fetched-1499).
 
 Release verification: install on Android and iOS, test first load and repeat load, offline shell and reconnect, no-store/API cache exclusion, expired sessions, logout/login as another user, worker update, push tap and offline release. Measure cold start separately from screen navigation and API latency; avoid relaxing security to hide a spinner.
 

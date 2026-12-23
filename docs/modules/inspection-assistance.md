@@ -37,6 +37,10 @@ A tap on Finish or the closing cue after an explicit request to end the inspecti
 
 The [form merge](../../mobile/src/features/submit/guidedInspection.ts) validates the extraction response, checks the session and form, and applies compatible findings against current values. A conflicting price or observation must not overwrite a manual choice. A failed extraction keeps the notes available to retry or enter manually. The ordinary submission checks still apply. Finish does not place a cover or submit a vehicle.
 
+## Notes that are not in the form yet (#1499)
+
+The words heard or typed stay with the form while the dealer moves to another step, together with the section reached and the marks. Coming back to Condition opens the notes with "Your notes are still here. Resume or finish to fill the form." Continue from Condition, Submit and Save draft ask first when notes are waiting, and offer to go to them or carry on without them. They stay in the memory of that form only. They are not part of a draft or a submission, so another car, a reload or closing the app drops them. The private recording is kept as before. An app-initiated sign-out keeps them for the same person with the rest of the form.
+
 ## Mapping observations
 
 | Dealer observation | Editable result |
