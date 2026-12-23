@@ -1,4 +1,5 @@
 export const securityStyles = `
+@media(min-width:1151px) and (min-aspect-ratio:5/4){.ops-noc .sec-app footer{grid-template-columns:repeat(8,minmax(0,1fr))}}
 .ops-noc :is(.worker-summary,.worker-decisions){display:flex;flex-direction:column;align-items:stretch;justify-content:space-evenly;flex:1;min-height:0;padding:.18rem 1rem .66rem;gap:.25rem}
 .ops-noc .worker-line{display:flex;justify-content:space-between;align-items:center;gap:.42rem;font-size:.95rem;line-height:1.3}
 .ops-noc .worker-line>span{color:#c8d3dd}

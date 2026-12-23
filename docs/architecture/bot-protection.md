@@ -238,6 +238,12 @@ For a web release configured with a public site key, the sign-in and forgot-pass
 
 A passkey preference never submits a challenge automatically. Password fallback retains bot protection. Passkey prompts consume admission budget at creation. Redis can reject a spent challenge early. PostgreSQL consumption remains mandatory for success.
 
+## Verification recovery and monitoring (#1470)
+
+The shared [web check](../../mobile/src/redesign/auth/securityCheck.tsx) waits for an explicit widget response. A script error removes the failed script node. The next mount starts a fresh download shared by concurrent widgets. A download has ten seconds to complete. Twenty seconds of silence without a challenge triggers recovery. Once the widget asks for human interaction the application stops its timer. Provider timeouts still count.
+
+The application owns the retry schedule. After delays of 1.5 and 4 seconds, further attempts require the visitor to press Retry. Retrying remounts only the challenge. The visitor must still submit the form with a fresh response. [Server verification](../../backend/core/turnstile.py) continues to check the action and allowed hostname on each protected submission. A browser diagnostic has no effect on this decision.
+
 ## Revision history
 
 | Date | Change |

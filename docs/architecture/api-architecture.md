@@ -800,6 +800,25 @@ The admin-only `GET /api/admin/dealers/{dealer_id}/summary` in [admin_dealers.py
 
 The ownership report callback (`POST /api/kredo/cartrust/callback`) is unchanged in shape. A later delivery to an already completed report that carries title holders but lists no owner no longer writes ownership itself: its ownership fields are left out, the report is unstamped, and the background worker derives it with the stored summary in hand, keeping the owners on record and adding the title holders. Ownership responses for dealers carry each timeline row's `role` (`owner` or `title_holder`).
 
+## The Trust Report's picked reports (#1479, in review)
+
+Both routes are for the car's own dealership and are checked with `owns`.
+
+- **`GET /api/submissions/{id}/trust-report/sections`** is a status read. It returns `{"sections": [{"code", "label", "detail", "state", "reason"?}], "arriving": bool}`.
+  - `code` is one of `accident`, `tyres`, `ownership`, `spec`, `finance` or `service`.
+  - `state` is `included`, `arriving`, `available` or `unavailable`. The tyres and recall analysis goes back to `available` when the car's details change after it was made, because the PDF no longer prints it. Picking it again has it remade, without a second charge.
+  - `arriving` says whether the PDF is waiting, by the same rule as the PDF route. An ownership order that is never answered stops holding it when its wait ends, while its row still reads `arriving`.
+  - It never orders, charges or shows a price.
+- **`POST`** on the same path takes `{"sections": [codes]}`. An unknown code returns 422. It returns the same view with `"errors": {code: message}`.
+  - It refuses admins with 403 and is blocked while the dealership is on hold.
+  - Each code goes through its report's existing order route and claim on the server, or reuses what the car has. One request per car runs at a time; a second gets 409.
+  - The messages are the dealer's words, never a supplier's text: "No records were found for this car. Nothing was charged.", "This report isn't available right now. Nothing was charged.", or the reason the report is unavailable.
+- **`POST /api/kredo/cartrust/order`** is unchanged. Its record now carries `sections` (`["ownership"]` from the car's page). For a car that holds the report as finance history alone, it opens the held report and charges it, with no supplier call. While such an order is still being placed, it returns 409.
+- **`POST /api/kredo/vin-history`** holds a claim per car while it pays, so the car's page and the pick list never pay twice. A second request meanwhile gets 409, and an answer stored a moment ago is returned without paying.
+- **`GET /api/kredo/cartrust/status/{id}`** answers a dealer `not_ordered`, and the ownership PDF returns 404, while the report is bought as finance history alone. Bought as the ownership report alone, this answer, the car's own detail and the ownership PDF leave out the title holders and financial interest. The pick list offers Finance history separately.
+- **`POST /api/submissions/{id}/tyre-estimate`** and **`/vehicle-insights`** answer a dealer 403 while billing is on. They charge nothing, and the app calls them from the admin page only.
+- **The Trust Report PDF routes** also return 409 while a picked tyres and recall analysis is still being made. See [the reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+
 ## Shared valuation links (#1092)
 
 [routes/share_links.py](../../backend/routes/share_links.py) adds four endpoints. Only the first needs a session.
@@ -1092,24 +1111,11 @@ GET /api/operations/ownership returns the current calendar, revision and queue m
 
 A new GET /api/changes always validates token expiry. On a single instance only the opaque version poll can use a remembered family deadline with the standard change hook. Without a matching profile the response has a null version. Streams check the family from the database and shared mode rechecks the account as well. Heartbeats never extend idle time.
 
-## The Trust Report's picked reports (#1479, in review)
+## Verification recovery and monitoring (#1470)
 
-Both routes are for the car's own dealership and are checked with `owns`.
+The existing `POST /api/client-errors` endpoint accepts a strict second payload. It requires exactly `kind` set to `verification`, a `surface` of `login`, `forgot_password`, `access_request` or `onboarding`, and an `event` of `load`, `widget`, `timeout`, `retry`, `manual`, `exhausted` or `recovered`. Unknown fields or values return 422. Admission limits return 429. A 202 response acknowledges a diagnostic counter only. A report cannot authorise a form, create a session or increment a server verification outcome.
 
-- **`GET /api/submissions/{id}/trust-report/sections`** is a status read. It returns `{"sections": [{"code", "label", "detail", "state", "reason"?}], "arriving": bool}`.
-  - `code` is one of `accident`, `tyres`, `ownership`, `spec`, `finance` or `service`.
-  - `state` is `included`, `arriving`, `available` or `unavailable`. The tyres and recall analysis goes back to `available` when the car's details change after it was made, because the PDF no longer prints it. Picking it again has it remade, without a second charge.
-  - `arriving` says whether the PDF is waiting, by the same rule as the PDF route. An ownership order that is never answered stops holding it when its wait ends, while its row still reads `arriving`.
-  - It never orders, charges or shows a price.
-- **`POST`** on the same path takes `{"sections": [codes]}`. An unknown code returns 422. It returns the same view with `"errors": {code: message}`.
-  - It refuses admins with 403 and is blocked while the dealership is on hold.
-  - Each code goes through its report's existing order route and claim on the server, or reuses what the car has. One request per car runs at a time; a second gets 409.
-  - The messages are the dealer's words, never a supplier's text: "No records were found for this car. Nothing was charged.", "This report isn't available right now. Nothing was charged.", or the reason the report is unavailable.
-- **`POST /api/kredo/cartrust/order`** is unchanged. Its record now carries `sections` (`["ownership"]` from the car's page). For a car that holds the report as finance history alone, it opens the held report and charges it, with no supplier call. While such an order is still being placed, it returns 409.
-- **`POST /api/kredo/vin-history`** holds a claim per car while it pays, so the car's page and the pick list never pay twice. A second request meanwhile gets 409, and an answer stored a moment ago is returned without paying.
-- **`GET /api/kredo/cartrust/status/{id}`** answers a dealer `not_ordered`, and the ownership PDF returns 404, while the report is bought as finance history alone. Bought as the ownership report alone, this answer, the car's own detail and the ownership PDF leave out the title holders and financial interest. The pick list offers Finance history separately.
-- **`POST /api/submissions/{id}/tyre-estimate`** and **`/vehicle-insights`** answer a dealer 403 while billing is on. They charge nothing, and the app calls them from the admin page only.
-- **The Trust Report PDF routes** also return 409 while a picked tyres and recall analysis is still being made. See [the reporting reference](reporting-architecture.md#the-trust-reports-picked-reports-1479-in-review).
+The administrator's `GET /api/operations/security/wall` includes `current.verification` on live local and full snapshots. It carries a start time and per-form counts. Replay and analytics-only responses omit this live reading.
 
 ## NOC status and test alert (#1468)
 
