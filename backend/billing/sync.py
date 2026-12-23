@@ -332,6 +332,8 @@ async def first_wait(now: datetime) -> float:
     month's last day. Otherwise wait for the next slot, so a restart never sends the day's charges early."""
     row = await db[STATE].find_one({"id": "schedule"}, {"_id": 0, "last_ok_at": 1, "more": 1}) or {}
     last = row.get("last_ok_at")
+    if last and not STATUS["last_pass_at"]:  # the cockpit shows that pass, not "Not run yet", until the next one
+        STATUS.update(last_pass_at=last, last_done_at=last, last_pass_ok=True)
     if month_end(now) or row.get("more") or not last or datetime.fromisoformat(last) < due_slot(now):
         return 0.0
     from core import ops_jobs
