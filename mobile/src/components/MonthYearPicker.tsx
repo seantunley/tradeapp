@@ -207,13 +207,6 @@ function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }
 
-export function formatIsoMonthYear(v: string | null | undefined): string {
-  if (!v || v === "TBC") return "";
-  const p = parseIso(v);
-  if (!p) return v;
-  return `${MONTHS[p.month]} ${p.year}`;
-}
-
 const makeStyles = (colors: Palette) => StyleSheet.create({
   backdrop: { ...popupBackdrop },
   sheet: {

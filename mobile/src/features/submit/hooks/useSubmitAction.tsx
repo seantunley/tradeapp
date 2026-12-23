@@ -1,43 +1,36 @@
 import { useMemo, useRef, useState } from "react";
 import { typedVin, vinUnknown } from "@/src/utils/vin";
 import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
-import { TouchableOpacity } from "@/src/components/HapticButtons";
-import { View, Text, Keyboard } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Keyboard } from "react-native";
 import { apiFetch } from "@/src/api";
+import { toast } from "@/src/components/feedback/toast";
 import { reconSlot, sendWithUploads, useHeldUploads } from "@/src/utils/photoUploads";
 import { authGeneration } from "@/src/context/authGeneration";
-import { SERVICE_HISTORY, type ServiceHistory, COLOURS, manualCategories, type ReconCategory, MAX_RECON_PHOTOS, photosOfMarkedPanels, ratingColor } from "@/src/features/submit/options";
+import { MAX_RECON_PHOTOS, photosOfMarkedPanels } from "@/src/features/submit/options";
 import { feedDaysOf } from "@/src/redesign/carStatus";
 import { useFeatures } from "@/src/utils/features";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 import type { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 import type { usePhotosAndRecon } from "@/src/features/submit/hooks/usePhotosAndRecon";
 import { forgetQuotes } from "@/src/features/submit/useTuQuote";
-import { toast } from "@/src/components/feedback/toast";
 import type { VinCheck } from "@/src/redesign/submit/vinCheck";
 
-/** Submitting (once, with an idempotency key) and the screen's UI helpers. */
+/** Submitting: once, with an idempotency key. */
 export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & ReturnType<typeof useVehiclePicker> & ReturnType<typeof usePhotosAndRecon>, seekingCover = false, dealershipId: string | null = null) {
   const [submittedId, setSubmittedId] = useState<string | null>(null);
   const {
-    colors,
-    styles,
     make,
     fuelType,
     yearOfProduction,
     transmission,
     model,
     derivative,
-    setDerivative,
     yearRegistered,
-    setYearRegistered,
     licenseDisk,
     licenseDiskInfo,
     manualLicenseNumber,
     licenseDiskPhoto,
     colour,
-    setColour,
     vin,
     engineNo,
     unseen,
@@ -46,7 +39,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     interiorRating,
     historyRating,
     serviceHistory,
-    setServiceHistory,
     lastServiceDate,
     lastServiceMileage,
     photos,
@@ -66,24 +58,15 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     factoryWarrantyStatus,
     maintenancePlanStatus,
     servicePlanStatus,
-    wheelField,
-    options,
     variantYearRange,
     setSubmitting,
     setError,
     setSubmittedModalOpen,
     setSubmittedReference,
-    params,
     loadedDraftId,
     resubmitFromId,
     resubmitDealershipId,
     manualEntry,
-    setMakePick,
-    setFuelPick,
-    setYearPick,
-    setTransPick,
-    setModelPick,
-    updateReconItem,
     resetAll,
     validate,
   } = prev;
@@ -215,14 +198,8 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
           extras_fitted: extrasFitted,
           extras_other: extrasOther.trim() || null,
           marked_panels: unseen ? [] : markedPanels,
-          // Live Submissions Ticker — persisted iff the dealer entered
-          // via a "Get Cover" entry point (home hero / quick-action
-          // tile). Reads /(app)/submit?intent=cover from the route.
-          // Any other entry point (tab bar, "Submit similar", resubmit,
-          // draft resume) defaults to false → labelled "for Trade".
-          // The redesigned Submit (#211) passes seekingCover: every car there comes in through Get cover. Only that
-          // screen sets it, so the legacy and admin forms are unchanged whatever the build's flag (#239).
-          seeking_cover: seekingCover || params.intent === "cover",
+          // The submissions ticker: every car of the wizard comes in through Get cover (#211).
+          seeking_cover: seekingCover,
           // The TransUnion lookup the dealer saw on the last step: submitting accepts its trade value (#331).
           ...(tuQuoteId ? { tu_quote_id: tuQuoteId } : {}),
           // The dealer carried on past the VIN warning (#1044); or the last check couldn't answer, so it isn't known
@@ -355,78 +332,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
       submitInFlight.current = false;
     }
   };
-  // -------------------------- UI --------------------------
-  const Field = ({ label, value, onPress, testID, hint }: { label: string; value: string | null; onPress: () => void; testID?: string; hint?: string }) => (
-    <TouchableOpacity style={styles.field} onPress={onPress} testID={testID} activeOpacity={0.75}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.fieldLabel}>{label.toUpperCase()}</Text>
-        <Text style={[styles.fieldValue, !value && styles.fieldValuePlaceholder]}>{value ?? hint ?? "Tap to choose"}</Text>
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-    </TouchableOpacity>
-  );
-  const RatingDots = ({ value, onChange }: { value: number | null; onChange: (n: number) => void }) => {
-    const activeColor = ratingColor(value, colors);
-    return (
-      <View style={styles.dotsRow}>
-        {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => {
-          const active = value != null && n <= value;
-          return (
-            <TouchableOpacity
-              key={n}
-              style={[
-                styles.dot,
-                active && { backgroundColor: activeColor, borderColor: activeColor },
-              ]}
-              onPress={() => onChange(n)}
-              testID={`rating-${n}`}
-            >
-              <Text style={[styles.dotText, active && styles.dotTextActive]}>{n}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    );
-  };
-  const wheelOptionsFor = (): { title: string; options: any[]; value: any; onSelect: (v: any) => void; formatter?: (v: any) => string } => {
-    switch (wheelField) {
-      case "make": return { title: "Make", options: options.makes, value: make, onSelect: setMakePick };
-      case "fuel_type": return { title: "Fuel Type", options: options.fuel_types, value: fuelType, onSelect: setFuelPick };
-      case "year_of_production": return { title: "Year of Production", options: options.years, value: yearOfProduction, onSelect: setYearPick };
-      case "transmission": return { title: "Transmission", options: options.transmissions, value: transmission, onSelect: setTransPick };
-      case "model": return { title: "Model", options: options.models, value: model, onSelect: setModelPick };
-      case "derivative": return { title: "Derivative", options: options.derivatives, value: derivative, onSelect: setDerivative };
-      case "year_registered": {
-        const yrs: number[] = [];
-        const now = new Date().getFullYear();
-        // Registered year must be >= year of production, up to next year.
-        // Kredo's flatfile only lists the years a variant was actually built,
-        // so we always allow at least a couple of years after the discontinuation
-        // year — vehicles are commonly registered a year or two after they roll
-        // off the production line.
-        const start = yearOfProduction ?? (now - 10);
-        const end = now + 1;
-        for (let y = start; y <= end; y++) yrs.push(y);
-        return { title: "Year Registered", options: yrs, value: yearRegistered, onSelect: setYearRegistered };
-      }
-      case "colour": return { title: "Colour", options: COLOURS, value: colour, onSelect: setColour };
-      case "service_history": return { title: "Service History", options: [...SERVICE_HISTORY], value: serviceHistory, onSelect: (v: any) => setServiceHistory(v as ServiceHistory) };
-      default: {
-        // Dynamic recon-category picker: "recon_category:<index>".
-        if (typeof wheelField === "string" && wheelField.startsWith("recon_category:")) {
-          const idx = parseInt(wheelField.split(":")[1] || "0", 10);
-          return {
-            title: "Recon Category",
-            options: manualCategories(reconItems[idx]?.category),
-            value: reconItems[idx]?.category ?? null,
-            onSelect: (v: any) => updateReconItem(idx, { category: v as ReconCategory }),
-          };
-        }
-        return { title: "", options: [], value: null, onSelect: () => {} };
-      }
-    }
-  };
-  const wheelProps = wheelOptionsFor();
   const scannedIdentity = !!(
     licenseDiskInfo?.vin ||
     licenseDiskInfo?.colour ||
@@ -440,26 +345,13 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     licenseDiskInfo?.expiryDate ||
     licenseDiskInfo?.dateOfTest
   );
-  // Authoritative M&M catalogue code for the currently-selected
-  // derivative. Resolved via the `derivative_mm_codes` map returned by
-  // `/api/vehicles/options`. Shown as a muted helper line beneath the
-  // Derivative picker (both native and web desktop paths). Null when
-  // no derivative is picked, when manual-entry is active, or when the
-  // flatfile has no code for that derivative — in which case the UI
-  // simply omits the helper line (no "null" leak).
-  const derivativeMmCode: string | null = useMemo(() => {
-    if (manualEntry) return null;
-    if (!derivative) return null;
-    const code = options.derivative_mm_codes?.[derivative];
-    return code ? String(code) : null;
-  }, [manualEntry, derivative, options.derivative_mm_codes]);
 
   /** Submit: check the form, then send it, with the TransUnion quote the dealer accepted (#331), if any. */
   const handleSubmit = (tuQuoteId?: unknown, vinCheckResult: VinCheck | null = null) => {
     const err = validate();
     if (err) { setError(err); return; }
     setError(null);
-    // Older screens pass this straight to onPress, so the press event can arrive here: only a string is a quote.
+    // Passed straight to onPress the press event can arrive here: only a string is a quote.
     performSubmit(typeof tuQuoteId === "string" ? tuQuoteId : null, null, typeof vinCheckResult === "string" ? vinCheckResult : null);
   };
   /** The dealer agreed to cancel the covers the server named: the same edit, sent again with its token (#1117). */
@@ -478,11 +370,6 @@ export function useSubmitAction(prev: ReturnType<typeof useSubmitFormState> & Re
     setCoverConfirm,
     confirmCoverCancellation,
     submittedId,
-    Field,
-    RatingDots,
-    wheelOptionsFor,
-    wheelProps,
     scannedIdentity,
-    derivativeMmCode,
   };
 }

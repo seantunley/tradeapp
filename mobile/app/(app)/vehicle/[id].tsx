@@ -103,8 +103,8 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, textAlign: "center", lineHeight: 19, maxWidth: 420 }}>
               The record is no longer available — its retention window
-              has elapsed or it was archived by an admin. To view an
-              updated valuation, please re-submit the vehicle.
+              has elapsed or it was archived by an admin. For an updated
+              valuation, the dealership can submit the vehicle again.
             </Text>
             <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm, flexWrap: "wrap", justifyContent: "center" }}>
               <TouchableOpacity
@@ -126,13 +126,6 @@ function VehicleDetailScreen({ fromDesk }: { fromDesk: boolean }) {
                   <Text style={{ color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 1 }}>PDF</Text>
                 </View>
                 <Text style={{ color: "#E31C24", fontWeight: "800" }}>Download snapshot</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => router.push("/(app)/submit" as any)}
-                style={{ paddingHorizontal: 18, paddingVertical: 10, borderRadius: radius.sm, backgroundColor: colors.primary }}
-                accessibilityRole="button"
-              >
-                <Text style={{ color: colors.onPrimary, fontWeight: "800" }}>Re-submit vehicle</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => router.back()}

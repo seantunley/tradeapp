@@ -3,13 +3,11 @@ import { decodeLicenseDisk } from "@/src/utils/licenseDisk";
 import { draftWriter } from "../draftCheckpoint";
 import { draftFinishing } from "../finishDraft";
 import { clipId, MAX_CLIPS } from "../inspectionRecording";
-import { useDialog } from "@/src/components/feedback/dialog";
 import { useAuth } from "@/src/context/AuthContext";
 import { authGeneration } from "@/src/context/authGeneration";
 import { offerUnfinished, takeUnfinished } from "@/src/features/session/unfinished";
 import { guardWork } from "@/src/utils/unsavedWork";
 import { toast } from "@/src/components/feedback/toast";
-import { useFocusEffect } from "expo-router";
 import { apiFetch } from "@/src/api";
 import { uploadInBackground } from "@/src/utils/photoUploads";
 import { formatMoneyInput } from "@/src/utils/format";
@@ -19,11 +17,8 @@ import type { useSubmitFields } from "@/src/features/submit/hooks/useSubmitField
 
 /** Saving, opening and applying drafts, and resetting the form. */
 export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
-  const { user } = useAuth();
-  const uid = user?.id;
-  const dealer = user?.role === "dealer";
+  const uid = useAuth().user?.id;
   const [failedDraft, setFailedDraft] = useState<string | null>(null);
-  const dlg = useDialog(); // closed with the screen and on a session change
   const {
     setMake,
     setFuelType,
@@ -75,8 +70,6 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     setResubmitDealershipId,
     setResubmitLoading,
     setManualEntry,
-    setResetPromptOpen,
-    reloadDrafts,
     resetAll,
     collectDraftPayload,
     bumpForm,
@@ -308,35 +301,6 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       }
     })();
   }, [params?.resubmit_from, applyDraft]);
-  // The dealer wizard opens Saved drafts separately. Only the old inline card uses this list.
-  useFocusEffect(useCallback(() => {
-    if (!dealer) reloadDrafts();
-  }, [dealer, reloadDrafts]));
-  /** Load a specific draft into the form (used by the inline drafts card). */
-  const openDraft = useCallback(async (id: string) => {
-    try {
-      const res = await apiFetch(`/api/drafts/${id}`);
-      if (res?.draft?.data) restore(res.draft);
-    } catch {
-      toast.warning("Draft not found", "This draft may have been deleted.");
-      reloadDrafts();
-    }
-  }, [restore, reloadDrafts]);
-  /** Delete a draft from the inline card (with a lightweight confirm). */
-  const deleteDraft = useCallback(async (id: string) => {
-    const generation = authGeneration(); // the delete goes out under this session or not at all
-    const proceed = await dlg.confirm({
-      title: "Delete draft?", message: "This cannot be undone.", confirmLabel: "Delete", destructive: true,
-    });
-    if (!proceed) return;
-    try {
-      await apiFetch(`/api/drafts/${id}`, { method: "DELETE", generation });
-      if (loadedDraftId === id) resetAll();
-      reloadDrafts();
-    } catch (e: any) {
-      toast.error("Couldn't delete the draft", e);
-    }
-  }, [dlg, loadedDraftId, reloadDrafts, resetAll]);
   /** Save the current in-progress form as a draft and then reset the form. */
   const latest = useRef(collectDraftPayload);
   useEffect(() => { latest.current = collectDraftPayload; }, [collectDraftPayload]);
@@ -347,7 +311,6 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     }
     if (resubmitFromId || params?.resubmit_from || (params?.draft && loadedDraftId !== params.draft)) return false;
     setSavingDraft(true);
-    setResetPromptOpen(false);
     try {
       const data = { ...collectDraftPayload(), wizard_step: wizardStep };
       if (loadedDraftId && !writer.snapshot()?.updated_at) {
@@ -358,8 +321,6 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
       }
       if (!writer.live() || latest.current !== collectDraftPayload) return false;
       resetAll();
-      // Refresh the inline drafts list so the new entry appears immediately.
-      if (!dealer) reloadDrafts();
       toast.success("Draft saved", "You can resume this valuation from Saved drafts.");
       return true; // saved and the form cleared
     } catch (e: any) {
@@ -368,34 +329,13 @@ export function useSubmitDrafts(prev: ReturnType<typeof useSubmitFields>) {
     } finally {
       setSavingDraft(false);
     }
-  }, [collectDraftPayload, loadedDraftId, params?.draft, params?.resubmit_from, resubmitFromId, writer, resetAll, reloadDrafts, dealer]);
-  /**
-   * Prompt: Reset (wipe) vs Save-to-Drafts vs Cancel.
-   *
-   * Uses a custom Modal instead of Alert.alert because React Native Web's
-   * Alert implementation ignores the buttons array (it only shows the
-   * title/message via window.alert), making 3-option prompts non-functional
-   * on the web platform. The modal renders identically on iOS, Android and
-   * Web.
-   */
-  const handleResetPress = useCallback(() => {
-    setResetPromptOpen(true);
-  }, []);
-  /** Confirm-reset action from the modal. */
-  const confirmHardReset = useCallback(() => {
-    setResetPromptOpen(false);
-    resetAll();
-  }, [resetAll]);
+  }, [collectDraftPayload, loadedDraftId, params?.draft, params?.resubmit_from, resubmitFromId, writer, resetAll]);
 
   return {
     blank,
     failedDraft,
     applyDraft,
     loadedWizardStep: writer?.openedStep,
-    openDraft,
-    deleteDraft,
     saveAsDraft,
-    handleResetPress,
-    confirmHardReset,
   };
 }

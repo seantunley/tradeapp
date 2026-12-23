@@ -10,9 +10,6 @@ import { useVehiclePicker } from "@/src/features/submit/hooks/useVehiclePicker";
 jest.mock("expo-router", () => ({ useNavigation: () => ({ setParams: jest.fn() }), useRouter: () => ({}),
   useLocalSearchParams: () => ({}), useFocusEffect: jest.fn() }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "dealer" } }) }));
-jest.mock("@/src/utils/useSafeTabBarHeight", () => ({ useBottomTabBarHeight: () => 0 }));
-jest.mock("@/src/theme/ThemeContext", () => ({ useThemeColors: () => ({}) }));
-jest.mock("@/src/features/submit/styles", () => ({ makeStyles: () => ({}) }));
 
 const mockApi = jest.fn<(path: string, init: RequestInit) => Promise<{ id: string }>>();
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: RequestInit) => mockApi(path, init) }));

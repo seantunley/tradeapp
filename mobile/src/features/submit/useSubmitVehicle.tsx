@@ -7,8 +7,8 @@ import { toast } from "@/src/components/feedback/toast";
 import { dealershipForNewRecord } from "@/src/features/groups/DealershipSwitcher";
 import { useInspectionAudio } from "./useInspectionAudio";
 
-/** State, data loading and handlers of the SubmitVehicle screen, returned as one view model. `seekingCover`: the
- * redesigned Submit's cars all come in through Get cover (#211); every other caller leaves it false. */
+/** State, data loading and handlers of the submit wizard, returned as one view model. `seekingCover`: the wizard's
+ * cars all come in through Get cover (#211). */
 export function useSubmitVehicle({ seekingCover = false, dealershipId = null }: { seekingCover?: boolean; dealershipId?: string | null } = {}) {
   const s1 = useSubmitFormState();
   const s2 = { ...s1, ...useVehiclePicker(s1) };

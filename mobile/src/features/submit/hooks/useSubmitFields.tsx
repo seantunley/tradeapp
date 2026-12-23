@@ -1,15 +1,9 @@
-import type { WarrantyStatus, DraftRow } from "@/src/features/submit/submitTypes";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { Platform, useWindowDimensions } from "react-native";
-import { useNavigation, useRouter, useLocalSearchParams } from "expo-router";
-import { useBottomTabBarHeight } from "@/src/utils/useSafeTabBarHeight";
-import { useThemeColors } from "@/src/theme/ThemeContext";
-import { apiFetch } from "@/src/api";
+import type { WarrantyStatus } from "@/src/features/submit/submitTypes";
+import { useCallback, useRef, useState } from "react";
+import { useNavigation, useLocalSearchParams } from "expo-router";
 import { LicenseDiskInfo } from "@/src/utils/licenseDisk";
 import { photosOfMarkedPanels, type PhotoKey, type ServiceHistory, type PaintQuality, type AccidentDamageType, type ReconCategory, type MarkedPanel } from "@/src/features/submit/options";
 import { FEED_DAYS } from "@/src/redesign/carStatus";
-import { type WheelField } from "@/src/features/submit/fields";
-import { makeStyles } from "@/src/features/submit/styles";
 import { draftWriter } from "../draftCheckpoint";
 import { notesHolder } from "../guidedInspection";
 
@@ -22,16 +16,6 @@ export function useSubmitFields() {
   const [inspectionNotes] = useState(notesHolder);
   // A disc scan or manual catalogue change invalidates lookups, not the inspection.
   const bumpForm = useCallback(() => { formEpoch.current += 1; }, []);
-  const colors = useThemeColors();
-  const styles = useMemo(() => makeStyles(colors), [colors]);
-  const router = useRouter();
-  const tabBarHeight = useBottomTabBarHeight();
-  const { width: _winWidth } = useWindowDimensions();
-  // Rev C (Feb 2026) — Submit screen desktop-web redesign gate.
-  // Native, narrow web and admin desktop all fall through to the
-  // existing layout untouched. The new 2-column grid lives inside
-  // the dedicated branch wired into the main return() below.
-  const isWebDesktop = Platform.OS === "web" && _winWidth >= 1024;
   // Progressive-filter picks
   const [make, setMake] = useState<string | null>(null);
   const [fuelType, setFuelType] = useState<string | null>(null);
@@ -74,7 +58,6 @@ export function useSubmitFields() {
   const [serviceHistory, setServiceHistory] = useState<ServiceHistory | null>(null);
   const [lastServiceDate, setLastServiceDate] = useState<string>("");
   const [lastServiceMileage, setLastServiceMileage] = useState<string>("");
-  const [datePickerOpen, setDatePickerOpen] = useState(false);
   // Photos + mileage
   const [photos, setPhotos] = useState<Record<PhotoKey, string>>({ front_quarter: "", front: "", driver_side: "", passenger_side: "", rear: "", interior: "" });
   const [mileage, setMileage] = useState<string>("");
@@ -106,8 +89,7 @@ export function useSubmitFields() {
   const [factoryWarrantyStatus, setFactoryWarrantyStatus] = useState<WarrantyStatus>(null);
   const [maintenancePlanStatus, setMaintenancePlanStatus] = useState<WarrantyStatus>(null);
   const [servicePlanStatus, setServicePlanStatus] = useState<WarrantyStatus>(null);
-  // Wheel state + option cache
-  const [wheelField, setWheelField] = useState<WheelField | null>(null);
+  // The catalogue's options for the picks so far
   const [options, setOptions] = useState<{ makes: string[]; fuel_types: string[]; years: number[]; transmissions: string[]; models: string[]; derivatives: string[]; derivative_mm_codes: Record<string, string> }>({ makes: [], fuel_types: [], years: [], transmissions: [], models: [], derivatives: [], derivative_mm_codes: {} });
   // Full manufacture-year range for the currently-selected variant. We look
   // it up once the derivative is chosen so we can flag registration years
@@ -122,7 +104,7 @@ export function useSubmitFields() {
   const [submittedReference, setSubmittedReference] = useState<string | null>(null);
   // Draft tracking — if the dealer is editing a saved draft, we keep the id so
   // "Save to Drafts" upserts back into the same document.
-  const params = useLocalSearchParams<{ draft?: string; resubmit_from?: string; intent?: string }>();
+  const params = useLocalSearchParams<{ draft?: string; resubmit_from?: string }>();
   const [loadedDraftId, setLoadedDraftId] = useState<string | null>(null);
   const [writer, setWriter] = useState(() => draftWriter());
   const navigation = useNavigation<{ setParams: (params: { draft: undefined }) => void }>();
@@ -155,21 +137,6 @@ export function useSubmitFields() {
   const [manualEntry, setManualEntry] = useState(false);
   // A disc's make, read before the catalogue's own spelling is known (useVehiclePicker).
   const [pendingScannedMake, setPendingScannedMake] = useState<string | null>(null);
-  // 3-option modal replacement for Alert.alert (which is single-button-only
-  // on React Native Web — the multi-button variant is silently ignored).
-  const [resetPromptOpen, setResetPromptOpen] = useState(false);
-  const [drafts, setDrafts] = useState<DraftRow[]>([]);
-  const [draftsLoading, setDraftsLoading] = useState(false);
-  /** Fetch the dealer's most recent drafts. Silent on failure. */
-  const reloadDrafts = useCallback(async () => {
-    setDraftsLoading(true);
-    try {
-      const res = await apiFetch("/api/drafts");
-      setDrafts(Array.isArray(res?.drafts) ? res.drafts : []);
-    } catch { /* silent-ok: apiFetch reports a failed request; the drafts list is a convenience, not a blocker */ } finally {
-      setDraftsLoading(false);
-    }
-  }, []);
   /**
    * Wipe every editable field back to its initial state: after Reset, Save draft and a submission, so the form is
    * fresh for the next vehicle. The one list of the form's fields for all three (#1499): a field missing here would
@@ -273,12 +240,6 @@ export function useSubmitFields() {
     recordingIds,
     setRecordingIds,
     bumpForm,
-    colors,
-    styles,
-    router,
-    tabBarHeight,
-    _winWidth,
-    isWebDesktop,
     make,
     setMake,
     fuelType,
@@ -323,8 +284,6 @@ export function useSubmitFields() {
     setLastServiceDate,
     lastServiceMileage,
     setLastServiceMileage,
-    datePickerOpen,
-    setDatePickerOpen,
     photos,
     setPhotos,
     mileage,
@@ -359,8 +318,6 @@ export function useSubmitFields() {
     setMaintenancePlanStatus,
     servicePlanStatus,
     setServicePlanStatus,
-    wheelField,
-    setWheelField,
     options,
     setOptions,
     variantYearRange,
@@ -393,13 +350,6 @@ export function useSubmitFields() {
     setManualEntry,
     pendingScannedMake,
     setPendingScannedMake,
-    resetPromptOpen,
-    setResetPromptOpen,
-    drafts,
-    setDrafts,
-    draftsLoading,
-    setDraftsLoading,
-    reloadDrafts,
     resetAll,
     collectDraftPayload,
   };

@@ -101,10 +101,10 @@ test.each([
 });
 
 test("opening a draft or a re-submit starts its recon photos uploading", async () => {
-  const view = await renderHook(() => useSubmitDrafts(form({ params: {}, options: {} })));
   mockDraft = { recon_items: [
     { category: "Glass", amount: 10, photos: [photo("crack")] }, { label: "old", amount: 10, photo: photo("legacy") }] };
-  await act(async () => { await view.result.current.openDraft("d1"); });
+  const read = form({ params: { draft: "d1" }, options: {} });
+  await renderHook(() => useSubmitDrafts(read));
   await flush();
   expect([uploadStatus(photo("crack")), uploadStatus(photo("legacy"))]).toEqual(["done", "done"]);
 });

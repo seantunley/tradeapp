@@ -7,7 +7,6 @@ import { apiFetch } from "@/src/api";
 import { toast } from "@/src/components/feedback/toast";
 import { decodeLicenseDisk, LicenseDiskInfo } from "@/src/utils/licenseDisk";
 import { isVin } from "@/src/utils/vin";
-import { type WheelField } from "@/src/features/submit/fields";
 import type { useSubmitFormState } from "@/src/features/submit/hooks/useSubmitFormState";
 
 const bare = (v?: string | null) => (v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -39,7 +38,7 @@ export function rescannedPlate(now: string, before: Disc, parsed: Partial<Licens
   return vin && vin === bare(parsed.vin) ? now : "";
 }
 
-/** The make/model picker wheels and licence-disc scanning and decoding. */
+/** The catalogue's options for the disc's make, the variant's year range, and licence-disc scanning and decoding. */
 export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   const owner = useAuth().user?.id;
   const {
@@ -68,16 +67,14 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setEngineNo,
     setYearRegistered,
     setBodyType,
-    setWheelField,
     options,
     setOptions,
     setVariantYearRange,
     pendingScannedMake,
     setPendingScannedMake,
-    params,
     bumpForm,
   } = prev;
-  // Fetch options with current filters applied. Called before opening each wheel.
+  // Fetch options with current filters applied.
   const fetchOptions = useCallback(async (partial: Partial<Record<string, any>>) => {
     const params = new URLSearchParams();
     if (partial.make ?? make) params.set("make", partial.make ?? make ?? "");
@@ -128,25 +125,6 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     })();
     return () => { cancelled = true; };
   }, [make, model, derivative]);
-  const openWheel = async (field: WheelField) => {
-    // For the discrete pickers, we don't need to hit the API.
-    // Recon-category wheel is also discrete (fixed 5-option list).
-    const isDiscrete =
-      field === "service_history" ||
-      field === "colour" ||
-      field === "year_registered" ||
-      (typeof field === "string" && field.startsWith("recon_category:"));
-    if (!isDiscrete) {
-      await fetchOptions({});
-    }
-    setWheelField(field);
-  };
-  // Whenever the picks change, clear downstream fields that no longer apply.
-  const setMakePick = (v: string) => { setMake(v); setFuelType(null); setYearOfProduction(null); setTransmission(null); setModel(null); setDerivative(null); };
-  const setFuelPick = (v: string) => { setFuelType(v); setYearOfProduction(null); setTransmission(null); setModel(null); setDerivative(null); };
-  const setYearPick = (v: number) => { setYearOfProduction(v); setTransmission(null); setModel(null); setDerivative(null); };
-  const setTransPick = (v: string) => { setTransmission(v); setModel(null); setDerivative(null); };
-  const setModelPick = (v: string) => { setModel(v); setDerivative(null); };
   // Apply a decoded licence-disc payload to Section 01 form state. The
   // mapping below MUST stay in sync with the native scan path so the
   // final Submit state is byte-identical whether the scan came from the
@@ -243,16 +221,10 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   }
   // Web desktop (>=1024px): in-page file-picker + decode fallback. On
   // native and narrow web, the Scan button still navigates to `scan.tsx`;
-  // this handler is only wired into the web-desktop branch. See
-  // `onScanPress` assignment below.
+  // this handler is only wired into the web-desktop branch.
   const [webScanning, setWebScanning] = useState(false);
   const [webScanError, setWebScanError] = useState<string | null>(null);
-  // Shared POST + apply used by BOTH the click-to-upload path
-  // (`handleWebDesktopScan`) and the drag-and-drop path
-  // (`handleDroppedLicenseFile`). Keeping this logic in one place
-  // ensures the error-banner wording, loading state, and
-  // `applyLicenseDiskParsed` call sequence stay identical across the
-  // two entry points.
+  // Decodes the photo picked by `handleWebDesktopScan` and applies it like a scan.
   const decodeAndApplyLicenseImage = useCallback(async (b64DataUrl: string) => {
     if (webScanning) return;
     setWebScanError(null);
@@ -276,32 +248,6 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
     setLicenseDiskPhoto(b64DataUrl);
     applyLicenseDiskParsed(json?.parsed || null, json?.raw ?? null);
   }, [webScanning, applyLicenseDiskParsed]);
-  // Drag-and-drop entry: validates mime, reads the dropped file into a
-  // base64 data URL, then funnels through the shared decoder. Non-image
-  // drops surface an inline error without hitting the backend.
-  const handleDroppedLicenseFile = useCallback((file: File) => {
-    if (webScanning) return;
-    if (!file || !file.type || !file.type.startsWith("image/")) {
-      setWebScanError("Please drop an image file (JPG, PNG, WEBP, HEIC).");
-      return;
-    }
-    setWebScanError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result === "string") {
-        decodeAndApplyLicenseImage(result);
-      }
-    };
-    reader.onerror = () => {
-      setWebScanError("Could not read the dropped file.");
-    };
-    try {
-      reader.readAsDataURL(file);
-    } catch {
-      setWebScanError("Could not read the dropped file.");
-    }
-  }, [webScanning, decodeAndApplyLicenseImage]);
   const handleWebDesktopScan = useCallback(async () => {
     if (webScanning) return;
     setWebScanError(null);
@@ -346,20 +292,10 @@ export function useVehiclePicker(prev: ReturnType<typeof useSubmitFormState>) {
   );
 
   return {
-    fetchOptions,
-    openWheel,
-    setMakePick,
-    setFuelPick,
-    setYearPick,
-    setTransPick,
-    setModelPick,
     applyLicenseDiskParsed,
     webScanning,
-    setWebScanning,
     webScanError,
-    setWebScanError,
     decodeAndApplyLicenseImage,
-    handleDroppedLicenseFile,
     handleWebDesktopScan,
   };
 }

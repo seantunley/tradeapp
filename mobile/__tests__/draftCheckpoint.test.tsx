@@ -6,10 +6,11 @@ import { toast } from "@/src/components/feedback/toast";
 import { authGeneration, bumpAuthGeneration } from "@/src/context/authGeneration";
 
 const mockApi = jest.fn<(url: string, init?: any) => Promise<any>>();
+let mockParams: Record<string, string> = {};
 jest.mock("@/src/api", () => ({ apiFetch: (path: string, init: unknown) => mockApi(path, init) }));
 jest.mock("@/src/context/AuthContext", () => ({ useAuth: () => ({ user: { id: "dealer", role: "dealer" } }) }));
 jest.mock("expo-router", () => ({
-  useFocusEffect: () => {}, useRouter: () => ({}), useLocalSearchParams: () => ({}), useNavigation: () => ({}),
+  useFocusEffect: () => {}, useRouter: () => ({}), useLocalSearchParams: () => mockParams, useNavigation: () => ({}),
 }));
 jest.mock("@/src/utils/photoUploads", () => ({ uploadInBackground: jest.fn() }));
 
@@ -23,6 +24,7 @@ function useWizard(step: number) {
 }
 beforeEach(() => {
   jest.useFakeTimers();
+  mockParams = {};
   mockApi.mockReset().mockResolvedValue(ack("2026-12-19T09:00:00Z"));
 });
 afterEach(() => { jest.useRealTimers(); });
@@ -60,7 +62,9 @@ test("blank forms stay blank, idle edits and step changes save and resume the pl
   expect(view.result.current).toMatchObject({ manualLicenseNumber: "", manualEntry: false, unseen: false,
     licenseDiskPhoto: null, licenseDiskInfo: null, servicePlanStatus: null });
   mockApi.mockResolvedValueOnce({ draft: { ...ack("second").draft, data: original } });
-  await act(async () => { await view.result.current.openDraft("car"); });
+  mockParams = { draft: "car" }; // opened from Saved drafts
+  await view.rerender({});
+  await advance(0);
   expect(view.result.current).toMatchObject({ manualLicenseNumber: "CA123456", manualEntry: true, unseen: true,
     licenseDiskPhoto: disc, licenseDiskInfo: { licenseNumber: "CA987654" }, mechanicalRating: 2, servicePlanStatus: "active" });
   await advance(3000);
