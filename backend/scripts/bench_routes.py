@@ -150,7 +150,7 @@ def critical_path(trips) -> list:
 
 # ----------------------------------------------------------------------------- made-up data
 
-DEALERSHIPS, CARS = 12, 300
+DEALERSHIPS, CARS, PASSWORD = 12, 300, "Correct-Horse-1"
 MAKES = [("Toyota", "Hilux", "2.8 GD-6 Legend"), ("Volkswagen", "Polo", "1.0 TSI Life"), ("Ford", "Ranger", "2.0 BiTurbo Wildtrak"),
          ("BMW", "3 Series", "320d M Sport"), ("Suzuki", "Swift", "1.2 GL"), ("Hyundai", "Tucson", "2.0 Premium")]
 PROVINCES = ("Gauteng", "Western Cape", "KwaZulu-Natal")
@@ -209,6 +209,7 @@ async def seed(db, password_hash: str) -> dict:
          "created_at": _ago(300)} for i in range(DEALERSHIPS)])
     await db.dealer_groups.insert_one({"id": "G1", "name": "Group One", "dealership_ids": ["D0", "D1", "D2"], "created_at": _ago(300)})
     cars, covers, orders, seq = [], [], [], 0
+    from routes.submission_ai import _result_fp
     for i in range(CARS):
         dealership, age = i % DEALERSHIPS, rnd.uniform(0.1, 60)
         owner = "u-manager" if i % 24 == 0 else "u-dealer" if i % 24 == 12 else f"u{dealership + 12 * (i % 5)}"
@@ -229,6 +230,9 @@ async def seed(db, password_hash: str) -> dict:
                "tyre_estimate": {"tyre_spec": "265/60R18", "notes": _text(rnd, 700)},
                "reports": {"outvin_spec": {"status": "ok", "ordered_at": _ago(age), "completed_at": _ago(age), "result_data": _options(rnd, 15_500)}},
                **({"outvin_spec": _options(rnd, 41_000)} if i % 2 else {})}
+        if age < 45:  # results made before 8 December carry no fingerprint, and cost the check more
+            for kind in ("tyre_estimate", "vehicle_insights"):
+                car[kind]["input_fp"] = _result_fp(kind, car)
         if status == "priced":
             car.update(price=150000 + i * 500, priced_at=_ago(age - 0.05))
         if age > 20 and i % 5:
@@ -305,6 +309,7 @@ async def seed(db, password_hash: str) -> dict:
     await db.trash.insert_many([{"id": f"tr{n}", "collection": "submissions", "entity_id": f"old{n}", "deleted_at": _ago(n), "document": {"id": f"old{n}"}}
                                 for n in range(30)])
     return {"waiting": [w for i, w in enumerate(waiting) if i % 4 > 1], "own": [c["id"] for c in cars if c["dealer_id"] == "u-manager"],
+            "covered": next(c["id"] for c in cars if c["dealer_id"] == "u-manager" and sum(o["submission_id"] == c["id"] for o in covers) > 1),
             "sold": next(c["id"] for c in sold if c["dealership_id"] == "D0"), "inbox": tickets[1]["id"]}
 
 
@@ -312,7 +317,7 @@ async def seed(db, password_hash: str) -> dict:
 
 def routes(ids: dict) -> list:
     """(screen, who, path, body): a body makes it a POST, unless the path names another method."""
-    car, own, few = ids["waiting"][0], ids["own"][0], "&".join("ids=" + i for i in ids["own"][:8])
+    car, own, covered, few = ids["waiting"][0], ids["own"][0], ids["covered"], "&".join("ids=" + i for i in ids["own"][:8])
     pictures = "&".join("ids=" + i for i in ids["waiting"][:12])
     page = {"history": False, "outcome": "progress", "q": "", "offset": 0, "pictures": False, "inline_small_page": True}
     m, d, g, r, a, h = "manager", "dealer", "group", "regional", "admin", "desk"
@@ -320,6 +325,7 @@ def routes(ids: dict) -> list:
         ("Session", m, "/api/auth/me?startup=1"), ("Session", m, "/api/auth/me"), ("Session", g, "/api/auth/me"),
         ("Session", m, "/api/auth/session"), ("Session", m, "/api/changes"), ("Session", m, "/api/app-config"),
         ("Session", "manager's refresh", "/api/auth/access?startup=1", {}), ("Session", "manager's refresh", "/api/auth/access", {}),
+        ("Session", m, "/api/auth/login?startup=1", {"email": "dealer@example.com", "password": PASSWORD}),
         ("Session", m, "/api/alerts/unread"), ("Session", m, "/api/trading-desk/access"),
         ("Home", m, "/api/submissions/my?dashboard=1&totals=1"), ("Home", m, "/api/cover/submissions?worklist=1&window=40&dashboard=1&totals=1"),
         ("Home", m, "/api/cover/mine?window=40&dashboard=1"), ("Home", m, "/api/cover/mine?all=1&activity=1&page=0&limit=200"),
@@ -335,7 +341,9 @@ def routes(ids: dict) -> list:
         ("Give cover", m, "/api/cover/saved-searches"), ("Give cover", m, "/api/cover/preferences/makes"),
         ("Car to cover", m, "/api/cover/submissions/" + car), ("Car to cover", m, "/api/cover/submissions/" + car + "?meta=1"),
         ("Car to cover", m, f"/api/cover/submissions/{car}/history-arriving"),
+        ("Car to cover", m, "/api/submissions/" + car),
         ("Own car", m, f"/api/submissions/{own}?light=1&recon_links=1&gallery=1"), ("Own car", m, f"/api/submissions/{own}/media"),
+        ("Own car", m, f"/api/submissions/{covered}?light=1&recon_links=1&gallery=1"), ("Own car", m, f"/api/submissions/{covered}/covers?activity=1"),
         ("Own car", m, f"/api/submissions/{own}/covers"), ("Own car", m, f"/api/submissions/{own}/reports"),
         ("Own car", m, f"/api/kredo/cartrust/status/{own}"), ("Own car", m, f"/api/submissions/{own}/market-values"),
         ("Own car", m, f"/api/submissions/{own}/deal-log"), ("Own car", m, f"/api/submissions/{own}/condition"),
@@ -416,7 +424,7 @@ async def measure(args, control, direct_url: str) -> list:
     direct = docstore.AsyncIOMotorClient(direct_url)
     with docstore.unaudited("benchmark: throwaway rows in its own local database, dropped at the end"):
         db = direct[server.db.name]
-        ids = await seed(db, await asyncio.to_thread(server.hash_password, "Correct-Horse-1"))
+        ids = await seed(db, await asyncio.to_thread(server.hash_password, PASSWORD))
         await docstore.prepare(db, docstore.runtime.COLLECTIONS)
         await ensure_unique_indexes(db)
         await ensure_query_indexes(db)
