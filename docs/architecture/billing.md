@@ -217,10 +217,10 @@ The admin's bundles (name, credits, rand price excluding VAT, on or off; at most
 
 **Buying credits.**
 1. A manager picks a bundle in Profile, Billing. The server records a request: at most 3 waiting or unpaid credit invoices per payer.
-2. The billing jobs loop (under its lease, off the request path, 20 requests a pass) turns each request into a Lago one-off invoice. It uses one fee on the add-on `tradeapp_credits` with VAT (`vat_za`) and the request id as the purchase order number. So the invoice is numbered in the same series as every other invoice, and kept, drawn, sealed and emailed by the existing invoice code. A payer the sync hasn't set up in Lago yet waits.
+2. The billing jobs loop (under its lease, off the request path, 20 requests a pass) turns each request into a Lago one-off invoice. It uses one fee on the add-on `tradeapp_credits` with VAT (`vat_za`) and the request id as the purchase order number. So the invoice is numbered in the same series as every other invoice, and kept, drawn, sealed and emailed by the existing invoice code. A payer the sync hasn't set up in Lago yet waits. Each pass takes the requests that have waited longest since their last try, so ones that can't go ahead never hold up the rest.
 3. Lago's one-off invoice call has no idempotency key, so it is made once (no automatic retry). If the answer is lost, the next pass finds the invoice by its purchase order number among the payer's 50 newest invoices.
-4. An invoice Lago refuses is marked refused with its error, and the owner is told.
-5. Credits are added only when the invoice is paid in full, by an admin's recorded payment or by Lago reporting it paid, and once (`purchase:<invoice id>`).
+4. An invoice Lago refuses is marked refused with its error, and the owner is told. So is one whose invoice turns out to belong to another payer: nothing of it is kept.
+5. Credits are added only when the invoice is paid in full, by an admin's recorded payment or by Lago reporting it paid, and once (`purchase:<invoice id>`). If the payment arrives before the request is tied to its invoice (step 3's lost answer), the credits are added as they are tied. Webhooks, recorded payments and that step take the same lock on the invoice, so either order gives the same balance.
 
 **Never a hold.** Nothing is granted before payment, so an unpaid credit invoice has no reminders, never causes a hold, and is left out of the admin's overdue list and the owner's summary of overdue invoices. It still appears in the manager's invoice list (with Download) and in Balances' unpaid total.
 

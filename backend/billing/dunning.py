@@ -189,15 +189,43 @@ async def _credit_invoice(lago: Lago, r: dict) -> dict | None:
                           attempts=1)).get("invoice")
 
 
+async def _link(r: dict, inv: dict) -> None:
+    """Keep the finalised invoice and tie the request to it, in one transaction. The payment may already be there (its
+    webhook, or an admin's record, came while Lago's first answer was lost): then the credits are added here. The ledger
+    key is the invoice's, so whichever order they come in, and however often, they are added once."""
+    iid = str(inv["lago_id"])
+    await docstore.prepare(db, invoices.TABLES)
+    async with docstore.transaction(db):
+        await invoices.lock(iid)
+        await invoices.apply("invoice.one_off_created", inv)
+        kept = await db[invoices.COLL].find_one({"id": iid}, {"_id": 0, "id": 1, "payer": 1, "state": 1, "credit_request": 1})
+        if not kept or kept["payer"] != r["payer"] or kept.get("credit_request") not in (None, r["id"]):
+            raise LagoRefused("the invoice does not match the request")
+        taken = await db[credits.REQUESTS].update_one({"id": r["id"], "state": {"$in": list(credits.WAITING)}},
+                                                      {"$set": {"state": "invoiced", "lago_id": iid, "invoice_id": iid}})
+        if not taken.matched_count:
+            return  # linked by an earlier pass
+        tie = {"credit_request": r["id"], "credits": r["credits"]}
+        await db[invoices.COLL].update_one({"id": iid}, {"$set": tie})
+        if kept["state"] == "paid":
+            await credits.purchased({**kept, **tie}, "lago")
+
+
 async def issue_credit_invoices(lago: Lago) -> None:
     """Managers' credit requests (#1479) become Lago one-off invoices, so they are numbered in the same series as every
     other invoice. Kept, drawn, sealed and emailed like the others (invoices.apply, invoice_docs). Runs under the jobs
-    loop's lease, so one server at a time; a request whose payer Lago doesn't know yet waits for the sync."""
-    for r in await db[credits.REQUESTS].find({"state": {"$in": list(credits.WAITING)}}, {"_id": 0}).sort("at", 1).to_list(20):
+    loop's lease, so one server at a time; a request whose payer Lago doesn't know yet waits for the sync. Each pass
+    takes the 20 that have waited longest since their last try, so requests that can't go ahead never hold up the rest."""
+    for r in await db[credits.REQUESTS].find({"state": {"$in": list(credits.WAITING)}}, {"_id": 0}) \
+            .sort([("tried_at", 1), ("at", 1)]).to_list(20):
+        await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"tried_at": now_utc()}})
         if not await db[clients.COLL].find_one({"synced": r["payer"]}, {"_id": 0, "id": 1}):
             continue
         try:
             inv = await _credit_invoice(lago, r)
+            final = isinstance(inv, dict) and bool(inv.get("lago_id")) and inv.get("status") == "finalized"
+            if final:
+                await _link(r, inv)
         except LagoRefused as e:
             await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "refused", "error": str(e)}})
             await notices.to_owner("credit-refused", r["id"], f"A credit invoice could not be issued ({r['payer']})",
@@ -205,18 +233,8 @@ async def issue_credit_invoices(lago: Lago) -> None:
                                     f"{notices.rands(r['price_cents'])} excluding VAT): {e}. Issue it by hand or ask the "
                                     "manager to request it again."])
             continue
-        if not isinstance(inv, dict) or not inv.get("lago_id"):
-            continue
-        if inv.get("status") != "finalized":  # not final yet: read again next pass
+        if not final and isinstance(inv, dict) and inv.get("lago_id"):  # not final yet: read again next pass
             await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "issuing", "lago_id": str(inv["lago_id"])}})
-            continue
-        await docstore.prepare(db, invoices.TABLES)
-        async with docstore.transaction(db):
-            await invoices.apply("invoice.one_off_created", inv)
-            await db[invoices.COLL].update_one({"id": str(inv["lago_id"])},
-                                               {"$set": {"credit_request": r["id"], "credits": r["credits"]}})
-            await db[credits.REQUESTS].update_one({"id": r["id"]}, {"$set": {"state": "invoiced", "lago_id": str(inv["lago_id"]),
-                                                                            "invoice_id": str(inv["lago_id"])}})
 
 
 async def pending_lago() -> bool:

@@ -54,6 +54,12 @@ def _wake() -> None:
         WAKE["fn"]()
 
 
+async def lock(invoice_id: str) -> None:
+    """One change to an invoice at a time, until the transaction ends: a webhook, a recorded payment and a credit
+    request being linked to it (#1479) each see what the one before did, even before the invoice's row exists."""
+    await docstore.lock(f"billing-invoice:{invoice_id}")
+
+
 def _int(v) -> int:
     try:
         return int(round(float(v or 0)))
@@ -104,6 +110,7 @@ async def apply(webhook_type: str, inv: dict) -> None:
     row = trim(inv)
     if not row["payer"].startswith(("grp-", "dlr-")) or row["lago_status"] not in ("finalized", "voided"):
         return
+    await lock(row["id"])
     old = await db[COLL].find_one({"id": row["id"]}, {"_id": 0, "lago_updated_at": 1, "state": 1, "paid_cents": 1, "check": 1,
                                                       "period_from": 1, "period_to": 1, "lines": 1, "credit_request": 1,
                                                       "credits": 1})
@@ -190,6 +197,7 @@ async def record_payment(invoice_id: str, amount_cents: int, paid_on: str, refer
     pid = "pay-" + hashlib.sha256(f"{invoice_id}|{amount_cents}|{paid_on}|{reference.lower()}".encode()).hexdigest()[:20]
     await docstore.prepare(db, TABLES)
     async with docstore.transaction(db):
+        await lock(invoice_id)
         inv = (await db[COLL].find_locked({"id": invoice_id}) or [None])[0]
         if not inv:
             raise HTTPException(404, "Invoice not found")

@@ -268,6 +268,83 @@ def test_a_lost_answer_never_invoices_twice_and_lago_marking_it_paid_adds_the_cr
     assert balance == 10 and [k for k, r in ledger.items() if r["kind"] == "purchase"] == [f"purchase:{reqs[mine['id']]['invoice_id']}"]
 
 
+@pytest.mark.parametrize("paid_by", ["lago", "admin"])
+def test_a_payment_before_the_request_is_linked_still_adds_the_credits_once(monkeypatch, paid_by):
+    """The create answer is lost, Lago's webhooks bring the invoice and it is paid, and only then is the request
+    recovered (#1485 review)."""
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await docstore.prepare(db, credits.TABLES)
+        r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}, "ua")
+        fake.lose_answer = True
+
+        async def paid():
+            async with docstore.transaction(db):
+                await invoices.apply("invoice.payment_status_updated", {
+                    **created, "payment_status": "succeeded", "updated_at": "2026-12-24T08:00:00Z"})
+        async with fake.lago() as lago:
+            with pytest.raises(lago_client.LagoError):
+                await dunning.issue_credit_invoices(lago)
+            created = next(iter(fake.invoices.values()))
+            await docstore.prepare(db, invoices.TABLES)
+            if paid_by == "lago":
+                await paid()
+            else:
+                async with docstore.transaction(db):
+                    await invoices.apply("invoice.one_off_created", created)
+                await invoices.record_payment(created["lago_id"], 51750, "2026-12-23", "EFT 1", UA)
+            before = await credits.balance("dlr-DA")
+            for _ in range(2):  # recovered, then nothing left to do
+                await dunning.issue_credit_invoices(lago)
+            await paid()  # and Lago says it again
+        return (before, await credits.balance("dlr-DA"), await rows(db, credits.LEDGER),
+                (await rows(db, credits.REQUESTS))[r["id"]], created["lago_id"], await dunning.pending_lago())
+
+    before, balance, ledger, req, invoice, _ = with_app(monkeypatch, scenario)
+    assert (before, balance) == (0, 10) and list(ledger) == [f"purchase:{invoice}"]
+    assert (req["state"], req["invoice_id"]) == ("paid", invoice)
+
+
+def test_an_invoice_for_another_payer_is_never_linked(monkeypatch):
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await docstore.prepare(db, credits.TABLES)
+        r = await credits.request("dlr-DA", {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}, "ua")
+        one_off = fake._one_off
+        fake._one_off = lambda b: {**one_off(b), "customer": {"external_id": "dlr-DB"}, "payment_status": "succeeded"}
+        async with fake.lago() as lago:
+            await dunning.issue_credit_invoices(lago)
+        return ((await rows(db, credits.REQUESTS))[r["id"]]["state"], await rows(db, credits.LEDGER),
+                await rows(db, invoices.COLL), [x for x in await outbox(db) if ":credit-refused:" in x["id"]])
+
+    state, ledger, kept, told = with_app(monkeypatch, scenario)
+    assert state == "refused" and ledger == {} and kept == {} and len(told) == 1
+
+
+def test_requests_that_cannot_go_ahead_never_hold_up_a_later_one(monkeypatch):
+    fake = CreditLago()
+
+    async def scenario(api, tokens, db):
+        await bill(db)
+        await docstore.prepare(db, credits.TABLES)
+        bundle = {"id": "b1", "name": "Ten", "credits": 10, "price_cents": 45000}
+        blocked = [await credits.request(f"dlr-W{n}", bundle, "u") for n in range(20)]  # not in Lago yet
+        ready = await credits.request("dlr-DA", bundle, "ua")
+        async with fake.lago() as lago:
+            for _ in range(2):
+                await dunning.issue_credit_invoices(lago)
+        reqs = await rows(db, credits.REQUESTS)
+        return reqs[ready["id"]]["state"], {reqs[b["id"]]["state"] for b in blocked}
+
+    ready, blocked = with_app(monkeypatch, scenario)
+    assert ready == "invoiced" and blocked == {"requested"}
+    assert len([1 for m, p, _ in fake.calls if (m, p) == ("POST", "/invoices")]) == 1  # Lago isn't asked for the others
+
+
 def test_a_refused_credit_invoice_is_kept_and_the_owner_told(monkeypatch):
     fake = CreditLago()
 

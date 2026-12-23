@@ -14,7 +14,8 @@ Report fee, never the subscription, and never expire.
 - **Bundles.** An admin's list (name, credits, rand price excluding VAT, on or off) in `billing_settings` ("credit_bundles").
 - **Requests.** A manager asks for a bundle: one `billing_credit_requests` row. The billing jobs loop turns it into a Lago
   one-off invoice off the request path (dunning.issue_credit_invoices); the invoice is then kept, drawn, sealed and
-  emailed like every other invoice. Credits are added only when that invoice is paid in full (invoices._paid), once.
+  emailed like every other invoice. Credits are added only when that invoice is paid in full, once: as it is paid
+  (invoices._paid), or as the request is linked to it when the payment came first (dunning._link).
   An unpaid credit invoice has no reminders and never puts anyone on hold: nothing was granted for it.
 
 Everything here runs inside the caller's transaction; prepare TABLES first."""
@@ -120,7 +121,8 @@ async def open_count(payer: str, invoices_coll: str) -> int:
 async def request(payer: str, bundle: dict, by: str | None) -> dict:
     rid = f"cr-{uuid.uuid4().hex[:16]}"
     row = {"_id": rid, "id": rid, "payer": payer, "bundle_id": bundle["id"], "name": bundle["name"],
-           "credits": bundle["credits"], "price_cents": bundle["price_cents"], "by": by, "at": now_utc(), "state": "requested"}
+           "credits": bundle["credits"], "price_cents": bundle["price_cents"], "by": by, "at": now_utc(), "state": "requested",
+           "tried_at": ""}  # dunning.issue_credit_invoices takes the longest untried first
     await db[REQUESTS].insert_one(row)
     return public(row)
 
