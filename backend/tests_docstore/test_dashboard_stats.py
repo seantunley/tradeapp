@@ -15,6 +15,7 @@ def test_month_counts_labels_and_lossless_fallback(monkeypatch):
             {"status": "priced", "priced_at": "2026-11-30T21:59:59+00:00"},
             {"status": "priced", "priced_at": "2026-12-01T12:00:00.000001Z"},
             {"status": "pending", "priced_at": stamp},
+            {"status": "priced", "priced_at": 20261212}, {"status": "priced", "priced_at": None}, {"status": "priced"},
         ])
         await db.report_orders.insert_many([
             {"type": kind, "name": name, "ordered_at": stamp}
@@ -29,6 +30,12 @@ def test_month_counts_labels_and_lossless_fallback(monkeypatch):
             await db.submissions.insert_one({"id": "legacy", "status": "priced", "priced_at": invalid})
             assert await stats._month_totals(stamp) is None, invalid
             await db.submissions.delete_one({"id": "legacy"})
+        for odd in ({"priced_at": [stamp]}, {"priced_at": stamp, "note": "a\x00b"}, {"priced_at": stamp, "status": ["priced"]}):
+            await db.submissions.insert_one({"id": "legacy", "status": "priced", **odd})
+            assert await stats._month_totals(stamp) is None, odd
+            await db.submissions.delete_one({"id": "legacy"})
+        await db.cover_offers.insert_many([{"created_at": 20261212, "price_zar": 5}, {"price_zar": 5}])
+        assert await stats._month_totals(stamp) == totals
         await db.cover_offers.insert_one({"created_at": stamp, "price_zar": "900"})
         assert await stats._month_totals(stamp) is None
         assert (await stats._month_documents(start))[4] == 1022

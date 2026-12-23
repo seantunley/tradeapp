@@ -419,46 +419,49 @@ async def _month_totals(start_iso: str):
         return None
     async with docstore.read_connection(db, ("submissions", "report_orders", "cover_offers")) as conn:
         cars, orders, offers = db.submissions, db.report_orders, db.cover_offers
-        args = [start_iso]
-        car_raw, order_raw, offer_raw = (docstore._read_whole_sql(c._flags_tbl, args)
-                                         for c in (cars, orders, offers))
+        where = cars._where()
+        where.arg(start_iso)
 
-        # A string range never matches a missing date. Arrays may contain a matching value.
-        def since(field):
-            return f"""(jsonb_typeof(doc->'{field}') = 'array' OR
-                        (jsonb_typeof(doc->'{field}') = 'string' AND doc->>'{field}' COLLATE "C" >= $1))"""
+        # The date's index narrows the read and each document is unpacked once (#1444). A string range never matches a
+        # missing date. Arrays may contain a matching value.
+        def since(coll, table, field):
+            near = coll._filter_sql(where, {field: {"$gte": start_iso}})
+            lossy = docstore._read_whole_sql(coll._flags_tbl, where.args)
+            return f"""(SELECT seq, doc || '{{}}'::jsonb AS doc, {lossy} AS lossy FROM {table} WHERE {near} OFFSET 0) month
+                       WHERE (jsonb_typeof(doc->'{field}') = 'array' OR
+                              (jsonb_typeof(doc->'{field}') = 'string' AND doc->>'{field}' COLLATE "C" >= $1))"""
 
         rows = await conn.fetch(f"""
             WITH reports AS (
                 SELECT coalesce(nullif(doc->>'type', ''), 'unknown') COLLATE "C" AS kind,
                        min(seq) AS first_seen, max(seq) AS last_seen, count(*) AS n,
-                       bool_or(({order_raw}) OR jsonb_typeof(doc->'ordered_at') = 'array'
+                       bool_or(lossy OR jsonb_typeof(doc->'ordered_at') = 'array'
                                OR jsonb_typeof(doc->'type') NOT IN ('string','null')
                                OR jsonb_typeof(doc->'name') NOT IN ('string','null')) AS unusual
-                  FROM {orders._tbl} WHERE {since('ordered_at')} GROUP BY 1
+                  FROM {since(orders, orders._tbl, 'ordered_at')} GROUP BY 1
             )
             SELECT 'cars' AS category, count(*) AS n, NULL::text AS kind, NULL::text AS label,
                    NULL::numeric AS amount, NULL::bigint AS first_seen,
-                   bool_or(({car_raw}) OR jsonb_typeof(doc->'status') = 'array'
+                   bool_or(lossy OR jsonb_typeof(doc->'status') = 'array'
                            OR (right(stamp, 6) <> '+00:00' AND right(stamp, 1) <> 'Z')
                            OR translate(stamp, '123456789', '000000000') NOT IN
                                ('0000-00-00T00:00:00.000000+00:00', '0000-00-00T00:00:00+00:00',
                                 '0000-00-00T00:00:00.000000Z', '0000-00-00T00:00:00Z')
                            OR substr(stamp, 12, 2) > '23' OR substr(stamp, 18, 2) > '59'
                            OR NOT pg_input_is_valid(stamp, 'timestamptz')) AS unusual
-              FROM {cars._light_tbl} CROSS JOIN LATERAL (SELECT doc->>'priced_at' AS stamp) t
-             WHERE (doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array') AND {since('priced_at')}
+              FROM (SELECT *, doc->>'priced_at' AS stamp FROM {since(cars, cars._light_tbl, 'priced_at')}) cars
+             WHERE doc->>'status' = 'priced' OR jsonb_typeof(doc->'status') = 'array'
             UNION ALL
             SELECT 'covers', count(*), NULL, NULL,
                    sum(CASE WHEN jsonb_typeof(doc->'price_zar') = 'number'
                             THEN trunc((doc->>'price_zar')::numeric) END), NULL,
-                   bool_or(({offer_raw}) OR jsonb_typeof(doc->'created_at') = 'array'
+                   bool_or(lossy OR jsonb_typeof(doc->'created_at') = 'array'
                            OR jsonb_typeof(doc->'price_zar') NOT IN ('number','null'))
-              FROM {offers._tbl} WHERE {since('created_at')}
+              FROM {since(offers, offers._tbl, 'created_at')}
             UNION ALL
             SELECT 'reports', r.n, r.kind, o.doc->>'name', NULL, r.first_seen, r.unusual
               FROM reports r JOIN {orders._tbl} o ON o.seq = r.last_seen
-        """, *args)
+        """, *where.args)
     if any(row["unusual"] for row in rows):
         return None
     groups = {row["category"]: row for row in rows}
