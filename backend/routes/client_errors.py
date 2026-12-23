@@ -23,7 +23,7 @@ from collections import OrderedDict
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 import governance
 
@@ -58,6 +58,13 @@ class ClientError(BaseModel):
     status: Optional[int] = Field(default=None, ge=0, le=599)  # for a request: the HTTP status, 0 when none came back
     request_id: str = Field(default="", max_length=64)
     stack: str = Field(default="", max_length=4000)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def whole_characters(cls, value):
+        """The app cuts long text, which can leave half an emoji at the end. That half becomes the replacement mark;
+        as it is, the whole report would be refused (#1499)."""
+        return governance._whole_text(value) if isinstance(value, str) else value
 
 
 def _admit(address: str, verification: bool = False) -> bool:

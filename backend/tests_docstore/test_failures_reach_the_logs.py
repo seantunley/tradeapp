@@ -2,6 +2,7 @@
 (#288, #298), a script's writes are audited under its name (#297), the app's error reports land in the system log
 (#290), and the handlers that used to hide a failure now say so, once an hour (#289)."""
 import asyncio
+import json
 import logging
 
 
@@ -345,6 +346,28 @@ def test_an_app_error_report_lands_in_the_system_log_masked_and_limited(monkeypa
     assert stored[0]["message"] == ("App request on android 1.0.7 at /(app)/cover during GET /api/cover/queue (HTTP 0): "
                                     "Network request failed for d***@example.com")
     assert dropped and "over the limit were refused" in dropped["message"]  # the refusal is said too
+
+
+def test_a_report_cut_through_an_emoji_is_kept(monkeypatch, caplog):
+    """#1499: the app cuts a long message or stack, which can leave half an emoji: the report is kept, with that half
+    replaced. Everything else about it is still checked."""
+    from test_api_core import run as api_run
+    from routes import client_errors
+    caplog.set_level(logging.WARNING)
+
+    async def scenario(api, tokens, db):
+        client_errors._by_address.clear()
+        client_errors._server[:] = [0, 0]
+        report = {"kind": "crash", "platform": "ios", "message": "Saved 🚗 for you \ud83d", "stack": "at \ude97 car.tsx:1"}
+
+        async def send(body):  # as the app writes it: JSON with each half escaped
+            return (await api.post("/api/client-errors", content=json.dumps(body),
+                                   headers={"Content-Type": "application/json"})).status_code
+        return [await send(report), await send({**report, "message": "\ud83d" * 501}), await send({**report, "platform": "\ud83d"})]
+
+    assert api_run(monkeypatch, scenario) == [202, 422, 422]
+    said = [r.getMessage() for r in caplog.records if r.name == "client.ios"]
+    assert len(said) == 1 and said[0].endswith("Saved 🚗 for you \ufffd\n    | at \ufffd car.tsx:1")
 
 
 def test_hidden_failures_are_said_once_an_hour(caplog):
