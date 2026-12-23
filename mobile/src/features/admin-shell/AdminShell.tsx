@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AdminBar } from "./AdminBar";
 import { View } from "react-native";
-import { Slot, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
+import { Navigator, Slot, useGlobalSearchParams, usePathname, useRouter, useSegments } from "expo-router";
 import WebAdminDashboard from "@/src/features/admin-shell/DashboardPanel";
 import { apiFetch } from "@/src/api";
 import { manualMonitoring } from "@/src/features/operations/economy";
@@ -14,7 +14,6 @@ import { storage } from "@/src/utils/storage";
 import { isAppVisible, onAppVisible } from "@/src/utils/appVisible";
 import { startVisibleRefresh } from "./visibleRefresh";
 import { AdminSidebar } from "./AdminSidebar";
-import { InAdminShell } from "./inShell";
 import { NAV_GROUPS, type AdminDestination } from "./nav";
 
 const COLLAPSED_KEY = "admin.sidebar.collapsed";
@@ -32,16 +31,23 @@ function initialsOf(
 
 /**
  * Wide-screen web admin: a left sidebar and the selected section beside it. Data Governance is a route (rendered
- * through the Slot); every other section is a view of the cockpit dashboard, named in the address (?view=rewards) so
+ * through the navigator); every other section is a view of the cockpit dashboard, named in the address (?view=rewards) so
  * deep links, back/forward and refresh work.
  *
- * The Slot is this group's navigator, so it stays mounted on every section (#1505). Without it the router has nowhere
- * inside the shell to put the next section: it stacked another whole shell on each click, and crashed after Governance.
+ * This group's navigator stays mounted on every section (#1505). Without it the router has nowhere inside the shell to
+ * put the next section: it stacked another whole shell on each click, and crashed after Governance.
  */
 /** How often the open-findings count is re-read while an admin screen stays open: each minute, or never in economy
  * mode (it is still read on every navigation). */
 export function findingsRefreshMs(): number | null {
   return manualMonitoring() ? null : 60000;
+}
+
+/** The one route the shell draws. Any other never starts, not even for the moment before the Overview replaces it: a
+ * phone screen such as /scan clears the kept scan and asks for the camera as it opens (#1505). */
+function GovernanceOnly() {
+  const { state } = Navigator.useContext();
+  return state.routes[state.index].name === "governance" ? <Slot /> : null;
 }
 
 export function AdminShell() {
@@ -150,7 +156,7 @@ export function AdminShell() {
         <AdminBar active={onGovernance ? "governance" : view} />
         {onGovernance ? null : <WebAdminDashboard nav={{ view, setView }} onAttentionCount={setAttention} />}
         <View style={onGovernance ? { flex: 1 } : { display: "none" }}>
-          <InAdminShell.Provider value={true}><Slot /></InAdminShell.Provider>
+          <Navigator><GovernanceOnly /></Navigator>
         </View>
       </View>
     </View>

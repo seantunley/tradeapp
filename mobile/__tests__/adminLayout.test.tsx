@@ -9,7 +9,7 @@ let mockPath = "/";
 let mockSegments: string[] | null = null;
 let mockParams: { view?: string } = {};
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
-const mockSlotMounts = jest.fn();
+const mockNavigatorMounts = jest.fn();
 let mockWidth = 1280;
 
 jest.mock("expo-router", () => {
@@ -21,11 +21,11 @@ jest.mock("expo-router", () => {
     useSegments: () => mockSegments ?? ["(app)", ...mockPath.split("/").filter(Boolean)],
     useLocalSearchParams: () => ({}), // the shell sits outside the route that holds ?view=
     useGlobalSearchParams: () => mockParams,
-    Slot: function Slot() {
-      useEffect(() => { mockSlotMounts(); }, []);
-      if (mockPath === "/") { const Home = require("@/app/(app)/index").default; return <Home />; }
-      return <Text>governance screen</Text>;
-    },
+    Navigator: Object.assign(function Navigator({ children }: any) {
+      useEffect(() => { mockNavigatorMounts(); }, []);
+      return children;
+    }, { useContext: () => ({ state: { index: 0, routes: [{ name: mockPath.slice(1) || "index" }] } }) }),
+    Slot: () => <Text>{mockPath === "/governance" ? "governance screen" : "another screen"}</Text>,
     Tabs: Object.assign(() => <Text>phone tabs</Text>, { Screen: () => null }),
   };
 });
@@ -58,7 +58,7 @@ describe("wide web admin layout", () => {
     require("react-native").Platform.OS = "web";
     mockRouter.push.mockClear();
     mockRouter.replace.mockClear();
-    mockSlotMounts.mockClear();
+    mockNavigatorMounts.mockClear();
     mockParams = {};
     mockSegments = null;
   });
@@ -97,7 +97,7 @@ describe("wide web admin layout", () => {
     const Layout = require("@/app/(app)/_layout").default;
     mockPath = "/";
     const { rerender } = await render(<Layout />);
-    expect(screen.queryByText("phone admin home", { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText("another screen", { includeHiddenElements: true })).toBeNull();
     mockPath = "/governance";
     await rerender(<Layout />);
     expect(screen.getByText("governance screen")).toBeTruthy();
@@ -105,7 +105,7 @@ describe("wide web admin layout", () => {
     mockParams = { view: "billing" };
     await rerender(<Layout />);
     expect(screen.getByText("admin dashboard")).toBeTruthy();
-    expect(mockSlotMounts).toHaveBeenCalledTimes(1);
+    expect(mockNavigatorMounts).toHaveBeenCalledTimes(1);
     expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
