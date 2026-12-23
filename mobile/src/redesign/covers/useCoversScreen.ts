@@ -15,14 +15,17 @@ export function useCoversScreen(id: string | undefined, focus?: string) {
   const o = useOutcome(sub, setSub, covers, reloadCovers);
   const sheet = useOutcomeSheet(o);
   const open = openCovers(covers);
-  const [pickId, setPick] = useState<string | null>(focus ?? null);
-  const pick = open.find((c) => c.id === pickId) ?? open[0] ?? null;
+  // The dealer chooses the buyer: nobody is picked on arrival, and nobody takes the place of a pick that closed (#1499).
+  const [pickId, setPick] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const pick = open.find((c) => c.id === pickId) ?? null;
+  if (pickId && !pick) { setPick(null); setConfirm(false); }
   const deal = sub?.deal || {};
   const state: "open" | "done" | "nodeal" = deal.done === true ? "done" : deal.done === false ? "nodeal" : "open";
   const winner = covers.find((c) => c.id === deal.buyer?.cover_id) ?? null;
   const kind = deal.buyer?.kind;
   return {
-    sub, covers, open, error, unavailable, reload: reloadCovers, pick, setPick, state, winner,
+    sub, covers, open, error, unavailable, reload: reloadCovers, pick, setPick, confirm, setConfirm, state, winner,
     focusedCover: focus && open.some(c => c.id === focus) ? focus : null,
     focusMissing: !!focus && !open.some(c => c.id === focus),
     saving: o.saving,
