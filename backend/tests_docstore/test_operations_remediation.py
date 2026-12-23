@@ -208,7 +208,7 @@ def test_a_block_by_hand_outlives_a_restart_until_it_is_released(monkeypatch):
     async def scenario(api, tokens, db):
         import docstore
         from core import threat
-        url, page = "/api/operations/security/addresses/{}/{}", "/api/public/support"
+        url, page = "/api/operations/security/addresses/{}/{}", "/api/app-config"
         there = {"X-Forwarded-For": "41.0.0.7", "User-Agent": "Mozilla/5.0"}
         assert (await api.post(url.format("41.0.0.7", "block"), headers=strong(),
                                json={**CONFIRM, "hours": 24})).status_code == 200
@@ -244,8 +244,6 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
                 raise HTTPException(503, "Temporarily unavailable. Please try again.")
             shared[key] = max(shared.get(key, 0), seconds)
 
-        async def blocked(key):
-            return int(key in shared)
 
         async def unblock(key):
             shared.pop(key, None)
@@ -258,8 +256,8 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
 
         async def allow(*args):
             return True
-        for name, fake in (("block", block), ("blocked", blocked), ("unblock", unblock), ("blocks_left", blocks_left),
-                           ("signals", quiet), ("allow_event", allow)):
+        for name, fake in (("block", block), ("unblock", unblock), ("blocks_left", blocks_left), ("signals", quiet),
+                           ("allow_event", allow)):
             monkeypatch.setattr(shared_limits, name, fake)
         monkeypatch.setattr(scale_store, "enabled", lambda: True)
         url = "/api/operations/security/addresses/41.0.0.7/{}"
@@ -272,12 +270,12 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
         await threat.refuse("ua", 300, time.time())
         assert set(shared) == {"ip:41.0.0.7", "ip:41.0.0.9", "ua"}
         _another_server(threat)  # which knows none of them, and still lists and refuses them
-        assert await threat.refused("ip:41.0.0.7", time.time()) and await threat.refused("ua", time.time())
+        assert await threat.refused(time.time(), "ip:41.0.0.7", "ua", "ub") == [True, True, False]
         overview = (await api.get("/api/operations/security", headers=strong())).json()
         assert listed(overview) == ["41.0.0.7", "41.0.0.9"]
         threat.block("ip:41.0.0.7", 3600, time.time())  # still in the memory of the server that made it
         shared.pop("ip:41.0.0.7")  # released on another one
-        assert not await threat.refused("ip:41.0.0.7", time.time())
+        assert await threat.refused(time.time(), "ip:41.0.0.7") == [False]
         for path in (url.format("release"), "/api/operations/security/addresses/41.0.0.9/release",
                      "/api/operations/security/users/ua/unlock"):
             assert (await api.post(path, headers=strong(), json=CONFIRM)).status_code == 200
@@ -286,7 +284,7 @@ def test_release_unlock_and_block_reach_every_server_through_the_shared_list(mon
         # A block the shared list didn't take is still enforced here, and is never lost.
         answers[0] = False
         assert (await api.post(url.format("block"), headers=strong(), json=CONFIRM)).status_code == 503
-        assert await threat.refused("ip:41.0.0.7", time.time())
+        assert await threat.refused(time.time(), "ip:41.0.0.7") == [True]
 
     with_governance(monkeypatch, scenario)
 

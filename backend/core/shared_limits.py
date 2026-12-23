@@ -1,5 +1,6 @@
 """Atomic admission across instances. Use server time, short-lived keys and opaque identities."""
 import hashlib
+import math
 import uuid
 
 from fastapi import HTTPException
@@ -128,9 +129,6 @@ async def signals(identity, denied, record, automated, admin, limits, window):
     return found, bool(agent)
 
 
-async def blocked(identity):
-    return await _eval("return redis.call('EXISTS',KEYS[1])", ["blocked:" + digest(identity)])
-
 
 async def block(identity, seconds):
     return await _eval("""
@@ -149,9 +147,9 @@ async def blocks_left(identities):
     """Seconds each is still refused for, 0 when it isn't. The list keeps only one-way codes, so it can be asked about
     a name but never read out."""
     identities = list(identities)
-    left = await _eval("local out = {} for i=1,#KEYS do out[i] = redis.call('TTL',KEYS[i]) end return out",
+    left = await _eval("local out = {} for i=1,#KEYS do out[i] = redis.call('PTTL',KEYS[i]) end return out",
                        ["blocked:" + digest(i) for i in identities]) if identities else []
-    return {i: max(0, int(s)) for i, s in zip(identities, left)}
+    return {i: max(0, math.ceil(int(ms) / 1000)) for i, ms in zip(identities, left)}
 
 
 async def first_decoy(identity, seconds):

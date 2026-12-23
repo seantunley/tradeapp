@@ -26,7 +26,9 @@ a minute: MAX_URGENT_PER_MINUTE critical and high findings, MAX_EVENTS_PER_MINUT
 distinct keys can't write unbounded rows. A dropped finding is not acted on either. The first drop of each signal in a
 minute is logged as an error at once; when the minute rolls over (on the next API request) one "dropped" finding
 (high) is written with the count per signal. An address is only ever restricted for requests nobody is signed in on:
-many people can share one address (an office or mobile network), and signed-in requests are keyed by the user.
+many people can share one address (an office or mobile network), and signed-in requests are keyed by the user. That
+includes a photo or PDF link, which carries a signed grant instead of a session: it counts for the person it was made
+for once the route has checked it, and for the address when it is forged or refused (M42 of #1499).
 
 Shared mode coordinates the windows, throttles, address blocks and write cap: the shared list alone decides who is
 refused, so a release on one server counts on all of them. Local mode keeps them in memory,
@@ -140,11 +142,13 @@ def blocked(key: str, now: float) -> bool:
     return False
 
 
-async def refused(key: str, now: float) -> bool:
-    """Whether this user or address is refused now. In shared mode the shared list decides, for every server alike."""
+async def refused(now: float, *keys: str) -> list[bool]:
+    """Whether each of these users or addresses is refused now. In shared mode the shared list decides, for every server
+    alike, in one call."""
     if not scale_store.enabled():
-        return blocked(key, now)
-    return (key in _unshared and blocked(key, now)) or bool(await shared_limits.blocked(key))
+        return [blocked(k, now) for k in keys]
+    left = await shared_limits.blocks_left(keys)
+    return [bool(left[k]) or (k in _unshared and blocked(k, now)) for k in keys]
 
 
 async def refuse(key: str, seconds: int, now: float) -> None:
@@ -376,9 +380,12 @@ class ThreatMiddleware:
         sub = _token_sub(scope)
         # Signed in: never the address, which others may share. Not signed in: the address, IPv6 by its network.
         key = sub or f"ip:{governance.limit_ip(ctx['ip'])}"
+        named = None if sub else _grant_sub(scope, path)  # a photo or PDF link carries its grant, not a header
         shared = scale_store.enabled()
         try:
-            denied = await refused(key, now)
+            denied, *person = await refused(now, *filter(None, (key, named)))
+            if named:  # a blocked address never refuses a signed-in person: only then is the grant's signature read here
+                denied = person[0] or (denied and not _grant_holds(scope, path, named))
         except HTTPException:
             if path == "/api/auth/logout" and scope["method"] == "POST":
                 return await self.app(scope, receive, send)  # keep database revocation available
@@ -406,7 +413,7 @@ class ThreatMiddleware:
         kind = who = None
         if not shared and read_budget.MODE != "off":  # per account (#896), never per address
             kind = read_budget.classify(path, scope["method"])
-            who = kind and (sub or _grant_sub(scope, path))  # a photo or PDF link carries its grant, not a header
+            who = kind and (sub or named)
             over = who and read_budget.refused(who, kind, now)
             if over:
                 wait, first = over
@@ -432,6 +439,8 @@ class ThreatMiddleware:
         if who and actor.get("id") == who and actor.get("role") != "admin":
             read_budget.count(who, kind, now)
             read_budget.sweep(now)
+        if named and actor.get("id") == named:
+            key = named  # the route checked the grant: this is that person's request, not the address's
         if shared:
             record = RECORD_ID.search(path)
             try:
@@ -467,6 +476,15 @@ def _grant_sub(scope, path: str) -> str | None:
     sub = claims.get("sub")
     # Unchecked input: only a short string is a name to count under (a list, a number or a huge value is just refused).
     return sub if isinstance(sub, str) and 0 < len(sub) <= 128 else None
+
+
+def _grant_holds(scope, path: str, sub: str) -> bool:
+    """Whether the grant is one this server signed, for this person and exactly this path, and still valid."""
+    try:
+        claims = jwt_keys.decode(_grant(scope))
+    except Exception:  # silent-ok: not a valid grant: the caller is treated as signed out
+        return False
+    return claims.get("typ") == "download" and claims.get("path") == path and claims.get("sub") == sub
 
 
 async def _identify(scope) -> None:
